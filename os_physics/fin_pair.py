@@ -32,8 +32,10 @@ def _steady(length, centres, a, r, mu):
 
 def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
           far_width_m, diffusivity_m2_s, loss_per_s, near_error_K=0.,
-          tip_pairs=4, width_pairs=32, clock_Hz=None):
+          tip_pairs=4, width_pairs=32, clock_Hz=None, compare_point=False):
     """Linear near mean history, rod initially at ambient, no downstream forcing."""
+    if type(compare_point) is not bool:
+        raise ValueError("compare_point must be boolean")
     t, near = np.asarray(times_s,float), np.asarray(near_K,float)
     if (t.ndim != 1 or len(t)<2 or t[0] != 0 or not np.all(np.diff(t)>0)
             or near.shape != t.shape or not np.all(np.isfinite(t))
@@ -101,5 +103,55 @@ def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
     tail = np.r_[0., gain*factor*np.maximum.accumulate(abs(source))[1:]]
     radius = tail.copy()
     radius[1:] += gain*near_error_K
-    return dict(far_K=(ambient_K+output).tolist(), rise_K=output.tolist(), steady_gain=gain,
-                far_subspans=count, image_radius_K=tail.tolist(), radius_K=radius.tolist())
+    result = dict(far_K=(ambient_K+output).tolist(), rise_K=output.tolist(), steady_gain=gain,
+                  far_subspans=count, image_radius_K=tail.tolist(), radius_K=radius.tolist())
+    if compare_point:
+        result["point_comparison"] = _comparison(
+            t,source,output,tail,gain,L,d,a,b,centres,alpha,gamma,tip_pairs,clock_Hz,near_error_K)
+    return result
+
+
+def _comparison(t, source, output, tail, gain, L, d, a, b, centres, alpha, gamma, pairs, clock, error):
+    """Separate steady gain and transient footprint effects against a point pair."""
+    from .fin import _direct, _sampled
+
+    args = (t, source, L, d, alpha, gamma, pairs, 0.)
+    point = _direct(*args) if clock is None else _sampled(*args,clock)
+    mu = math.sqrt(gamma/alpha)
+    point_gain = _steady(L,[d],a,a,mu)
+    if min(gain, point_gain) <= 0:
+        raise ArithmeticError("cannot normalise underflowed steady gain")
+    ratio = gain/point_gain
+    # The narrower far footprint gives an extra positive delay. Its
+    # normalised mean decreases with distributed loss.
+    delay = abs(a-b)*(a+b)/(6*alpha)
+    base_gain = point_gain if a>=b else gain
+    sites = [d] if a>=b else centres
+    k = math.pi/(2*L)
+    peak = (6**1.5*math.exp(-1.5)/math.sqrt(4*math.pi)*alpha
+            *math.fsum((k/math.sin(k*x))**2 for x in sites)/len(sites))
+    slope = np.diff(source)/np.diff(t)
+    low = np.r_[0., np.minimum.accumulate(np.minimum(0., slope))]
+    high = np.r_[0., np.maximum.accumulate(np.maximum(0., slope))]
+    low[1:] += min(0.,source[0])*peak/base_gain
+    high[1:] += max(0.,source[0])*peak/base_gain
+    if a>=b:
+        low, high = -high, -low
+    # Convolution of any bounded input error with the base kernel
+    # has speed controlled by its absolute variation, at most 2*peak.
+    uncertainty = 2*gain*error*min(1.,delay*peak/base_gain)
+    point_tail = np.zeros_like(t)
+    point_tail[1:] = (point_gain*np.minimum(erfc(pairs*L/np.sqrt(alpha*t[1:])),
+                      math.exp(-2*pairs*L*mu))*np.maximum.accumulate(abs(source))[1:])
+    radius = tail+ratio*point_tail+uncertainty
+    if a == b:
+        point = output
+        radius[:] = 0.
+    radius[0] = 0.
+    return dict(steady_ratio=ratio, mean_delay_bound_s=delay,
+                delayed="finite" if a>b else "point" if a<b else "neither",
+                point_rise_K=point.tolist(), point_image_radius_K=point_tail.tolist(),
+                matched_change_K=(output-ratio*point).tolist(),
+                matched_radius_K=radius.tolist(),
+                nominal_lower_K=(gain*delay*low).tolist(), nominal_upper_K=(gain*delay*high).tolist(),
+                input_radius_K=uncertainty)

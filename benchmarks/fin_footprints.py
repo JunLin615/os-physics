@@ -18,7 +18,7 @@ def inputs(run, pairs, width):
                 near_K=(300+(a-a[0])).tolist(), ambient_K=300,
                 length_m=float(L-.007), position_m=.0078,
                 diffusivity_m2_s=float(alpha), loss_per_s=float(alpha*M*M),
-                near_width_m=.002, far_width_m=width, tip_pairs=1, width_pairs=pairs)
+                near_width_m=.002, far_width_m=width, compare_point=True, tip_pairs=1, width_pairs=pairs)
 
 
 def compare(run, pairs):
@@ -29,7 +29,12 @@ def compare(run, pairs):
         delta = np.array(row["rise_K"])-point["rise_K"]
         allowance = np.array(row["radius_K"])+point["radius_K"]
         i = int(np.argmax(abs(delta)))
-        results.append(dict(width_m=width, at_s=float(run[0][i]), delta_K=float(delta[i]),
+        comparison = row["point_comparison"]
+        matched = np.array(comparison["matched_change_K"])
+        j = int(np.argmax(abs(matched)))
+        results.append(dict(matched_K=float(matched[j]), matched_at_s=float(run[0][j]),
+                            matched_radius_K=max(comparison["matched_radius_K"]),
+                            delay_bound_s=comparison["mean_delay_bound_s"], width_m=width, at_s=float(run[0][i]), delta_K=float(delta[i]),
                             maximum_tail_K=float(max(allowance)),
                             steady_ratio=row["steady_gain"]/point["steady_gain"]))
     return results

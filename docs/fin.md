@@ -669,3 +669,53 @@ fin_pair 可按整数时钟一次计算全网格的阶跃及斜坡响应，再�
 未使用远端观测评分。128 组宽度镜像下，两次最大绝对变化分别在
 726.8 与 409.2 秒。首组 3 毫米例减到 64 组镜像变化约 2.19 微开尔文，
 在镜像半径内。未计浮点舍入，未据此识别真实测区。
+
+### Separate footprint gain and delay / 分开测区增益与延迟
+
+```sh
+python -Werror -m benchmarks.fin_footprints ../50ss1.csv ../50ss2.csv --pairs 128
+python -Werror -m benchmarks.fin_footprints ../50ss1.csv ../50ss2.csv --pairs 128 --emit .004 | os-physics - --fields point_comparison/matched_change_K/103
+```
+
+With compare_point=true return the point response and the finite
+response minus the point response scaled by the ratio of steady gains.
+All responses are rises above ambient. For the inputs above and a 4 mm
+far footprint, matching the steady gains changes the largest absolute
+differences from 34.714 and 33.698 mK to 10.435 and 10.341 mK at
+20.6 and 19.6 s. Even in this idealisation gain alone does not reproduce
+the transient. These widths are hypothetical.
+
+Normalise both impulse responses to unit mass. When b<a the finite
+response follows the point response through the normalised width
+filter above. When a<b the point response follows the finite response
+through the same filter with the widths swapped. Its mean delay at
+zero loss is D=|a²−b²|/(6α), by expansion at s=0. Loss multiplies
+the density by a decreasing exponential before normalisation, so
+the mean cannot increase. For a ramp from ambient a wider far sensor
+therefore gives a nonnegative matched change and a narrower sensor a
+nonpositive one. The late unit ramp at zero loss approaches (b²−a²)/(6α).
+
+For the earlier response let G be its steady gain and P the sum of
+point image peak bounds averaged over its subspans. The intervening
+width filters have mass at most one. The normalised output derivative
+is bounded by the running input slope extrema including zero, extended
+by the signed initial step times P/G on the corresponding side.
+Multiply by D and the finite steady gain to bound the nominal matched
+change, reversing signs if the finite sensor follows the point sensor.
+A continuous input error e costs at most 2e times the finite gain
+times min(1,DP/G). This follows from the earlier kernel's absolute
+variation ≤2P. The same error drives both models. matched_radius_K
+includes that contribution and both image truncations. Identical
+footprints cancel exactly. Rounding remains excluded.
+
+启用 compare_point 后比较相对环境的温升。将点响应按稳态增益比
+缩放，再从有限测区响应中扣除。4 毫米例两条记录最大差由 34.714
+和 33.698 毫开尔文降到 10.435 和 10.341 毫开尔文，出现在 20.6
+和 19.6 秒。只改增益仍未消除瞬态差异。
+
+两核归一化后，远端较窄时有限测区响应等于点响应再经宽度滤波，
+远端较宽时顺序相反。无损时该滤波平均延迟为 |a²−b²|/(6α)，
+有损时按递减指数重新加权，平均延迟只减不增。对先行响应，以输入
+斜率极值和首值阶跃给出变化率界，再乘平均延迟上界及有限测区稳态
+增益。共同输入误差按先行核总变差给界，与两项镜像误差一并计入。
+等宽时差值严格抵消，未认证舍入。
