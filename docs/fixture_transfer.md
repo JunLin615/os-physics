@@ -1455,3 +1455,47 @@ n=4/8/16 时 35/99/318 个受力节点中 8/16/32 个需直接取温。
 保护前采样逆流为 10.206 / 3.161 / 1.297 nW，保护后为零。但 n=16
 时局部绝对差之和从 0.651 增至 0.778 µW。上述为离散 P1 温场的求积和，
 未认证逆流量值或新热平衡。
+
+## Moving zero lines after a bath step / 浴温阶跃后的移动零线
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_bathstep
+python -m benchmarks.fixture_bathstep --steps 16 --duration-s .002
+```
+
+Keep pressure fixed and start from the same standard P1 temperature.
+Only the extra shoe sink changes bath, from 299.02 to 299.98 K. Keep
+the 10 µW heater, 300.1 K top and 299.02 K background. Use 2.4 MJ/(m³ K)
+lumped by equal shares of each tetrahedron. At each backward Euler step
+solve again until the new temperature selects the same direct supports
+as the solve. Report cycles or iteration exhaustion as unresolved.
+Agreement of one set does not imply uniqueness. Recompute direct P1
+at the same time steps and independently evolve its deviation from
+steady state by a matrix exponential on the free nodes.
+
+冻结压力，从同一正向 P1 温场起步。仅将鞋面附加热沉的浴温从 299.02
+变至 299.98 K，保持 10 µW 热源、300.1 K 顶面和 299.02 K 背景。
+体热容 2.4 MJ/(m³ K)，四面体各节点均分。每个后向欧拉步重复求解至
+新温场选出的直接取温支撑与求解时一致，循环或次数耗尽记未决。
+单一自洽集合不能证明唯一性。同时间步复算直接 P1，并用自由节点矩阵
+指数独立推进其相对稳态的偏差。
+
+With n=4, a 5 ms step finds no loaded supports touching zero after the
+first step. With 125 µs steps the set changes at step 5 without changing
+its count (8), then shrinks to 6 at step 10. Counts alone miss the
+earlier change. These are sampled updates, with no event-time guarantee.
+
+n=4、步长 5 ms 时，第一步结束后已无受力支撑触零。步长 125 µs
+时，第 5 步集合变化但数量仍为 8，第 10 步才减为 6，仅看数量会漏掉
+较早的变化。上述为离散采样，未保证事件时刻。
+
+At 20 ms, direct exponential evolution gives 112.882 µW extra cooling.
+With 2/4/8 steps the direct maximum nodal time error is 1512 / 757 /
+376 µK, much larger than the same-step change to protected averaging
+(4.93 / 4.73 / 4.35 µK). The comparison excludes pressure changes,
+spatial error and measurements.
+
+20 ms 时直接矩阵指数给 112.882 µW 附加散热。2/4/8 步时直接解的
+最大节点时间误差为 1512 / 757 / 376 µK，显著大于同步长改用保护平均
+的变化（4.93 / 4.73 / 4.35 µK）。本对照不含压力变化、空间误差和实测。
