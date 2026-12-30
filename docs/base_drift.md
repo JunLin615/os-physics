@@ -3207,3 +3207,42 @@ q=7 时，含尾项的双脉冲最坏范数，单加密梁长为 5.248 nm，
 单加密截面为 5.532 nm，联合为 10.885 nm。只做单项都漏掉越限。
 七阶已用作上次留出，此处分解沿用该结果。低阶矩阵与高斯求积子块
 对比仅核查装配。尚无舍入或连续体误差保证，未经实测。
+
+### A predeclared reversal / 预先登记的反向脉冲
+
+[Protocol fixed before computing this drive · 计算前登记](https://github.com/JunLin615/os-physics/issues/94#issuecomment-8213154229)
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_reversal
+python -Werror -m benchmarks.base_probe_reversal --control
+for drive in full reduced; do
+  python -Werror -m benchmarks.base_probe_reversal --emit "$drive" | os-physics --analysis base_history - --fields count,relative_probes
+done
+```
+
+On y only, linearly interpolate (0,+1,0,−1,0,0) m/s² at
+(0,3,6,9,12,40) ms. The two lobes cancel impulse. Keep the previously
+selected 172 modes of (10,5,5), 480 Pa addition along z, damping,
+5 ms lag, tip patch and both windows fixed. The Euclidean y,z errors
+against full (14,7,7) are 3.356 and 8.738 nm. Both meet the prespecified
+10 nm limit. In window two the y error consists of +1.107 nm from
+truncation and +7.629 nm from the change in spatial degree. The prior
+two-pulse failure at 10.885 nm remains. This synthetic holdout is now
+used and gives no continuum bound.
+
+The separate installed control uses an isotropic P1 mesh (6,3,3) and a
+point at (0.2,0.08,0.06) m. Comparing 172 with all 288 modes gives
+0.0360 and 0.0122 nm errors. All components lie within the reported
+modal bounds. The material and observable differ from the Ritz study.
+
+仅沿 y 在 (0,3,6,9,12,40) ms 给定 (0,+1,0,−1,0,0) m/s²，
+线性连接，正反冲量抵消。固定先前选定的 (10,5,5) 前 172 阶、
+沿 z 附加刚度 480 Pa、阻尼、5 ms 滞后、端面测区和两窗。对完整
+(14,7,7) 的 y,z 欧氏误差为 3.356、8.738 nm，均通过预设 10 nm。
+第二窗沿 y 截断项 +1.107 nm，空间阶次变化项 +7.629 nm。
+保留原双脉冲 10.885 nm 失败。该合成留出已经使用，未界定连续体误差。
+
+安装版独立对照使用各向同性 P1 网格 (6,3,3)，测点 (0.2,0.08,0.06) m。
+172 阶对全部 288 阶的误差为 0.0360、0.0122 nm，各分量均在给出的
+模态界内。材料和观测量均与 Ritz 对照不同。
