@@ -8,6 +8,7 @@ from os_physics.monitor_bracket import _round
 from os_physics.project import loads
 from .shoe_clock_flow import inherited_runs, retime
 from .shoe_disjoint_flow import bounds
+from .shoe_source_balance import balance
 from .shoe_work_locations import controls, _inequalities, _polynomials, spans
 from .shoe_work_overlap import _flow
 from .shoe_work_rates import minimum
@@ -112,10 +113,15 @@ if __name__ == "__main__":
     parser.add_argument("--offset-fm", type=Q, default=0)
     parser.add_argument("--lags", nargs=2, type=Q, required=True)
     parser.add_argument("--divisions", type=int, default=1)
+    parser.add_argument("--rounded-caps", action="store_true")
     args = parser.parse_args()
-    runs, histories, flags = inherited_runs(*(loads(getattr(args, k).read_text())
-                                            for k in ("reference", "trial", "before", "after")))
+    inputs = [loads(getattr(args, k).read_text()) for k in ("reference", "trial", "before", "after")]
+    runs, histories, flags = inherited_runs(*inputs, rounded_caps=args.rounded_caps)
+    marked = set().union(*flags.values())
+    result_balance = [balance(report["history"][-1], {i for s, i in marked if s == side})
+                      for side, report in enumerate(inputs[:2])]
     result = sweep(*runs, Q(args.tolerance_fm, 10**15), args.depth, args.lags,
                    divisions=args.divisions, shift=args.offset_fm/10**15)
-    print(json.dumps(dict(**result, histories=histories, flags={k: sorted(v) for k, v in flags.items()}),
-                     allow_nan=False))
+    result.update(histories=histories, flags={k: sorted(v) for k, v in flags.items()},
+                  rounded_caps=args.rounded_caps, balance=result_balance)
+    print(json.dumps(result, allow_nan=False))

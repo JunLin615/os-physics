@@ -16,36 +16,45 @@ def _rational(vector):
     return [tuple(Q(*to_rational(x)) for x in v._mpi_) for v in vector]
 
 
-def _step(iv, state, row, radius):
-    a, b = map(iv.mpf, row["cap_Pa"])
+def _cap(iv, value, rounded):
+    if value < 0:
+        raise ValueError("negative friction radius")
+    x = _cell(iv, value, rounded)
+    return _clip(iv, x, iv.mpf(0), x.b)
+
+
+def _step(iv, state, row, radius, rounded):
+    a, b = [_cap(iv, x, rounded) for x in row["cap_Pa"]]
+    rim = iv.mpf([min(radius.a, b.a), min(radius.b, b.b)])
     v = [_cell(iv, x, True) for x in row["change_Pa"]]
     if b == 0 or radius == 0:
         return "zero", [iv.mpf(0)]*2, iv.mpf(0)
+    if rim.a == 0 or (a.a == 0 and a.b > 0):
+        return "uncertain_zero", None, None
     if a == 0:
         norm = iv.sqrt(sum(x**2 for x in v))
         if norm.a > b:
-            rim = min(radius, b)
             return "closing", [rim*x/norm for x in v], rim
         if norm.b > b:
             return "uncertain_exit", None, None
         status, end = "stick", v
     else:
-        status, end = _end(iv, state, v, a, b, rim_cap=min(radius, b))
+        status, end = _end(iv, state, v, a, b, rim_cap=rim)
         if end is None:
             return status, None, None
         if status == "slip":
-            return status, end, min(radius, b)
+            return status, end, rim
     # Only a drop in cap can project a sticking exit.
-    if radius < b:
+    if radius.a < b.b:
         norm = iv.sqrt(sum(x**2 for x in end))
-        if norm.a > radius:
+        if norm.a > radius.b:
             return "projected", [radius*x/norm for x in end], radius
-        if norm.b > radius:
+        if norm.b > radius.a:
             return "uncertain_projection", None, None
     return status, end, None
 
 
-def propagate(strokes):
+def propagate(strokes, *, rounded_caps=False):
     """Forward intersections until a gap, uncertain transition or conflict."""
     iv = MPIntervalContext()
     iv.prec = 192
@@ -53,13 +62,13 @@ def propagate(strokes):
     start = 0
     for i, row in enumerate(strokes):
         target = [_cell(iv, x, True) for x in row["initial_Pa"]]
-        a = iv.mpf(row["cap_Pa"][0])
+        a = _cap(iv, row["cap_Pa"][0], rounded_caps)
         if not i or previous["leg"]+Q(previous["fraction"][1]) != row["leg"]+Q(row["fraction"][0]):
             status, end, rim = "start", None, None
         elif state is None:
             status, end, rim = "restart", None, None
         else:
-            status, end, rim = _step(iv, state, previous, a)
+            status, end, rim = _step(iv, state, previous, a, rounded_caps)
         if end is None:
             start = i
             state = target
@@ -69,7 +78,7 @@ def propagate(strokes):
             state = [_clip(iv, x, y.a, y.b) for x, y in zip(end, target)]
         if state is not None:
             norm = iv.sqrt(sum(x**2 for x in state))
-            if norm.a > a or (rim is not None and (norm.b < rim or norm.a > rim)):
+            if norm.a > a.b or (rim is not None and (norm.b < rim.a or norm.a > rim.b)):
                 status, state = "radius", None
             elif rim is not None:
                 # Contract each component using the other and the rim.
@@ -95,13 +104,13 @@ def key(position, leg, nodes, row):
             tuple(row["change_Pa"]), tuple(row["cap_Pa"]), row["stiffness_Pa_m"])
 
 
-def links(motion):
+def links(motion, *, rounded_caps=False):
     lookup = {}
     traces = []
     for point, _, data in replay(motion):
         strokes = data["strokes"]
         chain = []
-        for stroke, (link, cells) in zip(strokes, propagate(strokes), strict=True):
+        for stroke, (link, cells) in zip(strokes, propagate(strokes, rounded_caps=rounded_caps), strict=True):
             index = key(point, stroke["leg"], stroke["nodes"], stroke)
             lookup.setdefault(index, []).append((link, cells))
             chain.append(link)
