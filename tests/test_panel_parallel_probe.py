@@ -12,6 +12,29 @@ class ParallelProbe(unittest.TestCase):
         with self.assertRaises(ValueError):
             average([0.], [])
 
+    @patch("benchmarks.panel_parallel_probe.models")
+    def test_unequal_weight_keeps_mean_and_refits_columns(self, models):
+        def quadratic(record, both):
+            lag = record["fits"][0]["lag_s"]
+            y = F(lag)**2
+            return {}, [dict(hypothesis=0, method="square", table={"c": [1, y, 2*y]},
+                             terms=[(y, 3*y)], timing=dict(lag_s=lag, jump_s=.009, cutoff_s=.05))]
+        models.side_effect = quadratic
+        record = pulses()[0]
+        for w in (0., .25, .75, 1.):
+            row = parallel(record, .001, False, w)[1][0]
+            a, b = row["calibration_lags_s"]
+            self.assertAlmostEqual(b-a, .002)
+            self.assertAlmostEqual(w*a+(1-w)*b, .003)
+            value = F(w)*F(a)**2+(1-F(w))*F(b)**2
+            self.assertEqual(row["table"]["c"], [1, value, 2*value])
+            self.assertEqual(row["terms"], [[value, 3*value]])
+        for w in (-.01, 1.01, float("nan")):
+            with self.assertRaises(ValueError):
+                parallel(record, .001, False, w)
+        with self.assertRaises(ValueError):
+            parallel(record, .002, False, .25)
+
     def test_one_spacing_for_both_experiments(self):
         record = pulses()[0]
         record["pulse"]["times_s"] = [.02, .06, .1]
