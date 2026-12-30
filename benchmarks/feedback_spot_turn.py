@@ -69,13 +69,27 @@ def turn(n, seed, h=.0001, *, moving=True, optical=None, curved=False):
         return np.r_[60*(watts*deposit(t, n, basis, curved=curved)[0]-K @ (t-300)), np.linalg.det(60*J)]
 
     fit = root(residual, seed, tol=1e-10)
+    attempts = []
+
+    def record(eps):
+        attempts.append(dict(eps=eps, success=bool(fit.success), message=str(fit.message),
+                             candidate=fit.x.tolist(), scaled_residual=fit.fun.tolist()))
+
+    record(None)
+    # The outer Jacobian differences a determinant already formed from
+    # differenced optical loads. Retry a stalled near-root with a wider
+    # outer stencil. Keep the physical derivative h and acceptance fixed.
+    if (not fit.success and fit.status in (4, 5) and fit.x[3] > 0
+            and np.max(abs(fit.fun)) <= 1e-6):
+        fit = root(residual, seed, tol=1e-10, options={"eps": 1e-10})
+        record(1e-10)
     t, watts = fit.x[:3], float(fit.x[3])
-    if not fit.success or max(abs(fit.fun)) > 1e-6 or watts <= 0:
-        raise RuntimeError(f"unresolved candidate: {fit.message}")
+    if not (fit.success and np.isfinite(fit.x).all() and np.max(abs(fit.fun)) <= 1e-6 and watts > 0):
+        raise RuntimeError(f"unresolved candidate: {fit.message}, attempts={attempts}")
     load, report, rays, temperatures = deposit(t, n, basis, curved=curved)
     report["intercepted_W"] *= watts
     report["missed_W"] *= watts
-    report.update(n=n, curved=curved, moving=moving, h_K=h, candidate_K=t.tolist(), incident_W=watts,
+    report.update(solver_attempts=attempts, n=n, curved=curved, moving=moving, h_K=h, candidate_K=t.tolist(), incident_W=watts,
                   curved_fraction=curved_edge(np.einsum("i,ijk->jk", t-300, basis), 0.),
                   residual_W=(watts*load-K @ (t-300)).tolist())
     J = jacobian(t, watts, n, basis, h, curved=curved)
