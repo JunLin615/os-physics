@@ -4520,3 +4520,42 @@ pulse_history，也在给定运动上重建代表脉冲，先核对 replay_minus
 outside 低于闭区间取负差，高于取正差，区间内为零，不加容差。
 仍须检查迭代收敛、配对标志与容量超限。局部一致不能认证配对、反馈误差
 或网格收敛。
+
+### Same moving heat, two thermal grids / 同一移动热源的两网格差
+
+After the previous cycle (five saves), use the same path
+and report. The three trial integers are layers per body, plane divisions
+per side and contact steps **per leg**. The baseline comes from the report.
+
+```sh
+python -Werror -m benchmarks.shoe_partner_local_history ../motion59.json \
+  --match-rebalance ../balance59.json --resolution 8 --trial 8 3 2
+```
+
+Repeat with 12 2 2 or 8 2 4. Read trial_minus_baseline at each leg end.
+The paired stroke, work, time and deposition point are common. Each
+model retains its own contact matrices. Interpolate the surface response
+onto a uniform grid whose count is the least common multiple of the two
+counts. The common diagonal orientation preserves piecewise linear hats.
+Use the analogous common time grid. In substep j of g (zero-based),
+replace the original exponent z by z/g and multiply the output map by
+exp(z (g−1−j)/g). Stack both banks with opposite output signs before
+bounding the response to a stroke. Large coprime counts can be costly.
+
+In exact arithmetic each insulated system stores the same total input,
+so its difference is zero. storage_zero_included checks each **numerical**
+interval without slack. False flags reveal that modal arithmetic and
+integration errors are not enclosed. Keep these raw intervals even if
+the differences are tiny. This is a conditional numerical comparison
+on one frozen path, with no bound on feedback or discretization error.
+
+沿用五帧同一路径及报告。trial 依次为两体各自的厚度层数、每边网格数、
+每段接触步数，另可试 12 2 2 或 8 2 4。取试验减基准。每个配对滑移片
+共用功、时刻及位置。两侧各保留原接触矩阵，按面内及时间计数各自的
+最小公倍数细分。三角形对角线同向，故两套分片线性响应均能在公共
+网格表示。时间子段需计入到原段末的剩余衰减，见上式。先把两套输出
+反号拼合，再对每片响应求界。互质大计数成本可能很高。
+
+绝热两体的累计总储能差解析为零。storage_zero_included 逐段检查数值
+区间是否包含零，不加容差。漏零表示未包住模态运算和积分误差，保留
+原区间。此处仅对冻结运动作条件数值比较，未认证反馈或离散误差。
