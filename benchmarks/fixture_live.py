@@ -37,7 +37,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
               frozen=False, exponential=False, snapshots=None, max_iterations=12, tolerance_K=1.e-9,
               density=None, alpha_per_s=0., beta_s=0., max_updates=16, pressure_depth=None,
               impulse_depth=None, defect_tolerance_N=None, heat_depth=None, heat_order=None,
-              heat_space_order=None, front_depth=0, heat_moments=False, local_heat=False):
+              heat_space_order=None, front_depth=0, heat_moments=False, local_heat=False,
+              max_front_depth=None):
     """Iterate pressure with implicit Euler or use frozen cooling and exponential samples."""
     if (mass not in ("lumped", "consistent") or type(frozen) is not bool
             or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
@@ -51,6 +52,9 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         raise ValueError("heat moments require a heat integration depth")
     if type(front_depth) is not int or front_depth < 0 or (front_depth and heat_space_order is None):
         raise ValueError("front depth requires spatial heat integration")
+    if max_front_depth is not None and (not local_heat or heat_space_order is None
+                                        or type(max_front_depth) is not int or max_front_depth < front_depth):
+        raise ValueError("adaptive front needs local spatial heat and max depth >= start depth")
     if heat_space_order is not None:
         if heat_order is not None or type(heat_space_order) is not int or heat_space_order < 2:
             raise ValueError("specify only one heat integration order, spatial order >= 2")
@@ -138,6 +142,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         result["heat_order"] = heat_order
     if heat_space_order is not None:
         result.update(heat_space_order=heat_space_order, front_depth=front_depth)
+    if max_front_depth is not None:
+        result.update(max_front_depth=max_front_depth, heat_depth=heat_depth, front_checks=[])
     if "cut_order" in run:
         result.update(cut_order=run["cut_order"], tolerance_N=run["tolerance_N"])
     if pressure_depth is not None:
@@ -219,6 +225,9 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                 break
             record(step, updated[1].sum())
             continue
+        if max_front_depth is not None:
+            depth = front_depth
+            operator = partial(temporal_robin, depth=depth)
         rhs = load+C @ t/dt
         guess = t
         # Seed each coupled step with the previously accepted endpoint pressure.
@@ -245,6 +254,33 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                 exchange = {}
                 if order is not None:
                     energy = dt*(robin @ new+history_load)
+                    if max_front_depth is not None:
+                        bounds = heat(last_shoe, shoe, last_rate, t, new, counts, dt,
+                                      heat_depth, local=True)
+                        ids = np.asarray(bounds["node_ids"], dtype=int)
+                        lo, hi = np.asarray(bounds["nodal_J"]).T
+                        outside = ids[~((lo <= energy[ids]) & (energy[ids] <= hi))]
+                        total_ok = bool(bounds["lower_J"] <= energy.sum() <= bounds["upper_J"])
+                        result["front_checks"].append(dict(
+                            step=step, iteration=iteration, depth=depth, total_inside=total_ok,
+                            outside_ids=outside.tolist(), inverted_ids=bounds["inverted_ids"],
+                            tilt_nrad=tilt, moving_heat_J=energy.sum()))
+                        if bounds["inverted_ids"] or bounds["lower_J"] > bounds["upper_J"]:
+                            result.update(unresolved="inverted heat interval", failed_step=step)
+                            break
+                        if len(outside) or not total_ok:
+                            if depth == max_front_depth:
+                                result.update(unresolved="front depth exhausted", failed_step=step)
+                                break
+                            # Reuse the rejected trial only as a predictor.
+                            # t, previous, last_shoe and last_rate stay at the accepted step.
+                            depth += 1
+                            operator = partial(temporal_robin, depth=depth)
+                            old, robin = operator(last_shoe, shoe, last_rate, dt, counts, order)
+                            history_load = old @ t
+                            guess = new
+                            continue
+                        exchange["accepted_front_depth"] = depth
                     exchange["moving_heat_J"] = energy.sum()
                     if local_heat:
                         exchange["moving_nodal"] = energy
@@ -306,6 +342,7 @@ if __name__ == "__main__":
     parser.add_argument("--local-heat", action="store_true")
     parser.add_argument("--heat-moments", action="store_true")
     parser.add_argument("--front-depth", type=int, default=0)
+    parser.add_argument("--max-front-depth", type=int)
     rule = parser.add_mutually_exclusive_group()
     rule.add_argument("--heat-order", type=int)
     rule.add_argument("--heat-space-order", type=int)
@@ -339,5 +376,5 @@ if __name__ == "__main__":
                                 defect_tolerance_N=args.defect_tolerance_N, heat_depth=args.heat_depth,
                                 heat_order=args.heat_order, heat_space_order=args.heat_space_order,
                                 front_depth=args.front_depth, heat_moments=args.heat_moments,
-                                local_heat=args.local_heat)
+                                local_heat=args.local_heat, max_front_depth=args.max_front_depth)
                 print(json.dumps(row, allow_nan=False), flush=True)
