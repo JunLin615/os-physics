@@ -5123,3 +5123,29 @@ arithmetic 在所存值两侧各放宽实际各步变化绝对值之和。with_b
 各方向投影半径，仅方向组时间另加映射后半窗宽。两者均与所存方向时间
 区间求交后检验三阶矩。该诊断丢失相关性，仅描述此次复算，未证明上游
 方向盒有效，也不估计其他输入的舍入。
+
+### Can the direction box itself hold a joint mean? / 方向盒本身能容纳联合均值吗？
+
+```sh
+for name in insulated shifted; do
+  python -Werror -m benchmarks.shoe_direction_simplex "../$name.json" "../$name-motion.json"
+done
+```
+
+Before clipping, check the three saved barycentric intervals against the
+sum-one plane. Vertices lie on two independent box faces, even for a point
+or line segment. Keep negative weights if the box permits them. For each
+coordinate intersect with the rational chord enclosure over the saved
+mean-time interval. Check the sum again. Use the remaining polygon's
+vertices crossed with the two time endpoints to bound the cubic moments.
+Two weights and the sum fix the third. Report only the first exclusion
+per piece, keeping singular systems and inconclusive tests separate.
+All stored coefficients are treated as exact. This checks compatibility
+of the box and chart, independent of the chosen deposit or work magnitude.
+
+裁剪前先检查三个重心区间与和为一平面是否相交。交集顶点至少落在两个
+独立盒面上，线段与单点也适用。不排除盒内负权。按所存平均时刻区间和
+分式轨迹的弦外包逐分量取交，再验总和。取交多边形顶点与两个时间端点
+组合，以前两权和总和确定第三权，检验三阶矩。每片只报首次排除，单列
+秩亏和未决。所存系数视为精确值，只核对方向盒与轨迹是否兼容，未约束
+实际沉积点或功的大小。
