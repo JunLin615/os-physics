@@ -3924,3 +3924,36 @@ axial cells, both integrated traces fall short and the center still
 differs by 0.274 MPa. Keep the local sign unresolved under refinement.
 弱平衡为 350 N。轴向六格对齐热折点后两侧恢复力仍偏低，中心差约
 0.274 MPa。粗网格角区出现反号，不能据此判定局部拉压或空间收敛。
+
+### Independent brick sections / 独立六面体截面
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_brick`.
+Same synthetic rod, source knots, gravity, traction, clamp and rectangles.
+The comparison uses tensor quadratic hexahedra with the same nodal lattice
+as the tetrahedral model. It builds the isotropic weak form from products
+of 1D derivative and mass integrals. Three-point Gauss rules split at
+temperature knots integrate the loads and stiffness. One-sided derivatives
+and partial face integrals recover the stress independently of the tetrahedral
+transfer and section clipper. weak_N sums each half's interface residual.
+
+下表用相同合成杆、热折点、重力、端面力、固定端和测区。张量二次六面体与
+四面体模型共享节点位置。由一维导数和质量积分张量积组装，三点高斯积分
+在热折点处分段。单侧导数与部分面域积分独立于四面体传热与裁切。
+weak_N 为两半杆各自界面节点残量之和。列定义同上。
+
+| grid | full N | center MPa | corner MPa | clamp MPa |
+|---|---|---|---|---|
+| 2×1×1 | 458.59 / 8.79 | 2.054 / 0.643 | 7.104 / −0.481 | −2.660 |
+| 4×1×1 | 426.28 / 241.28 | 4.399 / 2.241 | 4.158 / 2.576 | −5.253 |
+| 2×2×2 | 453.23 / 6.46 | 2.690 / 0.616 | 6.358 / −0.492 | −2.597 |
+| 4×2×2 | 425.70 / 239.01 | 4.292 / 2.303 | 4.221 / 2.474 | −4.969 |
+| 6×2×2 | 371.44 / 313.95 | 3.710 / 3.066 | 3.716 / 3.217 | −5.430 |
+| 6×4×4 | 374.23 / 311.21 | 3.552 / 3.164 | 3.911 / 3.077 | −4.534 |
+| 12×4×4 | 366.42 / 324.05 | 3.388 / 3.298 | 3.914 / 3.189 | −4.220 |
+
+The cold axial means agree with the analytic values within 4e−8 Pa.
+The hot weak resultants remain ±350 N but all five shared grids disagree
+on the sign at the clamped corner. Neither discretization establishes
+the continuum sign or bounds the spatial error.
+冷杆轴向均值误差小于 4e−8 Pa。热杆弱反力仍为 ±350 N，但五组共同网格
+夹持角区均与四面体反号。两种离散都未给出连续体符号或空间误差界。
