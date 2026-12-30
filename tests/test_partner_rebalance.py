@@ -37,7 +37,7 @@ class Rebalance(unittest.TestCase):
         self.assertLess(abs(b["reverse_difference_J"]), 1e-15)
 
     def test_invalid_controls(self):
-        for options in (dict(passes=0), dict(tolerance_N=np.inf), dict(tolerance_K=-1.)):
+        for options in (dict(passes=0), dict(contact_steps=True), dict(tolerance_N=np.inf), dict(tolerance_K=-1.)):
             with self.assertRaises(ValueError):
                 study([], **options)
 
@@ -94,3 +94,27 @@ class Rebalance(unittest.TestCase):
         for ratios in ([[1]], [[0], [1]], [[-1, 3]]*2, [[True]]*2, [[np.nan]]*2):
             with self.assertRaises(ValueError):
                 pulse(bank, ratios)
+
+    def test_grouped_motion_heat(self):
+        from benchmarks.shoe_partner_rebalance import pulse, weighted_snapshots
+
+        bank = dict(source=np.array([[.5], [.5]]), dt=.1, contact=np.array([[1.], [4.]]))
+        out = pulse(bank, [[0., 0., 2., 2.]], 2)
+        np.testing.assert_array_equal(out["source"], [[0.], [1.]])
+        np.testing.assert_array_equal(out["contact"], bank["contact"])
+        self.assertEqual(out["dt"], .1)
+        with self.assertRaises(ValueError):
+            pulse(bank, [[0., 1., 2.]], 2)
+        settings = dict(depth=(2, 2), plane=1, plate_plane=2, bins=2, strip_order=2, cuts_m=())
+        rows = motion(.002, "reset")
+        for shape in (None, [[0., 2.]]*4):
+            T, metric, exchange, residual, _, _, info = weighted_snapshots(
+                rows, settings, cap_chord=True, power_ratios=shape, contact_steps=2)
+            self.assertEqual(len(T), len(rows))
+            self.assertLess(residual, 1e-15)
+            self.assertAlmostEqual(T[-1] @ metric.sum(axis=0), info["work_J"], delta=1e-15)
+            self.assertAlmostEqual(exchange, info["refined_J"], delta=1e-15)
+            if shape is None:
+                uniform = T
+            else:
+                self.assertGreater(abs(T-uniform).max(), 1e-9)

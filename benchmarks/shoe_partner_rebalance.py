@@ -7,7 +7,7 @@ import numpy as np
 from .shoe_partner_feedback import _motion, _fixed_residuals
 from .shoe_partner_moments import moments
 from .shoe_partner_return import snapshots, forward
-from .shoe_partner_face import hat, piece_basis, study as faces
+from .shoe_partner_face import hat, piece_basis, split_contact, study as faces
 from .shoe_partner_depth import spectral
 
 
@@ -31,14 +31,18 @@ def assign(pieces, plane, bins, *, cap_chord=False):
     return result
 
 
-def pulse(bank, ratios):
+def pulse(bank, ratios, group=1):
     """Hold each contact matrix, subdivide only the timing of its joules."""
     r = np.asarray(ratios)
     q = bank["source"]
-    if (r.ndim != 2 or len(r) != len(q) or not r.shape[1] or r.dtype.kind not in "iuf"
+    if (type(group) is not int or group < 1 or r.ndim != 2 or len(r)*group != len(q)
+            or not r.shape[1] or r.shape[1] % group or r.dtype.kind not in "iuf"
             or not np.isfinite(r).all() or np.any(r < 0)
             or not np.all(r.astype(float).sum(axis=1) == r.shape[1])):
         raise ValueError("one nonnegative finite unit-mean power profile per bin required")
+    # One unit-mean requirement per energy bin. Individual contact
+    # intervals may be entirely unpowered or absorb the whole bin.
+    r = r.reshape(len(q), -1)
     # Compress only exact repeats while preserving a common time step.
     cuts = np.nonzero(r[:, 1:] != r[:, :-1])[1]+1
     block = np.gcd.reduce(np.r_[cuts, r.shape[1]])
@@ -49,7 +53,7 @@ def pulse(bank, ratios):
                 contact=np.repeat(bank["contact"], n, axis=0))
 
 
-def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None):
+def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None, contact_steps=1):
     thermal, pieces = {}, {}
     case = faces({"path": rows}, thermal_capture=thermal, piece_capture=pieces,
                  work_moments=True, **settings)["cases"]["path"]
@@ -66,9 +70,13 @@ def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None):
         summary.update(pieces=len(active), missing=active.count(None),
                        over_capacity=sum(a["over_capacity"] for a in active if a is not None))
     q[:, -m:] = plate
+    if type(contact_steps) is not int or contact_steps < 1:
+        raise ValueError("positive integer contact steps required")
+    if contact_steps > 1:
+        bank = split_contact(rows, bank, settings["plane"], settings["plate_plane"], contact_steps)
     if power_ratios is not None:
-        bank = pulse(bank, power_ratios)
-        q = bank["source"]
+        bank = pulse(bank, power_ratios, contact_steps)
+    q = bank["source"]
     gain = spectral(bank["C"], bank["K"], bank["ids"], bank["contact"], bank["dt"], plate_size=m)
     summary["refined_J"] = float((gain*q).sum())
     T, metric, out, residual = forward(**bank)
@@ -79,10 +87,12 @@ def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None):
 def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
           bins=4, allocation=1, strip_order=6, cuts_m=(1e-5, 2e-5, 3e-5),
           passes=1, tolerance_N=1e-10, tolerance_K=1e-10, capture=None, weighted=False,
-          cap_chord=False, power_ratios=None):
+          cap_chord=False, power_ratios=None, contact_steps=1):
+    if type(contact_steps) is not int or contact_steps < 1:
+        raise ValueError("positive integer contact steps required")
     if type(cap_chord) is not bool or (cap_chord and not weighted):
         raise ValueError("cap chord requires weighted assignment")
-    if power_ratios is not None and not weighted:
+    if (power_ratios is not None or contact_steps != 1) and not weighted:
         raise ValueError("power profiles require weighted replay")
     if type(weighted) is not bool:
         raise ValueError("weighted must be boolean")
@@ -101,7 +111,8 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
     plate = moments(depth[1], plate_plane, False)[0]
 
     def heat(path):
-        data = (weighted_snapshots(path, settings, cap_chord=cap_chord, power_ratios=power_ratios)
+        data = (weighted_snapshots(path, settings, cap_chord=cap_chord,
+                                   power_ratios=power_ratios, contact_steps=contact_steps)
                 if weighted else snapshots(path, settings))
         T, metric, out, residual, n, _, case = data
         keys = ("reallocation_J", "bin_defect_J", "pieces", "missing", "over_capacity")
@@ -138,6 +149,8 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
         rows, T, means = live, new, updated
         if balanced:
             break
+    if contact_steps != 1:
+        settings["contact_steps"] = contact_steps
     if power_ratios is not None:
         settings["power_ratios"] = np.asarray(power_ratios).tolist()
     return dict(inputs=settings, weighted=weighted, cap_chord=cap_chord, reentry=rule,
@@ -159,6 +172,7 @@ if __name__ == "__main__":
     parser.add_argument("--lumped", dest="consistent", action="store_false")
     parser.add_argument("--cap-chord", action="store_true")
     parser.add_argument("--weighted", action="store_true")
+    parser.add_argument("--contact-steps", type=int)
     parser.add_argument("--power-witness", help="shoe_partner_power JSON, use final save")
     parser.add_argument("--save", help="new path for the final mechanical history")
     args = vars(parser.parse_args())
@@ -166,12 +180,16 @@ if __name__ == "__main__":
     if witness:
         with open(witness, encoding="utf-8") as stream:
             profile = json.load(stream)
-        if profile.get("contact_steps", 1) != 1:
-            parser.error("rebalancing requires a single contact operator per power bin")
+        steps = profile.get("contact_steps", 1)
+        if args["contact_steps"] is not None and args["contact_steps"] != steps:
+            parser.error("match witness contact steps")
+        args["contact_steps"] = steps
         if (not args["cap_chord"] or profile["bins"] != args["bins"]
                 or profile["allocation"] != args["allocation"]):
             parser.error("match witness bins and allocation and request --weighted --cap-chord")
         args["power_ratios"] = profile["saves"][-1]["power_ratios"]
+    if args["contact_steps"] is None:
+        args["contact_steps"] = 1
     path = args.pop("save")
     with open(args.pop("paths"), encoding="utf-8") as stream:
         data = json.load(stream)

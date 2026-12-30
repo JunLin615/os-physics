@@ -6,7 +6,7 @@ import numpy as np
 from scipy.linalg import block_diag, eigh
 from scipy.special import hyp1f1
 
-from .shoe_partner_face import study as faces
+from .shoe_partner_face import study as faces, split_contact
 from .shoe_partner_moments import moments
 from .shoe_partner_path_bound import full_load, phases
 from .shoe_partner_rebalance import assign
@@ -174,23 +174,6 @@ def replay(bank, weights, row, group=1):
         B[:n] = solve(C, B[:n], assume_a="pos")
         y = expm(B) @ y
     return y[:-1] @ weights.T
-
-
-def split_contact(rows, bank, plane, plate_plane, group):
-    """Refine contact quadrature while preserving coarse bin energy vectors."""
-    from .shoe_partner_face import chart
-    from .shoe_partner_temperature import clipped
-
-    ref, _ = chart(rows, plane)
-    opposite, basis = chart(rows, plate_plane)
-    for r in ref:
-        r["partner"]["platen_xyz_m"] = basis[:-4, :-4] @ r["partner"]["platen_xyz_m"]
-    stride = len(bank["source"])*group//(len(rows)-1)
-    contact = [.01*clipped(ref[:j+1], 4, interval=(k/stride, (k+1)/stride),
-                           plate_faces=opposite[0]["local_faces"])
-               for j in range(1, len(rows)) for k in range(stride)]
-    return dict(bank, contact=np.array(contact), dt=bank["dt"]/group,
-                source=np.repeat(bank["source"]/group, group, axis=0))
 
 
 def study(rows, *, bins=8, allocation=2, cap=2., panels=32, depth=(8, 8),
