@@ -11,7 +11,7 @@ from .base_probe_wave_drag import ACCEL, DRAG, EDGES, INITIAL, SIZE, TAU, TIMES,
 from .base_probe_wave_locus import tip
 
 
-def direct(n=12, k=2, order=20, step_us=25., edges=EDGES, *, slope_bounds=None, mirror=""):
+def direct(n=12, k=2, order=20, step_us=25., edges=EDGES, *, slope_bounds=None, mirror="", observe=None):
     """All tip nodes, three lag states per node. Bound assumes exact arithmetic."""
     edges = np.asarray(edges, float)
     if (edges.ndim != 1 or len(edges) < 2 or not np.all(np.diff(edges) > 0)
@@ -49,6 +49,8 @@ def direct(n=12, k=2, order=20, step_us=25., edges=EDGES, *, slope_bounds=None, 
         for index in range(count):
             steps += 1
             du, dv, ds = u, v, sensor
+            if observe is not None:
+                terms = [(du, dv, ds)]
             integral = sensor
             slope = np.zeros_like(sensor)
             for j in range(1, order+2):
@@ -59,10 +61,14 @@ def direct(n=12, k=2, order=20, step_us=25., edges=EDGES, *, slope_bounds=None, 
                     accel += change
                 du, dv, ds = (h/j*dv, h/j*accel, h/j*(du[dofs]-ds)/TAU)
                 if j <= order:
+                    if observe is not None:
+                        terms.append((du, dv, ds))
                     u, v, sensor = u+du, v+dv, sensor+ds
                     integral = integral+ds/(j+1)
                     if slope_bounds is not None:
                         slope += j*abs(ds)/h
+            if observe is not None:
+                observe(left, right, count, index, gate, terms)
             # The discarded coefficient equals the integrated defect up
             # to sign. The mechanical semigroup contracts in energy norm.
             energy += np.sqrt(du @ (K @ du) + dv @ (M @ dv))
