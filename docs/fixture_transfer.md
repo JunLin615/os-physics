@@ -1386,3 +1386,39 @@ n=4/8/16（倍率 1/2/4）最大节点温差 19.528 / 5.883 / 1.615 µK。
 n=4 时二次型为 3.206e−11 W K，估计上限 6.545e−11 W K。每档读取
 `weighted`，相邻字段为独立点采样对照。浮点估算不含压力反馈、力学
 误差和连续体不确定性。
+
+## Crossing the bath temperature / 跨浴温局部热流
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_reversal --planes 8 --orders 4 16
+```
+
+On the same synthetic 1 N uniform shoe, impose x−0.12 K in normalized
+coordinates. With h=1/8, ordinary averaging gives (2x+h)/3−0.12 K on
+the first cell. Integrating the resulting wrong-way flux from 0.1175
+to 0.12 gives 0.833333 µW. Even splitting at 0.12, Gauss orders 4 and
+16 report zero and 0.809819 µW. The crossing of the averaged field is
+different from the input crossing.
+
+同一合成均压鞋面总力 1 N，归一化坐标下给定温差 x−0.12 K。h=1/8
+时首格普通平均给 (2x+h)/3−0.12 K。积分 0.1175 至 0.12 的反向热流
+得 0.833333 µW。即使从 0.12 切分，四阶和十六阶高斯规则也只报零
+和 0.809819 µW。平均后的零点不同于输入零点。
+
+For each Q1 node j blend direct excess tᵢ with average uⱼ using fraction
+θⱼ of the average. Limit θⱼ to the minimum |tᵢ|/(|tᵢ|+|uⱼ|) over its
+loaded samples where uⱼ is nonzero and the signs differ, including zero
+tᵢ. One fraction per node conserves watts and gives a sum of positive
+semidefinite forms at frozen fractions. The limited samples show no
+reversal but the order-16 interpolation at 0.12 still gives 216.22 µW/N
+in magnitude. Thus a wrong-way interval remains. The support control
+turns averaging off for every basis touching the known crossing. All
+remaining supports have a single sign throughout this affine example.
+General zero sets and feedback with changing θ are untested.
+
+每个 Q1 节点 j 用比例 θⱼ 将均值 uⱼ 掺入原温差 tᵢ。当 uⱼ 非零且
+两者符号不同（含 tᵢ 为零），在支撑内受力点取 |tᵢ|/(|tᵢ|+|uⱼ|) 最小值
+限制 θⱼ。节点共享比例使瓦数守恒，冻结比例后的矩阵为半正定型之和。
+限制后采样点均无逆流，但十六阶在 0.12 处的插值绝对值仍为 216.22 µW/N，
+说明仍有逆流区间。支撑域对照关闭所有触及已知零点的基函数平均，其余
+支撑内此仿射场均同号。未检验一般零点集合或比例变化的反馈。
