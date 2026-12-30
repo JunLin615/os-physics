@@ -8,6 +8,7 @@ from scipy.sparse.linalg import splu
 
 from .fixture_cuts import quadrature
 from .fixture_events import consistent, exponential_samples
+from .fixture_impulse_heat import heat
 from .fixture_dynamic import advance, balance, defect, exposure, rest, vertical
 from .fixture_feedback import study
 from .fixture_flux import _tetra
@@ -35,7 +36,7 @@ def sample_events(history):
 def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
               frozen=False, exponential=False, snapshots=None, max_iterations=12, tolerance_K=1.e-9,
               density=None, alpha_per_s=0., beta_s=0., max_updates=16, pressure_depth=None,
-              impulse_depth=None, defect_tolerance_N=None):
+              impulse_depth=None, defect_tolerance_N=None, heat_depth=None):
     """Iterate pressure with implicit Euler or use frozen cooling and exponential samples."""
     if (mass not in ("lumped", "consistent") or type(frozen) is not bool
             or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
@@ -43,6 +44,9 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         raise ValueError("expected positive time, counts, tolerance and bath, and known mass")
     if type(exponential) is not bool or (exponential and not frozen):
         raise ValueError("matrix exponential requires frozen cooling pressure")
+    if heat_depth is not None and (type(heat_depth) is not int or heat_depth < 0
+                                   or density is None or frozen):
+        raise ValueError("moving heat requires nonnegative depth and dynamic pressure feedback")
     if defect_tolerance_N is not None and (impulse_depth is None or not 0 <= defect_tolerance_N < np.inf):
         raise ValueError("expected impulse depth and nonnegative imbalance tolerance")
     if impulse_depth is not None and (type(impulse_depth) is not int or impulse_depth < 0 or density is None):
@@ -83,7 +87,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                                             max_updates=max_updates)
         return u
 
-    shoe = edges = last_shoe = last_rate = None
+    shoe = edges = last_shoe = last_rate = last_t = None
 
     def contact(state):
         nonlocal shoe, edges
@@ -123,7 +127,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                       max_updates=max_updates)
 
     def record(step, reaction, **details):
-        nonlocal previous, last_shoe, last_rate
+        nonlocal previous, last_shoe, last_rate, last_t
         if candidate is not None:
             previous = candidate
             details["dynamic"] = diagnostics
@@ -138,6 +142,12 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                     details["impulse"] = impulse(last_shoe, shoe, last_rate, dt, impulse_depth)
                     details["balance"] = balance(rows[-1]["vertical"], details["vertical"], dt,
                                                    alpha_per_s, details["impulse"])
+            if heat_depth is not None:
+                if last_shoe is not None:
+                    details["shoe_heat"] = heat(last_shoe, shoe, last_rate, last_t, t, counts,
+                                                dt, heat_depth)
+                last_t = t
+            if heat_depth is not None or impulse_depth is not None:
                 field = speed.reshape(-1, 3)
                 velocity = dict(displacement_m=field[:len(coords)], mid_edges=edges,
                                 mid_displacement_m=field[len(coords):])
@@ -150,6 +160,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         H, force, _ = law
         theta = H @ t
         watts = .4*force*theta
+        if "shoe_heat" in details:
+            details["shoe_heat"]["endpoint_J"] = dt*watts.sum()
         rows.append(dict(time_s=step*dt, tilt_nrad=tilt, excess_K=(observe @ t).tolist(),
                          reaction_N=reaction, cooling_force_N=force.sum(),
                          outgoing_W=watts.clip(min=0).sum(), incoming_W=-watts.clip(max=0).sum(),
@@ -203,6 +215,9 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                                   for a, b in zip(rows, rows[1:]))/(2*steps)
         if density is not None:
             result["dynamic_exposure"] = exposure(rows, 0., rows[-1]["time_s"])
+            if heat_depth is not None:
+                result["shoe_heat"] = {key: sum(r["shoe_heat"][key] for r in rows[1:])
+                                       for key in ("lower_J", "upper_J", "endpoint_J")}
             if impulse_depth is not None:
                 result["defect"] = defect(rows, defect_tolerance_N)
                 result["impulse"] = {key: sum(r["impulse"][key] for r in rows[1:])
@@ -223,6 +238,7 @@ if __name__ == "__main__":
     parser.add_argument("--duration-s", type=float, default=.004)
     parser.add_argument("--pressure-depth", type=int)
     parser.add_argument("--impulse-depth", type=int)
+    parser.add_argument("--heat-depth", type=int)
     parser.add_argument("--defect-tolerance-N", type=float)
     parser.add_argument("--cut-order", type=int)
     parser.add_argument("--tolerance-N", type=float, default=1.e-11)
@@ -247,5 +263,5 @@ if __name__ == "__main__":
                                 exponential=args.exponential, density=args.density,
                                 alpha_per_s=args.alpha_per_s, beta_s=args.beta_s,
                                 pressure_depth=args.pressure_depth, impulse_depth=args.impulse_depth,
-                                defect_tolerance_N=args.defect_tolerance_N)
+                                defect_tolerance_N=args.defect_tolerance_N, heat_depth=args.heat_depth)
                 print(json.dumps(row, allow_nan=False), flush=True)

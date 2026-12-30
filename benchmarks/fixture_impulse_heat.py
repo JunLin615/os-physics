@@ -1,0 +1,103 @@
+"""Signed heat from the fixture's moving P2 contact and affine P1 temperature."""
+from math import lcm
+
+import numpy as np
+
+from .fixture_pressure import _controls, _children
+from .fixture_transfer import SIZE, basis
+
+
+def _weighted(a, b, c, start, end):
+    """Integral of [a+b*s+c*s²]+ [start+(end-start)*s]+ from zero to one."""
+    slope = end-start
+    cut = np.divide(-start, slope, out=np.zeros_like(start), where=slope != 0).clip(0, 1)
+    left = np.where(start > 0, 0., cut)
+    right = np.where(end > 0, 1., cut)
+    d = b*b-4*a*c
+    q = -.5*(b+np.copysign(np.sqrt(d.clip(min=0)), b))
+    r = np.divide(q, c, out=np.zeros_like(q), where=(d >= 0) & (c != 0))
+    t = np.divide(a, q, out=np.zeros_like(q), where=(d >= 0) & (q != 0))
+    low = np.clip(np.minimum(r, t), left, right)
+    high = np.clip(np.maximum(r, t), left, right)
+    total = 0.
+    for l, h in ((left, low), (low, high), (high, right)):
+        x, width = (l+h)*.5, h-l
+        y = start+slope*x
+        # The cubic product has no odd moments about the midpoint.
+        area = y*(a+x*(b+c*x))+width**2/12*(y*c+slope*(b+2*c*x))
+        total += width*area.clip(min=0)
+    return total
+
+
+def _refine(grid, n):
+    """Evaluate a nested P2 grid on the same triangular diagonals."""
+    p = (len(grid)-1)//2
+    if p == n:
+        return grid
+    x, y = np.meshgrid(np.arange(2*n+1), np.arange(4*n+1), indexing="ij")
+    ratio = 2*(n//p)
+    i, j = np.minimum(x//ratio, p-1), np.minimum(y//ratio, 2*p-1)
+    u, v = x/ratio-i, y/ratio-j
+    w = np.stack([1-np.maximum(u, v), np.minimum(u, v), abs(u-v)], axis=2)
+    matrices = _controls(grid).reshape(2, p, 2*p, 3, 3)
+    return np.einsum("...i,...ij,...j->...", w, matrices[(v > u).astype(int), i, j], w)
+
+
+def _limits(blocks, temperature):
+    # Average of triangle Bernstein degree-2 basis ij times P1 shape k
+    # is (1 + [i=k] + [j=k])/30. Each column sums to 1/3.
+    i, j = np.triu_indices(3)
+    weights = (1+np.eye(3)[i]+np.eye(3)[j])/30
+    values = blocks[:, :, i, j]
+    mean = values @ (3*weights)
+    def flow(sign):
+        start, end = sign*temperature
+        low = _weighted(*mean, start, end).sum(axis=1)/3
+        high = (_weighted(*values[..., None], start[:, None], end[:, None])*weights).sum(axis=(1, 2))
+        return low, high
+    lower, upper = flow(1)
+    inward_low, inward_high = flow(-1)
+    return np.array([lower-inward_high, upper-inward_low])
+
+
+def heat(start_nm, end_nm, rate_nm_s, start_K, end_K, counts, dt, depth):
+    """Shoe heat in J over one step. Temperature inputs are excess above shoe bath."""
+    data = np.asarray([start_nm, end_nm, rate_nm_s], float)
+    p = (data.shape[1]-1)//2 if data.ndim == 3 else 0
+    temps = np.asarray([start_K, end_K], float)
+    if (not p or data.shape != (3, 2*p+1, 4*p+1) or not np.isfinite(data).all()
+            or type(depth) is not int or depth < 0 or not 0 < dt < np.inf
+            or len(counts) != 3 or counts[0] != 5*counts[1] or counts[0] % 10 or min(counts) <= 0
+            or temps.shape != (2, np.prod(np.asarray(counts)+1)) or not np.isfinite(temps).all()):
+        raise ValueError("expected compatible fixture traces, positive step and nonnegative depth")
+    n = lcm(p, counts[0]//10)
+    a, b, rate = (_refine(grid, n) for grid in data)
+    pressure = np.array([_controls(g) for g in (a, dt*rate, b-a-dt*rate)])
+    x, y = np.meshgrid(np.linspace(.018, SIZE[0], n+1), np.linspace(0., SIZE[1], 2*n+1),
+                       indexing="ij")
+    points = np.column_stack([x.ravel(), y.ravel(), np.zeros(x.size)])
+    nodes = (basis(points, counts, "P1") @ temps.T).T.reshape(2, n+1, 2*n+1)
+    u, v = nodes[:, :-1, :-1], nodes[:, 1:, 1:]
+    theta = np.concatenate([np.stack([u, v, w], axis=-1).reshape(2, -1, 3)
+                            for w in (nodes[:, 1:, :-1], nodes[:, :-1, 1:])], axis=1)
+    children = _children()
+
+    def bounds(blocks, temperatures, level):
+        lohi = _limits(blocks, temperatures)
+        if level == depth:
+            return lohi.sum(axis=1)
+        a, b, c = blocks
+        controls = np.stack([a, a+.5*b, a+b+c])
+        mixed = (controls.min(axis=(0, 2, 3)) < 0) & (controls.max(axis=(0, 2, 3)) > 0)
+        result = lohi[:, ~mixed].sum(axis=1)
+        selected = np.flatnonzero(mixed)
+        for k in range(0, len(selected), 128):
+            ids = selected[k:k+128]
+            sub = children @ blocks[:, ids, None] @ children.transpose(0, 2, 1)
+            temp = children @ temperatures[:, ids, None, :, None]
+            result += .25*bounds(sub.reshape(3, -1, 3, 3), temp.reshape(2, -1, 3), level+1)
+        return result
+
+    scale = .4*1.e3*dt*SIZE[0]*SIZE[1]/(10*pressure.shape[1])
+    lo, hi = scale*bounds(pressure, theta, 0)
+    return dict(lower_J=lo, upper_J=hi, depth=depth)

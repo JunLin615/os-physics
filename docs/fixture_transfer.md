@@ -2059,3 +2059,41 @@ below 20 with sampled springs. Each also exceeds the illustrative
 一致热容二步与四步，正向 20.073088、20.073255 nrad，反向 20.038628、
 20.038792 nrad。原离散弹簧低于 20 nrad 的反向剖分也已超过 20。
 四组均超出示例 40 nN 步平均不平衡力容差，20 nrad 判定仍未决。
+
+### Heat exchanged during a moving contact step / 步内移动接触换热
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_live --density 2700 --steps 1 2 \
+  --plane 1 --layers 1 --mechanical-layers 1 --duration-s 6e-6 --heat-depth 7 --cut-order 12
+```
+
+For live dynamic pressure, `--heat-depth` enables an independent comparison
+of signed shoe heat in J, positive outward. Use P2 penetration quadratic
+in time, P1 temperature excess linear in time, and 0.4 W/(N K) times
+normal force. Reconstruct both on a common triangular grid. With λₖ a
+linear shape and Bᵢⱼ a quadratic Bernstein shape, the triangle average of
+λₖBᵢⱼ is (1 + [i=k] + [j=k])/30. Use these weights for the convexity
+bounds separately for each temperature node. Split at real roots of
+penetration and of nodal temperature excess, integrating cubic products
+with reversed bounds for negative temperatures relative to the bath.
+`endpoint_J` sums accepted endpoint flux times step length. Inspect the
+thermal residual too, as the last pressure iteration has finite accuracy.
+This diagnostic excludes background cooling, assumes the recorded time
+interpolants and uses floating-point arithmetic without directed rounding.
+A moving front can require work proportional to 4 to the specified depth.
+
+动态压力回传时指定 `--heat-depth`，独立对照鞋面有符号换热量（J，
+向外为正）。用空间 P2、时间二次压入量，空间 P1、时间线性温差，
+法向力每牛顿对应 0.4 W/K。两迹场在共用三角网格重建。每个一次形函数
+与二次 Bernstein 基函数的乘积均值按上式给出，以此权重对温度节点
+分别建立凸性界。按压入与节点温差各自的实根分段，温差负时交换
+上下界，积分三次乘积。`endpoint_J` 累加已接受端点的功率乘步长。
+压力迭代有有限误差，仍须检查热残差。排除背景散热，仅适用于指定
+插值轨迹，未外向舍入。移动前沿的计算量可随细分深度按 4 的幂增长。
+
+For two steps and consistent thermal capacity, endpoint heat is
+515.12264 pJ against a trajectory interval of 515.07812–515.09886 pJ.
+The small difference is specific to this synthetic coarse mesh.
+
+两步一致热容端点总热量 515.12264 pJ，轨迹区间为
+515.07812–515.09886 pJ。微小差值仅针对该合成粗网格。
