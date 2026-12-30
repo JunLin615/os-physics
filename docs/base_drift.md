@@ -6814,3 +6814,59 @@ unresolved. Bounds exclude floating point and assembly error.
 积分等于 −g′(0)，稳定二次因子给出闭式，另以稳定子空间核对。
 100 格次窗切向仍未决，10000 格降至 2.647 fm，32×4×4 原值至少偏
 .112 fm，第三窗仍未决。保留前述所有失败，未认证舍入和装配误差。
+
+### Uniform line probes in base_history / 原生均匀线探头
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_wave_side --emit |
+  os-physics --analysis base_history - --fields relative_probes
+```
+
+In a relative probe replace point_m with line_m (two distinct endpoint
+triples in metres) and normal (a unit normal to the plane containing the
+line). The existing axis is the displacement direction and may differ
+from normal. All coordinates use the structure frame. For example,
+
+```json
+{
+  "frame": "bench",
+  "line_m": [[0.12,0.103,0.08],[0.12,0.103,0.082]],
+  "normal": [1,0,0],
+  "axis": [1,0,0],
+  "tolerance_m": 1e-10,
+  "windows_s": [[0.003290,0.003291]],
+  "readout": {"tau_s": 0.00011, "initial_m": 3.1e-8}
+}
+```
+
+Use this for planar linear tetrahedral skins. Select exterior triangles
+whose three vertices lie within tolerance_m of the line plane. Project
+them orthogonally onto that plane, ignoring zero projected area. Use
+a tolerance appropriate to the mesh and smaller than separation from
+other layers. Clip in the line parameter from 0 to 1 and integrate each
+linear piece exactly by its midpoint. Average uniformly along the given
+line in the plane. The single candidate combines nodal coefficients
+before modal tail, lag, window sensitivity and log comparison. It need
+not have three vertices. Shared edges with the same nodal support
+count once. Positive-length gaps or overlaps with different support
+leave candidates empty. Inspect coverage.missing and coverage.ambiguous
+for parameter intervals and coverage.pieces for contributing triangles.
+Small geometric offsets can change coverage. No rounding certificate
+or finite cross-line width is implied.
+
+The command returns the active, narrow and broad readings separately.
+At 12×2×2 active minus broad gives 7.85505, 7.85414, 7.84705 and
+7.85582 nm, consistent with the independent direct time calculation.
+The pre-arrival false signal remains.
+
+在 base_history 的 relative_probes 中用 line_m 和 normal 替代 point_m。
+前者为两个端点，单位米，后者为含线平面单位法向。axis 仍表示位移
+方向，均用结构坐标系。选取三顶点距该平面均不超 tolerance_m 的外表面
+三角形，沿法向投影，略去投影面积为零者。适用于平面线性四面体表皮，
+容差应小于与其他层的间距。按 0 至 1 线参数裁剪，每个仿射片用中点
+精确平均，再合并节点系数进行模态截断估计、滞后、窗敏感性及日志
+对比。共边节点支撑相同只算一次，候选节点数可超过三。正长度缺口或
+不同支撑重叠均不报预测，见 coverage.missing 和 coverage.ambiguous。
+不含横向宽度及几何舍入认证。命令分别给出主带、窄参考、宽参考。
+主带减宽参考复现前述提前信号。

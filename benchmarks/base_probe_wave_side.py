@@ -8,7 +8,7 @@ import numpy as np
 from os_physics.mesh import solve as mesh
 from os_physics.transfer import _project
 from .base_probe_wave_direct import direct
-from .base_probe_wave_drag import ACCEL, POINT, SIZE, SPEED, TAU, TIMES
+from .base_probe_wave_drag import ACCEL, POINT, SIZE, SPEED, TAU, TIMES, request
 
 GATES_US = np.array([[3290., 3291.], [3291.5, 3292.], [3300., 3310.], [3340., 3350.]])
 
@@ -97,6 +97,23 @@ def study(n=12, k=2, radius_mm=1., reference_mm=4., order=20):
                 split_floor_m=np.maximum(abs(contrast)-truncation[:, None]-tightened, 0.).tolist())
 
 
+def line_request(n=12, k=2, radius_mm=1., reference_mm=4.):
+    r, ref = radius_mm*.001, reference_mm*.001
+    bound(r, ref)
+    data = request(n, k)
+    base = data["relative_probes"]["x"]
+    del base["point_m"]
+    probes = {}
+    for name, centre, width in (("active", POINT[2], r), ("narrow", SIZE[2]/2, r),
+                                ("broad", SIZE[2]/2, ref)):
+        endpoints = [[*POINT[:2], centre+sign*width] for sign in (-1, 1)]
+        probes[name] = dict(base, windows_s=(GATES_US*1.e-6).tolist(),
+                            line_m=endpoints, normal=[1., 0., 0.])
+    data["relative_probes"] = probes
+    data["source"] = "Post hoc eighth pulse with axial strip observations"
+    return data
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n", type=int, default=12)
@@ -104,4 +121,11 @@ if __name__ == "__main__":
     parser.add_argument("--order", type=int, default=20)
     parser.add_argument("--radius-mm", type=float, default=1.)
     parser.add_argument("--reference-mm", type=float, default=4.)
-    print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
+    parser.add_argument("--emit", action="store_true")
+    options = vars(parser.parse_args())
+    if options.pop("emit"):
+        options.pop("order")
+        output = line_request(**options)
+    else:
+        output = study(**options)
+    print(json.dumps(output, allow_nan=False))
