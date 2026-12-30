@@ -1025,3 +1025,35 @@ coarse asymmetric mesh can be spurious. Magnitude remains unresolved.
 +0.578 nrad。镜像后为 ±4.266，四层变为 ±2.882 nrad。镜像探头读数
 相同而斜率相反。n=2 用直接二阶位移核对虚功。非对称粗网格可能
 误判方向，幅值仍未定界。
+
+### Recover the interior before bending / 先重建内部温场再算弯曲
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_axial --n 4 8 --depth 2 4 --thermal 8 16 --degree 0
+python -m benchmarks.panel_axial --n 4 8 --depth 4 --thermal 16 --degree 1 2 3 4
+```
+
+Use the low half-depth placement above. Propagate the transformed
+loaded minus bare surface temperatures into the interior with the
+rear Robin condition. Multiply by the cross-slope adjoint and invert
+the time integral of each step for the two interval means. Thermal t
+means 4t by t cosine terms. Degree 0 selects P1 tetrahedral vertex
+transfer. Positive p interpolates each brick on Chebyshev extrema.
+Duffy quadrature integrates this polynomial times the P2 virtual
+divergence through degree 3p+1. This exactness excludes interpolation,
+spectral truncation, inversion, rounding and elasticity errors.
+
+At 64×16 terms and four layers the n=4/8 cooling shifts are
+−0.685/+1.474 nrad by vertex transfer but +2.214/+2.135 nrad
+at p=4. At n=4 even p=1/2/3 gives +2.400/+1.857/+2.064 nrad.
+Sign may depend on transfer. No error bound follows from agreement.
+
+沿用低半深度位置。按背面有限散热条件将带探头与裸板之差从表面
+向内部传播，乘深度斜率虚功权重，再反演阶跃时间积分得到两段均值。
+热参数 t 对应 4t×t 项余弦。阶数 0 选一次四面体顶点传温，正阶 p
+在每个砖内按切比雪夫极值点插值。Duffy 积分精确覆盖插值多项式
+乘二阶虚位移散度的 3p+1 次，不包括插值、截断、反演、舍入和
+力学误差。64×16 项、四层，n=4/8 停热变化顶点法 −0.685/+1.474 nrad，
+p=4 时 +2.214/+2.135 nrad。n=4 的 p=1/2/3 为 +2.400/+1.857/+2.064
+nrad。传递方法可改变符号，仍无误差界。

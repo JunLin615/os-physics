@@ -31,9 +31,9 @@ def temperatures(nx, ny, shield):
     return np.pad(delta.reshape(2*nx, 2*ny+1, 2), ((1, 0), (0, 0), (0, 0)))
 
 
-def dual_model(n, depth):
+def dual_model(n, depth, *, axis=1, mirror_depth=False):
     # Same quarter-turn and mirror convention as the MSH reconstruction.
-    grid = mesh.solve([n, depth, n], [.01]*3, "pad", mirror_axes="z",
+    grid = mesh.solve([n, depth, n], [.01]*3, "pad", mirror_axes="zy" if mirror_depth else "z",
                       axis_fractions=dict(x=1-np.linspace(1., 0., n+1)**2))
     nodes = np.asarray(grid["nodes_m"])[:, [0, 2, 1]]
     nodes[:, 1] = .01-nodes[:, 1]
@@ -42,7 +42,7 @@ def dual_model(n, depth):
                  material_ids=[0]*len(grid["tetrahedra"]),
                  fixed=[3*i+j for i in grid["node_sets"]["x-"] for j in range(3)])
     source = dict(integrated_surface=dict(faces=grid["faces"]["x+"]))
-    return virtual_load(dict(structure=model, additional_sources=dict(joint=source)))
+    return virtual_load(dict(structure=model, additional_sources=dict(joint=source)), axis=axis)
 
 
 @lru_cache(maxsize=12)
