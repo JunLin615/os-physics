@@ -218,7 +218,7 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
 
 
 def _foundation(x, cells, edges, foundations, size, patches=None):
-    """Consistent surface stiffness for distributed springs to stationary ground."""
+    """Consistent surface stiffness for distributed bilateral springs."""
     from collections import Counter
     exterior = Counter(tuple(sorted(face)) for cell in cells for face in combinations(cell, 3))
     indices, blocks = [], []
@@ -231,7 +231,33 @@ def _foundation(x, cells, edges, foundations, size, patches=None):
         mass = np.array([[6,-1,-1,0,0,-4], [-1,6,-1,0,-4,0], [-1,-1,6,-4,0,0],
                          [0,0,-4,32,16,16], [0,-4,0,16,32,16], [-4,0,0,16,16,32]])/180
     for patch in foundations:
-        if set(patch) == {"faces", "stiffness_N_m3"}:
+        direction = travel = None
+        if set(patch)-{"travel_m"} == {"faces", "direction", "stiffness_N_m3"}:
+            vector = patch["direction"]
+            if (not isinstance(vector, (list, tuple)) or len(vector) != 3
+                    or any(type(v) not in (float, int) for v in vector)
+                    or not 0 < max(map(abs, vector)) < np.inf or not all(map(np.isfinite, vector))):
+                raise ValueError("finite nonzero foundation direction required")
+            direction = np.array(vector, float)/max(map(abs, vector))
+            direction /= np.linalg.norm(direction)
+            kn = kt = patch["stiffness_N_m3"]
+            if "travel_m" in patch:
+                if patches is None:
+                    raise ValueError("foundation travel_m applies only to static equilibrium")
+                if not isinstance(patch["travel_m"], (list, tuple)):
+                    raise ValueError("travel_m needs vertex and signed displacement pairs")
+                travel = {}
+                for pair in patch["travel_m"]:
+                    if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+                        raise ValueError("travel_m needs vertex and signed displacement pairs")
+                    node, value = pair
+                    if (type(node) is not int or node in travel or type(value) not in (int, float)
+                            or not np.isfinite(value)):
+                        raise ValueError("travel_m needs unique vertex numbers and finite signed metres")
+                    travel[node] = value
+                if set(travel) != {i for face in patch["faces"] for i in face}:
+                    raise ValueError("travel_m must cover exactly the foundation vertices")
+        elif set(patch) == {"faces", "stiffness_N_m3"}:
             kn = kt = patch["stiffness_N_m3"]
         elif set(patch) == {"faces", "normal_N_m3", "tangent_N_m3"}:
             kn, kt = patch["normal_N_m3"], patch["tangent_N_m3"]
@@ -241,7 +267,7 @@ def _foundation(x, cells, edges, foundations, size, patches=None):
                                       for k in (kn, kt)) or max(kn, kt) == 0):
             raise ValueError("give nonnegative stiffness, at least one positive, and exterior faces")
         start = len(indices)
-        areas = []
+        areas, offsets = [], []
         for face in patch["faces"]:
             if any(type(i) is not int for i in face) or exterior.pop(tuple(sorted(face)), 0) != 1:
                 raise ValueError("each foundation triangle must be exterior and used once")
@@ -253,12 +279,20 @@ def _foundation(x, cells, edges, foundations, size, patches=None):
             normal /= 2*area
             nn = np.outer(normal, normal)
             tensor = kt*np.eye(3) if kn == kt else kn*nn + kt*(np.eye(3)-nn)
+            if direction is not None:
+                tensor = kn*np.outer(direction, direction)
+            if travel is not None:
+                values = [travel[i] for i in ids]
+                if edges is not None:
+                    values += [.5*travel[i]+.5*travel[j] for i,j in combinations(ids,2)]
+                offsets.append(np.outer(values, direction).ravel())
             if edges is not None:
                 ids += [mids[pair] for pair in combinations(ids,2)]
             indices.append((3*np.asarray(ids)[:,None]+np.arange(3)).ravel())
             blocks.append(np.kron(area*mass, tensor))
         if patches is not None:
-            patches.append((np.asarray(indices[start:]), np.asarray(blocks[start:]), np.asarray(areas)))
+            patches.append((np.asarray(indices[start:]), np.asarray(blocks[start:]), np.asarray(areas),
+                            np.asarray(offsets) if offsets else None))
     return _sparse.matrix(indices, blocks, size)
 
 
@@ -424,6 +458,14 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         patches = []
         springs = _foundation(x, np.asarray(tetrahedra), edges, foundations, f.size, patches)
         K = K + springs
+        backing = None
+        for dofs, blocks, _, offset in patches:
+            if offset is not None:
+                if backing is None:
+                    backing = np.zeros_like(f)
+                np.add.at(backing, dofs, np.einsum("eij,ej->ei", blocks, offset))
+        if backing is not None:
+            f += backing
     u = np.zeros(f.size)
     support = None
     if stop_support_error_m is not None:
@@ -517,9 +559,13 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     if foundations:
         coords = x if edges is None else np.vstack((x, x[np.asarray(edges)].mean(axis=1)))
         resultants = []
-        for dofs, blocks, areas in patches:
+        restoring = -(springs @ u) if backing is None else np.zeros_like(u)
+        for dofs, blocks, areas, offset in patches:
             local = u[dofs]
-            force = -np.einsum("eij,ej->ei", blocks, local).reshape(-1,3)
+            slip = local if offset is None else local-offset
+            force = -np.einsum("eij,ej->ei", blocks, slip).reshape(-1,3)
+            if backing is not None:
+                np.add.at(restoring, dofs.ravel(), force.ravel())
             points = coords[dofs[:,::3].ravel()//3]
             # Average shape weights are 1/3 at linear vertices or quadratic
             # edge midpoints. Quadratic vertex weights integrate to zero.
@@ -528,11 +574,12 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             resultants.append(dict(area_m2=float(areas.sum()), mean_displacement_m=mean.tolist(),
                                    force_N=force.sum(axis=0).tolist(),
                                    moment_Nm=np.cross(points, force).sum(axis=0).tolist(),
-                                   energy_J=float(-.5 * local.ravel() @ force.ravel())))
+                                   energy_J=float(-.5 * slip.ravel() @ force.ravel())))
         fields["foundation_resultants"] = resultants
-        restoring = -(springs @ u)
+        stored = (-.5 * u @ restoring if backing is None else
+                  sum(row["energy_J"] for row in resultants))
         fields.update(foundation_force_N=restoring.reshape(-1,3).sum(axis=0).tolist(),
-                      foundation_energy_J=float(-.5 * u @ restoring))
+                      foundation_energy_J=float(stored))
     if energy_audit:
         for name,values in (("stop",stop_load if stops else None),
                             ("foundation",restoring if foundations else None)):
@@ -544,7 +591,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         fields["elastic_energy"] = report(
             x,np.asarray(tetrahedra),records,u,material_ids,laws,delta_K,stiffness_laws,
             section_data["external"],reaction,fields.get("foundation_energy_J",0.),
-            stops,fields.get("stop_resultants",[]),cell_variance_K2=variance,cell_covariance_K=covariance)
+            stops,fields.get("stop_resultants",[]),cell_variance_K2=variance,cell_covariance_K=covariance,
+            foundation_work_J=float(u @ restoring) if foundations and backing is not None else None)
     return fields
 
 

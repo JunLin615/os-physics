@@ -77,6 +77,39 @@ Run `python -m unittest discover -s tests -p test_foundation.py` or
 10 N 支承力与 5 µJ 弹簧储能。三向等刚度，可承受拉力，不增加热路。
 脱开或滑移应使用接触模型。
 
+### A one-axis spring with a backing offset / 有基准偏移的单轴弹簧
+
+```sh
+os-physics examples/guide_foundation.json --fields foundation_resultants,elastic_energy/virtual_work_J
+```
+
+In a foundation patch, combine positive stiffness_N_m3 with direction,
+a nonzero xyz vector in the mesh frame. Normalize it to d. The spring
+traction is k (b − u·d) d. It supplies no other restraint. Check the
+remaining rigid modes. By default b is zero. In static solid or assembly
+use travel_m for a fixed nonzero datum b. Give one [vertex, signed metres]
+pair per patch vertex. Interpolate b linearly even with quadratic elements.
+Reversing d requires negating b to keep the same physical backing.
+The reported mean displacement is total displacement. Spring energy uses
+the relative displacement. The virtual work check pairs actual spring
+forces with total displacements. Count the backing once.
+
+In this synthetic cube a 3 μm backing shift toward +z and 100 kPa
+compression leave the bottom at +2 μm and the top at +1 μm. The foundation
+stores 5 μJ and contributes +20 μJ to the virtual work identity.
+This is a static preload, without a prescribed time trajectory.
+
+在支承片中配合正 stiffness_N_m3 输入网格坐标系非零向量 direction，
+归一化得 d，牵引为 k (b − u·d) d。其余方向自由，须检查刚体模态。
+默认 b 为零。在静力 solid 或 assembly 中可用 travel_m 对片内每个顶点
+给一对 [顶点编号, 带符号米数] 指定固定基准 b，二次单元也按线性插值。
+反转 d 时须同时反转 b 才保持相同物理支承。报告总位移均值，按相对
+位移算储能，用实际弹簧力和总位移核对虚功，勿重复计入基准偏移。
+
+合成立方体的基准向 +z 移 3 μm，受 100 kPa 压力后底面位移 +2 μm、
+顶面 +1 μm。支承储能 5 μJ，虚功项 +20 μJ。这是静态预载，未给定
+基准随时间的运动。
+
 ### Directional support loads · 分方向支承载荷
 
 Instead of the scalar stiffness a patch accepts both `normal_N_m3` and

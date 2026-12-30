@@ -6,7 +6,8 @@ from ._stiffness_law import volume_rule
 
 
 def report(x,cells,records,u,material_ids,laws,delta_K,stiffness_laws,external,
-           reaction,foundation_J,stops,resultants,*,cell_variance_K2=None,cell_covariance_K=None):
+           reaction,foundation_J,stops,resultants,*,cell_variance_K2=None,cell_covariance_K=None,
+           foundation_work_J=None):
     # Quadratic displacement gives affine strain, thermal strain is at most
     # quadratic and stiffness affine. The energy density reaches degree five.
     bary,weights = map(np.array,zip(*volume_rule()))
@@ -56,7 +57,8 @@ def report(x,cells,records,u,material_ids,laws,delta_K,stiffness_laws,external,
     solid = float(elastic.sum())
     springs = sum(r["energy_J"] for r in resultants)
     # F.u includes the gap or bilateral rest offset times normal force.
-    spring_work = -2*(foundation_J+springs)+sum(
+    spring_work = -2*(foundation_J+springs) if foundation_work_J is None else foundation_work_J-2*springs
+    spring_work += sum(
         spec.get("gap_m",spec.get("rest_m",0.))*r["normal_force_N"] for spec,r in zip(stops,resultants))
     internal = float(work.sum()) if cell_variance_K2 is not None else 2*solid+float(eigen.sum())
     applied = float(external.ravel() @ u)
