@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 
+from .axial_branch import check
 from .axial_continuum import trial
 from .axial_snapshot import classify
 from .axial_defect import BETA, FMAX, GAIN, H, TEMP
@@ -179,7 +180,7 @@ def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
             rows.append(dict(static=static, impulse_N_s=impulse.tolist(), time_s=(i+1)/hz, error_K=error, trial_N=v.tolist(),
                              radius_N=radius, right_slack_lower_nm=g[:, 2].min()-margin[2]*radius
                              -TEMP*error-1e-7))
-    return dict(gap_nm=gap_nm, band_K=band_K, slope_nm_K=slope_nm_K, independent_nm=independent_nm,
+    return dict(branch=check(), gap_nm=gap_nm, band_K=band_K, slope_nm_K=slope_nm_K, independent_nm=independent_nm,
                 match=match, hz=hz, bath_K=bath_K, limit_K=limit, snapshots=rows,
                 right_trace=trace, unique_entry=unique(trace), max_field_error_K=sup,
                 adaptive=adaptive, retries=retries, largest_tube_K=largest,
