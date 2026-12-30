@@ -46,3 +46,29 @@ class FinSensor(unittest.TestCase):
         np.testing.assert_allclose(y["radius_K"], .1+.2*np.exp(-5*t))
         with self.assertRaises(ValueError):
             solve(t, t, 1., .3, .1, 0., 0., 0., thermometer=dict(probe, modes=0))
+
+    def test_interval_means_at_resonance(self):
+        rate = np.pi**2/4
+        t = np.array([0., 1e-6, .1, .2, 2., 5.])
+        sensor = dict(lag_s=1/rate, initial_K=-1.)
+        y = solve(t, t*0., 1., .5, 1., 0., 0., 0., [2.], thermometer=sensor)["thermometer"]
+        for (a, b), mean in zip(zip(t, t[1:]), y["interval_mean_K"], strict=True):
+            ref = quad(lambda x: np.exp(-rate*x)*(-1+np.sqrt(2.)*rate*x), a, b)[0]/(b-a)
+            self.assertAlmostEqual(mean, ref, places=12)
+
+    def test_subdivision_preserves_driven_mean(self):
+        def reading(t):
+            return solve(t, .1+2*t, 1., .65, .8, .3, 0., .7, [.1, -.2],
+                         thermometer=dict(lag_s=.37, initial_K=.4, modes=64))["thermometer"]
+        single = reading(np.array([0., 2.]))
+        t = np.array([0., .00001, .01, .2, .7, 1.94, 2.])
+        many = reading(t)
+        avg = np.diff(t)@many["interval_mean_K"]/2
+        self.assertAlmostEqual(avg, single["interval_mean_K"][0], places=12)
+        self.assertAlmostEqual(many["indicated_K"][-1], single["indicated_K"][-1], places=12)
+        self.assertGreater(abs(avg-np.mean(single["indicated_K"])), .01)
+
+    def test_short_exposure_uncertainty(self):
+        result = solve([0., 1e-18], [0., 0.], 1., .5, 1., .1, 0., 0.,
+                       boundary_error_K=1., thermometer=dict(lag_s=1., initial_K=0.))
+        self.assertAlmostEqual(result["thermometer"]["interval_radius_K"][0]/1e-18, .5)

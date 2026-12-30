@@ -136,3 +136,25 @@ uncertainty, parameter errors and roundoff.
 默认保留 256 项。用上式逐项控制余项，再按凸函数中点和与积分比较。
 示值半径另加探头初值误差衰减项及两种杆温误差经滤波后的上界，
 不含时间常数、物性及舍入误差。杆温镜像截断不进入独立示值计算。
+
+### Sensor exposure over each interval / 每段探头曝光
+
+```sh
+os-physics examples/fin.json --fields thermometer/indicated_K,thermometer/interval_mean_K,thermometer/interval_radius_K
+```
+
+Index i of interval_mean_K averages the indicated temperature from
+times_s[i] to times_s[i+1]. For a wider aligned exposure, weight by
+duration. Insert extra times by interpolating the **boundary** on its
+original segments to place arbitrary shutter edges. The solver averages
+the cascade exponentials and the lifted boundary ramp analytically.
+For z=βΔt the ramp increment has mean weight
+½−(1−(1−exp(−z))/z)/z, evaluated by series near zero. The last
+interval of the example spans 10 to 50 s and averages 300.196246 K.
+A straight line through the sensor endpoints would give 300.475134 K.
+The radius uses the whole-interval modal bound and mean error weights.
+
+第 i 项为第 i 到 i+1 个时刻之间的示值均温。跨段按时长加权，任意
+快门边界可在原边界温度折线上插点。解析平均级联指数及边界斜坡，
+小参数处用级数。算例最后 40 秒示值均温约 300.196246 K，若仅连
+两端示值则约 300.475134 K。半径采用全段模态界及误差权重均值。
