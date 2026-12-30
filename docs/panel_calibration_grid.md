@@ -589,3 +589,50 @@ This conflict between discrete models leaves the continuum unresolved.
 脉冲约束用 20、60 和 100 ms，每项均比较 80 × 40 与 64 × 32 上的预测。
 在同样的固定时钟及零功率转移假设下，不存在可跨网格共用的合成解。
 离散模型间的冲突仍无法判定连续体结论。
+
+### Independent step at the probe input / 探头输入端的独立阶跃
+
+```sh
+python -Werror -m benchmarks.panel_probe_step --error-K 1e-8 1e-6 1e-4
+python -Werror -m benchmarks.panel_probe_step --error-K 1e-6 |
+  python -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["input"]))' > "$d/step.json"
+python -Werror -m benchmarks.panel_probe_step --file "$d/step.json"
+```
+
+Supply `samples_K` with at least five instantaneous readings from a
+uniform positive temperature step **at the filter input**, first sample
+at the trigger, exact period `period_s`, independent absolute error
+radius `error_K` per sample including rounding. Start in equilibrium.
+An unknown constant offset and common positive gain are allowed.
+Panel heating, delay before the first sample and finite exposure would
+change the model. Applying this directly to the panel pulse is invalid.
+
+输入 `samples_K` 至少五个瞬时读数，来自**滤波器输入端**的均匀正温度阶跃。
+初始平衡，触发时取首点，严格等间隔 `period_s` 秒，每点误差半径
+`error_K` 包含舍入。允许未知常数零偏和共同正增益。板上加热、首点延迟、
+有限曝光都会改变模型，不能直接套用前文板上脉冲。
+
+For poles x < y in (0,1), each exp(−period/τ), successive increments are
+A(1−x)xⁿ + B(1−y)yⁿ with positive amplitudes. Use the first four increments
+to solve the second-order recurrence for pole sum and product, then
+recover w = A/(A+B). A zero determinant includes a single active path.
+Later increments test the recurrence without refitting. Calculations use
+45-digit mpmath intervals on the represented inputs. Enclosures are
+necessary conditions only. Residuals containing zero do not prove a joint
+fit. An incompatible later reading rejects the record even if early
+parameter ranges are reported.
+
+两极点 x < y 均为 exp(−周期/时间常数)，相邻读数差为
+A(1−x)xⁿ + B(1−y)yⁿ。前四个差分的二阶递推给出极点和、积，再由正振幅
+求 w = A/(A+B)。单路有效时行列式为零。其后各差分只检验递推，不再拟合。
+输入浮点值用 45 位 mpmath 区间运算，只给必要条件。残差含零不保证有联合解。
+后续点冲突时，即使输出了前段参数范围，也要排除整条记录。
+
+The synthetic 1 K step uses 2.5 and 4.5 ms, w = 0.75 and 3 ms sampling.
+At 1 µK error, the fast fraction lies within [0.717, 0.784] and half
+spacing within [0.947, 1.052] ms. At 100 µK the pole calculation remains
+unresolved. No instrument record was used.
+
+合成 1 K 阶跃取 2.5 和 4.5 ms、w = 0.75、采样周期 3 ms。
+误差 1 µK 下快路权重落在 [0.717, 0.784]，半间距落在 [0.947, 1.052] ms。
+100 µK 时极点求解仍未决。未用实测。
