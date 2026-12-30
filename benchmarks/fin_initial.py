@@ -9,7 +9,7 @@ from scipy.optimize import linprog
 from .fin_rates import C, D, RHO, SECOND, SHA256, constraints_for, moments
 
 
-def initial_floor(records, starts, k, shift_mm=1., spacing_change_mm=None,
+def initial_system(records, starts, k, shift_mm=1., spacing_change_mm=None,
                   budget_K=.5, gain_radius=.05, offset_K=.5):
     """Bound the point allowance after a run-specific uniform thermal start."""
     starts = np.asarray(starts, float)
@@ -37,7 +37,15 @@ def initial_floor(records, starts, k, shift_mm=1., spacing_change_mm=None,
                                 [-budget_K, 0., 0., 0., *unit],
                                 [-budget_K, 0., 0., 0., *(-unit)]]))
         rhs = np.r_[rhs, 0., 0., -b, b, 0., 0.]
-    matrix = np.vstack(matrix)
+    return np.vstack(matrix), rhs, lo, hi
+
+
+def initial_floor(records, starts, k, shift_mm=1., spacing_change_mm=None,
+                  budget_K=.5, gain_radius=.05, offset_K=.5):
+    """Minimize the relaxed uniform-start radius with independent moment errors."""
+    matrix, rhs, _, _ = initial_system(records, starts, k, shift_mm, spacing_change_mm,
+                                       budget_K, gain_radius, offset_K)
+    gmax, n = 1+gain_radius, len(starts)
     result = linprog([0., 0., 0., 1.]+[0.]*n, matrix, rhs,
                      bounds=[(1-gain_radius, gmax), (None, None), (-offset_K, offset_K),
                              (0, None)]+[(None, None)]*n,

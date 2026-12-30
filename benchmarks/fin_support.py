@@ -25,24 +25,44 @@ def combine(records, weights, k, shift_mm=0., gain_radius=.05, offset_K=.5, iter
     corners = np.array([[g, g*u, v] for g, u, v in product(
         (1-gain_radius, gmax), (-offset_K, offset_K), (-offset_K, offset_K))])
     residual = corners@rows.T-target
+    near, far = coefficients(lo, hi, 0)
+    return sample_bound(residual, near, far, weights, gmax, iterations)
+
+
+def coefficients(lo, hi, runs):
+    # Map raw near and far errors to the four physical moment inequalities,
+    # then to the four initial reading inequalities per run.
+    n = len(lo)
+    index = np.arange(n)
+    a, b = np.zeros((2, 4*n+4*runs, n+runs))
+    a[index, index], a[index+n, index], a[index+2*n, index] = lo, -hi, -1.
+    b[index, index], b[index+n, index], b[index+3*n, index] = -1., 1., -1.
+    for j in range(runs):
+        i = 4*n+4*j
+        a[i:i+2, n+j] = [1., -1.]
+        b[i+2:i+4, n+j] = [1., -1.]
+    return a, b
+
+
+def sample_bound(residual, near_map, far_map, weights, gmax, iterations):
+    """Search for a nonnegative mixture against all calibration corners."""
     # Normalize the worst calibration margin to at least one. The search
     # cap controls conditioning only. Recheck each candidate independently.
-    planes = list(np.c_[-residual, np.zeros(len(corners))])
+    planes = list(np.c_[-residual, np.zeros(len(residual))])
     bounds = [-1.]*len(planes)
-    planes.append(np.r_[np.ones(len(rows)), 0.])
+    planes.append(np.r_[np.ones(residual.shape[1]), 0.])
     bounds.append(1e4)
     best = dict(sample_floor_K=0., multipliers=None)
     for count in range(1, iterations+1):
-        fit = linprog(np.r_[np.zeros(len(rows)), 1.], planes, bounds,
+        fit = linprog(np.r_[np.zeros(residual.shape[1]), 1.], planes, bounds,
                       options=dict(primal_feasibility_tolerance=1e-9,
                                    dual_feasibility_tolerance=1e-9))
         if not fit.success:
             return dict(best, iterations=count, stopped=fit.message)
         m = np.maximum(fit.x[:-1], 0.)
         margin = float(np.min(residual@m))
-        first, second, third, fourth = np.split(m, 4)
-        near = (lo*first-hi*second-third)@weights
-        far = (-first+second-fourth)@weights
+        near = (m@near_map)@weights
+        far = (m@far_map)@weights
         support = float(gmax*abs(near).sum()+abs(far).sum())
         if support > 0 and margin/support > best["sample_floor_K"]:
             best = dict(sample_floor_K=margin/support, multipliers=m.tolist(),
@@ -52,7 +72,7 @@ def combine(records, weights, k, shift_mm=0., gain_radius=.05, offset_K=.5, iter
         # Add the exact maximizing sample sign pattern for these coefficients.
         a = gmax*(weights@np.sign(near))
         b = weights@np.sign(far)
-        planes.append(np.r_[lo*a-b, -hi*a+b, -a, -b, -1.])
+        planes.append(np.r_[near_map@a+far_map@b, -1.])
         bounds.append(0.)
     return dict(best, iterations=count, stopped="iteration limit")
 
