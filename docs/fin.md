@@ -124,7 +124,7 @@ decay. This avoids interpolating sparse output temperatures.
 With N retained terms, Q=(N+½)π/L, J=|U−a(0)|+|U|γ/(αQ²) and
 maximum preceding slope magnitude V, each omitted filtered x is bounded
 by (βJ+V)/λ. Multiply by ≤2/(Lq) and compare the midpoint sum of
-1/q³ to its integral. This gives truncation_K=(βJ+V)L²/(π³αN²) at
+1/q³ to its integral. This gives the absolute tail bound (βJ+V)L²/(π³αN²) at
 positive times. The sensor radius adds its own decaying initial error
 and the two rod error allowances times 1−exp(−βt). It excludes lag
 uncertainty, parameter errors and roundoff.
@@ -196,3 +196,34 @@ commutation. This identity does not recover the true material history.
 时间常数准确，可按上式放大样点误差。内部探头计算在斜率跳变时更新
 热模态残量，尾项中的斜率界按上式调整。零初始超温、两路滞后相同
 时，由线性滤波交换性恢复示值传递，不代表杆温与示值相同。
+
+## Distance-dependent modal remainder / 随位置变化的模态尾界
+
+At 512 terms the example's absolute truncation allowance is 410.1 µK.
+At x=7 mm the solver reduces this to about 3.057 µK before adding
+input and startup uncertainties. No additional terms are solved.
+
+For Q≥√(γ/α), sum the signed sine series **inside** each time integral.
+Partial sums of consecutive sin(qd) have magnitude at most
+1/sin(πd/(2L)). At any nonnegative thermal age s the multiplier
+2αq exp(−λs)/(Lλ) decreases for q≥Q. This remains true with the
+extra 1/q² factor on the uniform initial correction. Separate that
+term from U−a(0) before taking absolute values. Summation by parts
+therefore replaces the series by the first omitted multiplier times
+the sine bound. Integrating exp(−λ₀s) costs at most 1/λ₀ for
+λ₀=γ+αQ². The filter itself has mass at most one and density at most β.
+Use the smaller of absolute_factor_s above and
+
+    2αQ / (L λ₀² sin(πd/(2L))).
+
+The same estimate covers every time in the interval, including during
+an exposure. Near the driven boundary or before monotonicity holds
+the absolute estimate can still be needed. Neither accounts for
+floating-point evaluation errors.
+
+当首个遗漏波数进入单调区时，在时间积分内先对带符号正弦求和。
+连续正弦和受上述正弦倒数限制。将初值修正中的反平方项单列后，
+每个热龄下各乘子都单调递减，分部求和取首项，再积分热衰减。
+取新旧系数较小值，靠近边界或未进入单调区仍可用原界。算例中
+512 项的截断半径从 410.1 µK 收紧至约 3.057 µK，仍需另加输入和
+初始误差。该界覆盖整段曝光，不含舍入。

@@ -103,3 +103,25 @@ class FinSensor(unittest.TestCase):
                                        rtol=0., atol=1e-12)
         with self.assertRaises(ValueError):
             run(t, -.01)
+
+    def test_sine_cancellation_with_shifting_slopes(self):
+        t = np.array([0., .1, .11, .25, .6, .8, 1.3])
+        a = np.array([2., -1., 4., 5., -2., .4, -.2])
+        for d in (.0001, .24, .9):
+            def reading(n):
+                return solve(t, a, 1., d, .2, 1.3, 0., .4, boundary_lag_s=.1,
+                             thermometer=dict(lag_s=.27, initial_K=-.3, modes=n))["thermometer"]
+            coarse, fine = reading(16), reading(4096)
+            for key, radius in (("indicated_K", "radius_K"), ("interval_mean_K", "interval_radius_K")):
+                diff = abs(np.subtract(coarse[key], fine[key]))
+                self.assertTrue(np.all(diff <= np.add(coarse[radius], fine[radius])+1e-12))
+            ratio = coarse["truncation_factor_s"]/coarse["absolute_factor_s"]
+            if d < .001:
+                self.assertEqual(ratio, 1.)
+            else:
+                self.assertLess(ratio, .4)
+
+    def test_large_loss_keeps_absolute_bound(self):
+        y = solve([0., 1.], [0., 1.], 1., .9, .01, 100., 0., 0.,
+                  thermometer=dict(lag_s=.2, initial_K=0., modes=4))["thermometer"]
+        self.assertEqual(y["truncation_factor_s"], y["absolute_factor_s"])
