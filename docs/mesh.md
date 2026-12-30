@@ -2703,3 +2703,32 @@ the command leave separation unresolved. These are synthetic comparisons.
 不能使外包分离。固体和珠体、固体和拒收、珠体和拒收三种组合等比例
 边界依次约为 2.345、3.969、4.422 ppm。珠体和拒收按 2 和 1 缩放时
 边界降为 3.969 ppm。上述命令下两项半径 8 和 4 ppm，仍未决。仅合成。
+
+### Unknown relocation profile / 转移功率的空间分布未知
+
+Use the collocated pulse command with e=9.8e-6, `--fraction 0`,
+`--spill-fraction 3e-6` and `--spill-peak-W-m2 6500`. Also try
+5000, 7000 and 9000. The peak limits the shape normalized to the
+entire 100 mW on the 20 mm² patch. Multiply by the actual fraction
+and gain to obtain the physical ceiling. The shape may vary in time.
+Keep nonnegative flux with no loss of integrated power.
+
+For each depth quarter, bound the integral of squared flux by peak
+times power. The relaxed static energy bound is then affine plus
+the square of an affine function in the first quarter's power.
+Its maximum occurs at an endpoint. Report both permitted limiting
+splits for each contact contrast. At 5000, 6500, 7000 and 9000 W/m²
+the conditional margins are +611, +20, −174 and −945 nK. The last
+two are unresolved. The original linear profile has peak 9000 W/m²
+but only one distribution, with +342 nK margin. Results concern the
+specified patch and thermal network assumptions only.
+
+在同位补测命令中用 e=9.8e-6、`--fraction 0`、`--spill-fraction 3e-6`
+和 `--spill-peak-W-m2 6500`，另取 5000、7000、9000。峰值按完整
+100 mW 转移到 20 mm² 斑块归一化，乘实际转移比例与增益后才是物理
+上限。允许形状随时间变化，要求通量非负且总功率守恒。每个四分之一
+深度区内，以峰值乘功率包围通量平方积分，松弛静态能量界成为首区
+功率的仿射函数加仿射函数平方，最大值在端点。逐对比度输出极限分配。
+峰值为 5000、6500、7000、9000 W/m² 时条件余量约为 +611、+20、
+−174、−945 nK。末两项未决。原线性分布峰值同为 9000 W/m²，仅计
+该固定形状时余量为 +342 nK。限于给定斑块与热网络假设。
