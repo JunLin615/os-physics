@@ -2218,3 +2218,28 @@ forcing translates, with no thermal advection of either solid.
 和移动相位。25 周期时每层剖分 8、32、128 份，B 侧余弦系数
 −12.65、−6.87、−7.23 µK/(J/m²)，变化非单调。1 周期对照变换反演，
 同材 25 周期对照镜像法。异材 25 周期误差未决。只移动热源，无实体平流。
+
+#### Isolating the forcing poles / 分离移动热源的极点
+
+`python -m benchmarks.release_poles` gives an independent reference for
+the unequal layers. Write G(s) for the interface power to solid surface
+temperature transfer and p = iqv. With z = s−p the transformed response
+is 2G(s)(1/z−1/(Tz²))/T. Subtract the principal part at p before numerical
+inversion. At cutoff T its explicit contribution is −2 exp(pT)G′(p)/T².
+Combine the residuals for ±p into cosine and sine transforms before
+inverting each. Use positive wavenumber. This avoids asking the inversion
+to resolve a rapidly oscillating pole pair directly.
+
+For the 25-cycle B surface, coefficients are −7.26051 and +61.45589 µK
+per J/m². The complex difference from 128 elements per layer is 0.04741
+in the same units. test_release_poles.py checks the equal-layer 25-cycle
+failure against images and unequal layers at zero speed and one cycle
+against the original inversion. This alternative does not change the
+original failure record or establish accuracy over all frequencies.
+
+用 G 表示界面功率到固体表温的传递函数。令 p = iqv、z = s−p，
+从 2G(s)(1/z−1/(Tz²))/T 扣除 p 点的极点主部，关断时显式贡献
+−2 exp(pT)G′(p)/T²。正负频率余项组合为余弦、正弦后分别反演。
+限正波数。异材 25 周期 B 表面两系数 −7.26051、+61.45589 µK/(J/m²)，
+与每层 128 元的复差模为 0.04741 µK/(J/m²)。同材 25 周期原失败
+对照镜像法，异材静止与单周期对照原反演。保留原反例，无全频精度认证。
