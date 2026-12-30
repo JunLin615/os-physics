@@ -839,3 +839,44 @@ component after inversion. Neither result establishes continuum cooling.
 两种求积下最大节点热账温差均小于 2.5×10⁻¹³ K。集中热容时该负温差
 由浴热项主导；非对角热容下，即使输入热量非负，解出的热源温度分量
 也可为负。两者都不能证明连续体降温。
+
+### Recompute friction heating / 迭代重算摩擦热
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_recouple
+```
+
+At each iteration restart at the same positive-heater preparation, apply
+the candidate nodal heat in each interval, solve the normal equilibrium
+again at every edge and redo the **whole** shear history from its relaxed
+start. Return the specified share of the new loss to the same nodes. Test
+the sum of absolute source differences across nodes and intervals in J.
+Two equal totals with different locations need not pass. The seeds scale
+the first uncorrected heat estimate for iteration only. A scale above one
+is a numerical start, not a heat fraction. Inspect every `runs` entry,
+including `unresolved`, its residuals and the hot duration intervals.
+Small source residual alone does not establish uniqueness or trajectory
+accuracy. Prescribed relative motion, fixed material pairing and absence
+of tangential force feedback still apply.
+
+每次从同一正热源预热终态重启，按时段与节点注入候选热量，逐端点
+重算法向平衡，再从零剪力重算**整个**切向历程。将新耗散按给定份额
+返给原节点，对全部节点及时段的入热差取绝对值再相加，以焦耳计。
+即使总量相同，位置变化仍可使检验失败。初值倍数仅作用于迭代起点，
+超过一也不表示热分配份额大于一。检查各初值历程、残差、未决状态
+及超温时长区间。小热源残差不能证明解唯一或时程准确。仍假定相对
+运动给定、材料配对固定，切向力未反馈。
+
+Default synthetic run, 27 nodes, half-consistent capacity, two pressure
+intervals per hold and level four. Initial multipliers 0, 1 and 4 reached
+the 10⁻¹⁴ J source criterion in 3, 2 and 3 iterations respectively.
+Each returned about 1.712721 µJ and gave an interpolated hot time in
+[3.92194435, 3.92194440] ms. At eight nodes with one interval per hold,
+level zero misses all slip while level one gives positive dissipation.
+A fixed point of the coarse rule can therefore omit a heat source.
+
+默认合成算例 27 节点，半一致热容，每段两个压力区间，面细分四级。
+初值倍数 0、1、4 分别经过 3、2、3 次迭代达到 10⁻¹⁴ J 热源判据。
+各自入热约 1.712721 µJ，插值超温时长在 [3.92194435, 3.92194440] ms。
+八节点、每段一步时，未细分的重心完全漏掉滑移，细分一级则有正耗散。
+粗积分的固定点可能漏掉热源。
