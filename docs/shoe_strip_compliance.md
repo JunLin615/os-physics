@@ -5852,3 +5852,32 @@ policies, replays or earlier work flags together.
 给出全量、冲突所涉弦去重并集、覆盖全部冲突的最小涉及功，另求最少
 弦数。仅在固定几何与时间分片、逐弦排查记录的假设下计功，不能估算
 恢复一致的代价或热量误差。不同假设、不同重放与旧异常金额不相加。
+
+### How much matched work touches a conflicting prefix? / 匹配功中有多少涉及冲突前缀？
+
+```sh
+python -Werror -m benchmarks.shoe_prefix_flow ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json --tolerance-fm 1000 1
+```
+
+Use the same four synthetic files. For each final motion replay the preceding ledger.
+Keep the original two-subslot pooled transport model with its eight-panel ceilings,
+including the free ceiling for off-disk starts, and depth-six chart tests. Tolerance
+is per platen coordinate in femtometres. Change only which edges cost one unit in
+the minimum-cost comparison. Mark the original rate flags first, then every piece
+in the union of conflicting prefixes under rounded and free_offset respectively.
+A marked piece on either side counts once per matched amount. Verify that each
+union reproduces its ledger and all three scenarios preserve matched_J.
+
+involved_J bounds work touching marked records among optimal relaxed matches.
+flagged_unmatched_J bounds marked work left unmatched on each side. Marking
+an earlier stroke of a prefix does not locate the faulty record. The flow uses
+the original nominal ceilings throughout. The uncertain shear boxes inform the
+marks alone. No single realizable shear, timing or heat history is asserted.
+
+沿用四份合成记录和原两等分、两体合并的放松运输模型。固定八段流率上限
+及盘外起点的自由上限，位置判据深度六，容差为压板各坐标的飞米数。只改变
+最小费用比较中哪些边计费。先按原流率告警，再分别按末次舍入或任选连续
+时刻下全部冲突前缀的并集标记。任一侧带标的匹配量只计一次。核对标记功
+与各自并集一致，三组 matched_J 相同。involved_J 为最优放松匹配所涉
+带标功范围，flagged_unmatched_J 为各侧未匹配带标功范围。不能据此定位
+错误。剪应力盒仅影响标记，未替换原标称流率上限，未证明联合物理历史。
