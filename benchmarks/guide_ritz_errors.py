@@ -10,7 +10,7 @@ from scipy.linalg import cho_factor, cho_solve
 from os_physics._guide_ritz import Model, elasticity, responses, basis
 from os_physics._guide_stress import _cells, snapshot, space
 from os_physics.elastic_roundoff import decompose, split_upper_solve
-from os_physics.guide_face import face, probe as exact_probe, probe_changes
+from os_physics.guide_face import face, probe as exact_probe, probe_changes, probe_budget
 
 
 def _grams(h):
@@ -86,7 +86,7 @@ def compare_solves(factor, stored, f, exact, b, bank, end, width, stiffness, gap
                 reference=refinement(factor,exact,b,direct,read,accumulate=True))
 
 
-def check(*, refine=False):
+def check(*, refine=False, budget=False):
     # Choose exactly representable geometry, uniform extension and gap.
     L,W,E,F,K = Q(1,64),Q(1,128),Q(2**36),Q(1,2),Q(2**42)
     gap = F*L/(E*W**2)
@@ -183,6 +183,17 @@ def check(*, refine=False):
                                   np.subtract(finish[key], start[key])):
                 raise ArithmeticError(f"{key} mismatch")
         rows["contributions"] = audit["contributions"]
+        if budget:
+            terms = {k:v for k,v in changes.items() if k != "solve"}
+            for key,increment in split["displacement_terms_m"].items():
+                trace = np.array(increment)[np.searchsorted(free,ids)].reshape(4,4)
+                terms[key] = face(W,K,n,trace,nx=1,ny=0)[0]
+            report = probe_budget(W,K,stages[-1],terms)
+            if (not np.array_equal(stages[-1]-report["error_m"],stages[0])
+                    or report["corrected"] != start):
+                raise ArithmeticError("pixel budget does not recover the ideal trace")
+            report["peak_m"] = {k:max(map(abs,np.asarray(v).flat)) for k,v in terms.items()}
+            rows["budget"] = report
         result[label] = rows
     return dict(numpy=np.__version__,scipy=scipy.__version__,
                 asymmetry_N_m=float(abs(matrix[reduced]-matrix[reduced].T).max()),
@@ -193,5 +204,6 @@ def check(*, refine=False):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--budget", action="store_true")
     parser.add_argument("--refine", action="store_true")
     print(json.dumps(check(**vars(parser.parse_args())),allow_nan=False,default=float))
