@@ -1464,3 +1464,45 @@ do not settle the sign under further refinement or for a local gauge.
 
 末行改用同维数的独立全局勒让德空间。五组首窗全正，但全局读数相对
 四阶的 −0.00361 µrad 反号。合成对照仍无法确定继续加密或改用局部测区后的符号。
+
+### Fixed square pairs / 固定双测区
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.bow_patches
+```
+
+Measure normal displacement on two uniform 0.1 mm squares on the top
+face of the 1 mm synthetic plate. In coordinates centered on the face,
+the square centers are (0,0) and (d,0). For each time window take the
+change from initial equilibrium, averaged over time and area. Multiply
+the second minus first displacement by −L/d² where L is the plate width.
+For a quadratic displacement a x² + b y² + c the equal area moments
+cancel, giving −L a, the same reading as the original whole-face fit.
+Higher spatial terms need not cancel. The code integrates on each
+intersected cell in physical coordinates. The instantaneous switch uses
+matrix exponentials, thermal orders 6/4 and all mechanical coordinates.
+
+合成 1 mm 板顶面布置边长 0.1 mm 的两个均匀方形测区。以顶面中心为原点，
+测区中心为 (0,0) 与 (d,0)。对各窗相对初始平衡态的法向位移变化取时间和
+面积均值，以第二块减第一块并乘 −L/d²，L 为板宽。对二次场 a x² + b y² + c，
+两测区相同的中心二阶矩抵消，得到与整面拟合相同的 −L a。高阶项可能保留。
+按物理坐标逐格积分。瞬切采用矩阵指数、热阶 6/4 和全部力学自由度。
+
+First window, coupled minus frozen (µrad) / 首窗反馈减冻结（µrad）
+
+| Cells per axis / 每轴格数 | Degree / 阶次 | Whole / 整面 | d = 0.25 mm | d = 0.40 mm |
+|---:|---:|---:|---:|---:|
+| 1 | 4 | −0.00361 | +0.01302 | +0.02363 |
+| 2 | 2 | +0.19104 | +0.48695 | +0.38683 |
+| 3 | 2 | +0.15455 | −0.06307 | +0.12331 |
+| 2 | 3 | +0.12109 | +0.11661 | +0.15269 |
+
+On the three-cell quadratic mesh, the two separations give opposite
+signs. At d = 0.25 mm a DOP853 check of all three windows on this mesh
+differs by less than 1.76e−15 rad for each history. Changing the mesh
+still changes the sign. Agreement at 0.40 mm gives no continuum bound.
+
+三格二次网格两个间距反号。对该网格 d = 0.25 mm 的两路历程用 DOP853
+复算，三窗差均小于 1.76e−15 rad。换网格仍变号，0.40 mm 的同号结果
+也不足以界定连续体误差。

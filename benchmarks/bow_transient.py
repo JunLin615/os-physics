@@ -70,9 +70,10 @@ def matrices(case, thermal_degree=1, lateral_degree=0):
     return mass, stiffness(shear), stiffness(shear[::-1]), coupling, capacity, conductance, sensor
 
 
-def transient(case, feedback=True, swap=True, check=False, thermal_degree=1, lateral_degree=0):
+def transient(case, feedback=True, swap=True, check=False, thermal_degree=1, lateral_degree=0,
+              *, assembly=matrices):
     """Propagate deviations from the final equilibrium in microseconds."""
-    M, old, new, B, C, G, sensor = matrices(case, thermal_degree, lateral_degree)
+    M, old, new, B, C, G, sensor = assembly(case, thermal_degree, lateral_degree)
     initial_K = np.r_[case["delta_K"], np.zeros(len(C)-2)]
     if not swap:
         new = old
