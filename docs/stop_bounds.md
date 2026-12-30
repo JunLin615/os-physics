@@ -477,3 +477,57 @@ No mesh or roundoff allowance is included.
 的穿透量变化，路径矩阵上下界分别采用刚度上下限。平衡力与能量也计入
 刚度变化。原计算场保持标称值。合成示例在 ±10% 和 ±10 nm 下重平衡后
 伸长范围为 9.5824–9.6329 µm，未计网格及舍入误差。
+
+### Share stiffness and gauge zero across loads / 多载荷共用刚度和测表零偏
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.stop_calibration --depth 8
+python -m benchmarks.stop_calibration --depth 8 --mismatch
+python -m benchmarks.stop_calibration --emit | os-physics - --fields possible_m,possible_stiffness_N_m3,possible_zero_m
+```
+
+Any of three optional inputs switches `stop_gap_range` to joint boxes.
+`stiffness_N_m3` sets a common positive range on the selected stops in
+place of their fixed values. `zero_m` gives one additive instrument
+offset shared by **all** named readings, default zero. `holdouts`
+has the same format as experiments with distinct experiment names.
+Only training data drive the alternating bisection of gap and stiffness.
+Depth counts total cuts on a path. Projections can lose correlations,
+so inspect `boxes` before combining parameters.
+
+For a predicted displacement [a,b] and an observation [l,h], intersect
+the offset range with [l−b,h−a] for possible overlap and [l−a,h−b]
+for guaranteed containment. A box marked inside has some common offset
+that works throughout it. An empty outer intersection excludes the box.
+A failed solve cannot on its own exclude or confirm a box. Each retained
+box has a separate holdout check if requested. Its `predicted_m` uses
+the training outer offset. Its status compares **all** held readings
+simultaneously, requiring a common inner offset with training to confirm.
+Holdout results never change the training projections. A physical support
+translation changing boundary conditions must be modeled separately.
+
+The [synthetic protocol](https://github.com/JunLin615/os-physics/issues/67#issuecomment-8222235078)
+uses one free vertex, independently integrates pressure in the barycentric
+coordinate, and fits 0.08, 0.10 and 0.14 N before checking 0.12 and 0.18 N.
+At depth eight, training leaves 8.925–9.075 µm, 8.125–12.25 × 10¹⁰ N/m³
+and 15–25 nm possible. None of the 20 retained boxes is fully confirmed.
+The nominal holdout excludes seven of them. Adding 100 nm to both held
+readings excludes all twenty. This tests consistency on
+one mesh, without independent measurements or rounding certification.
+
+以下任一可选输入启用联合分箱。stiffness_N_m3 用共同正区间代替选中止挡的
+固定刚度，zero_m 指定所有读数共用的加性仪表零偏，默认零。holdouts 格式与
+experiments 相同，实验名不得重复。仅训练数据驱动间隙和刚度的交替二分，
+深度为每条路径的总切分次数。各投影丢失关联，联合取值需查看 boxes。
+
+位移预测 [a,b] 与观测 [l,h] 可能相交要求零偏位于 [l−b,h−a]，保证覆盖
+预测则需位于 [l−a,h−b]。各表取交，外交集空则排除，内交集非空则存在同一
+零偏使全箱通过。单独的数值失败不能排除或确认。每个保留箱另算留出，
+predicted_m 只用训练零偏外界，确认时要求所有留出与训练共用同一内界零偏。
+留出不改变训练投影。实际支点移动改变边界时须另建模型。
+
+合成单自由顶点用重心坐标独立积分压力。训练载荷 0.08、0.10、0.14 N，
+留出 0.12、0.18 N。八层后可能间隙 8.925–9.075 µm，刚度 8.125–12.25
+× 10¹⁰ N/m³，零偏 15–25 nm，保留的 20 箱均未整箱确认，标称留出排除其中
+7 箱。两次留出都另加 100 nm 后全部 20 箱排除。仅为同一网格的一致性检查，未实测或认证舍入。
