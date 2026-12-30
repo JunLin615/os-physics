@@ -3163,3 +3163,26 @@ pair tracking or convergence claim.
 为 55.266 nJ。仅返回热源贡献 9.661 与 7.287 µK，含余热则为 10.702
 与 43.153 µK。两者都在合成 3.05 µm 限值内，但后续剪力和发热改变。
 未反馈力学，未追踪真实配对，未证明收敛。
+
+#### Nested thermal restart / 嵌套热重启
+
+`python -m benchmarks.shoe_strip_restart` adds thermal feedback to
+the final mechanical restart. Use uniform nested default tetrahedra
+and unchanged material. Prolong temperature and old pressure on the
+trace. Rebuild the nodal loss at each iteration by material replay.
+Use order 4 exchange and endpoint energy balance, including both
+opening and closed losses. Each step takes 1 ms. Preparation uses
+the original endpoint rule with the +160 nm bias.
+
+At level 0, n=1 → 2 changes heat content by −2.33×10⁻²¹ J at transfer.
+The final nodal peak rise is 6.188 µK versus 29.291 µK with n=2
+throughout. The three tested schedules have absolute cumulative heat
+defect below 10⁻¹⁷ J. This synthetic comparison shows why conservation
+alone cannot establish accuracy. No coarsening or changed pairs.
+
+在最后一步力学重启中加入热反馈。均匀嵌套默认剖分、材料不变，插值
+温升和旧面压，各次迭代按材料历史重算开离、闭合节点耗散，以四阶
+换热和端点热平衡联算。每步 1 ms，准备按 +160 nm 偏置原端点规则。
+零级求积 n=1 → 2 转移热量变化 −2.33×10⁻²¹ J，末态节点峰值温升
+6.188 µK，全程 n=2 却为 29.291 µK。三组累计热账差均小于 10⁻¹⁷ J，
+合成算例仍未证明精度。未处理粗化或更换配对。

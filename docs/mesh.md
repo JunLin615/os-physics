@@ -2657,3 +2657,22 @@ or physical overlap of the two hypotheses.
 17.312 ppm。转移 3 ppm 时，唯一能分离的最小组合为 20、60、100 ms。
 只在给定十个时刻内按此外包判据选择，未覆盖任意时序或新传感器，
 不据此判断两假设在物理上实际重叠。
+
+### Nested P1 fields / 嵌套一次场
+
+`from os_physics.mesh import refinement` then
+`P = refinement([2, 1, 3], 2)` gives a CSR map to [4, 2, 6].
+Apply `P @ coarse` to nodal scalars or vectors. Both grids must use
+the same frame, origin and extents with default uniform unmirrored
+tetrahedra. Sort each fine vertex's fractional brick coordinates to
+locate its parent tetrahedron. Constant volumetric heat capacity then
+gives Pᵀc_fine = c_coarse for lumped capacities, up to roundoff.
+This preserves integrated P1 energy, with no guarantee on unresolved
+gradients. A force or energy load is dual to a field and must not be
+prolonged as a nodal temperature.
+
+上述 CSR 矩阵把 [2, 1, 3] 节点标量或向量插值至 [4, 2, 6]。两网格
+同坐标系、原点和尺寸，只适用默认均匀非镜像剖分。按细节点在粗砖中
+的相对坐标排序定位父四面体。体热容恒定时，忽略舍入，矩阵转置乘细
+网格集中热容等于粗网格集中热容，故保存一次温度场总热量。无法补回
+未解析的梯度，节点力或热量载荷不能当温度直接插值。
