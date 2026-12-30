@@ -46,13 +46,27 @@ def stress(p, constants, bubbles):
     return c+a @ a @ b, b @ a.T @ a.T/4, -(a @ b @ a.T)/2
 
 
+def controls_of(coefficients):
+    p = len(coefficients)-1
+    # Shifted P_j has degree-j Bernstein coefficients (-1)^(j-k) C(j,k).
+    return [sum(c*sum((-1)**(j-k)*comb(j, k)**2*comb(p-j, i-k)
+                          for k in range(min(i, j)+1))/comb(p, i)
+                    for j, c in enumerate(coefficients)) for i in range(p+1)]
+
+
+def bisect(row):
+    left, right = [], []
+    while row:
+        left.append(row[0])
+        right.append(row[-1])
+        row = [(x+y)/2 for x, y in zip(row, row[1:])]
+    return left, right[::-1]
+
+
 def positive(coefficients, depth, *, underestimate=False):
     """Enclose mean positive part and bound its mean square on the selected side."""
     p = len(coefficients)-1
-    # Shifted P_j has degree-j Bernstein coefficients (-1)^(j-k) C(j,k).
-    controls = [sum(c*sum((-1)**(j-k)*comb(j, k)**2*comb(p-j, i-k)
-                          for k in range(min(i, j)+1))/comb(p, i)
-                    for j, c in enumerate(coefficients)) for i in range(p+1)]
+    controls = controls_of(coefficients)
     gram = [[Q(comb(p, i)*comb(p, j), (2*p+1)*comb(2*p, i+j))
              for j in range(p+1)] for i in range(p+1)]
 
@@ -67,14 +81,51 @@ def positive(coefficients, depth, *, underestimate=False):
             parts = [max(Q(), x) for x in row]
             square = max(Q(), mean)**2 if underestimate else sum(x*x for x in parts)/(p+1)
             return max(Q(), mean), sum(parts)/(p+1), square
-        left, right = [], []
-        while row:
-            left.append(row[0])
-            right.append(row[-1])
-            row = [(x+y)/2 for x, y in zip(row, row[1:])]
-        return tuple((x+y)/2 for x, y in zip(split(left, levels-1), split(right[::-1], levels-1)))
+        left, right = bisect(row)
+        return tuple((x+y)/2 for x, y in zip(split(left, levels-1), split(right, levels-1)))
 
     return split(controls, depth)
+
+
+def support(row, depth, other=None):
+    """Upper bound on the fraction with strictly either polynomial positive."""
+    if other is None:
+        other = row
+    if max(row) <= 0 and max(other) <= 0:
+        return Q()
+    if min(row) >= 0 or min(other) >= 0 or not depth:
+        return Q(1)
+    return sum(support(a, depth-1, b) for a, b in zip(bisect(row), bisect(other)))/2
+
+
+def localize(end, total, pairs, gap, symmetric, depth):
+    """Use the contact Bregman remainder to charge new active points."""
+    if gap < 0:
+        raise ArithmeticError("negative optimized gap")
+    # A dyadic trial multiplier near sqrt(12 D). Its accuracy only affects width.
+    scale = 1 << 100
+    h = Q(max(1, isqrt(int(12*gap*scale**2))), scale)
+    rows = []
+    for sign, (lo, hi) in zip((1, -1), pairs):
+        e, t = sign*end, sign*total
+        e[0] -= 1
+        t[0] -= 1
+        a, b, _ = positive(e, depth)
+        lower = support(controls_of(e), depth, controls_of(t))
+        e[0] += h/2
+        upper = support(controls_of(e), depth)
+        rows.append(((2*a+lo)/3, (2*b+hi)/3, lower, upper))
+
+    def interval(row, divisor):
+        lo, hi, lower, upper = row
+        def penalty(area):
+            return gap/h + h*min(Q(1), area)/12 if gap else Q()
+        return [F*max(Q(), lo-penalty(lower))/divisor, F*(hi+penalty(upper))/divisor]
+
+    if symmetric:
+        # Apply the scalar estimate to |q|, then split the exact resultant.
+        return [interval(list(map(sum, zip(*rows))), 2)]*2
+    return [interval(row, 1) for row in rows]
 
 
 def certify(strain, end, dual, bias, slope, depth):
@@ -127,7 +178,11 @@ def certify(strain, end, dual, bias, slope, depth):
         if low > high:
             raise ArithmeticError("disjoint dual reaction enclosures")
         intersection.append([low, high])
-    return dict(bulk_J=bulk*F**2/(2*K*W**2), contact_J=spring*F**2/(2*K*W**2),
+    local = localize(end, total, new_sides, optimized, bias == 0, depth)
+    combined = [[max(a, c), min(b, d)] for (a, b), (c, d) in zip(intersection, local)]
+    if any(a > b for a, b in combined):
+        raise ArithmeticError("disjoint local reaction enclosures")
+    return dict(local_N=local, combined_N=combined, bulk_J=bulk*F**2/(2*K*W**2), contact_J=spring*F**2/(2*K*W**2),
                 **original, optimized=improved, intersection_N=intersection)
 
 

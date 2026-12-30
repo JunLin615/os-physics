@@ -2299,3 +2299,39 @@ S 固定，逐点极小化得上式 optimized，再与原界求交。按正交�
 取整。16 次反号每面约束在 [0.84228,0.87841] N，三角正面在
 [0.06151,0.06342] N，仍无法区分细分 Q2 与四次格均。仅覆盖该理想连续
 弹性模型，未计材料及几何误差。
+
+### Charging newly active points / 新受力点的误差代价
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.guide_airy`.
+For one side s=±1 write z=su−1, a=max(z,0), b=max(sq,0) for
+the trial trace and optimized pressure, and r for the exact one-sided
+pressure. Split D at the exact solution. The primal bulk error controls
+the squared end error by integrating axial strain from X=0, hence also
+(r−a)². The spring remainder contributes at least another
+(r−a)²+2 max(−z,0) r by expanding the one-sided square at the exact
+trace. The dual remainder controls (r−b)². Thus with c=(2a+b)/3,
+
+    D ≥ ∫ [3(r−c)² + 2 max(−z,0) r] dY.
+
+For any h>0, h(c−r) costs at most the integrand plus h²/12 on
+the union of the trial supports and is nonpositive elsewhere.
+For h(r−c) that surcharge is needed only where z>−h/2.
+Bound both areas from above by subdividing Bernstein controls.
+For antisymmetric traction use r,a,b as absolute pressures and
+z=|u|−1 instead. The same inequality follows by summing the
+two spring remainders and using the absolute value contraction.
+Reflection and sign reversal preserve the solution by uniqueness,
+so each exact resultant is half the integral times F.
+
+At p=16, depth 10, `combined_N` intersects `local_N` with the old
+interval. Opposed loads give [0.85547,0.86539] N per side, the ramp
+[0.06206,0.06285] N on the positive side. Both fine Q2 and pixel
+averages remain possible. No pointwise stress or contact location follows.
+
+同一命令与归一化下，r 为单侧精确压力，a、b 为位移试解和优化静力场
+给出的单侧压力。沿轴积分与弹簧余项各控制一次 (r−a)²，互补能控制
+(r−b)²。合并得上式，新受力还需付出跨过间隙的代价。下界只在两试解
+受力区并集计 h²/12，上界只在 z>−h/2 区域计入，均用 Bernstein
+细分包住面积。反号载荷取绝对压力，利用镜像加反号的唯一性等分合力。
+16 次每面 [0.85547,0.86539] N，三角正面 [0.06206,0.06285] N。
+仍不能区分格均与细分 Q2，也不约束逐点应力和前沿位置。
