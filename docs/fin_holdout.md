@@ -715,3 +715,48 @@ Changing the relaxation can change the floor in either direction.
 与逐段积分对照。near_K 可放宽修正近路插值全过程，far_K 放宽远路
 样点。两次均为事后检查，15 档、初场 ±.5 K 下两档下限估计仍超过
 .1 K，未认证浮点误差。
+
+## Unequal first-order sensors / 不等时间常数
+
+```sh
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --lag-s 2 --mismatch-s .02 --slew 1 --curvature 2 --skew-s .01
+```
+
+Allow both constant time constants in [0,lag_s], their difference within
+±mismatch_s. Bound both offset-free initial sensor states (divide TC3 by
+relative gain) and the rod by initial_K. Write A for offset-free TC2,
+a,b for the two time constants, G for the exact finite-rod boundary
+kernel, I for the homogeneous initial-field contribution, and E for the
+unit-mass exponential filter of time constant b with zero state. TC3,
+after removing zero and gain, equals
+
+    G*A + (a−b) G*E*A′ − A(0) G*exp(−t/b) + E*I + B(0) exp(−t/b).
+
+Indeed the true boundary is A+aA′. For b=0 take the identity filter
+and omit both exponential terms at positive times. Thus only the
+**difference** multiplies the slew bound. To bound startup for positive
+lag cap, split each convolution at half time. The old-age mass of G
+is at most memory(t/2), since turning a steady unit boundary off leaves
+a profile between zero and one. The other half of G*exp costs at most
+the steady gain times exp(−t/(2 lag_s)). For E*I, sum the same memory
+and exponential bounds, capped at one. For zero lag cap use only I.
+
+Assume absolute indicated slopes ≤slew K/s, TC2 curvature within each
+recorded interval ≤curvature K/s², and TC3 time errors within ±skew_s
+on that same physical clock, with the slope bound extending through
+the shift. For maximum spacing h allow min(slew h/2, curvature h²/8)
+on TC2 plus slew times skew_s on TC3. These are hypothetical budgets,
+not instrument specifications. Zero curvature recovers linear segments.
+Constraint generation checks all rows after each reduced LP.
+
+两路一阶时间常数均在给定范围内，初始示值去零点及增益后与初场同界。
+由近路反算边界，代入远路滤波器得到上式，只有时间常数差乘斜率上界。
+启动项按半时刻拆分，稳态单位边界关断后的余量由单位初温解控制。
+两路示值限速，近路每段限二阶导，远路可逐点错钟，限速需覆盖偏移时段。
+以上均为假设。每轮缩减线性规划后复核全部行。
+
+At 15 W/(m K), 32 cells and ±.5 K starts, equal lags up to 2 s
+give .13416 K with linear interpolation and no skew. The command above
+gives .11743 K including .011025 K near interpolation allowance.
+同一已用数据下，共同滞后不超过两秒、同步线性插值时下限约 .13416 K。
+允许相差 20 ms、错钟 10 ms 并放宽近端插值 .011025 K 后仍约 .11743 K。

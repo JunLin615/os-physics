@@ -37,3 +37,27 @@ class InitialProfile(unittest.TestCase):
         self.assertEqual(cover(runs, cells=2, far_K=1.)["min_floor_K"], 0.)
         with self.assertRaises(ValueError):
             cover(runs, near_K=-.1)
+
+    def test_lag_memory_against_direct_integration(self):
+        from scipy.integrate import quad
+        from benchmarks.fin_memory import startup
+        d, alpha, tau = .008, 15/(RHO*C), 2.
+        gain = np.exp(-M*d)
+        for t in (.5, 2., 8., 50., 100.):
+            def kernel(x):
+                return d*np.exp(-d*d/(4*alpha*x)-alpha*M*M*x)/np.sqrt(4*np.pi*alpha*x**3)
+            field = quad(lambda x: memory(x, d, alpha)*np.exp((x-t)/tau)/tau, 0, t)[0]
+            near = quad(lambda x: kernel(x)*np.exp((x-t)/tau), 0, t)[0]
+            self.assertLess(field+near+np.exp(-t/tau), startup(t, d, alpha, tau, gain))
+
+    def test_timing_budgets(self):
+        t = np.rint(np.linspace(0, 200, 1001)*100)/100
+        b = np.cos(t)
+        runs = [(t, np.zeros_like(t), b)]*2
+        options = dict(cells=2, lag_s=2., mismatch_s=.02, curvature=2., skew_s=.01)
+        relaxed = cover(runs, **options)
+        self.assertAlmostEqual(relaxed["interpolation_K"], .01)
+        self.assertLess(relaxed["min_floor_K"], cover(runs, cells=2)["min_floor_K"])
+        self.assertLess(max(row["violation_K"] for row in relaxed["rows"]), 2e-9)
+        with self.assertRaises(ValueError):
+            cover(runs, mismatch_s=.01)

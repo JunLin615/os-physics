@@ -33,11 +33,30 @@ def memory(t, d, alpha):
     return np.exp(-alpha*M*M*t)*erf(x)
 
 
-def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.):
+def startup(t, d, alpha, tau, gain):
+    """Bound the combined rod, near and far memories in near signal units."""
+    if tau == 0:
+        return memory(t, d, alpha)
+    r = np.exp(-t/(2*tau))
+    # Old initial-field contribution, far sensor memory and subtracted near memory.
+    old = memory(t/2, d, alpha)
+    return np.minimum(1., r+old) + r*r + np.minimum(gain, gain*r+old)
+
+
+def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
+          lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0.):
+    """Slew in indicated K/s for both channels, curvature in indicated K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
-            or not all(0 <= x < np.inf for x in (initial_K, near_K, far_K))):
+            or not all(0 <= x < np.inf for x in
+                       (initial_K, near_K, far_K, lag_s, mismatch_s, slew, skew_s, curvature))
+            or mismatch_s > lag_s):
         raise ValueError("check runs, cells, conductivity and error allowances")
     alpha = k/(RHO*C)
+    interval = max(np.max(np.diff(t)) for t, a, b in runs)
+    interpolation = min(curvature*interval**2/8, slew*interval/2)
+    boundary = near_K + interpolation + mismatch_s*slew
+    readout = far_K + skew_s*slew
+
     def endpoint(d):
         return [transfer(t, a, d, alpha) for t, a, b in runs]
 
@@ -61,21 +80,33 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.):
         blocks, limits = [np.array(A)], [np.array(rhs)]
         for (t, a, b), (y, m), (z, n) in zip(runs, first, second):
             model = np.c_[y, -m, z, -n, np.ones_like(t)]
-            extra = far_K + 1.05*(gain*near_K + initial_K*memory(t, hi, alpha)
-                                   + (tail+remainder)*(max(abs(a))+.5))
+            initial = initial_K*startup(t, hi, alpha, lag_s, gain)
+            extra = readout + 1.05*(gain*boundary + initial + (tail+remainder)*(max(abs(a))+.5))
             for sign in (-1, 1):
                 blocks.append(np.c_[sign*model, np.full_like(t, -1.-1.05*gain, dtype=float)])
                 limits.append(sign*b+extra)
         A, rhs = np.vstack(blocks), np.concatenate(limits)
-        fit = linprog([0]*5+[1], A, rhs,
-                      bounds=[(0, None), (None, None)]*2+[(-.5, .5), (0, None)],
-                      options=dict(primal_feasibility_tolerance=1e-9))
-        if not fit.success:
-            raise ArithmeticError(fit.message)
+        # Solve on a subset, then add the most violated rows until all pass.
+        active = np.zeros(len(A), dtype=bool)
+        active[:6] = active[6::64] = True
+        for _ in range(64):
+            fit = linprog([0]*5+[1], A[active], rhs[active],
+                          bounds=[(0, None), (None, None)]*2+[(-.5, .5), (0, None)],
+                          options=dict(primal_feasibility_tolerance=1e-9))
+            if not fit.success:
+                raise ArithmeticError(fit.message)
+            violations = A@fit.x-rhs
+            if max(violations) <= 2e-9:
+                break
+            active[np.argsort(violations)[-16:]] = True
+        else:
+            raise ArithmeticError("row generation stalled")
         rows.append(dict(spacing_mm=[lo*1000, hi*1000], floor_K=fit.fun,
                          violation_K=max(0., float(max(A@fit.x-rhs)))))
         first = second
     return dict(k_W_mK=k, initial_K=initial_K, near_K=near_K, far_K=far_K,
+                lag_s=lag_s, mismatch_s=mismatch_s, slew_K_s=slew, skew_s=skew_s,
+                curvature_K_s2=curvature, interpolation_K=interpolation,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
 
 
@@ -88,6 +119,11 @@ if __name__ == "__main__":
     p.add_argument("--initial-K", type=float, default=.5)
     p.add_argument("--near-K", type=float, default=0.)
     p.add_argument("--far-K", type=float, default=0.)
+    p.add_argument("--lag-s", type=float, default=0.)
+    p.add_argument("--mismatch-s", type=float, default=0.)
+    p.add_argument("--skew-s", type=float, default=0.)
+    p.add_argument("--slew", type=float, default=1.)
+    p.add_argument("--curvature", type=float, default=0.)
     args = vars(p.parse_args())
     runs = records(args.pop("first"), args.pop("second"))
     print(json.dumps(cover(runs, **args), allow_nan=False))
