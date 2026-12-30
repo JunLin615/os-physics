@@ -27,10 +27,43 @@ def _shoe_readout(points, solid, transfer):
 
 def _cool(K, top, H, conductance, heater=0., readout=None):
     """Return delta from 300 K for a fixed pressure-dependent Robin law."""
-    # Preserve P1 thermal test functions even if the sampled temperature
-    # comes from the mechanical field. The matrix can be nonsymmetric.
+    # H distributes heat. A distinct readout can break symmetry.
     robin = H.T @ diags(conductance) @ (H if readout is None else readout)
     return .1 + _responses(K+robin, top, heater-(300.1-BATH)*(H.T @ conductance))
+
+
+def frozen_forms(K, top, H, G, conductance, nbase, xyz, shoe, watts):
+    """Check mixed and adjoint returns at the same fixed pressure and Q1 flux."""
+    from scipy.sparse.linalg import eigsh
+
+    if np.any(conductance < 0):
+        raise ValueError("expected nonnegative conductances")
+    free = np.setdiff1d(np.arange(K.shape[0]), top)
+    background = K + H[:nbase].T @ diags(conductance[:nbase]) @ H[:nbase] if nbase else K
+    H, G = H[nbase:], G[nbase:]
+    H.eliminate_zeros()
+    G.eliminate_zeros()
+    # Include the union of the supports so both spectra use the same space.
+    ids = np.union1d(H.indices, G.indices)
+    weighted = G.multiply(conductance[nbase:, None])
+    result = dict(support=len(ids))
+    for name, test in (("mixed", H), ("adjoint", G)):
+        extra = test.T @ weighted
+        sym = (extra + extra.T)*.5
+        face = sym[ids][:, ids].toarray()
+        total = (background + sym)[free][:, free]
+        if len(free) <= 32:
+            values, vectors = np.linalg.eigh(total.toarray())
+        else:
+            values, vectors = eigsh(total, k=1, which="SA",
+                                     v0=np.random.default_rng(0).normal(size=len(free)))
+        loads = test.T @ watts
+        result[name] = dict(min_extra_W_per_K=float(np.linalg.eigvalsh(face)[0]) if len(ids) else 0.,
+                            min_total_W_per_K=float(values[0]),
+                            residual_W_per_K=np.linalg.norm(total @ vectors[:, 0]-values[0]*vectors[:, 0]),
+                            power_error_W=loads.sum()-watts.sum(),
+                            moment_error_Wm=(loads @ xyz-watts @ shoe).tolist())
+    return result
 
 
 def _samples(points, solid, field, motion, sign):
@@ -73,7 +106,7 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
           max_steps=16, tolerance_K=1e-9,
           path_m=(.018,.00271,.00041,.020,.00271,.00041), *, depth=2, reverse_z=False,
           trilinear=False, include_temperature=False, initial_delta_K=None,
-          heater_W=0., probes=None, mechanical_cooling=False):
+          heater_W=0., probes=None, mechanical_cooling=False, adjoint=False):
     sizes = plane, layers, mechanical_plane, mechanical_layers, max_steps
     if any(type(n) is not int or n < 1 for n in sizes) or not 0 < tolerance_K < np.inf:
         raise ValueError("expected positive counts and finite positive tolerance")
@@ -89,6 +122,8 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         raise ValueError("expected nonnegative finite heater power")
     if type(mechanical_cooling) is not bool or (mechanical_cooling and not trilinear):
         raise ValueError("mechanical cooling requires Q1 temperature and a boolean flag")
+    if type(adjoint) is not bool or (adjoint and not mechanical_cooling):
+        raise ValueError("adjoint heat return requires mechanical cooling")
     if probes is not None and not trilinear:
         raise ValueError("probes require Q1 temperature and P2 displacement")
     mesh = _brick if method == "Q2" else _tetra
@@ -133,7 +168,8 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         if mechanical_cooling:
             result["extra_temperature"] = "Q1"
             readout = vstack([H[:len(base)], _shoe_readout(shoe, solid, transfer)], format="csr")
-        updated = _cool(K, top, H, conductance, heater, readout)
+        distribution = readout if adjoint else H
+        updated = _cool(K, top, distribution, conductance, heater, readout)
         mismatch = float(np.max(abs(updated-temp)))
         power = conductance*(readout @ temp+(300.-BATH))
         result["history"].append(dict(tilt_nrad=tilt, mismatch_K=mismatch,
@@ -142,6 +178,10 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         if mechanical_cooling:
             result["history"][-1]["fixed_pressure_change_W"] = float(
                 .4*force @ ((readout[len(base):]-H[len(base):]) @ temp))
+        if adjoint and (mismatch <= tolerance_K or len(result["history"]) == max_steps):
+            result["heat_return"] = "adjoint"
+            result["frozen"] = frozen_forms(K, top, H, readout, conductance,
+                                             len(base), xyz, shoe, power[len(base):])
         if mismatch <= tolerance_K:
             if include_temperature:
                 result["thermal_delta_K"] = temp.tolist()
@@ -159,6 +199,7 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--adjoint", action="store_true")
     parser.add_argument("--mechanical-cooling", action="store_true")
     parser.add_argument("--trilinear", action="store_true")
     parser.add_argument("--reverse-z", action="store_true")
