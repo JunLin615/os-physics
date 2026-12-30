@@ -45,8 +45,19 @@ def _stick(trial, cap, axes, radius):
     return _fraction(radius*cap-projection), _fraction(cap-projection)
 
 
+def _duffy(order):
+    """Average all three apex choices, with weights normalized to unit area."""
+    if type(order) is not int or order < 2:
+        raise ValueError("Duffy quadrature requires an integer order of at least two")
+    x, w = np.polynomial.legendre.leggauss(order)
+    u, v = np.meshgrid((x+1)/2, (x+1)/2)
+    shape = np.column_stack((1-u.ravel(), (u*(1-v)).ravel(), (u*v).ravel()))
+    weights = (u*np.outer(w, w)/6).ravel()
+    return np.vstack([np.roll(shape, k, axis=1) for k in range(3)]), np.tile(weights, 3)
+
+
 def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, directions=None, history=(),
-              release=False, entry=False, ramp=False, work=True):
+              release=False, entry=False, ramp=False, work=True, duffy_order=None):
     """P1 signed pressure and two-component trial shear in one planar chart.
 
     The endpoint loss is the cap times the irreversible increment. The
@@ -58,7 +69,8 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
     discard pre-closure travel on every replayed segment and integrate the
     growing cap on newly closed points during the final interval. Set ramp=True
     to evolve the direction on continuously closed segments. Set work=False
-    to omit losses in equilibrium iterations.
+    to omit losses in equilibrium iterations. At level zero, supply
+    duffy_order >= 2 for a symmetrized Gauss rule on each clipped piece.
     """
     x = np.asarray(nodes_m, float)
     ids = np.asarray(faces)
@@ -145,7 +157,12 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
             returned = projected
         return returned, last, initial
 
-    rule = _interior(level)
+    if duffy_order is None:
+        rule = _interior(level)
+    elif level:
+        raise ValueError("choose subdivision or Duffy quadrature")
+    else:
+        rule, weights = _duffy(duffy_order)
     force = np.zeros_like(x)
     loss = np.zeros_like(p)
     elastic = active = sliding = limit = 0.
@@ -172,6 +189,17 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
             if ramp and initial is not None:
                 turn(returned, stress, change, face, N, initial, cap, dissipation if work else None)
                 applied = np.linalg.norm(stress, axis=1)
+            if duffy_order is not None:
+                mass = patch*weights
+                weighted = N.T*mass
+                force[face] += weighted @ stress
+                if work:
+                    loss[face] += (weighted @ dissipation)/kt_Pa_m
+                elastic += mass @ (applied**2)/(2*kt_Pa_m)
+                active += patch
+                sliding += mass @ (radius > cap)
+                limit += mass @ cap
+                continue
             force[face] += weight*(N.T @ stress)
             if work:
                 loss[face] += weight*(N.T @ dissipation)/kt_Pa_m
@@ -214,7 +242,10 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
                     delta = part[:, None]*(N @ (trial[face]-last))
                     losses = [_release(s, b, mu*h, kt_Pa_m)[1]
                               for s, b, h in zip(returned, delta, before)]
-                    opening[face] += patch/len(N)*(N.T @ losses)
+                    if duffy_order is None:
+                        opening[face] += patch/len(N)*(N.T @ losses)
+                    else:
+                        opening[face] += patch*(N.T @ (weights*losses))
         row.update(opened_m2=float(opened), opening_loss_J=float(opening.sum()),
                    nodal_opening_loss_J=opening.tolist())
     return row
