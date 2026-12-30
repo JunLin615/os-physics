@@ -96,3 +96,48 @@ computed_minus_reference_s appears only for a detected finite crossing.
 余弦级数余权等于一减已保留权重和。按上式限制遗漏温差，分别反解单调
 曲线，另按初始最大入热限制最早时刻。三项为 3.812598–3.812666 秒，
 八项显示 64 格约晚 1.074 毫秒。只计截断，不含浮点或求根误差。
+
+## Infer travel from sparse thermometers / 从稀疏测温推断伸长
+
+```sh
+os-physics examples/axial_profile.json
+```
+
+Use [axial_profile](../examples/axial_profile.json) for simultaneous
+temperature intervals including both ends. Assume a continuous,
+nondecreasing, convex temperature along x and uniform expansion
+coefficient. For example, a detached uniform rod with insulated left
+end and a warmer step bath at right heats monotonically in time.
+The diffusion equation then gives nonnegative spatial curvature.
+Recheck this assumption with internal sources, changing baths or
+mechanical feedback. A compatible result means a profile exists.
+It cannot verify the assumption from sparse data.
+
+Propagate upper readings left and lower readings right by monotonicity.
+The greatest convex minorant of the upper values is the largest
+admissible temperature profile if it clears the lower readings.
+Otherwise compatible is false and conflict_index identifies a violated
+propagated constraint. Integrate the hull by trapezoids. For each
+candidate subinterval, the temperature at its midpoint bounds its
+average from below by convexity. Use the last reading at or before
+that midpoint. Maximize the resulting lower bound over partitions
+at sensor positions. The lower bound need not be attainable. The
+calculation uses rational operations on supplied binary numbers and
+rounds output intervals outward.
+
+Free travel is α times the integral above initial temperature. A
+positive free overlap is a comparison with the gap, without spring or
+thermal feedback. The actual force requires a contact model.
+Equality stays unresolved. In the example the upper mean is 304.8 K
+and free travel at most 1.92 µm. Removing the midpoint leaves the
+2 µm comparison unresolved.
+
+同时刻温度区间须含两端。假设轴向温度连续、非减且凸，膨胀系数均匀。
+例如左绝热右恒温热浴的均匀杆，开离时温度随时间非减，由扩散方程
+得空间曲率非负。内热源、换浴或力热反馈下需重新判断。相容只说明
+存在满足假设的温场。上界向左、下界向右传播，取上界的最大凸下包络，
+若低于下限则报告冲突。对包络梯形积分得上限。子区间均温不低于中点
+温度，取中点或其左侧最后一支表的下限，在测点划分中最大化总下限。
+下限未必可达。以输入浮点值为有理数计算，输出区间向外舍入。
+自由伸长比较不计接触反馈，恰好相等时未决。示例上限为 1.92 微米，
+去掉中点后无法确定是否小于 2 微米。

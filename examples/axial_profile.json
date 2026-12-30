@@ -1,0 +1,7 @@
+{
+  "kind": "axial_profile",
+  "source": "Synthetic simultaneous samples of a nondecreasing convex rod temperature",
+  "position_m": [0, 0.01, 0.02],
+  "temperature_K": [[300,300.2],[301.7,302],[314.7,315]],
+  "initial_K": 300, "alpha_per_K": 2e-5, "gap_m": 2e-6
+}
