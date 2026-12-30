@@ -880,3 +880,40 @@ A fixed point of the coarse rule can therefore omit a heat source.
 各自入热约 1.712721 µJ，插值超温时长在 [3.92194435, 3.92194440] ms。
 八节点、每段一步时，未细分的重心完全漏掉滑移，细分一级则有正耗散。
 粗积分的固定点可能漏掉热源。
+
+### Compliant drive / 柔性驱动
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_recouple --drive-N-m 1e7
+```
+
+With a series spring of stiffness K in N/m, the stroke specifies the
+driver command d. At each pressure endpoint solve for F = K(d−x), with
+x the contact travel. Balance F against the integral of the updated
+signed shear, carrying each spring through reversals. The friction cap
+bounds F and the residual increases strictly with F at fixed pressures.
+Only irreversible work feeds the heat iteration. Inspect `spring_J`
+separately from contact storage and check `force_residual_N`. The initial
+heat guesses still scale the prescribed-motion calculation in `trials`.
+The compliant solutions are in `runs`. Only endpoint equilibrium is
+enforced. Pressure and contact travel are interpolated linearly between
+endpoints, so refine time near slip and detachment. Fixed pairs, scalar
+travel and a normal solid solve without shear loads remain assumptions.
+
+给定串联刚度 K（N/m）时，行程指定驱动端位置 d。在每个压力端点求
+F = K(d−x)，x 为接触侧位置。用更新后有符号剪应力的面积分平衡 F，
+换向时保留各弹簧历史。摩擦上限给出 F 的区间，给定压力时残差随
+F 严格递增。只有不可逆功参与迭代收热。分别检查驱动弹簧储能
+`spring_J`、接触储能和力残差 `force_residual_N`。热源初值仍按
+`trials` 中给定位移的结果缩放，柔性驱动结果见 `runs`。仅端点满足
+平衡，段内线性插值压力与接触侧位置，滑移和开离附近应缩步。
+仍为固定配对、单轴行程，实体法向求解未施加切向载荷。
+
+In the synthetic run above, multipliers 0, 1 and 4 took 2, 2 and 3
+iterations, respectively. All deposited about 0.805 nJ and the largest
+absolute force residual was below 1.1×10⁻¹⁴ N. The reduction from the
+prescribed 1.713 µJ is specific to this stiffness and discretization.
+
+上例为合成计算，初值倍数 0、1、4 分别经 2、2、3 次迭代，入热均约
+0.805 nJ，最大绝对力残差小于 1.1×10⁻¹⁴ N。相对给定位移的 1.713 µJ，
+降幅只适用于当前刚度与离散。

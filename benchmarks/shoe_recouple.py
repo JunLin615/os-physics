@@ -11,7 +11,7 @@ from .shoe_stroke_history import centroids, compare as strokes, history, project
 from .shoe_tree import FAILURES
 
 
-def return_map(structure, level, n, travel_m):
+def return_map(structure, level, n, travel_m, drive_N_m=None):
     """From corrected nodal temperatures to the next full distribution of losses."""
     xyz = np.array(structure["nodes_m"])
     stop, = structure["stops"]
@@ -26,7 +26,8 @@ def return_map(structure, level, n, travel_m):
             pressures.append(stop["stiffness_N_m3"]*(ux-stop["gap_m"]))
         p, area = centroids(xyz, faces, np.array(pressures), level)
         u = np.arange(len(states))/n
-        return history(p, area, travel_m*(1-abs(u%2-1)), .00125*u, deposit=deposit)
+        return history(p, area, travel_m*(1-abs(u%2-1)), .00125*u, deposit=deposit,
+                       drive_N_m=drive_N_m)
 
     return evaluate
 
@@ -61,11 +62,13 @@ def iterate(start, baths, estimate, evaluate, settings, n, share, seed, toleranc
 
 
 def compare(divisions=2, fraction=.5, level=4, n=2, travel_m=3e-7, share=1.,
-            seeds=(0., 1., 4.), tolerance_J=1e-14, limit=5, method="DOP853"):
+            seeds=(0., 1., 4.), tolerance_J=1e-14, limit=5, method="DOP853", drive_N_m=None):
     if (not 0 <= share <= 1 or not 0 < tolerance_J < np.inf
             or type(limit) is not int or limit < 1 or not seeds
             or not all(0 <= seed < np.inf for seed in seeds)):
         raise ValueError("check partition, tolerance, iteration limit and nonnegative seeds")
+    if drive_N_m is not None and not 0 < drive_N_m < np.inf:
+        raise ValueError("positive finite drive stiffness required")
     result = strokes(divisions, fraction, levels=[level], samples=[n], travel_m=travel_m,
                      method=method, nodal=True)
     if "unresolved" in result:
@@ -79,7 +82,7 @@ def compare(divisions=2, fraction=.5, level=4, n=2, travel_m=3e-7, share=1.,
     settings = dict(divisions=divisions, consistent_fraction=fraction, method=method, rtol=1e-10)
     start = result["preparation"]["end_K"]
     baths = [h["bath_K"] for h in result["holds"]]
-    evaluate = return_map(model(1, 0., divisions=divisions)["structure"], level, n, travel_m)
+    evaluate = return_map(model(1, 0., divisions=divisions)["structure"], level, n, travel_m, drive_N_m)
     result["runs"] = [iterate(start, baths, estimate, evaluate, settings, n, share,
                               seed, tolerance_J, limit) for seed in seeds]
     return result
@@ -92,6 +95,7 @@ if __name__ == "__main__":
     parser.add_argument("--level", type=int, default=4)
     parser.add_argument("--n", type=int, default=2)
     parser.add_argument("--travel-m", type=float, default=3e-7)
+    parser.add_argument("--drive-N-m", type=float, help="series spring stiffness (N/m)")
     parser.add_argument("--share", type=float, default=1.)
     parser.add_argument("--seeds", type=float, nargs="+", default=[0., 1., 4.])
     parser.add_argument("--tolerance-J", type=float, default=1e-14)
