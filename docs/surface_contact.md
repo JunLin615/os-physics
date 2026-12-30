@@ -2529,3 +2529,35 @@ x 膨胀（20 ppm/K）、法压和剪切同迭代，自由残差 10⁻¹¹ N、�
 11.119、37.914 µK，返热使折返压力合量增加 10.476、14.023、
 18.949 µN。单步能量缺口低于 10⁻¹⁷ J，扩散层与力学均未收敛。
 原配对仍超限。合成算例计入准备段端点耗散，未分辨步内热源时序。
+
+#### Frozen strip load / 固定条带热载荷
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_strip_depth` freezes
+the balanced first loss on the 2×2 face (0.918802 µJ) as 1 ms of
+constant power, without bath or mechanical feedback. Reuse the same
+nodal energies at identical y,z. Compare whole-face mean rises from
+one backward Euler step and a matrix exponential. With insulated
+sides, lateral diffusion integrates to zero. For mean flux q, diffusion
+length d = √(αt) and depth L, the continuous-space backward Euler
+reference is qd coth(L/d)/k. The continuous-time **half-space**
+reference is 2qd/(k√π). Here L/d = 200.
+
+Grade depth as L(j/n)² from the heated face. With tetrahedral lumping,
+n = 16, 32, 64 yields backward Euler means of 90.53, 94.39, 94.17 µK
+against 91.88 µK. Using triangle area shares times depth dual lengths
+instead yields 79.07, 87.71, 90.78 µK. This tensor mass reproduces
+the independent 1D discrete chain in test_strip_depth. At n = 64 the
+exponential means are 106.31 and 102.57 µK against 103.68 µK for
+the half-space. Energy balance and one close mean cannot validate
+local fields. The synthetic input retains the exceeded pairing flag.
+
+固定 2×2 面首步平衡耗散 0.918802 µJ，同 y,z 节点分配，1 ms 恒功率，
+无热浴及力学回传。对照单步后向欧拉和矩阵指数的整面平均温升。侧面
+绝热使横向扩散积分为零。均热流 q、扩散长度 d = √(αt)、厚度 L 下，
+连续空间后向欧拉参照 qd coth(L/d)/k，连续时间半空间参照 2qd/(k√π)，
+本例 L/d = 200。自热面按 L(j/n)² 分层，四面体集中热容 n = 16、
+32、64 时后向欧拉均值 90.53、94.39、94.17 µK，对照 91.88 µK。
+改用三角形面积份额乘厚度对偶长度得 79.07、87.71、90.78 µK，
+与独立一维离散链核对。64 层两种矩阵指数均值 106.31、102.57 µK，
+半空间 103.68 µK。能量守恒和单次均值接近不能验证局部场，合成热源
+仍标记配对超限。
