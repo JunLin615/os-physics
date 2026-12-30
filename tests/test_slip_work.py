@@ -102,3 +102,35 @@ class Bounds(unittest.TestCase):
             self.assertLessEqual(r["centroid"][0], a)
             self.assertLessEqual(b, r["centroid"][1])
             self.assertLess(b-a, np.ptp(r["centroid"]))
+
+    def test_interval_meter(self):
+        case = dict(initial_Pa=[0, 1], change_Pa=[2, 0], cap_Pa=[1, 1],
+                    stiffness_Pa_m=2, interval=[0, 1], timing=True)
+        for limits in ([.25, .75], [.25, 1.1], [.25, .25]):
+            result = solve(**case, observed_J_m2=limits)
+            self.assertEqual(result["status"], "overlap")
+            self.assertEqual(result["observed_work_centroid"], [.125, .875])
+        for limits in ([0, .5], [.5, .4], [True, .75]):
+            with self.assertRaises(ValueError):
+                solve(**case, observed_J_m2=limits)
+        with self.assertRaises(ValueError):
+            solve(**case, work_J_m2=.5, observed_J_m2=[.3, .7])
+        case["initial_Pa"] = [1, 0]
+        for limits, status in (([.8, .9], "below"), ([1.1, 1.2], "above")):
+            result = solve(**case, observed_J_m2=limits)
+            self.assertEqual(result["status"], status)
+            self.assertNotIn("observed_work_centroid", result)
+        self.assertEqual(solve(**case, observed_J_m2=[.8, 1.])["observed_work_centroid"], [.5, .5])
+
+    def test_interval_oblique(self):
+        mass = quad(lambda t: math.tanh(2*t), .25, .75)[0]
+        mean = quad(lambda t: t*math.tanh(2*t), .25, .75)[0]/mass
+        case = dict(initial_Pa=[0, 1], change_Pa=[2, 0], cap_Pa=[1, 1],
+                    stiffness_Pa_m=2, interval=[.25, .75], timing=True, panels=16)
+        low, high = solve(**case, observed_J_m2=[mass-.001, mass+.001])["observed_work_centroid"]
+        self.assertLess(low, mean)
+        self.assertGreater(high, mean)
+        for value in (mass-.001, mass, mass+.001):
+            a, b = solve(**case, work_J_m2=value)["fixed_work_centroid"]
+            self.assertLessEqual(low, a)
+            self.assertGreaterEqual(high, b)
