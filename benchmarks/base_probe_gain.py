@@ -28,6 +28,7 @@ def study(taus_s, offsets_s, gain, tolerances_m):
         raise ValueError("supply positive gain bounds, two tolerances, lags and clock offsets")
     rows = []
     for tau, offset in product(taus_s, offsets_s):
+        tau, offset = float(tau), float(offset)
         case = request()
         probe = case["relative_probes"]["side"]
         # With zero initial displacement, velocity and lag, the predicted

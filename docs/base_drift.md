@@ -1419,3 +1419,32 @@ finite grid cannot identify a unique calibration.
 ±5%，示例容差分别为 0.5、3 µm。20 组中四组缺时间覆盖，四组可拟合首窗，
 仅一组同时满足两窗（滞后 5 ms，时钟 +2 ms，增益 0.95 至约 0.958389）。
 两参数间距均改为 0.5 ms 后有 13 组同时满足，不能据有限网格认定唯一标定。
+
+### Between clock samples / 时钟采样点之间
+
+```sh
+python -m benchmarks.base_probe_clock --depth 12 --guard-m 1e-14
+```
+
+At each specified lag, split the displacement-log offset interval where
+either gate end meets a record knot. The log mean is quadratic on each
+piece. Its derivative is the opening minus closing displacement divided
+by duration. Use this derivative and both means to construct three
+Bernstein controls. Inflate the control range by the assumed error in
+metres. Intersect the gains allowed by some value in each range
+(`possible_gain`) and separately those fitting the whole range
+(`common_gain`). Bisect ambiguous pieces to the requested depth.
+
+With the default 5 ms lag row, each cell from about 1.20533 to 2 ms
+has a nonempty common gain. Two cells near 1.204 ms remain unresolved.
+Offsets above 2 ms lack time coverage. The assumption on numerical
+errors, finite lag list and synthetic linear records limit the result.
+
+逐个指定滞后值，将位移日志时钟偏移按窗端遇到采样点的时刻分段。
+段内均值为二次多项式，导数为开闭窗位移之差除以窗长。利用导数及
+两端均值形成三个伯恩斯坦系数，按给定米制误差扩展其范围。分别求
+各窗范围内有点可拟合的必要增益交集 `possible_gain` 和拟合各窗整个
+范围的充分增益交集 `common_gain`。不确定段二分至指定深度。
+默认 5 ms 滞后行中，约 1.20533 至 2 ms 的各格均有共同增益，1.204 ms
+附近两格未决，超过 2 ms 缺时间覆盖。仍依赖误差假设、有限滞后列表
+和合成分段线性日志。
