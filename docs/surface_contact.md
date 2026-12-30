@@ -1842,3 +1842,40 @@ Input precision and the affine path remain assumptions.
 舍入成 1，但起滑处 g 约为 0.882706，直接相减使极小耗散偏高约 0.67%。
 现在圆周附近按二进制输入重算平方余量。上例用解析滑移和耗散对照，未覆盖
 输入自身精度或路径偏离仿射假设的误差。
+
+### Normal force on the moving front / 活动前沿法向力
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_front_heat --levels 0 1 --returns 4
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_front_heat --levels 0 1 --returns 4 --clip-normal
+```
+
+For fixed pairs without chord or rail, `clip_normal=True` integrates
+positive P1 pressure in each Newton evaluation. On the closed subtriangles
+assemble the mass matrix M in sample coordinates. For signed sample pressure
+p the load weights are M p. The moving boundary term vanishes at zero
+pressure, so the derivative with respect to p is M. A corner can carry
+load even when all three interior samples are open. In this mode
+`normal_weights_N` are signed coefficients for force transfer and
+`normal_elastic_J` is the integrated penalty energy. Use `pressure_Pa` for
+pointwise pressure. Tangential force, slip, friction heating and pair audit
+remain sampled. Check their sensitivity separately, especially for corners
+and small closed regions. Combine with `clip_heat=True` for pressure-dependent
+thermal exchange.
+
+In the preceding synthetic example with clipped heat and level zero,
+the maximum withdrawal normal force discrepancy against polygon integration
+falls from 0.801 N to below 10⁻¹² N. Loss changes from 0.5951 to 0.5814 µJ.
+With both clipping options, level one gives 0.6069 µJ. The normal force
+identity leaves the slip and bulk errors open.
+
+固定配对且不用 chord 或轨道时，clip_normal=True 在每次牛顿试算中对正压区
+分片积分。闭合区在采样坐标下的质量矩阵为 M，有符号样点压力 p 对应载荷
+系数 M p，边界压力为零，故对 p 导数为 M。三个内点全开时角区仍可能受压。
+normal_weights_N 是传力用有符号系数，normal_elastic_J 为法向罚弹簧积分
+储能，局部压力见 pressure_Pa。切向力、滑移、摩擦热和配对审计仍按样点，
+窄小闭合区尤其要另查敏感性。可叠加 clip_heat=True 计算压力相关换热。
+
+上例采用裁切换热和零级积分，撤离阶段相对多边形积分的最大法向力差
+从 0.801 N 降到 10⁻¹² N 以下。耗散由 0.5951 变成 0.5814 µJ。两种裁切
+同时启用时一级积分给出 0.6069 µJ。法向力一致仍不能确定滑移和实体误差。
