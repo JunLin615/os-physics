@@ -3800,3 +3800,16 @@ still shifts the result by −6.34 mK.
 分别平均反向前后 25 ms。每行程 16 步、每边 4、8、12 格时去程读数
 85.25、109.64、107.98 mK，空间趋势换向。12 格将步长从 12.5 减至
 6.25 ms 仍变 −6.34 mK。8 格 16 步回程 422.67 mK，未确认联合收敛。
+
+`python -m benchmarks.platen_cosine` repeats the insulated 2 mm footprint
+and 1 mm sensor with normalized cosine modes per axis from zero through n.
+Analytic footprint means and product integrals retain local two-way exchange.
+DOP853 integrates temperature, work and sensor exposure with a step boundary
+at reversal. For n = 16, 32, 48 the outward averages are 101.07, 100.54,
+100.69 mK. At n = 48 the return is 489.72 mK. Oscillatory truncation
+error remains. Compare the same windows, not nodal maxima.
+
+绝热薄板各轴取 0 至 n 阶归一化余弦，解析积分移动热面内各模态与模态乘积，
+保留局部双向换热。DOP853 分段同时积分温度、功与测区曝光，反向处分步。
+16、32、48 阶去程 101.07、100.54、100.69 mK，48 阶回程 489.72 mK。
+截断差仍有振荡，仅对照相同时窗和测区，不作为连续域认证。
