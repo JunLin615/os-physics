@@ -68,3 +68,33 @@ class Fin(unittest.TestCase):
         for clock in (1, 0, True, 100.):
             with self.assertRaises(ValueError):
                 solve(*args, clock_Hz=clock)
+
+    def test_room_driven_uniform_ramp(self):
+        # T=300+2t throughout. Ambient supplies 2 K/s and the boundary
+        # follows T. Start the lagged sensor on its steady ramp.
+        t = np.array([0., .02, .11, .4, 1., 2.])
+        expected = 300+2*t
+        for count in (2, 128):
+            for clock in (None, 100):
+                out = solve(t, expected, 1., .4, 1., .5, expected+4, 300.,
+                            image_pairs=16, ambient_modes=count, clock_Hz=clock,
+                            thermometer=dict(lag_s=.2, initial_K=299.6, modes=128))
+                sensor = out["thermometer"]
+                for data, key, exact, radius in (
+                        (out, "temperature_K", expected, "radius_K"),
+                        (sensor, "indicated_K", expected-.4, "radius_K"),
+                        (sensor, "interval_mean_K", 299.6+t[1:]+t[:-1], "interval_radius_K")):
+                    self.assertTrue(np.all(abs(data[key]-exact) <= np.array(data[radius])+1e-12))
+                if count == 128:
+                    self.assertLess(max(out["ambient_truncation_K"]), 5e-6)
+
+    def test_ambient_zero_coupling_and_input(self):
+        t = [0., .2, .5]
+        def run(room, n=16):
+            return solve(t, [300.]*3, 1., .4, 1., 0., room, 300., ambient_modes=n)
+        self.assertEqual(run([300., 200., 400.])["temperature_K"], [300.]*3)
+        for room in ([300.], [1., np.nan, 2.], [[300.]*3]):
+            with self.assertRaises(ValueError):
+                run(room)
+        with self.assertRaises(ValueError):
+            run([300.]*3, 0)

@@ -72,6 +72,14 @@ def _direct(t, a, L, d, alpha, gamma, pairs, near_lag):
     return result
 
 
+def _lagged_mean(filtered, old, left, change, z):
+    from ._grid_probes import _ramp
+
+    ramp_mean = (.5-_ramp(z)/z if z >= .001 else
+                 z*(1/6-z*(1/24-z*(1/120-z/720))))
+    return filtered*old+left*_ramp(z)+change*ramp_mean
+
+
 def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_error, boundary_error,
                  near_lag, *, lag_s, initial_K, modes=256, initial_error_K=0.):
     """Filter a continuous modal solution, lifting the steady boundary response."""
@@ -121,9 +129,7 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
         z = beta*dt
         # Average the driven cascade from its left states, before updating them.
         old, mixed, step = _cascade_mean(rate*dt, z)
-        ramp_mean = (.5-_ramp(z)/z if z >= .001 else
-                     z*(1/6-z*(1/24-z*(1/120-z/720))))
-        lifted = filtered*old+left*_ramp(z)+change*ramp_mean
+        lifted = _lagged_mean(filtered, old, left, change, z)
         means[i] += steady*lifted+weights@(old*y+mixed*x-step*(slope/rate))
         if len(poles):
             free = np.exp(-poles*t[i])
@@ -150,16 +156,57 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
                 truncation_K=tail.tolist(), radius_K=radius.tolist())
 
 
+def _ambient(t, room, L, d, alpha, gamma, count, thermometer):
+    """Zero-end response to distributed heating gamma * (room - room[0])."""
+    from scipy.special import exprel
+    from ._grid_probes import _cascade, _cascade_mean, _ramp
+
+    q = (np.arange(count)+.5)*math.pi/L
+    rate = gamma+alpha*q*q
+    weight = 2*gamma*np.sin(q*d)/(L*q*rate)
+    field = np.zeros_like(t)
+    signal = np.zeros_like(t)
+    means = np.zeros(len(t)-1)
+    # Subtract the instantaneous target from each unit-gain thermal mode.
+    # Filter that residual separately from the common target.
+    x = np.zeros_like(q)
+    y = np.zeros_like(q)
+    filtered = 0.
+    for i, dt in enumerate(np.diff(t)):
+        change = room[i+1]-room[i]
+        if thermometer is not None:
+            z = dt/thermometer["lag_s"]
+            slope = change/dt
+            old, mixed, step = _cascade_mean(rate*dt, z)
+            lifted = _lagged_mean(filtered, old, room[i], change, z)
+            means[i] = weight@(lifted+old*y+mixed*x-step*(slope/rate))
+            old, mixed, step = _cascade(rate*dt, z)
+            y = old*y+mixed*x-step*(slope/rate)
+            filtered += (room[i]-filtered)*(-math.expm1(-z))+change*_ramp(z)
+            signal[i+1] = weight@(filtered+y)
+        x = np.exp(-rate*dt)*x-change*exprel(-rate*dt)
+        field[i+1] = weight@(room[i+1]+x)
+    # The omitted unit-gain modes and their filters stay within the
+    # running input maximum. Integrate the convex inverse-cube majorant.
+    tail = np.maximum.accumulate(abs(room))*gamma*L**2/(alpha*math.pi**3*count**2)
+    return field, signal, means, tail
+
+
 def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_s,
           ambient_K, initial_K, initial_modes_K=(), initial_error_K=0.,
           boundary_error_K=0., image_pairs=4, clock_Hz=None, thermometer=None,
-          boundary_lag_s=0.):
+          boundary_lag_s=0., ambient_modes=256):
     """Read a fixed internal point at the knots of a linear boundary history."""
     t, a, modes = [np.asarray(x, float) for x in (times_s, boundary_K, initial_modes_K)]
     if (t.ndim != 1 or len(t) < 2 or t[0] != 0 or not np.all(np.diff(t) > 0)
             or a.shape != t.shape or modes.ndim != 1
             or not all(np.isfinite(x).all() for x in (t, a, modes))):
         raise ValueError("need finite vectors, increasing times from zero and matching temperatures")
+    room = np.asarray(ambient_K, float)
+    if (room.ndim and room.shape != t.shape or not np.isfinite(room).all()
+            or type(ambient_modes) is not int or ambient_modes < 1):
+        raise ValueError("need scalar ambient or one value per knot and positive ambient mode count")
+    ambient_K = float(room.flat[0])
     L, d, alpha, gamma = length_m, position_m, diffusivity_m2_s, loss_per_s
     if (not 0 < d < L < math.inf or not 0 < alpha < math.inf or not 0 <= gamma < math.inf
             or not all(0 <= x < math.inf for x in (initial_error_K, boundary_error_K, boundary_lag_s))
@@ -195,4 +242,16 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
         result["thermometer"] = _thermometer(t, a, L, d, alpha, gamma, u, modes, ambient_K,
                                              initial_error_K, boundary_error_K, boundary_lag_s,
                                              **thermometer)
+    if room.ndim:
+        field, signal, means, extra = _ambient(t, room-ambient_K, L, d, alpha, gamma,
+                                               ambient_modes, thermometer)
+        result.update(ambient_rise_K=field.tolist(), ambient_truncation_K=extra.tolist(),
+                      temperature_K=(np.asarray(result["temperature_K"])+field).tolist(),
+                      radius_K=(radius+extra).tolist())
+        if thermometer is not None:
+            sensor = result["thermometer"]
+            for key, increment in (("indicated_K", signal), ("interval_mean_K", means),
+                                   ("truncation_K", extra), ("radius_K", extra),
+                                   ("interval_radius_K", extra[1:])):
+                sensor[key] = (np.asarray(sensor[key])+increment).tolist()
     return result
