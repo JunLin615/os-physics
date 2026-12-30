@@ -23,7 +23,10 @@ def iterate(base, prescribed, gain, kn, network, tolerance, limit, replay):
     free = np.ones(trial.shape[1], bool)
     for node in network.get("fixed_K") or {}:
         free[int(node)] = False
-    capacity = np.array(network["capacity_J_K"], float)
+    constant = network.get("capacity_J_K")
+    capacity = np.zeros(len(free)) if constant is None else np.array(constant, float)
+    for group in base["thermal"].get("solid_storage", []):
+        capacity[group["nodes"]] = min(group["cp_J_kgK"])*np.asarray(group["mass_kg"])
     for stream in network.get("coolant_streams", ()):
         if "fluid" in stream:
             # Piecewise linear cp attains its minimum at a table knot.

@@ -1,0 +1,22 @@
+{
+  "kind": "thermal",
+  "metadata": {"source": "Synthetic two-cell plate with a heater and a cooled end"},
+  "grid": {
+    "shape": [2, 1, 1],
+    "spacing_m": [0.01, 0.01, 0.01],
+    "k_W_mK": 10,
+    "contacts": [[0, 1, 0.001]],
+    "faces": {"x+": {"h_W_m2K": 200, "ambient_K": 300}}
+  },
+  "radiation": [[1, 0.8, 0.0004, 295]],
+  "solid_storage": [{
+    "nodes": [0, 1],
+    "mass_kg": 0.002,
+    "source": "Synthetic positive piecewise-linear specific heat",
+    "csv_text": "T_K,cp_J_kgK\n290,400\n300,500\n305,800\n320,650"
+  }],
+  "initial_K": [300, 300],
+  "times_s": [0, 1, 3, 5, 10],
+  "extra_power_W": [[4, 0], [4, 0], [0, 0], [0, 0]],
+  "path_energy": true
+}
