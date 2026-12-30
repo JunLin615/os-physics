@@ -48,6 +48,45 @@ def responses(rows, depth, plane=1, contact_steps=1):
     return bank
 
 
+def difference(rows, baseline, trial):
+    """Trial minus baseline maps on shared material points and source times.
+
+    Each input is (depth, plane, contact steps per leg). The two contact
+    operators are held on their own grids, not recomputed on the overlay.
+    """
+    from math import lcm
+
+    if (len(baseline) != 3 or len(trial) != 3
+            or any(type(x) is not int or x < 1 for x in (*baseline,*trial))):
+        raise ValueError("positive integer grid counts required")
+    plane, steps = (lcm(baseline[i],trial[i]) for i in (1,2))
+    # Both meshes cut every cell along the same diagonal. Interpolating
+    # their continuous linear functions onto this common grid is exact.
+    yz = np.array([[i,j] for j in range(plane+1) for i in range(plane+1)])*(.01/plane)
+
+    def lift(grid):
+        project = np.array([hat(x,grid[1]) for x in yz])
+        project = block_diag(project,project)
+        group = steps//grid[2]
+        for leg in responses(rows,*grid):
+            result = []
+            for z, surface, modal in leg:
+                common = project @ surface
+                for j in range(group):
+                    # The original response includes decay to its own step end.
+                    tail = np.exp(z*((group-1-j)/group))
+                    result.append((z/group,common,modal*tail))
+            yield result
+
+    bank = []
+    for a,b in zip(lift(baseline),lift(trial),strict=True):
+        leg = []
+        for (z,u,m),(w,v,h) in zip(a,b,strict=True):
+            leg.append((np.r_[z,w],np.hstack((u,v)),np.hstack((-m,h))))
+        bank.append(leg)
+    return bank, plane, steps
+
+
 def substeps(bank, shape, piece, resolution, plane, share=.5):
     """A stroke can straddle switches. Enclose its mass once, over the union."""
     a, b = piece["fraction"]
@@ -103,7 +142,7 @@ def contribution(bank, shape, piece, resolution=4, plane=1, share=.5):
 
 
 def study(rows, *, depth=8, order=6, divisions=4, panels=1, resolution=4, plane=1, contact_steps=1,
-          share=.5):
+          share=.5, trial=None):
     if type(share) not in (int, float) or not 0 <= share <= 1:
         raise ValueError("shoe heat fraction must lie in [0,1]")
     if (len(rows) != 5 or any(type(x) is not int or x < 1 for x in (divisions, panels, resolution, plane, contact_steps))
@@ -111,7 +150,11 @@ def study(rows, *, depth=8, order=6, divisions=4, panels=1, resolution=4, plane=
                    or any(row["partner"][k] != rows[0]["partner"][k] for k in ("kn_Pa_m", "kt_Pa_m"))
                    for row in rows)):
         raise ValueError("use five frames on one chart with a fixed law and positive resolution")
-    bank = responses(rows, depth, plane, contact_steps)
+    baseline = (depth, plane, contact_steps)
+    if trial is None:
+        bank = responses(rows, *baseline)
+    else:
+        bank, plane, contact_steps = difference(rows, baseline, trial)
     values = np.zeros((len(bank)*5, 2))
     yz = np.array(rows[0]["yz_m"])
     states = [row["partner"] for row in rows]
@@ -144,8 +187,17 @@ def study(rows, *, depth=8, order=6, divisions=4, panels=1, resolution=4, plane=
         steps.append(dict(work_J=_interval(span), cumulative_J=_interval(cumulative),
                           storage_J=r[4].tolist(), shoe_mean_K=r[0].tolist(), shoe_change_y_K=r[1].tolist(),
                           platen_mean_K=r[2].tolist(), platen_change_y_K=r[3].tolist()))
-    return dict(shoe_share=share, contact_steps_per_leg=contact_steps, plane=plane, strokes=count, disk_updates=changes, removed_storage_J=storage,
-                pair_flags=[row.get("pair_exceeded") for row in rows], history=steps)
+    out = dict(shoe_share=share, strokes=count, disk_updates=changes, removed_storage_J=storage,
+               pair_flags=[row.get("pair_exceeded") for row in rows])
+    if trial is None:
+        return dict(out, contact_steps_per_leg=contact_steps, plane=plane, history=steps)
+    return dict(out, baseline=baseline, trial=trial, overlay_plane=plane,
+                overlay_steps_per_leg=contact_steps,
+                trial_minus_baseline=[{k:v for k,v in row.items() if k.endswith("_K") or k=="storage_J"}
+                                      for row in steps],
+                common_work_J=[row["work_J"] for row in steps],
+                storage_zero_included=[lo <= 0 <= hi for lo,hi in
+                                       (row["storage_J"] for row in steps)])
 
 
 def matched(report):
@@ -169,6 +221,7 @@ if __name__ == "__main__":
     parser.add_argument("--plane", type=int, default=1)
     parser.add_argument("--contact-steps", type=int, default=1)
     parser.add_argument("--share", type=float, default=.5)
+    parser.add_argument("--trial", type=int, nargs=3, metavar=("DEPTH","PLANE","STEPS"))
     parser.add_argument("--match-rebalance", help="JSON report of a five-save segment pulse solve")
     args = vars(parser.parse_args())
     report = args.pop("match_rebalance")
