@@ -53,3 +53,38 @@ and measurement errors.
 三种细化都减基准，交互项为 both + base − modal − wire。缺少核实界的相关差值保留未决。
 只有原余量严格为正才可在给定假设下排除重叠，差值符号本身无法判定。
 此合成对照未包含连续体及实测误差。
+
+### Why a holdout can remain unresolved / 留出为何仍未决
+
+If no shared optimum is verified, remove every held row and minimize an
+extra radius per retained reading. A pair difference gets twice this
+radius. Calibration, clocks, gain limits and energy constraints stay fixed.
+A strictly positive optimum in this outer tangent model rules out a
+retained fit even before inspecting the held data. The original holdout
+and dependent differences remain unresolved.
+
+若未核实共同最优解，移除所有留出行，单独最小化每个保留读数的
+附加半径，每对差值使用两倍半径。标定、时钟、增益限值和能量约束
+保持不变。若外包切线模型的最优值严格为正，单靠保留读数即可排除
+共同拟合。原留出与依赖它的差值仍未决。
+
+In `retained_conflict`, `dual` gives zero-based row indices and rational
+weights in the auxiliary problem. Use the original fixed rows and bin
+constraints followed by retained pair rows in their original order.
+The nonnegative weighted sum cancels all original variables and leaves
+coefficient −1 on the added radius. Its negative `weighted_rhs_K` proves
+the contradiction at zero radius. `times_s` lists retained times with
+nonzero weight. An absent certificate gives no such conclusion.
+
+`retained_conflict.dual` 给出辅助问题从零起的行号和有理权重。先取原固定行
+和分箱约束，再按原顺序加入保留时刻的成对差值行。非负加权和抵消所有
+原变量，附加半径系数为 −1。右端 `weighted_rhs_K` 为负，证明零附加半径
+时矛盾。`times_s` 列出非零权重涉及的保留时刻。没有证书时不能作此判断。
+
+For the four inputs generated at 4dd7e11 above, the 16-tangent retained
+radii are 6.556011 and 6.584779 µK for modal and both. Both certificates
+use 10, 55 and 100 ms, independently of the 20 and 60 ms observations.
+
+以上述 4dd7e11 生成的四份输入复算，16 条切线下 modal 和 both 的保留半径
+分别为 6.556011、6.584779 µK。两份证书均用到 10、55 和 100 ms，
+与 20 和 60 ms 的留出观测值无关。
