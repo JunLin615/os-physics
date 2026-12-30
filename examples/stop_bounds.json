@@ -1,0 +1,8 @@
+{
+  "kind": "stop_bounds",
+  "metadata": {"source": "Synthetic 10 mm right triangle, detached at all six nodes"},
+  "area_m2": 0.00005,
+  "stiffness_N_m3": 1e12,
+  "penetration_m": [-1.7e-7, -5.7e-7, -5.7e-7, -1.2e-7, -7e-8, -1.2e-7],
+  "depth": 7
+}

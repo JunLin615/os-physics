@@ -1,14 +1,9 @@
 """Bracket integrated P2 fixture pressure independently of cut quadrature."""
 import numpy as np
 
+from os_physics.stop_bounds import _children
+
 from .fixture_transfer import SIZE
-
-
-def _children():
-    eye = np.eye(3)
-    a, b, c = eye
-    ab, ac, bc = (a+b)/2, (a+c)/2, (b+c)/2
-    return np.array([[a, ab, ac], [ab, b, bc], [ac, bc, c], [ab, bc, ac]])
 
 
 def _controls(grid):
