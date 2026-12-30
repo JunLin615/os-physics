@@ -1,0 +1,9 @@
+{
+  "kind":"refresh_clock",
+  "source":"Synthetic 1 K/s indications sampled on one clock",
+  "period_s":1, "slew_K_s":1, "error_K":0.25,
+  "groups":{
+    "near":{"windows_s":[[0,0],[1.5,1.5]], "channels_K":{"rise":[300,302]}},
+    "far":{"windows_s":[[0.5,0.5],[2,2]], "channels_K":{"fall":[300,298]}}
+  }
+}

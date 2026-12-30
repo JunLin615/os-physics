@@ -2413,3 +2413,60 @@ experimental logger.
 合成例可行时标为 [0.89,0.915] 与 [1.085,1.11]，时标 1 满足
 独立校时但不满足联合条件。未含读取抖动、保持后漂移与热模型误差，
 不代表已对实测记录仪标定。
+
+### Slew before the hold / 保持前的变化率
+
+```sh
+os-physics examples/refresh_slew.json
+python -Werror -m benchmarks.fin_held_slew ../50ss1.csv ../50ss2.csv --period-us 82000 98000 200000
+```
+
+Set slew_K_s in refresh_clock for exact read times (zero-width windows).
+Each group/channel has its own continuous indication with absolute slope
+bounded by S K/s before sampling. All scheduled updates are retained on
+one periodic clock, including a tick exactly at a read. Error is independent
+after sampling. For one phase let k_i be the tick number of reading y_i.
+The least common error radius e is half the largest positive excess
+|y_j−y_i|−S P (k_j−k_i) over all pairs i<j within a channel. Indeed the
+greatest admissible curve under the upper endpoints is the minimum of
+cones with slope S based at y_i+e. The pair test places this curve above
+every lower endpoint. The returned indication values may also be linearly
+interpolated between distinct ticks and extended constantly at the ends.
+
+For each sign, track the largest forward rise of ±y_i−S P k_i. When
+phase passes a read residue modulo P, just that slot decreases by one.
+Maintain a tree of minima, maxima and largest rises, joining neighboring
+blocks by also checking the right maximum minus the left minimum.
+Inspect each channel root per phase cell. Return feasible phases at
+the supplied error_K, best and worst required radii and one **minimum**
+radius history even if error_K fails. The limiting pair uses zero-based
+rows at the returned optimum. The synthetic channels individually fit
+zero error, but together need 0.5 K.
+
+Use the printed labels for TC1 and successive 100 µs increments for the
+other channels. Translate all excess readings by 300 K for the interface,
+which cancels in differences. Assuming S=1 K/s on **all six** indications,
+the minimum to maximum required radii over phase are in mK below. TC1
+limits a best phase in every case. A 5 mK printing half-bin alone fails.
+The independent thermal histories need not satisfy a common heat equation.
+These assumptions do not identify the logger mode, ambient correction
+or the rate of TC2 alone.
+
+| Period / 周期 ms | 50ss1 mK | 50ss2 mK |
+|---|---|---|
+| 82 | 13–43 | 33–43 |
+| 98 | 17–27 | 17–27 |
+| 200 | 25–25 | 25–25 |
+
+对准确读取时刻，假设全部更新保留，各通道在刷新前的连续示值独立
+限速 S。读数误差最小半径等于任意同通道两次示值之差的绝对值扣除
+S 乘刷新时差后最大正部的一半。以读数上端点为顶点的限速锥下包络
+即给出见证。相位越过读取时刻的周期余数后，只有该次更新编号减一，
+用树维护正反两个方向的最大增量。即便输入误差不可行，也返回最小
+误差下的示值和一组起始编号为零的限制行。合成例两路独立均无需
+误差，共用相位时至少需 0.5 K。
+
+对已评分两次记录按标签读取首路，后续每路间隔 100 微秒，超温统一
+加 300 K 不改变差分。假设六路均限速 1 K/s，各最优相位均受首路限制，
+单靠打印半格 5 mK 不够。表中给出遍历相位的误差半径范围。未施加
+共同热方程，不能推断实际采集模式、环境补偿或单独第二路的速率。
