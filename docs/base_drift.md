@@ -7760,3 +7760,42 @@ assumed density or alter the registered comparison.
 上限 12 得 [9.98365,9.99139] nm。后者零时偏，34 个非零三角片。
 用原生重心点读数和 48 点格林参照复算峰值 9.99138246 nm，各分量
 变化不超过 6.07e−9 nm。仅事后检查，不代表真实探头或重新评分。
+
+### Constrain the response centroid too / 同时限制响应重心
+
+```sh
+for r in 1 5 10; do
+  python -Werror -m benchmarks.base_probe_wave_cap --caps 12 30 --centroid-mm "$r"
+done
+python -Werror -m benchmarks.base_probe_wave_cap --cells 16 --subdivisions 8 --caps 12 --centroid-mm 10 --replay 12
+```
+
+Require the response centroid to lie in a disk of radius R mm around
+the nominal location. Add tangent inequalities at trial centroid
+directions. For any two-vector b, adding b·r−R‖b‖ to the projected
+residual at local displacement r in mm still bounds the peak after
+averaging over a feasible response. Pick b from the LP multipliers,
+then repeat the continuous area support check. For an upper trial
+mix toward the uniform density as needed, aiming just inside the
+disk. Recheck the squared centroid radius with rational weights at
+the computed subtriangle coordinates. The printed centroid_offset_mm
+uses those rational values.
+
+On the same 26-cell synthetic case a 5 mm radius excludes 10 nm even
+at a 30-fold peak cap, giving [10.199,10.304] nm. At 10 mm that cap
+gives [9.842,9.951] nm. At 10 mm with the 12-fold cap the initial
+[9.995,10.048] nm comparison remains unresolved. Refining to 16
+delay cells and eight subdivisions gives [10.00173,10.01462] nm,
+despite a trial below 10 nm without the centroid constraint. The
+replayed peak is 10.01461450 nm. This small margin still excludes
+geometric and numerical roundoff allowances. Original scores stand.
+
+以标称位置为中心，要求响应重心位于半径 R 毫米的圆盘内。按候选
+重心方向增加切向约束。对任意向量 b，在局部偏移 r 毫米处给投影
+残差加 b·r−R‖b‖，相容响应的平均仍给出峰值下界。用规划乘子选 b，
+再做连续面积核对。上界见证必要时混入均匀响应，在数值小片坐标上
+用有理权复核重心半径平方。26 格合成例中峰均比上限 30 时，5 毫米
+得 [10.199,10.304] nm，10 毫米得 [9.842,9.951] nm。10 毫米且峰均比
+上限 12，初算 [9.995,10.048] nm 未决，16 时段和八等分后为
+[10.00173,10.01462] nm。原生复算峰值 10.01461450 nm。余量很小，
+未计几何和浮点误差，保留原评分。
