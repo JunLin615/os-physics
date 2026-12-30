@@ -313,6 +313,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                         exchange["moving_moment_Jm"] = (energy @ (xyz[:, :2]-[.018, 0.])).tolist()
                 if thermal_trace is not None:
                     thermal_trace.append(dict(start=t, end=new, free=free, observe=observe,
+                                              start_nm=last_shoe, end_nm=shoe, rate_nm_s=last_rate,
                                               old=old, robin=robin, system=system, rate=C/dt))
                 t = new
                 record(step, updated[1].sum(), iterations=iteration, last_update_K=mismatch,
