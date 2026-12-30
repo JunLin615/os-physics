@@ -22,10 +22,10 @@ def _segment(path, correction, i, t):
 
 
 def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.,
-           frozen=False, duration_s=.001, slip=False, fields=False, chords=1):
-    """Equal friction split, uniform or nodal initial rises, insulated external boundaries."""
+           frozen=False, duration_s=.001, slip=False, fields=False, chords=1, fronts=None, share=.5):
+    """Shoe friction share, uniform or nodal initial rises, insulated external boundaries."""
     if (any(type(k) is not int or k < 1 for k in (bins, n, chords))
-            or not 0 <= slope_W_KN < np.inf or not 0 < duration_s < np.inf
+            or not 0 <= share <= 1 or not 0 <= slope_W_KN < np.inf or not 0 < duration_s < np.inf
             or not np.isfinite(shoe_K).all() or not np.isfinite(platen_K).all()):
         raise ValueError("check storage mesh, bins, conductance, temperatures and duration")
     grid = mesh.solve(rows[0]["shape"], [.02, .01, .01], "shoe")
@@ -48,12 +48,12 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
     B = np.zeros_like(A)
     Q = np.zeros((bins, len(C)))
     missing = np.zeros((bins, 2))
-    expected = 0.
+    expected = travel = 0.
 
     def contact(face, N, area, path, pressure, energy, *, correction=None):
         # Map the point temperature back to the shoe triangle on both sides
         # of the symmetric exchange form. The plate shape varies along path.
-        nonlocal expected
+        nonlocal expected, travel
         ids = np.r_[nodes[face], size:len(C)]
         R = block_diag(N, np.eye(len(y)))
         p, q = pressure
@@ -69,6 +69,8 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
                 continue
             t = np.array([a, b])
             xy = _segment(path, correction, j, t)
+            if fronts is not None and slip:
+                travel += area*np.linalg.norm(xy[1]-xy[0])
             if frozen:
                 xy[:] = path[0]+(correction[0] if slip else 0.)
             h = slope_W_KN*area*np.maximum(0., p+t*(q-p))
@@ -80,13 +82,13 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
             for bank, matrix in ((A, (1-u)*left+(1-v)*right), (B, u*left+v*right)):
                 bank[i][np.ix_(ids, ids)] += R.T @ (matrix @ R)
             missing[i, 1] += gap
-            if heat:
-                source = trace(y, faces, xy, [heat/(2*length)]*2, length)
+            if heat and share < 1:
+                source = trace(y, faces, xy, [heat*(1-share)/length]*2, length)
                 Q[i, size:] += source["nodal_J"]
                 missing[i, 0] += source["uncovered_J"]
 
-    loads, _, reference = pulse(rows, count, level, contact=contact, slip=slip)
-    Q[:, nodes] = .5*loads.reshape(bins, chords, len(nodes)).sum(axis=1)
+    loads, _, reference = pulse(rows, count, level, contact=contact, slip=slip, fronts=fronts)
+    Q[:, nodes] = share*loads.reshape(bins, chords, len(nodes)).sum(axis=1)
     K = block_diag(H.toarray(), plate[1:, 1:])
     T = np.r_[np.full(size, shoe_K, float), np.full(len(y), platen_K, float)]
     history = []
@@ -110,6 +112,13 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
                 target_J_K=float(expected), exchange_weight_defect_J_K=float(expected-covered-missing[:, 1].sum()),
                 source_defect_J=float(reference.sum()-Q.sum()-missing[:, 0].sum()),
                 shoe_out_J=sum(r["shoe_out_J"] for r in history), history=history)
+    if fronts is not None:
+        result.update(shoe_storage_J=float(cap @ (T[:size]-shoe_K)),
+                      platen_storage_J=float(storage[1:] @ (T[size:]-platen_K)))
+        if slip:
+            result["slip_chord_integral_m3"] = float(travel)
+    if share != .5:
+        result["shoe_share"] = share
     if chords != 1:
         result["chords"] = chords
     if slip:

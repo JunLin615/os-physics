@@ -9,7 +9,7 @@ from .shoe_strip_transfer import replay
 
 
 def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
-         platen_K=10., tolerance_K=1e-12, iterations=12):
+         platen_K=10., tolerance_K=1e-12, iterations=12, fronts=None, capture=None, share=.5):
     """Iterate the complete final 1 ms, replaying each prefix from cold anchors."""
     if (any(type(k) is not int or k < 1 for k in (iterations, steps, bins, chords))
             or not 0 < tolerance_K < math.inf or not math.isfinite(platen_K)):
@@ -21,6 +21,10 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
     for _ in range(iterations):
         rows = stroke(shifts, level=force_level, entry=True, ramp=True, rock_rad=rocks,
                       path_rise_K=rises)
+        if capture is not None:
+            if not trace:
+                capture["cold"] = rows
+            capture["live"] = rows
         target = np.zeros_like(rises)
         plate = platen_K
         segments = []
@@ -28,7 +32,7 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
             # All prior pressure and trial fields reconstruct the friction
             # history on the quadrature points of the current segment.
             heat = replay(rows[:j+1], bins, level, n, slip=True, fields=True,
-                          chords=chords, duration_s=.001/steps,
+                          chords=chords, duration_s=.001/steps, fronts=fronts, share=share,
                           shoe_K=target[j-1], platen_K=plate)
             target[j] = heat["shoe_rise_K"]
             plate = heat["platen_rise_K"]

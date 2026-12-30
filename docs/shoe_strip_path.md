@@ -53,3 +53,62 @@ No uniqueness, continuous convergence or measured accuracy is implied.
 均超原配对限制。固定四热格四弦段，增加两次力学平衡使功改变 0.3721 nJ。
 压力历史改变也会改变空间积分分块。弦段加密在表内精度下吻合仍不能消除
 此项误差。未确认唯一性、连续收敛或实测精度。
+
+## Do the effects cancel? · 两种影响是否抵消？
+
+Keep B=C=2 and take the union of the pressure zero lines from the
+initial mechanical solves for M=1 and 2. Use its fixed quadrature
+throughout the **thermal** iterations and the following diagnostic.
+The mechanical traction rule still clips to each current front.
+A warm front may move inside a fixed piece.
+
+固定 B=C=2。取 M=1、2 初次力学解所有零压线的并集，固定分块及积分点用于
+整个**热**迭代和下述诊断。力学牵引仍按当下前沿切分，热态前沿可能穿过
+固定分块内部。
+
+Cross the first (cold) and last (live) pressure and tangential trial
+histories, rebuilding shear memory, friction and both thermal fields.
+Pressure alone uses live pressure and cold motion. Motion alone uses
+the other mixed pair. Subtract cold/cold for both. Interaction is the
+remaining difference to live/live. Mixed cases are replays outside
+mechanical equilibrium. Normal impulse integrates positive pressure on
+the thermal rule. Slip is the sum of active plastic chord lengths
+averaged over the whole 100 mm² face.
+
+交叉首轮冷态与末轮反馈的压力及切向试算历程，重新计算剪切记忆、摩擦和
+双体温场。仅换压力、仅换运动都相对首轮做差，交互项为解释末轮变化的余项。
+混合回放不满足力学平衡。法向冲量按热积分点累加正压，滑移为正压段塑性
+弦长之和在整个 100 mm² 面上的平均值。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_shoe_strip_cross
+python -Werror -m benchmarks.shoe_strip_cross
+python -Werror - <<'PY'
+import json
+from benchmarks.shoe_strip_cross import compare
+for kw in (dict(level=1), dict(share=0.), dict(share=1.)):
+    print(json.dumps(compare(**kw), allow_nan=False))
+PY
+```
+
+Equal split, first four changes in pJ / 平分摩擦热，四项功差单位 pJ。
+
+| M | Heat level 热级 | Pressure 压力 | Motion 运动 | Interaction 交互 | Total 总差 | Live work 末轮功 (nJ) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 0 | +6.291 | −7.099 | −0.006 | −0.814 | 13.721 |
+| 2 | 0 | +6.603 | −7.480 | −0.006 | −0.884 | 14.350 |
+| 1 | 1 | +4.700 | −8.012 | −0.006 | −3.319 | 13.516 |
+| 2 | 1 | +4.927 | −8.531 | −0.007 | −3.611 | 14.305 |
+
+At M=2 and level 0, feedback adds 1.159 µN s of normal impulse and
+reduces mean slip by 1.696 pm. Moving the shoe fraction of friction heat
+from zero to one changes final shoe storage from 233.98454 to 233.99889 µJ.
+Thermal quadrature alone shifts the work difference more than this split
+change shifts the work difference. The original pairing limit is still
+exceeded. These synthetic controls leave the spatial error unresolved.
+
+M=2、热零级，反馈使法向冲量增加 1.159 µN s，平均滑移减少 1.696 pm。
+垫块摩擦热份额从零到一，垫块末储能从 233.98454 增至 233.99889 µJ。
+单改热积分对功差的影响大于上述份额变化对功差的影响。原配对仍超限，
+合成对照未解决空间误差。
