@@ -249,7 +249,8 @@ def _mechanics(target, data, regions, local, options):
 
 
 def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None, mechanics=None,
-          stress_extrema=False, stress_limits=None, peak_band_Pa=None, stress_points=None):
+          stress_extrema=False, stress_limits=None, peak_band_Pa=None, stress_points=None,
+          peak_bisections=0):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
@@ -259,6 +260,9 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
     if peak_band_Pa is not None and (type(peak_band_Pa) not in (int, float)
                                      or not 0 <= peak_band_Pa < np.inf):
         raise ValueError("peak_band_Pa requires a finite nonnegative stress interval")
+    if (type(peak_bisections) is not int or peak_bisections < 0
+            or (peak_bisections and peak_band_Pa is None)):
+        raise ValueError("peak_bisections requires a nonnegative depth and peak_band_Pa")
     if stress_points is not None and mechanics is None:
         raise ValueError("stress_points requires mechanics")
     peaks = stress_extrema or stress_limits is not None or peak_band_Pa is not None
@@ -290,7 +294,8 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
         if peaks:
             from ._thermal_extrema import resolve
             solid = extra["mechanics"]
-            solid["stress_extrema"] = resolve(target, mechanics, solid, pieces, stress_limits, peak_band_Pa)
+            solid["stress_extrema"] = resolve(target, mechanics, solid, pieces, stress_limits,
+                                              peak_band_Pa, peak_bisections)
     return dict(**extra, frame=target["frame"], rise_K=result.tolist(), fit=fit,
                 cell_mean_K=means,
                 cell_variance_K2=data["cell_variance_K2"].tolist(),

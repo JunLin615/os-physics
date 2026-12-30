@@ -47,7 +47,7 @@ def _fraction(values):
     return (b/(b-a)*_fraction(rest+[b]) + (-a)/(b-a)*_fraction(rest+[a]))
 
 
-def _band_volume(score, field, volumes, allowance, kind, *, combine=False):
+def _band_volume(score, field, volumes, allowance, kind, *, combine=False, separate=False):
     """Inner and outer volumes for a convex, positively homogeneous score."""
     gap = (score.max()-score).reshape(-1, 4)
     keep = gap.min(axis=1) <= allowance
@@ -67,6 +67,8 @@ def _band_volume(score, field, volumes, allowance, kind, *, combine=False):
     # negative width from last-bit subadditivity defects.
     inner_gap = np.maximum(inner_gap, gap[:, None, :])
     lower = upper = 0.
+    if separate:
+        intervals = np.zeros((len(gap), 2))
     if combine:
         _, projected = _projections(score, field, allowance, kind)
         tails = _support_fractions(score, allowance, kind, projected, gap)
@@ -75,8 +77,14 @@ def _band_volume(score, field, volumes, allowance, kind, *, combine=False):
         low = max(_fraction(list(allowance-row)) for row in inner)
         if combine:
             low = max(low, min(high, tails[i]))
+        if separate:
+            intervals[i] = low, high
         upper += volume*high
         lower += volume*low
+    if separate:
+        out = np.zeros((len(keep), 2))
+        out[keep] = intervals
+        return out
     return [float(lower), float(upper)]
 
 
@@ -133,7 +141,51 @@ def _support_volume(score, field, volumes, allowance, kind, *, paired=False):
     return float(sum(volume*f for volume, f in zip(volumes[active], fractions, strict=True)))
 
 
-def _global_band(records, allowance):
+def _bisect(fields, scores, kind):
+    """Split each simplex on its longest edge in the represented field."""
+    edges = np.array(list(combinations(range(4), 2)))
+    differences = fields[:, edges[:, 0]]-fields[:, edges[:, 1]]
+    pair = edges[np.hypot.reduce(differences, axis=2).argmax(axis=1)]
+    row = np.arange(len(fields))
+    middle = .5*fields[row, pair[:, 0]]+.5*fields[row, pair[:, 1]]
+    if kind == "strain":
+        value = np.hypot.reduce(middle, axis=1)
+    else:
+        lo, hi, vm = _invariants(middle)
+        value = {"compression": -lo, "tension": hi, "tensor": vm}[kind]
+    children = fields.repeat(2, axis=0)
+    values = scores.repeat(2, axis=0)
+    ids = np.arange(len(children)), pair.ravel()
+    children[ids] = middle.repeat(2, axis=0)
+    values[ids] = value.repeat(2)
+    return children, values
+
+
+def _refine(fields, scores, peak, allowance, kind, depth):
+    """Intersect each parent interval with the sum of its two child intervals."""
+    bounds = np.zeros((len(fields), 2))
+    active = peak-scores.max(axis=1) <= allowance
+    if not active.any():
+        return bounds, 0
+    data, values = fields[active], scores[active]
+    local = allowance-(peak-values.max())
+    interval = _band_volume(values.ravel(), data.reshape(-1, 6), np.ones(len(data)),
+                            local, kind, combine=True, separate=True)
+    bounds[active] = interval
+    split = bounds[:, 0] < bounds[:, 1]
+    if not depth or not split.any():
+        return bounds, len(data)
+    children, child_scores = _bisect(fields[split], scores[split], kind)
+    refined, count = _refine(children, child_scores, peak, allowance, kind, depth-1)
+    average = refined.reshape(-1, 2, 2).mean(axis=1)
+    bounds[split, 0] = np.maximum(bounds[split, 0], average[:, 0])
+    bounds[split, 1] = np.minimum(bounds[split, 1], average[:, 1])
+    if np.any(bounds[:, 0] > bounds[:, 1]):
+        raise ArithmeticError("inconsistent peak-volume estimates under bisection")
+    return bounds, count+len(data)
+
+
+def _global_band(records, allowance, depth=0):
     """Use a shared peak, preserving each cell's own constitutive law."""
     peak = max(score.max() for _, score, *_ in records)
     cells = []
@@ -142,7 +194,13 @@ def _global_band(records, allowance):
         if local < 0:
             continue
         interval = _band_volume(score, field, volumes, local, kind, combine=True)
-        cells.append(dict(cell=j, volume_inner_outer_m3=interval))
+        candidate = dict(cell=j, volume_inner_outer_m3=interval)
+        if depth:
+            refined, count = _refine(field.reshape(-1, 4, 6), score.reshape(-1, 4),
+                                     score.max(), local, kind, depth)
+            candidate.update(initial_m3=interval, evaluated_pieces=count,
+                             volume_inner_outer_m3=(volumes @ refined).tolist())
+        cells.append(candidate)
     total = np.sum([c["volume_inner_outer_m3"] for c in cells], axis=0)
     return dict(peak_score_Pa=float(peak), allowance_Pa=allowance,
                 volume_inner_outer_m3=total.tolist(), candidates=cells)
@@ -204,7 +262,7 @@ def _near_peak(points, stress, score, allowance):
                 candidate_pieces=int(keep.any(axis=1).sum()))
 
 
-def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
+def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None, peak_bisections=0):
     specs = {} if limits is None else dict(_limits(limits))
     totals = {name: np.zeros(5) for name in specs}
     covered = 0.
@@ -287,7 +345,7 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
                 record["near_peak"] = box
     report = dict(cells=results, mean_difference_Pa=gap)
     if global_bands:
-        report["global_bands"] = {key: _global_band(rows, peak_band_Pa)
+        report["global_bands"] = {key: _global_band(rows, peak_band_Pa, peak_bisections)
                                   for key, rows in global_bands.items()}
     if specs:
         report["covered_m3"] = float(covered)
