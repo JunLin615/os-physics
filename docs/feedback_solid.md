@@ -479,3 +479,32 @@ N=128、m=2，301 至 323.75 K 每隔 0.25 K 扫描，分别在 3.950461
 和 3.482109 W 附近找到两组候选，中心反演温差约 0.501 和 0.503 K。
 m=4、6 采样最大增益仅 0.829、0.738。粗格候选可能源于离散误差，
 细格接续及其他对称子空间未决。
+
+## Common-power retest / 同功率重求
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_reseed
+```
+
+For each projected pair use the arithmetic mean of its two powers for
+both full-square solves. Remove the odd projection constraint. Average
+the old piecewise constant temperatures by rectangular intersection,
+including for nonnested grids. This preserves the initial area mean
+only. Recompute all cell powers. Retain failed attempts and report both
+direct and inversion-matched temperature differences.
+
+At N=128 both coarse pairs persist at m=2 with direct differences above
+0.5 K and inversion-matched differences below 1e−10 K. At m=3 and 4
+the attempts stall. At m=6 the 3.950461 W starts return nearly identical
+profiles with mean 324.11254 K and inversion differences below 1e−8 K.
+The 3.482109 W attempts stall. These outcomes depend on seeding and the
+local solver. They leave finer asymmetric branches unresolved.
+
+每对候选以两功率算术平均作为共用功率，移除奇模态约束。将分片常温
+按矩形交叠面积传递，允许非嵌套网格。仅保留初始面积均温，所有热格
+功率重算。保留失败，分别报告直接及中心反演匹配的温度差。
+
+N=128、m=2 时两对仍成立，直接温差大于 0.5 K，反演匹配差低于
+1e−10 K。m=3 和 4 重求停滞。m=6 时 3.950461 W 的两次求解返回
+几乎相同的温度场，均温 324.11254 K，反演差低于 1e−8 K。
+3.482109 W 初值仍停滞。结果依赖初值和局部求解器，细网格非对称支未决。
