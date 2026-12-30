@@ -857,3 +857,22 @@ indicate opening or compression across libraries. The illustrative gap
 budget removes both decisions. JSON endpoints are rounded after comparison.
 合成试件 +25 浮点间距处，不同依赖下耦合场分别全开离和全压紧。示例间隙
 公差使两种判断都未决。JSON 端点在判断后舍入。
+
+### Uniform temperature and free expansion / 均温与自由膨胀
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_thermal`.
+For the detached synthetic bar at 310 K, compare the exact constant
+solution with stored element row sums, global row sums, the reduced
+right hand side and the final solve. Propagate successive residual
+differences through the same stored 18-node block by rational elimination.
+The contributions sum exactly before output rounding. For the nominal
+equal-volume mesh with zero Poisson ratio, axial virtual displacement x
+gives mean end approach error 0.6 L α times volume mean temperature error.
+This excludes mechanical assembly and local contact. Opposite errors can
+cancel, so a smaller linear residual can worsen agreement with uniformity.
+
+合成杆去掉限位，两端 310 K。依次检查单元行和、全局行和、约化右端及解，
+将残差增量通过同一已存 18 节点自由块有理消元，输出舍入前逐点精确相加。
+标称等体积剖分和零泊松比下，取轴向虚位移 x，端面平均接近量误差为
+0.6 L α 乘体平均温度误差。不计力学装配和局部接触。相反误差能抵消，
+线性残差更小也可能离均温更远。
