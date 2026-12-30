@@ -531,3 +531,44 @@ predicted_m 只用训练零偏外界，确认时要求所有留出与训练共�
 留出 0.12、0.18 N。八层后可能间隙 8.925–9.075 µm，刚度 8.125–12.25
 × 10¹⁰ N/m³，零偏 15–25 nm，保留的 20 箱均未整箱确认，标称留出排除其中
 7 箱。两次留出都另加 100 nm 后全部 20 箱排除。仅为同一网格的一致性检查，未实测或认证舍入。
+
+### Can force rise while stored energy falls? / 合力增加时储能会下降吗？
+
+```sh
+os-physics examples/stop_rates.json --fields rates
+```
+
+Set `velocity_m_s` to the six signed **penetration rates** in the same
+order as penetration. Include any moving plane in this relative speed.
+Optional `velocity_error_m_s` gives six nonnegative absolute error limits.
+The `rates` intervals include these plus the requested gap and nodal
+penetration errors. Use fixed geometry, normal and stiffness. Power is the
+rate of energy stored in the springs, positive on net loading. Friction
+and dissipation are absent.
+
+For penetration p and rate v, integrate k v over p > 0 for the right
+derivative of compression. On an exactly touching face integrate k max(v,0)
+instead. For stored power integrate k max(p,0) v throughout. Split along
+the midpoint lines as for penetration errors. Integrate velocity limits
+on the guaranteed lower cut with the lower pressure for power. Multiply
+remaining possible area or compression by the signed velocity extremes,
+including zero. The estimates exclude roundoff.
+
+The synthetic example has p = (x−0.25) µm and v = 10(0.56−x) µm/s for
+barycentric coordinate x at vertex 1. On the active triangle, the mean
+x is 0.5 but the pressure-weighted mean is 0.625. Thus force grows by
+16.875 N/s while stored power is −4.5703125 µW.
+
+velocity_m_s 按穿透量顺序给出六个带符号穿透速率，计入平面运动后的相对
+速度。可选 velocity_error_m_s 逐点给出六个非负绝对误差限。rates 区间同时
+计入指定间隙和节点穿透误差。几何、法向及刚度固定。功率指弹簧储能变化率，
+净加载为正，不计摩擦及耗散。
+
+以 p 表示穿透，v 表示其速率。压缩合力右导数为正穿透区内 k v 的积分，
+整面恰好接触时改积 k max(v,0)。储能功率为全域 k max(p,0) v 的积分。
+沿三条中位线分割，在保证接触的下裁切区积分速度上下限，求功率时乘压力
+下界。剩余可能面积或压力合力乘各自包含零的速度极值。未认证舍入。
+
+合成例以顶点 1 重心坐标 x 定义 p = (x−0.25) µm、v = 10(0.56−x) µm/s。
+活动三角形上 x 均值 0.5，压力加权均值却是 0.625，因此合力以
+16.875 N/s 增加，储能功率为 −4.5703125 µW。
