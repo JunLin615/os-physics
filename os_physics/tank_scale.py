@@ -117,8 +117,10 @@ def _wall_residual(x,eta_end,electrical,weights,split,value,sigma):
 
 def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,holdout,
           drift_shape,bounds,inventory_kg=None,rtol=1e-8,anchor_scenarios=None,efficiency_fit=None,
-          return_power_response=False, return_log_parameters=False):
+          return_power_response=False, return_log_parameters=False, return_fit_trace=False):
     """Fit observable combinations with optional exact liquid inventory and heater."""
+    if type(return_fit_trace) is not bool:
+        raise ValueError("return_fit_trace must be boolean")
     if type(return_log_parameters) is not bool:
         raise ValueError("return_log_parameters must be boolean")
     table = Fluid(**fluid)
@@ -298,6 +300,7 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
                         wall_share_jac=moved[i] if moved is not None else None)
 
     cache = {}
+    trace = []
     def evaluate(x):
         if not np.array_equal(x,cache.get("x")):
             residual,jac = [],[]
@@ -330,6 +333,9 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
                 residual.append(r)
                 jac.append(j)
             cache.update(x=x.copy(),r=np.concatenate(residual),j=np.vstack(jac))
+            if return_fit_trace:
+                trace.append(dict(log_parameters=x.tolist(), residual=cache["r"].tolist(),
+                                  jacobian=cache["j"].tolist()))
         return cache
 
     sol = least_squares(lambda x:evaluate(x)["r"],(lo+hi)/2,jac=lambda x:evaluate(x)["j"],
@@ -339,6 +345,10 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     candidate = dict(zip(names,np.exp(sol.x).tolist()))
     report = dict(source=source,parameter_order=names,rank=rank,singular_values=s.tolist(),
                   chi_square=float(sol.fun@sol.fun),observations=int(sol.fun.size))
+    if return_fit_trace:
+        # Snapshot before post-fit diagnostics can trigger another evaluation.
+        report["fit_trace"] = dict(evaluations=trace.copy(), solution=sol.x.tolist(),
+                                   status=int(sol.status), active_bounds=sol.active_mask.tolist())
     if efficiency_fit is not None:
         start = len(training)*2*len(dt)
         if root is not None:

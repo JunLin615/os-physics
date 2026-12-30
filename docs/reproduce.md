@@ -868,3 +868,29 @@ gains of about 2.003863845 (tip), 2.003862641 (split) and 1.844878142
 分解。输入为已有浮点投影和协方差，病态时应增加精度。#814 中两环境的
 Cholesky 因子和白化矩阵完全一致，奇异值出现差异。高精度增益确认全通道
 最低、分散布局次之、端部最高。中心布局秩不足。未检验模型误差。
+
+### Locate the first changed fit evaluation / 找出拟合首次分歧
+
+Use `return_fit_trace=true` on `tank_scale` for log coordinates,
+normalized residuals and their Jacobian at each new evaluation, including
+trial steps. Rows follow training runs, time, wall then probe and any
+appended meter residuals. Columns follow `parameter_order`. The trace can
+be large. Disabling it keeps the original results.
+
+```sh
+python -m benchmarks.tank_trace ../records/tank_scale.json > ../trace.json
+# Change environment
+python -m benchmarks.tank_trace ../records/tank_scale.json --reference ../trace.json
+```
+
+In #814 both SciPy versions agreed on the first residual and Jacobian.
+The next step changed two coordinates, by up to 6.94 × 10⁻¹⁸ in log
+drift gain. Both stopped after seven evaluations with the same status.
+Changing only NumPy preserved all seven evaluations but changed reported
+singular values and propagated uncertainties.
+
+可选记录包括试探步在内的每次新求值，含对数参数、归一化残差及其雅可比。
+按训练工况、时间、壁温和探头顺序排列，仪表残差另附，列按 parameter_order。
+记录可能较大。#814 两个 SciPy 版本的初始残差和雅可比一致，下一步两个
+坐标改变，对数漂移增益差最大约 6.94 × 10⁻¹⁸。同为七次求值且终止状态相同。
+单换 NumPy 时七次求值完全一致，奇异值和传播后的不确定度仍有变化。
