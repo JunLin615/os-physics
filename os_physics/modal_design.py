@@ -408,7 +408,30 @@ def _changes(cases, ringdown, hz, time, temporal, baseline, channels):
     return changes
 
 
-def _sample_remainder(hz, scale, damping, grid, skew, ppm, shared, independent):
+def _filtered_tail(hz, damping, actual, cutoff):
+    """First-order filter initialized at displacement, minus that constant."""
+    from scipy.special import hyp1f1
+
+    # Filter t^k from zero. Its normalized response is
+    # F_k(x) = x integral_0^1 exp(-x(1-s)) s^k ds, x = rate*t.
+    # Use forward recurrence only where k/x is safely below one.
+    x = 2*np.pi*cutoff*actual
+    small = x <= 32.
+    response = -np.expm1(-x)
+    phase = actual[:, None]*(2*np.pi*hz)
+    power = np.ones_like(phase)
+    result = np.zeros((*phase.shape, 2))
+    position, velocity = 0., 1.
+    for k in range(1, 14):
+        response[small] = x[small]/(k+1)*hyp1f1(1, k+2, -x[small])
+        response[~small] = 1.-k*response[~small]/x[~small]
+        power *= phase/k
+        result += (power*response[:, None])[..., None]*[position, velocity]
+        position, velocity = -velocity, position-2*damping*velocity
+    return result
+
+
+def _sample_remainder(hz, scale, damping, grid, skew, ppm, shared, independent, cutoff):
     """Average short oscillator tails after removing the affine clock response."""
     t, weights, _ = grid
     center = t*(1.+ppm*1.e-6)+skew
@@ -417,7 +440,10 @@ def _sample_remainder(hz, scale, damping, grid, skew, ppm, shared, independent):
     for common in (-shared, shared):
         for local in (-independent, independent):
             actual = center+(common+local)
-            result += .25*_drift_remainder(hz*scale, np.column_stack((actual, actual)), damping)
+            if cutoff is None:
+                result += .25*_drift_remainder(hz*scale, np.column_stack((actual, actual)), damping)
+            else:
+                result += .25*_filtered_tail(hz*scale, damping, actual, cutoff)
     result[:, :, 1] /= scale
     return (weights @ result.reshape(len(t), -1)).reshape(weights.shape[0], len(hz), 2)
 
@@ -513,17 +539,18 @@ def _conditional_change(params, ringdown, hz, time, temporal, baseline, channels
                                               cutoff, skew, ppm, shared, independent)
             residuals[skew, ppm, independent, key] = terms
             weighted = measured-time
-            # Linear interpolation reproduces affine time exactly. With nominal
-            # exposure windows its mean lies in the two fitted baseline columns.
-            # A filter transient or changed windows need a different treatment.
-            if (baseline is not None and baseline[0].shape[1] == 2 and cutoff is None
-                    and np.array_equal(windows, ringdown["windows_s"])):
+            if baseline is not None and baseline[0].shape[1] == 2:
                 end = grid[0][-1]*(1.+ppm*1.e-6)+skew+shared+independent
-                span = max(windows[-1][1], scale*end)
+                span = max(ringdown["windows_s"][-1][1], scale*end)
                 short = 2*np.pi*hz*span <= .125
                 if short.any():
                     sampled = _sample_remainder(hz[short], scale, params["damping_ratio"],
-                                                grid, skew, ppm, shared, independent)
+                                                grid, skew, ppm, shared, independent, cutoff)
+                    if cutoff is None:
+                        # Interpolation reproduces affine time. Only the shift
+                        # in exposure centers can escape the nominal baseline.
+                        shift = np.mean(np.asarray(windows)-ringdown["windows_s"], axis=1)
+                        sampled[:, :, 1] += shift[:, None]*(1.+ppm*1.e-6)*(2*np.pi*hz[short])
                     weighted[:, short] = sampled-_drift_remainder(hz[short], **ringdown)
         if temporal is not None:
             raw = solve_triangular(temporal, weighted.reshape(len(time), -1), lower=True)
