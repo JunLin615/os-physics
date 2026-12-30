@@ -2519,3 +2519,49 @@ does not constrain drift between experiments or describe measured clocks.
 标称至扰动时钟插值再对 u 积分，故补测只计一次起点至采样的包络积分。
 保留滞后及独立余差。d 为 0、10、20 ppb/s 时条件余量为 +7.761、
 +0.775、−6.211 nK。未约束实验间的漂移，无实测时钟依据。
+
+### Collocated pulse decay / 珠体直接加热的衰减
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for e in 9.8e-6 9.9e-6 11e-6 12e-6 12.2e-6 12.3e-6 13e-6; do
+  python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --jumps .009 .008 --offset .00015 --fraction 0 --neighborhood 5e-8 5e-8 1e-5 5e-8 1.00007503470284e-6 --spread-radius-s "$e" --calibration-step-K 9.029294081348021e-11 --causal --clock-rate 1e-9 --shared-clock --log-time --clock-drift 2e-8 --direct-decay
+done
+```
+
+Only the follow-up heats and observes the same bead. Normalize the
+unfiltered 0.1 W step derivative by 0.1/C with bead capacity C.
+The mass-normalized spectral expansion is then a nonnegative mixture
+of exp(−a/τ) at age a. Its weights sum to at most one since the bead
+alone contributes C to the capacity quadratic form. Add missing weight
+at τ=0. Integrating over age gives a mean time constant bounded by
+m=C times the static bead compliance bound above. For a>0 use
+exp(−a/τ) ≤ τ/(τ+a) and concavity in τ to bound the mixture by m/(m+a).
+
+For each integer x from 1 to 8, subtract x times the longest lag from
+the earliest possible age. When the result a is positive, the derivative
+on X≤x is reduced by at least a/(m+a) in normalized units. Weight this
+reduction by the lower estimate of the exponential probability or first
+moment for sample or lag shifts respectively. Retain the tightest bound
+and intersect it with the previous causal factor for each step. Use
+the largest factor over steps for a common shift and keep all previous
+clock, separation, gain and numerical allowances.
+
+仅补测在同一珠体加热和观测。按 0.1/C 归一化未滤波的 0.1 W 阶跃
+导数，C 为珠热容。质量归一化谱展开中各指数量的系数非负，因珠体
+贡献的热容二次型，系数和至多为一，缺量放在零时间常数处。按时长
+积分得平均时间常数上限 m 为 C 乘静态珠热阻上限。由上式及凹性，
+正时长 a 下混合响应至多 m/(m+a)。对整数 x=1 至 8，取最早有效时长
+减 x 倍最长滞后，若所得 a 为正，则 X≤x 部分的归一化导数至少减小
+a/(m+a)。采样和滞后变化分别按该部分的概率及一阶矩下限加权。
+逐阶跃取最紧上界并与原因果界取小，共同移动取各阶跃中的最大因子。
+原时钟、间距、增益和数值误差预算均保留。
+
+With the 20 ppb/s envelope retained, 9.8, 9.9, 12.3 and 13 µs give
++3.335, +3.217, +0.023 and −1.040 µK conditional margins. The last
+remains unresolved. This uses an ideal passive heat model and exact
+collocation. It does not establish either assumption experimentally.
+
+保留 20 ppb/s 包络，9.8、9.9、12.3、13 µs 条件余量分别为
++3.335、+3.217、+0.023、−1.040 µK。末项未决。依赖理想无源热模型
+及加热和测温严格同位，均无实测确认。
