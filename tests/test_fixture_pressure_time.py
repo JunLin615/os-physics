@@ -44,6 +44,15 @@ class PressureTime(unittest.TestCase):
         lo, hi = out["replay_minus_live_s"]
         self.assertLess(lo, 2.e-7)
         self.assertGreater(hi, 2.e-7)
+        self.assertEqual(out["center_source"], "midpoint")
+        fixed = crossing(a, b, trigger=1.e-7)
+        self.assertEqual(fixed["center_source"], "specified")
+        self.assertEqual(fixed["center_s"], 1.e-7)
+        self.assertIn("unresolved", fixed)
+        self.assertEqual(fixed["effects"]["live"]["sign"], 1)
+        self.assertEqual(fixed["effects"]["replay"]["sign"], 1)
+        with self.assertRaises(ValueError):
+            crossing(a, b, trigger=float("nan"))
         self.assertIn("unresolved", crossing(a, b, jitter=1.e-7))
         self.assertIn("unresolved", crossing(a, b, margin=1.))
         with self.assertRaises(ValueError):
