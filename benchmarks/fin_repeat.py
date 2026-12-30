@@ -41,7 +41,7 @@ def shared(first, second, predictions):
                 shared_floor_K=float(.5*np.sqrt(np.mean(delta**2))), models=models)
 
 
-def study(first, second):
+def records(first, second):
     t, train = training(first)
     if hashlib.sha256(second.read_bytes()).hexdigest() != SECOND:
         raise ValueError("expected unmodified v1 Raw_Data/50ss2.csv")
@@ -51,8 +51,12 @@ def study(first, second):
     if right.shape != (4211, 7) or not np.array_equal(right[:len(t), 0], t):
         raise ValueError("expected identical 4009 timestamps")
     _, predictions = predict(t, train, t)
-    return dict(end_s=t[-1], unmatched_second=len(right)-len(t),
-                **shared(left[:, 1:], right[:len(t), 1:], predictions))
+    return t, left[:, 1:], right[:len(t), 1:], predictions, len(right)-len(t)
+
+
+def study(first, second):
+    t, a, b, predictions, extra = records(first, second)
+    return dict(end_s=t[-1], unmatched_second=extra, **shared(a, b, predictions))
 
 
 if __name__ == "__main__":
