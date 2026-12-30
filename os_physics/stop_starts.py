@@ -131,6 +131,10 @@ def _history(interval, row):
     for key in ("trace_Pa", "heat_trace_W", "contact_trace_W"):
         if row.get(key):
             out[key] = [v if np.isfinite(v) else None for v in row[key]]
+    if "trial_signed_pressure_Pa" in row:
+        change = np.subtract(row["signed_pressure_Pa"], row["trial_signed_pressure_Pa"])
+        if np.all(np.isfinite(change)):
+            out["last_signed_change_Pa"] = [float(np.min(change)), float(np.max(change))]
     return out
 
 
