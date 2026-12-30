@@ -23,9 +23,8 @@ def outer(a, b, c):
     return np.multiply.outer(np.multiply.outer(np.asarray(a, object), b), c)
 
 
-def bubbles(side):
-    # eta = s−1 or s. Use plain integers for polynomial products.
-    eta = np.array([side-1, 1], object)
+def bubbles(side, t):
+    eta = np.array([Q(2*side, t)-1, Q(2, t)], object)
     square = np.convolve(eta, eta)
     b = -square
     b[0] += 1
@@ -33,7 +32,7 @@ def bubbles(side):
     return [base, np.convolve(base, square)], [[1], square]
 
 
-def corrections(cell, y, z, coeff):
+def corrections(cell, y, z, coeff, t):
     out = np.zeros((6, 2, *SHAPE), object)
 
     def add(index, component, factor, a, b, c):
@@ -41,10 +40,10 @@ def corrections(cell, y, z, coeff):
         for j in range(2):
             out[component, j, :len(a), :len(b), :len(c)] += (factor*coeff[index, j])*block
 
-    by, sy = bubbles(y)
-    bz, sz = bubbles(z)
-    # Axial length h=1/300 m. Transverse derivative h*d/dy=(2/3)*d/ds.
-    d = Q(2, 3)
+    by, sy = bubbles(y, t)
+    bz, sz = bubbles(z, t)
+    # Axial length h=1/300 m. Transverse derivative h*d/dy=(t/3)*d/ds.
+    d = Q(t, 3)
     for k, u in enumerate(H):
         node = 2*cell+k
         if node >= 12:
@@ -71,12 +70,12 @@ def apply(matrix, data, axis):
     return np.moveaxis(np.tensordot(matrix, data, axes=(1, axis)), 0, axis)
 
 
-def base(cell, y, z, fields, hot, E, nu):
+def base(cell, y, z, fields, hot, E, nu, t):
     values = fields[:, 2*cell:2*cell+3, 2*y:2*y+3, 2*z:2*z+3, :]
     for axis in (1, 2, 3):
         values = apply(N, values, axis)
     grad = []
-    for i, scale in enumerate((300, 200, 200)):
+    for i, scale in enumerate((300, 100*t, 100*t)):
         matrix = np.array([[0, scale, 0], [0, 0, 2*scale], [0, 0, 0]], object)
         grad.append(apply(matrix, values, i+1))
     stress = np.zeros((6, 2, *SHAPE), object)
@@ -95,12 +94,12 @@ def base(cell, y, z, fields, hot, E, nu):
     return stress
 
 
-def integrated(stress, E, nu):
+def integrated(stress, E, nu, t=2):
     """Integer Hilbert matrices integrate each monomial pair exactly."""
     scale = lcm(*(v.denominator for v in stress.flat))
     values = np.array([int(v*scale) for v in stress.flat], object).reshape(stress.shape)
     dual = values
-    divisor = scale**2*300*200**2*E
+    divisor = scale**2*300*(100*t)**2*E
     for axis, size in enumerate(SHAPE, 2):
         den = lcm(*range(1, 2*size))
         matrix = np.array([[den//(i+j+1) for i in range(size)] for j in range(size)], object)
@@ -114,25 +113,30 @@ def integrated(stress, E, nu):
     return ((1+nu)*(a @ b.T)-nu*(trace @ weighted.T))/divisor
 
 
-def study(hot):
-    gram, _, fields = candidate(6, 2, hot)
+def study(hot, *, corner=False):
+    t = 4 if corner else 2
+    gram, _, fields = candidate(6, t, hot, corner=corner)
     floating = np.linalg.solve(gram[:120, :120], gram[:120, 120:])
     coeff = np.vectorize(Q, otypes=[object])(floating)
     fields = np.vectorize(Q, otypes=[object])(fields)
     if np.any(fields[:, 0, :, :, 0]) or np.any(fields[1:, 0, :, :, 1]):
         raise ArithmeticError("nonzero clamp data")
-    for y, z in product(range(5), repeat=2):
-        if fields[0, 0, y, z, 1] != Q((y-2)**2+(z-2)**2, 8):
+    for y, z in product(range(2*t+1), repeat=2):
+        if corner:
+            target = Q(max(0, abs(y-4)-2)**2*max(0, abs(z-4)-2)**2, 64)
+        else:
+            target = Q((y-2)**2+(z-2)**2, 8)
+        if fields[0, 0, y, z, 1] != target:
             raise ArithmeticError("incorrect lift")
     J = Q()
     terms = np.zeros((2, 2), object)
-    for cell, y, z in product(range(6), range(2), range(2)):
+    for cell, y, z in product(range(6), range(t), range(t)):
         E, nu = (70000000000, Q(23, 100)) if cell < 3 else (35000000000, Q(31, 100))
         if not hot:
             nu = Q()  # The analytic cold control sets both Poisson ratios to zero.
-        raw = base(cell, y, z, fields, hot, E, nu)
-        J -= integrated(raw, E, nu)[0, 1]
-        terms += integrated(raw-corrections(cell, y, z, coeff), E, nu)
+        raw = base(cell, y, z, fields, hot, E, nu, t)
+        J -= integrated(raw, E, nu, t)[0, 1]
+        terms += integrated(raw-corrections(cell, y, z, coeff, t), E, nu, t)
     if terms[0, 1] != terms[1, 0] or min(terms.diagonal()) < 0:
         raise ArithmeticError("invalid complementary energies")
     center = J+terms[0, 1]/2
@@ -140,10 +144,19 @@ def study(hot):
     den = 1 << 100
     root = isqrt(int(square*den**2))
     radius = Q(root+(root**2 < square*den**2), den)
-    return dict(heated=hot, direct_N=str(J), center_N=str(center), radius_squared_N2=str(square),
-                limits_N=[_round(center-radius, -1), _round(center+radius)])
+    result = dict(heated=hot, direct_N=str(J), center_N=str(center), radius_squared_N2=str(square),
+                  limits_N=[_round(center-radius, -1), _round(center+radius)])
+    if corner:
+        area = Q(1, 400)**2/9
+        result.update(corner_depth_m=.0025, effective_area_m2=str(area),
+                      weighted_xx_Pa=[_round((center-radius)/area, -1), _round((center+radius)/area)])
+    return result
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--corner", action="store_true")
+    args = parser.parse_args()
     for hot in (False, True):
-        print(json.dumps(study(hot), allow_nan=False), flush=True)
+        print(json.dumps(study(hot, corner=args.corner), allow_nan=False), flush=True)

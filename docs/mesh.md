@@ -4212,3 +4212,28 @@ pressure, hardware uncertainty or differences in input geometry.
 向上取至 2⁻¹⁰⁰ N 的倍数，端点向外取整。热态径向虚功折算力严格为负，
 冷态含零。首次冷态误沿用热态泊松比，得到 [−42.304,52.019] N，已改回
 原控制。此处不外推到局部角压、实物误差或其他几何。
+
+### Smooth corner footprint / 角区平滑测量权
+
+`OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_exact_work --corner`
+keeps the exact decimal rod and uses a 6×4×4 displacement and lift trial.
+At the low y,z corner set d = 2.5 mm and prescribe the virtual axial
+motion w = max(1−y/d,0)² max(1−z/d,0)² on the clamp. It tapers with
+zero slope at both interior edges. Reflect it to all four corners and
+use their average. Symmetry of geometry, laws and loading makes the four
+exact axial work readings equal. The trace is representable by Q2.
+The effective area per corner is d²/9 = 1/1440000 m².
+
+The hot virtual force lies in [−12.137,−5.325] N, giving a weighted
+axial stress in [−17.477,−7.668] MPa on the positive x normal. Cold
+zero is enclosed within ±1.35e−7 Pa. A uniform rectangular mean,
+a point peak or a sensor that stiffens the clamp needs a different
+analysis. The sign transfer from four corners to one requires the
+stated reflection symmetries.
+
+同一理想十进制杆，位移与提升试解用 6×4×4。左下角取 d=2.5 mm，
+虚位移按上式在两条内部边上以零斜率消失，另三角镜像后取平均。
+几何、材料和载荷都对称，故四角精确轴向虚功相等，可据此核单角。
+单角有效面积 d²/9，热态正 x 法向加权轴向应力在 [−17.477,−7.668] MPa，
+冷态 ±1.35e−7 Pa 内含零。均匀矩形平均、点峰值、改变支承刚度的传感器
+及非对称工况均不在该结论内。
