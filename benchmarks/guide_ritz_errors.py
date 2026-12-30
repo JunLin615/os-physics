@@ -1,0 +1,107 @@
+"""A uniform axial coupon and a passive near-grazing pixel array."""
+from dataclasses import replace
+from fractions import Fraction as Q
+import json
+
+import numpy as np
+import scipy
+
+from os_physics._guide_ritz import Model, elasticity, responses, basis
+from os_physics._guide_stress import _cells, snapshot, space
+from os_physics.elastic_roundoff import decompose
+from os_physics.guide_face import face, probe as exact_probe
+
+
+def _grams(h):
+    # Cubic endpoint and bubble shapes in the physical fraction x/h.
+    shapes = [[1,-1],[0,1],[0,-6,6],[0,10,-30,20]]
+    gradient = [[j*v for j,v in enumerate(a) if j] for a in shapes]
+
+    def entry(a,b):
+        return sum(Q(u*v,i+j+1) for i,u in enumerate(a) for j,v in enumerate(b))
+
+    def gram(i,j):
+        f,g = [(shapes,gradient)[k] for k in (i,j)]
+        return np.array([[entry(a,b)*h**(1-i-j) for b in g] for a in f])
+    return [[gram(i,j) for j in (0,1)] for i in (0,1)]
+
+
+def reference(L,W,E):
+    """Cubic Ritz matrix for zero Poisson ratio and its uniform end load per N."""
+    gram = [_grams(h) for h in (L,W,W)]
+    def integral(i,j):
+        a,b,c = [g[int(k==i)][int(k==j)] for k,g in enumerate(gram)]
+        return np.kron(a,np.kron(b,c))
+    products = [[integral(i,j) for j in range(3)] for i in range(3)]
+    laplacian = sum(products[k][k] for k in range(3))
+    matrix = np.block([[products[j][i]+(laplacian if i==j else 0) for j in range(3)]
+                       for i in range(3)])*(E/2)
+    mean = np.array([Q(1,2),Q(1,2),Q(-1),Q(0)])
+    return matrix,np.outer(mean,mean).ravel()
+
+
+def probe(W,K,means):
+    out = exact_probe(W,K,means)
+    return dict(active=len(out["active"]),force_N=float(out["force_N"]),
+                moment_N_m=list(map(float,out["moment_N_m"])),
+                center_m=list(map(float,out["center_m"])) if out["force_N"] else None)
+
+
+def check():
+    # Choose exactly representable geometry, uniform extension and gap.
+    L,W,E,F,K = Q(1,64),Q(1,128),Q(2**36),Q(1,2),Q(2**42)
+    gap = F*L/(E*W**2)
+    n = 16
+    model = Model(float(L),float(W),float(E),float(K),1.,0.,0.,0.,0.)
+    exact,pressure = reference(L,W,E)
+    matrix,(ix,iy,iz) = elasticity(3,model)
+    fixed = np.r_[ix[0].ravel(),iy[1].ravel(),iz[:,:,0].ravel()]
+    free = np.setdiff1d(np.arange(len(matrix)),fixed)
+    cols,ids = responses(3,0.,model,volume=True)
+    x,w = np.polynomial.legendre.leggauss(4)
+    shapes = basis(x,3)[0]
+    mean = shapes.T @ (w/2)
+    loads = float(F)*np.outer(mean,mean).ravel()
+    displacement = cols[:,1:] @ loads
+    b = np.full(len(matrix),Q(0),dtype=object)
+    b[ids] = F*pressure
+    applied = np.zeros(len(matrix))
+    applied[ids] = loads
+    ideal = np.full(len(matrix),Q(0),dtype=object)
+    ideal[ix[1,:2,:2]] = gap
+    if not np.array_equal((exact @ ideal)[free],b[free]):
+        raise ArithmeticError("uniform extension failed reference equilibrium")
+    reduced = np.ix_(free,free)
+    error = decompose(exact[reduced],b[free],matrix[reduced],applied[free],displacement[free])
+    points,scale,remainder = space(3,model)
+    result = {}
+    for label,shift in (("tangent",Q(0)),("tilt",Q(1,2**80))):
+        current = ideal.copy()
+        rows = {}
+        def measure():
+            end = current[ids].reshape(4,4)
+            means,_,_ = face(W,K,n,end,nx=1,ny=0,free_m=-gap,axial_shift_m=[shift,0])
+            return probe(W,K,means)
+        rows["exact"] = measure()
+        for term,values in error["displacement_terms_m"].items():
+            current[free] += values
+            rows[term] = measure()
+        if not np.array_equal(current[free],list(map(Q,displacement[free]))):
+            raise ArithmeticError("failed to reconstruct computed trace")
+        # Reproduce the original integration before removing translation.
+        phi = basis(points,3)[0]
+        avg = _cells(points,n)
+        d = phi @ displacement[ids].reshape(4,4) @ phi.T-float(gap)
+        d += float(shift)*points[:,None]/2
+        grid = avg @ d @ avg.T
+        rows["original"] = probe(W,K,grid)
+        state = replace(model,gy=float(shift/(L*W)))
+        updated = snapshot(3,points,scale,remainder,n,0.,float(F),0.,
+                           displacement.reshape(3,-1),displacement[ids],float(gap),state)
+        rows["face"] = probe(W,K,updated[0])
+        result[label] = rows
+    return dict(numpy=np.__version__,scipy=scipy.__version__,**result)
+
+
+if __name__ == "__main__":
+    print(json.dumps(check(),allow_nan=False))

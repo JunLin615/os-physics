@@ -1707,3 +1707,51 @@ os_physics.guide_face.face 按固定端面 Ritz 位移系数（米，y 行 z 列
 奇部，同号格利用绝对值函数的斜率，异号格直接作绝对值差。未改
 压力迭代和活动判据。格均穿透接近零时仍可能判错支路，试场中心
 符号也不能确定实际物理方向。
+
+### From stiffness to pressure center / 从刚度到压力中心
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.guide_ritz_errors
+PYTHONPATH=.:tests python -Werror -m unittest test_guide_probe
+```
+
+Use os_physics.guide_face.probe(width_m, stiffness_N_m3, means_m) to
+evaluate a **passive** square array. Positive pixel means apply constant
+pressure, without feeding it back to the displacement. The active pixel
+indices are zero-based (y,z), moments in N m use the face center, and
+center_m is absent at zero force. All arithmetic is rational. This is
+the pixel reaction itself, distinct from the corrected trial center used
+in the continuum pressure inequality.
+
+The synthetic cubic coupon has length 1/64 m, width 1/128 m, E = 2³⁶ Pa,
+zero Poisson ratio and uniform axial force 1/2 N. The exact extension
+2⁻²⁹ m equals the gap. In the second case add a compatible axial gradient
+giving 2⁻⁸⁰ m difference across y. With n = 16 cells per side the exact
+force is K W² 2⁻⁸⁰ / 8 and y center W(1−1/n²)/3. These tiny inputs
+stress the arithmetic only.
+
+Integrate cubic shapes and gradients independently as power polynomials.
+On 144 free coordinates verify the analytic field, then cumulatively
+add exact elastic_roundoff.decompose displacements from stored stiffness,
+projected uniform load, and solve including the final response product.
+Recompute all face means exactly at every stage. The ordering matters
+after positive-part clipping. Compare the last result with the original
+Gauss integration and the updated snapshot, which combines the scalar
+gap, drive and axial translation before adding the varying field.
+The observed center can be large when a spurious force is tiny. The
+updated face step cannot remove perturbations of the trace itself.
+
+os_physics.guide_face.probe 按正格均穿透量施加格内常压，单向读出，
+不反作用于试件。活动格从零按 y,z 编号，矩以面中心为基准，单位牛米，
+零力无压力中心。全程有理数。与连续体压力不等式中的修正试场中心分开。
+
+合成三次试件长 1/64 米、宽 1/128 米、模量 2³⁶ 帕、泊松比零、均布
+轴向合力 1/2 牛。解析伸长 2⁻²⁹ 米恰等于间隙，第二例沿 y 加入相容
+轴向梯度，两端位移差 2⁻⁸⁰ 米。每边 16 格，解析合力和中心见上式。
+极小输入仅作数值检验。
+
+以幂多项式独立积分形函数和导数，核对 144 自由度的解析解。按刚度、
+均布载荷投影、求解含末次响应乘积，逐项累加位移误差，各步有理复算
+格均值。取正部后顺序有影响。末步对照原积分和新快照。新算法先合并
+间隙、驱动和整体轴向平移，再加空间变化。虚假微力也可能给出很大的
+压力中心偏移，面上处理不能消除上游位移误差。

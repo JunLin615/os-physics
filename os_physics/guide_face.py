@@ -70,3 +70,30 @@ def face(width_m, stiffness_N_m3, pixels, end_m, *, nx, ny, free_m=0, skew_m=0,
     square = sum(v*v/((2*i+1)*(2*j+1)) for (i,j),v in np.ndenumerate(coeff))
     variance = W**2*(square-Q((raw*raw).sum(),n*n*denom**2))
     return means,loads,variance
+
+
+def probe(width_m, stiffness_N_m3, means_m):
+    """Exact passive pixel reaction, first moments and pressure center.
+
+    Only positive mean penetrations are active. This one-way readout
+    does not change the trace. The center is absent at zero force.
+    """
+    W,K = map(_number,(width_m,stiffness_N_m3))
+    means = tuple(tuple(map(_number,row)) for row in means_m)
+    n = len(means)
+    if W<=0 or K<=0 or not n or any(len(row)!=n for row in means):
+        raise ValueError("positive width, stiffness and a square pixel grid required")
+    arm = tuple(W*Q(2*i+1-n,2*n) for i in range(n))
+    area = (W/n)**2
+    force,y,z = Q(),Q(),Q()
+    active = []
+    for i,row in enumerate(means):
+        for j,value in enumerate(row):
+            if value>0:
+                active.append((i,j))
+                f = K*area*value
+                force += f
+                y += arm[i]*f
+                z += arm[j]*f
+    return dict(active=tuple(active),force_N=force,moment_N_m=(y,z),
+                center_m=(y/force,z/force) if force else None)

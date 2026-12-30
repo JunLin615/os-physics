@@ -1,6 +1,7 @@
 """Statically admissible shear corrections for the synthetic guide coupon."""
 from dataclasses import replace
 from functools import reduce
+from fractions import Fraction
 
 import numpy as np
 from numpy.polynomial import legendre
@@ -234,12 +235,17 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
     w = legendre.leggauss(len(x))[1]/2
     area = np.outer(w, w)*W**2
     phi = basis(x, p)[0]
-    d = (model.peak-gap-model.fall*time**2+.5*model.ny*skew*x[None, :]
-         +model.nx*phi @ end.reshape(p+1, p+1) @ phi.T)
-    d += model.free_gradient((1+x[:, None])/2, (1+x[None, :])/2)
+    # Combine constant terms before adding any spatial variation.
+    # Retain represented input products through near-exact cancellation.
+    q = lambda value: Fraction(float(value))
+    offset = float(q(model.peak)-q(gap)-q(model.fall)*q(time)**2+q(model.nx)*q(end.flat[0]))
+    varying = model.nx*phi @ _without_translation(end.reshape(p+1,p+1)) @ phi.T
+    varying += .5*model.ny*skew*x[None,:]
+    varying += model.free_gradient((1+x[:,None])/2,(1+x[None,:])/2)
+    d = offset+varying
     a = _cells(x, pixels)
     back = a.T/(pixels*w[:, None])
-    mean = a @ d @ a.T
+    mean = offset+a @ varying @ a.T
     pressure = K*np.maximum(0., mean)
     projection = back @ pressure @ back.T
     pixel_variance,pressure_tail = _pixel_energy(x,w,a,W)
@@ -265,9 +271,6 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
             square = np.sum((scale*metric(mismatch, candidate.nu))**2)
             value = (square*E+model.nx**2*L*tail)/candidate.modulus
             compliance = max(compliance, value)
-    varying = model.nx*phi @ _without_translation(end.reshape(p+1,p+1)) @ phi.T
-    varying += .5*model.ny*skew*x[None,:]
-    varying += model.free_gradient((1+x[:,None])/2,(1+x[None,:])/2)
     variance = pixel_variance(varying)
     corrected = projection+.5*K*(d-back @ mean @ back.T)
     load_map = area*corrected
@@ -280,6 +283,6 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
         reaction = shear+model.ny*projection
         square = np.sum(area*reaction**2)+model.ny**2*tail
         compliance += square/model.guide_min
-    coeff = inv @ d @ inv.T
-    upper = coeff[0, 0]+abs(coeff).sum()-abs(coeff[0, 0])
+    coeff = inv @ varying @ inv.T
+    upper = offset+coeff[0,0]+abs(coeff.ravel()[1:]).sum()
     return mean, moments, compliance, variance, upper
