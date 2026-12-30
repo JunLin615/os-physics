@@ -94,3 +94,18 @@ class Lag(unittest.TestCase):
             box["windows_s"] = bad
             with self.assertRaisesRegex(ValueError, "windows_s"):
                 solve(data)
+
+    def test_extreme_time_constants(self):
+        def response(lag):
+            data = case(lag_s=lag)
+            data["grid_probes"]["sensor"]["windows_s"] = [[.5e-9, 1.5e-9]]
+            return solve(data)["grid_probes"]["sensor"]
+
+        fast = response(1.e-320)
+        self.assertEqual(fast["indicated_K"], fast["history_K"])
+        row = fast["series"]
+        np.testing.assert_allclose(row["indicated_rise_K"], row["history_rise_K"])
+        self.assertAlmostEqual(row["windows"][0]["mean_rise_K"],
+                               response(1.e-24)["series"]["windows"][0]["mean_rise_K"], places=14)
+        slow = response(1.e308)["series"]
+        self.assertGreater(slow["windows"][0]["radius_K"], 0.)

@@ -8,7 +8,9 @@ def _segment(state, left, right, duration, tau):
     """Return end and time mean, avoiding cancellation for short intervals."""
     if tau == 0:
         return right, .5*left+.5*right
-    x = duration/tau
+    x = float(duration)/float(tau)
+    if math.isinf(x):
+        return right, .5*left+.5*right
     gain = -math.expm1(-x)
     if x < .01:
         ramp = x*(1/2+x*(-1/6+x*(1/24+x*(-1/120+x/720))))

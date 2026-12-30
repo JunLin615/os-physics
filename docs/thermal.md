@@ -744,3 +744,14 @@ switch-off. The grid reports 300.002123 K and the series rise is
 合成读数和截断界。窄窗无需相减两次长积分。合成 0.75–1.25 ns 窗跨过
 关断，网格报 300.002123 K，级数温升 2.462090 ± 0.000047 mK。
 未增加网格保存点。
+
+For extreme positive probe lags, if duration divided by lag overflows,
+use the zero-lag limit on that positive interval, retaining the
+specified initial reading at the first knot. If an entire modal probe
+radius update rounds to zero, fall back to the largest of the incoming
+probe, thermal and target radii, using convexity. This may be very loose.
+It does not account for general floating-point or subnormal errors.
+
+正滞后极小时，若时长除以滞后溢出，该正时段使用零滞后极限，首点仍保留
+指定初值。模态示值半径更新若整体舍入为零，利用凸组合退回到旧示值、
+热状态和目标三项半径的最大值，可能很宽。未覆盖一般浮点及次正规数误差。
