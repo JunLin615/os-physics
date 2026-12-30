@@ -1484,3 +1484,37 @@ actual hardware or certified arithmetic.
 本例有 142 个相容矩形、1372 个未决、373 个排除。面积不等，计数不能
 表示概率。每个相容矩形在给定数值假设下有覆盖全格的共同增益。不能
 外推到其他动力学、缺时域覆盖的偏移、真实硬件或认证计算。
+
+### Independent triangular pulse / 独立三角脉冲
+
+```sh
+python -m benchmarks.base_probe_band --triangle-check
+```
+
+The optional check fixes the axial pulse at 0, 7 and 20 ms with unit
+peak. Superpose three analytical ramp responses, filter the ramp and
+sine terms separately, and subtract the time constant times the filtered
+displacement from the raw primitive to get the filtered integral.
+Reject a midpoint discrepancy above the specified guard after gain
+scaling. For the variation within a lag bin, interpolate its two
+closed-form endpoint means. The second lag derivative is twice the
+mechanical acceleration filtered through three identical lags. Its
+gate mean is bounded by the lesser of 2(1 + √12000 B) and 4B/width.
+Multiply by the squared bin width divided by eight to cover interpolation
+error and retain the tighter of the two variation bounds.
+
+For the default 128 bins, maximum absolute midpoint disagreement
+is about 3.39e−20 m. Unresolved area decreases from about 8.37% to
+1.09% of the covered lag/clock rectangle. Area describes geometry
+only. The finite precision assumptions and missing clock coverage remain.
+
+可选检查限定轴向三角脉冲在 0、7、20 ms 处转折，峰值为一。叠加
+三个斜坡解析响应，将斜坡与正弦项分别滤波。从原积分减时间常数乘
+滤后位移，得到滤后积分。若格中点偏差乘增益上限超过指定余量则拒绝。
+对滞后格两端解析均值线性插值。时间常数二阶导数等于两倍的三级同参
+滤后机械加速度，窗均值界取 2(1 + √12000 B) 和 4B/窗宽的较小者。
+乘滞后格宽平方再除八得到插值余量，与前述变化界取小。
+
+默认 128 格的中点最大绝对差约 3.39e−20 m。未决面积占已有覆盖的滞后
+与时钟矩形约从 8.37% 降至 1.09%。面积仅描述几何范围。数值精度假设
+和时钟缺覆盖仍需保留。
