@@ -1,0 +1,7 @@
+{
+  "kind": "type_t",
+  "metadata": {"source": "Synthetic ideal junctions, NIST Monograph 175 Table 9.3.1"},
+  "reference_C": 25,
+  "compensation_C": 0,
+  "hot_C": 50
+}

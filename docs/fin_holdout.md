@@ -1444,3 +1444,39 @@ A/B−1 if internal. Equal widths now cost W/12 when shapes differ.
 单位面积、对称三角窗。固定配对假设下按同分位比较，同形三角窗按
 宽差的六分之一收费，等宽异形仍须计窗宽的十二分之一。远路独立漂移
 两档下限为 .100131 和 .100525 K。形状是假设，未辨识转换器响应。
+
+### Type T junction pair / T 型热电偶双接点
+
+```sh
+os-physics examples/type_t.json
+echo '{"kind":"type_t","reference_C":25,"compensation_C":0,"indicated_C":26.27080228578538}' | os-physics - --fields hot_C,rise_K
+```
+
+Use [NIST Monograph 175](https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nistmonograph175.pdf#page=267)
+(Burns et al., 1993, p. 253, tables 9.3.1 and 9.3.2,
+SHA-256 b266a62d60fbfbf7b8ee8fe8e642325d2091b15efa77b5c4ce24ce9ca1fed0a2).
+The model evaluates the ITS-90 forward functions E in microvolts
+and numerically inverts them on −200 to 400 °C. Tests compare six
+fixed points at the table precision. Supply actual terminal temperature
+reference_C and temperature used for compensation compensation_C.
+Give exactly one of hot_C, wire_uV, indicated_C. The ideal wire voltage
+equals E(hot) − E(reference). The indicated temperature solves
+E(indicated) = wire_uV + E(compensation). The error field compares
+indication with hot junction temperature, while rise_K is hot minus
+reference. Both temperatures must be inside the supported range.
+
+In this synthetic example the terminals are at 25 °C and the hot
+junction at 50 °C. With 0 °C compensation the 1043.7445 µV signal gives
+26.2708 °C, although the rise is 25 K. This calculation omits converter
+lookup error, dynamics, quantization, material variation and gradients
+across terminals. See the [converter reference registers](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX31856.pdf#page=24).
+Neither the register contents nor the actual junction temperatures of
+the measured runs are known. Do not apply this as a measured correction.
+
+按 NIST 175 第 253 页正向多项式算微伏，在 −200 至 400 °C 反解，
+以六个固定点核对。reference_C 为实际端子温度，compensation_C 为
+用于补偿的温度，另给热端温度、导线电压、示值之一。示值误差相对热端，
+rise_K 为热端减端子。合成端子 25 °C、热端 50 °C、按零度补偿时，
+理想示值 26.2708 °C，实际温差 25 K。未计转换器查表、动态、量化、
+材料与端子温度不均。原试验的端子温度和寄存器内容未知，不能据此
+修正实测记录。
