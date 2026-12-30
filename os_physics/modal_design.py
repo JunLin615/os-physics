@@ -392,7 +392,7 @@ def _changes(cases, ringdown, hz, time, temporal, baseline, channels):
 def _conditional_change(params, ringdown, hz, time, temporal, baseline, channels):
     optional = {"sample_times_s", "lowpass_Hz", "sample_skew_s", "sample_drift_ppm",
                 "sample_std_m", "shared_jitter_s", "channel_jitter_s", "jitter_correlation",
-                "exposure_windows_s"}
+                "exposure_windows_s", "shared_ticks"}
     if not isinstance(params, dict) or set(params)-optional != {"frequency_scale", "damping_ratio"}:
         raise ValueError("parameter_cases need frequency_scale and damping_ratio")
     offsets = _sample_parameters(params, channels, "sample_skew_s")
@@ -428,13 +428,39 @@ def _conditional_change(params, ringdown, hz, time, temporal, baseline, channels
     if isinstance(samples, dict):
         if samples.keys() != channels.keys():
             raise ValueError("sample_times_s needs a record for every channel")
-        if shared:
-            raise ValueError("shared_jitter_s needs a common sample_times_s array")
+        if shared and "shared_ticks" not in params:
+            raise ValueError("shared_jitter_s needs common sample_times_s or shared_ticks")
         keys = list(channels)
         records = samples
     elif "sample_times_s" in params:
         records = {None: samples}
     grids = {key: _sampling_grid(windows, record) for key, record in records.items()}
+    master = None
+    if "shared_ticks" in params:
+        ticks = params["shared_ticks"]
+        if (not shared or not isinstance(samples, dict) or not isinstance(ticks, dict)
+                or ticks.keys() != channels.keys()):
+            raise ValueError("shared_ticks needs shared jitter and per-channel sample times")
+        selected = []
+        for name in channels:
+            seq = ticks[name]
+            if (not isinstance(seq, list) or len(seq) != len(samples[name])
+                    or any(type(i) is not int or not 0 <= i < 2**63 for i in seq)
+                    or any(a >= b for a, b in zip(seq, seq[1:]))):
+                raise ValueError("shared_ticks requires increasing nonnegative int64 ticks per sample")
+            selected.append(np.array(seq, dtype=np.int64)[grids[name][2]])
+        union = np.unique(np.concatenate(selected))
+        # Integer powers preserve the parity of long gaps even for rho=-1.
+        def transition(indices):
+            if not rho:
+                return None
+            gaps = np.diff(indices)
+            values = np.power(abs(float(rho)), gaps)
+            if rho < 0:
+                values[gaps % 2 == 1] *= -1
+            return values
+        master = (len(union), [np.searchsorted(union, seq) for seq in selected],
+                  transition(union), [transition(seq) for seq in selected])
     # Preserve physical initial velocities, using nominal v/omega coordinates.
     changed[:, :, 1] /= scale
     delta = changed-time
@@ -465,7 +491,7 @@ def _conditional_change(params, ringdown, hz, time, temporal, baseline, channels
         transitions = {k: np.power(float(rho), np.diff(g[2])) if rho else None
                        for k, g in grids.items()}
         adc = (sigma, [grids[k][1] for k in keys], [residuals[c] for c in clocks],
-               [transitions[k] for k in keys])
+               [transitions[k] for k in keys], master)
     return delta, [by_offset[key] for key in clocks], adc
 
 
@@ -481,7 +507,7 @@ def _clock_gram(effect, transitions):
     return flat.T @ flat
 
 
-def _jitter_gram(ids, sensitivity, weights, residuals, projection, target, other, ratio, transitions):
+def _jitter_gram(ids, sensitivity, weights, residuals, projection, target, other, ratio, transitions, master):
     """Sum squared response matrices after combining the shared sign across sensors."""
     count = 2*len(projection)
     gram = np.zeros((count, count))
@@ -499,15 +525,20 @@ def _jitter_gram(ids, sensitivity, weights, residuals, projection, target, other
             effect = jac[:, :, None]*response.reshape(len(jac), 1, count)
             if k == 0:
                 if common is None:
-                    common = np.zeros_like(effect)
-                common += effect
+                    common = (np.zeros_like(effect) if master is None else
+                              np.zeros((master[0], *effect.shape[1:])))
+                if master is None:
+                    common += effect
+                else:
+                    common[master[1][i]] += effect
             else:
-                # Product of independent sign chains has squared correlation.
+                # Product correlation uses both local and shared tick gaps.
                 coeff = transitions[i]
                 if k == 2 and coeff is not None:
-                    coeff = coeff**2
+                    coeff = coeff**2 if master is None else coeff*master[3][i]
                 gram += _clock_gram(effect, coeff)
-    return gram if common is None else gram + _clock_gram(common, transitions[0])
+    return gram if common is None else gram + _clock_gram(
+        common, transitions[0] if master is None else master[2])
 
 
 def _bias(changes, channels, time, projection, ids, lower, estimator, target, other, leakage,
@@ -549,13 +580,13 @@ def _bias(changes, channels, time, projection, ids, lower, estimator, target, ot
                     jac = solve_triangular(temporal.T, jac.reshape(len(time), -1)).reshape(jac.shape)
                 sensitivity = np.linalg.solve(lower.T, jac)
             variance = 0.
-            for sigma, weights, residuals, transitions in measurements:
+            for sigma, weights, residuals, transitions, master in measurements:
                 for j, i in enumerate(ids):
                     if sigma[i]:
                         variance += np.sum((sigma[i]*(weights[i].T @ sensitivity[:, j]))**2)/len(trials)
                 if any(r is not None for r in residuals):
                     part = _jitter_gram(ids, sensitivity, weights, residuals, projection, target, other,
-                                        ratio, transitions)/len(trials)
+                                        ratio, transitions, master)/len(trials)
                     gram = part if gram is None else gram+part
             result[label]["adc_rms_m_sqrt_kg"] = float(np.sqrt(variance))
         if ratio is not None:

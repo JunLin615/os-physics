@@ -914,7 +914,7 @@ one increasing array per channel, including holdouts. Each covers all
 exposures. Apply skew, rate and independent sign jitter to physical
 sample times while retaining nominal interpolation weights. Correlation
 counts steps on that channel's original grid, including skipped samples.
-Use the common array form for nonzero shared_jitter_s. A shared trigger_s
+For shared_jitter_s use a common array or provide shared_ticks. A shared trigger_s
 can still shift all records together. The estimator retains its nominal
 window model and baseline. This evaluates sensitivity, without fitting
 clock offsets to readings.
@@ -926,7 +926,7 @@ differences out the constant baselines and integrates linear hats.
 
 sample_times_s 可按通道（含留出）给出各自覆盖全部曝光的递增时刻。
 偏移、漂移与独立抖动作用于实际采样，插值沿用标称时刻。相关步数按各自
-原序列计算，计入跳过的样点。非零 shared_jitter_s 仍需共用数组，
+原序列计算，计入跳过的样点。非零 shared_jitter_s 需共用数组或提供 shared_ticks，
 trigger_s 可整体平移不同序列。标称拟合不反演时钟。上述合成双剪切模态
 算例将 y 采样周期从 1 改到 4 ms 后，ADC 均方根由 8.969 增至
 13.341 nm √kg，抖动增益由 0.01815 降至 0.01524。用差分消去常数
@@ -947,3 +947,21 @@ check with and without filtering.
 与符号系数，先相乘再组合振子和滤波器。即使直接加到时间戳时会被
 舍入抹去，也可保留微小抖动贡献。相位舍入与极点间相消仍可能影响
 结果。测试用 80 位十进制分别核对带滤波与无滤波的四种符号组合。
+
+### Shared clock ticks / 共用时钟计数
+
+When each channel has its own sample_times_s and shared_jitter_s is
+positive, supply shared_ticks by channel. Give one strictly increasing
+sequence of nonnegative signed 64-bit integers per record, one tick per
+sample. The same tick denotes the same random sign even with different
+sensor delays. For ticks [0,3] and [0,1,3], the first channel's common
+and local correlations are ρ³ and ρ, so the product term uses ρ⁴.
+The index mapping is supplied by the study and cannot be inferred from
+timestamp proximity. See tests/test_shared_ticks.py for a direct
+covariance check.
+
+分通道采样且有共同抖动时，shared_ticks 按通道给出各样点的计数，
+逐路严格递增，使用非负有符号 64 位整数。相同计数共用同一随机符号，
+允许测量延迟不同。两路计数 [0,3] 和 [0,1,3] 下，第一路共同与局部
+相关分别为 ρ³ 和 ρ，乘积项相关为 ρ⁴。计数映射由使用者指定，
+不能靠时间戳接近程度判定。
