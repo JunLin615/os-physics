@@ -39,6 +39,17 @@ def prism(n, depth, *, axis_fractions=None):
 
 
 def rule(order):
+    if isinstance(order, str) and order == "symmetric5":
+        # Fully symmetric degree-five cubature. Normalize to triangle mean.
+        points, shares = [[1/3]*3], [9/40]
+        for sign in (-1, 1):
+            u = (6+sign*np.sqrt(15))/21
+            for j in range(3):
+                point = [u]*3
+                point[j] = 1-2*u
+                points.append(point)
+                shares.append((155+sign*np.sqrt(15))/1200)
+        return np.array(points), np.array(shares)
     if order is None:
         return TRIANGLE_RULE, np.full(3, 1/3)
     if type(order) is not int or order < 2:
