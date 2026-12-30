@@ -3953,3 +3953,29 @@ less storage. Use the chronology study for uncertainty at fixed motion.
 说明连续功率或历程可行性。缺方向数据即停止。即使力温残差通过，
 仍需核对功量比超限与配对警告。outflow_defect_J 比较靴体接触流出
 积分与输入减储热。固定运动的不确定性另用时序工具估计。
+
+### Recheck capacity flags / 复核功量上限
+
+Run `python -m benchmarks.shoe_segment_capacity /tmp/live55.json` with
+the saved path above. To retain the same data in Python, request
+chord_inputs=True with work_moments in contact_trace.trace. For each
+positive piece take the stored affine cap C(t)=a+(b−a)t, trial change d,
+tangential stiffness k and assigned work density W. Let S be the
+integral of C over the piece starting no earlier than the reported onset.
+Compare kW + (b−a)S with S ‖d‖ by sign and rational squaring on the
+binary inputs. Repeat including the entire piece. A full_over flag
+cannot be explained by choosing an earlier onset alone. During release
+the recorded onset for this test remains zero, so this is a loose check.
+
+Compare original, active_over and full_over counts and inspect a raw
+example in each group. original_excess_J uses the old floating ratio.
+No flags are deleted. The new comparison excludes rounding *within the
+comparison* only. It does not remove uncertainty in the chord, computed
+work, cut locations, shear transfer or physical friction law.
+
+按上方命令复算，或在材料点追踪的功矩选项上加 chord_inputs=True。
+对正功片积分原始线性上限，从所报起滑点与片首较晚者起算。按输入
+浮点数的精确有理值，先判符号再平方比较上式。另从整片起点重算。
+若 full_over 为真，单独提前起滑也不能解释超限。卸载所报起点仍取零，
+检查偏宽。逐组保留原警告、原比例所得超限焦耳数及原始例。
+只消除比较内部的舍入，不消除弦、功、切点、应力传递或模型误差。

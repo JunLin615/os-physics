@@ -182,7 +182,8 @@ def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
 
 def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
           kn_Pa_m, kt_Pa_m, mu, *, reentry, steps=1, work=True, last_bins=None,
-          projected=False, allocation_pieces=False, work_moments=False):
+          projected=False, allocation_pieces=False, work_moments=False,
+          chord_inputs=False):
     """Replay affine vertex steps, using the shoe reference area for stresses.
 
     The platen chart must be injective throughout. Start from the projected
@@ -193,7 +194,10 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
     last-leg work measures and their barycentric envelopes before summing.
     work_moments optionally bounds mean piece time (normalized within
     the piece) and mean barycentrics, without changing the allocation.
+    Set chord_inputs to retain the raw affine trial for an independent work audit.
     """
+    if type(chord_inputs) is not bool or (chord_inputs and not work_moments):
+        raise ValueError("chord inputs require work moments")
     if type(work_moments) is not bool or (work_moments and not allocation_pieces):
         raise ValueError("work moments require allocation pieces")
     if type(allocation_pieces) is not bool or (allocation_pieces and not projected):
@@ -305,6 +309,11 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                                                     radius=spread.tolist()))
                                 if work_moments:
                                     active = max(lo, onset)
+                                    if chord_inputs:
+                                        records[-1]["chord"] = dict(
+                                            cap_Pa=[float(a), float(b)], change_Pa=change.tolist(),
+                                            stiffness_Pa_m=float(kt_Pa_m), initial_Pa=start.tolist(),
+                                            interval=[float(lo), float(hi)], onset=float(onset))
                                     mean = None
                                     if active < hi:
                                         mean = _weighted_envelope(
