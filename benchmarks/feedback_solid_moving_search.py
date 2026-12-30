@@ -11,9 +11,9 @@ from .feedback_solid_branches import setup
 from .feedback_solid_modes import compliance
 
 
-def search(n, depth, order, watts, rises, separation=1e-6, *, nodal_seeds=()):
-    if not 0 < watts < np.inf or not 0 < separation < np.inf:
-        raise ValueError("positive finite incident power and separation required")
+def moving_system(n, depth, order, watts):
+    if not 0 < watts < np.inf:
+        raise ValueError("positive finite incident power required")
     case, _, weights, _, _, active, response, H, _, free = setup(n, depth, order)
     body = case["structure"]
     size = len(body["nodes_m"])
@@ -43,6 +43,14 @@ def search(n, depth, order, watts, rises, separation=1e-6, *, nodal_seeds=()):
     def residual(d):
         return d-G[active] @ source(d)[0][free[active]]
 
+    return case, free, active, H, profile, source, residual
+
+
+def search(n, depth, order, watts, rises, separation=1e-6, *, nodal_seeds=()):
+    if not 0 < separation < np.inf:
+        raise ValueError("positive finite separation required")
+    case, free, active, H, profile, source, residual = moving_system(n, depth, order, watts)
+    size = len(case["structure"]["nodes_m"])
     trials, candidates = [], []
     starts = [dict(seed_peak_rise_K=rise) for rise in rises]
     starts.extend(dict(nodal_seed=i) for i in range(len(nodal_seeds)))
