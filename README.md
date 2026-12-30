@@ -539,3 +539,5 @@ and [fixed Photonics input](docs/photonics.md#fixed-detector-and-a-lower-bound-o
 半径仅表示级数截断误差。上例可离线复算。
 
 [Measured rod temperatures and three held-out thermocouples · 公开实测杆温与三路留出](docs/fin_holdout.md)
+
+[Finite fin histories and initial modes · 有限杆温度历程与初态模态](docs/fin.md)
