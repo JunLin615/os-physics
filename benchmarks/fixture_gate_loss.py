@@ -20,19 +20,23 @@ def _subtract(left, right):
     return rows
 
 
-def _jitter(pairs, box, jitter_s, margin, budget):
+def _jitter(pairs, box, jitter_s, margin, budget, corners=False):
     """Locate candidate gates inside the eroded box, then check their whole neighborhoods."""
     first, last, short, long = map(F, box)
     shift, width = map(F, jitter_s)
     if not (0 < 2*shift < last-first and 0 < 2*width < long-short):
         raise ValueError("need positive jitter radii leaving an interior trigger and width range")
-    table = _patterns(pairs, first+shift, last-shift, short+width, long-width, budget, margin)
+    offsets = [(0, 0)]
+    if corners:
+        offsets.extend((x, x+w) for x in (-shift, shift) for w in (-width, width))
+    table = _patterns(pairs, first+shift, last-shift, short+width, long-width, budget, margin, offsets)
+    if corners:
+        table["screen_endpoints_s"] = [[str(x), str(y)] for x, y in offsets]
     for k in ("trigger_s", "width_s"):
         table[k] = list(map(str, table[k]))
     for row in table["patterns"]:
-        row["center_status"] = row.pop("status")
-        if row["center_status"] != "witnessed":
-            row["status"] = row["center_status"]
+        row["screen_status" if corners else "center_status"] = row["status"]
+        if row["status"] != "witnessed":
             continue
         start, end = map(F, row["endpoints_s"])
         worst = []
@@ -50,7 +54,7 @@ def _jitter(pairs, box, jitter_s, margin, budget):
 
 
 def compare(original, changed, first_s, last_s, width_s, short_s, long_s, *, components=None,
-            sign_margin_nrad=None, budget=128, jitter_s=None):
+            sign_margin_nrad=None, budget=128, jitter_s=None, jitter_corners=False):
     """Keep one trigger and width in all terms of a damping-by-space contrast."""
     inputs = (original, changed)
     if components is not None:
@@ -95,6 +99,8 @@ def compare(original, changed, first_s, last_s, width_s, short_s, long_s, *, com
             result[name]["interaction"] = gates(dict(
                 both=_subtract(b[fine], m[fine]), time=_subtract(b[coarse], m[coarse]),
                 space=_subtract(k[fine], a[fine]), base=_subtract(k[coarse], a[coarse])))
+    if jitter_corners and jitter_s is None:
+        raise ValueError("corner screening requires timing radii")
     if jitter_s is not None and sign_margin_nrad is None:
         raise ValueError("jitter requires a sign margin")
     if sign_margin_nrad is not None:
@@ -104,7 +110,7 @@ def compare(original, changed, first_s, last_s, width_s, short_s, long_s, *, com
                                          budget, sign_margin_nrad), margin_nrad=sign_margin_nrad)
         if jitter_s is not None:
             result["jitter"] = _jitter(pairs, (first_s, last_s, short_s, long_s),
-                                       jitter_s, sign_margin_nrad, budget)
+                                       jitter_s, sign_margin_nrad, budget, jitter_corners)
     return result
 
 
@@ -115,6 +121,8 @@ if __name__ == "__main__":
                         help="check common gate sign patterns beyond this nonnegative magnitude")
     parser.add_argument("--jitter-s", nargs=2, type=float, metavar=("TRIGGER", "WIDTH"),
                         help="independent positive timing radii for a sign witness")
+    parser.add_argument("--jitter-corners", action="store_true",
+                        help="screen centers against the four jitter corners before bounding")
     parser.add_argument("--budget", type=int, default=128, help="splits per sign pattern")
     parser.add_argument("--components", nargs=2, metavar=("ALPHA", "BETA"),
                         help="paired JSON runs changing only alpha or only beta")

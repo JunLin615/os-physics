@@ -3156,3 +3156,21 @@ clears the threshold and robust existence is unresolved.
 中心都排除，就不存在稳健窗。若单个候选未通过整盒检验，其他中心
 仍未决。仅针对已存轨迹。（负正负负）在两项均为 100 ns 时有见证，
 最差余量至少 2.9211e−5 nrad。均为 300 ns 时选中窗未过，仍未决。
+
+### Screening jitter corners / 抖动角点筛查
+
+For the unresolved example set `--jitter-s 3e-7 3e-7 --jitter-corners`,
+keeping `--sign-margin-nrad 2e-5`. Include the center and four corners
+in a necessary test. A trigger shift x and width shift w translate
+the two endpoints by x and x+w. Split the center search at every
+translated knot. Each integral uses its own translated duration.
+The best minimum over these five samples can only overestimate
+the robust optimum. For (−,+,−,−) its upper bound is 1.89651e−5 nrad,
+which excludes a robust gate at the requested margin on these
+interpolants. A successful screen still requires the full box check.
+
+对前述未决例增加四角筛查，保持原阈值。触发偏移 x、宽度偏移 w
+使两个端点分别偏移 x 和 x+w。按所有平移后的节点切分中心搜索区域，
+各积分使用各自平移后的时长。中心及四角的最小值再取最优，给出
+整盒最优值的上界。（负正负负）上界 1.89651e−5 nrad，按这些插值
+可排除达到指定余量的稳健窗。通过筛查时仍须核对整盒。

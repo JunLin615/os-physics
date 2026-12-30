@@ -16,7 +16,7 @@ def patterns(pairs, first_s, last_s, short_s, long_s, *, budget=128):
     return _patterns(pairs, first_s, last_s, short_s, long_s, budget, 0)
 
 
-def _patterns(pairs, first_s, last_s, short_s, long_s, budget, margin_nrad):
+def _patterns(pairs, first_s, last_s, short_s, long_s, budget, margin_nrad, offsets=((0, 0),)):
     first, last, short, long, margin = map(F, (first_s, last_s, short_s, long_s, margin_nrad))
     if not (first < last and 0 < short < long and type(budget) is int and budget >= 0 and margin >= 0):
         raise ValueError("need increasing ranges and nonnegative margin and budget")
@@ -24,7 +24,7 @@ def _patterns(pairs, first_s, last_s, short_s, long_s, budget, margin_nrad):
 
     def integrate(rows):
         knots, area = _primitive(rows)
-        if first < knots[0] or last+long > knots[-1]:
+        if any(first+dx < knots[0] or last+long+dy > knots[-1] for dx, dy in offsets):
             raise ValueError("incomplete gate coverage")
         cuts.update(knots)
         return area
@@ -34,23 +34,28 @@ def _patterns(pairs, first_s, last_s, short_s, long_s, budget, margin_nrad):
         return lru_cache(None)(lambda t: b(t)-a(t))
 
     terms = [difference(*pair) for pair in pairs]
-    starts = sorted({first, last} | {t for t in cuts if first < t < last})
-    ends = sorted({first+short, last+long} | {t for t in cuts if first+short < t < last+long})
+    # Every translated primitive must stay in one polynomial piece per cell.
+    starts = sorted({first, last} | {t-x for x, _ in offsets for t in cuts if first < t-x < last})
+    ends = sorted({first+short, last+long} | {t-y for _, y in offsets for t in cuts
+                                            if first+short < t-y < last+long})
 
     @lru_cache(None)
     def controls(tri):
-        return [_ratios(tri, p) for p in terms]
+        return [_ratios([(a+x, b+y) for a, b in tri], p)
+                for x, y in offsets for p in terms]
 
     initial = list(_triangles(starts, ends, short, long))
     results = []
     for signs in product((-1, 1), repeat=len(pairs)):
         # Maximize the smallest signed mean. Any sample over the margin
         # witnesses this pattern. An upper bound at or below the margin rules it out.
+        repeated = signs*len(offsets)
+
         def score(values):
-            return min(s*v for s, v in zip(signs, values, strict=True))
+            return min(s*v for s, v in zip(repeated, values, strict=True))
 
         def upper(tri):
-            return min(max(s*v for v in row) for s, row in zip(signs, controls(tri), strict=True))
+            return min(max(s*v for v in row) for s, row in zip(repeated, controls(tri), strict=True))
 
         cells = {tri: upper(tri) for tri in initial}
         checked = initial
@@ -71,7 +76,7 @@ def _patterns(pairs, first_s, last_s, short_s, long_s, budget, margin_nrad):
         row = dict(signs=signs, splits=n, best_margin_nrad=_range([best, bound]))
         if best > margin:
             row.update(status="witnessed", endpoints_s=list(map(str, gate)),
-                       changes_nrad=[_range([v]) for v in witness])
+                       changes_nrad=[_range([v]) for v in witness[:len(signs)]])
         elif bound <= margin:
             row.update(status="excluded")
         else:
