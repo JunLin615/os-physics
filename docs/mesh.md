@@ -1154,3 +1154,36 @@ h=10000 W/(m² K) 时总热导保持 0.2 W/K。体网格对齐分界。c 取 −
 以 +0.5 体解为合成参照，九组均能拟合标定；中间热导的三个分布也
 能同时通过留出，但均匀模型直达比例仅 9.063–9.309%，遗漏生成值。
 无连续域误差界。
+
+### Which additional reading separates contacts? / 补测怎样区分接触分布？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_excitation
+python -m benchmarks.panel_excitation --nz 32
+python -m benchmarks.panel_excitation --relative .05
+```
+
+Use the four previous synthetic intervals for calibration. Hold h at
+10000 W/(m² K). Start cold again, apply 100 mW directly to the bead
+without panel heating, and keep the common thermometer bias. Subtract
+the rejected response from the bead response to cancel the background
+in the linear model. For **one** new reading widen the prediction by
+its power tolerance and 0.25 mK readout tolerance. Maximize the smallest
+pairwise signed interval gap on the six listed times before computing
+the new Q2 value. A nonpositive gap cannot guarantee discrimination.
+
+At ±1% power, 200 ms gives a minimum gap of 5.263 mK with 16 depth
+terms and 6.188 mK with 32. The independent Q2 result 1.009622 K
+retains only c=+0.5. At ±5% all candidate times have overlapping
+predictions for at least one pair. All three survive at the selected
+1 ms. This criterion omits model error and does not rank multiple
+readings under a shared unknown power.
+
+改用前四次合成读数作标定，固定平均接触系数 10000 W/(m² K)。另从冷态
+只给探头直接加热 100 mW，保持温度计共偏。用直达与未吸收两解之差
+消去背景。只补测一次，加入功率和 ±0.25 mK 读数容差，在六个候选
+时刻最大化最小两两有符号间隔，再算新 Q2 留出。功率 ±1% 时选 200 ms，
+16、32 个深度项分别给 5.263、6.188 mK 最小间隔。独立 Q2 为 1.009622 K，
+仅保留 c=+0.5。功率 ±5% 时各时刻均有重叠，所选 1 ms 三组都保留。
+未计模型误差，不能直接用于共用未知功率的多读数设计。
