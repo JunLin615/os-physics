@@ -763,3 +763,26 @@ resolution from elastic depth but retains vertex interpolation error.
 权重。热 16×32、力 8×8、未屏蔽时，1/2/4/8 层的停热段变化为
 −59.562/−59.291/−59.305/−59.311 nrad。8 层改热 8×16 为
 −59.356 nrad。仍含温场顶点插值误差，非单调。
+
+### How much does vertex transfer lose? / 顶点传温的损失
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.panel_section --n 4 8 16 --depth 1 2 4
+```
+
+Match the thermal cells to mechanical bricks, then integrate the
+biquadratic temperature change times the linear virtual divergence
+inside each tetrahedron. Total degree is at most five. A 4³ Duffy rule
+integrates it exactly in real arithmetic. At four depth layers,
+n=4/8/16, the integrated cooling shift with shielding is
+−17.154/−16.505/−15.829 nrad. Using only vertex temperatures biases
+these changes by +8.901/+3.285/+0.739 nrad. At n=16 with no shielding,
+the corresponding shift and bias are −61.041 and +0.250 nrad.
+These figures isolate transfer error on each pair of spaces. They
+do not bound discretization of either field.
+
+热单元与力学砖对齐。每个四面体内对双二次温差与线性虚位移散度之积
+直接积分，总次数至多五，4³ 点 Duffy 规则在实算术下精确。深度四层，
+n=4/8/16，遮挡对流时停热段积分结果 −17.154/−16.505/−15.829 nrad。
+仅取顶点时偏差 +8.901/+3.285/+0.739 nrad。未遮挡 n=16 的相应结果
+为 −61.041 和 +0.250 nrad。只分离给定网格间的传递误差。

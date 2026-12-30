@@ -31,8 +31,7 @@ def temperatures(nx, ny, shield):
     return np.pad(delta.reshape(2*nx, 2*ny+1, 2), ((1, 0), (0, 0), (0, 0)))
 
 
-@lru_cache(maxsize=12)
-def mechanical(n, depth):
+def dual_model(n, depth):
     # Same quarter-turn and mirror convention as the MSH reconstruction.
     grid = mesh.solve([n, depth, n], [.01]*3, "pad", mirror_axes="z",
                       axis_fractions=dict(x=1-np.linspace(1., 0., n+1)**2))
@@ -43,7 +42,12 @@ def mechanical(n, depth):
                  material_ids=[0]*len(grid["tetrahedra"]),
                  fixed=[3*i+j for i in grid["node_sets"]["x-"] for j in range(3)])
     source = dict(integrated_surface=dict(faces=grid["faces"]["x+"]))
-    dual = virtual_load(dict(structure=model, additional_sources=dict(joint=source)))
+    return virtual_load(dict(structure=model, additional_sources=dict(joint=source)))
+
+
+@lru_cache(maxsize=12)
+def mechanical(n, depth):
+    dual = dual_model(n, depth)
     # Collapse only after the full 3D adjoint solve. Reverse local z for bench y.
     weight = influence(dual).reshape(n+1, depth+1, n+1, order="F")
     return weight.sum(axis=1)[:, ::-1]

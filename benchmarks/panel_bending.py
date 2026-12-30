@@ -29,8 +29,8 @@ def virtual_load(case):
                 midpoint_loads_N=[[list(edge), [float(v), 0., 0.]] for edge, v in mids.items()])
 
 
-def influence(model):
-    """Integrate adjoint volumetric strain against each linear temperature basis."""
+def divergence(model):
+    """Adjoint divergence at element corners and scaled volume."""
     field = solid.solve(**model)
     x = np.asarray(model["nodes_m"])
     ids = np.asarray(model["tetrahedra"])
@@ -50,8 +50,14 @@ def influence(model):
         div[:, j] += 4*np.sum(grad[:, i]*v, axis=1)
     mat, = model["materials"]
     scale = mat["E_Pa"]*mat["alpha_per_K"]/(1-2*mat["nu"])
-    weight = np.zeros(len(x))
-    np.add.at(weight, ids, scale*volume[:, None]*(div+div.sum(axis=1, keepdims=True))/20)
+    return ids, div, scale*volume
+
+
+def influence(model):
+    """Integrate adjoint volumetric strain against each linear temperature basis."""
+    ids, div, scaled = divergence(model)
+    weight = np.zeros(len(model["nodes_m"]))
+    np.add.at(weight, ids, scaled[:, None]*(div+div.sum(axis=1, keepdims=True))/20)
     return weight
 
 
