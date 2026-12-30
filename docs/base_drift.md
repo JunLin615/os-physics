@@ -4498,3 +4498,66 @@ At p7 the A first eigenvalue interval is [4827.281279387219,
 values. The 398.3 ns comparison remains unresolved.
 
 p7 的 A 首根区间如上，已排除两档原报首值。398.3 ns 的近门槛判断仍未决。
+
+### Two different time weights / 两根不同时间权重
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+"$A" -Werror -m benchmarks.base_probe_pair_time ../basis-a.npz
+"$A" -Werror -m benchmarks.base_probe_pair_time ../basis-c.npz
+"$A" -Werror -m unittest test_base_probe_pair_time test_base_probe_gap
+```
+
+For the used fourth pulse, recheck the previous third-root floor at
+20000 s⁻² on both finite A systems with the same error budget. Retain
+binary64 gate edges, drive, knots and lag, exact damping 20+λ/10000 and
+zero initial displacement and velocity. Initial sensor terms cancel.
+For each input/output pair write the first two terms as
+W₁(P₁+P₂)+(W₂−W₁)P₂. W is the filtered gate mean under that signed
+base input and P the projected coefficient. Use the exact two-column
+Gram inverse for the common term and a normalized second vector for
+the difference. Thus only the small weight difference multiplies the
+larger single-vector error.
+
+For each eigenvalue interval midpoint, split at drive knots and edges.
+Carry displacement, velocity/100, sensor, 100 times its integral,
+force/10000 and slope/10⁶. The step matrix times duration has infinity
+norm ≤4. Use 60 Taylor terms after the identity, truncating each to a
+multiple of 2⁻¹⁸⁰. Propagate the prior error, the 60 rounding allowances
+and the initial norm times 4⁶¹/61! with factor 55>exp(4). Clear only
+the integral at opening. For eigenvalue perturbation δ, the displacement
+difference solves an oscillator driven by −δ(q+q′/10000). Passive energy
+gives unit impulse velocity ≤1 in magnitude and displacement ≤t. For
+input magnitude ≤1 and closing time t, the weight change is at most
+|δ|(t²/2)(t²/2+t/10000), including the contractive lag and mean.
+Independent 90-digit residues check the rational time calculation.
+
+第四次已用合成脉冲，固定 A 两套矩阵，沿用上节误差预算，另验第三根下界
+20000 s⁻²。保留双精度窗边、驱动、结点和滞后，阻尼用 20+λ/10000，
+初始静止，共同传感器初值相消。逐输入输出将双根贡献写成上式，W 为
+带符号基座输入的滤波窗均值，P 为投影系数。共项用双列精确 Gram 逆，
+差项用归一第二列，单根较大误差仅乘权重差。
+
+在根区间中点按驱动和快门分段，状态依次为位移、速度除百、滤波值、
+积分乘百、力除万及斜率除百万。步长乘矩阵无穷范数不超过四，单位项后
+再取六十项 Taylor 级数，每项截到 2⁻¹⁸⁰ 的整数倍。上段误差、六十次
+舍入及首态范数乘 4⁶¹/61! 之和放大 55 倍。开窗仅清积分。用单位冲激
+速度不超过一、位移不超过时间，及绝对值不超过一的输入，按上式估算
+根偏移造成的权重变化。另以 90 位留数复核。
+
+| Basis 基 | Advance 提前 ns | Mixed norm 混合范数 nm | Pair allowance 双根上界 pm | Conditional margin 条件余量下界 pm |
+|---|---:|---:|---:|---:|
+| A | 0 | 10.001297864 | .271 | +1.027 |
+| C | 0 | 10.001297881 | .588 | +.710 |
+| A | 398.3 | 9.999999924 | .271 | −.271 |
+| C | 398.3 | 9.999999941 | .588 | −.588 |
+
+Freeze modes 3–172 at p5 and 3–2688 at p7 at their floating replay
+values. The table combines those values with the corrected pair. In
+the nominal A row a remaining vector error below 1.027 pm would still
+leave a failure. That bound on the rest is **not established**. At
+398.3 ns even the pair allowance overlaps the threshold.
+
+固定 p5 第 3–172 根、p7 第 3–2688 根的浮点回放值，加上校正双根。
+标称 A 行若其余合成向量误差小于 1.027 pm 则仍超限。尚未证得其余
+误差满足此限。提前 398.3 ns 时仅双根误差范围就已覆盖门槛。
