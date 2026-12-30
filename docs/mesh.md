@@ -2300,3 +2300,33 @@ z<32 时以 (1−z/32)³² 作指数下界并向上取整代价因子，超出�
 最短滞后为零时用全额。路径间距仍统一扣除。分流精确且半间距变化
 9.8 µs 时，统一和因果余量分别为 −0.175 和 +0.021 µK，9.9 µs 时
 均未决。微小余量依赖给定阶跃精度及热模型。
+
+### Calibration contour comparison / 标定反演路径对照
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m benchmarks.panel_contour_check ../shared.json ../a-pulse.json ../b-pulse.json
+```
+
+Keep each physical grid, wire model and single-lag transfer function.
+Use the parabolic contour for the cosine grid and Euler-averaged
+vertical contour for Q2, reversing the original choices. Compare both
+pulses at switch-off and after cooling for three pure heat paths, two
+contact hypotheses and two grids. Retain all differences. If any
+inversion fails, skip the joint sensitivity estimate.
+
+The largest difference among 48 entries is 0.085 nK rounded up, on the
+cosine grid at the long switch-off for pure bead heating and contrast
++0.51. As a sensitivity test allow each calibration response to move
+by the largest absolute difference. For the preceding exact-split case,
+the causal gap at 9.8 µs drops from 20.882 to 20.815 nK. At 9.9 µs it
+stays negative. The observed discrepancy cannot bound shared numerical
+errors. Follow-up pulse accuracy remains a separate assumption.
+
+固定各自空间网格、导线模型及单滞后传递函数。余弦网格改用抛物线
+反演，Q2 改用 Euler 平均的竖直路径。逐项比较三种纯热路径、两种接触
+假设、两个网格、两种脉宽的停热与冷却读数。任一反演失败则保留记录
+并跳过联合灵敏度试算。48 项最大差异向上取整为 0.085 nK，位于对比度
++0.51、纯珠加热、余弦网格的长脉冲停热时刻。以最大绝对差作为各标定
+响应的试验扰动，前述分流精确情形 9.8 µs 的因果余量从 20.882 降至
+20.815 nK，9.9 µs 仍为负。差异不能包围共同数值误差，补测脉冲精度
+另作假设。
