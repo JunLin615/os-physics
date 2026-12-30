@@ -10136,3 +10136,108 @@ errors, not integrated gate readings.
 以有理数字符串给出速率偏差 ppm 与偏移微秒，并在该钟下回算两侧界。
 时钟可行，误差余量未必同时取到。这里只比较两种截断误差的瞬时差，
 不对应窗积分。
+
+### Integrating overlapping gates / 重叠窗积分
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_signed_gates
+python -Werror -m benchmarks.base_probe_signed_gates --target-pm 1/4
+PYTHONPATH=.:tests python -Werror -m unittest test_modal_wave_gates
+```
+
+Use `os_physics.modal_wave_gates.waveform_gates(waves, weights, windows_s,
+contrasts, rate=(r,s), offset_s=(d,e))` on the preceding traces. Each row
+of `contrasts` weights **means** of one common weighted sum of waveforms.
+Return one rational interval in metres per row. Keep the original binary
+gate ends distinct, even when separated by one floating-point step.
+
+Split overlapping labels at their endpoints and add the weights divided
+by label duration on each piece. At the box center, integrate both chord
+envelopes exactly, including the parabolic allowance. Moving a cut
+transfers the same waveform integral between neighbors. Multiply the
+weight jump by the cut displacement and the range over its swept strip.
+The resulting upper numerator for either sign is a maximum of affine
+functions. After division by positive clock rate, each linear fraction
+is bounded at clock corners. This applies to the bound, not necessarily
+the waveform. When the endpoint strips overlap, use the instantaneous
+range over the swept piece times its label length instead. This can lose
+correlation but avoids dividing independent strip errors by tiny widths.
+
+输入沿用前节两条波形；每行对同一个加权波形的各窗**均值**加权，
+输出每行一个有理区间（米）。保留原相邻二进制窗端。按标签端点
+分段，将重叠各窗的权重除以各自标签时长后相加。钟域中心处积分
+弦线及抛物余量。移动分界时，两边共用同一波形，按权重跳变、
+移动距离和扫过区间的值域估计转移量。两个符号的上界分子均为
+若干仿射函数的最大值，除以正钟速率后各线性分式可在四角取界。
+此性质不保证真实读数极值出现在四角。两端扫过区域交叠时，改用
+整片扫过值域乘以标签片长，避免超窄窗端误差相减再除小量。
+
+At 1 pm target, `divisions=8` covers the common clock rectangle by
+64 cells. For the signed A−B omissions the five mean intervals in pm
+are [−19.24754, −17.27431], [−6.36744, −4.43784], [−6.93815, −5.75837],
+[−0.07585, 0.88462], [−1.00731, −0.99972]. Gate 5 minus 4 stays
+negative [−1.89165, −0.92436]. Gate 3 minus 2 spans zero
+[−2.46979, +0.57887] even though the four corners and center all give
+negative frozen contrasts by independent 60-digit residue integration.
+
+1 pm 目标下两轴各八等分覆盖共钟域，上列依次为 A−B 截断差五窗均值
+范围，单位 pm。第五减第四仍为负，第三减第二仍含零，即便 60 位独立
+留数积分给出的四角与中心冻结读数差均为负。
+
+At 0.25 pm target, **9 of 376** pieces for A exceed it under the
+64-child cap (maximum 0.314880 pm rounded up), against 0 of 311 for B.
+Keep the actual allowances. Gate 3 minus 2 is then negative even on
+one clock box [−1.38247, −0.49556] pm. With 8×8 cells it lies in
+[−1.38086, −0.49688] pm and gate 5 minus 4 lies in
+[−1.89165, −0.92436] pm. Gate 4 alone still straddles zero. For each
+target all 35 checks of frozen gate means and contrasts at the five
+clocks fall inside the corresponding envelopes after removing mechanical
+allowances to within one reported ulp. Endpoint arithmetic uncertainty
+can grow with refinement. The earlier suffix-only fifth gate remains
+unresolved.
+
+0.25 pm 目标下每片最多分 64 份，A 的 376 片中仍有 **9 片超标**，
+最大 0.314880 pm（向上取整），B 的 311 片均未超标。保留实际余项。
+第三减第二在整个钟域单盒已为负，分成 8×8 后为 [−1.38086, −0.49688]
+pm，第五减第四仍负，第四单窗仍跨零。每档五个钟各七项冻结窗积分
+及对照均未漏界，机械余量扣至所报数字一个末位以内。加密可增大
+端点运算余量。原仅截尾部的第五窗未决仍保留。
+
+### Same points on an independent space / 独立空间中的同位置读数
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_signed_space
+```
+
+Take the center clock (nominal rate, +10 µs) and the **full** A and B
+responses. Keep the respective transverse gains, end coordinates,
+(0, 0.8, 0.6) axis, piecewise linear drive, lag and gate labels. The
+same initial indication cancels. Compare the two P1 meshes above with
+a single clamped tensor Legendre space of degrees (2p,p,p), using all
+modes. For the common Ritz space, opposite drives allow summing the
+two point rows before projection. Integrate at 60 decimal digits by
+residues. On gates 1–3 a separate six-state matrix exponential agrees
+within 2.8e−8 pm for the same modal data.
+
+取名义速率和 +10 µs，共钟下计算**全模态** A−B。固定两路横向增益、
+端面位置、测轴、分段线性驱动、滞后和窗标签。相同初始读数相消。
+将前述两张 P1 网格与同一固支张量勒让德空间比较，阶次 (2p,p,p)。
+后者两驱动互反，可先将测点行相加。60 位留数积分与同模态六状态
+矩阵指数在前三窗相差小于 2.8e−8 pm。
+
+| Space / 空间 | 3 − 2 (µm) | 5 − 4 (µm) |
+|---|---:|---:|
+| P1 | 15.474172 | 22.232812 |
+| Ritz 2 | 16.604504 | 23.817229 |
+| Ritz 3 | 16.594888 | 24.052444 |
+| Ritz 4 | 16.623015 | 24.047901 |
+
+Changing from Ritz 3 to 4 moves these two contrasts by +28.13 and
+−4.54 nm, much more than the P1 modal omissions. These are synthetic
+spatial differences at one clock. They give no continuum error bound
+and leave the two failed holdouts and earlier p=4 failure in place.
+
+Ritz 三次到四次两窗差分别变化 +28.13 和 −4.54 nm，远超 P1 的模态
+截断差。仅为单钟设置的合成空间差异，不能界定连续体误差。原两留出
+及 p=4 失败保留。
