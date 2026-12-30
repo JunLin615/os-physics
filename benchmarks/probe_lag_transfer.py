@@ -1,6 +1,7 @@
 """Carry shared lag calibration into a synthetic thin-layer heat pulse."""
 import argparse
 import json
+import math
 
 import numpy as np
 
@@ -39,6 +40,7 @@ def exposure(rate, tau):
 def transfer(cover, denominator=64, outer=.75, axial=512, transverse=64):
     rate, coeff, tail = spectrum(denominator, outer, axial, transverse)
     cache = {}
+    absolute = float(np.sum(abs(coeff)))
 
     def path(tau):
         if tau not in cache:
@@ -48,23 +50,38 @@ def transfer(cover, denominator=64, outer=.75, axial=512, transverse=64):
                           float(np.sum(np.minimum(coeff, 0)*on-np.maximum(coeff, 0)*off))]
         return cache[tau]
 
-    def band(box):
+    def band(box, *, joint=False):
         lo, hi = -tail, tail
         for (a, b), tau, w in zip(box, (.0025, .0045), (.75, .25)):
             # Each step decreases with lag. The pulse need not.
-            plus_a, minus_a = path(np.nextafter(a*tau, 0.))
-            plus_b, minus_b = path(np.nextafter(b*tau, np.inf))
-            lo += w*(plus_b+minus_a)
-            hi += w*(plus_a+minus_b)
+            left, right = np.nextafter(a*tau, 0.), np.nextafter(b*tau, np.inf)
+            plus_a, minus_a = path(left)
+            plus_b, minus_b = path(right)
+            low, high = plus_b+minus_a, plus_a+minus_b
+            if joint:
+                # For x=log(tau), the kernel second derivative integrates to zero
+                # and has L1 norm <= E[Z^2+3Z+1]=6 for exponential Z.
+                # Each unfiltered modal pulse stays in [0,1], so |f''|<=3.
+                radius = 3*absolute*math.log1p((right-left)/left)**2/8
+                ends = plus_a+minus_a, plus_b+minus_b
+                low = max(low, min(ends)-radius)
+                high = min(high, max(ends)+radius)
+                if low > high:
+                    raise ArithmeticError("inconsistent lag bounds")
+            lo += w*low
+            hi += w*high
         return [lo, hi]
 
-    rows = [dict(row, rise_K=band(row["lag_scales"])) for row in cover["leaves"]
-            if row["state"] != "excluded"]
-    def hull(group):
+    rows = [dict(row, rise_K=band(row["lag_scales"]),
+                 joint_K=band(row["lag_scales"], joint=True))
+            for row in cover["leaves"] if row["state"] != "excluded"]
+    def hull(group, key="rise_K"):
         if group:
-            return [min(r["rise_K"][0] for r in group), max(r["rise_K"][1] for r in group)]
+            return [min(r[key][0] for r in group), max(r[key][1] for r in group)]
+    verified = [r for r in rows if r["state"] == "feasible"]
     return dict(depth_m=.01/denominator, outer_weight=outer, series_tail_K=tail,
-                all_retained_K=hull(rows), feasible_boxes_K=hull([r for r in rows if r["state"] == "feasible"]),
+                all_retained_K=hull(rows), feasible_boxes_K=hull(verified),
+                joint_retained_K=hull(rows, "joint_K"), joint_feasible_K=hull(verified, "joint_K"),
                 nominal_K=band([[1., 1.]]*2), retained=rows)
 
 

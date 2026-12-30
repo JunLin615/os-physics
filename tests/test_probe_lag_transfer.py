@@ -27,10 +27,27 @@ class Transfer(unittest.TestCase):
             out = transfer(dict(leaves=rows), 16, weight, 256, 64)
             self.assertIsNone(out["feasible_boxes_K"])
             a, b = out["all_retained_K"]
+            low, high = out["joint_retained_K"]
+            self.assertTrue(a <= low <= high <= b)
             for f, s in product([.8, 1., 1.2], [.95, 1., 1.05]):
                 expected = (.75*independent(.0025*f, 1/16, weight)
                             +.25*independent(.0045*s, 1/16, weight))
                 self.assertLessEqual(a, expected)
                 self.assertLessEqual(expected, b)
+                self.assertLessEqual(low, expected)
+                self.assertLessEqual(expected, high)
                 if f == s == 1.:
                     self.assertAlmostEqual(sum(out["nominal_K"])/2, expected, places=12)
+
+    def test_same_lag_for_both_edges(self):
+        box = [[.99999, 1.00001], [1., 1.000625]]
+        out = transfer(dict(leaves=[dict(state="feasible", lag_scales=box)]),
+                       16, .75, 256, 64)
+        low, high = out["joint_retained_K"]
+        a, b = out["all_retained_K"]
+        self.assertTrue(a < low <= high < b)
+        for f, s in product(np.linspace(*box[0], 4), np.linspace(*box[1], 7)):
+            expected = (.75*independent(.0025*f, 1/16, .75)
+                        +.25*independent(.0045*s, 1/16, .75))
+            self.assertLessEqual(low, expected)
+            self.assertLessEqual(expected, high)
