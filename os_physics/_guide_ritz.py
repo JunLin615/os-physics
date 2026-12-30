@@ -45,8 +45,8 @@ def basis(x, p):
     return values @ coeff, values[:, :-1] @ legendre.legder(coeff)
 
 
-def responses(p, skew_m, model, *, volume=False):
-    """Free axial trace under guide motion and unit axial trace test loads."""
+def elasticity(p, model):
+    """Unconstrained tensor stiffness and component index arrays."""
     L, W = model.length, model.width
     x, w = legendre.leggauss(p+1)
     shape, gradient = basis(x, p)
@@ -62,7 +62,13 @@ def responses(p, skew_m, model, *, volume=False):
     mu, lam = model.shear, model.lame_first
     bulk = np.block([[mu*(g[j][i]+(laplace if i == j else 0.))+lam*g[i][j]
                       for j in range(3)] for i in range(3)])
-    ix, iy, iz = np.arange(len(bulk)).reshape((3, p+1, p+1, p+1))
+    return bulk, np.arange(len(bulk)).reshape((3, p+1, p+1, p+1))
+
+
+def responses(p, skew_m, model, *, volume=False):
+    """Free axial trace under guide motion and unit axial trace test loads."""
+    L = model.length
+    bulk, (ix, iy, iz) = elasticity(p, model)
     fixed = np.concatenate([ix[0].ravel(), iy[1].ravel(), iz[:, :, 0].ravel()])
     free = np.setdiff1d(np.arange(len(bulk)), fixed)
     u = np.zeros(len(bulk))
