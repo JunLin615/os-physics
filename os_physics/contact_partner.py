@@ -102,8 +102,22 @@ def _partition(platen_xyz_m, faces, point_xyz_m, duration_s):
         return np.array([_cross(a[0], b[0]), _cross(a[0], db)+_cross(da, b[0]), _cross(da, db)])
 
     def roots(coeff):
-        return [float(r.real) for r in np.polynomial.polynomial.polyroots(coeff)
-                if r.imag == 0. and 0. < r.real < 1.]
+        # A tiny leading coefficient can produce a distant second root
+        # and lose digits in the near root of the companion matrix.
+        values = []
+        for r in np.polynomial.polynomial.polyroots(coeff):
+            if r.imag != 0. or not 0. < r.real < 1.:
+                continue
+            t = float(r.real)
+            residual = float(np.polynomial.polynomial.polyval(t, coeff))
+            slope = float(np.polynomial.polynomial.polyval(t, np.polynomial.polynomial.polyder(coeff)))
+            if slope:
+                u = t-residual/slope
+                if 0. <= u <= 1. and abs(np.polynomial.polynomial.polyval(u, coeff)) < abs(residual):
+                    t = u
+            if 0. < t < 1.:
+                values.append(t)
+        return values
 
     knots = {0., 1.}
     data = []

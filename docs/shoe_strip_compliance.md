@@ -535,3 +535,39 @@ shear remain unresolved.
 0.06155863 N，其中 0.06155846 N 对应缺失历史。余量及 87 点对照均
 不足以确认精度。原 12 点仅供诊断，拒绝将原采样热量当作新规则结果。
 两覆盖保存点间的移出以及实际重入剪力反馈仍未决。
+
+## Replay an interior exit and return · 回放步内移出及返回
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_contact_trace test_partner_crossings test_partner_reentry test_shoe_partner_motion
+python -Werror -m benchmarks.shoe_partner_reentry
+```
+
+Use `os_physics.contact_trace.trace` with the platen's reference yz,
+triangles, current xyz at all saves, current shoe point xyz at those
+saves (include clearance), shoe reference yz, normal and tangential
+stiffnesses (Pa/m), µ and explicit reentry="carried" or "reset".
+Each affine leg splits at partner, edge and contact events. A residual
+reducing Newton correction improves floating roots on stretched
+polynomials. Near tangencies may still be missed. Follow the projected
+initial mismatch with 2×steps chords per active span. The initial
+projection is a preload and outside travel contributes no slip.
+Separate edge storage per area from covered friction work. The platen
+weights assign that work by mean endpoint shapes on each chord, before
+any heat split. This is a quadrature approximation.
+
+给定平板参考 yz、三角形、各态两侧现时 xyz（垫块仅一个点，含间隙）、
+垫块参考 yz、法切向刚度及摩擦系数。明确选择重入时继承并投影或清零。
+顶点分段线性运动，按换面、进出和开闭分段，各承压段再取 2×steps 条弦。
+多项式求根用降低残差的牛顿校正，近切事件仍可能遗漏。初始错位按预载
+处理，面外不累计滑移，边缘储能单列。各弦耗散按两端平板形函数平均值
+近似分配，尚未指定转热比例。
+
+In test_inside_step at steps=4, both saves are loaded but
+0.2−t(0.75−0.6t) is negative between fractions 0.385643 and 0.864357.
+Reset and carry give 0.0158385 and 0.0159612 J/m². Both obey work =
+0.04 Pa × slip for this synthetic constant cap. No measured edge law.
+
+该合成算例两端均承压，中间却出界。取 steps=4 时清零和继承所得单位
+面积耗散见上，两者均满足恒定剪力限值乘滑移。重入规律未经实测。
