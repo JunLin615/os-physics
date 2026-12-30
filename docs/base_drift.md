@@ -10433,3 +10433,51 @@ Q3 n=2 minus Ritz p=4 reaches −166.09 pm at 16.75 ms.
 These sampled extrema leave continuous peaks and spatial error open.
 两较大空间在 16.75 ms 相差 −166.09 pm。以上为合成采样极值，
 连续峰值及空间误差仍待定。
+
+### A shared clock on gates 4 and 5 / 第四、五窗共钟
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_clock`
+uses one offset in [0,20] µs and one rate error within ±100 ppm for
+both gates. Split the offset into eight intervals. On the image of
+each gate use a secant line through two matrix-exponential readings.
+Averaging the line gives its value at the transformed midpoint.
+Keep the label endpoints as rationals through that transformation.
+Subtract the offset and rate coefficients before taking absolute values.
+
+对两窗共用 0 至 20 µs 偏移和 ±100 ppm 速率误差。偏移分八段，
+每段按各窗映射的时间范围取两端矩阵指数读数作割线。窗均线性项
+等于映射中点处的值，变换时保留有理数标签。相减后才对共用偏移
+与速率的系数取绝对值。
+
+For each rest-start mode with squared frequency λ and nonnegative damping,
+let V be the initial force magnitude plus total force variation.
+Energy of the differentiated oscillator bounds acceleration by V
+and speed by V/√λ. The lagged signal's second derivative is bounded
+by V and also by 2V/(τ√λ) from the lag equation. Sum the smaller bound
+times absolute modal weights and multiply by the squared secant span
+over eight. This covers linear interpolation in exact arithmetic on
+the frozen modal data. Numerical endpoints and arithmetic are unchecked
+for rounding. The following estimated ranges in pm are rounded out for display.
+
+对静止起始的非负阻尼模态，令 V 为初始力绝对值加力的总变差，
+λ 为角频率平方。求导后的振子能量给出加速度界 V、速度界 V/√λ。
+滞后信号二阶导数受 V 和 2V/(τ√λ) 两者约束。各模态取小者乘以
+观测权绝对值后求和，再乘割线跨度平方的八分之一。只覆盖固定
+模态数据下精确算术的插值误差，未计端点计算和浮点误差。
+以下范围以 pm 为单位，显示时向外取整。
+
+| Space / 空间 | Gate 4 / 第四窗 | Gate 5 / 第五窗 | Shared 5−4 / 共钟差 |
+|---|---|---|---|
+| Q3 n=1 | [−0.941,−0.659] | [100.494,103.112] | [101.423,103.783] |
+| Q3 n=2 | [0.089,0.148] | [51.666,52.929] | [51.519,52.839] |
+| Ritz p=3 | [6.009,6.513] | [137.018,138.349] | [130.996,131.848] |
+| Ritz p=4 | [−7.844,−7.791] | [80.764,81.173] | [88.555,89.017] |
+
+With a single offset interval the Q3 n=2 fourth-gate estimate spans
+−1.012 to +1.249 pm. Subdivision separates its sign from Ritz p=4.
+The synthetic aperture shift remains sensitive to space and does
+not establish the sign of a modal omission or a continuous-body response.
+
+偏移不细分时 Q3 n=2 第四窗估计为 −1.012 至 +1.249 pm。细分后
+与 Ritz p=4 符号相反。合成面减点读数仍依赖空间，也不能据此判定
+模态截断误差或连续体响应的符号。
