@@ -809,3 +809,58 @@ The 32 and 64 cell runs leave the requested tube around 8.82 and
 3.951、0.685 纳米。64 格右力下界为 4.10 毫牛。在上述计算假设下，
 仅靠时间误差不能解释换号。32 与 64 格分别在约 8.82、8.64 秒后
 超出指定误差范围，后续载荷界仍未决。
+
+### Can the first crossing hide a second one? / 首触附近还会再次过零吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 8 16 32 64; do
+  python -Werror -m benchmarks.axial_defect --cells "$n" --bath-K .01 --rtol 1e-9 --limit .0001 --resolution .00001
+done
+```
+
+Cover the entire accepted time prefix using the preceding defect
+estimate and subdivide the cubic trial on uncertain steps. The first
+point without proven positive right slack and the first point with
+proven positive right force bracket first engagement. Uncertain cells
+can merge into runs wider than the requested resolution. Each step
+uses at most 2048 splits.
+
+At any possible zero, first require a strictly open left and a
+strictly loaded centre. Locally continue with the right end unloaded.
+With c,r denoting centre and right, the derivative of the right free
+overlap minus translation in nm/s at a zero is
+
+```text
+400/20000 [ q_r − H_rc exp(β F_c) q_c / (H_cc − 400 β mean(T_c)) ].
+```
+
+Here q is the transformed inward face flux. The mean U rate is q/20000.
+Differentiate centre equilibrium to get the second term. For a lower
+bound set right force to zero, bound centre pressure by the force
+radius and enlarge each transformed tip temperature range by cells
+times E. Charge only positive centre heating against entry. At a bath
+jump require the sign on both sides. A strictly positive result
+throughout the uncertain intervals forces every zero to go from
+open to loaded. Indeed the centre-only continuation is admissible
+just before the zero and violates right clearance just after it. Local
+positive capacity and static uniqueness force right contact then.
+Consequently once loading is established there is exactly one entry
+on this checked prefix. A failed derivative test is inconclusive.
+
+沿通过误差检验的时间前缀，逐步检查右杆正余隙与正力，二分未决
+区间，每步最多切分 2048 次。首次无法证实正余隙到首次确定正力之间
+包含首触。若可能触及时左杆严格分离、中杆严格受力，则沿右侧无力的
+延续分支微分中杆平衡式，得到右侧自由超程减平移的导数。右力置零，
+中力按半径包围，端点变换温度误差按格数乘 E 计。所有可能零点处
+导数均正意味着只能从分离进入受力，换浴处须两侧均通过。已确定
+受力后可排除此时间前缀内再次过零。仍限半离散模型及上述舍入假设。
+
+With 10 mK added to both baths on all rods, first right entry relative
+to 7 s falls in [54.708,56.506], [12.961,13.125], [1.265,2.798] and
+[−0.651,−0.208] ms at 8, 16, 32 and 64 cells. In each case the lower
+speed at possible zeros exceeds 302 nm/s. Uniqueness ends at the last
+checked step (about 8.82 and 8.64 s for 32 and 64 cells).
+
+各浴温同升 10 毫开后，四档首触相对 7 秒的毫秒区间见上。每档可能
+零点处进入速度下界均超过 302 纳米每秒。唯一性只覆盖已检验前缀。
