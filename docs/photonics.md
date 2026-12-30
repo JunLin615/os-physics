@@ -1064,3 +1064,29 @@ calculation cannot certify all branches, spatial accuracy or stability.
 随动后为 1.609609、1.200694 W。未截获功率分列，曲边只核对面积。
 实时联算各做一次光热复核。全自由节点 ±1 mK 扰动积分 1 ms，采用
 一致热容，仅核对自由行积分。未证明全部分支、空间精度或稳定性。
+
+### Curved edge at a thermal turn / 转折附近的曲边截获
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_spot_turn --curved --n 2 3 4 --h .001 --facets 1 2 4 8 16
+```
+
+With --curved, n is the Gauss order on the clipped strips. Use the
+quadratic edge and new material intersections in every residual,
+derivative and optional perturbation. Keep local s polarization.
+At order four the two moving candidates are near 1.60959027 and
+1.20067531 W. Order two gives 1.60958676 and 1.20070243 W even
+though both integrate intercepted area to roundoff. At the second
+order-four candidate, freeze all temperatures. Faceted minus curved
+interception is about −302.18, −21.75, −9.58, −3.49 and −0.74 µW.
+The largest absolute nodal absorption differences at the two ends of
+that sweep are 31.77 and 0.060 µW. These include quadrature and ray
+placement error. No global branch or continuum claim follows.
+
+指定 --curved 后 n 为裁切条带高斯阶数。残差、导数及可选扰动均用二次
+曲边及重求的材料交点，保持局部 s 偏振。四阶随动候选约为 1.60959027、
+1.20067531 W。二阶面积积分虽也只差舍入量，候选却为 1.60958676、
+1.20070243 W。冻结第二个四阶候选的全温度，平面分片减曲边的截获差约
+−302.18、−21.75、−9.58、−3.49、−0.74 µW。首末两档节点最大吸收功率
+绝对差为 31.77 和 0.060 µW，包含求积和交点误差。仅合成单实体对照，
+不能据此判断全域分支或连续体精度。
