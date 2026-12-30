@@ -2190,3 +2190,19 @@ actual BLAS backend or machine identity. Use trusted local reports.
 核对本次发现的全部成功 ID、分片编号和完成标记。失败、跳过、预期失败、
 中断、重复或缺片均不能报全过。保留标准错误日志，复跑另用新文件。
 仅使用可信本地报告；版本和环境字段不能证明实际 BLAS 后端或机器身份。
+
+To inspect a running or interrupted set, use the identical pattern and
+part count with `--progress ../ordinary-results/*.jsonl`. Include only
+files with at least a complete header. The tool checks each observed
+success against the corresponding discovery prefix. Missing files show
+as missing and a file without a terminal record stays partial, even
+with all success IDs present. A failed completion, malformed line,
+duplicate key or mismatched JSON type is rejected. If reading during
+a write, retry after a whole line has appeared. Progress always reports
+verified=false. Run --check separately after completion.
+
+运行中或中断后可保持同样的 pattern 和分片总数改用上述 --progress。
+只传已写完文件头的报告，按发现顺序逐项检查成功记录前缀。缺片显示
+missing，未写完成标记即使成功 ID 齐全也显示 partial。拒绝失败标记、
+损坏行、重复键和 JSON 类型不符。若恰逢正在写入，等整行写完再读。
+进度始终报告 verified=false，完成后另用 --check。

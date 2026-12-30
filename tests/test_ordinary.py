@@ -63,3 +63,28 @@ class Ordinary(unittest.TestCase):
             split([Example("test_skip")]*2,1)
         with self.assertRaises(ValueError):
             split([],1)
+
+    def test_prefix_and_strict_markers(self):
+        from benchmarks.ordinary import progress
+        path = self.paths[0]
+        with path.open("x") as stream:
+            # Use a separate test to avoid recursive execution.
+            example = unittest.FunctionTestCase(lambda:None)
+            group = [[example]]
+            self.assertTrue(run(group[0],dict(index=0),stream,StringIO()))
+        lines = path.read_text().splitlines()
+        self.assertEqual(progress(group,{},[])[0]["state"],"missing")
+        for count in (0,1):
+            path.write_text("\n".join(lines[:count+1]))
+            self.assertEqual(progress(group,{},[path])[0],
+                             dict(index=0,total=1,successes=count,state="partial"))
+            with self.assertRaises(ValueError):
+                verify(group,{},[path])
+        for marker in ('"complete": 1','"complete": false, "complete": true',
+                       '"complete": true, "ran": 1'):
+            path.write_text("\n".join(lines).replace('"complete": true',marker))
+            with self.assertRaises(ValueError):
+                verify(group,{},[path])
+        path.write_text("\n".join(lines).replace('"ran": 1','"ran": true'))
+        with self.assertRaises(ValueError):
+            verify(group,{},[path])
