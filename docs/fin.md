@@ -3514,3 +3514,41 @@ remaining 列出待判盒。
 排除叶盒，无待判，最小下界 1.0001805536 µK。本次数值栈的已组装
 线性规划区间最宽小于 4.71e−12 µK。仅在上述合成杆、滤波和时钟模型下
 排除 1 µK，不能推断实测材料公差。此前 66 ppm 搜索和 67.2 ppm 试值另列。
+
+### Replay an admissible rod and clock / 复核可行杆与时钟
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fin_clock_witness
+```
+
+The fixed synthetic candidate in benchmarks/data/fin_clock_witness.json
+comes from the material_trial of
+`benchmarks.fin_clock_material.compare(6.72e-5, budget=0, coherent=True, trial=True, sharp=True, cover_time=True)`.
+Store one coefficient triple, one (delay s, rate ppm, shift s) triple
+and one complex drive [real, imaginary] in mW plus two offsets in µK
+(span, bead) per run. The binary material radius used for the proposal
+is slightly inside the decimal 67.2 ppm limit. Check coefficient and
+timing membership before computing the four channels.
+
+Compare directly against the ideal split-clock targets above using the
+same run data. Let v be the computed filter times 500 with error e, z the
+computed port with radius r and d the complex drive divided by 0.5 mW.
+Compute Re(dzv) plus the offset using rational arithmetic. Charge
+|d| ((|z|+r)e + r|v|) for each of the two responses. Add these radii
+for the signed candidate-minus-target interval. The 24 readings give
+a maximum absolute error between 0.9999694471 and 0.9999699677 µK.
+Together with the 65 ppm exclusion this brackets the required material
+variation for the stated synthetic model. The 66 ppm question remains
+open. A failed trial alone cannot exclude a different fit.
+
+固定合成试值保存在上列文件，来自上述 material_trial。两次试验共用
+三个材料系数和同一组（延迟秒、速率 ppm、平移秒），各次另有复驱动
+[实部, 虚部]（mW）及两个零位（依次长测区、测珠，µK）。生成试值的
+二进制半径略小于十进制 67.2 ppm。先核验材料和时间边界，再按相同
+数据与上节理想异钟目标直接比较。
+
+令 v 为滤波值乘 500，误差 e，端口 z 的半径为 r，d 为复驱动除以
+0.5 mW。用有理数核算 Re(dzv) 加零位。两侧分别计入上式误差，相减时
+余量相加。24 个读数的最大绝对误差在 0.9999694471 至 0.9999699677 µK
+之间。与 65 ppm 排除结果共同约束合成模型需要的材料变化。66 ppm
+仍未决，试值失败不足以排除其他拟合。
