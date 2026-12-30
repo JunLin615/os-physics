@@ -754,3 +754,51 @@ pre-trigger windows, clock jitter and varying exposure widths. Use
 2.883–2.886 ms。包含中间所有计时组合的必要权重范围在
 [0.7496, 0.8082] 内。未覆盖触发前开始、时钟抖动和逐点变窗。
 `--file` 沿用独立阶跃输入格式。
+
+### Variable windows crossing the step / 跨阶跃变窗
+
+```sh
+for t in 0 .0001 .0002; do
+  python -Werror -m benchmarks.panel_variable_windows --start-radius-s "$t"
+done
+```
+
+The new synthetic input uses the same path constants and weights but
+seven different windows. Its first exposure spans −0.5 to +0.5 ms.
+For `--file` supply `samples_K`, `error_K` and one `windows_s` entry
+per sample, each [[earliest start, latest start], [shortest, longest]]
+in seconds from the step for starts, seconds for durations. A zero
+duration is instantaneous. The option expands start intervals on both
+sides. Starts and durations can vary independently, without a common
+clock or a nonoverlap constraint.
+
+新合成输入保留原时间常数和权重，改用七个不同窗口，首窗从 −0.5 到
++0.5 ms。用 `--file` 提供 `samples_K`、`error_K` 和逐点 `windows_s`，
+每项为 [[最早起点, 最晚起点], [最短时长, 最长时长]]，起点相对阶跃，
+单位均为秒。时长零为瞬时读数。选项将起点范围向两侧扩大。
+各起点和时长独立可变，未施加共同钟差或不重叠条件。
+
+Integrate only the positive ages and divide by the full exposure
+duration. The normalized step average at start s and width h increases
+with both s and h, by averaging at ages s+hU for uniform U in [0,1].
+Use outward response ranges to exclude candidates or verify a uniform
+witness as above. Also test a shared amplitude and baseline against
+inward response intervals. Each rational `adjustable_witness` target
+is attainable by continuity along the diagonal of its window rectangle.
+These witnesses require separate timing choices. Missing such a witness
+leaves the test unresolved unless the outer problem excludes the fit.
+
+只对触发后的响应积分，除以完整窗宽。均匀 U∈[0,1] 下对 s+hU 处响应
+求平均，可知平均值随起点 s 和时长 h 非减。沿用外包范围排除或检验
+整域见证。另用向内缩的响应区间检验共同幅值和基线。沿时间矩形
+对角线响应连续，`adjustable_witness` 的各个有理数目标均可达到，
+但需分别选择计时。未找到此见证且外包不能排除时保留未决。
+
+At 100 µK reading error, 1 ms half spacing and 0.75 fast weight,
+100 µs start uncertainty excludes the 3.1 ms candidate. At 200 µs
+both 3 and 3.1 ms admit adjustable witnesses. This does not establish
+a transition threshold or compatibility under a common trigger shift.
+
+读数误差 100 µK、半间距 1 ms、快路权重 0.75，起点误差 100 µs 时
+排除 3.1 ms；200 µs 时 3 和 3.1 ms 均存在调窗见证。未确定临界值，
+也未证明共用触发偏差时可行。
