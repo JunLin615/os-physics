@@ -13,6 +13,15 @@ from .shoe_solid import case
 def compare(divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
             relaxation=.5, pair_limit_m=3.05e-6, mu=.2):
     """One endpoint step from zero anchors, with the x+ face against a rigid stop."""
+    return stroke([0.], divisions, level, fixed, tolerance_N, iterations,
+                  relaxation, pair_limit_m, mu)[0]
+
+
+def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
+           relaxation=.5, pair_limit_m=3.05e-6, mu=.2):
+    """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
+    if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
+        raise ValueError("supply one finite scalar shift per endpoint")
     if (type(iterations) is not int or iterations < 1 or not 0 < relaxation <= 1
             or not 0 < tolerance_N < math.inf or not 0 < pair_limit_m < math.inf):
         raise ValueError("positive iteration budget, tolerance, limit and relaxation <=1 required")
@@ -34,32 +43,37 @@ def compare(divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
     support = np.cross([1e-4, 0., -1e-4], x[nodes])+[-2.1e-6, 0., 0.]
     solve = _sparse.factor(K[free][:, free], "fix the base") if len(free) else None
     u = np.zeros_like(base)
-    errors = []
-    for step in range(iterations+1):
-        relative = u.reshape(-1, 3)[nodes]-support
-        pressure = patch["kn_Pa_m"]*(relative[:, 0]-patch["gap_m"])
-        tangent = relative[:, 1:]
-        trial = -patch["kt_Pa_m"]*tangent
-        shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level)
-        normal = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
-        forces = np.zeros_like(x)
-        forces[nodes, 0] = -normal
-        forces[nodes, 1:] = shear["nodal_N"]
-        residual = K @ u-base-forces.ravel()
-        error = float(np.max(abs(residual[free]), initial=0.))
-        errors.append(error)
-        if error <= tolerance_N:
-            break
-        if step == iterations:
-            raise RuntimeError(f"strip balance unresolved, residual {error} N")
-        u[free] -= relaxation*solve(residual[free])
-    offset = float(np.linalg.norm(tangent, axis=1).max())
-    return dict(divisions=divisions, level=level, fixed=fixed, mu=mu, iterations=step,
-                residual_N=errors, max_pair_offset_m=offset, pair_limit_m=pair_limit_m,
-                pair_exceeded=offset > pair_limit_m, force_N=forces.sum(axis=0).tolist(),
-                cap_margin_N=float(mu*normal.sum()-np.linalg.norm(shear["force_N"])),
-                nodes=nodes.tolist(), shear=shear,
-                structure=solid._fields(body["frame"], x, K, free, records, u, residual))
+    history, rows = [], []
+    for shift in shifts_m:
+        errors = []
+        for step in range(iterations+1):
+            relative = u.reshape(-1, 3)[nodes]-support-[0., shift, 0.]
+            pressure = patch["kn_Pa_m"]*(relative[:, 0]-patch["gap_m"])
+            tangent = relative[:, 1:]
+            trial = -patch["kt_Pa_m"]*tangent
+            shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level, history=history)
+            normal = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
+            forces = np.zeros_like(x)
+            forces[nodes, 0] = -normal
+            forces[nodes, 1:] = shear["nodal_N"]
+            residual = K @ u-base-forces.ravel()
+            error = float(np.max(abs(residual[free]), initial=0.))
+            errors.append(error)
+            if error <= tolerance_N:
+                break
+            if step == iterations:
+                raise RuntimeError(f"strip balance unresolved, residual {error} N")
+            u[free] -= relaxation*solve(residual[free])
+        offset = float(np.linalg.norm(tangent, axis=1).max())
+        row = dict(divisions=divisions, level=level, fixed=fixed, mu=mu, iterations=step,
+                    residual_N=errors, max_pair_offset_m=offset, pair_limit_m=pair_limit_m,
+                    pair_exceeded=offset > pair_limit_m, force_N=forces.sum(axis=0).tolist(),
+                    cap_margin_N=float(mu*normal.sum()-np.linalg.norm(shear["force_N"])),
+                    nodes=nodes.tolist(), shear=shear,
+                    structure=solid._fields(body["frame"], x, K, free, records, u, residual))
+        history.append((pressure, trial))
+        rows.append(row)
+    return rows
 
 
 if __name__ == "__main__":
