@@ -57,13 +57,16 @@ def _shears(x, p, L, W):
                  2: -tensor(da[:, 1:], db[:, 2:3], ic[:, 2:])})
 
 
-def metric(stress, nu):
+def metric(stress, nu, *, inverse=False):
     """Square root of E times isotropic compliance in the symmetric tensor norm."""
     if nu == 0:
         return stress
     dev = np.sqrt(1+nu)
+    sphere = np.sqrt(1-2*nu)
+    if inverse:
+        dev, sphere = 1/dev, 1/sphere
     transformed = dev*stress
-    transformed[:3] += (np.sqrt(1-2*nu)-dev)*stress[:3].mean(axis=0)
+    transformed[:3] += (sphere-dev)*stress[:3].mean(axis=0)
     return transformed
 
 
@@ -84,16 +87,23 @@ def space(p, model):
     return x, scale, remainder
 
 
-def elastic(x, p, u, model):
+def _strain(x, p, u, model):
     L, W = model.length, model.width
     phi, grad = basis(x, p)
     grad_u = [tensor(*(2/h*grad if i == j else phi for j, h in enumerate((L, W, W)))) @ u.T
               for i in range(3)]
-    strain = np.stack([grad_u[i][:, i] for i in range(3)]+[
+    return np.stack([grad_u[i][:, i] for i in range(3)]+[
         .5*(grad_u[i][:, j]+grad_u[j][:, i]) for i, j in ((0, 1), (0, 2), (1, 2))])
+
+
+def _stress(strain, model):
     stress = (2*model.shear)*strain
     stress[:3] += model.lame_first*strain[:3].sum(axis=0)
     return stress
+
+
+def elastic(x, p, u, model):
+    return _stress(_strain(x, p, u, model), model)
 
 
 def trials(p, skew_m, load_N, times, gap_m, model, order=24, detach_last=True):
@@ -133,7 +143,7 @@ def _cells(x, count):
     return np.diff(matrix, axis=0)*count/2
 
 
-def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, model):
+def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, model, materials=()):
     L, W, E, K = model.length, model.width, model.modulus, model.stiffness
     # d is a polynomial, but the trial pressure is constant in each
     # pixel. Retain the projection tail of this discontinuous load.
@@ -149,12 +159,25 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
     projection = back @ pressure @ back.T
     tail = W**2*np.mean(pressure**2)-np.sum(area*projection**2)
     traction = load/W**2*np.outer(1+x, 1+x)
-    stress = elastic(x, p, u, model)
+    strain = _strain(x, p, u, model)
+    trial = _stress(strain, model)
+    stress = trial.copy()
     stress[0] -= np.tile((traction-model.nx*projection).ravel(), len(x))
     residual = (scale*metric(stress, model.nu)).ravel()
     defect = remainder(residual)
     # The orthogonal remainder is pure xx, with compliance 1/E at any nu.
     compliance = defect @ defect+model.nx**2*L/E*max(0., tail)
+    if materials:
+        # Freeze both trial fields. For any new tensor C the same static
+        # stress S remains admissible. Measure C:strain - S at each
+        # material corner, including the omitted pure axial component.
+        equilibrium = trial-metric(defect.reshape(scale.shape)/scale, model.nu, inverse=True)
+        compliance = 0.
+        for candidate in materials:
+            mismatch = _stress(strain, candidate)-equilibrium
+            square = np.sum((scale*metric(mismatch, candidate.nu))**2)
+            value = (square*E+model.nx**2*L*max(0., tail))/candidate.modulus
+            compliance = max(compliance, value)
     variance = max(0., np.sum(area*d**2)-W**2*np.mean(mean**2))
     corrected = projection+.5*K*(d-back @ mean @ back.T)
     load_map = area*corrected

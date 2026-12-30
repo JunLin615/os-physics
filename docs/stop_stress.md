@@ -319,3 +319,59 @@ continuously. They are conditional on the specified axial free strain.
 [4.572,602.909]、[101.699,484.969] µm。nu = 0.49 时六次结果
 [−53.907,621.959] µm 未决，七次得 [42.026,513.217] µm。这些结果
 不连续覆盖中间泊松比，仅适用于给定轴向自由应变。
+
+### Joint modulus and Poisson ratio intervals / 弹性模量与泊松比联合区间
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+
+case = json.loads(Path("examples/stop_guide.json").read_text())
+def check(e, v):
+    box = dict(E_Pa=e, nu=v)
+    result = solve(dict(case, degree=6, E_Pa=sum(e)/2, nu=sum(v)/2, elastic_range=box))
+    return result["offset_m"][1]
+
+print(check([68e9, 72e9], [.28, .32]))
+for e in ([68e9, 70e9], [70e9, 72e9]):
+    for v in ([.28, .30], [.30, .32]):
+        print(e, v, check(e, v))
+```
+
+Give elastic_range with E_Pa, nu or both as ordered intervals. Any omitted
+coordinate stays at its scalar value. The scalar inputs select trial
+fields. Keep the same admissible displacement and stress S while changing
+the elasticity tensor C. Recompute their squared discrepancy at each
+material corner. Its density is
+
+    ε:C:ε − 2 ε:S + S:C⁻¹:S .
+
+At fixed nu this is convex in E since the terms depending on E are
+nonnegative multiples of E and 1/E. At fixed E the strain energy has
+nonnegative coefficients on 1/(1+nu) and 1/(1−2nu), from the deviatoric
+and spherical parts. Stress compliance is affine in nu. Separate convexity
+suffices for the corner upper bound. The pressure term omitted by the
+polynomial stress projection also scales with 1/E. The nominal thermal
+motion, spring stiffness and geometry remain fixed and independent of
+material. This argument would need revision for a coupled heating law
+where the free expansion itself depends on the unknown modulus.
+
+At degree six a single material box over 68–72 GPa and 0.28–0.32 gives
+[−58.094,+672.319] µm on the paired input line. Rebuilding trial fields
+at the centers of four subboxes gives a combined [+51.461,+550.296] µm.
+Both calculations cover the same continuous parameter set. Retain the
+first unresolved result when comparing trial quality.
+
+以 elastic_range 提供 E_Pa 和 nu 中任一个或两个的有序区间。未提供的坐标
+沿用标量值。标量输入用于选取试场。改变弹性张量 C 时保持同一许可位移与
+平衡应力 S，在材料箱各角重算二者的差异平方，密度如上式。固定 nu 时
+含 E 的项为 E 和 1/E 的非负倍数，故为凸。固定 E 时，应变能的偏量和球量
+项分别为 1/(1+nu) 和 1/(1−2nu) 的非负倍数，应力柔度对 nu 为仿射。
+分别凸足以在箱角取上界。应力投影遗漏的压力项也随 1/E 缩放。标称热运动、
+弹簧刚度和几何固定且独立于材料。若自由热胀依赖未知模量，需重新推导。
+
+六次时，在配对输入线段上取 68–72 GPa、0.28–0.32 整箱得到
+[−58.094,+672.319] µm，仍未决。分成四个子箱，在各自中心重建试场，
+合并得 [+51.461,+550.296] µm。两次均覆盖同一连续参数集，比较试场
+质量时保留首次未决结果。
