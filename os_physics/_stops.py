@@ -141,9 +141,14 @@ def equilibrium(groups, x, cells, edges, K, f, u, tangent, hint, *, history=None
         advance = normal @ step
         if np.array_equal(active,bilateral | (d+advance > 0)):
             u += tangent @ step
+            # At a nearly closed gap the rounded update can move a point
+            # across zero even when d + advance kept the same sign.
+            unchanged = np.array_equal(active, bilateral | (B @ u - gaps > 0))
             if history is not None:
-                record(1., True)
-            break
+                record(1., unchanged)
+            if unchanged:
+                break
+            continue
         # Minimize along the search direction when a full step overshoots.
         slope, curve = elastic @ step, step @ (base @ step)
         lo, hi = 0.,1.
