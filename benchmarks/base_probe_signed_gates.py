@@ -35,10 +35,10 @@ def checks(name):
     return windows, np.array(means, object).sum(axis=0).reshape(len(CLOCKS), -1)
 
 
-def study(target_pm=Q(1)):
+def study(target_pm=Q(1), max_split=64, restart=False):
     waves, reports, refs = [], [], []
     for name in "AB":
-        wave, _, report = trace(name, 8, True, target_pm)
+        wave, _, report = trace(name, 8, True, target_pm, max_split=max_split, restart=restart)
         windows, reference_means = checks(name)
         if refs and windows != labels:
             raise ValueError("require common gate labels")
@@ -74,11 +74,14 @@ def study(target_pm=Q(1)):
                                rate=(Q(9999, 10000), Q(10001, 10000)), offset_s=(0, Q(1, 50000)))
         return list(map(bounds, cells))
 
-    return dict(target_pm=str(target_pm), cases=reports, windows_s=labels, contrasts=rows, samples=samples,
+    return dict(target_pm=str(target_pm), max_split=max_split, restart=restart,
+                cases=reports, windows_s=labels, contrasts=rows, samples=samples,
                 single_pm=cover(1), split_pm=cover(8))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target-pm", type=Q, default=Q(1))
+    parser.add_argument("--max-split", type=int, default=64)
+    parser.add_argument("--restart", action="store_true")
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
