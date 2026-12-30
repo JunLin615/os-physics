@@ -5,7 +5,7 @@ import json
 import numpy as np
 from scipy.signal import fftconvolve
 
-from .axial_three_flux import study, unit
+from .axial_three_flux import study, unit, switch_response
 from .shoe_axial_flux import kernels
 
 
@@ -41,31 +41,35 @@ def surface(left, right, dt):
     return np.vstack((np.zeros(3), values)), bound
 
 
-def trial(hz, bath_K):
+def trial(hz, bath_K, match=False):
     rows = []
-    study(hz, post=True, bath_K=bath_K, capture=rows)
+    study(hz, post=True, bath_K=bath_K, capture=rows, match=match)
     left, right, forces = np.array(rows[1:]).transpose(1, 0, 2)
     force = np.vstack((rows[0], forces))
     dt = 1/hz
     tip, tip_error = surface(left, right, dt)
     mean = np.vstack((np.zeros(3), np.cumsum((left+right)*dt/40000, axis=0)))
-    face_error = np.zeros_like(tip_error)
     mean_error = abs(right-left)*dt/160000
     base = np.array([20., 15., 12.])+bath_K
     jump = np.array([-30., 0., 8.])
     t = np.arange(20*hz+1)/(2*hz)
     initial = unit(t)
-    change = unit(np.maximum(t-6, 0.))
+    extra, change = switch_response(t, match)
     # Each positive Robin step response has decreasing derivative.
     # The bath switch is a knot. Charge the two responses separately.
-    for start, switch, errors in zip(initial, change, (mean_error, face_error)):
-        for v, scale in ((start, base), (switch, jump)):
-            errors += (abs(np.diff(v, n=2)[::2, None])+5e-12)*abs(scale)
-    background, face = [u[::2, None]*base+v[::2, None]*jump
-                        for u, v in zip(initial, change)]
-    bath = 300+base+(t[::2][:-1, None] >= 6)*jump
+    def chord(v):
+        return abs(np.diff(v, n=2, axis=0)[::2])+5e-12
+
+    mean_error += chord(initial[0])[:, None]*base+chord(change[0])*abs(jump)
+    start_error = chord(initial[1])[:, None]*base
+    jump_error = chord(change[1])*abs(jump)
+    face_error = start_error+jump_error
+    background, face = [u[::2, None]*base+v[::2]*jump for u, v in zip(initial, change)]
+    switched = (t[::2][:-1, None] >= 6)*jump
+    bath = 300+base+switched
     return dict(force=force, left=left, right=right, bath=bath,
-                mean=mean+background, mean_error=mean_error,
+                extra=extra, switched=switched, jump_face=change[1][::2]*jump,
+                start_error=start_error, jump_error=jump_error, mean=mean+background, mean_error=mean_error,
                 face=face, face_error=face_error, tip=tip, tip_error=tip_error)
 
 

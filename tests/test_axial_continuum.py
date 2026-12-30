@@ -49,3 +49,22 @@ class Continuum(unittest.TestCase):
         self.assertLess(last["radius_N"], .01)
         with self.assertRaises(ValueError):
             bound(64, -.1)
+
+    def test_matched_jump(self):
+        from benchmarks.axial_continuum_bound import defects
+        from benchmarks.axial_three_flux import unit
+        t = np.array([.8, .81])
+        np.testing.assert_allclose(unit(t, bi=17.048), unit(t, .9, 17.048),
+                                   atol=1e-12, rtol=0)
+        a = trial(32, .01)
+        b = trial(32, .01, True)
+        i = 6*32
+        np.testing.assert_array_equal(a["force"][:i+1], b["force"][:i+1])
+        # Full flux jump is h exp(-beta F) times the physical bath jump.
+        for row in (a, b):
+            jump = row["left"][i]-row["right"][i-1]
+            total = jump+(4000+row["extra"])*row["switched"][i]
+            force = row["force"][i]
+            expected = (4000+100*force)*np.exp(-2e-7*force)*row["switched"][i]
+            np.testing.assert_allclose(total, expected, atol=1e-5, rtol=0)
+        self.assertLess(defects(b)[3][i], defects(a)[3][i]/5)

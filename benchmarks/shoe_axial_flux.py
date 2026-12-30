@@ -28,13 +28,13 @@ def kernels(t, images):
     return scale*zero, scale*first
 
 
-def detached(t):
+def detached(t, bi=8):
     """Analytic continuation of the original fixed-conductance heating."""
     mean = np.full_like(t, 320., dtype=float)
     face = mean.copy()
     for i in range(12):
         a = i*math.pi
-        root = brentq(lambda x: (a+x)*math.sin(x)-8*math.cos(x), 0., math.pi/2)
+        root = brentq(lambda x: (a+x)*math.sin(x)-bi*math.cos(x), 0., math.pi/2)
         mu = a+root
         amplitude = 40*math.sin(mu)/(mu+math.sin(mu)*math.cos(mu))
         value = amplitude*np.exp(-1e-5*t*(mu/LENGTH)**2)

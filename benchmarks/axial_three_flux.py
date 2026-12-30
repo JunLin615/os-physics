@@ -10,13 +10,22 @@ from .axial_three import branches
 from .shoe_axial_flux import kernels, detached
 
 
-def unit(times, short_s=.8):
+def unit(times, short_s=.8, bi=8):
     """Use half-line Robin heating before the tip return, then a finite series."""
-    mean, face = detached(times)
-    z = 400*np.sqrt(1e-5*times)
+    mean, face = detached(times, bi)
+    z = (bi/.02)*np.sqrt(1e-5*times)
     flux = erfcx(z)
-    return (np.where(times < short_s, (flux-1+2*z/np.sqrt(np.pi))/8, (mean-300)/20),
+    return (np.where(times < short_s, (flux-1+2*z/np.sqrt(np.pi))/bi, (mean-300)/20),
             np.where(times < short_s, 1-flux, (face-300)/20))
+
+
+def switch_response(t, match):
+    # Fixed reference conductance near the loaded left value at 6 seconds.
+    # The actual conductance remains force-dependent on all rods.
+    delta = np.array([4524., 0., 0.]) if match else np.zeros(3)
+    age = np.maximum(t-6, 0.)
+    profiles = [unit(age, bi=8+d*.002) for d in delta]
+    return delta, [np.column_stack(v) for v in zip(*profiles)]
 
 
 def _onset(t, dt, delta, left, right):
@@ -38,7 +47,7 @@ def _onset(t, dt, delta, left, right):
     return None
 
 
-def study(hz=64, images=3, onset=False, *, post=False, gap_nm=0., bath_K=0., capture=None):
+def study(hz=64, images=3, onset=False, *, post=False, gap_nm=0., bath_K=0., capture=None, match=False):
     if type(hz) is not int or hz < 1:
         raise ValueError("positive integer steps per second required")
     if (onset and post) or (not post and (gap_nm or bath_K)):
@@ -56,8 +65,8 @@ def study(hz=64, images=3, onset=False, *, post=False, gap_nm=0., bath_K=0., cap
     base = np.array([20., 15., 12.])+bath_K
     jump = np.array([-30., 0., 8.])
     start = unit(t)
-    change = unit(np.maximum(t-6, 0.))
-    mean, face = [300+v[:, None]*base+w[:, None]*jump for v, w in zip(start, change)]
+    extra, change = switch_response(t, match)
+    mean, face = [300+v[:, None]*base+w*jump for v, w in zip(start, change)]
     left, right = np.zeros((2, count, 3))
     force, surface_delta, mean_delta = np.zeros((3, 3))
     scale = dt/40000
@@ -71,12 +80,14 @@ def study(hz=64, images=3, onset=False, *, post=False, gap_nm=0., bath_K=0., cap
     for i in range(count):
         bath = 300+base+(jump if i >= 6*hz else 0.)
         h = 4000+100*force
-        left[i] = h*(bath*np.exp(-2e-7*force)-face[i]-surface_delta)-4000*(bath-face[i])
+        # One-sided jump flux differs from the initial Robin coefficient.
+        offset = extra*jump*(1-change[1][i:i+2]) if i >= 6*hz else (0., 0.)
+        left[i] = h*(bath*np.exp(-2e-7*force)-face[i]-surface_delta)-4000*(bath-face[i])-offset[0]
         history = left[i::-1].T@old[:i+1]+right[:i][::-1].T@new[1:i+1]
         for iteration in range(40):
             h = 4000+100*force
             factor = np.exp(2e-7*force)
-            right[i] = (h*(bath/factor-face[i+1]-history)-4000*(bath-face[i+1]))/(1+h*new[0])
+            right[i] = (h*(bath/factor-face[i+1]-history)-4000*(bath-face[i+1])-offset[1])/(1+h*new[0])
             trial = mean_delta+scale*(left[i]+right[i])
             free = 400*((mean[i+1]+trial)*factor-300)-2000-gap_nm
             choice = (signs@free).min(axis=1).argmax()

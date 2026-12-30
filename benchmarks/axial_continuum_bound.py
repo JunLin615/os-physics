@@ -33,16 +33,18 @@ def defects(r):
     h = 4000+100*f
     w = np.stack((r["left"], r["right"]))
     heat = product(w, np.ones_like(w))-product(100*f, bath-300-edge(r["face"]))
+    heat += product(np.broadcast_to(r["extra"], h.shape), r["switched"]-edge(r["jump_face"]))
     heat -= product(h, bath*np.expm1(-BETA*f)-edge(r["tip"]))
-    thermal = (abs(heat).max(axis=0)+100*f.max(axis=0)*r["face_error"]
+    thermal = (abs(heat).max(axis=0)+100*f.max(axis=0)*r["start_error"]
+               +abs(100*f-r["extra"]).max(axis=0)*r["jump_error"]
                +h.max(axis=0)*(r["tip_error"]+bath*rem))
     return np.linalg.norm(static, axis=1), minimum, off, np.linalg.norm(thermal, axis=1)
 
 
-def study(hz=128, bath_K=.01, limit=.001):
+def study(hz=128, bath_K=.01, limit=.001, match=False):
     if not (0 <= bath_K <= .1 and 0 < limit <= 1):
         raise ValueError("expected bath increment 0 to 0.1 K and positive tube up to 1 K")
-    r = trial(hz, bath_K)
+    r = trial(hz, bath_K, match)
     defect, slack, off, thermal = defects(r)
     margin = np.linalg.norm(H, axis=1)+400*321*BETA
     tip = r["face"]+r["tip"]+300
@@ -76,7 +78,7 @@ def study(hz=128, bath_K=.01, limit=.001):
             rows.append(dict(time_s=(i+1)/hz, error_K=error, trial_N=v.tolist(),
                              radius_N=radius, right_slack_lower_nm=g[2]-margin[2]*radius
                              -TEMP*error-1e-7))
-    return dict(hz=hz, bath_K=bath_K, limit_K=limit, snapshots=rows,
+    return dict(match=match, hz=hz, bath_K=bath_K, limit_K=limit, snapshots=rows,
                 checked_s=(i+int(next_error <= limit))/hz)
 
 
@@ -84,5 +86,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--hz", type=int, default=128)
     p.add_argument("--bath-K", type=float, default=.01)
+    p.add_argument("--match", action="store_true")
     p.add_argument("--limit", type=float, default=.001)
     print(json.dumps(study(**vars(p.parse_args())), allow_nan=False))
