@@ -3284,3 +3284,44 @@ no continuum error bound or measurement.
 
 第三窗两分量分别低于 10 nm，合成却越限。尾项 (+0.729,+0.301) nm，
 空间项 (+8.931,−8.899) nm。该留出已使用，未界定连续体误差，无实测。
+
+### Continuum intervals for the staggered pulses / 双轴错时脉冲的连续体区间
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_staggered_bound
+python -Werror -m benchmarks.base_probe_staggered_bound --p 3 --steps 2
+```
+
+Reuse the consumed holdout above. For the exact decimal inputs, form
+a rational C¹ trial as in the rational residual replay. Include 480 Pa
+times the zz strain of u+βu′ in the zz trial stress. For any strain,
+the added energy density is nonnegative, so the inverse stiffness on
+stresses is bounded above by the isotropic inverse. Consequently the
+isotropic complementary work of the corrected stress discrepancy still
+bounds the reinforced work. Use order-two planar and coupled stress
+potentials. For each transverse component separately enforce exact unit
+traction resultant on the same patch by the rational fan construction.
+Its isotropic work H also bounds the reinforced compliance.
+
+For cumulative discrepancy work W, propagate √(5000 HW) at each step's
+right endpoint through the positive lag and integrate over each window.
+Filter error starts at zero because trial and continuum share the same
+sensor initialization. Only the area accumulator restarts at each window.
+Use the rational strings in lower_m and upper_m for interval endpoints.
+At p=3 and two steps/ms the y,z radii in µm are (50.74,50.63),
+(202.91,202.44) and (353.26,352.44). These intervals include zero.
+They leave the continuum comparison at 10 nm unresolved and do not
+remove the 12.931 nm failure between discrete models.
+
+沿用已用过的留出，按上述有理残差复算法构造 C¹ 试场。输入采用精确
+十进制值，试应力 zz 项增加 480 Pa 乘 u+βu′ 的 zz 应变。增强能量密度
+非负，故应力上的逆刚度以各向同性逆刚度为上界，修正后的应力差仍可用
+各向同性余功控制。平面及耦合应力势均用二阶。对同一测区分别用有理
+扇形应力场满足 y、z 单位合力，其各向同性余功 H 也控制增强后的柔度。
+
+记累积残差余功为 W，将每步右端 √(5000 HW) 经正滞后传播后按窗积分。
+试场和连续体初始示值相同，滤波误差从零起步，每窗仅重置面积累加器。
+区间端点取 lower_m 和 upper_m 中的分数字符串。三阶、每毫秒两步时
+三窗 y,z 半径依次约 (50.74,50.63)、(202.91,202.44)、(353.26,352.44) µm。
+均含零。连续体 10 nm 判断未决，保留两离散模型 12.931 nm 失败。
