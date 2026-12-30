@@ -1186,3 +1186,16 @@ analytical sign nor more uniform input proves the computed field reliable.
 +25 时判定互换，A 从开离变为全接触（55→5 次迭代），C 从全接触变为开离
 （6→21 次）。A 原解在 +23、均匀对照在 +21、+29、+30 用尽 64 步，
 均保留未决。符号与解析解一致或输入更均匀都不足以证明场量可靠。
+
+`python -m benchmarks.replay_gap_active --offsets 16 20 25 35` records
+the active quadrature indices before each update, as predicted by the
+line model, and after projecting the stored displacement again. On
+8328b29 with this instrumentation the native A run at +16 predicted 17
+active points at termination but returned 13. At +35 C predicted 24
+and returned 22. The +25 discrepancy persists even where final sets
+match. A failed solve keeps the history with no accepted decision.
+
+上述命令依次保留更新前、线模型预计、更新后重新投影的活动积分点编号。
+给 8328b29 加记录后，A 原温场 +16 终止时预计活动 17 点，实际 13 点；
+C +35 预计 24 点，实际 22 点。+25 即使末步集合一致仍会出现跨环境分歧。
+失败保留历程，未作接受判定。

@@ -91,7 +91,7 @@ def _samples(groups, x, cells, edges, size):
     return B, np.array(weights), np.array(points), patches
 
 
-def equilibrium(groups, x, cells, edges, K, f, u, tangent, hint):
+def equilibrium(groups, x, cells, edges, K, f, u, tangent, hint, *, history=None):
     """Damped active-set Newton on the projected convex spring potential."""
     if any(isinstance(g, dict) and "clip_P1" in g for g in groups):
         from ._cut_stop import equilibrium as cut
@@ -112,6 +112,16 @@ def equilibrium(groups, x, cells, edges, K, f, u, tangent, hint):
     detached = None
     if base.shape[0] and not bilateral.all():
         detached = factor(base + normal.T @ diags(stiffness*bilateral) @ normal,hint)
+    def record(fraction, accepted):
+        # Compare the line model to a fresh projection of the rounded update.
+        predicted = d+fraction*advance
+        actual = B @ u - gaps
+        history.append(dict(iteration=iteration, fraction=float(fraction), accepted=accepted,
+                            initial=np.flatnonzero(active).tolist(),
+                            predicted=np.flatnonzero(bilateral | (predicted > 0)).tolist(),
+                            actual=np.flatnonzero(bilateral | (actual > 0)).tolist(),
+                            projection_difference_m=float(max(abs(predicted-actual)))))
+
     for iteration in range(1,65):
         d = B @ u - gaps
         active = bilateral | (d > 0)
@@ -131,6 +141,8 @@ def equilibrium(groups, x, cells, edges, K, f, u, tangent, hint):
         advance = normal @ step
         if np.array_equal(active,bilateral | (d+advance > 0)):
             u += tangent @ step
+            if history is not None:
+                record(1., True)
             break
         # Minimize along the search direction when a full step overshoots.
         slope, curve = elastic @ step, step @ (base @ step)
@@ -146,6 +158,8 @@ def equilibrium(groups, x, cells, edges, K, f, u, tangent, hint):
             else:
                 hi = t
         u += tangent @ (lo*step)
+        if history is not None:
+            record(lo, False)
     else:
         raise ValueError("stop equilibrium did not converge in 64 steps; check gap and stiffness")
     d = B @ u - gaps
