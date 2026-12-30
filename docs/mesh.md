@@ -3628,3 +3628,28 @@ Do not assume matching positions or discard it as zero.
 三处和六格各一处内界变化均发生在替换方向时。C 三格第 3 单元（从零计）
 的分片掩码不同，A 第 10 片约 3.08e−25 m³，保留未决，不按序号强配或
 把小体积当作零。脚本临时拦截内部函数，请独立进程运行。
+
+### One repeated vertex / 重合的顶点
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_sliver`
+in each of the preceding environments. For target 3 and source 8,
+compare floating leaf 4 with its determinant recomputed by the 24
+signed products on the same represented numbers. Rows 0 and 3 are
+identical. The determinant is exactly zero, but the numerical
+determinant is −2.7755575615628896e−18 on A/B/W and zero on C.
+All initial barycentric coordinates and floating leaf coordinates
+match across those stacks. That determinant alone changed.
+
+The floating split produced seven leaves for this pair. Repeating
+the split in rational arithmetic on frozen initial barycentric
+coordinates gives six. Reconstructing those coordinates first from
+the stored nodes as rationals also gives six. The latter computation
+covers the exact volume of target 3 when summed over all sources.
+These controls share the splitting algorithm. The raw floating
+diagnostic retains zero and nonzero leaves alike.
+
+按上式复算，目标 3、源 8 的浮点第 4 片（均从零计）第 0、3 行相同，
+有理展开行列式严格为零。四栈的初始重心坐标和浮点叶坐标相同，仅此
+行列式在 A/B/W 报 −2.7755575615628896e−18、C 报零。该对浮点切出
+七片，冻结初始重心坐标后有理切分、按所存节点有理重建后切分均为六片。
+后者汇总全部源单元严格覆盖目标 3。共用切分算法，保留原浮点零与非零叶片。
