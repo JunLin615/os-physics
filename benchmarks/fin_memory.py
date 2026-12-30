@@ -593,6 +593,7 @@ if __name__ == "__main__":
     p.add_argument("--far-outliers", type=int, default=0)
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
+    p.add_argument("--terminal-C", type=float)
     p.add_argument("--ideal-timer", action="store_true")
     p.add_argument("--continuous-near", action="store_true")
     p.add_argument("--near-triangle", action="store_true")
@@ -611,6 +612,12 @@ if __name__ == "__main__":
     p.add_argument("--spatial-modes", type=int)
     args = vars(p.parse_args())
     runs = records(args.pop("first"), args.pop("second"))
+    terminal = args.pop("terminal_C")
+    if terminal is not None:
+        from .fin_junction import remap
+        if args["near_width_s"] or args["far_width_s"]:
+            p.error("nonlinear junction interpretation needs point indications")
+        runs = remap(runs, terminal)
     ideal = args.pop("ideal_timer")
     if ideal:
         from .fin_logger import ideal_timer
@@ -619,6 +626,8 @@ if __name__ == "__main__":
     if rate is not None:
         args["dual"] = True
     result = cover(runs, **args)
+    if terminal is not None:
+        result.update(terminal_C=terminal, compensation_C=0., budget_on_remapped_rise=True)
     if ideal:
         result["ideal_period_s"] = .2
     if rate is not None:
