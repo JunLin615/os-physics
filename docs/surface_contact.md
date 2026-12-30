@@ -3647,3 +3647,27 @@ The threshold varies with resolution and is not an acceptance limit.
 分配相同比例预算。每段两、四、八热步时，仅时序变化下的先闭合减先
 平移最小差为 17.854、16.107、15.017 µK。曝光区间初次相接的移动预算
 分别为 28.94%、25.91%、23.96%。阈值仍随离散改变，不能作验收线。
+
+With `positions_m` (one distinct planar point per node), charge
+energy times Euclidean distance. Divide by total path energy to get
+mean distance. For each source and bin, form the upper concave envelope
+of attainable sensitivity versus distance up to the first maximum.
+Linear pieces represent splitting between destinations. Pool them in
+decreasing order of gain per unit cost. Their slopes are locally
+decreasing, so this respects every source's piece order. Reverse sign
+for the minimum. Distinct-node transport is a discrete relaxation
+with no destination capacity or pointwise displacement limit.
+
+`benchmarks.shoe_strip_motion.study(n, distance=True)` with n = 2,
+4 and 8 gives first overlap at mean distances 332.09, 293.73 and
+267.93 µm respectively. These means measure redistribution of energy,
+not physical pad travel. The contrast routine checks both possible
+initial orderings and reports null if the intervals never meet.
+
+传入各节点不同的平面坐标 `positions_m` 后，按热量乘欧氏距离计费，
+除以路径总热量得平均距离。每个热源在各段内按距离与可达灵敏度作上凹
+包络，止于首次最大值。线段代表在两个目的点间分配。各原点斜率递减，
+故全局按单位费用收益递减选取仍保持各原点的顺序。最小值反号求解。
+未设目的点容量或逐点位移限值。每段两、四、八步时，曝光首次相接的
+平均距离为 332.09、293.73、267.93 µm。该距离描述热量重新分配，
+不能解释为垫块实际行程。检查两种初始顺序，始终分开时返回空值。

@@ -7,26 +7,38 @@ from .shoe_strip_graded import compare
 
 
 def contrast(slide, close):
-    """Worst closure-first minus translation-first exposure at matched fractions."""
+    """Worst closure-first minus translation-first and first overlap in either order."""
     low, high = close["lower"], slide["upper"]
-    fraction = np.union1d(low["fraction"], high["fraction"])
-    gap = (np.interp(fraction, low["fraction"], low["exposure_K"])
-           -np.interp(fraction, high["fraction"], high["exposure_K"]))
+    key = "mean_distance_m" if "mean_distance_m" in low else "fraction"
+    profiles = [low, high, slide["lower"], close["upper"]]
+    if not all(key in p for p in profiles):
+        raise ValueError("matching budget units required")
+    budgets = np.unique(np.concatenate([p[key] for p in profiles]))
+
+    def values(p):
+        return np.interp(budgets, p[key], p["exposure_K"])
+
+    gap = values(low)-values(high)
+    separation = np.maximum(gap, values(slide["lower"])-values(close["upper"]))
     crossing = None
-    if gap[0] <= 0:
+    if separation[0] <= 0:
         crossing = 0.
-    elif gap[-1] <= 0:
-        j = np.flatnonzero(gap <= 0)[0]
-        t = gap[j-1]/(gap[j-1]-gap[j])
-        crossing = float(fraction[j-1]+t*(fraction[j]-fraction[j-1]))
+    elif separation[-1] <= 0:
+        j = np.flatnonzero(separation <= 0)[0]
+        # Use the active side before first overlap. The opposite gap can
+        # overtake it inside the interval after the zero.
+        active = gap if gap[j-1] > 0 else values(slide["lower"])-values(close["upper"])
+        t = active[j-1]/(active[j-1]-active[j])
+        crossing = float(budgets[j-1]+t*(budgets[j]-budgets[j-1]))
     return dict(initial_gap_K=float(gap[0]), final_gap_K=float(gap[-1]),
-                first_overlap_fraction=crossing,
+                **{"first_overlap_"+key: crossing},
                 slide_J=high["total_J"], close_J=low["total_J"])
 
 
-def study(steps=4):
+def study(steps=4, *, distance=False):
     rows = [compare(first, bins=2, depths=(16,), refinement=2, fractions=[0., .1, 1.],
-                    lump_bath=True, theta=.5, axial=True, heat_substeps=steps, timing=True)
+                    lump_bath=True, theta=.5, axial=True, heat_substeps=steps, timing=True,
+                    distance=distance)
             for first in (True, False)]
     return dict(steps=steps, pair_exceeded=any(r["pair_exceeded"] for r in rows),
                 **contrast(*(r["cases"][0]["timing"] for r in rows)))
