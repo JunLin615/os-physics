@@ -1,0 +1,16 @@
+{
+  "kind": "fin_wire",
+  "metadata": {"source": "synthetic finite contacts at 0.1 W"},
+  "frequency_Hz": 0.005,
+  "first": {
+    "lead_W_K": 0.001, "timing_radius_s": 0.002,
+    "bead_K": [2.579348, -3.597542, 0.000001],
+    "remote_K": [0.700715, -2.715760, 0.000001]
+  },
+  "second": {
+    "lead_W_K": 0.003, "timing_radius_s": 0.002,
+    "bead_K": [2.220413, -2.785592, 0.000001],
+    "remote_K": [0.789742, -2.537080, 0.000001]
+  },
+  "target_W_K": 0.002
+}

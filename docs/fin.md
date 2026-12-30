@@ -1301,3 +1301,53 @@ The synthetic first bead sees 80.162430 K/W at DC and
 give 80.129956/80.154298/80.160396 K at the final time.
 合成例左端激励的首探头直流及 5 mHz 响应如上，另用上节有限体积法
 计算 1 W 恒功率至 10000 秒对照。无实测校准或浮点误差认证。
+
+### Two shunts predict a third / 两档引线热导预测第三档
+
+```sh
+os-physics examples/fin_wire.json
+python -m unittest discover -s tests -p test_fin_wire.py
+```
+
+For the same linear apparatus, ambient, input power and reference
+phase, change only a single bead's known conductance b to ambient.
+Supply that bead B and another reading X as [real, imaginary, radius]
+in K above ambient at DC (imaginary zero) or a single frequency.
+Use independently calibrated measurements. A timing uncertainty t
+adds 2|centre| sin(π min(ft,1/2)) to each radius. This covers phase
+rotation, assuming the phasors are otherwise correctly demodulated.
+Shared errors may make these independent disks conservative.
+
+同一线性装置、环境、热源和相位基准下，只改变一个探头至环境的已知
+热导 b。输入该探头 B 和另一读数 X，均用 [实部,虚部,半径] K 表示
+超环境温度，直流时虚部为零。使用独立标定读数。给定对时误差 t，
+按上式扩大圆盘半径，只涵盖相位转动，假设其余解调正确。独立包络
+处理共用误差时可能偏宽。
+
+For the zero-shunt system's response and impedances,
+B=B₀−Zbb bB and X=X₀−Zxb bB. Interpolate **1/B and X/B**,
+which are affine in b. With real interpolation weights u,v,
+the predicted readings are AB/D and (uBX+vAY)/D for observations
+(A,X),(B,Y), D=uB+vA. Bound the perturbed numerator minus the
+nominal prediction times the perturbed denominator by triangle
+inequalities, then divide by a lower bound on |D|. A zero-containing
+bead or denominator disk returns unresolved. Extrapolating to b=0
+leaves the bead attached. Altered contacts, uncalibrated conductances,
+different ambient offsets or changed drive invalidate the comparison.
+
+无引线热漏时的响应和热阻满足上式，故按热导对 1/B 和 X/B 线性插值。
+预测分子减去名义预测值乘分母，按三角不等式包络，再除以分母模下限。
+探头或分母圆盘含零则未决。外推至零引线热导仍保留探头；接触改变、
+热导未标定、环境偏置不一致或激励变化时不可直接使用。
+
+Synthetic point-contact Green function check (test above) at 1 and
+3 mW/K predicts 5.479228 K remotely at 2 mW/K. Linear interpolation
+of temperature gives 5.529334 K. For finite contacts use the first
+column of `fin_impedance` at 5 mHz times 0.1 W, same shunts, rounding
+components to six decimals. The example assumes ±2 ms timing and
+1 µK reading disks. It predicts 0.75229749−2.61786815i K with
+178.4 µK radius containing the direct third calculation. These
+are conditional calculations without floating-point certification.
+合成点接触解析核对及有限接触复算如上。后者用 0.1 W、5 mHz，
+分别假设 ±2 ms、1 µK 误差，预测圆盘包含直接计算的第三档。
+没有实测校准或浮点误差认证。
