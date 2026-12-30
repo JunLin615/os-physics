@@ -3111,6 +3111,19 @@ wire refinement. A small tangent gap cannot certify spatial accuracy.
 
 ## Nonmatching temperature grids · 非匹配温度网格
 
+```sh
+os-physics examples/thermal_overlap.json --fields source_J,target_J,difference_J,target_coverage_error
+```
+
+The thermal_overlap model accepts mesh parameters directly for source
+and target. Supply the rise_K array in source node order, x fastest.
+Use full grids when calling operators. This synthetic kink has an exact
+volume-mean rise of 0.32 K and stores 0.64 J on each grid.
+
+thermal_overlap 模型允许 source、target 直接传入网格参数。rise_K 按
+源网格节点顺序给出，x 最快。调用 operators 时传完整网格。合成折线
+温升的体平均为 0.32 K，两套网格各储热 0.64 J。
+
 ```python
 from os_physics import mesh, thermal_overlap
 box = dict(size_m=[.02, .01, .01], frame="shoe")

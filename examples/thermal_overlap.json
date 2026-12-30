@@ -1,0 +1,14 @@
+{
+  "kind": "thermal_overlap",
+  "metadata": {"source": "Synthetic depth kink on graded and mirrored tetrahedra"},
+  "source": {
+    "shape": [2, 1, 1], "size_m": [0.02, 0.01, 0.01], "frame": "shoe",
+    "axis_fractions": {"x": [0, 0.2, 1]}
+  },
+  "target": {
+    "shape": [1, 2, 1], "size_m": [0.02, 0.01, 0.01], "frame": "shoe",
+    "mirror_axes": "y"
+  },
+  "capacity_J_m3K": 1e6,
+  "rise_K": [0, 0, 0.8, 0, 0, 0.8, 0, 0, 0.8, 0, 0, 0.8]
+}
