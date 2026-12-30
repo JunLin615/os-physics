@@ -537,3 +537,5 @@ The same synthetic 1 nW source gives 4.658 mK by cell averaging and
 and [fixed Photonics input](docs/photonics.md#fixed-detector-and-a-lower-bound-on-the-peak--固定探头与峰值下界).
 同一合成 1 nW 体热源，分格平均与独立级数相差约 0.529 mK。
 半径仅表示级数截断误差。上例可离线复算。
+
+[Measured rod temperatures and three held-out thermocouples · 公开实测杆温与三路留出](docs/fin_holdout.md)
