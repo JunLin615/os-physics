@@ -2303,3 +2303,35 @@ None 表示断开，两个线性功率端值即使全零仍接通。余弦加 i 
 原点末态 A/B 温升 717/958 或 539/343 µK，平均储热相同而局部反序。
 移动 1 mm 恢复首例。核对相位、储热与配准。未求力学开闭、压力、
 滑移耗散或转热比例，速度跳变忽略惯性。
+
+#### From sliding work to recontact temperature / 滑移功到重接触温升
+
+`python -m benchmarks.release_work` replaces the imposed pulse by a
+prescribed unloading path. Attach independent shear springs to A, initially
+at the positive cap C = C₀(1+cos qx), stiffness k. The uniform B surface
+moves by −d, d ≥ 0, while the cap decreases linearly to zero. Each spring
+slides by d+C/k. Dissipation per area is Cd/2+C²/(2k), a combination of
+external work and released storage. Its power falls linearly, with a
+second spatial harmonic even at zero travel. Project converted heat onto
+both moving layers with the same 1 ms connected, open and reconnected
+intervals. Retain thermal fields while restarting mechanically relaxed.
+
+For C₀ = 0.5 MPa, k = 10¹² Pa/m and d = 0.5 µm, mean external work
+0.125 and storage 0.1875 J/m² give 0.25 J/m² of heat at 80% conversion.
+With 64 elements per layer, translating B by +0.5 mm while disconnected
+changes the final origin rises from 2.069/2.534 to 1.592/0.888 mK.
+The second harmonic adds 99 µK to B there. test_release_work.py checks
+the local vector unloading law and storage. Constant thermal resistance
+during contact, independent A-side springs, no B-side shear memory,
+no pressure or temperature feedback. The prescribed cap includes isolated
+zeros. The thermal connection there is an independent assumption.
+
+在静止 A 上布置独立切向弹簧，刚度 k，初剪为正上限 C = C₀(1+cos qx)。
+均匀 B 位移 −d，d 非负，上限线性降至零。滑移 d+C/k，单位面积耗散
+Cd/2+C²/(2k) 为外功与释放储能之和，功率线性下降，零位移仍有二次谐波。
+沿用接触、分离、再接各 1 ms，保留两体温度，新接触无初剪。
+C₀ = 0.5 MPa、k = 10¹² Pa/m、d = 0.5 µm 时平均外功 0.125、储能
+0.1875 J/m²，80% 转热得 0.25 J/m²。每层 64 元，分离时 B 多移
++0.5 mm，末态原点温升从 2.069/2.534 变为 1.592/0.888 mK。
+二次谐波在此给 B 增加 99 µK。核对局部向量卸载与储热。
+恒定热阻独立指定，包括上限孤立零点。无 B 侧剪切记忆、压力或温度反馈。
