@@ -519,3 +519,42 @@ axis_fractions 按轴给出从 0 到 1 的严格递增坐标，含首尾，长�
 加密，集中热容超温从 .406 增至 13.858 ms，一致热容从 16.500 增至
 18.302 ms。16×16×1 二次加密后分别为 19.420 和 20.442 ms，仍低于
 连续体约 20.921 ms。不能由这些样本推出通用误差界。
+
+### Independent quadratic strip reference / 独立二次条带对照
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_tensor --divisions 4 8 16 32 64
+python -m benchmarks.panel_tensor --divisions 32 64 --exponent 1
+```
+
+For the same z-invariant problem, separate the x and y finite elements.
+Use exact consistent 1D mass and stiffness matrices, zero temperature rise
+at x=0 and natural boundaries elsewhere. Diagonalize each generalized
+eigenproblem on the unit interval. A mode pair has rate
+k(λx+λy)/(cL²). Project the linear flux with the y mass matrix. Both
+the flux and the detector evaluate the x mode at x=L. Integrate the
+linear or quadratic y basis over each intersection with the sensor.
+Propagate modal amplitudes analytically on each constant-power interval.
+Only the time subdivision and conditional duration accounting are shared
+with the tetrahedral study. A small full matrix exponential checks both
+endpoint fields at the gauge.
+
+相同 z 不变问题只需两个方向的一维广义特征分解。横向用一致质量矩阵
+投影热流，在测区交集积分一次或二次基函数。轴向在加热面求模态值，
+各模态对按上式衰减。小规模用完整矩阵指数对照。时长判定沿用模态增量
+细分法，假定 1e−10 K 余量。下表为二次法向加密下超过 300.5 K 的
+合成时长，单位 ms。连续体 512 项截断参考为 [20.921295,20.921326] ms。
+
+| Elements per axis / 每轴单元数 | Q1 (ms) | Q2 (ms) |
+|---|---:|---:|
+| 4 | 11.11837 | 20.93222 |
+| 8 | 18.71997 | 20.99810 |
+| 16 | 20.50742 | 20.92304 |
+| 32 | 20.81228 | 20.92167 |
+| 64 | 20.89352 | 20.92131 |
+
+The Q2 error grows from 4 to 8 before falling. At 64 uniform elements
+it still gives 20.91790 ms. Agreement on the graded grid does not bound
+space or roundoff errors. 由 4 加到 8 时二次解偏差增大，均匀 64 单元仍为
+20.91790 ms。加密网格上的吻合不足以界定空间及舍入误差。
