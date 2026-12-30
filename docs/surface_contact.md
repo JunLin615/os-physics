@@ -2402,3 +2402,40 @@ h = 5000 + 20000 p/(1 MPa) W/(m² K)，再接后局部开离仍有背景换热�
 512 点、128 步下厚度 8 → 16 元使均压从 54171.88 降至 53916.52 Pa。
 裁切压力含更高阶谐波，采样比例不能定界接触面积。恒热导另以四分之一
 周期平移的矩阵指数复核。
+
+#### Material shear on both sides / 两侧材料的剪切记忆
+
+`python -m benchmarks.shear_memory` calls
+`os_physics.shear_memory.pair_step`. Carry each signed extension
+with its own material point. For a prescribed pair, two Kelvin–Voigt
+layers in series see the same traction F. Each has τė + e = F/k
+with a common relaxation time τ. At constant relative drive v, stick
+requires F = (Σe + τv)/Σ(1/k), linear in time until a fixed Coulomb
+cap is reached. During slip F stays on the bound. The slip rate
+v − Σė approaches v exponentially and can reverse, initiating stick
+before sliding the other way. Integrate the affine traction solution
+and the two viscous losses ∫kτė² dt separately from interfacial work.
+Use cap_Pa=None during separation. Both layers relax at zero traction
+without contact slip. A cap of zero still counts frictionless slip.
+
+Two synthetic equal-area pairs with k = (2,1) TPa/m and τ = 1 ms
+stick through opposite 1.5 µm strokes over 2 ms, then open for
+0.25 ms. Reverse each drive over 6 ms with a 0.3 MPa cap. Exchanging
+only B's partners while open raises mean interfacial loss on return
+from 0.10671 to 0.43187 J/m². Mean viscous loss changes from 0.32052
+to 0.40558 J/m². This scalar model requires prescribed pairings,
+piecewise constant caps and speeds. It excludes inertia, normal
+work, changing area and temperature feedback.
+
+每侧有符号伸长随自身材料点保存。串联两层 Kelvin–Voigt 介质满足
+τė + e = F/k，松弛时间相同。恒速 v 下粘着剪应力 F = (Σe + τv)/Σ(1/k)
+随时间线性变化。达到固定摩擦限后，滑移率 v − Σė 指数趋向 v，
+可先转入粘着再反向滑移。分段解析积分，两侧黏性耗散 ∫kτė² dt
+与界面摩擦功分列。分离时传入 cap_Pa=None，零应力松弛且不计滑移。
+零上限仍计无摩擦滑移。
+
+两对等面积合成材料点，k = (2,1) TPa/m，τ = 1 ms。2 ms 内沿相反方向
+各粘着移动 1.5 µm，分离 0.25 ms，6 ms 内反向返回，摩擦限 0.3 MPa。
+分离时仅交换 B 侧配对，回程平均界面耗散从 0.10671 增至 0.43187 J/m²，
+黏性耗散从 0.32052 变为 0.40558 J/m²。标量、给定配对、分段恒速恒上限，
+未计惯性、法向功、面积变化与温度反馈。
