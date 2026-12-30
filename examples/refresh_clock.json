@@ -1,0 +1,10 @@
+{
+  "kind": "refresh_clock",
+  "source": "Synthetic shared logger with staggered reads",
+  "period_s": 0.25,
+  "error_K": 0.005,
+  "groups": {
+    "near": {"windows_s": [[0,0],[0.19,0.21],[0.4,0.4]], "channels_K": {"a":[300,300.01,300.02]}},
+    "far": {"windows_s": [[0.04,0.04],[0.24,0.24],[0.44,0.44]], "channels_K": {"b":[300,301,302]}}
+  }
+}
