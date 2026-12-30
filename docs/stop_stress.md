@@ -2127,3 +2127,38 @@ traction bounds are specific to their own cubic displacement space.
 坐标和接触压力仍会影响平衡。四次模型 300 个自由坐标凝聚到 25 个。
 有理消元可能比默认比较慢。这里固定格均律，前述分布力范围只适用于其
 各自的三次位移空间。
+
+### Distributed quartic and an independent solid / 四次分布接触与独立实体
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.guide_distributed --order 4 --counts 64 128 > ../quartic.json
+python -Werror -m benchmarks.guide_regions ../quartic.json --divisions 16 64
+python -Werror -m benchmarks.guide_plane --cells 2 4 8 16 32 --points 8 32
+```
+
+The first two commands use 25 end coefficients. Integrals use the
+degree-four Bernstein Gram matrix, and the mean on each subface is
+the sum of its controls divided by 25. Subdivision also propagates
+the corrected control intervals. Keep the same order when comparing
+the pixel and distributed laws.
+
+The third command assembles a separate piecewise quadratic rectangular
+solid with 2n by n elements. At zero Poisson ratio the xy plane strain
+solution extends uniformly along z with zero z displacement and zero
+traction on z faces. The applied force per area is
+F (bias + slope (2y/W − 1))/W² along x at x=L. Fix ux at x=0 and uy
+at x=L. Integrate the bulk with three Gauss points per axis and
+condense to the 2n+1 axial end displacements. Opposed springs act at
+the specified Gauss points per end element. residual_N measures the
+maximum absolute nodal imbalance after condensation. This independent
+binary64 calculation excludes any guarantee on continuum error.
+
+前两条命令使用 25 个端面系数，按四次 Bernstein Gram 阵积分，每个子面
+均值取控制值之和除以 25，同时细分校正后的控制区间。格均与分布律应在
+同一阶次比较。第三条独立组装 2n×n 个分片双二次矩形单元。泊松比为零，
+平面应变解沿 z 恒定延拓时，z 位移及两端面上的 z 法向面力向量均为零。
+在 x=0 固定轴向位移，在 x=L 固定 y 位移并施加上式面力。体内各轴三点
+高斯积分，凝聚至端面 2n+1 个轴向位移，双向弹簧作用在各端边指定数目的
+高斯点上。残差是凝聚后节点不平衡力绝对最大值。独立双精度解不提供
+连续体误差保证。
