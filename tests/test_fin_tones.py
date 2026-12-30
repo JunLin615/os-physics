@@ -37,3 +37,39 @@ class Tones(unittest.TestCase):
         for row in self.case["runs"][0]["bead"]:
             row[2] = 0.
         self.assertEqual(solve(self.case)["runs"][0]["status"],"unresolved_denominator")
+
+    def test_joint_raw_trial(self):
+        self.case["check_raw"] = True
+        self.case["calibration"]["delay_s"] = [.0143,.0143]
+        rows = solve(self.case)["raw_trial"]
+        for row, run in zip(rows,self.case["runs"]):
+            self.assertEqual(row["status"],"witness")
+            self.assertLess(row["exclusion_floor_K"],0.)
+            # Check bead against independent direct endpoint quadratures.
+            p,q = row["bead_phasor_K"]
+            w = 2*pi*run["frequency_Hz"]
+            for data,slack in zip(run["bead"],row["bead_slack_K"]):
+                a,b,y,e,t = data
+                means = [row["bead_dc_K"]+quad(lambda x:p*cos(w*x)-q*sin(w*x),
+                                               a+d,b+d)[0]/(b-a) for d in (-t,t)]
+                self.assertAlmostEqual(slack,e-max(min(means)-y,y-max(means)),places=11)
+
+    def test_disks_can_hide_bad_sample(self):
+        self.case["runs"][0]["span"][0][2] += .00006
+        self.case["calibration"]["delay_s"] = [.0143,.0143]
+        r = solve(dict(self.case,check_raw=True))
+        self.assertTrue(r["calibration"]["trial"]["matches"])
+        self.assertEqual(r["raw_trial"][0]["status"],"excluded")
+        self.assertGreater(r["raw_trial"][0]["exclusion_floor_K"],2e-6)
+
+    def test_phase_extrema(self):
+        import numpy as np
+        from os_physics.fin_tones import _arc
+        z = np.array([1,-1,1j,-1j])
+        lo,hi = _arc(z,pi/2)
+        np.testing.assert_allclose(lo,[0,-1,-1,-1],atol=1e-15)
+        np.testing.assert_allclose(hi,[1,0,1,1],atol=1e-15)
+
+    def test_trial_required(self):
+        with self.assertRaises(ValueError):
+            solve(dict(self.case,check_raw=True,calibration=None))
