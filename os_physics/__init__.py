@@ -5,7 +5,7 @@ import json
 from importlib import import_module
 from importlib.util import find_spec
 
-_MODELS = ("parts", "joint", "film", "thermal", "frame", "transfer", "dynamic", "monitor", "contact", "solid", "assembly", "mesh", "solid_modes", "surface_contact", "overlap", "support_drive", "shutter", "planes", "voxel", "sliding", "view_factors", "material_table", "annulus", "transmission", "rosette", "fin", "type_t", "type_t_calibration", "type_t_common", "axial_stop", "type_t_window", "axial_profile", "axial_windows", "axial_cycle", "axial_bank", "axial_bank_cycle", "thermal_overlap", "stop_bounds", "stop_motion", "stop_reach", "stop_gap_range", "clock_checks", "refresh_period", "refresh_clock", "refresh_scan", "refresh_band")
+_MODELS = ("parts", "joint", "film", "thermal", "frame", "transfer", "dynamic", "monitor_bracket", "monitor", "contact", "solid", "assembly", "mesh", "solid_modes", "surface_contact", "overlap", "support_drive", "shutter", "planes", "voxel", "sliding", "view_factors", "material_table", "annulus", "transmission", "rosette", "fin", "type_t", "type_t_calibration", "type_t_common", "axial_stop", "type_t_window", "axial_profile", "axial_windows", "axial_cycle", "axial_bank", "axial_bank_cycle", "thermal_overlap", "stop_bounds", "stop_motion", "stop_reach", "stop_gap_range", "clock_checks", "refresh_period", "refresh_clock", "refresh_scan", "refresh_band")
 
 
 def capabilities():

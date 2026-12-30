@@ -13,9 +13,17 @@ def _center(mass, coordinates):
 
 
 def _trial(values, areas, cap, iterations, coordinates, radius):
+    return _calibrate(values, areas, cap, iterations, coordinates, radius, np.empty(0))[:5]
+
+
+def _calibrate(values, areas, cap, iterations, coordinates, radius, zero):
     """Minimize maximum Euclidean gate norm with an optional centroid disk."""
     count = len(areas)
+    size_lp = count+len(zero)
+    shift = np.zeros(values.shape[2])
     limits = [min(Fraction(1), cap*a) for a in areas]
+    bounds = [(0., float(x)) for x in limits]
+    bounds += [(-x, x) for x in zero]+[(None, None)]
     mass = areas
     best = np.inf
     cuts, planes = [], []
@@ -27,7 +35,7 @@ def _trial(values, areas, cap, iterations, coordinates, radius):
             raise ArithmeticError("uniform centroid unresolved")
     for _ in range(iterations):
         weights = np.asarray(mass, float)
-        errors = np.einsum("i,ijk->jk", weights, values)
+        errors = np.einsum("i,ijk->jk", weights, values)+shift
         norms = np.linalg.norm(errors, axis=-1)
         j = norms.argmax()
         candidate = mass
@@ -44,11 +52,11 @@ def _trial(values, areas, cap, iterations, coordinates, radius):
                 candidate = [a+alpha*(w-a) for a, w in zip(areas, mass, strict=True)]
                 if np.linalg.norm(np.asarray(candidate, float) @ coordinates) > radius:
                     candidate = areas
-        actual = np.einsum("i,ijk->jk", np.asarray(candidate, float), values)
+        actual = np.einsum("i,ijk->jk", np.asarray(candidate, float), values)+shift
         peak = np.linalg.norm(actual, axis=-1).max()
         if peak < best and (radius is None or
                             sum(x*x for x in _center(candidate, coordinates)) <= Fraction(radius)**2):
-            best, witness, vector = peak, candidate, actual
+            best, witness, vector, bias = peak, candidate, actual, shift
         if best == 0:
             break
         direction = np.zeros_like(errors)
@@ -56,14 +64,17 @@ def _trial(values, areas, cap, iterations, coordinates, radius):
             direction[j] = errors[j]/norms[j]
         cuts.append(direction)
         rows = np.einsum("dgi,sgi->ds", cuts, values)
+        if len(zero):
+            rows = np.column_stack((rows, np.sum(cuts, axis=1)))
         matrix = np.column_stack((rows, -np.ones(len(rows))))
         rhs = np.zeros(len(rows))
         if planes:
-            matrix = np.vstack((matrix, np.column_stack((planes @ coordinates.T, np.zeros(len(planes))))))
+            zeros = np.zeros((len(planes), len(zero)+1))
+            matrix = np.vstack((matrix, np.column_stack((planes @ coordinates.T, zeros))))
             rhs = np.r_[rhs, np.full(len(planes), radius)]
-        fit = linprog(np.r_[np.zeros(count), 1.], matrix, rhs,
-                      np.r_[np.ones(count), 0.][None], [1.],
-                      bounds=[(0., float(x)) for x in limits]+[(None, None)], method="highs")
+        fit = linprog(np.r_[np.zeros(size_lp), 1.], matrix, rhs,
+                      np.r_[np.ones(count), np.zeros(len(zero)+1)][None], [1.],
+                      bounds=bounds, method="highs")
         if not fit.success:
             break
         multipliers = -fit.ineqlin.marginals
@@ -72,10 +83,12 @@ def _trial(values, areas, cap, iterations, coordinates, radius):
         dual = proposal/factor
         if planes:
             position = multipliers[len(cuts):] @ planes/factor
-        mass = _repair(fit.x[:-1], limits)
+        mass = _repair(fit.x[:count], limits)
+        if len(zero):
+            shift = np.clip(fit.x[count:-1], -zero, zero)
         if best-fit.fun < 1.e-5:
             break
-    return best, witness, vector, dual, position
+    return best, witness, vector, dual, position, bias
 
 
 def group_inputs(groups, probes):
@@ -84,7 +97,7 @@ def group_inputs(groups, probes):
         raise ValueError("density_groups requires named groups and relative_probes")
     data = {}
     for group in groups.values():
-        if (not isinstance(group, dict) or set(group)-{"probes", "centroid_radius_m"}
+        if (not isinstance(group, dict) or set(group)-{"probes", "centroid_radius_m", "zero_radius_m"}
                 or not isinstance(group.get("probes"), list) or len(group["probes"]) not in (2, 3)):
             raise ValueError("each group needs two or three named probes")
         for name in group["probes"]:
@@ -114,12 +127,24 @@ def group_results(groups, data, specs):
             radius = float(_array(group["centroid_radius_m"], (), "centroid_radius_m"))
             if radius <= 0:
                 raise ValueError("positive centroid radius required")
-        results[name] = _fit([data[p] for p in labels], first, radius)
+        absolute = [data[p][-1] is not None for p in labels]
+        if any(absolute) and not all(absolute):
+            raise ValueError("all group members must use the same observation type")
+        ends = (np.stack([data[p][-1] for p in labels], axis=-1)
+                if all(absolute) else None)
+        zero = np.empty(0)
+        if "zero_radius_m" in group:
+            zero = _array(group["zero_radius_m"], (len(labels),), "zero_radius_m")*1.e9
+            if ends is None or np.any(zero < 0) or not np.isfinite(zero).all():
+                raise ValueError("nonnegative zero radii require absolute readings")
+        results[name] = _fit([data[p][:-1] for p in labels], first, radius, ends, zero)
+        if ends is not None:
+            results[name]["observed_ends_m"] = ends.tolist()
         results[name]["probes"] = labels
     return results
 
 
-def _fit(rows, spec, radius):
+def _fit(rows, spec, radius, endpoints, zero):
     paths, samples, curvature, extra = zip(*rows, strict=True)
     controls = paths[0]["density_controls"]
     fits = [path["bounded_density_fit"] for path in paths]
@@ -141,6 +166,10 @@ def _fit(rows, spec, radius):
     centers = (means @ vertices).reshape(-1, 3)
     masses = [a/n**2 for a in areas for _ in means]
     observed = np.stack([f["observed_change_m"] for f in fits], axis=1)
+    if endpoints is not None:
+        # Even equal contrast weights can have different absolute values.
+        indices = np.arange(indices.size).reshape(indices.shape)
+        observed = endpoints.reshape(-1, len(rows))
     shifts = np.asarray(spec["delay_knots_s"], float)
 
     def average(values):
@@ -153,30 +182,41 @@ def _fit(rows, spec, radius):
                  for row in samples]
         if any(pair is None for row in pairs for pair in row):
             return dict(status="inconsistent tail bounds")
-        low, high = (np.asarray(pairs).transpose(2, 3, 1, 4, 0)-observed)*1.e9
+        bounds = np.asarray(pairs).transpose(2, 3, 1, 4, 0)
+        if endpoints is not None:
+            bounds = bounds.reshape(2, len(shifts), indices.size, *observed.shape)
+        low, high = (bounds-observed)*1.e9
         bending = np.asarray(curvature)
         if complete:
             bending = bending+extra
         bending = bending.transpose(1, 2, 0)*1.e9
+        if endpoints is not None:
+            bending = bending.reshape(indices.size, *observed.shape)
         if not np.isfinite((low, high)).all() or not np.isfinite(bending).all():
             raise ArithmeticError("nonfinite vector residual or curvature")
         trials = []
         for a, b in zip(low, high, strict=True):
             left, right = average(a), average(b)
-            _, weights, _, dual, tilt = _trial(
-                .5*left+.5*right, masses, Fraction(cap), 20, centers, radius_mm)
+            _, weights, _, dual, tilt, bias = _calibrate(
+                .5*left+.5*right, masses, Fraction(cap), 20, centers, radius_mm, zero)
             interval = np.einsum("s,ksgi->gik", np.asarray(weights, float), [left, right])
+            interval += bias[:, None]
             peak = np.linalg.norm(abs(interval).max(2), axis=1).max()
-            trials.append((peak, weights, interval, dual, tilt))
+            trials.append((peak, weights, interval, bias, dual, tilt))
         index = int(np.argmin([trial[0] for trial in trials]))
-        peak, weights, interval, _, _ = trials[index]
+        peak, weights, interval, bias, _, _ = trials[index]
         floors = []
         for i, step in enumerate(np.diff(shifts)):
             floor = max(f[key]["interval_lower_m"][i] for f in fits)*1.e9
+            if endpoints is not None:
+                # A change is the difference of two residuals.
+                floor *= .5
             for *_, dual, tilt in trials[i:i+2]:
                 ends = np.where(dual < 0, high[i:i+2], low[i:i+2])
                 scalar = np.einsum("dvgi,gi->dv", ends, dual)
                 scalar -= np.einsum("vgi,gi->v", bending, abs(dual))*step**2/8
+                if len(zero):
+                    scalar -= abs(dual.sum(axis=0)) @ zero
                 fields = scalar[:, indices]
                 if radius_mm is not None:
                     fields += vertices @ tilt-radius_mm*np.linalg.norm(tilt)
@@ -189,6 +229,7 @@ def _fit(rows, spec, radius):
         return dict(status="bounded", minimum_peak_m=[float(min(floors)*1.e-9), float(peak*1.e-9)],
                     interval_lower_m=(np.array(floors)*1.e-9).tolist(), delay_s=float(shifts[index]),
                     triangle_mass=list(map(str, weights)), residuals_m=(interval*1.e-9).tolist(),
+                    **(dict(zero_shift_m=(bias/1.e9).tolist()) if len(zero) else {}),
                     centroid_offset_m=[float(x/1000) for x in _center(weights, centers)])
 
     result = dict(retained=fit(False))
