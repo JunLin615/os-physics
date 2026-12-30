@@ -35,7 +35,7 @@ def body(yz, depth, shoe, consistent=False, plane=1):
     return C, K.toarray(), nodes
 
 
-def spectral(C, K, ids, contact, dt):
+def spectral(C, K, ids, contact, dt, plate_size=4):
     """Cumulative shoe outflow per joule in each constant source bin."""
     # Reverse the bin dynamics from a zero terminal functional. The
     # time-integrated flow row and the end-state functional act on the
@@ -50,7 +50,7 @@ def spectral(C, K, ids, contact, dt):
         z = -dt*rates
         phi1 = hyp1f1(1., 2., z)
         phi2 = .5*hyp1f1(1., 3., z)
-        out = dt*G[:-4].sum(axis=0) @ U[ids]
+        out = dt*G[:-plate_size].sum(axis=0) @ U[ids]
         terminal = future @ U
         gains.append(U[ids] @ (phi1*terminal+phi2*out))
         future = metric @ (U @ (np.exp(z)*terminal+phi1*out))

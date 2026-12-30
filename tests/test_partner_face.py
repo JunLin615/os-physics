@@ -41,3 +41,26 @@ class Face(unittest.TestCase):
         self.assertLess(pair["change"]["radius_J"], pair["coarse"]["radius_J"])
         with self.assertRaises(ValueError):
             study(paths, plane=0)
+
+    def test_plate_hats_across_internal_edges(self):
+        from benchmarks.shoe_partner_face import remap
+
+        rows = motion(.002, "reset")
+        yz = np.array(rows[0]["yz_m"])
+        fine, P = chart(rows, 5)
+        for ids in rows[0]["local_faces"]:
+            a, b = np.array([.5, .4, .1]), np.array([.05, .35, .6])
+            piece = dict(nodes=ids, centre=.5*(a+b), radius=.5*abs(a-b))
+            centre, radius = remap(yz, piece, 5, fine[0]["yz_m"])
+            np.testing.assert_allclose((centre @ P[:-4, :-4])[ids], piece["centre"])
+            for shape in np.linspace(a, b, 81):
+                v = hat(shape @ yz[ids], 5)
+                self.assertTrue((abs(centre-v) <= radius+1e-14).all())
+
+    def test_different_surface_counts(self):
+        paths = {"run": motion(.002, "reset")}
+        for m in (1, 2):
+            case = study(paths, bins=1, plane=m, plate_plane=3)["cases"]["run"]
+            self.assertLess(case["restriction_J"], 1e-15)
+            self.assertLess(case["restriction_W_K"], 1e-14)
+            self.assertGreater(case["shared_radius_J"], 0.)

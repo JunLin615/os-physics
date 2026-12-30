@@ -37,11 +37,33 @@ def chart(rows, plane):
     return refined, block_diag(basis, np.eye(4))
 
 
-def evaluate(rows, case, loads, bins, order, depth, plane, consistent):
+def remap(yz, piece, plane, nodes):
+    """Enclose each refined P1 weight on one original material triangle."""
+    point = np.asarray(piece["centre"]) @ yz[piece["nodes"]]
+    centre = hat(point, plane)
+    # On either original triangle the absolute changes in normalized
+    # y, z, y-z are exactly the three barycentric changes up to order.
+    distance = (nodes-point)*plane/.01
+    radial = np.maximum(abs(distance).max(axis=1), abs(distance[:, 0]-distance[:, 1]))
+    width = plane*max(piece["radius"])
+    upper = np.clip(1-radial+width, 0., 1.)
+    lower = np.clip(1-radial-width, 0., 1.)
+    return centre, np.maximum(centre-lower, upper-centre)
+
+
+def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_plane, pieces):
     yz = np.asarray(rows[0]["yz_m"])
     if not np.array_equal(rows[0]["local_faces"], [[0, 1, 3], [0, 3, 2]]):
         raise ValueError("expected original diagonal")
     ref, P = chart(rows, plane)
+    plate_yz, plate_faces, B = yz, rows[0]["local_faces"], np.eye(4)
+    if plate_plane > 1:
+        plate_chart, T = chart(rows, plate_plane)
+        B = T[:-4, :-4]
+        plate_yz, plate_faces = plate_chart[0]["yz_m"], plate_chart[0]["local_faces"]
+        P = block_diag(P[:-4, :-4], B)
+        for r in ref:
+            r["partner"]["platen_xyz_m"] = B @ r["partner"]["platen_xyz_m"]
     stride = 2*bins//(len(rows)-1)
     matrices = []
     refined = []
@@ -50,8 +72,7 @@ def evaluate(rows, case, loads, bins, order, depth, plane, consistent):
         for i in range(stride):
             span = (i/stride, (i+1)/stride)
             G = .01*clipped(rows[:j+1], order, interval=span)
-            H = .01*clipped(ref[:j+1], order, interval=span,
-                            plate_faces=rows[0]["local_faces"])
+            H = .01*clipped(ref[:j+1], order, interval=span, plate_faces=plate_faces)
             defect = max(defect, float(abs(P.T @ H @ P-G).max()))
             matrices.append(G)
             refined.append(H)
@@ -59,37 +80,52 @@ def evaluate(rows, case, loads, bins, order, depth, plane, consistent):
     q, r = (np.array([h[key] for h in case["history"]])[:, ids]
             for key in ("source_J", "source_radius_J"))
     source = np.zeros((2*bins, len(P)))
-    source[:, -4:] = q[:, -4:]
+    m = len(B)
+    spread = np.zeros((2*bins, m))
+    if plate_plane == 1:
+        source[:, -m:] = q[:, -4:]
+        spread[:] = r[:, -4:]
+    else:
+        for index, work, piece in pieces:
+            centre, width = remap(yz, piece, plate_plane, plate_yz)
+            source[index, -m:] += work*centre
+            spread[index] += work*width
     for start, point, heat in loads:
-        source[start:start+len(heat), :-4] += np.outer(heat, hat(point, plane))
-    cp, kp, right = body(yz, depth[1], False, consistent)
+        source[start:start+len(heat), :-m] += np.outer(heat, hat(point, plane))
 
-    def response(points, n, contact):
+    def response(points, n, opposite, k, contact):
         cs, ks, left = body(points, depth[0], True, consistent, plane=n)
+        cp, kp, right = body(opposite, depth[1], False, consistent, plane=k)
         C = block_diag(cs, cp) if consistent else np.r_[cs, cp]
-        return spectral(C, block_diag(ks, kp), np.r_[left, len(cs)+right], contact, .001/bins)
+        return spectral(C, block_diag(ks, kp), np.r_[left, len(cs)+right], contact,
+                        .001/bins, plate_size=len(right))
 
-    coarse = response(yz, 1, matrices)
-    fine = response(ref[0]["yz_m"], plane, refined)
+    coarse = response(yz, 1, yz, 1, matrices)
+    fine = response(ref[0]["yz_m"], plane, plate_yz, plate_plane, refined)
+
     def radius(gain):
-        return sum(support(v, w) for v, w in zip(gain[:, -4:], r[:, -4:], strict=True))
+        return sum(support(v, w) for v, w in zip(gain, spread, strict=True))
 
     before, after = float((coarse*q).sum()), float((fine*source).sum())
+    shared = radius(fine[:, -m:]-coarse[:, -4:] @ B.T)
     return dict(work_J=case["work_J"], coarse_J=before, refined_J=after,
-                coarse_radius_J=radius(coarse), refined_radius_J=radius(fine),
-                change_J=after-before, shared_radius_J=radius(fine[:, -4:]-coarse[:, -4:]),
+                coarse_radius_J=sum(support(v, w) for v, w in zip(coarse, r, strict=True)),
+                refined_radius_J=radius(fine[:, -m:]), change_J=after-before,
+                shared_radius_J=shared,
                 restriction_J=float(abs(source @ P-q).max()), restriction_W_K=defect)
 
 
-def study(paths, depth=(2, 2), plane=2, consistent=False, **kwargs):
-    if (type(plane) is not int or plane < 1 or len(depth) != 2
+def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, **kwargs):
+    if (type(plate_plane) is not int or plate_plane < 1
+            or type(plane) is not int or plane < 1 or len(depth) != 2
             or any(type(k) is not int or k < 1 for k in depth)
             or type(consistent) is not bool or kwargs.get("contrast")):
         raise ValueError("positive mesh counts, boolean capacity choice and one contact law required")
     capture = {}
-    data = compare(paths, capture=capture, **kwargs)
+    records = {} if plate_plane > 1 else None
+    data = compare(paths, capture=capture, plate_capture=records, **kwargs)
     cases = {name: evaluate(paths[name], case, capture[name], data["bins"], data["order"],
-                            depth, plane, consistent)
+                            depth, plane, consistent, plate_plane, records[name] if records else None)
              for name, case in data.pop("cases").items()}
     pairs = []
     for pair in data.pop("pairs"):
@@ -101,6 +137,8 @@ def study(paths, depth=(2, 2), plane=2, consistent=False, **kwargs):
             radius = ("shared" if key == "change" else key)+"_radius_J"
             row[key] = dict(value_J=a[field]-b[field], radius_J=a[radius]+b[radius])
         pairs.append(row)
+    if plate_plane > 1:
+        data["plate_plane"] = plate_plane
     return dict(**data, plane=plane, depth=depth, consistent=consistent, cases=cases, pairs=pairs)
 
 
@@ -109,6 +147,7 @@ if __name__ == "__main__":
     parser.add_argument("paths")
     parser.add_argument("--depth", type=int, nargs=2, default=(2, 2))
     parser.add_argument("--plane", type=int, default=2)
+    parser.add_argument("--plate-plane", type=int, default=1)
     parser.add_argument("--consistent", action="store_true")
     parser.add_argument("--rule")
     parser.add_argument("--strip-order", type=int)

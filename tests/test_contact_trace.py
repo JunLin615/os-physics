@@ -110,3 +110,26 @@ class MaterialTrace(unittest.TestCase):
             self.assertNotIn("loss_J_m2", fast)
         with self.assertRaises(ValueError):
             trace(*args, reentry="unknown")
+
+    def test_piece_records(self):
+        yz = np.array([[0., 0.], [1., 0.], [0., 1.]])
+        plate = np.column_stack([np.zeros(3), yz])
+        args = yz, [[0, 1, 2]], [plate, plate*[1., 2., 1.]], [[1., .3, .2]]*2, [.35, .2], 1., 10., .2
+        raw = trace(*args, reentry="reset", last_bins=5, projected=True)
+        row = trace(*args, reentry="reset", last_bins=5, projected=True, allocation_pieces=True)
+        pieces = row.pop("allocation_pieces")
+        self.assertEqual(row, raw)
+        centre = np.zeros((5, 3))
+        radius = np.zeros_like(centre)
+        for record in pieces:
+            i = record["bin"]
+            ids = record["nodes"]
+            centre[i, ids] += record["work_J_m2"]*np.asarray(record["centre"])
+            radius[i, ids] += record["work_J_m2"]*np.asarray(record["radius"])
+            for t in np.linspace(*record["fraction"], 21):
+                actual = .3/(1+t)
+                self.assertLessEqual(abs(actual-record["centre"][1]), record["radius"][1]+1e-15)
+        np.testing.assert_allclose(centre, raw["moving_platen_bins_J_m2"])
+        np.testing.assert_allclose(radius, raw["moving_radius_J_m2"])
+        with self.assertRaises(ValueError):
+            trace(*args, reentry="reset", last_bins=3, allocation_pieces=True)
