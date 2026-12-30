@@ -31,9 +31,9 @@ def compare(model, initial_Pa=None, restart=None, halvings=None, watch_node=None
             raise ValueError("supply at least two distinct positive finite tolerances_Pa")
     minimum = 2 if tolerances_Pa is None else 1
     if first_trials_K is not None:
-        if (not assembly or initial_Pa is not None or restart is not None or halvings is not None
+        if (not assembly or initial_Pa is not None or restart is not None
                 or spec.get("initial_Pa", 0.) != 0.):
-            raise ValueError("first_trials_K requires a fixed assembly grid and zero model pressure, "
+            raise ValueError("first_trials_K requires an assembly without restart and zero model pressure, "
                              "without initial_Pa comparison")
         _require_surface(case, spec)
         n = len(case["structure"]["nodes_m"])
@@ -49,6 +49,10 @@ def compare(model, initial_Pa=None, restart=None, halvings=None, watch_node=None
         if minimum == 1:
             raise ValueError("supply distinct nonnegative initial pressures")
         raise ValueError("supply at least two distinct nonnegative initial pressures")
+    if first_trials_K is not None and halvings is not None:
+        if watch_node is not None or watch_point is not None or limits is not None:
+            raise ValueError("watch and limits settings apply to pressure restart refinement")
+        return _field_grids(case, deepcopy(first_trials_K), halvings)
     watch = None
     if watch_node is not None or watch_point is not None:
         if not assembly or halvings is None:
@@ -85,6 +89,66 @@ def compare(model, initial_Pa=None, restart=None, halvings=None, watch_node=None
         return _compare(case, deepcopy(first_trials_K), tolerances=tolerances_Pa,
                         traces=iteration_traces, seed_key="first_trial_K")[0]
     return _compare(case, initial_Pa, assembly, tolerances=tolerances_Pa, traces=iteration_traces)[0]
+
+
+def _bisect_fields(case):
+    """Insert midpoints while preserving the assembly's physical schedule."""
+    t = np.asarray(case.get("times_s"), float)
+    if (t.ndim != 1 or len(t) < 2 or not np.isfinite(t).all() or t[0] != 0
+            or not np.all(np.diff(t) > 0)):
+        raise ValueError("expected increasing times from zero")
+    grid = np.empty(2*len(t)-1)
+    grid[::2], grid[1::2] = t, t[:-1]+np.diff(t)/2
+    if not np.all(np.diff(grid) > 0):
+        raise ValueError("cannot represent time midpoints")
+    case["times_s"] = grid.tolist()
+
+    def repeat(source, key):
+        values = source.get(key)
+        if values is not None and np.ndim(values):
+            if np.shape(values) != (len(t)-1,):
+                raise ValueError(f"expected one {key} per interval")
+            source[key] = np.repeat(values, 2).tolist()
+
+    for source in [case, *(case.get("additional_sources") or {}).values()]:
+        repeat(source, "power_scale")
+    for bath in [case["stop_feedback"], *case.get("thermal_baths", ())]:
+        repeat(bath, "bath_K")
+    for key, temperatures in case["fixed_K"].items():
+        if np.ndim(temperatures):
+            case["fixed_K"][key] = np.interp(grid, t, temperatures).tolist()
+    for key in ("pose_indices", "snapshot_indices"):
+        if case.get(key) is not None:
+            case[key] = [2*i for i in case[key]]
+
+
+def _field_grids(case, seeds, halvings):
+    """Follow each fixed first guess across independent complete solves."""
+    if type(halvings) is not int or halvings < 1:
+        raise ValueError("positive integer halvings required")
+    levels, changes = [], []
+    for level in range(halvings+1):
+        result, histories = _compare(deepcopy(case), seeds, seed_key="first_trial_K")
+        result.update(times_s=case["times_s"], complete=len(histories) == len(seeds))
+        if level:
+            differences = []
+            for i in sorted(histories.keys() & previous.keys()):
+                coarse = levels[-1]["trials"][i]
+                fine = result["trials"][i]
+                delta = histories[i][::2]-previous[i]
+                step, node = np.unravel_index(abs(delta).argmax(), delta.shape)
+                force = np.subtract(fine["compression_N"][1::2], coarse["compression_N"])
+                heat = np.asarray(fine["heat_J"]).reshape(-1, 2).sum(axis=1)-coarse["heat_J"]
+                differences.append(dict(trial=i, time_s=levels[-1]["times_s"][int(step)],
+                                        node=int(node), signed_K=float(delta[step, node]),
+                                        peak_K=float(abs(delta).max()), peak_N=float(abs(force).max()),
+                                        interval_heat_change_J=heat.tolist(), net_heat_change_J=float(heat.sum())))
+            changes.append(dict(complete=len(differences) == len(seeds), differences=differences))
+        levels.append(result)
+        previous = histories
+        if level < halvings:
+            _bisect_fields(case)
+    return dict(complete=all(row["complete"] for row in levels), levels=levels, changes=changes)
 
 
 def _location(mesh, index, node, point):

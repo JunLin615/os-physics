@@ -59,3 +59,40 @@ class Seeded(unittest.TestCase):
                 compare(data, first_trials_K=fields)
         with self.assertRaises(ValueError):
             compare(data, [0., 1.], first_trials_K=[warm, [300.]*8])
+
+    def test_replay_whole_grids(self):
+        from os_physics.stop_starts import compare
+        data = request(1.5205458326405619, 314.1136748392244)
+        warm = data["stop_feedback"].pop("first_trial_K")
+        data["stop_feedback"]["bath_K"] = [320., 290.]
+        out = compare(data, first_trials_K=[[300.]*8, warm], halvings=1)
+        self.assertTrue(out["complete"])
+        self.assertEqual(out["levels"][1]["times_s"][::2], data["times_s"])
+        change = out["changes"][0]["differences"][1]
+        self.assertLess(change["signed_K"], -14.)
+        self.assertAlmostEqual(change["net_heat_change_J"], sum(change["interval_heat_change_J"]))
+        self.assertEqual(data["stop_feedback"]["bath_K"], [320., 290.])
+
+    def test_bisection_preserves_loads(self):
+        from os_physics.stop_starts import _bisect_fields
+        data = dict(times_s=[0., 1., 3.], fixed_K={"2": [300., 302., 298.]},
+                    additional_sources={"a": dict(power_scale=[1., 3.])},
+                    snapshot_indices=[0, 2], stop_feedback=dict(bath_K=[310., 315.]))
+        _bisect_fields(data)
+        self.assertEqual(data["times_s"], [0., .5, 1., 2., 3.])
+        self.assertEqual(data["fixed_K"]["2"], [300., 301., 302., 300., 298.])
+        self.assertEqual(data["snapshot_indices"], [0, 4])
+        self.assertEqual(data["additional_sources"]["a"]["power_scale"], [1., 1., 3., 3.])
+        self.assertEqual(data["stop_feedback"]["bath_K"], [310., 310., 315., 315.])
+
+    def test_failed_guess_kept_on_each_grid(self):
+        from os_physics.stop_starts import compare
+        data = request(1., 315.)
+        warm = data["stop_feedback"].pop("first_trial_K")
+        data["stop_feedback"]["max_iterations"] = 1
+        out = compare(data, first_trials_K=[[300.]*8, warm], halvings=1)
+        self.assertFalse(out["complete"])
+        for level in out["levels"]:
+            self.assertIn("unresolved", level["trials"][1])
+        self.assertFalse(out["changes"][0]["complete"])
+        self.assertNotIn(1, [r["trial"] for r in out["changes"][0]["differences"]])
