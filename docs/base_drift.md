@@ -2345,3 +2345,46 @@ through the shared-clock response and continuum error remain unresolved.
 将存储的双精度值按分数比较。n=4 时质量、刚度、驱动权重和读出
 最大单项误差约 1.004e−18 kg、1.132e−11 N/m、1.079e−18 kg、
 1.140e−16。尚未计入同钟响应中的误差传播，连续体误差仍未决。
+
+### Propagating assembly discrepancies / 装配差异传播
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_brick_energy
+python -Werror -m benchmarks.base_probe_patch_lag --gain-drift .0001 --endpoint 5e-7 --defect --assembly --parts 4 --slices 64
+```
+
+Let m=1200(h/15)³ kg. Each unit line mass eigenvalue exceeds 2/30,
+so the rational free mass is at least mI by element summation. For
+the piecewise linear support acceleration a starting at zero, let P
+bound ∫‖a‖ by trapezoids and V be its total variation. The rigid load
+dual mass norm is at most √2.4 ‖a‖ by the total mass and Cauchy–Schwarz.
+Apply passive energy estimates to displacement u and its derivative.
+Then ‖u′‖≤v=√(2.4/m)P, ‖u″‖≤b=√(2.4/m)V and ‖u‖≤tv.
+
+Use maximum absolute row sums dM,dK for the symmetric differences and
+Frobenius estimates dF,dr for drive and readout. The stored system's
+error forcing integrated through time T is bounded in Euclidean norm by
+
+    dF P + dM T (b + αv) + dK T (T/2 + β) v.
+
+Multiply by √(rᵀK⁻¹r/(m−dM)) for stored readout r and stiffness K,
+then add dr T v. Positive lag filtering and exposure cannot enlarge
+this uniform estimate. At n=4 it adds 10.70 pm before gain drift.
+None of 256 lag slices survives the six-window test. This is conditional
+on positive definite stored stiffness and exact estimator arithmetic,
+drive application and propagation. No outward rounding or continuum
+bound is supplied.
+
+令 m=1200(h/15)³ kg，单位线质量特征值超过 2/30，单元求和后有理
+自由质量矩阵至少为 mI。支座加速度从零开始，分段线性。P 是模长
+梯形积分，V 是总变差。由总质量和柯西不等式，刚体载荷的质量对偶
+范数不超过加速度模长乘 √2.4。对位移及其导数用耗散能量估计，
+速度、加速度和位移模长分别不超过 v=√(2.4/m)P、b=√(2.4/m)V 和 tv。
+
+质量、刚度差取绝对行和最大值 dM、dK，驱动与测区权重差取
+Frobenius 范数估计 dF、dr。上式约束截至 T 的误差驱动力模长积分。
+用存储的读出 r 和刚度 K 乘 √(rᵀK⁻¹r/(m−dM))，再加 dr T v。
+正滞后与曝光不放大统一估计。n=4 时增益漂移处理前增加 10.70 pm，
+六窗 256 段仍无保留。假定存储刚度正定、估计量计算、驱动施加及
+推进精确。未作向外舍入或连续体误差保证。

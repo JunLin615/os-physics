@@ -20,7 +20,7 @@ def gain_envelope(target, radius, drift):
 
 def study(n=4, p=5, count=128, per_ms=100, gain=(.99, 1.01), tolerance=1e-8,
           offset=.03707, shifts=(-.02, .02), band=(.0049, .0051), parts=4, slices=16,
-          gain_drift=0., clock_drift=0., endpoint=0., defect=False):
+          gain_drift=0., clock_drift=0., endpoint=0., defect=False, assembly=False):
     if (not 0 < gain[0] <= gain[1] < np.inf or not 0 <= tolerance < np.inf
             or not 0 < band[0] < band[1] < np.inf or type(parts) is not int or parts < 1
             or type(slices) is not int or slices < 1):
@@ -34,6 +34,11 @@ def study(n=4, p=5, count=128, per_ms=100, gain=(.99, 1.01), tolerance=1e-8,
     tail = np.asarray(q["window_bound_m"])[indices].ravel()
     if defect:
         tail = np.tile(q["defect"]["total_m"], len(indices))
+    brick = None
+    if assembly:
+        from .base_probe_brick_energy import estimate
+        brick = estimate(n)
+        tail += brick["total_m"]
     if gain_drift:
         target, tail = gain_envelope(target, tail+tolerance, gain_drift)
     fit_tolerance = 0. if gain_drift else tolerance
@@ -78,7 +83,7 @@ def study(n=4, p=5, count=128, per_ms=100, gain=(.99, 1.01), tolerance=1e-8,
     return dict(n=n, p=p, count=count, per_ms=per_ms, gain=list(gain), tolerance_m=tolerance,
                 gain_drift=gain_drift, clock_drift_s=clock_drift,
                 endpoint_s=endpoint, endpoint_margin_m=edge,
-                ritz_defect=meta.get("defect"), q2_defect=q.get("defect"),
+                q2_assembly=brick, ritz_defect=meta.get("defect"), q2_defect=q.get("defect"),
                 offset_s=offset, shifts_s=list(shifts), lag_band_s=list(band), parts=parts,
                 slices=slices, lag_interpolation_m=largest.tolist(), cut_check=q["cut_check"],
                 covered_delay_s=offsets[base[[0, -1]]].tolist(), unresolved=survivors)
@@ -97,6 +102,7 @@ if __name__ == "__main__":
     parser.add_argument("--gain-drift", type=float, default=0.)
     parser.add_argument("--clock-drift", type=float, default=0.)
     parser.add_argument("--endpoint", type=float, default=0.)
+    parser.add_argument("--assembly", action="store_true")
     parser.add_argument("--defect", action="store_true")
     args = vars(parser.parse_args())
     try:
