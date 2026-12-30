@@ -362,3 +362,34 @@ instrument zero and cannot correct an unknown initial temperature field.
 同一测点误差在两参数下共用，常数偏差还在全时段共用。未来绝对温升
 50 K 界未经证实，两尾项独立放宽，任一变换不能保证为正则保留未决。
 未包括舍入和插值之外的未知变化。
+
+### Same locations across both records / 两次共用测点
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.fin_shared ../50ss1.csv ../50ss2.csv
+```
+
+For measured tail means a,b allow a different common datum per record.
+Equal amplitude and fixed channel biases require error at least
+range(b−a)/4. With no channel bias and any shared shape, let z be the
+second amplitude divided by the sum of both nonnegative amplitudes.
+Minimize range((1−z)b−za)/2 at line crossings and endpoints on [0,1].
+This lower bound cancels the common shape. For a specified amplitude
+ratio, bound each site's first-run signal between amplitude times the
+two extreme cosh profiles above. A linear program minimizes maximum
+error with shared sites and optional shared additive channel biases.
+JSON reconstructs the two records from the fitted positions.
+
+For 500 rows and ±1 mm without channel biases, equal amplitudes reach
+the 37.600 mK floor. A post-hoc ratio 1.005017 reaches 3.485 mK at
+the free-shape bound. Tightening to ±.5 mm at that ratio gives 89.128
+mK, or 3.234 mK with ±.1 K fixed biases. Each tail length is refit
+separately. Neither actual offsets nor the physical source ratio follow
+from these fits.
+
+末段两次各有独立公共零点，位置和可选通道偏差共用。等振幅下逐路
+作差消去偏差与形状。无通道偏差时按上式归一振幅求任意形状下界。
+固定振幅比再以线性规划求解，输出位置和回代误差。末 500 行在
+±1 mm 无通道偏差时，等振幅与事后比值 1.005017 各达到 37.600、
+3.485 mK 下界。后者限 ±.5 mm 时需 89.128 mK，另容许 ±.1 K
+固定偏差则只需 3.234 mK。各窗长度分别拟合，不能反推真实偏差或功率比。
