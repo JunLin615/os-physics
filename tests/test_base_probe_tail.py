@@ -89,3 +89,37 @@ class OmittedModes(unittest.TestCase):
         tail = result["relative_probes"]["side"]["candidates"][0]["truncation"]["window_bounds"]
         self.assertAlmostEqual(tail["acceleration_m_s2"], 1.)
         self.assertAlmostEqual(tail["speed_m_s"], 1/np.sqrt(12000.))
+
+    def test_missing_lag_and_window_interaction(self):
+        data = request()
+        probe = data["relative_probes"]["side"]
+        del probe["log"]
+        probe.update(truncation_bound=True, window_bounds=True)
+        w = np.array([[0., .004], [.004, .011], [.011, .033]])
+        shift = np.array([[0., .0001], [.0001, -.0001], [-.0001, -.0001]])
+        tau, step = .005, .0005
+
+        def point(n, t, windows, y=40e-9):
+            probe.update(windows_s=windows.tolist(), readout=dict(
+                tau_s=t, initial_m=y, lag_bounds=True))
+            return run(dict(data, count=n), "base_history")["relative_probes"]["side"]["candidates"][0]
+
+        reduced = point(2, tau, w)
+        tail = reduced["truncation"]
+        self.assertEqual(tail, point(2, tau, w, -1e-6)["truncation"])
+        self.assertEqual(point(3, tau, w)["truncation"]["lag_bounds"]["first_m_s"], [0.]*3)
+        samples = []
+        for t in (tau-step, tau, tau+step):
+            samples.append(np.subtract(point(3, t, w)["predicted_m"], point(2, t, w)["predicted_m"]))
+        bounds = tail["lag_bounds"]
+        self.assertTrue(np.all(abs(samples[2]-samples[0]) <= 2*step*np.array(bounds["first_m_s"])))
+        second = abs(samples[2]+samples[0]-2*samples[1])
+        self.assertTrue(np.all(second <= step**2*np.array(bounds["second_m_s2"])))
+
+        def changes(t):
+            return np.subtract(point(3, t, w+shift)["predicted_m"], point(3, t, w)["predicted_m"])
+
+        mixed = abs(changes(tau-step)-changes(tau))
+        acceleration = (reduced["window_bounds"]["raw_acceleration_m_s2"]
+                        +tail["window_bounds"]["acceleration_m_s2"]+40e-9/(tau-step)**2)
+        self.assertTrue(np.all(mixed <= acceleration*step*abs(shift).mean(axis=1)))

@@ -3488,3 +3488,43 @@ each_endpoint_m_s × (|u|+|v|)。也可只在保留模态泰勒余量上加遗�
 
 4–11 ms 窗两端各向内移动 0.1 ms，前两阶一阶预测 −0.044 nm，
 三阶完整变化 +51.36 nm。遗漏速度余量达 1000 nm，无法据降阶结果定符号。
+
+### Lag and shutter interaction / 滞后与开闭窗交互
+
+Enable `readout.lag_bounds` alongside window_bounds and truncation_bound.
+The additional truncation.lag_bounds gives first and second lag derivative
+bounds of the discarded mean, using zero filter initialization because the
+two predictions share Y. Add the corresponding retained and omitted bounds
+for a full discrete estimate at fixed windows.
+
+For a lag change d and gate shifts u,v compare the gate-induced changes
+at τ+d and τ. Their difference in magnitude is bounded by
+|d| (|u|+|v|) (R+T+|Y|/min(τ,τ+d)²)/2 for both time constants positive.
+Here R is window_bounds.raw_acceleration_m_s2 and T is the acceleration
+in truncation.window_bounds. Differentiating the zero-state filtered
+velocity in τ gives the negative raw acceleration after two unit lags.
+For the initial term the mixed derivative has magnitude
+|Y| |1−x| exp(−x)/τ² ≤ |Y|/τ² with x=t/τ. Integrate both bounds over
+the lag interval and the linear endpoint weights. This is a bound on
+the interaction alone. Include it when summing the two nominal separate
+changes for a joint prediction.
+
+Repeat the inward shifts above at 4.5 ms lag. The full change increases
+from +51.36 to +54.40 nm. With count=2 the interaction allowance is
+100.10 nm (R=0, T=2 m/s²). The sign remains unresolved from the bound.
+
+同时启用 readout.lag_bounds、window_bounds 和 truncation_bound。
+新增 truncation.lag_bounds 给出遗漏均值对滞后的一、二阶导数界。
+两预测共用初值 Y，遗漏滤波项从零出发。固定窗口下相加保留及遗漏
+导数界即可约束全模态结果。
+
+滞后改变 d，开闭窗移动 u、v。分别在 τ+d 和 τ 下计算移窗变化，
+两变化之差的绝对值不超过 |d| (|u|+|v|) (R+T+|Y|/min(τ,τ+d)²)/2，
+两时间常数须为正。R 取 window_bounds.raw_acceleration_m_s2，T 取
+truncation.window_bounds 中的加速度界。零初值滤后速度对 τ 求导，
+等于原加速度经两次单位滞后后取负。初值项混合导数绝对值为
+|Y| |1−x| exp(−x)/τ² ≤ |Y|/τ²，x=t/τ。沿滞后区间及线性端点权积分
+即得交互项界。用标称点的两项单独变化相加预测联合变化时还须计入此项。
+
+上述收窗在 4.5 ms 滞后下复算，全模态变化由 +51.36 增至 +54.40 nm。
+取前两阶，R=0、T=2 m/s²，交互余量 100.10 nm，仅凭界仍无法定符号。
