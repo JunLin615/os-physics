@@ -78,6 +78,15 @@ and `replay`. Keep private inputs and results outside public repositories.
 应与该标量一致。示例判据检验可重复性，不代表模型误差。退出码 0 表示通过，
 1 表示读数超差，2 表示输入错误。不会覆盖已有文件，私有工况请保存在仓库外。
 
+The inclusive absolute comparison uses the exact difference of the parsed
+integers and binary floats. Use `within` for the decision. The displayed
+`difference` may round to the limit even on failure (1 minus −2⁻⁵⁴ at a
+limit of 1), or be null on float overflow. Decimal parsing still rounds.
+
+读数按解析后的整数和二进制浮点数精确作差，绝对值等于容差时通过。
+显示差值可能舍入至门槛（如 1 减 −2⁻⁵⁴，门槛 1，实际超差），
+浮点溢出时为 null。以 `within` 判定。十进制解析仍有舍入。
+
 ### Replay fitted parameters and dynamic studies · 标定与动态研究复核
 
 ```sh
