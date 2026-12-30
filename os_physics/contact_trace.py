@@ -13,6 +13,33 @@ def _project(s, cap):
     return np.asarray(_on_disk(s/norm, cap)) if norm > cap else s
 
 
+def _store(shear, cap, stiffness, changes, leg, fraction):
+    """Store an admissible floating sample even when hypot rounds down to cap."""
+    from fractions import Fraction as Q
+
+    def squared(s):
+        return sum(Q(float(x))**2 for x in s)
+
+    def outside(s):
+        return squared(s) > Q(float(cap))**2
+
+    if not outside(shear):
+        return shear
+    # Projection already ran. Only repair the rounding of its result.
+    if math.hypot(*shear) > cap:
+        raise ArithmeticError("unprojected shear before storage")
+    value = shear.copy()
+    for _ in range(4):
+        i = int(np.argmax(abs(value)))
+        value[i] = math.nextafter(value[i], 0.)
+        if not outside(value):
+            removed = (squared(shear)-squared(value))/(2*Q(float(stiffness)))
+            changes.append(dict(removed_storage_J_m2=float(removed), leg=leg, fraction=float(fraction), cap_Pa=float(cap),
+                                raw_Pa=shear.tolist(), stored_Pa=value.tolist()))
+            return value
+    raise ArithmeticError("unresolved disk rounding")
+
+
 def _envelope(bary, left, right):
     """Centre and allocation radius under exact projected affine motion.
 
@@ -183,7 +210,7 @@ def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
 def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
           kn_Pa_m, kt_Pa_m, mu, *, reentry, steps=1, work=True, last_bins=None,
           projected=False, allocation_pieces=False, work_moments=False,
-          chord_inputs=False):
+          chord_inputs=False, disk_storage=False):
     """Replay affine vertex steps, using the shoe reference area for stresses.
 
     The platen chart must be injective throughout. Start from the projected
@@ -195,7 +222,12 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
     work_moments optionally bounds mean piece time (normalized within
     the piece) and mean barycentrics, without changing the allocation.
     Set chord_inputs to retain the raw affine trial for an independent work audit.
+    disk_storage checks the exact disk before passing each stress onward
+    and records any inward rounding of a projected floating endpoint.
     """
+    if type(disk_storage) is not bool:
+        raise ValueError("disk_storage must be boolean")
+    changes = []
     if type(chord_inputs) is not bool or (chord_inputs and not work_moments):
         raise ValueError("chord inputs require work moments")
     if type(work_moments) is not bool or (work_moments and not allocation_pieces):
@@ -261,6 +293,8 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
         if entering and reentry == "reset":
             shear = np.zeros(2)
         shear = _project(shear, cap[0])
+        if disk_storage:
+            shear = _store(shear, cap[0], kt_Pa_m, changes, j, t[0])
 
         def record(kind, fraction):
             edges.append(dict(leg=j, fraction=float(fraction), kind=kind,
@@ -286,6 +320,8 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                     travel, heat = r["slip_m"], r["loss_J_m2"]
                     if heat > 0.:
                         onset = r["onset"]
+            if disk_storage:
+                shear = _store(shear, b, kt_Pa_m, changes, j, t[l+1])
             if work:
                 slip[j] += travel
                 weight = .5*(shape[l]+shape[l+1])
@@ -342,6 +378,8 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
         if after and after["face"] is None:
             record("exit", t[-1])
     result = dict(edges=edges, shear_Pa=shear.tolist() if spans[-1][2] is not None else None)
+    if disk_storage:
+        result["storage_changes"] = changes
     if work:
         result.update(slip_m=slip.tolist(), platen_weights_J_m2=loss.tolist(),
                       loss_J_m2=loss.sum(axis=1).tolist())

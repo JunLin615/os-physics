@@ -38,14 +38,14 @@ def _classify(relative, ref, faces, limit, interval, depth):
 
 
 def solve(*, platen_reference_yz_m, faces, platen_xyz_m, point_xyz_m, point_reference_yz_m,
-          kn_Pa_m, kt_Pa_m, mu, pair_limit_m, reentry, bins, steps=1, depth=4):
+          kn_Pa_m, kt_Pa_m, mu, pair_limit_m, reentry, bins, steps=1, depth=4, disk_storage=False):
     """Attribute last-leg friction loss after replaying all preceding legs."""
     if (type(pair_limit_m) not in (int, float) or not 0 < pair_limit_m < np.inf
             or type(depth) is not int or not 0 <= depth <= 30):
         raise ValueError("positive finite material offset and depth 0 through 30 required")
     data = trace(platen_reference_yz_m, faces, platen_xyz_m, point_xyz_m, point_reference_yz_m,
                  kn_Pa_m, kt_Pa_m, mu, reentry=reentry, steps=steps, last_bins=bins,
-                 projected=True, allocation_pieces=True, work_moments=True, chord_inputs=True)
+                 disk_storage=disk_storage, projected=True, allocation_pieces=True, work_moments=True, chord_inputs=True)
     relative = _exact(platen_xyz_m[-2:])-_exact(point_xyz_m[-2:])[:, None]
     ref = _exact(platen_reference_yz_m)-_exact(point_reference_yz_m)
     ids = np.asarray(faces)
@@ -73,5 +73,6 @@ def solve(*, platen_reference_yz_m, faces, platen_xyz_m, point_xyz_m, point_refe
                     full_span_over=sum(p["full_span_over"] for p in parts))
 
     parts = [p for group in groups for p in group]
-    return dict(**summary(parts), trace_loss_J_m2=data["loss_J_m2"][-1],
+    extra = {"storage_changes": data["storage_changes"]} if disk_storage else {}
+    return dict(**extra, **summary(parts), trace_loss_J_m2=data["loss_J_m2"][-1],
                 bins=[dict(**summary(group), pieces=group) for group in groups])

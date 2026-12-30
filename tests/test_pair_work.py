@@ -48,3 +48,28 @@ class PairWork(unittest.TestCase):
         for overrides in (dict(depth=True), dict(pair_limit_m=0), dict(bins=0)):
             with self.assertRaises(ValueError):
                 solve(dict(self.case, **overrides))
+
+    def test_exact_disk_storage(self):
+        from fractions import Fraction as Q
+        from math import hypot
+        self.case.update(point_xyz_m=[[.125,0,0],[.125,.375,.5]], point_reference_yz_m=[0,0],
+                         kt_Pa_m=16.)
+        old = solve(self.case)
+        new = solve(dict(self.case, disk_storage=True))
+        def checks(r):
+            return [p["stroke_check"]["status"] for b in r["bins"] for p in b["pieces"]]
+        self.assertIn("outside_initial_disk", checks(old))
+        self.assertNotIn("outside_initial_disk", checks(new))
+        self.assertNotIn("storage_changes", old)
+        self.assertTrue(new["storage_changes"])
+        for c in new["storage_changes"]:
+            raw, stored = c["raw_Pa"], c["stored_Pa"]
+            before = sum(Q(x)**2 for x in raw)
+            after = sum(Q(x)**2 for x in stored)
+            self.assertEqual(hypot(*raw), c["cap_Pa"])
+            self.assertGreater(before, Q(c["cap_Pa"])**2)
+            self.assertLessEqual(after, Q(c["cap_Pa"])**2)
+            self.assertEqual(float((before-after)/32), c["removed_storage_J_m2"])
+        self.assertAlmostEqual(new["work_J_m2"], .625-1/16)
+        with self.assertRaises(ValueError):
+            solve(dict(self.case, disk_storage=1))
