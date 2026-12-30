@@ -24,11 +24,12 @@ def segments(ages, peak, windows):
 
 
 def shared_margin(fixed, split_rows, times, ages, costs, peak, windows, energy_J, divisions,
-                  holdout_s=None):
+                  holdout_s=None, *, observed=None):
     """Lower bound extra K per reading. Input rows include independent spill costs."""
     energy = F(energy_J)
     if energy <= 0 or type(divisions) is not int or divisions < 1:
         raise ValueError("need positive energy and tangent divisions")
+    windows = tuple(windows)
     bins = [list(segments(row, peak, windows)) for row in ages]
     groups = list(permutations((0, 0, 1, 1), 2))
     if (len(bins) != 2 or len(split_rows) != len(groups)*len(times)
@@ -73,14 +74,44 @@ def shared_margin(fixed, split_rows, times, ages, costs, peak, windows, energy_J
         raise ValueError("expected nonempty target times within the schedule")
     for r, (v, rhs) in enumerate(split_rows):
         q, j = divmod(r, len(times))
+        if observed is not None and times[j] in targets:
+            continue
         vec = v[:-1]+[0]*(size-width)
         vec[-1] = -2 if times[j] in targets else 0
         for i in groups[q]:
             vec[indices[i, j]] -= costs[i][j]
             rhs -= costs[i][j]
         rows.append((vec, rhs))
-    fit = optimize(rows, 128)
     result = dict(tangent_divisions=divisions, bins_per_model=list(map(len, bins)))
-    if fit is None:
-        return dict(result, unresolved="infeasible or no verified shared energy optimum")
-    return dict(result, extra_radius_K=_range([fit[-1]]), conditionally_separated=fit[-1] > 0)
+
+    def solve(extra):
+        fit = optimize(rows+extra, 128)
+        if fit is None:
+            return dict(unresolved="infeasible or no verified shared energy optimum")
+        return dict(extra_radius_K=_range([fit[-1]]), conditionally_separated=fit[-1] > 0)
+
+    if observed is None:
+        return dict(result, **solve([]))
+
+    # Replace all free held-out pair differences with signed residuals
+    # at supplied temperatures. The same bins also govern retained rows.
+    values, predictions, radii = observed
+    if targets != set(values) or len(predictions) != 4 or len(radii) != 2:
+        raise ValueError("expected both model grids and matching withheld observations")
+    residuals = [[], []]
+    for k, grid in enumerate(predictions):
+        i = k//2
+        for j, (t, v, radius) in enumerate(zip(times, grid, radii[i], strict=True)):
+            if t not in targets:
+                continue
+            if v[-1] or not 0 <= radius < float("inf"):
+                raise ValueError("need a free objective and nonnegative finite error")
+            for s in (-1, 1):
+                vec = [s*x for x in v[:-1]]+[0]*(size-width)
+                vec[-1] = -1
+                vec[indices[i, j]] = -costs[i][j]
+                rhs = F(radius)-costs[i][j]+s*F(values[t])
+                residuals[i].append((vec, rhs))
+    return dict(result, observed_change_K=[dict(time_s=t, value_K=x) for t, x in values.items()],
+                by_hypothesis=[solve(group) for group in residuals],
+                together=solve(residuals[0]+residuals[1]))

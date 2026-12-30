@@ -608,6 +608,9 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                 fixed, split_rows, p["times_s"], holdout_s)
                         if observations_K is not None:
                             radii = [[radius+pulse_cost+c for c in row] for row in costs]
+                            if shared_spill is not None:
+                                local["shared_observed_holdout"] = shared_margin(
+                                    *inputs, holdout_s, observed=(observations_K, predictions, radii))
                             local["observed_holdout"] = observed_holdout(
                                 fixed, split_rows, p["times_s"], [predictions[:2], predictions[2:]],
                                 radii, observations_K)

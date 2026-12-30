@@ -3028,3 +3028,18 @@ not be jointly attainable. No measured data are involved.
 原上限限制误差半径，原零误差保持为零。N 翻倍时保留原有约束。仅核实的
 正下界支持条件分离。空间分布、误差符号和实际滤波温度响应未必可同时
 实现。仅为合成计算。
+
+With the same two windows and 10 nJ limit, set `--shared-spill 16`
+and replace `--holdout-s .02` with
+`--observed-change .02 .391 --observed-change .06 .453`.
+In `shared_observed_holdout` the retained samples and specified changes
+share the same energy variables within each model. Report the extra
+reading radius in K separately for each hypothesis and jointly. A
+positive lower bound excludes that fit under the retained constraints.
+Separate minima may use different calibrations or allocations. These
+illustrative numbers are synthetic, and overlap cannot establish a fit.
+
+在同一双窗及 10 nJ 条件下改用 16 条切线和上述两个指定留出温差。
+同一假设的保留读数和指定温差共用各段能量。分别及联合报告所需附加
+半径（K）。正下界在保留集约束下排除相应拟合。分开最小时校准及
+能量分配可能不同。仅为合成输入，外界重叠仍未决。
