@@ -1,0 +1,10 @@
+{
+  "kind": "axial_bank",
+  "source": "Synthetic one-parameter change in three free expansions",
+  "offset_m": [-0.01, 0, 0.01],
+  "local_N_m": [2e8, 2e8, 2e8],
+  "support_N_m": 4e8,
+  "torsion_Nm_rad": 10000,
+  "free_overlap_m": [-5e-7, -1e-7, 7e-7],
+  "overlap_sweep_m": [1e-7, 1.4e-6, 2e-7]
+}

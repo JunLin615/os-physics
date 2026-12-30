@@ -48,7 +48,7 @@ class Crosshead:
                     spring_energy_J=float(.5*(forces@(self.H@forces))))
 
 
-def solve(*, source, offset_m, local_N_m, support_N_m, torsion_Nm_rad, free_overlap_m, overlap_modes_m=None):
+def solve(*, source, offset_m, local_N_m, support_N_m, torsion_Nm_rad, free_overlap_m, overlap_modes_m=None, overlap_sweep_m=None):
     """Positive overlap closes a stop. Local stiffness includes axial rod compliance."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the support and free overlap source")
@@ -61,4 +61,10 @@ def solve(*, source, offset_m, local_N_m, support_N_m, torsion_Nm_rad, free_over
     if overlap_modes_m is not None:
         from ._crosshead_margin import margin
         result["contact_margin"] = margin(head, free, forces, overlap_modes_m)
+    if overlap_sweep_m is not None:
+        from ._crosshead_margin import sweep
+        direction = _vector(overlap_sweep_m, "overlap_sweep_m")
+        if len(direction) != len(free):
+            raise ValueError("give a signed sweep increment for each stop")
+        result["sweep"] = sweep(head, free, direction)
     return result
