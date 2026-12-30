@@ -9,7 +9,10 @@ from .fixture_live import stations
 from .fixture_perturbation import compare, study
 
 
-AXES = (*MESH_AXES, "front_depth")
+JOINT = {"coupled_layers": ("thermal_layers", "mechanical_layers"),
+         "coupled_plane": ("thermal_plane", "mechanical_plane"),
+         "coupled_all": MESH_AXES}
+AXES = (*MESH_AXES, "front_depth", *JOINT)
 
 
 def redistribute(counts, energy):
@@ -61,11 +64,12 @@ def cross(axis, *, counts=(1, 1, 1, 1), substeps=1, energy=1.e-7, mass="consiste
     for factor, names in ((1, ("base", "time")), (2, ("space", "both"))):
         size = list(counts)
         local_depth = depth
-        if axis == "front_depth":
-            # Bisect only the temporal Robin operator's active front.
+        if axis == "front_depth" or axis in JOINT:
+            # One more active-front bisection on the refined trajectory.
             local_depth += factor-1
-        else:
-            size[MESH_AXES.index(axis)] *= factor
+        if axis != "front_depth":
+            for direction in JOINT.get(axis, (axis,)):
+                size[MESH_AXES.index(direction)] *= factor
         p, n = size[:2]
         pulse = redistribute((10*p, 2*p, n), energy)
         run = study("P1", *size, trilinear=True, include_temperature=True, heater_W=1.e-5,

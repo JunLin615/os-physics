@@ -3073,3 +3073,33 @@ stored interpolants only. This does not certify clock hardware.
 一个违规见证才判失效。利用嵌套性二分，中点未决时保留原括区。
 严格负、正、负模式在 8.034286 至 8.034363 ns 之间因 16 步档
 失去一致性。精度只对已存插值有效，不能据此认证时钟硬件。
+
+### Joint front and grid changes / 活动前沿与两场联合加密
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for a in coupled_layers thermal_layers mechanical_layers front_depth; do
+  python -m benchmarks.fixture_pulse_exposure "$a" --substeps 1 --window 5e-7 1.5e-6 > "../$a.json"
+done
+python -m benchmarks.fixture_joint_gate 4.9e-7 5.1e-7 1e-6 1.01e-6 ../coupled_layers.json ../thermal_layers.json ../mechanical_layers.json ../front_depth.json
+```
+
+`coupled_layers` doubles both thermal and mechanical thickness counts
+and adds one active-front bisection, preserving the physical pulse.
+Use `coupled_plane` with both plane axes instead, or `coupled_all` with
+all four mesh axes. Include `front_depth` in every comparison. To check
+damping repeat the entire set with e.g. `--alpha-per-s 635.18 --beta-s 1.02558e-6`.
+For each time resolution (`base`, `time`), subtract the sum of the
+isolated changes from the joint change at matching knots, then bound
+the mean in nrad over one shared trigger and width box. The result
+includes every mixed spatial effect, without separating their orders.
+It concerns the stored interpolants only. Keep failed solves, unresolved
+extrema and the 20 nrad decision open.
+
+`coupled_layers` 同时加倍热场、力学厚度层数，活动前沿增加一级二分，
+保持物理脉冲。也可改用 `coupled_plane` 配两项面内方向，或
+`coupled_all` 配四项网格方向，均须保留 `front_depth` 单项。整套重跑
+时可加上述瑞利阻尼。分别对两档时间步，在相同节点用联合变化减去
+单独变化之和，再在同一触发与宽度范围内包围平均倾角差（nrad）。
+结果含所有空间混合项，未区分阶次。仅限所存插值。求解失败、未决
+极值和 20 nrad 判断继续保留。
