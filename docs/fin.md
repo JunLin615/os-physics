@@ -422,3 +422,24 @@ sensor. No assertion of attainable extremes or measured precision.
 初态不随此误差改变。各贡献已计入总半径，额外的物理边界误差才用
 boundary_error_K。合成例 5 秒时杆温和远路示值分别增加约 0.06689
 和 0.04180 K 的误差半径。
+
+### Exposures between knots / 跨结点曝光
+
+```sh
+python -c 'import json; x=json.load(open("examples/fin.json")); x["thermometer"]["windows_s"]=[[1.23,4.56],[3,6]]; print(json.dumps(x))' | os-physics - --fields thermometer/windows
+```
+
+Each pair gives start and end times in seconds inside the history.
+Windows may overlap and need not follow the material clock ticks.
+The example means are 300.347848 and 300.705676 K. Insert the union
+of edges in the continuous thermometer calculation, retaining each
+original segment's boundary slope for lag inversion. Average the
+subinterval means and radii using positive duration weights. Additional
+cuts can affect the tightness of the bounds. The original material
+history, sampled indications and original interval means are unchanged.
+The windows use exact times and rectangular weights.
+
+按起止时刻输入曝光窗，单位秒，需完全位于记录内。允许重叠和非整数
+计数时刻。连续探头计算插入各窗边界，反算滞后时保留原分段斜率，
+再按时长加权各段均值和误差半径。分段可影响界的松紧度。原杆温、
+探头示值和原区间均值保持不变。仅计确定时刻的矩形曝光。

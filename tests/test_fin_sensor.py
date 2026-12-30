@@ -145,3 +145,31 @@ class FinSensor(unittest.TestCase):
                     self.assertGreater(max(case["indication_radius_K"]), .2)
         with self.assertRaises(ValueError):
             run(t*0., indication_error_K=.1, indication_start_error_K=.2)
+
+    def test_free_windows_preserve_ticks(self):
+        windows = [[.25, 1.93], [.12, .18], [0., 2.], [.25, 1.93]]
+        t = np.array([0., .1, .6, 2.])
+        probe = dict(lag_s=.2, initial_K=299.6, modes=256)
+        args = (t, 300+2*t, 1., .4, 1., .5, 304+2*t, 300.)
+        original = solve(*args, clock_Hz=10, thermometer=probe)
+        result = solve(*args, clock_Hz=10, thermometer=dict(probe, windows_s=windows))
+        rows = result["thermometer"].pop("windows")
+        self.assertEqual(result, original)
+        self.assertEqual(rows[0], rows[-1])
+        for (left, right), row in zip(windows, rows, strict=True):
+            self.assertLess(abs(299.6+left+right-row["mean_K"]), row["radius_K"])
+
+    def test_window_radii_and_domain(self):
+        t = np.array([0., 1., 3.])
+        def run(windows):
+            return solve(t, 300+t, 1., .5, .1, .3, 300., 300., boundary_lag_s=.1,
+                         ambient_error_K=[.3, .2, .1], indication_error_K=.1,
+                         thermometer=dict(lag_s=.2, initial_K=301., windows_s=windows))["thermometer"]
+        for windows in ([[0., 1.], [1., 3.]], [[0., 2.], [2., 3.]]):
+            rows = run(windows+[[0., 3.]])["windows"]
+            for key in ("mean_K", "radius_K"):
+                self.assertAlmostEqual(sum((r["end_s"]-r["start_s"])*r[key] for r in rows[:2]),
+                                       3*rows[-1][key])
+        for bad in ([], [[0., 4.]], [[1., 1.]], [[-1., 0.]], [0., 1.]):
+            with self.assertRaises(ValueError):
+                run(bad)
