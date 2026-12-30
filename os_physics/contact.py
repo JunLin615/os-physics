@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from .frame import _assemble, _array, _indices
+from .frame import _assemble, _array, _indices, _member_results, _section_requests
 
 
 def _pair(size, node, normal, kn_N_m, kt_N_m, mu, other=None, gap_m=0, preload_N=0):
@@ -77,18 +77,25 @@ def _support_step(motion, resolved, free, size):
 
 
 def solve(nodes_m, elements, fixed=(), contacts=(), load_steps=(), gravity_m_s2=(0, 0),
-          max_iterations=50, tolerance=1e-8, anchors=None, support_steps_m_rad=None):
+          max_iterations=50, tolerance=1e-8, anchors=None, support_steps_m_rad=None,
+          member_forces=False):
     """Solve absolute load steps with optional absolute motion on fixed axes.
 
     Each support step maps anchor names to [x, y, rz] or lists these values
     for all nodes. Relative contact motion uses the resulting total field.
+    Request member_forces or specify fibre_y_m on members to recover
+    member actions and stresses after each converged load step.
     """
     if not contacts or not load_steps:
         raise ValueError("provide at least one contact and one load step")
     if (type(max_iterations) is not int or max_iterations < 1
             or not np.isfinite(tolerance) or tolerance <= 0):
         raise ValueError("positive integer max_iterations and positive tolerance required")
-    K, _, base, free, _, resolved, springs = _assemble(
+    if type(member_forces) is not bool:
+        raise ValueError("member_forces must be boolean")
+    elements, fibres = _section_requests(elements)
+    recover = member_forces or any(y is not None for y, _ in fibres)
+    K, _, base, free, records, resolved, springs = _assemble(
         nodes_m, elements, fixed, None, gravity_m_s2, anchors)
     if support_steps_m_rad is not None:
         if (not isinstance(support_steps_m_rad, (list, tuple, np.ndarray))
@@ -145,4 +152,6 @@ def solve(nodes_m, elements, fixed=(), contacts=(), load_steps=(), gravity_m_s2=
                             spring_N_Nm=(-springs*u).reshape(-1, 3).tolist(),
                             reaction_N_Nm=res.reshape(-1, 3).tolist(),
                             contacts=states, iterations=iteration, residual=float(error)))
+        if recover:
+            history[-1].update(_member_results(nodes_m, elements, fibres, records, gravity_m_s2, u))
     return dict(history=history, anchors=resolved)

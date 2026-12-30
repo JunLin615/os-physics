@@ -159,9 +159,7 @@ def _fibres(element, xy, T, gravity, forces, y_pair, stations):
                 min_Pa=float(stress.min()), max_Pa=float(stress.max()))
 
 
-def solve(nodes_m, elements, fixed=(), loads=None, gravity_m_s2=(0, 0), modes=0,
-          anchors=None):
-    """Solve static equilibrium and optionally undamped unstressed modes."""
+def _section_requests(elements):
     elements = [dict(element) for element in elements]
     fibres = []
     for element in elements:
@@ -170,6 +168,27 @@ def solve(nodes_m, elements, fixed=(), loads=None, gravity_m_s2=(0, 0), modes=0,
         if "stations" in element and "fibre_y_m" not in element:
             raise ValueError("stations requires fibre_y_m")
         fibres.append((element.pop("fibre_y_m", None), element.pop("stations", ())))
+    return elements, fibres
+
+
+def _member_results(nodes_m, elements, fibres, records, gravity_m_s2, u):
+    """Recover local actions and requested cuts at an equilibrated displacement."""
+    ends, stress, sections = [], [], []
+    xy = np.asarray(nodes_m, dtype=float)
+    gravity = np.asarray(gravity_m_s2, dtype=float)
+    for element, (y, stations), (dofs, T, k, f, area) in zip(elements, fibres, records):
+        forces = k @ (T @ u[dofs]) - f
+        ends.append(forces.tolist())
+        sections.append(None if y is None else _fibres(
+            element, xy[dofs[::3]//3], T, gravity, forces, y, stations))
+        stress.append(float((forces[3] - forces[0]) / (2*area)))
+    return dict(axial_stress_Pa=stress, local_end_N_Nm=ends, sections=sections)
+
+
+def solve(nodes_m, elements, fixed=(), loads=None, gravity_m_s2=(0, 0), modes=0,
+          anchors=None):
+    """Solve static equilibrium and optionally undamped unstressed modes."""
+    elements, fibres = _section_requests(elements)
     K, M, F, free, records, resolved, springs = _assemble(
         nodes_m, elements, fixed, loads, gravity_m_s2, anchors)
     if type(modes) is not int or not 0 <= modes <= free.size:
@@ -186,18 +205,9 @@ def solve(nodes_m, elements, fixed=(), loads=None, gravity_m_s2=(0, 0), modes=0,
             raise ValueError("nonpositive eigenvalue, check supports and scaling")
         frequency = (np.sqrt(w2) / (2*np.pi)).tolist()
         shapes[:, free] = v.T
-    ends, stress, sections = [], [], []
-    xy = np.asarray(nodes_m, dtype=float)
-    gravity = np.asarray(gravity_m_s2, dtype=float)
-    for element, (y, stations), (dofs, T, k, f, area) in zip(elements, fibres, records):
-        forces = k @ (T @ u[dofs]) - f
-        ends.append(forces.tolist())
-        sections.append(None if y is None else _fibres(
-            element, xy[dofs[::3]//3], T, gravity, forces, y, stations))
-        stress.append(float((forces[3] - forces[0]) / (2*area)))
     return dict(displacement_m_rad=u.reshape(-1, 3).tolist(),
                 reaction_N_Nm=reaction.reshape(-1, 3).tolist(),
                 anchors=resolved, spring_N_Nm=(-springs*u).reshape(-1, 3).tolist(),
-                axial_stress_Pa=stress, local_end_N_Nm=ends, sections=sections,
+                **_member_results(nodes_m, elements, fibres, records, gravity_m_s2, u),
                 frequency_Hz=frequency,
                 mode_shapes=shapes.reshape(modes, len(nodes_m), 3).tolist())

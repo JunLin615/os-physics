@@ -119,3 +119,54 @@ endpoint slip law. Refine steps at closure and reversal.
 支座回零后梁端仍在 +0.5 µm，根部反力 −0.5 N。输出已含支座运动。
 配对接触取两节点相对位移，接地接触和接地弹簧仍以实验台为基准。
 沿用准静态固定法向、步末滑移更新，闭合与反向附近需细化步长。
+
+## Member loads and stress during assembly / 装配过程中的杆件载荷与应力
+
+Check how seating, pulling and lifting a bracket change the root stress
+in [the synthetic example](../examples/contact_stress.json).
+
+```sh
+os-physics examples/contact_stress.json --fields history/1/sections/0/normal_Pa,history/2/sections/0/max_Pa
+```
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+
+case = json.loads(Path("examples/contact_stress.json").read_text())
+for step in solve(case)["history"]:
+    section = step["sections"][0]
+    print(step["contacts"][0]["state"], section["min_Pa"], section["max_Pa"])
+```
+
+Set `member_forces: true` to report `local_end_N_Nm` and
+`axial_stress_Pa` in element order at every converged step. Each end
+has local [Fx, Fy, Mz]. Axial stress is the member mean, positive in
+tension. For combined bending and axial stress give `fibre_y_m` and
+optional `stations` on any element, following the [frame conventions](frame.md).
+This enables member forces automatically. In `sections`, elements without
+fibres have null entries. Gravity, pretension, thermal strain and imposed
+clamp motion enter through the same equilibrium. No additional contact
+loads need to be applied. Omit both requests for the original compact history.
+
+The 20 × 50 mm rectangular beam seats at 1 N normal force. Under a 2 N
+pull the sliding contact opposes 0.5 N, leaving 1.5 N axial tension and
+1 N·m root bending. The lower and upper fibres carry +121.5 and −118.5 kPa.
+The final 2 N upward load opens the stop and doubles the bending moment.
+These are nominal beam stresses. Contact pressure, local stress concentrations
+and peaks between load steps require separate evaluation.
+
+上例依次预紧、水平拉动、向上抬起。设置 `member_forces: true` 可在每个
+收敛步按单元顺序读取局部两端作用量 `local_end_N_Nm`（每端为 Fx、Fy、Mz）
+和受拉为正的平均轴向应力 `axial_stress_Pa`。要合并弯曲和轴向应力，
+按[平面框架约定](frame.md)在关注的单元给出 `fibre_y_m` 和可选 `stations`，
+即自动开启杆端力输出。未指定边缘的单元在 `sections` 中为 null。
+平衡中已有重力、预紧、热应变与夹具位移，不要重复施加接触载荷。
+两项请求都省略时保留原有精简历程。
+
+合成矩形梁截面为 20 × 50 mm，预紧后法向力 1 N。水平拉力 2 N 中，
+滑动摩擦抵消 0.5 N，余下轴向拉力 1.5 N。根部弯矩 1 N·m，上下边缘
+应力分别为 −118.5 和 +121.5 kPa。末步向上施加 2 N，支承脱开，
+根部弯矩加倍。输出为梁的名义应力，接触压强、局部应力集中及步间峰值
+需另行评估。
