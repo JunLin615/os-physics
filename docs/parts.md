@@ -824,3 +824,25 @@ accuracy is certified.
 原积分与重分积分分别为 0.326248、0.326274 N s。改用 --layers 2
 得 0.326432、0.326453 N s。相同端点活动集可能漏掉中间往返，
 外端过零可能因舍入落在窗外。未认证事件完备、冲量精度或体网格收敛。
+
+### Frozen active branches / 固定活动分支
+
+Run `python -m benchmarks.stop_paths --layers 1 2 3`. For the same bar,
+condense the detached stiffness to the sample compliance H. In squared
+time offset q from 4.375 s, each free excess falls by 24 nm per s².
+For active springs D, solve (I + H D) d = free(q) for intercept and
+slope. Descend from detachment to q=0, adding springs at the largest
+remaining positive root. Integrate each resulting quadratic in time
+on both sides of the peak. Inspect sign_defect_m for active samples
+at the outer edge. Nonmonotone slopes and unordered events stay
+unresolved. Near simultaneous events can defeat floating point
+ordering even at zero corner load. This shares the assembly and
+spatial quadrature with the direct solver.
+
+同一热胀杆以 4.375 s 为中心，两侧按时间差平方延续。各点自由超程
+斜率为 −24 nm/s²。消去体自由度后固定活动集解截距和斜率，逐次加入
+下一过零点，按原时间分段解析积分。输出外端活动点符号缺陷。斜率
+非负或次序冲突保留未决，零角点力下近同时事件也可能无法排序。
+本例右上角单层第 10 点在约 4.09270663 s 进入。四角 0.5 N 轴向力
+分别计算，一层最大冲量在 (y,z)=(10,0) mm，二、三层移至 (0,0) mm。
+与直接重平衡共用装配与空间积分，角点集中载荷下未证体收敛。
