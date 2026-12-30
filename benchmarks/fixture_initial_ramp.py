@@ -7,7 +7,7 @@ from scipy.sparse import diags
 
 from .fixture_dynamic import exposure
 from .fixture_initial_dual import pulls
-from .fixture_increment import contact_return, propagate
+from .fixture_increment import audit, contact_return, propagate
 from .fixture_patch_pulse import study
 from .fixture_pressure import tangent
 from .fixture_pressure_replay import delta, replay
@@ -54,9 +54,11 @@ def check(rise_K=.01, steps=8, dynamic_N=1.e-14):
                 alternate.append((*endpoints[len(alternate)], force))
 
     out = dict(rise_K=rise_K, steps=steps, dynamic_N=dynamic_N, gate_s=gate)
+    motions = [[], []]
     try:
         a, b = [replay(dict(run, tolerance_N=t, dynamic_tolerance_N=dynamic_N),
-                       fields, dt, 2700., alpha, beta, observe=record) for t in (1.e-11, 1.e-8)]
+                       fields, dt, 2700., alpha, beta, observe=record, motion=path)
+                for t, path in zip((1.e-11, 1.e-8), motions, strict=True)]
     except ArithmeticError as exc:
         return dict(out, unresolved=str(exc))
     ref, alt = initial
@@ -77,6 +79,7 @@ def check(rise_K=.01, steps=8, dynamic_N=1.e-14):
     mean = increment["windows"]["combined"]["mean_nrad"]
     increment.update(replay_minus_combined_nrad=observed-mean)
     other = propagate(mass, alternate, change, probe[free], dt, gate)
+    out["defects"] = audit(mass, increments, *motions, probe[free], dt, gate, observed, mean)
     # Same signed difference with reference operators on the left.
     return dict(out, replay_nrad=observed, increment=increment, reference_matrix=other,
                 matrix_choice_nrad=mean-other["windows"]["combined"]["mean_nrad"])
