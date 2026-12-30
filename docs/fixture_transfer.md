@@ -1707,3 +1707,35 @@ quasi-static mechanics and no bounds on spatial or temporal errors.
 4.43425 µs，隔点为 4.43740 µs。相同四段后向欧拉，冻结与恢复
 压力在所示精度下均为 4.44366 µs。加密改变判定，20 nrad 仍未决。
 区间只约束插值历程，采用准静态力学，未限定时空离散误差。
+
+### Is a 6 µs exposure quasistatic? / 6 µs 曝光可视为准静态吗？
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_inertia
+```
+
+A synthetic sensitivity check starts at equilibrium and at rest. Keep
+the initial cooling pressure and mechanical tangent, with undamped P2
+consistent mechanical mass at an assumed 2700 kg/m³. At four equal
+intervals use the thermal matrix exponential and recompute static
+equilibrium. Interpolate these static displacement increments d(t).
+Integrate M u″ + K u = K d(t) by average acceleration, then add the
+initial displacement once. Compare sampled contact activity with the
+initial set. Any difference flags the linearization as unresolved.
+A scalar forced ramp checks the time solver.
+
+With 16 mechanical steps per thermal interval, forward lumped/consistent
+thermal capacities give means 20.004978/20.005004 nrad and reversed
+19.970614/19.970632. Forward consistent was 19.998260 quasistatically.
+No sampled contact switches here. The 20 nrad decision remains open.
+This omits evolving stiffness, pressure feedback into cooling, damping
+and two-way thermoelastic coupling. Steps and meshes are finite.
+
+合成算例从静平衡、零初速度开始。冻结散热压力和初始力学切线，假设
+密度 2700 kg/m³，二次位移一致质量，无阻尼。热场矩阵指数分四段，
+逐端点求静位移增量，线性插值后作为等效弹性载荷，用平均加速度法
+求动态增量，初始位移只加一次。采样接触集合改变即标未决。
+每段 16 个力学步时，正向集中和一致热容均值为 20.004978、20.005004 nrad，
+反向为 19.970614、19.970632。正向一致热容准静态为 19.998260 nrad。
+本例采样未发现切换，未控制步间接触、时变刚度、散热反馈、双向热弹耦合
+及离散误差，20 nrad 未决。
