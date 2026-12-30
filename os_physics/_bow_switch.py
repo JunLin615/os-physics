@@ -169,8 +169,14 @@ def response(case, patches, spec):
     positive = {"density_kg_m3", "capacity_J_m3_K", "conductivity_W_m_K", "reference_K"}
     nonnegative = {"film_W_m2_K", "mass_per_s"}
     keys = positive | nonnegative | {"tangent_N_m3", "thermal_degree", "lateral_degree", "ends_us"}
-    if not isinstance(spec, dict) or set(spec) != keys:
-        raise ValueError(f"switch requires exactly {sorted(keys)}")
+    if not isinstance(spec, dict) or set(spec)-{"duration_us", "rtol"} != keys:
+        raise ValueError(f"switch requires {sorted(keys)} with optional duration_us, rtol")
+    duration = spec.get("duration_us", 0.)
+    if not _number(duration) or duration < 0:
+        raise ValueError("nonnegative finite duration_us required")
+    rtol = spec.get("rtol", 1e-9)
+    if "rtol" in spec and (not duration or not _number(rtol) or not 100*np.finfo(float).eps <= rtol < 1):
+        raise ValueError("rtol requires positive duration and 100 eps <= rtol < 1")
     for key in positive | nonnegative:
         value = spec[key]
         if not _number(value) or value < 0 or (key in positive and not value):
@@ -186,9 +192,14 @@ def response(case, patches, spec):
                      after=after, patches=patches)
     runs = {}
     for name in ("coupled", "frozen"):
-        runs[name] = transient(case, feedback=name=="coupled", thermal_degree=q, lateral_degree=r,
-                               assembly=lambda *_: forms, reference=spec["reference_K"],
-                               damping=spec["mass_per_s"], ends_us=ends)
+        settings = dict(feedback=name=="coupled", thermal_degree=q, lateral_degree=r,
+                        assembly=lambda *_: forms, reference=spec["reference_K"],
+                        damping=spec["mass_per_s"], ends_us=ends)
+        if duration:
+            from ._bow_ramp import integrate
+            runs[name] = integrate(case, duration, rtol=rtol, **settings)
+        else:
+            runs[name] = transient(case, **settings)
     runs["feedback_rad"] = [a["mean_change_rad"]-b["mean_change_rad"]
                             for a, b in zip(runs["coupled"]["windows"],
                                             runs["frozen"]["windows"], strict=True)]
