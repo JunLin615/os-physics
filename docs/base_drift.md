@@ -6727,3 +6727,90 @@ available. Same numerical caveats apply.
 选 b=ch/3 和 ch/4，得上列 U、B。逐时刻估计，不改变数值输入。
 次窗轴向和切向上界分别 3.428、5.878 fm，原轴向已超界，切向仍未决，
 宽参考切向至少偏 14.70 fm。保留原界与数值限制。
+
+### A joint spectral and depth estimate / 频谱与深度联合界
+
+```sh
+python -Werror -m benchmarks.base_probe_arrival_resolvent --count 100
+python -Werror -m benchmarks.base_probe_arrival_resolvent --count 10000
+```
+
+Again use a silent continuation of the seventh drive at each age h.
+In time u=(time−h)/h and units Jh, follow the ramp 1+u on [−1,0] by
+
+    −Σ Cₖ k exp(−ku)/(1−exp(−100k)),   0 < u ≤ 100,
+
+then zero. Rates are 1,2,4,8,16 and coefficients −.05,.35,−.23,.51,−.08.
+They sum to .5. These are post hoc test functions. The program checks
+that the extension ends before the instant being bounded.
+
+For x=ωh the cosine response uses at most the modulus of the Fourier
+transform. With infinite tails this transform is
+
+    F(x) = (1+ix−exp(ix))/x² − Σ Cₖ k/(k+ix).
+
+Set r=.25, s=3 and M=√((1+r²x²)(s²+x²)/s). Bound |F|M/x by P.
+Below .01 use the limit of F/x at zero, i(1/6+Σ Cₖ/k), and derivative
+bound 1/24+Σ |Cₖ|/k² from the integral of the ramp with its constant
+term removed. Use that derivative on a uniform grid through 1, taking
+M at right endpoints. From 1 to 1024 take a log grid. For xF its
+derivative in log x has modulus ≤3+Σ |Cₖ|k/2. M/x² decreases. Above
+1024 bound xF by the modulus of its limit i(1+Σ Cₖ k) plus
+(2+Σ |Cₖ|k²)/1024. Finite tails change P by at most
+M(1)Σ |Cₖ| max(100,2k)/(exp(100k)−1), using
+|1−exp(−100ix)| ≤ min(100x,2). Thus grid values alone never decide.
+
+Let D be the constant unit drive direction, A the elastic operator per
+density and dⱼ the mass-normalized expansion of D (volume L² norm).
+Completing squares mode by mode gives
+
+    Σ |dⱼ|² xⱼ²/(s²+xⱼ²) = inf_f (‖D−f‖² + h² ‖A^(1/2)f‖²/s²)
+                           ≤ V c h/(L s).
+
+Use the earlier exponential lift with b=ch/s. Therefore the velocity
+satisfies ‖v‖²+(rh)²‖A^(1/2)v‖² ≤ N² h⁵, N=P J√(Vc/L).
+The axial trace bound is W N h²/√(40r) by the product inequality.
+
+For the tangential trace use u=(L−x_position)/h and profiles g(0)=1,
+H(0)=0. In the preceding depth test retain the part g−H′ multiplying
+(∂ᵧw)vₓ and integrate only H′ by parts in depth. The other term is
+h H (∂ᵧw)∂ₓvₓ. Cauchy–Schwarz in the joint norm gives the bound
+W N h² times the square root of
+
+    ∫ [g′² + a g² + δ² ((g−H′)² + b H²)] du,
+    a=1/(640r²), b=1/(1600r²), δ=h ‖∂ᵧw‖/W.
+
+Extend the integral to infinity. For each gate average δ² with the
+positive integration weights for h² (the gate factor at power four
+divided by that at power two, times the squared norm ratio). Jensen's
+inequality puts this average inside the square root with fixed profiles.
+Call the average d. Use the decaying solution of
+
+    g″ = (a+d)g − d H′,   H″ = b H + g′.
+
+The integral is −g′(0) by parts. With p=√(b(a+d)), q=√(a+b+2p),
+the stable characteristic factor is λ²+qλ+p. Substitution into both
+equations gives −g′(0)=qp/(b+p). The test independently solves for
+the decaying subspace. Truncating these profiles at the fixed root is
+allowed since velocity vanishes there.
+
+At 100 subdivisions per grid the second tangential gate is unresolved
+at 6.714 fm. At 10000, P<.541 and the bound drops to 2.647 fm.
+The 32×4×4 original value −2.75924 fm now misses by over .112 fm
+including the polynomial propagation allowance. The third gate remains
+unresolved. Bounds exclude floating point and assembly error.
+
+对第七次混合读数逐时刻作不影响观测的延拓。以 h 为时间单位、Jh 为
+加速度单位，按上式将五个归一化指数项接到原斜坡后，积分为零，检查
+延拓在观测前已结束。试函数为事后选择。对 x=ωh，余弦响应以傅里叶
+变换模控制。小于 .01 用 F/x 的零点极限和导数界，至 1 用同一导数界
+及均匀网格，1 至 1024 用 xF 的对数导数界和对数网格，更高频用极限
+加余项。另加有限尾修正。逐模态配方并代入长度 ch/s 的指数试函数，
+得速度和弹性能量的联合界，轴向用乘积不等式。
+
+切向采用两个深度函数 g、H，仅将 H′ 部分沿深度分部积分，余项保留
+速度分量。按联合范数用柯西不等式，再以半无限积分控制。按 h² 的
+正积分权重对 δ² 取平均，用平方根凹性。上列常系数方程的衰减解使
+积分等于 −g′(0)，稳定二次因子给出闭式，另以稳定子空间核对。
+100 格次窗切向仍未决，10000 格降至 2.647 fm，32×4×4 原值至少偏
+.112 fm，第三窗仍未决。保留前述所有失败，未认证舍入和装配误差。
