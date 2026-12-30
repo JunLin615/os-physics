@@ -1034,3 +1034,33 @@ With the driver held fixed, patch one starts unloading at 250 µs,
 induces sliding on patch two at 357.143 µs and opens at 500 µs.
 Total dissipation is 10 µJ. / 固定驱动端，一区在 250 µs 开始卸载，
 在 357.143 µs 引起二区滑移，500 µs 开离。合计耗散 10 µJ。
+
+### Event heat iteration / 事件耗散迭代
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_recouple --drive-N-m 1e7 --event-limit 1000 --seeds 0
+```
+
+Set `--event-limit` to resolve the moving caps during every heat
+iteration. Carry shear between steps, integrate each patch loss over
+its mechanical pieces and distribute to thermal nodes. The limit counts
+pieces per pressure step. If exhausted, the incomplete path stays
+unresolved and contributes no candidate update. In `loss.steps`,
+`end_s` is measured since the start of stroking. Within each step,
+`intervals` use local time. Power is still averaged over that entire
+pressure step. Vary `--n` for the remaining pressure and thermal error,
+and `--level` for contact sampling.
+
+给定 `--event-limit`，每次热迭代都解析移动摩擦边界。剪应力跨步
+保留，各区在力学分段上累计耗散，再分给热节点。预算按单个压力步
+内的分段数计。超限时保留未决前缀，拒绝用残缺路径更新热源。
+`loss.steps` 中 `end_s` 自驱动开始计时，步内 `intervals` 使用局部
+时间。热功率仍在整个压力步内平均。改变 `--n` 检查压力和热误差，
+改变 `--level` 检查接触采样。
+
+At 27 nodes and two steps per hold, the final event calculation
+required 15 to 52 pieces per step. Its heat input was 0.804807 nJ,
+versus 0.804835 nJ with endpoint balance and the same zero seed.
+Both source residuals were below 5×10⁻¹⁸ J. / 合成 27 节点、每浴两步，
+末轮每步用 15 至 52 段。事件法入热 0.804807 nJ，同样零初值的端点法
+为 0.804835 nJ。两者热源残差均小于 5×10⁻¹⁸ J。
