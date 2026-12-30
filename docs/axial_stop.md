@@ -480,3 +480,45 @@ nor compliance with a 0.5 nm clearance is certified.
 每秒 256 步的 0.500148 纳米变为 1024 步的 0.499523 纳米，32 格
 结果仍高于 0.5 纳米。只见离散时刻右路修正为零，未证唯一性、
 步间状态或间隙达标。
+
+### Contact between output times / 输出之间的接触
+
+```sh
+python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin),event_resolution_s=1e-5)))' <examples/axial_bank_cycle.json | os-physics - --fields contact_intervals
+```
+
+For axial_bank_cycle the optional positive event_resolution_s requests
+contact_intervals in rod order. A closed interval here carries strictly
+positive force. An open interval has strictly positive slack. Keep
+unresolved intervals even between equal states. The resolution controls
+subdivision of each step, not the width of merged unresolved runs.
+At most 2048 splits per accepted step are used. This test concerns the
+[order 1 to 5 BDF](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.BDF.html)
+dense polynomial, excluding integration, mesh and floating point error.
+
+Enclose each transformed mean U by the Bernstein coefficients of its
+step polynomial. For the static problem, subtract the two variational
+inequalities. Since H dominates diag(1/k), the change in F/√k has
+Euclidean norm at most the norm of √k times the change in free overlap.
+At the midpoint choose a nonnegative force f. Make it an exact static
+solution by perturbing free overlaps so slack is zero at loaded points
+and nonnegative elsewhere. Charge the perturbation and the interval
+variation of U at fixed f in the weighted overlap norm, giving defect D.
+
+On a ball of radius R about f in the force norm, bound the pressure
+feedback Lipschitz factor L by the largest k α length β U exp(βF),
+using β = α/(CA), the upper U and F ≤ f+√k R. If L < 1 and
+D ≤ (1−L)R, the fixed point in this ball is unique and its distance
+is at most D/(1−L). Test force and slack with these variations, or
+subdivide. No claim of uniqueness outside the ball.
+
+The first right engagement is bracketed by unresolved runs near
+7.22734–7.22740, 7.05885–7.05895 and 7.01585–7.01592 s at 4, 8
+and 16 cells. Even the finest interval does not include mesh error.
+
+可选参数要求按杆输出区间。受力和开离分别需压力、余隙严格为正，
+同状态之间也保留未决区间。按 BDF 稠密插值的伯恩斯坦系数包围均温，
+用加权力范数的静力非扩张性、回代残差和压力反馈收缩球检查符号。
+收缩只保证球内唯一。每步最多二分 2048 次，分辨率只控制单格，
+未决区间合并后可更长。4、8、16 格右点首次接触附近分别约为
+7.2274、7.0589、7.0159 秒。结果不包含时间积分、空间和舍入误差。
