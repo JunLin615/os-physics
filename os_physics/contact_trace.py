@@ -174,10 +174,10 @@ def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
         if value < past-1e-9*total or value > total*(1+1e-9):
             raise ArithmeticError("nonmonotone cumulative sliding work")
         value = min(total, max(past, value))
-        yield i, value-past, left, z
+        yield i, value-past, left, z, past, value
         past, left = value, z
         i += 1
-    yield i, total-past, left, 1.
+    yield i, total-past, left, 1., past, total
 
 
 def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
@@ -293,8 +293,9 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                 if last_bins is not None and j == len(x)-2 and heat > 0.:
                     if work_moments:
                         slip_start, floor = _direction_floor(a, b, start, change, onset)
-                    for i, part, lo, hi in _split_loss(t[l], t[l+1], heat, last_bins, start,
-                                                       a, b, change, kt_Pa_m):
+                    spans_work = _split_loss(t[l], t[l+1], heat, last_bins, start,
+                                             a, b, change, kt_Pa_m)
+                    for i, part, lo, hi, before_work, after_work in spans_work:
                         binned[i, face] += part*weight
                         # Positive work is a measure on [lo,hi]. For
                         # affine material motion each nodal weight lies
@@ -313,6 +314,7 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                                         records[-1]["chord"] = dict(
                                             cap_Pa=[float(a), float(b)], change_Pa=change.tolist(),
                                             stiffness_Pa_m=float(kt_Pa_m), initial_Pa=start.tolist(),
+                                            cumulative_J_m2=[float(before_work), float(after_work)],
                                             interval=[float(lo), float(hi)], onset=float(onset))
                                     mean = None
                                     if active < hi:

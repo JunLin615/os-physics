@@ -3979,3 +3979,24 @@ work, cut locations, shear transfer or physical friction law.
 若 full_over 为真，单独提前起滑也不能解释超限。卸载所报起点仍取零，
 检查偏宽。逐组保留原警告、原比例所得超限焦耳数及原始例。
 只消除比较内部的舍入，不消除弦、功、切点、应力传递或模型误差。
+
+To distinguish rounding a small piece from differencing two large
+cumulative values, the same audit retains both cumulative endpoints
+in J/m². over_after_work_rounding retests the lower midpoint of the
+reported piece and its predecessor. over_after_cumulative_rounding
+instead subtracts the largest starting value from the smallest ending
+value in their closed round-to-nearest cells, clipping below zero.
+These are separate necessary checks. The endpoints are those used
+after any monotonicity clipping. Neither test includes quadrature error.
+
+excess_full_J bounds the sum of positive full-span excess fractions
+times the two deposited energies. Bound the trial norm by adjacent
+multiples of 2⁻¹⁶⁰ Pa using an integer square root. Round each nonzero
+contribution outward to a 2⁻¹⁸⁰ J grid and add integers. This quantifies
+an inconsistency of the recorded numbers only. No energy is removed.
+
+记录作差前两个累计值（已施加原单调裁剪）。分别用片功向下舍入
+中点、累计末值下中点减初值上中点并截到非负，复查整片超限。
+两项均假设各自仅经一次最近舍入，不含求积误差。整片超限比例
+乘两体所获热量，用整数平方根将试应力模夹在相邻的 2⁻¹⁶⁰ 帕格点，
+逐片按 2⁻¹⁸⁰ 焦耳向外取整后累加。结果量化记录内部偏差，未扣除热量。
