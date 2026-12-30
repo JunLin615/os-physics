@@ -1210,3 +1210,54 @@ and time-dependent forcing still need separate checks.
 三项算子贡献之和仅变化 −1.473 × 10⁻⁵ nrad/K。接触分项从
 +1.80225 × 10⁻⁵ 到 +1.28040 × 10⁻⁵ nrad/K。两次重建与直接切线差
 均小于 4 × 10⁻¹³ nrad/K。传播和时变载荷仍待分别核对。
+
+### Fixed linear ramp in continuous time / 固定线性升温的连续时间对照
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_ramp_laplace --steps 8 16 32 64 128 256 512 1024 --orders 12 20 28
+```
+
+Hold the initial bulk and stop tangents, mass M and damping D fixed.
+Also hold the load shape fixed. With initial displacement u₀ and
+zero initial velocity, use F = f′ − H′u₀ evaluated at the initial
+temperature for the final spatial direction. Apply F t/T with T = 6 µs.
+The resulting linear model differs from the preceding fixed column,
+which retained a time-dependent load shape. Start the derivative at
+zero displacement and velocity. For probe p the Laplace transform of
+the accumulated tilt derivative is
+
+```
+pᵀ (K + sD + s²M)⁻¹ F / (T s³).
+```
+
+K includes the initial contact and bilateral supports. At each exposure
+edge use a vertical contour with Euler averaging, then subtract and
+divide by the window duration. Compare with Newmark average acceleration
+using the same spatial operators. The numerical inversion has separate
+shift and truncation errors. Neither method resolves the evolving
+contact or the spatial discretization.
+
+固定初始实体和接触切线、质量 M、阻尼 D，同时固定载荷形状。
+以初始位移 u₀ 和零初速度，在初温下用终幅方向求 F = f′ − H′u₀，
+施加 F t/T，T = 6 µs。上节 fixed 列仍保留载荷形状随时间的变化，
+两者模型不同。导数的初始位移和速度均为零。上式为测量向量 p 所取
+累积倾角导数的拉普拉斯变换。K 包含初始接触和双向支承。分别在
+窗口两端用竖直线求积与欧拉平均反演，相减除以窗宽。与相同空间
+算子的 Newmark 平均加速度法比较。反演另有平移与截断误差，
+两法都不能确定时变接触或空间离散的精度。
+
+On the same stack the shift 12 inversions at orders 12, 20, 28 give
+−21.63997226, −21.63997240 and −21.63997240 nrad/K. Repeat with
+`--shift 10 --orders 16 --steps 64` to obtain −21.63996980 nrad/K.
+Newmark gives −12.95287146, −19.65125259, −21.17167553 and
+−21.63951461 nrad/K at 8, 16, 32 and 1024 steps. The large change
+between the first two meshes persists in this fixed model. Equal
+printed digits across orders do not cover contour shift error.
+
+同一环境平移参数 12、阶数 12、20、28 反演分别为 −21.63997226、
+−21.63997240、−21.63997240 nrad/K。用
+`--shift 10 --orders 16 --steps 64` 改算得 −21.63996980 nrad/K。
+Newmark 取 8、16、32、1024 步时分别为 −12.95287146、−19.65125259、
+−21.17167553、−21.63951461 nrad/K。前两档大幅变化在此固定模型下
+仍出现。两阶打印数值相同不能覆盖平移参数误差。
