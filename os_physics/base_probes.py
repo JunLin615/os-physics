@@ -403,7 +403,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             raise ValueError(f"probe {name} must use the structure frame")
         if set(spec)-{"point_m", "line_m", "normal", "patch_m", "response_uv", "fit_response",
                       "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
-                      "truncation_bound", "window_bounds", "tail_correction", "delay_knots_s"}:
+                      "truncation_bound", "window_bounds", "tail_correction", "delay_knots_s", "slide_uv"}:
             raise ValueError(f"unknown probe fields for {name}")
         fit = spec.get("fit_response", False)
         if type(fit) is not bool or (fit and ("log" not in spec or
@@ -433,11 +433,13 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                 raise ValueError("delay_knots_s requires fit_response and increasing shifts within history")
         if "response_uv" in spec and ("patch_m" not in spec or spec["response_uv"] is None):
             raise ValueError("response_uv requires patch_m and a response table")
+        if "slide_uv" in spec and (not fit or spec["slide_uv"] is None):
+            raise ValueError("slide_uv requires fit_response and a displacement in patch coordinates")
         if "patch_m" in spec:
             if {"line_m", "normal", "point_m"} & spec.keys():
                 raise ValueError("supply one point, line or patch per probe")
             row = patch_probe(spec["patch_m"], spec["tolerance_m"], structure["nodes_m"], faces,
-                              response_uv=spec.get("response_uv"))
+                              response_uv=spec.get("response_uv"), slide_uv=spec.get("slide_uv"))
             candidates = row["candidates"]
             row.update(frame=structure["frame"], axis=axis.tolist(), windows_s=windows.tolist())
         elif "line_m" in spec or "normal" in spec:
@@ -496,6 +498,14 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                     if fit:
                         candidate["response_fit"] = common_response(
                             row["response_uv"], candidate["response_basis"], row["log"]["readings_m"])
+                        if "slide" in candidate:
+                            slide = candidate["slide"]
+                            local = phi.reshape(-1, 3, len(square))[slide["vertices"]]
+                            change = np.einsum("i,j,ijk->k", slide["weight_change"], axis, local)
+                            slide["change_m"] = (means @ change).tolist()
+                            slide["fit"] = common_response(
+                                row["response_uv"], candidate["response_basis"],
+                                row["log"]["readings_m"], slide["change_m"])
                         if "delay_knots_s" in spec:
                             row["delay_knots_s"] = delays.tolist()
                             candidate.update(_fit_delays(
