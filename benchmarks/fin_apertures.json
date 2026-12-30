@@ -1,0 +1,6 @@
+{
+  "near":[[1,1]],
+  "far":[[0.5,1.1],[1,0.9]],
+  "local_speed_K_s":1,
+  "local_excess_K":6
+}

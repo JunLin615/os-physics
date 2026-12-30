@@ -2763,3 +2763,59 @@ and polynomial error.
 余项。超出温标范围仅保留电势多边形。合成例间隔一秒，独立温差约
 为 −0.11911 至 0.31076 K，联合计算则后一次高出 0.04282 至
 0.14949 K。假设增益与零偏不变，未认证多项式和浮点误差。
+
+### Common and different spatial responses / 测区响应相同或不同时
+
+```sh
+python -Werror -m benchmarks.fin_held_cover ../50ss1.csv ../50ss2.csv examples/clock_labels.json \
+  --period-us 98000 --max-missed 1 --jitter-us 5000 --loss .9 1 --cells 96 \
+  --apertures benchmarks/fin_apertures.json > cover.json
+```
+
+Repeat for loss 1 1.1 and max-missed 2. Assume fixed symmetric
+nonnegative axial sensitivities. Each near or far row specifies the
+outer radius in mm and the constant relative density on the bin from
+the preceding radius (first from zero). Normalise each sensor separately.
+Keep radii below the minimum centre spacing of 5 mm. Assume the same
+uniform rod equation extends to the near sensor's upstream edge, with
+the initial bound over that enlarged domain. There is no heat source
+within this domain other than the modelled distributed term.
+
+First average the field everywhere using the near spatial response.
+Reflect the temperature evenly at the insulated tip. Spatial averaging
+commutes with the heat equation and keeps the vanishing tip derivative
+by symmetry. It also preserves the initial bound. Thus identical fixed
+profiles need no change to the previous point calculation. This does
+not rely on a uniform or zero initial field.
+
+For different profiles require physical bounds |Tₜ|≤V and |T|≤B
+throughout the combined far span, with T the excess above constant
+ambient in near signal units. These are separate assumptions from
+the near indication slew. The equation implies |Tₓₓ|≤(ρcV+4hB/D)/k.
+The symmetric mean at offsets ±x has derivative with respect to x²
+bounded by half this curvature. Integrate 2x times the absolute radial
+CDF difference between the two profiles. This gives the transport cost
+in squared offset, by integration by parts. Split each bin where the
+two affine CDFs cross. The constant bound passes through the far filter
+and is multiplied by the largest relative gain.
+
+The synthetic profiles have the same 1 mm radius. A 10% central
+enhancement balanced by a 10% outer reduction gives 1/40 mm². With
+V=1 K/s and B=6 K the spatial allowance before gain is 5.433 or
+5.556 mK. The conditional 96-cell floors from the two scored records
+are .050393/.050148 K for one possible consecutive loss, .028074/.027675
+for two. No probe density or local field bound was measured.
+
+假定固定、对称、非负的轴向灵敏度，各行给出分段外半径（毫米）
+及段内常密度，从中心向外，分别归一化。均匀杆及初场界须延伸到
+近端探头上游边缘。将温场在绝热端偶延拓，用近端响应沿整杆作
+空间平均，仍满足同一方程、绝热条件及初态界。两端响应相同时
+点传递无需修改，任意有界初态也适用。
+
+响应不同则另需远端两测区并集上的物理超温及速率界，两者均以近端
+单位表示。按热方程给出曲率界。对称平均对偏移平方的导数至多为
+曲率界的一半。对两径向累积分布差的绝对值乘 2x 积分，按交点分段，
+即可控制空间差异。示例同为 1 毫米半径，远端内外半区分别增减 10%，
+代价为 1/40 平方毫米。两档损失下最多连续漏一次的条件下限约
+.050393/.050148 K，两次约 .028074/.027675 K。测区与局部温度、
+速率界均属假设，未实测。
