@@ -1108,3 +1108,53 @@ The quadrature estimator is diagnostic. Rounding error is not certified.
 也不证明整条记录相等。另将折线先作一阶解析滤波，再按各段相对位置
 自适应积分两个保留的点镜像核。两算法相差小于 5e−14 K，均有相同
 镜像截断，未认证浮点误差。
+
+### Lag sensitivity on the same input / 同一输入上的时间常数敏感性
+
+```sh
+os-physics examples/fin_lag_change.json --fields primary_K,baseline_K,ranges_K
+for j in 100 500; do
+  python -Werror -m benchmarks.fin_quantum ../50ss1.csv ../50ss2.csv --prefix --lags-s 1.2 .8 --lag-radius-s .01 --lag-cells 2 --jitter-us "$j" --swap-baseline
+done
+```
+
+For fin_sensor add baseline_lags_s = [near, far]. Use two numbers
+for a fixed comparison, or two closed intervals with lag_cells.
+Return the primary contrast **minus** the baseline contrast on the
+same rounded near indications, clock and far sensitivity. Subtract
+the two signed sensitivity rows before bounding knot errors, jitter,
+timing modes and bin masses. Keep image allowances, extra continuous
+input errors and nonlinear remainders separate, even for identical
+pairs. Thus the resulting bounds can be wider than the attainable
+differences.
+
+For intervals, interpolate each model independently in its own far
+lag, with its own near endpoints. A difference of two interpolants
+is a convex combination of four paired corner differences by taking
+the product of their interpolation weights. Add the two chord error
+bounds. This covers independent choices of the two constant lag pairs
+but keeps the same data in every comparison. The number of paired
+cells grows quadratically with lag_cells. In the synthetic example
+the two marginal intervals for the 7 to 8 s change overlap, while
+the paired change lies in [7.136,15.565] mK.
+
+fin_sensor 可另给 baseline_lags_s 两个常数，使用 lag_cells 时给两个
+闭区间。主方案减基准方案，两者共用近端示值、时钟、舍入误差及远端
+测区份额。先减灵敏度再计误差。镜像、额外连续输入误差和非线性余项
+仍独立计入，即使方案相同也可能得到非零半径。两个远端时间常数独立
+插值，其权重相乘便得到四个配对角点的凸组合，再加两个插值余项。
+配对格数随 lag_cells 平方增长。合成例两个 7 至 8 秒边际区间重叠，
+但配对差为正，约 [7.136,15.565] 毫开尔文。
+
+For B minus A in the two scored prefixes, sharing the errors gives
+[207.50,343.77] and [7.34,124.20] µK at 100 µs, [201.12,350.54]
+and [1.53,130.07] µK at 500 µs. Thus even a bracketed equality with
+separately varied inputs need not imply equality on one waveform.
+The small second lower bound excludes floating point, physical
+input and model errors. No measured lag preference follows.
+
+两条近端记录共用各自扰动时，B 减 A 在 100 微秒抖动下为
+[207.50,343.77] 和 [7.34,124.20] 微开尔文；500 微秒时为
+[201.12,350.54] 和 [1.53,130.07] 微开尔文。允许两组独立扰动时
+可达相同示值变化，不代表同一波形也可达到。较小下限未计浮点、
+物理输入与模型误差，不能推断真实时间常数。

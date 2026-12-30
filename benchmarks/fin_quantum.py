@@ -32,6 +32,7 @@ if __name__ == "__main__":
     p.add_argument("--lag-radius-s",type=float)
     p.add_argument("--lag-cells",type=int,default=2)
     p.add_argument("--jitter-us",type=float)
+    p.add_argument("--swap-baseline",action="store_true")
     p.add_argument("--prefix",action="store_true")
     p.add_argument("--emit",action="store_true")
     args = p.parse_args()
@@ -46,6 +47,8 @@ if __name__ == "__main__":
             h = args.lag_radius_s
             near,far = args.lags_s
             data.update(near_lag_s=[near-h,near+h],far_lag_s=[far-h,far+h],lag_cells=args.lag_cells)
+        if args.swap_baseline:
+            data["baseline_lags_s"] = [data["far_lag_s"],data["near_lag_s"]]
         print(json.dumps(data if args.emit else solve(data),allow_nan=False))
         if args.emit:
             break
