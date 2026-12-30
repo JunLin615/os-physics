@@ -135,7 +135,8 @@ def clock_averages(square, decay, projection, times, force, windows, tau=None, *
 
 
 def _bounds(square, decay, projection, times, force, windows, tau, bits,
-            offset_radius, rate_radius, labels=None, contrasts=None, initial=0, affine=False):
+            offset_radius, rate_radius, labels=None, contrasts=None, initial=0, affine=False,
+            waveform=False):
     if type(bits) is not int or bits < 32:
         raise ValueError("use at least 32 integer precision bits")
     times = list(map(_exact, times))
@@ -194,7 +195,7 @@ def _bounds(square, decay, projection, times, force, windows, tau, bits,
         if not any(p):
             continue
         loads = list(map(_exact, f))
-        if labels is not None:
+        if labels is not None or waveform:
             # The energy inequality applied to q' bounds filtered curvature.
             variation = abs(loads[0])+sum(abs(x-y) for x, y in zip(loads, loads[1:]))
             if tau is not None:
@@ -208,6 +209,8 @@ def _bounds(square, decay, projection, times, force, windows, tau, bits,
             velocities[:, i] += weights*[v, e]
             values[:, i] += weights*[value, error]
             prefix[:, i] += weights*[mid, radius]
+    if waveform:
+        return edges, values, curvature
     result = [_gates(edges, windows, labels, tau, offset_radius, rate_radius, contrasts,
                      *state, affine=affine) for state in zip(prefix, values, velocities, curvature, jerk, strict=True)]
     return result[0] if single else result
