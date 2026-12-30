@@ -15,7 +15,7 @@ from .shoe_partner_depth import body
 from .shoe_partner_face import chart, hat, piece_basis, split_contact
 
 
-def responses(rows, depth, plane=1, contact_steps=1):
+def responses(rows, depth, plane=1, contact_steps=1, *, conserved=False):
     """Map each substep source to every remaining end-of-leg observation."""
     ref, _ = chart(rows, plane)
     yz = ref[0]["yz_m"]
@@ -33,17 +33,34 @@ def responses(rows, depth, plane=1, contact_steps=1):
         probe[2*i, corners] = .25
         probe[2*i+1, corners] = [-.5, .5, -.5, .5]
     probe[-1] = C.sum(axis=0)
+    if conserved:
+        # Restrict the varying field to 1^T C T = 0. Propagate the
+        # constant-temperature part analytically across every switch.
+        from scipy.linalg import null_space
+        basis = null_space(probe[-1:])
+        metric = basis.T @ C @ basis
+        constant = probe.sum(axis=1)/probe[-1].sum()
+        constant[-1] = 1.
+        probe[-1] = 0.
     bank = [[] for _ in range(n)]
     future = np.zeros((0, len(C)))
     for j in reversed(range(len(contact))):
         K = block_diag(K1, K2)
         K[np.ix_(ids, ids)] += contact[j]
-        rates, U = eigh(K, C)
+        if conserved:
+            rates, modes = eigh(basis.T @ K @ basis, metric)
+            U = basis @ modes
+        else:
+            rates, U = eigh(K, C)
         z = -(dt/contact_steps)*rates
         if (j+1) % contact_steps == 0:
             future = np.vstack((probe, future))
         modal = future @ U
-        bank[j//contact_steps].insert(0, (z, U[ids], modal))
+        state = z, U[ids], modal
+        if conserved:
+            gain = np.tile(constant,len(modal)//len(probe))
+            state = np.r_[0.,z], np.column_stack((np.ones(len(ids)),U[ids])), np.column_stack((gain,modal))
+        bank[j//contact_steps].insert(0, state)
         future = (modal*np.exp(z)) @ U.T @ C
     return bank
 
