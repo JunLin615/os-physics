@@ -547,6 +547,7 @@ if __name__ == "__main__":
     p.add_argument("--far-outliers", type=int, default=0)
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
+    p.add_argument("--ideal-timer", action="store_true")
     p.add_argument("--continuous-near", action="store_true")
     p.add_argument("--paired-widths", action="store_true")
     p.add_argument("--near-width-s", type=float, default=0.)
@@ -561,10 +562,16 @@ if __name__ == "__main__":
     p.add_argument("--spatial-modes", type=int)
     args = vars(p.parse_args())
     runs = records(args.pop("first"), args.pop("second"))
+    ideal = args.pop("ideal_timer")
+    if ideal:
+        from .fin_logger import ideal_timer
+        runs = ideal_timer(runs)
     rate = args.pop("far_drift_K_s")
     if rate is not None:
         args["dual"] = True
     result = cover(runs, **args)
+    if ideal:
+        result["ideal_period_s"] = .2
     if rate is not None:
         result.update(far_drift_K_s=rate, drift_floors_K=drift_floors(result["rows"], rate))
     print(json.dumps(result, allow_nan=False))

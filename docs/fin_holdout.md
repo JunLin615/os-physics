@@ -1344,3 +1344,51 @@ budget coefficient unchanged. The model and data remain as above.
 的边界代价。对直接核分部积分后，将核导数正负部分分别与三角上界
 配对。两者总质量至多 2P，峰值之和至多 2D，总变差至多 4D。指数
 延迟平均不增加这些量。样点误差系数不变，另计坏点、旧段和镜像项。
+
+## Are the printed steps real? / 打印时间能识别实际步长吗？
+
+[Tomanek's dissertation](https://scholarsmine.mst.edu/doctoral_dissertations/3161/)
+(2022, printed p. 18, Appendix B pp. 100–101, 108, 123–124,
+[PDF](https://scholarsmine.mst.edu/cgi/viewcontent.cgi?article=4166&context=doctoral_dissertations),
+SHA-256 bbb385559f703892ee61d25b7f635f7901050c7949829acb829f2a7c4e6fd425)
+reports type T probes (±0.5 °C), MAX31856 and nominal 200 ms sampling.
+Its listing increments a counter after reading channels in order. It
+enables only TC1, whereas the files have six channels. Treat this as
+a candidate mechanism. No firmware identity, calibration certificate
+or bound on sample skew follows.
+
+The active register array starts with 0x98, 0x07. Under the
+[MAX31856 data sheet](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX31856.pdf)
+(pp. 4, 19–20) this selects continuous conversion, 60 Hz rejection,
+disabled internal cold-junction sensing and one T conversion per
+reported converter result. Only ten bytes are written in that loop,
+so the last two zero entries for the junction are outside it. Check
+the reference separately. A converter period does not specify an
+effective shutter, bandwidth or the temperature of the terminals.
+
+Run from the installed checkout. The first command tests a binary32
+counter increment of 0.2 s followed by adding 0.005 and extracting two
+decimal digits as in [AVR serial printing](https://github.com/arduino/ArduinoCore-avr/blob/1.8.6/cores/arduino/Print.cpp#L227-L250).
+It reproduces all 4009 and 4211 labels, including the long steps ending
+at zero-based indices 1917, 2739, 3558. Thus the 30 ms departure from
+ideal time need not represent elapsed-time error. An ideal timer can
+entirely miss the 2.5 Hz sine detected at 23.34% of peak in the worst
+phase on printed labels.
+
+```sh
+python -Werror -m benchmarks.fin_logger ../50ss1.csv ../50ss2.csv
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --ideal-timer --k-range 12 18 --cells 96 --lag-s 2 --mismatch-s .1 --skew-s .01 --loss .9 1 --far-outliers 2 --missing-near --far-drift-K-s 1e-6 --averaged-slew --slew 1 --kernel-skew --recent --spike-area --centred
+```
+
+Repeat with `--loss 1 1.1`. Independent drift floors are .101160 and
+.101441 K on ideal ticks. All previous caveats about assembly and
+conditional inputs apply. Default runs retain the printed labels.
+
+论文第 18 页给出 T 型热电偶、±0.5 °C、MAX31856 和标称 200 ms。
+附录 B 依次读数并累加时间。所列版本仅开一路，不能确认六路实测固件。
+寄存器配置指向连续转换、60 Hz 抑制、关闭内部冷端测温、单次转换值。
+循环只写前十字节，未写末两项冷端零值。端子温度、实际响应、通道
+偏斜和校准仍缺依据。按单精度累加和串口两位输出能复现两份记录
+全部标签，三处 0.21 s 未必是真实时差。理想等距时钟可完全漏掉
+2.5 Hz 正弦。第二行再换上述损失范围，两档独立漂移下限为
+.101160、.101441 K。仅事后条件分析，仍有组装误差，默认保留原时间。
