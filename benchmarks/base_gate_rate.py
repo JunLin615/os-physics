@@ -36,14 +36,20 @@ def perturbation(knots, primitive, centers, width, epsilon, guard_rad_s):
                 allowance_rad=float(allowance))
 
 
-def follow_rate(report, histories, widths, guard_rad_s):
+def follow_rate(report, histories, widths, guard_rad_s, *, rate_interval=None):
     """Reuse feasible clock witnesses, bound missed extrema by width sensitivity."""
     if np.any(widths > [.001, .007]):
         raise ValueError("both nominal gates must lie inside the 6-18 ms rate segment")
     vertices = np.array(report["vertices_s"])
     epsilon = report["ppm"]*1e-6
+    reference = widths
+    if rate_interval is not None:
+        low, high = rate_interval
+        factor = 1+(low+high)*.5e-6
+        reference = widths*factor
+        epsilon = (high-low)*.5e-6/factor
     rows = [perturbation(*history, [t.min(), t.max()], w, epsilon, guard_rad_s)
-            for history, w, t in zip(histories, widths, vertices.T, strict=True)]
+            for history, w, t in zip(histories, reference, vertices.T, strict=True)]
     total = sum(r["allowance_rad"] for r in rows)
     result = dict(channels=rows, allowance_rad=total, guard_rad_s=guard_rad_s)
     for name in ("minimum", "maximum"):
@@ -56,7 +62,9 @@ def follow_rate(report, histories, widths, guard_rad_s):
             left, right = integral(np.array([t-w/2, t+w/2]))
             values.append((right-left)/w)
         result[name] = dict(witness_rad=float(values[0]-values[1]), widths_s=gates.tolist())
-        for prefix in ("", "independent_"):
+        # Two independent clocks need not use the same rate interval.
+        prefixes = ("", "independent_") if rate_interval is None else ("",)
+        for prefix in prefixes:
             field = prefix+"range_rad"
             lo, hi = row[field]
             result[name][field] = [lo-total, hi+total]

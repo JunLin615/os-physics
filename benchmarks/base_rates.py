@@ -10,7 +10,7 @@ from .base_sync import filtered_modes
 
 
 def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *,
-          second=None, include_edges=False):
+          second=None, include_edges=False, middle_ppm=None):
     """Project the clock polytope to two sample times and trace its boundary."""
     if not 0 < ppm < 1e6 or not 0 < offset_s < np.inf:
         raise ValueError("need positive shift and rate ranges and monotone clock")
@@ -20,6 +20,18 @@ def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *,
     # Adding a diagonal segment extends the edges at y=±1. On those
     # edges changing x translates both trigger times by the same amount.
     shifts = np.array([-1., -1., 1., 1., 1., -1.])*offset_s
+    if middle_ppm is not None:
+        a, b = middle_ppm
+        if not -ppm <= a < b <= ppm:
+            raise ValueError("middle rate interval outside clock limits")
+        # At fixed y the extreme shifts use the left and right endpoints
+        # of the x interval from |x|<=1 and |x/2+y|<=1.
+        a, b = a/ppm, b/ppm
+        lower = [a]+([-.5] if a < -.5 < b else [])+[b]
+        upper = [b]+([.5] if a < .5 < b else [])+[a]
+        xy = np.array([(max(-1., -2*(1+y)), y) for y in lower]
+                      + [(min(1., 2*(1-y)), y) for y in upper])
+        shifts = np.repeat([-offset_s, offset_s], [len(lower), len(upper)])
     rates = np.column_stack((xy, -xy[:, 0]/2-xy[:, 1]))*ppm
     clocks = np.column_stack((shifts, rates))
     times = ([.0065, .0145] + shifts[:, None]
@@ -39,7 +51,7 @@ def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *,
     report = dict(first_decreasing=tight, vertices_s=times.tolist(), guard_rad=guard_rad,
                   offset_s=offset_s, ppm=ppm, depth=depth)
     for sense, key, opposite in ((1, "maximum", "minimum"), (-1, "minimum", "maximum")):
-        i = max(range(6), key=lambda j: sense*edges[j][key]["witness_rad"])
+        i = max(range(len(edges)), key=lambda j: sense*edges[j][key]["witness_rad"])
         row = edges[i][key]
         f = (1+row["offset_s"])/2
         clock = (1-f)*clocks[i-1]+f*clocks[i]

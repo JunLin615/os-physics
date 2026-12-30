@@ -1105,3 +1105,22 @@ The earlier modal time allowance applies to fixed durations.
 沿允许的宽度变化积分。给定余量单位 rad·s，作用于积分曲线的伯恩斯坦
 系数。4×2×2 双窗合计余量约 1.737 nrad，共钟峰值范围跨过示例门槛
 45.85 µrad，暂不能判定。只针对插值，前述模态时间余量限固定时长。
+
+### Narrow the common rate / 分段约束共钟速率
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_shutter --widths-s .00025 .002 --rate-guard-rad-s 1e-20 --rate-bins 4
+```
+
+In each middle-rate bin rebuild the feasible polygon of trigger centers
+with the same endpoint synchronization. Optimize using widths at the bin
+midpoint and expand by the within-bin width sensitivity. Recompute the
+selected schedules at their actual rates. Combine all bins for the
+shared clock only. On 4×2×2 the shared high lies around 45.848330 to
+45.849199 µrad, below 45.85 only for these interpolants and guards.
+This does not bound the physical peak or mesh error.
+
+按中段速率分四格，各自重建保持首尾同步的中心时刻多边形，采用格中点
+宽度求极值并加入格内窗宽余量。用见证的实际速率复算。仅合并共钟结果，
+独立时钟仍保留原范围。4×2×2 共钟峰值约 45.848330 至 45.849199 µrad，
+仅在给定插值及余量下低于 45.85，未约束真实峰值与网格误差。

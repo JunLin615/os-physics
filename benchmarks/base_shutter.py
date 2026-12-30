@@ -49,11 +49,38 @@ def gate_modes(square, projection, force, times, samples, damping, tau, width_s)
     return (stop-start)/width_s, np.full_like(eighth, 2*eighth.max()/width_s)
 
 
+def partition(histories, widths, guard_rad_s, bins, ppm):
+    """Refine a common rate without losing the feasible center polygon."""
+    cuts = np.linspace(-ppm, ppm, bins+1)
+    rows = []
+    for low, high in zip(cuts, cuts[1:]):
+        factor = 1+(low+high)*.5e-6
+        mid = widths*factor
+        (a, first), (b, second) = [average(*history, w)
+                                    for history, w in zip(histories, mid, strict=True)]
+        knots = np.r_[a[a < .0105], .0105, b[b > .0105]]
+        fixed = bound(knots, first, second=second, ppm=ppm, middle_ppm=(low, high))
+        row = follow_rate(fixed, histories, widths, guard_rad_s, rate_interval=(low, high))
+        row["middle_ppm"] = [low, high]
+        for name in ("minimum", "maximum"):
+            for key in ("offset_s", "rates_ppm", "samples_s"):
+                row[name][key] = fixed[name][key]
+        rows.append(row)
+    result = dict(rows=rows)
+    for key, op in (("minimum", min), ("maximum", max)):
+        ends = [op(r[key]["range_rad"][i] for r in rows) for i in (0, 1)]
+        witness = op(range(bins), key=lambda i: rows[i][key]["witness_rad"])
+        result[key] = dict(range_rad=ends, witness_index=witness)
+    return result
+
+
 def study(divisions=2, transverse=None, widths_s=(.00025, .00025), time_guard_rad=None,
-          rate_guard_rad_s=None):
+          rate_guard_rad_s=None, rate_bins=1):
     widths = np.asarray(widths_s, float)
     if widths.shape != (2,) or not np.all((widths > 0) & (widths < .010)):
         raise ValueError("need two positive physical durations under 10 ms")
+    if type(rate_bins) is not int or rate_bins < 1 or (rate_bins > 1 and rate_guard_rad_s is None):
+        raise ValueError("need positive rate bins and a guard for rate refinement")
     boxes = dict(first=(.08, .1, .075, .095), second=(-.01, .01, .075, .095))
     sensors, weights = _weights(divisions, boxes, {"second"}, transverse=transverse)
     _, _, times, drive, tau = support(1)
@@ -73,6 +100,9 @@ def study(divisions=2, transverse=None, widths_s=(.00025, .00025), time_guard_ra
     result = bound(knots, first, second=second)
     if rate_guard_rad_s is not None:
         result["rate_gates"] = follow_rate(result, histories, widths, rate_guard_rad_s)
+        if rate_bins > 1:
+            result["rate_partition"] = partition(histories, widths, rate_guard_rad_s,
+                                                  rate_bins, result["ppm"])
     if time_guard_rad is not None:
         square, modes = eigh(k.toarray(), m.toarray())
         if square[0] <= 0:
@@ -110,6 +140,7 @@ if __name__ == "__main__":
     parser.add_argument("--divisions", type=int, default=2)
     parser.add_argument("--transverse", type=int, nargs=2)
     parser.add_argument("--time-guard-rad", type=float)
+    parser.add_argument("--rate-bins", type=int, default=1)
     parser.add_argument("--rate-guard-rad-s", type=float)
     parser.add_argument("--widths-s", type=float, nargs=2, default=[.00025, .00025])
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
