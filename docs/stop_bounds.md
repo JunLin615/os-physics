@@ -915,3 +915,44 @@ result remains unchanged.
 +35 nm，数值分类未计舍入。深度三时 ±20 nm 排除平移组全部四箱，
 ±30 nm 排除一箱、三箱未决，±34、±36 和 ±40 nm 均四箱未决。
 原共零偏结论保留。
+
+### Where does the impulse act under uncertain velocity? / 速度有误差时冲量作用在哪里？
+
+```sh
+os-physics examples/stop_motion_center.json --fields impulse_center_barycentric,vertex_impulse_N_s,impulse_N_s
+```
+
+In stop_motion, enable impulse_center for a fixed triangle with one
+normal. Integrate pressure times each of the three nonnegative vertex
+barycentric coordinates over area and time. These first moments in N s
+sum to the impulse. They are distinct from the six P2 nodal reactions.
+At unresolved spatial cuts the lower calculation clips each local
+integrated moment at zero, the upper clips the pressure coefficients
+before integration. Use the existing position bands including velocity
+error and any stated interpolation or acceleration limits.
+
+For each interval and the full record, divide each moment by its sum
+with the other two, using opposite box extrema for the other moments.
+A zero impulse lower bound gives a null center. The three coordinate
+ranges need not attain their extremes together. Arithmetic roundoff,
+changing geometry and force feedback are excluded.
+
+In the example, vertex 1 has x = 1 m, the other two have x = 0.
+With x in metres and t in seconds, two allowed penetrations in µm
+are 1 ± 3 x t(1−t). Their time integrals are 1 ± x/2 in µm s.
+The x centers are (1/3 ± 1/12)/(1 ± 1/6), or 5/14 and 3/10 m.
+Both fit the wider computed range 0.21867–0.45664 m. Uniform endpoint
+pressures alone would suggest 1/3 m.
+
+在 stop_motion 中启用 impulse_center，假设三角形及法向固定。
+将压力乘三个非负顶点重心坐标，按面积和时间积分，得到三个和为总冲量
+的矩，单位 N s，区别于六个 P2 节点反力。空间切割未决时，下界将
+各局部积分矩与零取大，上界先把负压力系数置零再积分。沿用位移带，
+包括速度误差和指定的插值或加速度限值。
+
+逐段及全程用各矩除以三矩之和，另两项取相反端点。冲量下界为零时
+中心留空。各坐标极值未必同时可达，未计浮点舍入、几何变化或反力反馈。
+合成例中顶点 1 横坐标 1 m，另两点为零。以米、秒计 x、t，穿透量
+1 ± 3 x t(1−t) µm 都满足误差条件，时间积分为 1 ± x/2 µm s。
+中心横坐标分别为 5/14、3/10 m，均在计算范围 0.21867–0.45664 m 内。
+只看端点均匀压力会得到 1/3 m。
