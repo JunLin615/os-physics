@@ -118,13 +118,15 @@ def _boundaries(chosen, starts):
     return tuple(boundaries)
 
 
-def signed_bands(terms, *, keep, prefix, width, quantum):
+def signed_bands(terms, *, keep, prefix, width, quantum, exchanges=None):
     """Enumerate fixed-size band combinations for signed nominal readings.
 
     Each column is a mode, each row a scalar objective in the same unit.
     Minimize the largest absolute omitted sum on the nearest integer grid
     of the specified quantum. Time grows as a binomial coefficient. Return
     a proposal for scan and a uniform rounding allowance for these inputs.
+    Set exchanges to consider exactly that many band replacements in the
+    contiguous first keep modes. The low prefix is never exchanged.
     """
     from itertools import combinations, islice
 
@@ -142,15 +144,36 @@ def signed_bands(terms, *, keep, prefix, width, quantum):
     if max(abs(rounded).sum(axis=1)) > np.iinfo(np.int64).max:
         raise ValueError("increase quantum to avoid integer overflow")
     scores = np.asarray(rounded.T, np.int64)
-    choices = combinations(range(len(starts)), omitted)
+    chosen = len(starts)-omitted
+    if exchanges is not None and (type(exchanges) is not int or not 0 <= exchanges <= min(chosen, omitted)):
+        raise ValueError("exchange count must fit the variable retained and omitted bands")
     winners, count = [], 0
-    batch = max(1, 500000//(omitted*len(terms)))
-    while block := list(islice(choices, batch)):
-        peaks = abs(scores[np.asarray(block)].sum(axis=1)).max(axis=1)
+
+    def record(peaks, choices):
+        nonlocal count, winners
         for j in np.argsort(peaks, kind="stable")[:2]:
-            winners.append((int(peaks[j]), block[j]))
+            winners.append((int(peaks[j]), choices(int(j))))
         winners = sorted(winners)[:2]
-        count += len(block)
+        count += len(peaks)
+
+    if exchanges is None:
+        choices = combinations(range(len(starts)), omitted)
+        batch = max(1, 500000//(omitted*len(terms)))
+        while block := list(islice(choices, batch)):
+            peaks = abs(scores[np.asarray(block)].sum(axis=1)).max(axis=1)
+            record(peaks, block.__getitem__)
+    else:
+        tail = range(chosen, len(starts))
+        base = scores[chosen:].sum(axis=0)
+        batch = max(1, 500000//((1+exchanges)*len(terms)))
+        # Subtract newly retained contributions first. Every intermediate
+        # remains a sum over a subset, so the overflow check still applies.
+        choices = combinations(tail, exchanges)
+        while block := list(islice(choices, batch)):
+            remaining = base-scores[np.asarray(block, dtype=int)].sum(axis=1)
+            for lost in combinations(range(chosen), exchanges):
+                peaks = abs(remaining+scores[list(lost)].sum(axis=0)).max(axis=1)
+                record(peaks, lambda j: lost+tuple(i for i in tail if i not in block[j]))
     best, winner = winners[0]
     retained = set(starts)-{starts[j] for j in winner}
     return dict(boundaries=_boundaries(retained, starts), combinations=count,
