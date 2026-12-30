@@ -39,7 +39,7 @@ def _integral(iv, a, b, t):
     return iv.mpf([fixed(a.b, b.b, t.b).a, fixed(a.a, b.a, t.a).b])
 
 
-def _end(iv, s, v, a, b):
+def _end(iv, s, v, a, b, *, rim_cap=None):
     if a.a <= 0 or b.a <= 0:
         return "zero_cap", None
     q = sum(x**2 for x in s)-a**2
@@ -81,7 +81,8 @@ def _end(iv, s, v, a, b):
         return "unresolved", None
     h = (e*y-f*x)/(1+along)*iv.exp(-speed*_integral(iv, a, b, t))
     c, d = (1-h**2)/(1+h**2), 2*h/(1+h**2)
-    return "slip", [b*(e*c-f*d), b*(f*c+e*d)]
+    radius = b if rim_cap is None else rim_cap
+    return "slip", [radius*(e*c-f*d), radius*(f*c+e*d)]
 
 
 def check(previous, current, mode="all"):
