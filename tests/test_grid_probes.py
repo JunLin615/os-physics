@@ -120,3 +120,19 @@ class GridProbes(unittest.TestCase):
         error = abs(c["indicated_rise_K"][-1]-fine["indicated_rise_K"][-1])
         self.assertGreater(error, a["indicated_radius_K"][-1])
         self.assertLess(error, c["indicated_radius_K"][-1])
+
+    def test_jump_tail_at_both_fixed_ends(self):
+        # q=1 on [1/2,1] measured from the bath. The insulated half
+        # has T=3/8-(1-x)^2/2, with mean 1/3.
+        for sign in "-+":
+            grid = dict(shape=[2, 1, 1], spacing_m=[.5, 1., 1.], k_W_mK=1.,
+                        generation_W_m3=[0., 1.] if sign == "-" else [1., 0.],
+                        faces={"x"+sign: dict(temperature_K=300.)})
+            start = .5 if sign == "-" else 0.
+            box = dict(frame="local", low_m=[start, 0., 0.], high_m=[start+.5, 1., 1.])
+            for n in (2, 7, 16, 64):
+                box["modes_xyz"] = [n, 1, 1]
+                s = solve(dict(kind="thermal", grid=grid, grid_probes=dict(a=box)))
+                row = s["grid_probes"]["a"]["series"]
+                self.assertLess(abs(row["rise_K"]-1/3), row["truncation_radius_K"])
+                self.assertLess(row["truncation_radius_K"], .05/n**3)

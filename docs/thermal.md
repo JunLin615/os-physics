@@ -541,7 +541,7 @@ and uses the [box-average tail estimate](photonics.md#fixed-detector-and-a-lower
 Memory includes the product of the three mode counts. The radius excludes
 roundoff, model and source errors. It does not bound the finite-volume
 solution. In this synthetic case the cell average rises 4.658 mK and
-the independent box average rises 4.129 ± 0.003 mK.
+the independent box average rises 4.129362 ± 0.000063 mK.
 
 在 thermal 网格输入顶层按名称添加 grid_probes。每个探头使用与网格
 相同的 frame，以米给出完全覆盖的 low_m、high_m 三维坐标。距格面
@@ -554,7 +554,7 @@ x 最快排列，权重为各格占探头的体积分数。temperature_K 是分�
 常值体热源，不附加网络或接触热阻。六面均可作为定温面。温升相对
 定温面，截断半径仅限级数，不含浮点、热源与建模误差，也不限制有限
 体积解。内存开销含三轴模态数乘积。合成例有限体积温升 4.658 mK，
-独立级数温升 4.129 ± 0.003 mK。
+独立级数温升 4.129362 ± 0.000063 mK。
 
 ### Pulse check on a physical box / 固定体积脉冲核对
 
@@ -615,7 +615,7 @@ target takes the remainder. Convolve the omitted response bounds with
 the same positive kernel to obtain `indicated_radius_K`. Only series
 truncation is covered. At 1 ns the 10 nm grid interpolant gives
 2.033 mK for one interval and 2.462 mK for four. The synthetic series
-indication stays at 2.41467 ± 0.00223 mK.
+indication stays at 2.414671 ± 0.000054 mK.
 
 瞬态测区指定正的 lag_s 可计算无热负载一阶探头，初值为测区初温。
 indicated_K 按保存时刻间线性插值积分，即使网格用指数推进也不额外
@@ -623,7 +623,7 @@ indicated_K 按保存时刻间线性插值积分，即使网格用指数推进�
 卷积，衰减率相等取连续极限。相同正核卷积遗漏响应上界得到
 indicated_radius_K，仅限级数截断。在 1 ns，10 nm 热网格每段一步与
 四步的示值分别约 2.033、2.462 mK，合成级数示值保持在
-2.41467 ± 0.00223 mK。
+2.414671 ± 0.000054 mK。
 
 [Strip depth benchmark / 条带深度核对](panel_layer_strip.md)
 
@@ -657,3 +657,35 @@ decay and lag bounds above with this cutoff. See the
 覆盖比例乘积的负二分之一次方。遗漏项至少有一个保留轴越界，故可用保留轴
 首个遗漏波数平方的最小值作特征值下界，代入上述柯西不等式及瞬态界。
 近似均匀不能据此降维。此界只计级数截断。
+
+### Tail from cell jumps / 分格跳变截断界
+
+Use unit coordinates on each retained axis. For an orthonormal sine
+(δ=½) or nonconstant cosine (δ=0), integrate a step field on every
+cell. Adjacent endpoint terms combine into jumps, with zero primitive
+at insulated ends. The absolute coefficient at j≥m is bounded by
+√2 V/[π(j+δ)], with V the sum of absolute jumps plus the absolute
+value at the fixed end if present. Integrating the convex inverse
+square over midpoint cells bounds the high-frequency norm by
+√B RMS(V), B=2/[π²(m+δ−½)], taking RMS over the other coordinates.
+For the normalized probe kernel the corresponding norm relative to
+its full norm is at most √B times the number of interior box edges
+plus any edge at the fixed end, all divided by √(axis coverage).
+
+Partition missing products by the first out-of-range axis. On each
+piece multiply the source and probe norm bounds (each capped by its
+full norm), then sum and cap by the full norm product. This replaces
+only the Cauchy numerator, preserving a common lower eigenvalue for
+decay and heating. When raising that cutoff, recompute the transient
+factor too. Dividing an existing transient radius by the eigenvalue
+ratio can underestimate the tail.
+
+保留轴坐标归一至单位区间。逐格积分，绝热端原函数取零，内端项合为跳变。
+V 为绝对跳变之和，另计定温端绝对值。第 j 项系数绝对值至多为
+√2 V/[π(j+δ)]，正弦 δ=½，余弦 δ=0。对平方倒数作中点积分放大，
+从 m 开始的尾范数不超过 √B RMS(V)，其中 B=2/[π²(m+δ−½)]，均方根
+取其余坐标。探头相对尾范数界为 √B 乘内部边数（贴定温端再加一）
+除以该轴覆盖率平方根。按首个越界轴分组，分别取源与探头尾范数界和
+各自总范数的较小值，再乘积求和，并用原总范数乘积封顶。只替换分子，
+保留统一特征值下界。提高下界时须重算瞬态因子，直接按特征值比缩小
+旧瞬态半径可能低估误差。
