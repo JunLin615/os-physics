@@ -2905,3 +2905,42 @@ remains open.
 在 8 步全负，最大值低于 −3.60e−7 nrad，16 步可达 +7.47e−7 nrad。
 前沿交互在 ±1.21e−11 nrad 内，轨迹和相减误差未定，不能据此判断物理
 符号。20 nrad 仍未决。
+
+### Locating a change of sign / 定位换号时刻
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.fixture_pulse_exposure mechanical_layers --substeps 8 > ../mechanical32.json
+for c in space_at_coarse_time space_at_fine_time; do
+  for w in 1e-6 1.5e-6 1.9e-6; do
+    python -m benchmarks.fixture_gate_zeros ../mechanical32.json 0 4e-6 "$w" --contrast "$c"
+  done
+done
+```
+
+Split the fixed-width cubic exposure contrast at knots as above.
+Record exact zeros at knots and subdivision points separately from
+identically zero intervals. On open segments ignore zero Bernstein
+coefficients. Zero sign variations excludes a root and one proves a
+single crossing by Descartes' rule after mapping to the positive
+half-line. Keep multiple variations or exhausted budgets unresolved.
+Times are seconds. The default 1 ps tolerance applies to the exact
+rational bracket, before outward rounding.
+
+对定宽曝光差按前述节点分段。节点和二分点的精确零值与恒零区间分别
+记录。开区间上忽略 Bernstein 系数中的零项，映至正半轴后由笛卡尔
+符号法则，零次变号可排除零点，一次变号可确定唯一穿越。多次变号
+继续二分，仍无法分离或耗尽预算则保留未决。时间单位秒，默认 1 ps
+作用于向外舍入前的有理数区间。
+
+At widths 1, 1.5 and 1.9 µs the mechanical layer effect crosses zero
+1, 1 and 0 times at sixteen steps, versus 2, 4 and 4 at thirty-two.
+For 1.5 µs the finer history has negative signs at both trigger limits
+but switches near 0.75810, 0.88943, 3.26250 and 3.47294 µs. This
+isolates changes in the stored exposure curve only. Neither the
+crossing count nor the physical sign has converged.
+
+在 1、1.5、1.9 µs 三档窗宽下，力学层数效应在 16 步时依次穿零
+1、1、0 次，32 步时为 2、4、4 次。1.5 µs 宽时细档在触发范围两端
+均为负，却在约 0.75810、0.88943、3.26250 和 3.47294 µs 换号。
+只定位已存曲线的变化，穿越次数和物理符号均未收敛。
