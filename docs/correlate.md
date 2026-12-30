@@ -811,15 +811,15 @@ for long dense records and cannot restore input precision. Synthetic test
 各窗主元必须为正。估计可能漏检，长稠密记录的有理计算可能很慢，
 无法恢复输入前损失的精度。以上为合成对照。
 
-For exactly equal diagonal and exactly equal off-diagonal entries, the
-rational fallback reduces dI + c11ᵀ by one row with pivot d+c and updates
+For exactly equal off-diagonal entries and arbitrary diagonal, the
+rational fallback reduces D + c11ᵀ by one row with pivot d+c (d is the current entry of diagonal D) and updates
 c to dc/(d+c). This uses linearly many rational updates and still writes
-a dense square factor. A single differing entry disables this shortcut.
+a dense square factor. A single differing off-diagonal entry disables this shortcut.
 General eigenvalue screening and dense solves still cost cubic work.
 Run `PYTHONPATH=.:tests python -m unittest test_exchangeable_noise`.
 
-仅当对角元全部相同、非对角元也全部相同时，有理消元按上式递推。
-有理更新次数线性增长，仍输出稠密平方阵。单项差一格也退回通用算法。
+仅要求非对角元全部相同，允许各通道独立噪声不同。每步 d 为 D 当前对角元。
+有理更新次数线性增长，仍输出稠密平方阵。非对角单项差一格也退回通用算法。
 一般特征值筛查和稠密求解仍有立方成本。
 
 ### Long stationary records / 长平稳记录

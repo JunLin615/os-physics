@@ -70,22 +70,21 @@ def _contrast_root(cov, fit):
     root = np.zeros_like(cov)
     ctx = mp.clone()
     ctx.dps = 40
-    # Equal independent variances plus a shared term remain of this form
-    # after every Schur complement. Check exact equality before specializing.
-    if (n > 1 and np.all(cov.diagonal() == cov[0, 0]) and
-            np.all(cov[~np.eye(n, dtype=bool)] == cov[0, 1])):
+    # A diagonal plus a shared term retains this form under elimination.
+    # Individual diagonal corrections may be negative even for SPD input.
+    if n > 1 and np.all(cov[~np.eye(n, dtype=bool)] == cov[0, 1]):
         common = Fraction(float(cov[0, 1]))
-        local = Fraction(float(cov[0, 0])) - common
-        if local < 0:
-            raise ValueError("represented channel_noise must be positive semidefinite")
-        for k in range(n):
+        initial = common
+        for k, i in enumerate(order):
+            local = Fraction(float(cov[i, i])) - initial
             pivot = local + common
             if pivot < 0 or (not pivot and common and k+1 < n):
                 raise ValueError("represented channel_noise must be positive semidefinite")
             if not pivot:
                 if k < len(fit):
                     raise ValueError("training covariance must be positive definite")
-                break
+                # A held-out zero row need not be the last one.
+                continue
             scale = ctx.sqrt(ctx.mpf(pivot.numerator)/pivot.denominator)
             root[order[k], k] = float(scale)
             ratio = common/pivot
