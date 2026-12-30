@@ -10,6 +10,7 @@ from scipy.sparse import diags
 from scipy.sparse.linalg import splu
 
 from . import _sparse
+from ._base_stress import CellStress
 from .frame import _array, _indices
 from .solid_modes import _check_count, _harmonic_drive, _sparse_system, _system
 
@@ -169,11 +170,13 @@ def _history_drive(times_s, base_m_s2, acceleration_logs):
 
 
 def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffness_s=None,
-            count=None, *, acceleration_logs=None, relative_probes=None, density_groups=None):
+            count=None, *, acceleration_logs=None, relative_probes=None, density_groups=None,
+            stress_cells=None):
     """Relative motion from rest under linearly interpolated xyz base acceleration."""
     a, b = _settings(source, mass_per_s, stiffness_s)
     t, base, extra = _history_drive(times_s, base_m_s2, acceleration_logs)
     free, k, m, mass, total = _system(**structure)
+    stress = CellStress(structure, stress_cells) if stress_cells is not None else None
     w2, modes = eigh(k, m)
     if w2[0] <= 0:
         raise ValueError("nonpositive eigenvalue, check constraints")
@@ -226,18 +229,23 @@ def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffne
     def xyz(values):
         return (values @ phi.T).reshape(len(t), -1, 3)
 
+    relative = xyz(q)
+    if stress is not None:
+        for state in relative:
+            stress.append(state.ravel())
+        extra["cell_stress"] = stress.result(t)
     return dict(frame=structure["frame"], source=source, mass_kg=total,
                 mass_per_s=float(a), stiffness_s=float(b), count=count,
                 times_s=t.tolist(), base_m_s2=base.tolist(),
                 frequency_Hz=(np.sqrt(w2)/(2*np.pi)).tolist(),
-                relative_m=xyz(q).tolist(), relative_velocity_m_s=xyz(v).tolist(),
+                relative_m=relative.tolist(), relative_velocity_m_s=xyz(v).tolist(),
                 absolute_accel_m_s2=(base[:, None] + xyz(acc)).tolist(),
                 relative_kinetic_J=(.5*np.sum(v*v, axis=1)).tolist(),
                 strain_J=(.5*np.sum(w2*q*q, axis=1)).tolist(), **extra)
 
 
 def sparse_history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffness_s=None,
-                   observe=None, *, acceleration_logs=None):
+                   observe=None, *, acceleration_logs=None, stress_cells=None):
     """Average-acceleration Newmark in relative coordinates, starting at rest."""
     a, b = _settings(source, mass_per_s, stiffness_s)
     t, base, extra = _history_drive(times_s, base_m_s2, acceleration_logs)
@@ -247,6 +255,7 @@ def sparse_history(structure, source, times_s, base_m_s2=None, mass_per_s=None, 
         raise ValueError("observe requires unique node indices")
     free, k, m, mass, total = _sparse_system(**structure)
     _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
+    stress = CellStress(structure, stress_cells) if stress_cells is not None else None
     c = a*m + b*k
     influence = -(mass @ np.tile(np.eye(3), (n, 1)))[free]
     force = influence @ base[0]
@@ -255,8 +264,10 @@ def sparse_history(structure, source, times_s, base_m_s2=None, mass_per_s=None, 
     acc = _sparse.factor(m, "check mass conditioning")(force)
     scratch = np.zeros(3*n)
 
-    def sample(field):
+    def sample(field, recover=None):
         scratch[free] = field
+        if recover is not None:
+            recover.append(scratch)
         return scratch.reshape(n, 3)[ids]
 
     out = {key: [] for key in ("relative_m", "relative_velocity_m_s", "absolute_accel_m_s2",
@@ -288,7 +299,7 @@ def sparse_history(structure, source, times_s, base_m_s2=None, mass_per_s=None, 
         residual = np.max(np.abs(m @ acc + c @ v + ku - force))
         if not np.isfinite([kinetic, strain, residual, work, dissipation]).all():
             raise ValueError("nonfinite dynamic state, check load and time scales")
-        out["relative_m"].append(sample(u).tolist())
+        out["relative_m"].append(sample(u, stress).tolist())
         out["relative_velocity_m_s"].append(sample(v).tolist())
         out["absolute_accel_m_s2"].append((sample(acc) + excitation).tolist())
         out["relative_kinetic_J"].append(float(kinetic))
@@ -297,6 +308,8 @@ def sparse_history(structure, source, times_s, base_m_s2=None, mass_per_s=None, 
         out["work_J"].append(float(work))
         out["dissipated_J"].append(float(dissipation))
         out["imbalance_J"].append(float(work - dissipation - kinetic - strain))
+    if stress is not None:
+        extra["cell_stress"] = stress.result(t)
     return dict(frame=structure["frame"], source=source, mass_kg=total,
                 mass_per_s=float(a), stiffness_s=float(b), observe=ids.tolist(),
                 times_s=t.tolist(), base_m_s2=base.tolist(), free_dofs=len(free),
