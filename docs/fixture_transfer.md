@@ -1070,3 +1070,39 @@ alone cannot settle the 20 nrad decision.
 总算子最小值均超过 3.15 mW/K。伴随回传双初态均得 26.643922 /
 26.581602 nrad，终温差小于 1.14 nK。该嵌套网格只在鞋面六个力学角点
 取温，转置使散热集中到这些点。守恒与耗散仍不足以判定 20 nrad。
+
+## Project the full shoe trace / 投影整个鞋面温场
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for side in '' --reverse-z; do
+    python -m benchmarks.fixture_cooling --mechanical-plane 1 --mechanical-cooling --adjoint --project-shoe $side
+done
+```
+
+Change only the Q1 trace used by extra cooling and its transpose.
+The mechanical volume still takes corner temperatures. On the entire
+nominal shoe, including detached parts, project the P1 trace H onto
+bilinear functions Q using P = (Qᵀ W Q)⁻¹ Qᵀ W H, where W holds common
+triangle area weights. At pressure points G = Qₚ P. The adjoint Gᵀ
+retains power and first moments but its weights can be negative.
+`frozen.adjoint.negative_W` sums negative nodal contributions to outward
+shoe power. This is a diagnostic of the discretization, not evidence for
+a physical reversal. `loaded_nodes` counts exactly nonzero contributions.
+
+只改额外散热的 Q1 温度迹和转置回传。力学体温度仍取角点。用共同
+三角积分面积权重 W，在包含脱开区的整个标称鞋面将 P1 温度迹 H
+投影到双线性 Q 空间。P = (Qᵀ W Q)⁻¹ Qᵀ W H，压力点取 G = Qₚ P。
+伴随 Gᵀ 仍保总功率及一阶矩，但权重可负。`frozen.adjoint.negative_W`
+合计鞋面向外功率的负节点贡献。这是离散诊断，不能据此推断物理热流
+反向。`loaded_nodes` 计数严格非零项。
+
+In the same synthetic case, 45 nodes receive heat loads. Negative
+contributions total −0.67081 / −0.67040 mW, with net outward shoe power
+7.92333 / 7.92175 mW. Both starts give 19.859012 / 19.824899 nrad,
+below 20 nrad despite both point-sampled adjoint results exceeding it.
+The limit is unresolved.
+
+同一合成算例正反向各有 45 个受载节点，负项合计 −0.67081 / −0.67040 mW，
+鞋面净散热 7.92333 / 7.92175 mW。双初态均得 19.859012 / 19.824899 nrad，
+低于 20 nrad，与角点取温伴随回传的两项判断相反，仍未决。
