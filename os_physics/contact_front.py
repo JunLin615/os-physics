@@ -5,7 +5,37 @@ from .contact_heat import _positive
 from .surface_contact import _interior
 
 
-def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0):
+def _fraction(margins):
+    """Fraction of a triangle where every affine margin is nonnegative."""
+    polygon = np.eye(3)
+    for margin in margins:
+        values = polygon @ margin
+        if np.all(values >= 0):
+            continue
+        if np.max(values) <= 0:
+            return 0.
+        cut = []
+        for i, v in enumerate(values):
+            w = values[i-1]
+            if (w < 0 < v) or (v < 0 < w):
+                part = w/(w-v)
+                cut.append((1-part)*polygon[i-1]+part*polygon[i])
+            if v >= 0:
+                cut.append(polygon[i])
+        polygon = np.asarray(cut)
+    return sum(abs(np.linalg.det(polygon[[0, j-1, j]])) for j in range(2, len(polygon)))
+
+
+def _stick(trial, cap, axes, radius):
+    # The disk is convex in (stress, cap). Vertex feasibility implies
+    # stick throughout, including constant fields exactly on the rim.
+    if np.all(np.linalg.norm(trial, axis=1) <= cap):
+        return 1., 1.
+    projection = axes @ trial.T
+    return _fraction(radius*cap-projection), _fraction(cap-projection)
+
+
+def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, directions=None):
     """P1 signed pressure and two-component trial shear in one planar chart.
 
     The endpoint loss is the cap times the irreversible increment. The
@@ -25,6 +55,13 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0):
             or not len(ids) or ids.min() < 0 or ids.max() >= len(x)):
         raise ValueError("supply valid counterclockwise faces")
     _, _, areas = _surface(x, ids, 1)
+    if directions is not None:
+        if type(directions) is not int or directions < 3:
+            raise ValueError("directions must be an integer of at least three")
+        angle = (2*np.pi/directions)*np.arange(directions)
+        axes = np.column_stack((np.cos(angle), np.sin(angle)))
+        inner = np.cos(np.pi/directions)
+        stick_lo = stick_hi = 0.
     rule = _interior(level)
     force = np.zeros_like(x)
     loss = np.zeros_like(p)
@@ -33,6 +70,10 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0):
         for tri in _positive(p[face]):
             N = rule @ tri
             patch = abs(np.linalg.det(tri))*area
+            if directions is not None:
+                low, high = _stick(tri @ trial[face], mu*np.maximum(0., tri @ p[face]), axes, inner)
+                stick_lo += patch*low
+                stick_hi += patch*high
             weight = patch/len(N)
             cap = mu*np.maximum(0., N @ p[face])
             stress = N @ trial[face]
@@ -45,7 +86,14 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0):
             active += patch
             sliding += weight*np.count_nonzero(radius > cap)
             limit += weight*cap.sum()
-    return dict(nodal_N=force.tolist(), nodal_loss_J=loss.tolist(),
-                force_N=force.sum(axis=0).tolist(), loss_J=float(loss.sum()),
-                stored_J=float(elastic), closed_m2=float(active),
-                sliding_m2=float(sliding), shear_cap_N=float(limit))
+    row = dict(nodal_N=force.tolist(), nodal_loss_J=loss.tolist(),
+               force_N=force.sum(axis=0).tolist(), loss_J=float(loss.sum()),
+               stored_J=float(elastic), closed_m2=float(active),
+               sliding_m2=float(sliding), shear_cap_N=float(limit))
+    if directions is not None:
+        row.update(directions=directions, stick_inner_m2=float(stick_lo),
+                   stick_outer_m2=float(stick_hi),
+                   sliding_interval_m2=[float(active-stick_hi), float(active-stick_lo)])
+        if not 0 <= stick_lo <= stick_hi <= active:
+            row["unresolved"] = "check roundoff in polygon areas"
+    return row

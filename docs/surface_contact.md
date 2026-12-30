@@ -1945,3 +1945,29 @@ The prescribed pair excursion still exceeds its assumed limit.
 区内上限 0.1(1−10y) MPa。先沿 z 解析积分方向，再沿 y 自适应求积，
 得 (−0.49993059,0.00675602) N。零级和三级误差分别为 4.89 µN、1.19 nN。
 给定配对偏移仍超示例限值。
+
+#### Interior stick islands / 内部粘着岛
+
+Pass `directions=n` (integer ≥3) to `contact_front.integrate` for a
+separate geometric check of sliding area. Intersect the closed triangle
+with n half planes e·trial ≤ μp, for uniformly spaced unit directions e.
+This outer stick polygon contains the Coulomb disk constraint. Multiplying
+the right side by cos(π/n) gives an inner one. A triangle whose three
+vertices satisfy the disk condition sticks by convexity. Subtract both
+areas from the closed area to obtain `sliding_interval_m2`. These
+geometric comparisons apply to the prescribed affine endpoint fields,
+without a floating point enclosure. They leave sampled loads unchanged.
+
+In `python -m unittest discover -s tests -p test_contact_stick_area.py`,
+a 1 m right triangle has trial shear (x−0.3,y−0.3) in Pa with coordinates
+in m and constant cap 0.1 Pa. All three samples slide, yet a disk sticks
+inside the triangle. With 64 directions the sliding interval is about
+[0.468559,0.468635] m². Exact area is 0.5−0.01π m².
+
+给 directions=n（整数至少 3）时另查滑动面积。沿均匀分布的单位方向 e
+求闭合三角形与 n 个半平面 e·试剪 ≤ μp 的交区，得粘着外多边形。右端再乘
+cos(π/n) 得内多边形。三个顶点都粘着时由凸性可知整片粘着。闭合面积减去
+两面积得滑动区间。只对给定仿射端点场作几何比较，未计浮点包络，不改
+样点载荷。上例 1 m 直角三角形中试剪为 (x−0.3,y−0.3) Pa，坐标以 m 计，
+上限 0.1 Pa。三点均滑动，内部仍有粘着圆盘。64 方向滑动面积区间约为
+[0.468559,0.468635] m²，解析值为 0.5−0.01π m²。
