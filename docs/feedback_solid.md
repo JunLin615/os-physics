@@ -1460,3 +1460,46 @@ resolve mesh bias or the branch count at 2.8 W.
 
 交互差约 −0.292 W。a=1、b=2 时，五、七阶分别得 2.798713351 和
 2.798713360 W。两者接近未消除网格偏差，也未确定 2.8 W 的分支数。
+
+### Crossing a static turn in time / 动态经过静态转折
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.feedback_solid_turn_delay
+python -Werror -m benchmarks.feedback_solid_turn_delay --rise 15 --counts 64
+python -Werror -m benchmarks.feedback_solid_turn_delay --duration .003 --counts 32 64
+python -Werror -m benchmarks.feedback_solid_turn_delay --duration .008 --counts 64
+```
+
+Use both released neighbors 10 mW inside a turn. Check the graded mesh
+coordinates before advancing. Ramp linearly to 10 mW beyond the turn,
+then hold for an equal duration. Track the material midpoint temperature
+relative to its static turn value. Save every sampled equality and sign
+change. An empty list means no detected crossing. Crossings between
+samples can be missed and step errors can shift the brackets.
+
+On the depth-graded six-division mesh above (a=1, b=2, order three),
+the 1 ms upward ramp crosses the static power at 0.5 ms. By 2 ms with
+32 steps per leg the colder start reaches 310.585 K, below 310.749 K.
+The warmer start reaches 316.327 K. For the downward ramp from the
+lower turn neighborhood, 64 steps per leg give 314.953 and 309.718 K.
+
+从转折内侧 10 mW 的两个自由邻解分别起步，推进前核对分级网格坐标。
+线性变功率到转折外侧 10 mW，随后等时保持。追踪材料中点相对静态
+转折温度的所有采样命中和符号变化。空表表示未检测到经过，可能漏掉
+步间变化，步长误差还会移动区间。
+
+上述 n=6 深度分级网格（a=1、b=2、三阶），1 ms 上升段在 0.5 ms
+经过静态转折功率。每段 32 步，至 2 ms 较冷初值只到 310.585 K，
+仍低于 310.749 K。较热初值到 316.327 K。下转折附近降功率、每段
+64 步时分别得 314.953 和 309.718 K。
+
+With a 3 ms upward ramp and 3 ms hold the colder path has no sampled
+crossing at 32 or 64 steps per leg. With 8 ms per leg and 64 steps,
+power passes the static turn at 4 ms and the midpoint passes its turn
+temperature between samples at 11.500 and 11.625 ms. This interval
+describes one discrete trajectory only.
+
+3 ms 升功率再保持 3 ms，每段 32、64 步的冷路径均未检出越过。改为
+每段 8 ms、64 步，功率在 4 ms 经过静态转折，中点在 11.500 至
+11.625 ms 的采样间越过转折温度。区间仅描述这一离散时程。
