@@ -310,3 +310,40 @@ The analytic control shifts a unit square by one fifth and back.
 （1200 点）。此时 0.17414 mm² 承压区缺少历史，最多贡献 0.06139 N。
 该上界仅计缺失项，未计积分误差、舍入、步间事件和重新平衡。另用单位
 正方形平移边长的五分之一再回程作解析核对。
+
+## Between saved partners · 两次配对之间
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_partner_events
+python -Werror -m unittest test_partner_crossings
+```
+
+Use `os_physics.contact_partner.crossings` for one projected shoe point.
+Move the point and platen vertices linearly in xyz over a positive
+duration in seconds, including clearance in the platen coordinates.
+Require an injective yz chart throughout. Signed barycentric numerators
+are quadratic in time. Multiplying each by its vertex depth difference
+and summing gives a cubic penetration numerator. Split at the real roots
+in the step and report face and contact on each open interval. The
+routine rejects an intermediate nonpositive orientation. Floating roots
+can miss nearly multiple events. Isolated touches have zero duration.
+
+对单个垫块投影点调用 crossings。给出以秒计的正时长，点和含间隙的
+平板顶点在 xyz 中线性运动。要求 yz 图始终一一映射。重心坐标分子为
+时间二次式，分别乘顶点深度差求和得到压入量的三次分子。在步内实根
+处分割，给出各开区间的面号与接触状态。中间发生方向退化会拒绝。
+浮点求根可能遗漏近重根，孤立相切时长为零。
+
+Assign 1 ms per leg to the frozen 12-point failed control. Each leg
+shows six face changes. Three loaded points change face on the outward
+leg at about 209.60, 276.89 and 530.89 µs. The sampled contact durations
+agree with affine pressure here. An analytic counterexample uses
+0.2−t(0.75−0.6t) over unit normalized time, positive at both ends
+and negative between the roots. The tests realize this as either chart
+exit or opening. These timings do not correct the failed shear balance.
+
+冻结 12 点失败对照，假设每程 1 ms。每程六点换面，去程三个承压点
+约在 209.60、276.89 和 530.89 µs 换面。本例采样接触时长与线性
+压力一致。解析反例用归一化时间上的 0.2−t(0.75−0.6t)，两端为正、
+两根之间为负。测试分别构造成出界与开离。时刻核对未修复剪力失衡。
