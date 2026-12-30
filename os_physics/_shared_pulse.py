@@ -63,7 +63,7 @@ def _bounds(field, shape, independent):
     return [max(x, independent[0]), min(y, independent[1])]
 
 
-def history(capacity, initial, segments, weights, independent):
+def _fields(capacity, initial, segments, weights, rates=None):
     """Represent the response by coefficients of exp(k*(x-b)), a<=x<=b."""
     def dot(row):
         return sum(v*_number(w) for v, w in zip(weights, row, strict=True))
@@ -71,11 +71,11 @@ def history(capacity, initial, segments, weights, independent):
     previous = {0: _point(sum(dot(col)*_number(x)
                               for col, x in zip(zip(*capacity), initial, strict=True)))}
     shape = None
-    output = []
-    for segment, old in zip(segments, independent, strict=True):
+    for index, segment in enumerate(segments):
         duration = _number(segment["duration_s"])
-        rate = mode_reference(capacity, segment["conductance_W_K"], initial, duration,
-                              [], [], [], [], weights=weights)["rate_per_s"]
+        rate = rates[index] if rates is not None else mode_reference(
+            capacity, segment["conductance_W_K"], initial, duration,
+            [], [], [], [], weights=weights)["rate_per_s"]
 
         def kernels(age):
             decay = _decay(rate*age)
@@ -102,7 +102,71 @@ def history(capacity, initial, segments, weights, independent):
                 _put(end, rate, coeff)
                 _put(area, 0, _point(q/rate))
                 _put(area, rate, _mul(_point(-1/rate), coeff))
+        yield end, area, shape
+        previous = end
+
+
+def history(capacity, initial, segments, weights, independent):
+    output = []
+    fields = _fields(capacity, initial, segments, weights)
+    for (end, area, shape), old in zip(fields, independent, strict=True):
         output.append(dict(end_range_J=_bounds(end, shape, old["end_range_J"]),
                            integral_range_J_s=_bounds(area, shape, old["integral_range_J_s"])))
-        previous = end
+    return output
+
+
+def projection(capacity, initial, segments, spec):
+    """Add signed modes and segment integrals before enclosing one common pulse."""
+    from .pulse_reference import mode_history
+
+    terms = spec["terms"]
+    gains = spec.get("window_gains", [1]*len(segments))
+    if (set(spec)-{"terms", "window_gains"} or not isinstance(terms, list) or not terms
+            or not isinstance(gains, list) or len(gains) != len(segments)):
+        raise ValueError("provide mode terms and optional gain per segment")
+    controls = []
+    fields = []
+    for term in terms:
+        if (not isinstance(term, dict) or "weights" not in term
+                or set(term)-{"weights", "rates_per_s"}):
+            raise ValueError("each term needs weights and optional trial rates")
+        controls.append(mode_history(capacity, initial, segments, dict(term, shared_history=True)))
+        rates = tuple(map(_number, term["rates_per_s"])) if "rates_per_s" in term else None
+        fields.append(_fields(capacity, initial, segments, tuple(map(_number, term["weights"])), rates))
+
+    def combine(target, field, gain):
+        for k, span in field.items():
+            _put(target, k, _mul(span, _point(gain)))
+
+    def enclose(field, error, independent, shape):
+        lo, hi = _bounds(field, shape, (-float("inf"), float("inf")))
+        joint = _outward((Q(lo)-error, Q(hi)+error))
+        lower, upper = max(joint[0], independent[0]), min(joint[1], independent[1])
+        if lower > upper:
+            raise ArithmeticError("inconsistent projected ranges")
+        return dict(joint=[lower, upper], separate=list(_outward(independent)),
+                    residual_upper=_outward((0, error))[1])
+
+    window = {}
+    separate = _point(Q())
+    inherited = Q()
+    output = []
+    for gain, rows, kernels in zip(map(_number, gains), zip(*controls, strict=True),
+                                    zip(*fields, strict=True), strict=True):
+        end, area = {}, {}
+        end_box = area_box = _point(Q())
+        end_error = area_error = Q()
+        for row, (value, integral, shape) in zip(rows, kernels, strict=True):
+            combine(end, value, 1)
+            combine(area, integral, 1)
+            end_box = _add(end_box, tuple(map(Q, row["end_range_J"])))
+            area_box = _add(area_box, tuple(map(Q, row["integral_range_J_s"])))
+            end_error += Q(row.get("end_error_upper_J", 0))
+            area_error += Q(row.get("integral_error_upper_J_s", 0))
+        combine(window, area, gain)
+        inherited += abs(gain)*area_error
+        separate = _add(separate, _mul(area_box, _point(gain)))
+        output.append(dict(end_J=enclose(end, end_error, end_box, shape),
+                           integral_J_s=enclose(area, area_error, area_box, shape),
+                           window_J_s=enclose(window, inherited, separate, shape)))
     return output
