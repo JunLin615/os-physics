@@ -1480,3 +1480,38 @@ rise_K 为热端减端子。合成端子 25 °C、热端 50 °C、按零度补�
 理想示值 26.2708 °C，实际温差 25 K。未计转换器查表、动态、量化、
 材料与端子温度不均。原试验的端子温度和寄存器内容未知，不能据此
 修正实测记录。
+
+### Reference ambiguity on recorded codes / 记录示值的参考歧义
+
+```sh
+python -Werror -m benchmarks.fin_junction ../50ss1.csv ../50ss2.csv --terminal-C 20 25 30
+```
+
+Condition on instantaneous indications, zero compensation and constant
+terminals at room temperature R. Each code z can arise from excess
+E⁻¹(E(z)+E(R))−R. Inverting and converting forward reproduces the same
+code for each hypothesized R. This alone cannot identify R. Nonlinear
+conversion of averaged indications is outside this check.
+
+At 25 °C the largest absolute changes on TC2 and TC3 are 0.618798 and
+0.236823 K. On just these sampled codes an affine approximation can
+absorb almost all of each change. Draw the chord between extrema.
+If any line has maximum error e, its discrepancy from the chord is
+at most e throughout by endpoint interpolation. Hence half the largest
+absolute chord residual is a lower bound. Shifting the chord by the
+midrange residual gives an upper bound of half the residual range.
+Both yield 1.0812 and 0.3229 mK to shown precision.
+
+Add `--terminal-C 25` to both ideal-timer commands with point samples.
+Apply **all** sample errors, gains, lag and speed assumptions after
+conversion to excess. Separate far-drift floors become .095170 and
+.094874 K. The .1 K question in these new units remains unresolved.
+This is a conditional reinterpretation, not evidence of actual settings
+or a repair of either failed prediction.
+
+假定瞬时读取、零度补偿、端子恒等于室温 R。各 R 都可反解出重现相同示值
+的温差，无法单靠示值确定 R。假设 25 °C 时两路最大变化为 0.618798、
+0.236823 K。取极值点弦线，最大绝对残差之半为仿射逼近误差下限，平移
+弦线可达残差极差之半，两路约 1.0812、0.3229 mK。两档理想时钟点采样
+命令加上述参数，所有误差和物理假设作用于换算后的温差，下限 .095170、
+.094874 K，仍未决。未更改原数据或两次失败，不支持据此认定仪器配置。
