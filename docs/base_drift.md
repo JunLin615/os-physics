@@ -8218,3 +8218,39 @@ allowance is unnecessary for this direct residual comparison.
 稀疏乘法按 34 位拆分，乘前查行和防溢出。26×2×2 原六窗节点矢量误差
 界分别为 0.004132 和 9.96×10⁻⁸ nm。无需再加组装项，不含测区定位、
 独立参照、时钟插值及连续体误差。
+
+### From matrix residual to a continuous aperture fit / 从矩阵残差到连续测区
+
+```sh
+python -Werror -m benchmarks.base_probe_clock_box
+python -Werror -m benchmarks.base_probe_clock_box --pair --cells 4 --divisions 4
+```
+
+Here the target is the explicit binary array fixed_reference_m from
+the 48-point Green calculation. No accuracy assumption on the Green
+calculation is needed to compare with this array. Use exact uniform
+tip geometry and the rational trial above. Integrate it once at the
+union of shifted gate edges, rounding each edge up to a binary value
+and adding speed times the maximum rounding distance. Bound indication
+speed by the coefficient sum of |U_tip−Y| plus both state errors,
+divided by the lag per axis, then combine in Euclidean norm S. With
+fixed gate width w, the second shift derivative has norm at most 2S/w.
+Use S h²/(4w) as the chord allowance over delay step h. Integrate the
+projected dual over all clipped triangles as before. Display the lower
+and upper fit values rounded outwards.
+
+For cap 12 and centroid radius 10 mm the 26×2×2 result with 32 delay
+cells is [10.002875,10.014614] nm. The common 28 and mirrored 40 case
+with four delay cells gives [10.21879,10.27092] nm. These bound the
+ideal P1 fits relative to the printed target over 0 to 20 µs. They
+exclude rate error, continuum error and uncertainty of the target.
+
+目标固定为 48 点格林计算输出的二进制数组 fixed_reference_m。用理想
+均匀网格和上述有理试解。对全部平移窗边缘的并集积分，边缘向上取
+二进制值，加最大时刻偏差乘速度界。各轴用端点位移与示值之差的系数
+绝对值和加两项状态误差，再除以滞后，合成速度范数界 S。固定窗宽 w，
+对时偏二阶导数范数至多 2S/w，每格弦差用 S h²/(4w)。再做有理裁剪和
+对偶积分，上下界向外取整。峰均比上限 12、重心半径 10 mm、时偏
+0–20 µs，26 格分 32 时段为 [10.002875,10.014614] nm，28 与镜像
+40 格共用分四时段为 [10.21879,10.27092] nm。仅对固定目标的理想
+P1 拟合，不含速率、连续体及目标自身误差。
