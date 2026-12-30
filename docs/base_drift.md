@@ -10758,3 +10758,34 @@ synthetic calculation leaves spatial and floating-point errors open.
 反号，因此合并后每个时钟有一根。关于中面镜像结点后，50 mm 处
 连续性保持相同，根仍移动超过 8.15 mm。以上合成结果未界定空间
 和浮点误差。
+
+### Reflect the complete problem / 镜像整个问题
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_reflect`
+maps (25,50,50) mm to (50,50,75) mm. Reverse the z index, negate
+the z component of each vector, reflect the base acceleration and
+readout direction and evaluate both footprints at 100−z mm.
+Parameterize slopes by the original shift. Compare maximum absolute
+entry differences divided by the corresponding original array maximum.
+
+将 (25,50,50) mm 映射到 (50,50,75) mm。反转 z 索引，所有向量的
+z 分量取反，基座加速度和测轴同时镜像，两测区改在 100−z mm 求值。
+斜率仍对原平移参数求导。下表为各数组最大绝对差除以原数组最大
+绝对值。
+
+| Operator / 算子 | Relative difference / 相对差 |
+|---|---:|
+| Mass / 质量 | 2.57e−16 |
+| Stiffness / 刚度 | 2.90e−16 |
+| Uniform load / 均匀激励 | 3.29e−16 |
+| Driven load / 实际激励 | 3.08e−16 |
+| Signed sensor controls / 有符号观测控制系数 | 1.03e−12 |
+| Shift derivative controls / 平移导数控制系数 | 8.06e−12 |
+
+Leaving both the observation coordinates and axis unchanged increases
+the last two differences to 1.008 and 1.919. Changing knots alone in the
+previous comparison thus does not test full reflection symmetry. These
+synthetic checks precede the eigensolve. They provide no bound on the
+root locations. 保持测点坐标与测轴不变时，末两项分别增至 1.008
+和 1.919。上例只改结点，未同时镜像整个问题。合成检查限于特征
+求解前的算子，不提供零点位置误差界。
