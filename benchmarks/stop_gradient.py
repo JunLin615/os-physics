@@ -83,8 +83,17 @@ def study(axial=2, steps=1, gap_m=430e-9, tolerance_s=1e-6):
                    fixed_K={name: (300+times).tolist() for name in ("left", "right")})
     run = solve(model)
     s = run["case"]["structure"]
+    temperatures = np.asarray(run["fields"]["history_K"])-300
+    return replay(s, times, temperatures, tolerance_s)
+
+
+def replay(s, times, temperatures, tolerance_s):
+    """Same coupon mechanics, externally supplied nodal temperature rises."""
     x = np.asarray(s["nodes_m"])
+    axial = len(np.unique(x[:, 0]))-1
+    steps = len(times)-1
     stop, = s["stops"]
+    gap_m = stop["gap_m"]
     loads = traction(x, stop["faces"], (1, 1), .5)
     material, = s["materials"]
     material = dict(material)
@@ -97,7 +106,6 @@ def study(axial=2, steps=1, gap_m=430e-9, tolerance_s=1e-6):
             loads_N=loads, delta_K=delta, alpha_laws=[law])
         return k, f, free
 
-    temperatures = np.asarray(run["fields"]["history_K"])-300
     k, f, free = assemble(temperatures[0])
     b, area, _, _ = _stops._samples([stop], x, s["tetrahedra"], None, len(f))
     normal = b[:, free].toarray()
