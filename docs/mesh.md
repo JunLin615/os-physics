@@ -1565,3 +1565,36 @@ neither a minimum drift nor a bound on heat-model or hardware error.
 3.01/3.09 毫秒，跳变 0.670% 以内也能重叠。可查看 endpoint_checks
 中的有理数增益、零偏及示值差。仅为给定六次合成示值、各假设独立参数
 及数值表下的反例，未求最小漂移，未界定热模型或设备误差。
+
+### Two more samples / 增加两次读数
+
+```sh
+for record in ../modes.json ../volume.json; do
+  python -m benchmarks.panel_cutoff "$record"
+  python -m benchmarks.panel_cutoff "$record" --jitter 0 --lag .00001
+done
+```
+
+Add readings at 50 and 60 ms in the same experiment. For the original
+weakest box only, bisect each hypothesis's cutoff range separately
+whenever the relaxed gap is inconclusive. Each child retains a single
+cutoff interval across all eight readings. Check remaining for budget,
+depth or numerical limitations. The 50 ms reading can lie on either
+side of actual cutoff. Nonpositive elapsed times give zero response.
+
+With ±50 µs cutoff drift alone the initial relaxation is inconclusive,
+but all 106 leaves separate after up to six subdivisions per axis. The
+smallest gaps are about 0.190 and 0.182 µK. With ±10 µs lag drift alone,
+the gaps are about 255 µK. These conditional figures assume monotone
+steps and exclude numerical error. Joint drift and other boxes require
+separate checks.
+
+在同一实验增加 50 和 60 毫秒读数。仅复核原最弱格，放松余量未决时
+分别二分两个假设的停热区间。子格内八次读数沿用同一停热区间。查看
+remaining 中预算、深度或数值限制。50 毫秒既可能早于也可能晚于实际
+停热，非正时长对应零阶跃响应。
+
+仅停热漂移 ±50 µs，初格放松未决，沿两轴各至多细分六次后，106 个
+末格均分离，最小余量分别约 0.190 和 0.182 µK。仅滞后漂移 ±10 µs
+时余量约 255 µK。条件为阶跃单调，未计数值误差。联合漂移和其他格
+仍须独立核对。
