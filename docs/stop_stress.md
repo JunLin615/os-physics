@@ -1535,3 +1535,70 @@ NumPy 2.2.4 和 SciPy 1.15.3 原合成路径两栈各有 2048 次像格严格换
 跨栈无换号。C 减 W 的重建中心差 +1.1144×10⁻¹⁵ 牛秒，半径变化分项为
 柔度 −2.4162×10⁻¹⁵、方差 −1.0305×10⁻¹⁴、换号 +5.1586×10⁻¹⁸ 牛秒。
 各栈原生冲量端点与自身重建值之差均低于 6×10⁻¹⁷ 牛秒。
+
+### A rigid translation should not change variance / 整体平移不应改变格内方差
+
+The preceding path audit describes d18fd924bb895ec69b278f1c92902579dc624dbf
+before the correction below. Run this synthetic snapshot test in either
+checkout. It isolates integration, without requiring the supplied trial
+displacement to solve an equilibrium problem.
+
+```python
+from dataclasses import replace
+import numpy as np
+from benchmarks.stop_ritz import MODEL
+from os_physics._guide_stress import snapshot, space
+for p in (3,4):
+    m = replace(MODEL, peak=1e-6)
+    x, scale, remainder = space(p,m)
+    end = np.zeros((p+1,p+1))
+    end[:2,:2] = m.peak
+    row = snapshot(p,x,scale,remainder,32,1e-15,0.,0.,np.zeros((3,(p+1)**3)),
+                   end.ravel(),0.,m)
+    print(p, row[3], (m.width*m.ny*1e-15/32)**2/12)
+```
+
+Subtracting the integral of squared pixel means from the integral
+of squared penetration lost a small positive difference. With NumPy
+2.6.0 and SciPy 1.18.1 the old method returned 2.465×10⁻³¹ m⁴ at
+degree three and zero at four. The analytic value is 5.20833×10⁻³⁹ m⁴
+at both degrees.
+
+Remove the uniform offset analytically in the **variance calculation
+only**. The two endpoint basis functions sum to one, so subtract a
+common value from the four corner coefficients before evaluation.
+Preserve gradients, interior modes, actual means and switching tests.
+Let P_y,P_z be one-axis pixel averaging. Sum the two squared norms in
+
+    I − P_y P_z = (I − P_y) + P_y(I − P_z).
+
+They are orthogonal. Evaluate local deviations at mapped Gauss points
+and use a full QR factor to preserve their norm in a smaller array.
+For pixel pressure q and its polynomial projection p, compute the
+projection tail as the squared norm of q−P_y P_z p plus the within-pixel
+variance of p. This also avoids subtracting two nearly equal energies.
+Both formulas apply to guide_strip as well. They do not certify floating
+arithmetic or correct errors in the mechanical trial.
+
+Re-running the path audit on the corrected code gave C minus W radius
+contributions −1.169×10⁻¹⁷, +4.572×10⁻¹⁸ and +5.159×10⁻¹⁸ N s for
+compliance, variance and switching. The center difference remained
++1.114×10⁻¹⁵ N s. Keep previous outputs and compare each revision
+against its own saved snapshots.
+
+前节审计对应修正前的 d18fd924bb895ec69b278f1c92902579dc624dbf。
+可在两个版本分别运行上段合成快照，单独检验积分，不要求试位移满足平衡。
+旧式从穿透平方积分减去格均值平方积分，小量消减。NumPy 2.6.0、
+SciPy 1.18.1 下三次得 2.465×10⁻³¹ m⁴，四次得零，两者解析值
+均为 5.20833×10⁻³⁹ m⁴。
+
+仅在求方差时解析去掉整体平移。端点两基函数之和为一，故先从四角系数
+减同一常量，保留梯度、内部模态、实际格均值及开闭判定。按上式将格内
+残差分为两个正交分量，P_y、P_z 为单轴格均值投影。逐格在映射高斯点
+求偏差，QR 保留全部方向并缩小计算规模。像格压力 q 及其多项式投影 p
+之间的尾项取 q−P_y P_z p 的平方范数加 p 的格内方差。guide_strip 同样
+使用。未认证浮点或修正力学试解误差。
+
+修正后 C 减 W 的半径差分项按柔度、方差、换号依次约 −1.169×10⁻¹⁷、
++4.572×10⁻¹⁸、+5.159×10⁻¹⁸ 牛秒。中心值差仍约 +1.114×10⁻¹⁵ 牛秒。
+保留原有输出，按各自源码版本保存快照复算。

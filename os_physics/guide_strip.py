@@ -4,7 +4,7 @@ from numpy.polynomial.legendre import leggauss, legvander
 from scipy.linalg import cho_factor, cho_solve
 
 from ._guide_ritz import basis, elasticity
-from ._guide_stress import _cells
+from ._guide_stress import _cells, _pixel_energy, _without_translation
 from .stop_guide import _model, _number, _pressure_ranges, _summary
 
 
@@ -113,7 +113,8 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
     trace = np.hstack((model.nx*np.eye(m), model.ny*np.eye(m)))
     base = trace @ (result[:, 0]+result[:, 1:m+1] @ force)
     compliance = trace @ result[:, 1:] @ trace.T
-    avg = _cells(x, pixels) @ phi
+    cells = _cells(x, pixels)
+    avg = cells @ phi
     gram = avg.T @ avg
     area = (W/pixels)**2
     root = np.linalg.cholesky(compliance)
@@ -147,7 +148,8 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
         bulk = errors2[:-1]
     field = pulse[:, None, None]+phi @ coefficients @ phi.T
     weights = W**2*np.outer(w,w)/4
-    variance = np.maximum(0., np.sum(field**2*weights, axis=(1,2))-area*np.sum(d**2, axis=(1,2)))
+    pixel_variance,_ = _pixel_energy(x,w/2,cells,W)
+    variance = pixel_variance(phi @ _without_translation(coefficients) @ phi.T)
     arm = W*((np.arange(pixels)+.5)/pixels-.5)
     moments = []
     for cell, exact in ((1., 1.), (arm[:, None], W*x[:, None]/2), (arm, W*x/2)):
@@ -209,8 +211,8 @@ def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, varia
     avg = _cells(x,count)
     back = avg.T/(count*w[:,None])
     projected = back @ q @ back.T
-    tail = np.maximum(0.,area*np.sum(q**2,axis=(1,2))
-                      -W**2*np.sum(projected**2*np.outer(w,w),axis=(1,2)))
+    _,pressure_tail = _pixel_energy(x,w,avg,W)
+    tail = pressure_tail(q)
     traction = load/W**2*np.outer(1+x,1+x)
     bulk = []
     for coeff, pressure, error in zip(u, projected, tail):
