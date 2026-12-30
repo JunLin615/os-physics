@@ -4763,3 +4763,31 @@ This excludes load redistribution by lateral restraint or thermal gradients.
 同幅相对变化取反号，再乘剩余长度占比。两项各 ±1% 时，4 与 83.5 N
 仍需约 2.202 N 额外误差。各 ±5% 时整截面留出约 308.006–317.550 N。
 未计侧限和温度梯度引起的重分布。
+
+### Can the spread be matched too? / 能否同时保持展宽？
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_width`.
+Keep the 2.5 mm square, area, centroid, zero leakage and coefficient
+bounds. Measure distance in units of the square width from its corner.
+For the product taper E[y²+z²]=1/5. Integrate each Bernstein term by
+repeating its two vertex indices in the triangle's list of vertices.
+For one coordinate let s and q be the sum and sum of squares of the
+five entries. Its weighted second moment is (s²+q)/30. A floating
+linear program suggests constrained coefficients. Reconstruct three
+free variables with exact arithmetic and require equality with a
+rational dual bound. Output nonzero coefficients by vertex pair,
+repeating a vertex for its square.
+
+At four cells per axis, away from the diagonal, the attainable range
+is [1/5,5/24]. On the diagonal the centroid still fails. At eight
+cells the diagonal and opposite ranges are [49/288,299/1200] and
+[251/1440,61/240]. Convex mixing can therefore match the radial
+second moment. Individual components, correlation and reaction work
+are not fixed by this condition.
+
+2.5 mm 方区继续保持面积、重心、零外泄和系数范围。距离以边长为单位，
+原权的径向二阶矩为 1/5。三角形三个顶点再添 Bernstein 项的两个顶点，
+五项坐标和及平方和为 s、q，单轴二阶矩为 (s²+q)/30。浮点规划只选候选，
+有理重建三项并要求原对偶同值。输出顶点对和非零系数。各四格时非对角
+可达 [1/5,5/24]，对角重心仍失败。各八格两方向区间如上，凸组合可取
+目标值，不保证两轴分量、相关性或反力功相同。
