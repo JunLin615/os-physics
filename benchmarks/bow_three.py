@@ -12,11 +12,12 @@ from .bow_piecewise import matrices
 from .bow_transient import transient
 
 
-def assembly(case, thermal_degree, lateral_degree, *, n, p):
+def assembly(case, thermal_degree, lateral_degree, *, n, p, density=2700.):
     length = case["width_m"]
     geometry(case["patches_m"], length)
     d, width, height = case["patches_m"]
-    *forms, row = matrices(case, thermal_degree, lateral_degree, cells=(n,)*3, orders=(p,)*3)
+    *forms, row = matrices(case, thermal_degree, lateral_degree, cells=(n,)*3, orders=(p,)*3,
+                            density=density)
     center = mean(n, p, length, 0., width)
     outer = [mean(n, p, length, x, width) for x in (-d, d)]
     y = mean(n, p, length, 0., height)
