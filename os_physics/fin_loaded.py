@@ -73,8 +73,19 @@ def _extend(G, capacity, cells, lead, wires):
     return G,capacity,spans
 
 
+def _powers(rows, count, steps):
+    if rows is None:
+        return None
+    if not isinstance(rows,list) or len(rows)!=count:
+        raise ValueError("supply one power history per bead")
+    drives = np.stack([_array(r) for r in rows])
+    if drives.shape!=(count,steps):
+        raise ValueError("supply one bead power per interval")
+    return drives
+
+
 def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, cells, probes,
-          times_s, power_W):
+          times_s, power_W, bead_power_W=None):
     """Start at ambient, hold left-end power on each interval, insulate the tip.
 
     axial_W_m_K is k*A. capacity_J_m_K and side_W_m_K are per metre.
@@ -88,6 +99,7 @@ def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, cells, probes,
     steps = np.diff(times)
     if not len(steps) or times[0] != 0 or min(steps) <= 0 or len(power) != len(steps):
         raise ValueError("use increasing times starting at zero and one power per interval")
+    drives = _powers(bead_power_W,len(probes),len(steps))
     dx = L/cells
     edges = np.linspace(0., L, cells+1)
     cores,wires = zip(*(_contact(L,edges,**p) for p in probes))
@@ -115,9 +127,11 @@ def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, cells, probes,
     state = np.zeros_like(rate)
     values = [observe@state]
     means = []
-    for dt, watts in zip(steps, power):
+    for index,(dt, watts) in enumerate(zip(steps, power)):
         z = -rate*dt
         impulse = modes[0]*watts*dt
+        if drives is not None:
+            impulse += (drives[:,index]@modes[cells:cells+len(bead)])*dt
         phi = np.expm1(z)/z
         means.append(observe@(phi*state + .5*hyp1f1(1, 3, z)*impulse))
         state = np.exp(z)*state + phi*impulse
@@ -151,6 +165,9 @@ def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, cells, probes,
         detail[j].update(lead_storage_J=storage.tolist(),lead_tip_J=tip.tolist(),
                          lead_side_J=loss.tolist(),
                          lead_residual_J=(inlet-storage-tip-loss).tolist())
+    if drives is not None:
+        for j,row in enumerate(drives):
+            detail[j]["drive_J"] = (row*steps).tolist()
     lateral = h*L*mean[0]*steps
     stored = c*L*np.diff(rod[0])
     return dict(times_s=times.tolist(), rod_mean_K=rod[0].tolist(),
@@ -159,5 +176,6 @@ def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, cells, probes,
                 probes=[dict(surface_K=skin[j].tolist(), bead_K=sensor[j].tolist(),
                              exposure_K=reading[j].tolist(), contact_J=heat[j].tolist(),
                              lead_J=wire[j].tolist(), **detail[j],
-                             residual_J=(heat[j]-wire[j]-bead[j]*np.diff(sensor[j])).tolist())
+                             residual_J=(heat[j]-wire[j]-bead[j]*np.diff(sensor[j])
+                                         +detail[j].get("drive_J",0.)).tolist())
                         for j in range(count)])
