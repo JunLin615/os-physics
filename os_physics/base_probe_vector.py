@@ -1,0 +1,197 @@
+"""Shared response and clock for simultaneous orthogonal detector axes."""
+from fractions import Fraction
+
+import numpy as np
+from scipy.optimize import linprog
+
+from .base_probe_cap import _partition, _repair, _support
+from .base_probe_calibration import _mode_pair
+
+
+def _center(mass, coordinates):
+    return [sum(w*Fraction(x) for w, x in zip(mass, axis, strict=True)) for axis in coordinates.T]
+
+
+def _trial(values, areas, cap, iterations, coordinates, radius):
+    """Minimize maximum Euclidean gate norm with an optional centroid disk."""
+    count = len(areas)
+    limits = [min(Fraction(1), cap*a) for a in areas]
+    mass = areas
+    best = np.inf
+    cuts, planes = [], []
+    dual = np.zeros(values.shape[1:])
+    position = np.zeros(2 if coordinates is None else coordinates.shape[1])
+    if radius is not None:
+        nominal = np.linalg.norm(np.asarray(areas, float) @ coordinates)
+        if nominal >= radius or sum(x*x for x in _center(areas, coordinates)) >= Fraction(radius)**2:
+            raise ArithmeticError("uniform centroid unresolved")
+    for _ in range(iterations):
+        weights = np.asarray(mass, float)
+        errors = np.einsum("i,ijk->jk", weights, values)
+        norms = np.linalg.norm(errors, axis=-1)
+        j = norms.argmax()
+        candidate = mass
+        if radius is not None:
+            center = weights @ coordinates
+            size = np.linalg.norm(center)
+            if size:
+                planes.append(center/size)
+            # Leave a small interior margin on the primal witness only.
+            target = radius*(1-1.e-12)
+            if size > target:
+                # Convexity preserves the cap when mixing toward uniform.
+                alpha = Fraction(max(0., (target-nominal)/(size-nominal))) if size > nominal else 0
+                candidate = [a+alpha*(w-a) for a, w in zip(areas, mass, strict=True)]
+                if np.linalg.norm(np.asarray(candidate, float) @ coordinates) > radius:
+                    candidate = areas
+        actual = np.einsum("i,ijk->jk", np.asarray(candidate, float), values)
+        peak = np.linalg.norm(actual, axis=-1).max()
+        if peak < best and (radius is None or
+                            sum(x*x for x in _center(candidate, coordinates)) <= Fraction(radius)**2):
+            best, witness, vector = peak, candidate, actual
+        if best == 0:
+            break
+        direction = np.zeros_like(errors)
+        if norms[j]:
+            direction[j] = errors[j]/norms[j]
+        cuts.append(direction)
+        rows = np.einsum("dgi,sgi->ds", cuts, values)
+        matrix = np.column_stack((rows, -np.ones(len(rows))))
+        rhs = np.zeros(len(rows))
+        if planes:
+            matrix = np.vstack((matrix, np.column_stack((planes @ coordinates.T, np.zeros(len(planes))))))
+            rhs = np.r_[rhs, np.full(len(planes), radius)]
+        fit = linprog(np.r_[np.zeros(count), 1.], matrix, rhs,
+                      np.r_[np.ones(count), 0.][None], [1.],
+                      bounds=[(0., float(x)) for x in limits]+[(None, None)], method="highs")
+        if not fit.success:
+            break
+        multipliers = -fit.ineqlin.marginals
+        proposal = np.einsum("d,dgi->gi", multipliers[:len(cuts)], cuts)
+        factor = max(1., np.linalg.norm(proposal, axis=-1).sum())
+        dual = proposal/factor
+        if planes:
+            position = multipliers[len(cuts):] @ planes/factor
+        mass = _repair(fit.x[:-1], limits)
+        if best-fit.fun < 1.e-5:
+            break
+    return best, witness, vector, dual, position
+
+
+def group_inputs(groups, probes):
+    """Validate references before collecting only requested sample arrays."""
+    if not isinstance(groups, dict) or not groups or not isinstance(probes, dict):
+        raise ValueError("density_groups requires named groups and relative_probes")
+    data = {}
+    for group in groups.values():
+        if (not isinstance(group, dict) or set(group)-{"probes", "centroid_radius_m"}
+                or not isinstance(group.get("probes"), list) or len(group["probes"]) not in (2, 3)):
+            raise ValueError("each group needs two or three named probes")
+        for name in group["probes"]:
+            if (not isinstance(name, str) or not isinstance(probes.get(name), dict)
+                    or "density_cap" not in probes[name]):
+                raise ValueError("each group member needs a capped response fit")
+            data[name] = None
+    return data
+
+
+def group_results(groups, data, specs):
+    from .frame import _array
+
+    results = {}
+    for name, group in groups.items():
+        labels = group["probes"]
+        axes = np.array([specs[p]["axis"] for p in labels], float)
+        if not np.allclose(axes @ axes.T, np.eye(len(axes)), atol=2.e-12, rtol=0.):
+            raise ValueError("density group axes must be orthonormal")
+        first = specs[labels[0]]
+        for other in labels[1:]:
+            for key in ("patch_m", "tolerance_m", "sweep_uv", "delay_knots_s", "windows_s"):
+                if not np.array_equal(first[key], specs[other][key]):
+                    raise ValueError(f"group members must share {key}")
+        radius = None
+        if "centroid_radius_m" in group:
+            radius = float(_array(group["centroid_radius_m"], (), "centroid_radius_m"))
+            if radius <= 0:
+                raise ValueError("positive centroid radius required")
+        results[name] = _fit([data[p] for p in labels], first, radius)
+        results[name]["probes"] = labels
+    return results
+
+
+def _fit(rows, spec, radius):
+    paths, samples, curvature, extra = zip(*rows, strict=True)
+    controls = paths[0]["density_controls"]
+    fits = [path["bounded_density_fit"] for path in paths]
+    n, cap = fits[0]["subdivisions"], fits[0]["cap"]
+    for path, fit in zip(paths, fits, strict=True):
+        if (fit["subdivisions"] != n or fit["cap"] != cap or
+                path["density_controls"] != controls or ("all_modes" in fit) != bool(extra[0])):
+            raise ValueError("group members need identical coverage, cap, subdivisions and tail request")
+    triangles = controls["triangles"]
+    indices = np.array([row["indices"] for row in triangles])
+    areas = [Fraction(row["area"]) for row in triangles]
+    uv = np.array([[[float(Fraction(x)) for x in point] for point in row["uv"]]
+                   for row in triangles])
+    patch = np.asarray(spec["patch_m"], float)
+    vertices = (uv-.5) @ (patch[1:]-patch[0])*1.e3
+    # Work in mm for the centroid and nm for gate errors.
+    radius_mm = None if radius is None else radius*1.e3
+    means = _partition(n).mean(1)/n
+    centers = (means @ vertices).reshape(-1, 3)
+    masses = [a/n**2 for a in areas for _ in means]
+    observed = np.stack([f["observed_change_m"] for f in fits], axis=1)
+    shifts = np.asarray(spec["delay_knots_s"], float)
+
+    def average(values):
+        return np.einsum("si,tigd->tsgd", means, values[indices]).reshape(
+            -1, *observed.shape)
+
+    def fit(complete):
+        key = "all_modes" if complete else "retained"
+        pairs = [[_mode_pair(p) if complete else (p["predicted_m"],)*2 for p in row]
+                 for row in samples]
+        if any(pair is None for row in pairs for pair in row):
+            return dict(status="inconsistent tail bounds")
+        low, high = (np.asarray(pairs).transpose(2, 3, 1, 4, 0)-observed)*1.e9
+        bending = np.asarray(curvature)
+        if complete:
+            bending = bending+extra
+        bending = bending.transpose(1, 2, 0)*1.e9
+        if not np.isfinite((low, high)).all() or not np.isfinite(bending).all():
+            raise ArithmeticError("nonfinite vector residual or curvature")
+        trials = []
+        for a, b in zip(low, high, strict=True):
+            left, right = average(a), average(b)
+            _, weights, _, dual, tilt = _trial(
+                .5*left+.5*right, masses, Fraction(cap), 20, centers, radius_mm)
+            interval = np.einsum("s,ksgi->gik", np.asarray(weights, float), [left, right])
+            peak = np.linalg.norm(abs(interval).max(2), axis=1).max()
+            trials.append((peak, weights, interval, dual, tilt))
+        index = int(np.argmin([trial[0] for trial in trials]))
+        peak, weights, interval, _, _ = trials[index]
+        floors = []
+        for i, step in enumerate(np.diff(shifts)):
+            floor = max(f[key]["interval_lower_m"][i] for f in fits)*1.e9
+            for *_, dual, tilt in trials[i:i+2]:
+                ends = np.where(dual < 0, high[i:i+2], low[i:i+2])
+                scalar = np.einsum("dvgi,gi->dv", ends, dual)
+                scalar -= np.einsum("vgi,gi->v", bending, abs(dual))*step**2/8
+                fields = scalar[:, indices]
+                if radius_mm is not None:
+                    fields += vertices @ tilt-radius_mm*np.linalg.norm(tilt)
+                # Equal contrast weights can occur at distinct coordinates.
+                ids = np.arange(indices.size).reshape(indices.shape)
+                floor = max(floor, min(_support(v.ravel(), ids, areas, cap) for v in fields))
+            floors.append(floor)
+        if min(floors) > peak:
+            raise ArithmeticError("inconsistent vector density bracket")
+        return dict(status="bounded", minimum_peak_m=[float(min(floors)*1.e-9), float(peak*1.e-9)],
+                    interval_lower_m=(np.array(floors)*1.e-9).tolist(), delay_s=float(shifts[index]),
+                    triangle_mass=list(map(str, weights)), residuals_m=(interval*1.e-9).tolist(),
+                    centroid_offset_m=[float(x/1000) for x in _center(weights, centers)])
+
+    result = dict(retained=fit(False))
+    if extra[0]:
+        result["all_modes"] = fit(True)
+    return result

@@ -158,7 +158,7 @@ def _history_drive(times_s, base_m_s2, acceleration_logs):
 
 
 def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffness_s=None,
-            count=None, *, acceleration_logs=None, relative_probes=None):
+            count=None, *, acceleration_logs=None, relative_probes=None, density_groups=None):
     """Relative motion from rest under linearly interpolated xyz base acceleration."""
     a, b = _settings(source, mass_per_s, stiffness_s)
     t, base, extra = _history_drive(times_s, base_m_s2, acceleration_logs)
@@ -190,6 +190,10 @@ def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffne
             slope = (force[i+1, j] - force[i, j])/dt
             q[i+1, j], v[i+1, j] = step @ [q[i, j], v[i, j], force[i, j], slope]
     acc = force - decay*v - w2*q
+    group_data = None
+    if density_groups is not None:
+        from .base_probe_vector import group_inputs, group_results
+        group_data = group_inputs(density_groups, relative_probes)
     if relative_probes is not None:
         from functools import cache
         from .base_probes import evaluate
@@ -204,7 +208,9 @@ def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffne
             return omitted, a+b*omitted, forcing, free, vectors
 
         extra["relative_probes"] = evaluate(relative_probes, structure, t, force, q, v,
-                                             w2, decay, phi, tail)
+                                             w2, decay, phi, tail, group_data)
+        if group_data is not None:
+            extra["density_groups"] = group_results(density_groups, group_data, relative_probes)
 
     def xyz(values):
         return (values @ phi.T).reshape(len(t), -1, 3)

@@ -439,7 +439,7 @@ def _fit_delays(delays, table, basis, readings, windows, times, force, q, veloci
     return result
 
 
-def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, tail):
+def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, tail, group_data=None):
     """Preserve every admissible exterior projection, including empty and tied sets."""
     if not isinstance(probes, dict) or not probes:
         raise ValueError("name relative_probes")
@@ -619,6 +619,8 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                                         shifts, *(x[-count:] for x in samples), observed,
                                         density["triangles"], cap, divisions,
                                         path["density_fit"])
+                                    if group_data is not None and name in group_data:
+                                        group_data[name] = (path, *(x[-count:] for x in samples))
                 if "response_basis" in candidate:
                     candidate["response_range_m"] = sensitivity_range(
                         row["response_uv"], candidate["response_basis"], phi, axis, means, initial)
