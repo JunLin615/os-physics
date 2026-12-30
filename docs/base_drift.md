@@ -4104,3 +4104,56 @@ does not demonstrate a reversal. All five other intervals include zero.
 [0.174,56.163] µm。仅用未滤波包络则下端为负。55 µs 时下端仍约
 +0.0248 µm，60 µs 时下端约 −0.126 µm，此时不能保证正号，未证明
 实际翻转。其余五个区间仍含零。
+
+### Fourth registered pulse / 第四轮预登记脉冲
+
+[Inputs and criteria fixed before the solve · 求解前登记](https://github.com/JunLin615/os-physics/issues/94#issuecomment-8215032613)
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_cross_holdout ritz
+python -Werror -m benchmarks.base_probe_cross_holdout continuum |
+  python -Werror -m benchmarks.base_probe_cross_holdout clock
+```
+
+Use the same reinforced patch with a fresh pair of drives. At times
+(0,3,6,10,14,19,40) ms, linearly interpolate y accelerations
+(0,−0.7,−1,−0.6,0,0,0) and z accelerations (0,0.5,0,−0.9,−0.5,0,0)
+in m/s². Initialize the indications at (+17,−37) nm and the mechanical
+state at rest. Keep the 5 ms sensors running between gates.
+
+| Gate / 窗 ms | p5 retained − full / 截断 nm | Full p5 − p7 / 空间 nm | p5 retained − p7 / 合计 nm | ≤10 nm |
+|---|---:|---:|---:|---|
+| 0–3 | 0.624771 | 0.005783 | 0.621544 | yes / 是 |
+| 3–13 | 6.728926 | 0.404071 | 6.970161 | yes / 是 |
+| 13–28 | 3.581105 | 11.522506 | 10.001298 | no / 否 |
+
+These are two-component Euclidean norms. Add signed components before
+taking the last norm. For the last gate the y terms +2.775516 and
+−11.001542 nm partly cancel, while the z terms +2.262924 and +3.425525
+nm reinforce. The primary test **fails** by about 1.30 pm, using the
+frozen 172-mode cut. The largest difference between 35-digit time
+residues and propagation was 6.87e−20 m or less, below 1e−16 m. This
+checks time at fixed modal inputs. Full p7 is a finite comparator.
+
+At p3 with two steps/ms and fourth-order static projection only the
+last y interval excludes zero, approximately [8.454,149.725] µm.
+Independent ±50 µs edge shifts, confined to the drive history, give
+[5.044,154.129] µm. The other five intervals span zero in both runs.
+The clock command trusts the matching continuum output. The new input
+is now consumed. These synthetic results establish neither continuum
+accuracy at 10 nm nor physical performance.
+
+固定同一增强测区，沿用连续运行的 5 ms 探头，按上方全新 y、z 加速度
+节点线性插值。机械初始静止，示值初始为 (+17,−37) nm。表中各列为
+两轴向量二范数，合计先按分量带符号相加再取范数。末窗 y 的 +2.775516
+和 −11.001542 nm 部分抵消，z 的 +2.262924 和 +3.425525 nm 同向。
+冻结的 172 阶截断在主判据下**失败**，末窗超出约 1.30 pm。35 位
+留数与矩阵推进最大差小于 1e−16 m，仅检查同模态时域。全阶 p7 仍是
+有限离散对照。
+
+三阶位移、每毫秒两步、四阶静力投影时，仅末窗 y 区间不含零，约
+[8.454,149.725] µm。开闭窗各自 ±50 µs，限于激励记录内，得到
+[5.044,154.129] µm。另五个区间在两次计算中均含零。clock 入口信任
+配套的 continuum 输出。此新输入已经使用，合成结果未证明连续体
+10 nm 精度或设备实测性能。
