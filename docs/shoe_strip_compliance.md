@@ -1485,3 +1485,68 @@ temperature update to 2.51e−16 K and the updated force defect to
 清零合成算例前三轮历史与复算热账均与只按温度停止的计算一致。第四轮
 温度改变量和更新后力残差分别降至 2.51e−16 K 和 7.64e−11 N，净流出
 仅增加约 3.64e−9 pJ 至 +1.178175 pJ。力残差未通过本身不能量化热误差。
+
+### Force balance between saves / 存点间力平衡
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_interior test_partner_recouple test_partner_feedback
+python -Werror -m benchmarks.shoe_partner_interior --repair
+```
+
+Use the same synthetic four-bin carried cycle, requiring both endpoint
+checks. Interpolate both elastic displacement fields and prescribed
+shift and rocking angle within each leg. For each thermal bin end,
+replay only the original saves through the start of its leg and
+that one query state. Never insert previous queries into the path.
+The shear trace therefore includes the whole outward leg for a
+return query. Its last chord ends at the query. Cutting this chord
+can also change the discrete shear integration. Use the actual
+binned temperature (binned), linearly interpolated endpoint rises
+(linear), or binned temperature and fourfold shear quadrature
+(refined). Keep the clipped normal rule fixed. Compare the maximum
+absolute free force component over both bodies, in N.
+
+同一合成继承四段算例，要求端点满足双判据。两面弹性位移、外加平移与
+摇角在程内线性插值。对每个热段末时刻，只回放到本程起点为止的原存点
+和该查询点，不把之前的查询插入路径。回程仍有完整去程历史，最后一弦
+止于查询点，截弦也能改变离散剪切积分。分别用分段实算温升、端点温升
+线性插值、分段实算温升配四倍切向积分点。法向裁切不变。下列为两面
+自由力分量绝对值的最大值，单位牛。
+
+| ms | binned 分段 | linear 插温 | refined 加密切向积分 |
+|---:|---:|---:|---:|
+| 0.25 | 5.050100 | 5.050100 | 5.050100 |
+| 0.50 | 3.346857 | 3.346857 | 3.346857 |
+| 0.75 | 1.664165 | 1.664165 | 1.664165 |
+| 1.00 | 7.639e−11 | 7.639e−11 | 1.197e−5 |
+| 1.25 | 6.843167 | 6.843167 | 6.841700 |
+| 1.50 | 4.541547 | 4.541547 | 4.541546 |
+| 1.75 | 2.260969 | 2.260970 | 2.260969 |
+| 2.00 | 5.188e−11 | 5.188e−11 | 7.043e−6 |
+
+The maximum change in input temperature under interpolation is
+20.80 µK. Equal displayed residuals can come from different force
+vectors. Even the saved states fail the original 1e−10 N force
+test under the finer shear rule. This tests spatial integration at
+fixed displacement and temperature on one mesh.
+
+插温最大改变 20.80 µK，所列残差相同不表示力向量相同。仅加密切向
+积分时原存点也未通过 1e−10 N 判据。这里只检查同网格同位移同温度
+的空间积分变化。
+
+With `--repair` re-equilibrate each midpoint independently at
+the original shear level and frozen binned temperatures. Earlier
+saves remain fixed. The outward and return midpoint force defects
+fall below 6.4e−11 N after 36 corrections each. Maximum absolute
+displacement component changes on shoe and sheet are 82.77 and
+68.98 nm outward, 88.42 and 50.41 nm on return. Compression changes
+from 39.6294 to 40.8200 N and from 39.6306 to 38.9610 N. This does
+not update downstream shear or thermal histories. No continuous
+equilibrium or heat-error bound follows.
+
+加 --repair 后，保持各程既有存点、原切向积分级别及分段温升，单独重求
+各程中点平衡。各校正 36 次后力残差均小于 6.4e−11 N。垫块和平板位移
+分量最大绝对变化，去程分别 82.77、68.98 nm，回程 88.42、50.41 nm。
+压紧力分别从 39.6294 变至 40.8200 N、从 39.6306 变至 38.9610 N。
+未向后续剪切与热历程传播，不能给出连续平衡或热量误差界。

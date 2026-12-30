@@ -58,6 +58,17 @@ def _fixed_residuals(rows, check):
     return errors
 
 
+def _motion(fractions, shoe, sheet, seed, tolerance, reentry, alpha_per_K, level=0):
+    """Position fractions along the coupled shift and rocking trajectory."""
+    return stroke([20e-6*f for f in fractions], entry=True, ramp=True, level=0,
+                  force_fronts=[[-.001, .999, -1.001, -.001]], sample_normal=True,
+                  platen=dict(E_Pa=7e9, sheet_n=1, alpha_per_K=alpha_per_K),
+                  rock_rad=[(2*f-1)*2e-5 for f in fractions], lifts_m=[-.5e-6]*len(fractions),
+                  repartner=True, clip_partner=True, resident_level=level,
+                  reentry=reentry, path_rise_K=shoe, initial_motion=seed, tolerance_N=tolerance,
+                  sheet_path_K=sheet if alpha_per_K else None)
+
+
 def cycle(reentry="carried", *, share=.5, iterations=5, tolerance_K=1e-10,
           alpha_per_K=1e-5, clip_order=12, capture=None, bins=None, projected=False,
           passes=None, audit=False, tolerance_N=1e-10, require_balance=False):
@@ -77,13 +88,7 @@ def cycle(reentry="carried", *, share=.5, iterations=5, tolerance_K=1e-10,
     history = []
 
     def motion(shoe, sheet, seed, tolerance):
-        return stroke([0., 20e-6, 0.], entry=True, ramp=True, level=0,
-                      force_fronts=[[-.001, .999, -1.001, -.001]], sample_normal=True,
-                      platen=dict(E_Pa=7e9, sheet_n=1, alpha_per_K=alpha_per_K),
-                      rock_rad=[-2e-5, 2e-5, -2e-5], lifts_m=[-.5e-6]*3,
-                      repartner=True, clip_partner=True, resident_level=0,
-                      reentry=reentry, path_rise_K=shoe, initial_motion=seed, tolerance_N=tolerance,
-                      sheet_path_K=sheet if alpha_per_K else None)
+        return _motion([0., 1., 0.], shoe, sheet, seed, tolerance, reentry, alpha_per_K)
 
     for _ in range(iterations):
         rows = motion(shoe, sheet, rows, tolerance_N)
