@@ -740,3 +740,47 @@ not bound transient amplification or exclude missed branches.
 −333.26、−339.59 每秒。n=12 用 24 个方向覆盖 364 个自由温度，
 两档直接残差均低于 3×10⁻¹¹ W/K。这些合成局部增长率未约束瞬态
 放大，未排除漏支。
+
+## Re-equilibration at fixed watts / 固定功率再平衡
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_rebalance --m 2 4 6 8 --modes 256 1024 2048
+```
+
+At each requested mean rise solve for a finite-kernel candidate T and
+its power W. Keep that power fixed when adding the missing even cosine
+terms Δ. Different rows can have different powers. Write 0 ≤ Δ ≤ E = LLᵀ
+in positive semidefinite order as Δ = LSLᵀ with ‖S‖₂ ≤ 1. For film
+absorptance q and kernel G use the map
+
+    X ↦ X − B [X − 300 − W (G + Δ) q(X)]
+
+with B the inverse finite-kernel Jacobian at T. Bound its displacement at
+T by the preconditioned finite residual norm plus W ‖BL‖ ‖Lᵀq(T)‖.
+For each trial Euclidean radius r evaluate the analytic film derivative
+with interval arithmetic on each Tᵢ ± r. Bound the derivative of the map
+by the inverse defect plus W times the sum of two terms. These are the
+norm of BG scaled columnwise by slope changes and ‖BL‖ times the norm
+of Lᵀ scaled by absolute slope bounds. If displacement plus r times this
+derivative bound is below r, the map contracts into the ball. This gives
+a local solution there and a mean shift at most r/m in exact arithmetic.
+
+At m=8, N=2048 the 315 K candidate gives about 65 µK mean allowance.
+The 317.5 and 320 K tests remain unresolved. Failure does not rule out
+equilibria. The calculation assumes the symmetric, stationary, cellwise
+film model. Floating-point matrix norms, kernel assembly and endpoints
+are numerical, with no outward rounding guarantee or spatial error bound.
+
+在每个指定均温升下求有限核候选 T 和功率 W，补入遗漏的偶余弦项 Δ
+时保持此功率不变，各行功率可不同。按半正定序 0 ≤ Δ ≤ E = LLᵀ，
+可写 Δ = LSLᵀ 且 ‖S‖₂ ≤ 1。取有限核雅可比逆 B，用上式迭代。
+中心变化量由预处理后的有限核残差范数加 W ‖BL‖ ‖Lᵀq(T)‖ 控制。
+对每个试探欧氏半径 r，在各 Tᵢ ± r 上用区间算术计算膜吸收率 q 的
+解析斜率。映射导数界为求逆缺陷加 W 乘两项之和。第一项是 BG 按斜率
+变化界逐列缩放后的范数，第二项是 ‖BL‖ 乘 Lᵀ 按斜率绝对值界逐列
+缩放后的范数。若中心变化量加 r 倍导数界小于 r，则映射在球内自映且
+收缩，精确运算下球内有局部解，均值变化不超过 r/m。
+
+m=8、N=2048 时 315 K 候选的均温余量约 65 µK。317.5 与 320 K
+仍未决，失败不排除有解。仅限对称、固定光斑、格内均温的合成模型。
+矩阵范数、核装配与端点为浮点计算，未保证向外舍入，未约束空间误差。
