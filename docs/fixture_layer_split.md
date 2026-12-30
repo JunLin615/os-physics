@@ -1564,3 +1564,46 @@ or prove a unique zero between these samples.
 接触演化时，随容差减小，β=18 ns 的差值为 +1.747618 和 +1.747622，
 19 ns 为 −2.142810 和 −2.142807，单位均为 10⁻⁷ nrad。两档保持反号。
 求解容差不能充当差值误差界，也不能证明两点间只有一个零点。
+
+### Frequency bands at zero bulk damping / 无实体阻尼时的分频误差
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.fixture_mass_bands
+```
+
+At β=0 all mass-normalized supported modes of the frozen tangent
+decouple. For each mode solve from rest for the undamped response
+and the change in response at α=635.18/s. The latter is a damped
+oscillator loaded by −α times the first velocity. Integrate both
+by an augmented matrix exponential including a ramp and a primitive.
+Separately use Newmark with the same clipped exposure as the live
+model. Weight by modal load and probe projections times 0.01 K.
+Each cut in Hz belongs to the band above it. Inspect signed error
+(discrete minus exponential) and the sum of absolute modal errors.
+The latter depends on the basis within repeated eigenspaces.
+
+在 β=0 时，冻结切线的质量归一化有支承模态解耦。逐模态从静止
+求解无阻尼响应和加入 α=635.18/s 后的变化。后者为有阻尼振子，
+载荷取前者速度乘 −α。增广升温斜坡与积分量后求矩阵指数。
+另用与演化模型同窗的 Newmark 积分。权重为载荷与探针各自的
+模态投影相乘再乘 0.01 K。切分点以 Hz 计，归入高侧频带。
+对照离散减矩阵指数的有符号误差与逐模态绝对误差之和。后者
+在重根子空间内依赖所用的基。
+
+Errors in 10⁻⁶ nrad / 误差，单位 10⁻⁶ nrad
+
+| Steps / 步数 | All / 总计 | <1 MHz | 1–2 MHz | 2–3 MHz | ≥3 MHz | Absolute sum / 绝对值和 |
+|---|---:|---:|---:|---:|---:|---:|
+| 32 | −2.39430 | +3.88408 | −5.98044 | −0.31996 | +0.02202 | 199.53050 |
+| 64 | −3.93543 | +1.20414 | −6.03977 | +0.89213 | +0.00807 | 83.92588 |
+| 128 | −1.51921 | +0.30640 | −1.98492 | +0.09010 | +0.06922 | 28.36691 |
+
+From 32 to 64 steps the positive cancellation below 1 MHz fades
+while the 1–2 MHz error persists. The total moves further from
+the exponential value +7.495247 even as the absolute sum falls.
+This explains nonmonotonicity for the frozen synthetic model only.
+No bound on moving contact, spatial resolution or roundoff follows.
+
+32 到 64 步，低于 1 MHz 的正项抵消减弱，1–2 MHz 负误差仍在。
+即使绝对值和下降，总值也更偏离矩阵指数的 +7.495247。这只解释
+冻结合成模型的非单调性，不约束演化接触、空间分辨率和舍入误差。
