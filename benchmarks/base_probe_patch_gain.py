@@ -45,17 +45,33 @@ def ranges(offsets, ritz, target, gain, tolerance, tail, margin, sign):
     return intervals
 
 
-def study(n=4, p=5, count=128, per_ms=100, gain=(.99, 1.01), tolerance=1e-8, offset=.03707):
+def study(n=4, p=5, count=128, per_ms=100, gain=(.99, 1.01), tolerance=1e-8, offset=.03707, shifts=()):
     if not 0 < gain[0] <= gain[1] < np.inf or not 0 <= tolerance < np.inf:
         raise ValueError("positive gain and finite nonnegative tolerance required")
     q, offsets, ritz, margin = traces(n, p, count, per_ms)
     i = int(np.argmin(abs(offsets-offset)))
     if not abs(offsets[i]-offset) < 1e-12:
         raise ValueError("Q2 reference delay must lie on the grid")
-    target = q["corrected_m"][i]
-    tail = q["window_bound_m"][i]
+    indices = [i]
+    for shift in shifts:
+        j = int(np.argmin(abs(offsets-offset-shift)))
+        if not abs(offsets[j]-offset-shift) < 1e-12:
+            raise ValueError("shifted Q2 windows must lie on the covered grid")
+        indices.append(j)
+    # Stack every observation before projecting out one common gain.
+    # Each extra window pair uses the same fractional offset within a tick.
+    base = np.arange(i-min(indices), len(offsets)+i-max(indices))
+    if len(base) < 2:
+        raise ValueError("no common delay interval")
+    actual = offsets[indices]-offsets[i]
+    offsets = offsets[base]
+    ritz = np.column_stack([ritz[base+(j-i)] for j in indices])
+    margin = np.tile(margin, len(indices))
+    target = np.asarray(q["corrected_m"])[indices].ravel().tolist()
+    tail = np.asarray(q["window_bound_m"])[indices].ravel().tolist()
     result = dict(n=n, p=p, count=count, per_ms=per_ms, gain=list(gain),
-                  tolerance_m=tolerance, offset_s=float(offsets[i]), synthetic_m=target,
+                  tolerance_m=tolerance, offset_s=float(q["offsets_s"][i]), synthetic_m=target,
+                  shifts_s=actual.tolist(), covered_s=offsets[[0, -1]].tolist(),
                   tail_m=tail, interpolation_m=margin.tolist(), cut_check=q["cut_check"])
     for label, limits in (("fixed", (1., 1.)), ("variable", gain)):
         result[label] = {key: ranges(offsets, ritz, target, limits, tolerance, tail, margin, sign)
@@ -93,6 +109,7 @@ if __name__ == "__main__":
     parser.add_argument("--tolerance", type=float, default=1e-8)
     parser.add_argument("--offset", type=float, default=.03707)
     parser.add_argument("--gain", nargs=2, type=float, default=[.99, 1.01])
+    parser.add_argument("--shifts", nargs="+", type=float, default=[])
     args = vars(parser.parse_args())
     try:
         result = study(**args)

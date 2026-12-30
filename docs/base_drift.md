@@ -2081,3 +2081,36 @@ the comparisons. There is no spatial or rounding enclosure.
 后移 20 ms，第二窗差 +12.743 nm，余量 2.321 nm，排除此见证。
 其他增益和延迟组合仍可能相容。合成核查固定双精度特征系和投影，
 比较假定精确运算，未包络空间与舍入误差。
+
+### One calibration across several exposures / 多次曝光共用一次校准
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.base_probe_patch_gain --shifts .02
+python -m benchmarks.base_probe_patch_gain --shifts .005 .01 .02
+python -m benchmarks.base_probe_patch_gain --shifts -.02 .02
+```
+
+Retain the original pair and add pairs translated by whole clock ticks.
+Crop the search to common coverage and stack all constraints before
+eliminating inverse gain. Intersecting delay sets fitted separately could
+silently change the gain between exposures. Uncovered or off-grid
+reference shifts are unresolved.
+
+For the same 10 nm comparison, adding 20 ms alone leaves an outer
+delay interval near 37.11286–37.11492 ms with empty inner set.
+Adding 5 and 10 ms as well leaves 37.11286–37.11390 ms unresolved.
+Using the original pair and shifts of −20 and +20 ms instead gives
+an empty outer set. Under the modal and interpolation assumptions,
+no gain from 0.99 to 1.01 and shared covered delay fits those six
+synthetic readings. Other sensor models and numerical errors remain open.
+
+保留原双窗，增加按整数钟格平移的曝光对。将搜索裁至共同覆盖段，
+堆叠所有约束后再消去逆增益。各曝光单独拟合再交延迟集合可能暗中
+更换增益。参照时移越界或偏离格点均为未决。
+
+同一 10 nm 比较，只增加 20 ms，外集约 37.11286–37.11492 ms，
+内集为空。再加入 5 和 10 ms，仍有 37.11286–37.11390 ms 未决。
+改用原双窗与 −20、+20 ms 平移，外集为空。在模态与插值假设下，
+0.99 至 1.01 范围内无共同增益与共同覆盖延迟能同时拟合这六个
+合成读数。其他传感器模型和数值误差仍未决。
