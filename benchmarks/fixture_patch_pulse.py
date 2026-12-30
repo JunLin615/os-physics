@@ -47,13 +47,17 @@ def interaction(rows):
 
 
 def cross(axis, *, counts=(1, 1, 1, 1), substeps=1, energy=1.e-7, mass="consistent", depth=2,
-          angle_traces=None):
+          angle_traces=None, alpha_per_s=0., beta_s=0.):
     if (axis not in AXES or len(counts) != 4 or type(depth) is not int or depth < 0
             or any(type(n) is not int or n < 1 for n in (*counts, substeps))):
         raise ValueError("check mesh axis, counts and steps per pulse")
+    if not all(0 <= v < np.inf for v in (alpha_per_s, beta_s)):
+        raise ValueError("nonnegative finite Rayleigh coefficients required")
     rows = {}
     out = dict(axis=axis, counts=counts, mass=mass, depth=depth, transfer_J=energy,
                substeps=substeps, stations_m=stations().tolist(), rows=rows)
+    if alpha_per_s or beta_s:
+        out.update(alpha_per_s=alpha_per_s, beta_s=beta_s)
     for factor, names in ((1, ("base", "time")), (2, ("space", "both"))):
         size = list(counts)
         local_depth = depth
@@ -72,7 +76,8 @@ def cross(axis, *, counts=(1, 1, 1, 1), substeps=1, energy=1.e-7, mass="consiste
                 continue
             rows[name] = compare(run, pulse, 2*steps, 6.e-6, pulse_steps=steps,
                                  angle_trace=None if angle_traces is None else angle_traces.setdefault(name, []),
-                                 mass=mass, density=2700., heat_space_order=4, front_depth=local_depth)
+                                 mass=mass, density=2700., heat_space_order=4, front_depth=local_depth,
+                                 alpha_per_s=alpha_per_s, beta_s=beta_s)
     if any("unresolved" in v for v in rows.values()):
         return dict(out, unresolved="incomplete coupled histories")
     return dict(out, interaction=interaction(rows))
@@ -85,5 +90,7 @@ if __name__ == "__main__":
     parser.add_argument("--substeps", type=int, default=1)
     parser.add_argument("--energy", type=float, default=1.e-7)
     parser.add_argument("--mass", choices=("lumped", "consistent"), default="consistent")
+    parser.add_argument("--alpha-per-s", type=float, default=0.)
+    parser.add_argument("--beta-s", type=float, default=0.)
     parser.add_argument("--depth", type=int, default=2)
     print(json.dumps(cross(**vars(parser.parse_args())), allow_nan=False))

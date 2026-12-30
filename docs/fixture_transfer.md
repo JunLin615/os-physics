@@ -2944,3 +2944,39 @@ crossing count nor the physical sign has converged.
 1、1、0 次，32 步时为 2、4、4 次。1.5 µs 宽时细档在触发范围两端
 均为负，却在约 0.75810、0.88943、3.26250 和 3.47294 µs 换号。
 只定位已存曲线的变化，穿越次数和物理符号均未收敛。
+
+### Damping and layer refinement / 阻尼和力学层数加密
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.fixture_pulse_exposure mechanical_layers --substeps 8 --alpha-per-s 635.18 --beta-s 1.02558e-6 > ../damped32.json
+python -m benchmarks.fixture_gate_loss ../mechanical32.json ../damped32.json 0 4e-6 1.5e-6 1e-6 1.9e-6
+python -m benchmarks.fixture_gate_zeros ../damped32.json 0 4e-6 1.5e-6 --contrast space_at_fine_time
+python -m benchmarks.fixture_gate_width ../damped32.json 0 4e-6 1e-6 1.9e-6 --contrast space_at_fine_time
+```
+
+Reuse the undamped histories above and the synthetic bulk Rayleigh
+coefficients of the harmonic probes. Hold α (s⁻¹) and β (s) fixed
+on both mechanical grids, for both the control and perturbed pulse.
+The stiffness term excludes contact springs. Dissipated mechanical
+energy does not heat this model. At each time resolution compute
+the layer increment with damping minus that without damping, before
+varying the common exposure. The input checks include the registered
+nodal energies, duration and step counts of corresponding histories.
+An incomplete history prevents the contrast.
+
+复用上节无阻尼轨迹及谐响应算例的合成瑞利系数。两套力学网格、基准
+和扰动脉冲均固定 α（每秒）和 β（秒）。刚度项不含接触弹簧，未将
+阻尼耗散返热。每个时间档先以有阻尼的层数变化量减去无阻尼的变化量，
+再改变共同曝光。核对对应轨迹的节点脉冲能量、持续时间和步数等，
+不完整轨迹不作比较。
+
+At 32 steps the damped layer change stays below −3.896e−7 nrad
+throughout the width band. Its difference from the undamped layer
+change crosses zero six times at 1.5 µs exposure. Suppression of
+the earlier sign switches depends on the assumed damping and the
+stored trajectories. This does not select a damping model.
+
+32 步时有阻尼的层数变化量在整个窗宽带均低于 −3.896e−7 nrad。
+与无阻尼层数变化量之差在 1.5 µs 宽时穿零六次。前述换号消失
+依赖所选阻尼参数和已存轨迹，不能据此选定阻尼模型。
