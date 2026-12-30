@@ -904,3 +904,30 @@ floating errors and do not bound instantaneous peaks within a segment.
 夹在均值处取值与同均值端点混合之间。积分核偏差等于末态核偏差
 除以负衰减率，常数模态偏差为零。小参数用二阶余项。逐模态包络会
 丢失相关性，未包舍入或段内瞬时峰值。
+
+### Peak power with a fixed energy centroid / 已知能量重心与功率上限
+
+For each pulse with support [a,b] give max_rate_per_s, a positive
+normalized density ceiling R (peak watts divided by deposited joules
+for a nonnegative scalar source). The mean μ must lie in
+[a+w/2,b−w/2] with w=1/R. A single ceiling per pulse acts on its entire
+spatial vector. Enter all ceilings as a list in the segment.
+
+A convex kernel has its smallest expectation under the uniform interval
+of width w centred on μ. For the largest, fill the two ends at R with
+lengths (1−r)w and rw, where r=(μ−a−w/2)/(b−a−w). If the interval is
+completely filled the profile is unique. Subtract the line through the
+two internal switching points. Its integral is fixed by mass and mean,
+and the remainder is nonpositive inside, nonnegative outside. Thus
+saturating the indicated regions is extremal. Use the signed modal
+combination as before. The instantaneous control can now lie outside
+the feasible range. Physical evidence for a rate limit must be supplied
+separately.
+
+对每个给定支持区间的脉冲，按顺序给出归一化密度上限 R（每秒），
+对非负标量源即峰值瓦数除以沉积焦耳数。整个空间向量共用一个时序。
+均值必须离两端至少半个满功率宽度 w=1/R。凸核期望最小时饱和区
+集中于均值两侧，最大时按上式分布在两端。扣除连接两个切换点的
+直线，积分只差由质量和均值固定的量，余项内负外正，故相应饱和
+分配达到极值。满窗时解唯一。瞬时控制例此时可以落在可行范围外。
+功率上限需独立物理依据。

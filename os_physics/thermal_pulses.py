@@ -29,7 +29,41 @@ def advance(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
                    offsets_s, impulses_J)[0]
 
 
-def _uncertainty(C, U, rates, age, weights, phi, offsets, support, previous):
+def _limited_gap(lo, hi, offsets, rates, age, ceiling):
+    """Extremal modal shifts for normalized power densities bounded by ceiling."""
+    from scipy.special import hyp1f1
+    width = 1/ceiling
+    if np.any(width/2 > np.minimum(offsets-lo, hi-offsets)):
+        raise ValueError("pulse mean cannot be attained under the rate ceiling")
+    free = hi-lo-width
+    late = np.divide(offsets-lo-width/2, free, out=np.zeros_like(lo), where=free > 0)
+    late = np.clip(late, 0., 1.)
+    instant = np.exp(-age[1:]*rates)
+    slow = np.nonzero(abs((hi-lo)[:, None]*rates) < .5)
+
+    def uniform(center, span):
+        # Mean exponential on the interval, minus its tangent at the
+        # prescribed pulse mean. The tangent contribution cancels after
+        # mixing, and the slow-mode calculation retains second-order terms.
+        diff = (center-offsets)[:, None]*rates
+        z = -span[:, None]*rates
+        end_age = np.maximum(0., age[0, 0]-center-span/2)
+        value = np.exp(-end_age[:, None]*rates)*np.divide(
+            np.expm1(z), z, out=np.ones_like(z), where=z != 0)-instant*(1+diff)
+        x, y = diff[slow], z[slow]/2
+        # sinh(y)/y - 1 is the even part of phi_1(y) minus one.
+        spread = y*y*(hyp1f1(1., 4., y)+hyp1f1(1., 4., -y))/12
+        value[slow] = instant[slow]*(.5*x*x*hyp1f1(1., 3., x)+np.exp(x)*spread)
+        return value
+
+    early_width, late_width = (1-late)*width, late*width
+    minimum = uniform(offsets, width)
+    maximum = ((1-late[:, None])*uniform(lo+early_width/2, early_width)
+               +late[:, None]*uniform(hi-late_width/2, late_width))
+    return np.maximum(minimum, 0.), np.maximum(maximum, 0.)
+
+
+def _uncertainty(C, U, rates, age, weights, phi, offsets, support, previous, ceiling):
     """Deviations from instantaneous-centroid history under fixed pulse energies."""
     def transfer(kernel):
         transition = (U*kernel) @ U.T @ C
@@ -57,18 +91,21 @@ def _uncertainty(C, U, rates, age, weights, phi, offsets, support, previous):
         x, y = (lo[i]-offsets[i])*rates[j], (hi[i]-offsets[i])*rates[j]
         gap[i, j] = .5*np.exp(-age[i+1, 0]*rates[j])*(
             (1-late[i])*x*x*hyp1f1(1., 3., x)+late[i]*y*y*hyp1f1(1., 3., y))
-        delta = weights[1:]*np.maximum(gap, 0.)
-        for result, changes in ((final, delta), (integral, np.divide(
-                -delta, rates, out=np.zeros_like(delta), where=rates != 0))):
-            neg = np.minimum(changes, 0.).sum(axis=0)
-            pos = np.maximum(changes, 0.).sum(axis=0)
-            bounds = np.column_stack((neg, pos))
+        low, high = np.zeros_like(gap), np.maximum(gap, 0.)
+        if ceiling is not None:
+            low, high = _limited_gap(lo, hi, offsets, rates, age, ceiling)
+        first, last = weights[1:]*low, weights[1:]*high
+        for result, a, b in ((final, first, last),
+                             (integral, *(np.divide(-x, rates, out=np.zeros_like(x), where=rates != 0)
+                                          for x in (first, last)))):
+            bounds = np.column_stack((np.minimum(a, b).sum(axis=0),
+                                      np.maximum(a, b).sum(axis=0)))
             result += np.maximum(U, 0.) @ bounds+np.minimum(U, 0.) @ bounds[:, ::-1]
     return final, integral
 
 
 def _evolve(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
-            offsets_s, impulses_J, support_s=None, previous=None):
+            offsets_s, impulses_J, support_s=None, previous=None, max_rate_per_s=None):
     n = len(initial_rise_K)
     if not n:
         raise ValueError("empty thermal system")
@@ -99,6 +136,10 @@ def _evolve(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
     defect = C @ (end-start)+K @ integral-q.sum(axis=0)
     if not np.isfinite([end, integral, defect]).all():
         raise ArithmeticError("nonfinite pulse evolution")
+    if max_rate_per_s is not None:
+        max_rate_per_s = _array(max_rate_per_s, (len(t),), "pulse rate ceilings")
+        if support_s is None or np.any(max_rate_per_s <= 0):
+            raise ValueError("supply positive pulse rate ceilings and time supports")
     if support_s is not None:
         if not len(t) and np.shape(support_s) == (0,):
             support_s = np.empty((0, 2))
@@ -106,7 +147,7 @@ def _evolve(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
         if previous is None:
             previous = np.zeros((n, 2))
     bounds = None if previous is None else _uncertainty(
-        C, U, rates, age, weights, phi, t, support_s, previous)
+        C, U, rates, age, weights, phi, t, support_s, previous, max_rate_per_s)
     return (end, integral, defect), bounds
 
 
