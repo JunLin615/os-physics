@@ -950,3 +950,31 @@ spatial convergence open.
 3.991135、3.991105、3.991051 W），x=1 仍在高温区间得到 324.15375 K。
 保留未括住的区间。受反射限制、有限截断和局部求解影响，其他分支、
 稳定性和空间收敛未决。
+
+### Rebalancing redistributed sources / 热源重分配后的再平衡
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_source_tail --modes 1024
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_source_tail --modes 2048
+```
+
+Write M = (1−x) P A + x I. Even with symmetric G and M, the product G M
+can be nonsymmetric. Factor the missing thermal operator **before** source
+redistribution. For tail Δ = L S Lᵀ, use Δ M = L S (Lᵀ M) in both the
+defect and derivative terms of the contraction test. Recompute the
+preconditioner using G M. This treats an omitted heat kernel at fixed M.
+
+For m=4, s=2, N=1024 at 3.995 W, x=0.5, the lower two mean intervals
+remain separated by over 0.066 K. The hot candidate has mean radius under
+0.71 mK. The three N=2048 fields fall in the respective N=1024 balls.
+At x=0 the lower pair is still unbracketed. This numerical estimate lacks
+outward rounding and excludes changes of cells, redistribution and geometry.
+
+令 M = (1−x) P A + x I。即使 G 和 M 对称，G M 也可能不对称。先分解
+重分配前的热核尾项 Δ = L S Lᵀ。在收缩检验的缺陷和导数两项中均使用
+Δ M = L S (Lᵀ M)，以 G M 重求预条件矩阵，仅考虑固定 M 下的热核遗漏。
+
+m=4、s=2、N=1024、3.995 W、x=0.5 时两低温均值区间相隔超过
+0.066 K，高温候选均值半径小于 0.71 mK。N=2048 三个温场均落在
+对应 N=1024 球内。x=0 仍未括住低温双解。数值估计未保证向外舍入，
+不覆盖格划分、重分配及几何的变化。
