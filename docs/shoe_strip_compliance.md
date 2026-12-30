@@ -5609,3 +5609,41 @@ assignments, retaining the historical discrepancies.
 合成例两侧各两片，每片 1 J，各带一个标。仅两带标片彼此不能配。
 只配无标片可达 1 J，直接相减只得至少 1 J 涉标。要达到 2 J 则必须
 两次配对都涉标，所涉功为 2 J。仅对放松问题成立，保留历史差异。
+
+### Can two rounded deposits share one fraction? / 两体舍入后还能共用一个分账比例吗？
+
+```sh
+python -Werror -m benchmarks.shoe_share_rounding benchmarks/data/shoe_partner_reset.json
+```
+
+Use the order-two four-leg seed. Optionally add --report ../insulated.json
+to read both saved states. Hold binary64 strip area A fixed. Let x and y
+be shoe and platen deposits in closed midpoint cells [a,b], [c,d].
+For ideal one-step multiplication, x+y=z=A W for work density W.
+Intersect the total interval with [a+c,b+d]. At fixed z the share is
+between max(a/z,1−d/z) and min(b/z,1−c/z). The extremes occur at a+d
+and b+c respectively, clipped to the allowed z interval.
+
+For fixed W, 52 of 238 records have no share even individually.
+Letting W vary in its own midpoint cell, every record admits some
+share. Records 93 and 11 still conflict by about 8.25 × 10⁻¹⁸.
+The actual implementation rounds A f and A(1−f) first. With those
+two factors all deposits replay exactly. Intersect the work cell
+with the two deposit cells divided by their respective factors.
+Of 20 work values above the integrated rate ceiling, 8 remain
+excluded with just the work cell and 13 with all three cells.
+Two of those 13 use the free ceiling for off-disk starts. This
+assumes fixed chord inputs and factors. No conclusion about earlier
+rounding or physical history follows.
+
+固定二阶条带的双精度面积 A。可加 --report ../insulated.json 读取两态。
+鞋、压板沉积量 x、y 各取末次舍入闭盒 [a,b]、[c,d]。若理想乘法只在
+最后舍入，两者之和 z 等于面积乘耗散密度 W。将 z 与 [a+c,b+d] 求交，
+按上式取分账比例范围，极值分别在 a+d、b+c 截至可行区间处取得。
+
+固定 W 时初态 238 片中 52 片连单独比例也不存在。W 也放宽至末次舍入
+后各片都能单独满足，片 93 和 11 的比例仍差约 8.25 × 10⁻¹⁸。按实际
+先舍入两个面积因子再乘的次序，全部沉积量都能复算。用两侧沉积盒分别
+除以对应因子，与 W 盒求交。超过流率上限积分的 20 片中，只计 W 盒仍
+排除 8 片，三盒共同排除 13 片，含 2 片初态盘外沿用自由上限。仅在固定
+弦输入和面积因子下成立，未覆盖更早舍入和完整物理历史。
