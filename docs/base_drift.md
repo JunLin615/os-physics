@@ -1124,3 +1124,20 @@ This does not bound the physical peak or mesh error.
 宽度求极值并加入格内窗宽余量。用见证的实际速率复算。仅合并共钟结果，
 独立时钟仍保留原范围。4×2×2 共钟峰值约 45.848330 至 45.849199 µrad，
 仅在给定插值及余量下低于 45.85，未约束真实峰值与网格误差。
+
+### Independent rate bins / 独立时钟分格
+
+The same four-bin command also reports independent extrema in
+`rate_partition`. For each axis recover a feasible clock by interpolating
+between the earliest and latest feasible clocks in the bin. Recompute the
+witness using that clock's width. Take each channel's extreme over all
+bins before subtracting the opposite extreme of the other channel.
+This covers all 16 pairs with four solves. `independent_witness_indices`
+selects the two zero-based rows, whose `axes` retain both schedules.
+Only the indicated interpolants and coefficient guards are covered.
+
+上述四格命令在 `rate_partition` 同时给出独立时钟范围。每个通道在格内
+最早、最晚可行时钟间插值得到见证，用其实际窗宽复算。先跨格分别取极值，
+再将一方最大与另一方最小相减（反向同理）。四次求解覆盖十六种配对。
+`independent_witness_indices` 给出两个从零开始的格号，时钟见各格
+`axes`。仅针对指定插值及系数余量。
