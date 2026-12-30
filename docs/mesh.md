@@ -5030,3 +5030,30 @@ B/W 各阶段相同。C 的缩放、缩放矩阵和载荷、置换相同，但�
 因子各有 1325、1244 项不同。A 输入在 C 上重放加权反力改变
 −2.345e−13 N，C 输入在 A 上重放改变 −1.990e−13 N。输入不同不能
 相加，不据此定位具体库指令或内部顺序。仅小例串行诊断。
+
+### Fixed-permutation substitution / 固定置换代回
+
+For the same frozen input run the first stage command above on both A
+and C, saving the full second export as c_stages.json. Compare C minus A.
+
+```sh
+python -Werror -m benchmarks.layer_triangular ../a_stages.json ../c_stages.json --digits 80
+```
+
+Keep the binary factors. Apply the row permutation to the scaled load,
+solve lower then upper in decimal arithmetic and undo the column permutation.
+Evaluate the weighted clamp reaction at four stages. First use the decimal
+solution, then the exported inner solution, then stored displacements, then
+the displayed reading. Report the first change between environments and
+the changes of each successive increment. For frozen A, in N, these were
+−6.48232e−14, −1.53239e−13, −2.74798e−15 and −1.36691e−14.
+The displayed difference was −2.34479e−13. At 110 digits the converted
+outputs agreed. This isolates the effect of the exported factors on one
+reading. It gives no continuum error bound or internal instruction trace.
+
+同一冻结输入在 A 和 C 分别按上节首条命令保存完整阶段，再执行上式。
+保留二进制因子，按行置换缩放载荷，十进制前代、回代并还原列顺序。
+依次用高精度解、导出内解、存储位移和显示值计算夹持加权反力。
+上列四项依次为因子造成的读数差和代回、还原缩放、求值三个增量的
+环境差（C 减 A，单位牛）。冻结 A 时代回项绝对值最大，80 与 110 位
+转为浮点输出相同。仅限此读数，不推断库内部指令或连续体误差。
