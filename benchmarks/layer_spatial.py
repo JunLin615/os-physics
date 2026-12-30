@@ -34,7 +34,7 @@ def face_report(grid, stress):
                 jumps_Pa=samples)
 
 
-def study(axial, transverse, heated):
+def model_for(axial, transverse, heated):
     if (axial, transverse) not in ((2, 1), (4, 1), (2, 2), (4, 2), (6, 2)):
         raise ValueError("use one of the five registered rod grids")
     model, _ = crossing_case(3, heated)
@@ -50,7 +50,12 @@ def study(axial, transverse, heated):
     model["stress_points"] = {f"{i}-{j}": dict(cell=i, point_m=x[k].tolist())
                               for i, cell in enumerate(grid["tetrahedra"])
                               for j, k in enumerate(cell) if x[k, 0] == .01}
-    nodes, _, K, f, u, stress = assemble(grid, options, model["rise_K"][:4])
+    return model, grid
+
+
+def study(axial, transverse, heated):
+    model, grid = model_for(axial, transverse, heated)
+    nodes, _, K, f, u, stress = assemble(grid, model["mechanics"], model["rise_K"][:4])
     residual = (K @ u-f).reshape(2, -1, 3)
     joint = residual[:, nodes[:, 0] == .01]
     solid = solve(model)["mechanics"]

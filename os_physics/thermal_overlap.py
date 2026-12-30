@@ -250,7 +250,7 @@ def _mechanics(target, data, regions, local, options):
 
 def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None, mechanics=None,
           stress_extrema=False, stress_limits=None, peak_band_Pa=None, stress_points=None,
-          peak_bisections=0, stress_traces=None):
+          peak_bisections=0, stress_traces=None, stress_thresholds=None):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
@@ -261,13 +261,13 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
                                      or not 0 <= peak_band_Pa < np.inf):
         raise ValueError("peak_band_Pa requires a finite nonnegative stress interval")
     if (type(peak_bisections) is not int or peak_bisections < 0
-            or (peak_bisections and peak_band_Pa is None)):
-        raise ValueError("peak_bisections requires a nonnegative depth and peak_band_Pa")
+            or (peak_bisections and peak_band_Pa is None and stress_thresholds is None)):
+        raise ValueError("peak_bisections requires a nonnegative depth and peak_band_Pa or stress_thresholds")
     if stress_points is not None and mechanics is None:
         raise ValueError("stress_points requires mechanics")
     if stress_traces is not None and mechanics is None:
         raise ValueError("stress_traces requires mechanics")
-    peaks = stress_extrema or stress_limits is not None or peak_band_Pa is not None
+    peaks = stress_extrema or any(x is not None for x in (stress_limits, peak_band_Pa, stress_thresholds))
     if type(stress_extrema) is not bool or (peaks and mechanics is None):
         raise ValueError("stress_extrema requires mechanics and a boolean flag")
     from collections import defaultdict
@@ -301,7 +301,7 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
             from ._thermal_extrema import resolve
             solid = extra["mechanics"]
             solid["stress_extrema"] = resolve(target, mechanics, solid, pieces, stress_limits,
-                                              peak_band_Pa, peak_bisections)
+                                              peak_band_Pa, peak_bisections, stress_thresholds)
     return dict(**extra, frame=target["frame"], rise_K=result.tolist(), fit=fit,
                 cell_mean_K=means,
                 cell_variance_K2=data["cell_variance_K2"].tolist(),

@@ -47,9 +47,11 @@ def _fraction(values):
     return (b/(b-a)*_fraction(rest+[b]) + (-a)/(b-a)*_fraction(rest+[a]))
 
 
-def _band_volume(score, field, volumes, allowance, kind, *, combine=False, separate=False):
+def _band_volume(score, field, volumes, allowance, kind, *, combine=False, separate=False,
+                 reference=None):
     """Inner and outer volumes for a convex, positively homogeneous score."""
-    gap = (score.max()-score).reshape(-1, 4)
+    peak = score.max() if reference is None else reference
+    gap = (peak-score).reshape(-1, 4)
     keep = gap.min(axis=1) <= allowance
     gap = gap[keep]
     data = field.reshape(-1, 4, field.shape[1])[keep]
@@ -70,8 +72,8 @@ def _band_volume(score, field, volumes, allowance, kind, *, combine=False, separ
     if separate:
         intervals = np.zeros((len(gap), 2))
     if combine:
-        _, projected = _projections(score, field, allowance, kind)
-        tails = _support_fractions(score, allowance, kind, projected, gap)
+        projected = _directions(data, kind)
+        tails = _support_fractions(peak, allowance, kind, projected, gap)
     for i, (volume, outer, inner) in enumerate(zip(volumes[keep], gap, inner_gap, strict=True)):
         high = _fraction(list(allowance-outer))
         low = max(_fraction(list(allowance-row)) for row in inner)
@@ -92,7 +94,10 @@ def _projections(score, field, allowance, kind):
     """Four linear minorants per active piece."""
     peak = score.max()
     active = peak-score.reshape(-1, 4).max(axis=1) <= allowance
-    data = field.reshape(-1, 4, 6)[active]
+    return active, _directions(field.reshape(-1, 4, 6)[active], kind)
+
+
+def _directions(data, kind):
     if kind in ("compression", "tension"):
         tensor = data[..., [[0, 3, 5], [3, 1, 4], [5, 4, 2]]]
         if kind == "compression":
@@ -107,11 +112,10 @@ def _projections(score, field, allowance, kind):
         norm = np.hypot.reduce(data, axis=-1, keepdims=True)
         direction = np.divide(data, norm, out=np.zeros_like(data), where=norm > 0)
         projected = direction @ data.swapaxes(1, 2)
-    return active, projected
+    return projected
 
 
-def _support_fractions(score, allowance, kind, projected, gap, paired=None):
-    peak = score.max()
+def _support_fractions(peak, allowance, kind, projected, gap, paired=None):
     norm = kind in ("strain", "tensor")
     if paired is None:
         paired = norm
@@ -137,7 +141,7 @@ def _support_volume(score, field, volumes, allowance, kind, *, paired=False):
     """Select one direction per piece. Only opposite norm tails can be added."""
     active, projected = _projections(score, field, allowance, kind)
     gap = score.max()-score.reshape(-1, 4)[active]
-    fractions = _support_fractions(score, allowance, kind, projected, gap, paired)
+    fractions = _support_fractions(score.max(), allowance, kind, projected, gap, paired)
     return float(sum(volume*f for volume, f in zip(volumes[active], fractions, strict=True)))
 
 
@@ -168,9 +172,8 @@ def _refine(fields, scores, peak, allowance, kind, depth):
     if not active.any():
         return bounds, 0
     data, values = fields[active], scores[active]
-    local = allowance-(peak-values.max())
     interval = _band_volume(values.ravel(), data.reshape(-1, 6), np.ones(len(data)),
-                            local, kind, combine=True, separate=True)
+                            allowance, kind, combine=True, separate=True, reference=peak)
     bounds[active] = interval
     split = bounds[:, 0] < bounds[:, 1]
     if not depth or not split.any():
@@ -185,25 +188,42 @@ def _refine(fields, scores, peak, allowance, kind, depth):
     return bounds, count+len(data)
 
 
-def _global_band(records, allowance, depth=0):
+def _global_band(records, allowance, depth=0, *, threshold=None):
     """Use a shared peak, preserving each cell's own constitutive law."""
     peak = max(score.max() for _, score, *_ in records)
     cells = []
     for j, score, field, volumes, kind in records:
-        local = allowance-(peak-score.max())
-        if local < 0:
+        # Preserve absolute thresholds directly even if peak - threshold
+        # rounds back to peak in a different, highly stressed cell.
+        reference = score.max() if threshold is None else threshold
+        local = allowance-(peak-reference) if threshold is None else 0.
+        if reference-score.max() > local:
             continue
-        interval = _band_volume(score, field, volumes, local, kind, combine=True)
+        interval = _band_volume(score, field, volumes, local, kind, combine=True,
+                                reference=reference)
         candidate = dict(cell=j, volume_inner_outer_m3=interval)
         if depth:
             refined, count = _refine(field.reshape(-1, 4, 6), score.reshape(-1, 4),
-                                     score.max(), local, kind, depth)
+                                     reference, local, kind, depth)
             candidate.update(initial_m3=interval, evaluated_pieces=count,
                              volume_inner_outer_m3=(volumes @ refined).tolist())
         cells.append(candidate)
-    total = np.sum([c["volume_inner_outer_m3"] for c in cells], axis=0)
-    return dict(peak_score_Pa=float(peak), allowance_Pa=allowance,
+    total = np.sum([c["volume_inner_outer_m3"] for c in cells], axis=0) if cells else np.zeros(2)
+    value = dict(allowance_Pa=allowance) if threshold is None else dict(at_least_Pa=threshold)
+    return dict(peak_score_Pa=float(peak), **value,
                 volume_inner_outer_m3=total.tolist(), candidates=cells)
+
+
+def _thresholds(specs):
+    if not isinstance(specs, dict) or not specs:
+        raise ValueError("expected named stress_thresholds")
+    for name, item in specs.items():
+        if (not isinstance(name, str) or not name.strip() or not isinstance(item, dict)
+                or set(item) != {"criterion", "at_least_Pa"}
+                or item["criterion"] not in ("principal_max", "negative_principal_min", "von_mises_max")
+                or type(item["at_least_Pa"]) not in (int, float) or not np.isfinite(item["at_least_Pa"])):
+            raise ValueError("stress_thresholds need a stress criterion and finite at_least_Pa")
+        yield name, (item["criterion"], item["at_least_Pa"])
 
 
 def _limits(specs):
@@ -262,7 +282,9 @@ def _near_peak(points, stress, score, allowance):
                 candidate_pieces=int(keep.any(axis=1).sum()))
 
 
-def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None, peak_bisections=0):
+def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None, peak_bisections=0,
+            stress_thresholds=None):
+    levels = {} if stress_thresholds is None else dict(_thresholds(stress_thresholds))
     specs = {} if limits is None else dict(_limits(limits))
     totals = {name: np.zeros(5) for name in specs}
     covered = 0.
@@ -320,7 +342,7 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None, peak_
         if isotropic:
             peak["tensor_peak"] = witness(tensor_vm, tensor_vm.argmax())
             peak["max_method_difference_Pa"] = float(abs(vm-tensor_vm).max())
-        if peak_band_Pa is not None:
+        if peak_band_Pa is not None or levels:
             bands = [(results[-1]["principal_min"], -lo, stress, "compression"),
                      (results[-1]["principal_max"], hi, stress, "tension")]
             if isotropic:
@@ -333,6 +355,8 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None, peak_
                         "strain": "von_mises_max", "tensor": "von_mises_max"}[kind]
                 if not (isotropic and kind == "tensor"):
                     global_bands.setdefault(name, []).append((j, score, field, volumes, kind))
+                if peak_band_Pa is None:
+                    continue
                 box = _near_peak(where, stress, score, peak_band_Pa)
                 box["volume_inner_outer_m3"] = _band_volume(
                     score, field, volumes, peak_band_Pa, kind)
@@ -344,7 +368,12 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None, peak_
                     box["absolute_inner_m3"] = max(box["supported_inner_m3"], min(outer, paired))
                 record["near_peak"] = box
     report = dict(cells=results, mean_difference_Pa=gap)
-    if global_bands:
+    if levels:
+        report["thresholds"] = {
+            name: dict(criterion=key, **_global_band(global_bands[key], 0., peak_bisections,
+                                                    threshold=value))
+            for name, (key, value) in levels.items()}
+    if peak_band_Pa is not None:
         report["global_bands"] = {key: _global_band(rows, peak_band_Pa, peak_bisections)
                                   for key, rows in global_bands.items()}
     if specs:
