@@ -57,3 +57,33 @@ class Airy(unittest.TestCase):
         coeff = [Q(), Q(1), Q()]
         self.assertLess(positive(coeff, 0, underestimate=True)[2], Q(1, 6))
         self.assertGreater(positive(coeff, 0)[2], Q(1, 6))
+
+    def test_front_union(self):
+        from benchmarks.guide_airy import support
+        row = [Q(-1), Q(1)]
+        self.assertEqual(support(row, 0), 1)
+        self.assertEqual(support(row, 3), Q(1, 2))
+        self.assertEqual(support(row, 3, row[::-1]), 1)
+        self.assertEqual(support(row, 3, row), Q(1, 2))
+
+    def test_local_uniform(self):
+        # Deliberately cross the exact activation threshold in the trial.
+        for value in (0, .5, 1, 1.5, 2, 4):
+            trial = np.zeros((3, 3, 2))
+            trial[1, 0, 0] = value/2
+            strain, end = strains(trial)
+            dual = stress(2, [Q(2), Q(), Q()], [[Q()]])
+            for bias in range(-4, 5):
+                result = certify(strain, end, dual, bias, 0, 3)
+                for sign, (lo, hi) in zip((1, -1), result["combined_N"]):
+                    self.assertTrue(lo <= max(0, sign*bias-1)/4 <= hi)
+
+    def test_local_reversal(self):
+        tangent, ramp, a, b = study(3, 4)["cases"]
+        self.assertEqual(tangent["combined_N"][0][0], 0)
+        self.assertEqual(a["combined_N"], b["combined_N"][::-1])
+        self.assertEqual(*a["combined_N"])
+        for case in (a, ramp):
+            lo, hi = case["combined_N"][0]
+            left, right = case["intersection_N"][0]
+            self.assertLess(hi-lo, right-left)
