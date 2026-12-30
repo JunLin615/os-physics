@@ -1780,3 +1780,41 @@ This diagnostic cannot exclude additional crossings of the actual solution.
 两端状态一致但内部极值处状态改变的单向接触点记入
 `interior_excursions`，零压入算开离。此时宜细分时间步。
 零计数也无法排除真实解在步内开闭。
+
+### Dynamic pressure in cooling / 动态压力回传散热
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.fixture_live --density 2700 --duration-s 6e-6 --steps 2 4 --compare-frozen
+python -m benchmarks.fixture_live --density 2700 --plane 1 --layers 1 --mechanical-layers 1 --reverse-z --steps 2 --compare-frozen
+```
+
+Supplying density (kg/m³) starts at rest in static equilibrium. Each
+backward Euler trial reconstructs bulk stiffness and thermal load at
+its trial temperature. Repeat the mechanical step from the same accepted
+state and feed its dynamic shoe penetration back to the P1 thermal
+system. Use the existing temperature update tolerance, inspect both
+thermal and mechanical residuals and retain the prefix on iteration
+failure. `dynamic.stop_N` uses discrete mechanical springs.
+`reaction_N` integrates the positive part of the reconstructed penetration
+with the cut rule. Only the latter drives cooling, held at its initial
+value in the frozen control. The two quadratures can disagree.
+`--alpha-per-s` and `--beta-s` set the optional damping above.
+Omitting density retains quasi-static mechanics.
+
+In the second synthetic run (4 ms, consistent thermal capacity), live
+and frozen trapezoidal means are 12.22360049 and 12.22359000 nrad.
+This coarse case distinguishes the paths without establishing accuracy.
+Damping loss and thermoelastic work do not heat the model. Pressure
+changes within each step remain unresolved.
+
+指定密度（kg/m³）后从静平衡、零速度起步。每次后向欧拉试算按当前
+温度重建实体刚度和热载荷，从同一已接受状态重求动力步，将动态压入量
+回传 P1 热场。按原温度更新量判停，需同时检查热、力残差，迭代失败
+保留已完成前缀。`dynamic.stop_N` 来自力学离散弹簧，`reaction_N`
+对重建压入量正部切分求积，仅后者驱动散热，冻结组取其初值。
+两个求积可能有差别。阻尼参数见上，省略密度则维持准静态。
+
+第二个合成命令（4 ms，一致热容）更新与冻结压力的梯形均值分别为
+12.22360049、12.22359000 nrad。粗网格仅用于区分路径。未计阻尼和
+热弹功返热，步内压力演化未决。

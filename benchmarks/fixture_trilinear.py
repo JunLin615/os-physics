@@ -48,7 +48,7 @@ def element(grad, volume, D, material, offsets, temperatures):
     return block, load
 
 
-def solve(body, field, counts, *, linearization=None):
+def solve(body, field, counts, *, linearization=None, step=None):
     """Synthetic fixture only. No applied forces apart from thermal strain and stops."""
     material, = body["materials"]
     for law in ("alpha_law", "stiffness_law"):
@@ -85,9 +85,14 @@ def solve(body, field, counts, *, linearization=None):
     stiffness = _sparse.matrix(indices, blocks, load.size)
     u = np.zeros_like(load)
     free = np.setdiff1d(np.arange(u.size), list(fixed))
-    tangent, _ = _rollers.project((), len(xyz), edges, free, u)
-    _stops.equilibrium(body["stops"], xyz, cells, edges, stiffness, load, u, tangent,
-                       "check fixture restraints and conditioning")
+    if step is not None:
+        if linearization is not None:
+            raise ValueError("choose initial equilibrium or dynamic step")
+        u = step(dict(bulk=stiffness, force=load))
+    else:
+        tangent, _ = _rollers.project((), len(xyz), edges, free, u)
+        _stops.equilibrium(body["stops"], xyz, cells, edges, stiffness, load, u, tangent,
+                           "check fixture restraints and conditioning")
     if linearization is not None:
         from scipy.sparse import diags
         from os_physics.solid_modes import _quadratic_mass
