@@ -27,7 +27,28 @@ def terms(weights, common, paths):
     return result
 
 
-def compare(run, problem, steps, alpha, beta):
+def defects(mass, k, dampings, motions, common, paths, probe, dt, gate):
+    """Audit each path relative to the stored static state with its own damping."""
+    from .fixture_increment import audit
+
+    components = []
+    for j, (damping, path) in enumerate(zip(dampings, motions, strict=True)):
+        endpoints = []
+        rows = []
+        for i, (u, v, _) in enumerate(path):
+            rows.append(dict(time_s=i*dt, tilt_nrad=probe @ (u-path[0][0]),
+                             tilt_rate_nrad_s=probe @ v))
+            if i:
+                force = sum(x[i-1] for x in common.values())+sum(x[i-1][j] for x in paths.values())
+                endpoints.append((k, damping, force))
+        nodal = exposure(rows, *gate)["mean_nrad"]
+        out = audit(mass, endpoints, [path[0]]*len(path), path, probe, dt, gate, nodal, 0.)
+        components.append(out["means_nrad"])
+    return {key: components[1][key]-components[0][key]
+            for key in ("balance", "displacement", "velocity")}
+
+
+def compare(run, problem, steps, alpha, beta, audit=False):
     mass, k, _, load, probe, duration = problem["args"]
     gate = problem["gate"]
     dt = duration/steps
@@ -82,12 +103,18 @@ def compare(run, problem, steps, alpha, beta):
             paths["damping"].append([beta*(changes[i-1] @ v[1]) for v in (left, right)])
     direct = exposure(rows, *gate)["mean_nrad"]
     values = terms(weights, common, paths)
-    return dict(steps=steps, live_nrad=direct, terms_nrad=values,
-                live_minus_frozen_nrad=direct-values["linear"],
-                unreconstructed_nrad=direct-fsum(values.values()))
+    discrepancy = direct-fsum(values.values())
+    out = dict(steps=steps, live_nrad=direct, terms_nrad=values,
+               live_minus_frozen_nrad=direct-values["linear"], unreconstructed_nrad=discrepancy)
+    if audit:
+        dampings = (beta*bulk, alpha*mass+beta*bulk)
+        parts = defects(mass, k, dampings, motions, common, paths, probe, dt, gate)
+        out.update(defects_nrad=parts, after_defects_nrad=discrepancy-fsum(parts.values()),
+                   mantissa_bits=np.finfo(np.longdouble).nmant+1)
+    return out
 
 
-def check(steps=(32, 64, 128), beta=0.):
+def check(steps=(32, 64, 128), beta=0., audit=False):
     if not steps or any(type(n) is not int or n < 1 for n in steps) or not 0 <= beta < np.inf:
         raise ValueError("positive step counts and nonnegative bulk damping required")
     run = prepare()
@@ -100,7 +127,7 @@ def check(steps=(32, 64, 128), beta=0.):
     cases = []
     for n in steps:
         try:
-            cases.append(compare(run, problem, n, 635.18, beta))
+            cases.append(compare(run, problem, n, 635.18, beta, audit))
         except ArithmeticError as exc:
             cases.append(dict(steps=n, unresolved=str(exc)))
     return dict(alpha_per_s=635.18, beta_s=beta, cases=cases)
@@ -110,4 +137,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--steps", type=int, nargs="+", default=[32, 64, 128])
     p.add_argument("--beta", type=float, default=0.)
+    p.add_argument("--audit", action="store_true")
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))
