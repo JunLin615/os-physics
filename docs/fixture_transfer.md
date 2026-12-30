@@ -2324,3 +2324,28 @@ alone is unreliable in this synthetic calculation.
 保留六阶时正向粗网格第一阶与细网格前两阶的平方重叠分别为 0.361、
 0.629，粗第四阶与细第五阶为 0.875，而最小主角余弦为 0.9918。
 反向粗第一阶与细第二阶为 0.9714。合成算例仅按序号配对不可靠。
+
+### Three local harmonic probes · 三点谐响应
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_sensors --frequencies 5000 10000 20000 --alpha 635.18 --beta 1.02558e-6
+```
+
+Hold the bulk damping parameters (s⁻¹ and s) fixed across both meshes above.
+Drive the first listed point along +z and read +z at all three bench points.
+Each 6/12-mode block retains off-diagonal damping. For exp(+iωt), differentiate
+the complex displacement per force by solving Z dq = −dZ q for fractional
+changes of α and β. Stack real and imaginary components with equal weights.
+The singular values in m/N describe local sensitivity only. No noise model,
+absolute parameter identification or finite-amplitude contact changes are implied.
+
+固定前述两网格的实体阻尼参数（s⁻¹ 和 s），首点沿 +z 驱动，三点均测 +z。
+保留六阶和十二阶子空间的非对角阻尼，按上式计算复柔度对两参数相对变化
+的导数，实虚部等权堆叠。奇异值只描述局部灵敏度，未给噪声模型，不能据此
+认定可实测辨识或推断有限振幅开离。可加 `--reverse-z` 反转剖分。
+
+At 20 kHz the synthetic driving-point real compliance changes from 453 to
+584 nm/N on refinement from six to twelve fine-grid modes. The third fine
+mode is near 20.046 kHz. Large sensitivities coexist with truncation error.
+20 kHz 下细网格从六阶增至十二阶，驱动点柔度实部从 453 变为 584 nm/N。
+第三阶约 20.046 kHz，高灵敏度并未消除截断误差。
