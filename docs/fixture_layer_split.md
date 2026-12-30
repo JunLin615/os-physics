@@ -325,3 +325,27 @@ to contact or bound the trajectory error.
 24 对区间中 20 对的扰动下界超过基准上界，另四对差值未决。
 在算术误差限制下，可辨认插值上的接触状态改变，尚不能据此把倾角
 换号归因于接触，也未限制轨迹误差。
+
+### Compare baseline and perturbed areas / 比较基准与扰动扫过面积
+
+```sh
+python -Werror -m benchmarks.fixture_front_motion ../front-paths.json --depth 10 --max-depth 14 --margin-m2 1e-13 --clip
+```
+
+Subtract the baseline interval from the perturbed interval using
+opposite bounds. Refine each pair until the difference clears the
+specified margin in either direction or the depth limit is reached.
+A null sign is unresolved. At a 0.1 µm² margin, 15, 5, 3 and 1 pairs
+finish at depths 10, 11, 12 and 14 respectively. The only negative
+difference is the last of eight steps with one thermal layer,
+[−1.414,−0.107] µm². Two thermal layers on that same 5.25–6 µs
+interval give [+1.218,+2.541] µm². With one thermal layer the last
+of four steps gives [+0.138,+0.220] µm² but covers 4.5–6 µs.
+Do not compare these two time grids as if the final intervals matched.
+
+扰动区间减基准区间，取相反端点相减。每对独立加密到差值在任一方向
+超过余量，或到达上限。空符号为未决。余量 0.1 µm² 时，面积深度
+10、11、12、14 分别判定 15、5、3、1 对。唯一负值在单热层八步的
+末步 [−1.414,−0.107] µm²。同一 5.25–6 µs 区间改为双热层得到
+[+1.218,+2.541] µm²。单热层四步末步为 [+0.138,+0.220] µm²，
+覆盖 4.5–6 µs。两档时间网格的末步并不等时。

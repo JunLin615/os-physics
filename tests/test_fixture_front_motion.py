@@ -71,3 +71,23 @@ class FrontMotion(unittest.TestCase):
         self.assertGreater(row["clipped_upper_m2"], exact)
         self.assertLess(row["clipped_upper_m2"]-row["clipped_lower_m2"],
                         .1*(row["upper_m2"]-row["lower_m2"]))
+
+    def test_paired_refinement(self):
+        from benchmarks.fixture_front_motion import _pair
+        x = np.tile(np.linspace(0., 1., 3)[:, None]**2-.04, (1, 5))
+        def path(change):
+            return dict(start_nm=x, end_nm=x-change, rate_nm_s=np.full_like(x, -change))
+        a, b = path(.05), path(.32)
+        forward = _pair([a, b], 1., 0, True, 5, 0.)
+        reverse = _pair([b, a], 1., 0, True, 5, 0.)
+        self.assertEqual(forward["sign"], 1)
+        self.assertEqual(reverse["sign"], -1)
+        self.assertGreater(forward["final_depth"], 0)
+        self.assertLess(forward["final_depth"], 5)
+        self.assertLess(forward["difference_m2"][0], .3*.002*.008)
+        self.assertGreater(forward["difference_m2"][1], .3*.002*.008)
+        self.assertIsNone(_pair([a, b], 1., 0, True, 5, .4*.002*.008)["sign"])
+        with self.assertRaises(ValueError):
+            study({}, 2, max_depth=3)
+        with self.assertRaises(ValueError):
+            study({}, 2, clip=True, max_depth=1)
