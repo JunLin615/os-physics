@@ -2306,3 +2306,24 @@ E′ = g S (U + g P)。差轨迹使用自身的 U、P、E，另给 E′ 加上 �
 单位 10⁻⁶ nrad，面读数差约 80.138 ± 40.328，俯仰 2.695 ± 4.131，
 点差 0.175 ± 181.492，只有面读数可定号。条件估计不含空间离散、
 含初始切线的裁切组装、静力平衡及舍入误差。全部为合成输入。
+
+### Local shoe gains / 鞋面局部增益
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fixture_mass_tube --local --width-nm .1 --levels 32
+```
+
+Keep the 64 triangles after two subdivisions separate. Restrict each
+gain g, reconstructed peak U and switchable stiffness S to its triangle
+and sum g S (U + g P) before integrating the comparison system. Require
+both motions together to fit the same trial width on every triangle.
+The resulting width bound is 0.09149 nm with the assumptions above.
+In 10⁻⁶ nrad the area and pitch changes are about 80.138 ± 14.977 and
+2.695 ± 1.534. The point change 0.175 ± 67.401 remains unresolved.
+The single global-width failure remains part of the comparison.
+
+两次细分后保留 64 个三角形，分别计算局部增益 g、重建峰值 U 与可切换
+刚度 S，先求和 g S (U + g P) 再积分比较方程。每个三角形上两项运动
+合计都须在同一试探宽度内。沿用上述假设，位移界为 0.09149 nm。单位
+10⁻⁶ nrad，面读数和俯仰差约 80.138 ± 14.977 与 2.695 ± 1.534。
+点差 0.175 ± 67.401 仍未决。保留全局单档验证失败。

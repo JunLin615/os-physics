@@ -45,3 +45,24 @@ class MovingContact(unittest.TestCase):
         self.assertLess(abs(b[2]-a[2]), test["mean_error_sqrtkg_m"])
         self.assertLess(max(a[0], b[0]), test["required_m"])
         self.assertIn("unresolved", propagate(paths, 1., [(.1, 0.)], alpha, (0., 1.)))
+
+    def test_grouped_comparison(self):
+        from benchmarks.fixture_mass_front import active, pieces
+
+        grid = np.tile(np.linspace(-1., 1., 5), (3, 1))**2-.2
+        grid[0] += .25
+        basis = controls(grid.shape, local=True)
+        blocks = (basis @ grid.ravel()).reshape(-1, 3, 3)
+        areas = pieces(blocks, 3)
+        self.assertEqual(len(areas), 64)
+        np.testing.assert_allclose(areas.sum(axis=0), active(grid, 5))
+        self.assertGreater(areas[:, 1].max(), 0.)
+        self.assertEqual(areas[:, 1].min(), 0.)
+
+        # Same rate² = sum(g² S) and drive = sum(g S U) as a scalar comparison.
+        step = (0., .4, np.array([2., 1.]), .1, .2)
+        grouped = advance(.2, .3, step, np.array([1., 2.]), np.array([2., .5]))
+        scalar = advance(.2, .3, (0., .4, 2.5, .1, .2), 2., 1.)
+        np.testing.assert_allclose(grouped, scalar)
+        with self.assertRaises(ValueError):
+            check(local=True, depth=1)
