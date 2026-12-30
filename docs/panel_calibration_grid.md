@@ -1300,3 +1300,36 @@ the specified pair, clock and pulse only.
 最大，最晚最长窗最小，按完整响应取端点。相同合成 ±80 µK 下，
 ±3.62 ns 仍有约 0.488 nK 正余量，±3.63 ns 两组已有共同读数。
 只适用于指定参数对、时钟和脉冲。
+
+### Shared affine time for the extra reading / 追加窗与两次标定共钟
+
+```sh
+python -Werror -m benchmarks.probe_common_extra --shift-s 2e-9 --shift-cells 8
+python -Werror -m benchmarks.probe_common_extra --shift-s 3e-9
+python -Werror -m benchmarks.probe_common_extra --rate-ppm .2
+python -Werror -m benchmarks.probe_common_extra --gain-ppm 1 --zero-K 5e-7
+```
+
+In each explanation apply one affine clock to the seven rise and seven
+pulse observations and the further pulse window above. Scale durations
+by the rate as well. Each run has its own fitted positive amplitude A
+and baseline B. Allow a change g in relative amplitude and z in baseline
+for the last window only, giving A(1+g)f+B+z before ±80 µK error.
+Use calibration polygons on each continuous clock box for outer bounds.
+A positive gap separates the specified slow-lag pair. Overlap alone
+is unresolved. At sampled clocks use inner polygons and interpolate
+in (A,B,Ag,z) to obtain two fits and a common additional reading.
+The JSON fractions permit replay against both ends of every shape interval.
+
+At ±2 ns offset alone one box is unresolved. Eight equal boxes separate
+by 48.8 nK. ±3 ns alone or ±.2 ppm rate alone allows a common reading.
+With exact timing ±1 ppm amplitude drift alone still separates, but
+adding ±.5 µK baseline drift permits ambiguity. These are synthetic
+budgets on just two lag hypotheses.
+
+每套解释中两次七窗标定与追加窗共用仿射时钟，窗宽也乘速率。两次各自
+拟合正幅值和基线，仅追加窗可按上式改变幅值和零点。连续时钟格用外
+多边形包络，正间距才确认可分。离散时钟点用内多边形，在 (A,B,Ag,z)
+中插值得两套有理参数与共同读数。仅 ±2 ns 偏移时整格未决，八等分后
+正余量约 48.8 nK。单独 ±3 ns 或 ±.2 ppm 速率均有歧义。精确计时
+仅 ±1 ppm 幅值变化可分，再加 ±.5 µK 零点变化则有歧义。仅合成两点。
