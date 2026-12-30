@@ -84,9 +84,12 @@ def crossings(G, rows, key, value):
 
 
 def scan(m, modes, rises, watts=4.):
+    return _scan(kernel(m, modes), m, modes, rises, watts)
+
+
+def _scan(G, m, modes, rises, watts):
     if len(rises) < 2 or not np.all(np.diff(rises) > 0) or not 0 < watts < np.inf:
         raise ValueError("use increasing mean rises and positive incident power")
-    G = kernel(m, modes)
     initial = G.sum(axis=1)
     rows = []
     for rise in rises:

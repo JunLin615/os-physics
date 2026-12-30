@@ -404,3 +404,34 @@ analysis here. Failed continuation or unsampled extrema can hide roots.
 3.997292 W，扫描未检出交点。热格数和级数截断均会影响结果。均温和
 节点峰温不同。未覆盖非对称解、几何反馈、全域隔离或稳定性，接续失败
 或漏采极值均可能漏根。
+
+## Same-interval pairs / 同格双根
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for k in 64 128 256; do
+  python -m benchmarks.feedback_solid_split --modes "$k"
+done
+```
+
+At 4.003 W two 0.5 K grid endpoints can have the same sign even when
+a pair lies inside. Preserve the initial scan. When a resolved local
+turn is inside such a bracket and reaches the other side, split there.
+Check each new candidate by solving the cell equations at fixed power
+without constraining the mean.
+
+For m=6 and N=256 the original scan misses both means 317.524130 and
+317.574828 K in [317.5,318]. The local maximum is 4.003513 W. At
+N=128 the pair is 317.533055 and 317.566237 K. At N=64 no such pair is
+detected. Neither are crossings detected for m=8 here. This comparison
+shares the same thermal and optical models. Unobserved turns, discontinuous
+branch selection and unresolved cell limits prevent a completeness claim.
+
+4.003 W 下，0.5 K 扫描格两端同号仍可能含双根。保留原扫描，在格内
+已求得局部转折且达到另一侧时从该点切分。对新增候选再固定功率求解
+热格方程，去掉均温约束。
+
+m=6、N=256 时原扫描漏掉 [317.5,318] K 内的 317.524130 与 317.574828 K，
+局部峰值 4.003513 W。N=128 两根为 317.533055、317.566237 K。N=64
+未检出这对根。m=8 亦未检出交点。两种求根共用热核与膜系。仍可能漏掉
+转折、切换分支，热格极限未决，不能主张完整性。
