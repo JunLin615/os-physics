@@ -25,3 +25,21 @@ class Overlay(unittest.TestCase):
         for piece in row["floating"]:
             if piece["local"][0] == piece["local"][-1]:
                 self.assertEqual(piece["determinant"], 0)
+
+    def test_repeated_local_vertices(self):
+        from os_physics.thermal_overlap import _fraction
+        # Frozen floating leaf, target 3, source 8, zero-based leaf 4.
+        local = np.array([[0., .5000000000000002, 0., .49999999999999983],
+                          [.19999999999999998, .6000000000000002, 0., .19999999999999984],
+                          [.5000000000000002, 0., .49999999999999983, 0.],
+                          [0., .5000000000000002, 0., .49999999999999983]])
+        self.assertEqual(determinant(local), 0)
+        self.assertEqual(_fraction(local), 0)
+        thin = np.eye(4)
+        thin[0] = [2.**-80, 0., 0., 1.]
+        self.assertGreater(_fraction(thin), 0)
+        self.assertAlmostEqual(_fraction(thin)/float(determinant(thin)), 1.)
+
+    def test_surviving_overlay(self):
+        from benchmarks.layer_axes import capture
+        self.assertEqual(len(capture(3)[3]["active"]), 13)

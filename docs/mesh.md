@@ -3619,13 +3619,14 @@ then the projected values, finally the other runtime's clipped result.
 The increments depend on this order. They are diagnostic, excluding
 roundoff certification. The three hot cells changing for B and W at
 three slabs and the one at six slabs changed only at the direction step.
-With C, one cell in the three-slab run had different piece masks.
+Before the repeated-vertex check, C had a different piece mask in one
+cell of the three-slab run.
 The A list for cell 3 includes a piece of about 3.08e−25 m³ at index 10.
 Do not assume matching positions or discard it as zero.
 
 按上述顺序，在 A 依次替换另一栈的场、分数、体积与原界，再替换主轴、
 投影值、最后的截取结果。分项依赖顺序，仅用于定位。B、W 三格热态各
-三处和六格各一处内界变化均发生在替换方向时。C 三格第 3 单元（从零计）
+三处和六格各一处内界变化均发生在替换方向时。重合检查前 C 三格第 3 单元（从零计）
 的分片掩码不同，A 第 10 片约 3.08e−25 m³，保留未决，不按序号强配或
 把小体积当作零。脚本临时拦截内部函数，请独立进程运行。
 
@@ -3653,3 +3654,17 @@ diagnostic retains zero and nonzero leaves alike.
 行列式在 A/B/W 报 −2.7755575615628896e−18、C 报零。该对浮点切出
 七片，冻结初始重心坐标后有理切分、按所存节点有理重建后切分均为六片。
 后者汇总全部源单元严格覆盖目标 3。共用切分算法，保留原浮点零与非零叶片。
+
+Thermal overlap and thermal subregion integration now assign zero
+volume to a leaf with two identical local vertices before computing
+the floating determinant. No small-volume cutoff is used. This does
+not detect all coplanar configurations or establish exact geometry.
+Repeat layer_axes above. Target 3 now has 13 retained pieces on all
+four stacks at three slabs. All 24 hot principal support volumes per
+stack are unchanged. The direction differences on B and W remain.
+The raw layer_sliver control still reproduces the original discrepancy.
+
+热交叠及热子区域积分现在先检查局部顶点是否完全相同，重合叶片体积为零。
+没有设置小体积截断，不能据此识别所有共面情形。再运行 layer_axes，
+三格目标 3 四栈均保留 13 片，各栈原 24 个热态主应力支撑内界均未改变。
+B、W 的主方向差异仍在，layer_sliver 仍可复现原浮点反例。
