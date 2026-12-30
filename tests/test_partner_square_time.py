@@ -54,3 +54,20 @@ class ReturnTime(unittest.TestCase):
         for depth in (0, True, 1.5):
             with self.assertRaises(ValueError):
                 study(depth=depth)
+
+    def test_layer_and_orientation(self):
+        a = study(depth=8, skin=.0005)
+        b = study(depth=8, skin=.0005, mirror=True)
+        c = study(depth=16, skin=.001)
+        for r in (a, b, c):
+            self.assertAlmostEqual(r["surface_spacing_m"], .000125)
+            d = r["reset_minus_carried"]
+            self.assertAlmostEqual(d["work_J"], 7.9988e-7, delta=1e-19)
+            self.assertLess(abs(d["total_defect_J"]), 1e-19)
+        u, v, w = [r["reset_minus_carried"]["shoe_out_J"] for r in (a, b, c)]
+        self.assertGreater(abs(u-v), 1e-10)
+        self.assertLess(abs(u-w), 1e-14)
+        for bad in (dict(depth=3, skin=.001), dict(depth=1, mirror=True),
+                    dict(depth=2, skin=.02), dict(depth=2, skin=0.)):
+            with self.assertRaises(ValueError):
+                study(**bad)
