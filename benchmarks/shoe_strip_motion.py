@@ -40,8 +40,15 @@ def study(steps=4, *, distance=False):
                     lump_bath=True, theta=.5, axial=True, heat_substeps=steps, timing=True,
                     distance=distance)
             for first in (True, False)]
+    timing = [r["cases"][0]["timing"] for r in rows]
+    restricted = [r["supported"] for r in timing]
+    if any("unresolved" in r for r in restricted):
+        result = dict(unresolved=restricted)
+    else:
+        result = dict(allowed=[r["allowed"] for r in restricted], total=restricted[0]["total"],
+                      **contrast(*restricted))
     return dict(steps=steps, pair_exceeded=any(r["pair_exceeded"] for r in rows),
-                **contrast(*(r["cases"][0]["timing"] for r in rows)))
+                supported=result, **contrast(*timing))
 
 
 if __name__ == "__main__":

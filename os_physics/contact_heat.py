@@ -209,7 +209,7 @@ def lumped_substeps(capacity_J_K, conduction_diagonal_W_K, bath_peak_W_K, durati
                 max_rate_s_inv=rate, step_s=float(duration_s/count))
 
 
-def relocation_profile(loads_J, weights_K_J, *, maximize, positions_m=None):
+def relocation_profile(loads_J, weights_K_J, *, maximize, positions_m=None, support=None):
     """Exposure extrema at every global heat relocation budget breakpoint.
 
     Supply nonnegative (bin, node) energies and (bin, substep, node)
@@ -217,6 +217,8 @@ def relocation_profile(loads_J, weights_K_J, *, maximize, positions_m=None):
     within that bin costs the amount of energy moved. With distinct
     planar positions, charge joules times Euclidean displacement
     instead. Divide cost by total energy to give a mean distance.
+    A boolean support mask matching sensitivities can restrict allowed
+    substeps and nodes. Positive origins need an admissible time.
     """
     q, z = np.asarray(loads_J, float), np.asarray(weights_K_J, float)
     if (q.ndim != 2 or z.ndim != 3 or z.shape[::2] != q.shape or not z.size
@@ -224,7 +226,19 @@ def relocation_profile(loads_J, weights_K_J, *, maximize, positions_m=None):
             or np.any(q < 0.) or type(maximize) is not bool):
         raise ValueError("matching bin energies, substep sensitivities and boolean direction required")
     direction = 1. if maximize else -1.
-    best = np.max(direction*z, axis=1)
+    if support is None:
+        best = np.max(direction*z, axis=1)
+    else:
+        mask = np.asarray(support)
+        if mask.dtype.kind != "b" or mask.shape != z.shape:
+            raise ValueError("one boolean support flag per sensitivity required")
+        if np.any((q > 0) & ~mask.any(axis=1)):
+            raise ValueError("positive input has no supported substep")
+        # A disabled destination with zero input can never improve any
+        # feasible origin. Assign a dominated value to keep products finite.
+        signed = direction*z
+        floor = signed.min(axis=(1, 2), keepdims=True)
+        best = np.max(np.where(mask, signed, floor), axis=1)
     initial = float(np.sum(q*best))
     if positions_m is not None:
         return _distance_profile(q, best, initial, direction, positions_m)

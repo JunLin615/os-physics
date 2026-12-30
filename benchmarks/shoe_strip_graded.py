@@ -42,7 +42,16 @@ def _lump(operator):
     return diags(np.asarray(operator.sum(axis=1)).ravel(), format="csr")
 
 
-def _timing(loads, steps, ids, measure, size, matrices, positions_m=None):
+def _support(pressure, faces):
+    # P1 weight at a node can collect positive heat on an adjacent
+    # triangle even when the node itself is on the open side.
+    active = np.max(pressure[:, faces], axis=(0, 2)) > 0.
+    mask = np.zeros(pressure.shape[1], bool)
+    mask[faces[active]] = True
+    return mask
+
+
+def _timing(loads, steps, ids, measure, size, matrices, positions_m=None, support=None):
     """Discrete exposure extrema for unknown heat timing within each bin."""
     if np.any(loads < 0):
         raise ValueError("timing bounds require nonnegative nodal energies")
@@ -59,7 +68,20 @@ def _timing(loads, steps, ids, measure, size, matrices, positions_m=None):
         carry = rhs.T @ z
     terms = weights*loads[:, None, :]
     together = terms.sum(axis=2)
-    return dict(lower=relocation_profile(loads, weights, maximize=False, positions_m=positions_m),
+    restricted = None
+    if support is not None:
+        unsupported = (loads > 0) & ~support.any(axis=1)
+        if np.any(unsupported):
+            restricted = dict(unresolved="positive input has no supported substep",
+                              unsupported_J=float(loads[unsupported].sum()))
+        else:
+            restricted = dict(lower=relocation_profile(loads, weights, maximize=False,
+                                                       positions_m=positions_m, support=support),
+                              upper=relocation_profile(loads, weights, maximize=True,
+                                                       positions_m=positions_m, support=support),
+                              allowed=int(support.sum()), total=int(support.size))
+    return dict(supported=restricted,
+                lower=relocation_profile(loads, weights, maximize=False, positions_m=positions_m),
                 upper=relocation_profile(loads, weights, maximize=True, positions_m=positions_m),
                 uniform_K=float(together.mean(axis=1).sum()),
                 common_K=[float(op(together, axis=1).sum()) for op in (np.min, np.max)],
@@ -174,10 +196,14 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         left = (1-theta)*H
         right = diags(cap)+dt*theta*H
 
+        support = np.zeros((len(loads), steps, len(ids)), bool) if timing else None
+
         def bath_operators(i):
             j, k = divmod(i, steps)
             t = np.array([[k], [k+1]])/steps
             p[:, ids] = (1-t)*pressure[j]+t*pressure[j+1]
+            if timing:
+                support[j, k] = _support(p[:, ids], chart["local_faces"])
             a, b = interval(x, faces, p[0], p[1], .01)
             if lump_bath:
                 a, b = _lump(a), _lump(b)
@@ -219,7 +245,7 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         dual = None
         if timing:
             dual = _timing(loads, steps, ids, _strip_weights(chart, width_m), len(x), matrices,
-                           chart["yz_m"] if distance else None)
+                           chart["yz_m"] if distance else None, support)
             dual["uniform_defect_K"] = dual["uniform_K"]-exposure
         return dict(timing=dual, depth=d, top_layer_m=.02/d**power, exposure_K=exposure, end_K=trace[-1],
                     sign_plan=plan, thermal_steps_per_ms=ticks,
