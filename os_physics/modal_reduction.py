@@ -9,7 +9,7 @@ from .modal_pencil import _certificate, _cut, _estimate, _prepare
 
 def scan(mass, stiffness, square, modes, counts, times, loads, readout,
          force, projection, decay, windows, tau=None, *, mass_per_s, stiffness_s,
-         offset_s=(0, 0), rate=(1, 1), contrasts=None, bits=160):
+         offset_s=(0, 0), rate=(1, 1), contrasts=None, bits=160, affine=False):
     """Enclose full minus retained gate means for each specified count.
 
     Use full modal arrays and reference data as in modal_pencil.tail_error
@@ -20,6 +20,8 @@ def scan(mass, stiffness, square, modes, counts, times, loads, readout,
     A tuple of strictly increasing boundaries alternates retained and
     omitted bands starting with retained, e.g. (2,4,5) keeps modes
     1,2,5. Every boundary must separate spectral clusters.
+    With affine=True return affine_m rows in the normalized coordinates
+    of clock_averages in place of intervals_m.
     """
     square = list(map(_exact, square))
     n = len(square)
@@ -61,7 +63,7 @@ def scan(mass, stiffness, square, modes, counts, times, loads, readout,
     if not rows:
         return reports
     boxes = iter(clock_averages(square, d, rows, times, f, windows, tau,
-                                offset_s=offset_s, rate=rate, contrasts=contrasts, bits=bits))
+                                offset_s=offset_s, rate=rate, contrasts=contrasts, bits=bits, affine=affine))
     for c, (gap, errors) in cuts.items():
         intervals = []
         for error in errors:
@@ -70,9 +72,13 @@ def scan(mass, stiffness, square, modes, counts, times, loads, readout,
                 radii = [error]*len(box)
             else:
                 radii = [error*sum(abs(_exact(w)) for w in row) for row in contrasts]
-            intervals.append([(a-r, b+r) for (a, b), r in zip(box, radii, strict=True)])
-        reports[c] = dict(cut_gap_lower_s2=gap, readout_error_m=errors,
-                          intervals_m=intervals)
+            if affine:
+                intervals.append([(a, u, v, e+r)
+                                  for (a, u, v, e), r in zip(box, radii, strict=True)])
+            else:
+                intervals.append([(a-r, b+r) for (a, b), r in zip(box, radii, strict=True)])
+        reports[c] = dict(cut_gap_lower_s2=gap, readout_error_m=errors)
+        reports[c]["affine_m" if affine else "intervals_m"] = intervals
     return {c: reports[c] for c in counts}
 
 
@@ -260,3 +266,30 @@ def drive_envelope(intervals, *, domain="ball"):
         ray = [(x > 0)-(x < 0) for x in ray]
     upper = max(square(abs(row).max(axis=1)) for row in boxes.transpose(1, 0, 2))
     return dict(peak_m2=(square(nearest[index]), upper), objective=index, gain_ray=ray)
+
+
+def clock_drive_envelope(affine, *, domain="ball"):
+    """Peak over drive gains and a single shared affine clock rectangle.
+
+    Supply normalized affine_m rows flattened to shape (drives,
+    objectives, 4) for the same gain family as drive_envelope. The lower
+    witness is valid at the reported clock corner. Order is offset, rate,
+    with -1 and +1 denoting the low and high endpoints respectively.
+    """
+    rows = np.asarray(affine, object)
+    if rows.ndim != 3 or rows.shape[2] != 4 or not rows.size:
+        raise ValueError("require drive by objective affine rows")
+    center, offset, rate, radius = np.vectorize(_exact, otypes=[object])(rows).transpose(2, 0, 1)
+    if (radius < 0).any():
+        raise ValueError("nonnegative affine remainders required")
+    corners = []
+    # At any interior clock the affine vector is a convex combination
+    # of the four corners with the same weights for every drive. The
+    # uniform remainder box can be added at every corner before mixing.
+    for u, v in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+        y = center+u*offset+v*rate
+        boxes = np.stack((y-radius, y+radius), axis=2)
+        corners.append(dict(drive_envelope(boxes, domain=domain), clock_corner=(u, v)))
+    witness = max(corners, key=lambda row: row["peak_m2"][0])
+    upper = max(row["peak_m2"][1] for row in corners)
+    return dict(witness, peak_m2=(witness["peak_m2"][0], upper))
