@@ -83,3 +83,20 @@ class WaveRange(unittest.TestCase):
             for t, x in zip(points, values, strict=True):
                 lo, hi = waveform_range([refined], [1], (t, t))["range_m"]
                 self.assertTrue(lo <= Q(str(x)) <= hi)
+
+    def test_common_clock_two_starts(self):
+        from benchmarks.base_probe_signed_wave import common_clock, sample_range
+
+        a = line([0, Q(1, 4), 1], [0, Q(1, 4), 1], [0, 0])
+        b = line([0, 1], [0, 0], [0])
+        for t in [0, Q(1, 8), Q(1, 4), Q(1, 2), 1]:
+            self.assertEqual(sample_range(a, t), (t, t))
+        result = common_clock(a, b, [Q(1, 4), Q(1, 2)])
+        lo, hi = result["change_pm"]
+        # A(t)=t, B(t)=0. Offset cancels exactly, leaving rate/4.
+        self.assertLessEqual(lo, 249975000000)
+        self.assertGreaterEqual(hi, 250025000000)
+        self.assertGreater(lo, result["independent_pm"][0])
+        self.assertLess(hi, result["independent_pm"][1])
+        self.assertEqual(result["samples"][0]["change_pm"], [249975000000]*2)
+        self.assertEqual(result["samples"][-1]["change_pm"], [250000000000]*2)
