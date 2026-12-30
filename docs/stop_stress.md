@@ -2192,3 +2192,39 @@ face integration independently of the bulk refinement.
 影响受力面积。反号坡度横向 32 格时，原每格 8 点与 32 点解的分片不平衡
 分别约 12.6 与 0.0433 µN，修正后均为每面 0.86047411 N。16 格值稍高，
 仍需区分体离散和端面积分误差。
+
+### Compare polynomial and mesh refinement / 比较升阶与分格
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.guide_order
+```
+
+On the same uniformly extended plane assemble one tensor element with
+Legendre–Gauss–Lobatto nodes. Evaluate strains at (p+1)² Gauss points.
+Split the end at real roots of each Legendre gap expansion and integrate
+on the pieces with p+1 points each. The table lists the positive reaction
+in N. Slope reversal interchanges the two opposed faces.
+
+| p | Triangular / 三角 | Opposed / 反号 |
+|---|---:|---:|
+| 2 | 0.06245760 | 0.85763258 |
+| 3 | 0.06247927 | 0.85864778 |
+| 4 | 0.06242249 | 0.85895727 |
+| 6 | 0.06245079 | 0.86010120 |
+| 8 | 0.06245430 | 0.86035776 |
+| 12 | 0.06245560 | 0.86047497 |
+| 16 | 0.06245559 | 0.86048360 |
+
+The opposed cubic and quartic results fall in their respective rational
+distributed intervals. The quartic interval [0.8586572,0.8592983] N
+excludes both the 16-pixel mean law and the fine Q2 estimate. At p=16
+the difference from the root-split 32-cell calculation grows relative
+to p=12. Near grazing, roots of a nearly zero polynomial are especially
+sensitive to rounding. Residual convergence alone cannot resolve them.
+
+同一平面沿厚度延拓，采用单个张量积单元和 Legendre–Gauss–Lobatto 节点。
+体内各轴 p+1 点高斯积分，端面按两向间隙多项式实根分片，每片 p+1 点。
+表列正面反力，单位牛。反号坡度换向后两面互换。三、四次反号结果
+分别落在同阶有理分布区间内。四次区间同时排除 16 格均值和细分 Q2 估计。
+相对横向 32 格分片结果，p=16 比 p=12 偏差更大。近相切时根对舍入敏感，
+残差达标不能确定活动区域。
