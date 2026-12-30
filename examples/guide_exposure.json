@@ -1,0 +1,226 @@
+{
+  "kind": "guide_section",
+  "metadata": {
+    "source": "Synthetic delayed pressure observations with thermal uncertainty and finite guide"
+  },
+  "length_m": 0.02,
+  "width_m": 0.01,
+  "E_Pa": 70000000000.0,
+  "nu": 0.3,
+  "stiffness_N_m3": 5000000000000.0,
+  "normal": [
+    3,
+    4,
+    0
+  ],
+  "diffusivity_m2_s": [
+    2e-05,
+    1e-05
+  ],
+  "axial_cte_per_K": 2e-05,
+  "initial_section": {
+    "y_m": [
+      0,
+      0.01
+    ],
+    "z_m": [
+      0,
+      0.009,
+      0.01
+    ],
+    "delta_K": [
+      [
+        0.009,
+        0.0005,
+        0.0005
+      ],
+      [
+        0.011,
+        0.0015,
+        0.0015
+      ]
+    ],
+    "modes": [
+      8,
+      12
+    ]
+  },
+  "times_s": [
+    0,
+    0.1,
+    0.2,
+    0.4,
+    0.7,
+    1,
+    1.5,
+    2,
+    3,
+    4
+  ],
+  "free_m": [
+    3e-10,
+    3e-10,
+    3e-10,
+    3e-10,
+    3e-10,
+    3e-10,
+    3e-10,
+    3e-10,
+    3e-10,
+    3e-10
+  ],
+  "load_N": [
+    0.5,
+    0.5,
+    0.5,
+    0.5,
+    0.5,
+    0.5,
+    0.5,
+    0.5,
+    0.5,
+    0.5
+  ],
+  "skew_m": [
+    -2.5e-10,
+    -2.5e-10,
+    -2.5e-10,
+    -2.5e-10,
+    -2.5e-10,
+    -2.5e-10,
+    -2.5e-10,
+    -2.5e-10,
+    -2.5e-10,
+    -2.5e-10
+  ],
+  "degree": 5,
+  "pixels": 32,
+  "panels": 2,
+  "diffusivity_range_m2_s": [
+    [
+      1.8e-05,
+      2.2e-05
+    ],
+    [
+      9.5e-06,
+      1.05e-05
+    ]
+  ],
+  "section_error": {
+    "node_K": [
+      [
+        2e-05,
+        2e-05,
+        2e-05
+      ],
+      [
+        2e-05,
+        2e-05,
+        2e-05
+      ]
+    ],
+    "yy_K_m2": [
+      [
+        0.5,
+        0.5
+      ]
+    ],
+    "zz_K_m2": [
+      [
+        2.0,
+        20.0
+      ]
+    ]
+  },
+  "guide_min_N_m3": 500000000000000.0,
+  "exposures": {
+    "early": {
+      "shutter": [
+        [
+          0.01,
+          1.0
+        ],
+        [
+          0.09,
+          1.0
+        ]
+      ]
+    },
+    "earlyuncertain": {
+      "shutter": [
+        [
+          0.01,
+          1.0
+        ],
+        [
+          0.09,
+          1.0
+        ]
+      ],
+      "delay_s": [
+        -0.01,
+        0.01
+      ],
+      "subdivisions": 4,
+      "force_error_N": 0.001,
+      "moment_error_N_m": [
+        1e-05,
+        1e-05
+      ]
+    },
+    "late": {
+      "shutter": [
+        [
+          3.1,
+          0.0
+        ],
+        [
+          3.5,
+          2.0
+        ],
+        [
+          3.9,
+          0.0
+        ]
+      ]
+    },
+    "lateuncertain": {
+      "shutter": [
+        [
+          3.1,
+          0.0
+        ],
+        [
+          3.5,
+          2.0
+        ],
+        [
+          3.9,
+          0.0
+        ]
+      ],
+      "delay_s": [
+        -0.01,
+        0.01
+      ],
+      "subdivisions": 4,
+      "force_error_N": 0.001,
+      "moment_error_N_m": [
+        1e-05,
+        1e-05
+      ]
+    },
+    "all": {
+      "shutter": [
+        [
+          0,
+          1
+        ],
+        [
+          4,
+          1
+        ]
+      ]
+    }
+  }
+}

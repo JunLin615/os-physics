@@ -179,7 +179,7 @@ def thermal(width_m,times_s,diffusivity_m2_s,axial_cte_per_K,initial_section,*,
 def solve(length_m,width_m,E_Pa,stiffness_N_m3,normal,times_s,load_N,skew_m,free_m,
           diffusivity_m2_s,axial_cte_per_K,initial_section,*,nu=0.,elastic_range=None,
           stiffness_range_N_m3=None,degree=4,pixels=32,panels=8,guide_min_N_m3=None,
-          section_error=None,diffusivity_range_m2_s=None,diffusivity_panels=4):
+          section_error=None,diffusivity_range_m2_s=None,diffusivity_panels=4,exposures=None):
     """Bilinear initial section, constant diffusion axes y,z and axial CTE."""
     model,_ = _model(length_m,width_m,E_Pa,stiffness_N_m3,normal,nu,
                      elastic_range,stiffness_range_N_m3,guide_min_N_m3)
@@ -193,5 +193,5 @@ def solve(length_m,width_m,E_Pa,stiffness_N_m3,normal,times_s,load_N,skew_m,free
     out = contact(length_m,width_m,E_Pa,stiffness_N_m3,normal,times_s,[history],
                   nu=nu,elastic_range=elastic_range,stiffness_range_N_m3=stiffness_range_N_m3,
                   degree=degree,pixels=pixels,panels=panels,guide_min_N_m3=guide_min_N_m3,
-                  axial_strain_error_rms=data["axial_strain_error_rms"])
+                  axial_strain_error_rms=data["axial_strain_error_rms"],exposures=exposures)
     return dict(**out,thermal=dict(**data,mean_motion_m=motion))
