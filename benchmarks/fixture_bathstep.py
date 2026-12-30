@@ -71,7 +71,7 @@ def exponential(matrix, load, capacity, top, initial, duration_s):
     return result
 
 
-def switch(run, plane, bath_K, duration_s, steps, capacity_J_m3K=2.4e6, *, intervals=None):
+def switch(run, plane, bath_K, duration_s, steps, capacity_J_m3K=2.4e6, *, intervals=None, compare_mass=False):
     if "unresolved" in run:
         return dict(unresolved=run["unresolved"])
     if (type(plane) is not int or plane < 1 or not 0 < bath_K < np.inf
@@ -116,6 +116,11 @@ def switch(run, plane, bath_K, duration_s, steps, capacity_J_m3K=2.4e6, *, inter
         shoe = ids[-counts[0]//10-1:, :, 0].ravel()
         result["direct_events"] = crossings(matrix+direct, load, capacity, top, args[4],
                                             shoe, duration_s, intervals)
+        if compare_mass:
+            result["consistent_events"] = crossings(matrix+direct, load, capacity, top, args[4],
+                                                     shoe, duration_s, intervals, cells=cells)
+    elif compare_mass:
+        raise ValueError("capacity comparison requires event intervals")
     result["direct_time_error_K"] = abs(reference["final"]-exact).max()
     result["exponential_W"] = (direct @ exact).sum()
     if "final" in result:
@@ -128,6 +133,7 @@ def switch(run, plane, bath_K, duration_s, steps, capacity_J_m3K=2.4e6, *, inter
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--intervals", type=int)
+    parser.add_argument("--compare-mass", action="store_true")
     parser.add_argument("--plane", type=int, default=4)
     parser.add_argument("--steps", type=int, nargs="+", default=[2, 4, 8])
     parser.add_argument("--bath-K", type=float, default=299.98)
@@ -137,5 +143,5 @@ if __name__ == "__main__":
                    heater_W=1.e-5, initial_delta_K=np.full(41*9*9, .1))
     for steps in args.steps:
         result = switch(source, args.plane, args.bath_K, args.duration_s, steps,
-                        intervals=args.intervals)
+                        intervals=args.intervals, compare_mass=args.compare_mass)
         print(json.dumps(result, allow_nan=False), flush=True)
