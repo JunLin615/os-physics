@@ -9,7 +9,7 @@ from .base_probe_airy import reduction
 from .base_probe_anisotropy import directional
 from .base_probe_continuum_clock import sqrt_up
 from .base_probe_continuum_residual import midpoint
-from .base_probe_exact_residual import build, lag, readout, work
+from .base_probe_exact_residual import build, lag, lag_radius, readout, work
 from .base_probe_fan import fan
 from .base_probe_rectangular import Average
 from .base_probe_ritz_integrals import analytic
@@ -103,8 +103,11 @@ def study(p=2, steps=1, count=4, *, average=False):
         if average:
             record = averages[end]
             averaged = [b for a, b in record.errors]
-            best = [min(x/width, y) for x, y in zip(radii, averaged)]
+            impulse = [lag_radius(c, record.energy) for c in compliance]
+            best = [min(x/width, y, z) for x, y, z in zip(radii, averaged, impulse)]
             rows[-1].update(averaged_work_J_s=str(record.energy),
+                            impulse_radius_m=list(map(str, impulse)),
+                            approximate_impulse_radius_m=list(map(float, impulse)),
                             averaged_radius_m=list(map(str, averaged)),
                             approximate_averaged_radius_m=list(map(float, averaged)),
                             best_lower_m=[str(a/width-r) for (a, _), r in zip(areas, best)],

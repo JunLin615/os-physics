@@ -3798,3 +3798,67 @@ from 99.26 to 17.71 pm, still spanning zero.
 零。未认证舍入误差。混合谱五窗均覆盖但不能定号，1.9 ms 绝对残差
 由 0.11471 增至 0.17190 nm。前轮 4 ms 半径由 99.26 降到 17.71 pm，
 仍含零。只约束同网格精确运算的遗漏模态。
+
+### Lagged continuum gain / 连续体滞后增益
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_exact_residual --average
+python -Werror -m benchmarks.base_probe_staggered_bound --average
+python -Werror -m benchmarks.base_probe_staggered_bound --p 3 --steps 2 --average
+```
+
+These commands reuse the synthetic finite patches. A point probe would
+require a separate compliance argument. For each mass-normalized mode
+with squared angular frequency x>0, write L for its patch weight and R
+for its residual force after causal rectangular averaging. The patch
+compliance majorant H bounds the sum of L²/x. The averaged residual
+work W through gate closure bounds the sum of the integrals of R²/x.
+With zero error initial conditions, the modal sensor output is the
+convolution of R/√x with the filtered impulse response of gain x,
+times L/√x. Cauchy–Schwarz over time and modes bounds the total by
+√(GHW) if G bounds every squared impulse norm.
+
+To compute G, start q at zero with q′(0)=x, q″+dq′+xq=0,
+d=20+0.0001x, and use τy′+y=q with τ=0.005 s, y(0)=0.
+Integrating the energy and the derivative of qq′ gives ∫q²=x/(2d)
+on the positive half-line. Integrate the derivatives of y², qy and
+q′y to obtain ∫qy=∫y² and
+
+    ∫y² = x/(2d) (1+τd)/(1+τd+τ²x)
+         = 5000 z(11+z)/[(1+z)(11+51z)],  z=x/200000.
+
+In SI units G=526 per second suffices. Subtracting the numerator from
+526 times the denominator gives a quadratic with positive leading
+coefficient and negative discriminant. A separate continuous Lyapunov
+solve checks the formula from x=100 to 10⁹ at five frequencies. The
+bound includes all continuum modes for these fixed coefficients. It
+cannot be used for arbitrary damping or sensor dynamics.
+
+The rational impulse_radius_m enters the intersection best_enclosure_m
+or best_lower_m and best_upper_m. The earlier averaged radii remain
+available separately. On the isotropic default trial the two averaged
+radii of 24.61 and 432.01 µm become 21.11 and 184.99 µm. On the
+reinforced degree-two default the last y,z pair falls from 165.17 and
+164.79 to 63.83 and 63.68 µm. All these intervals contain zero.
+
+复用合成有限测区。点探头需另证柔度界。对每一质量归一模态记角频率
+平方为 x，测区权重 L，因果矩形平均后的残差力 R。柔度 H 控制 L²/x
+之和，平均残差余功 W 控制 R²/x 从零至关窗时刻的积分之和。误差初态
+为零，滤后脉冲响应与 R/√x 卷积后乘 L/√x，再对时间与模态用柯西
+不等式，总误差不超过 √(GHW)。G 是所有滤后脉冲响应平方积分的上界。
+
+由上式对能量及 qq′、y²、qy、q′y 的导数积分得有理式。取 G=526 每秒，
+分母乘 G 再减分子所得二次式首项为正且判别式为负。另以五个频率的
+李雅普诺夫方程检验。仅对指定阻尼、5 ms 滞后及模型成立，包含所有
+连续体模态。新有理半径 impulse_radius_m 参与 best 区间求交，旧平均
+半径单列。各向同性默认试场两窗半径由 24.61、432.01 降至 21.11、
+184.99 µm，增强二阶默认末窗 y、z 半径由 165.17、164.79 降至 63.83、
+63.68 µm，均仍含零。
+
+For degree three and two steps/ms, y,z radii in µm are (5.413,5.400),
+(24.318,24.261) and (40.098,40.004). The last z interval runs from
+about −11.96 to +68.05 µm. The sign and 10 nm accuracy remain unresolved.
+
+三阶、每毫秒两步时，三窗 y、z 半径见上，末窗 z 区间约为
+−11.96 至 +68.05 µm。仍不能定号或确认 10 nm 精度。
