@@ -1274,3 +1274,30 @@ load errors. Use a matching state from the same mesh and frame.
 力分量绝对值，再另报有符号的二次型差 uᵀE u/2。A、C 力界约为
 1.050、1.043 pN。须选同网格同坐标系的状态，未计热载荷误差，也不能
 据此约束重平衡后的限位反力变化。
+
+### Re-equilibrate at archived temperature / 固定归档温度重平衡
+
+```sh
+python -m benchmarks.replay_bath_balance_exact ../records/stop_bath.json --integrate-load
+```
+
+Hold all archived nodal temperatures fixed. Rebuild the local P2 system
+and solve the sampled active branch by integer elimination. Replace
+first the bulk matrix and then the thermal load by rational cell integrals.
+Check each compression sign after each solve. A changed mask remains
+unresolved. The optional load check requires one material, axis-aligned
+constant expansion and no external force. Use small systems with
+homogeneous constraints. Stored sampling, geometry and elasticity still
+apply. This excludes thermal feedback and spatial discretization errors.
+
+For A temperatures, A changes compression by about −0.402, +1.430,
+−1.515 pN in those three steps. C gives −0.123, +1.491, −1.458 pN.
+Differences are taken before rounding the forces for display. Retain
+the original archive verdict even when the contributions cancel.
+
+固定 A 档案各节点温度，重建本地二次系统。依次整数消元重求原装配平衡、
+替换为有理体刚度积分、替换为有理热载荷积分。每次复核活动点，换集
+保留未决。A 三步压紧力变化约 −0.402、+1.430、−1.515 pN，
+C 约 −0.123、+1.491、−1.458 pN。先求差后舍入。限小规模齐次
+约束，载荷复核限单材料、轴向常膨胀系数且无外力。沿用存储采样、
+几何与弹性矩阵，未计热反馈或空间离散误差。相消不改变原归档判定。
