@@ -34,6 +34,9 @@ OS Physics 是面向智能体和工程软件的热学与结构力学仿真引擎
 os-physics --fields metadata,steady_rad,settled_sample_s examples/monitor_*.json
 ```
 
+[Check drift between samples · 采样间的漂移](docs/monitor.md#settling-between-samples--采样之间的稳定时间)
+with `os-physics examples/settling.json --fields settled_sample_s,continuous/settling_bracket_s`.
+
 See [monitor](docs/monitor.md), [thermal](docs/thermal.md), [frame](docs/frame.md)
 and [transfer](docs/transfer.md) for model conventions and limits.
 

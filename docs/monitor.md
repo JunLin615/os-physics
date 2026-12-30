@@ -74,3 +74,49 @@ sampling still delays detection. The synthetic ranking survives refinement.
 连续解的时间常数等于单侧热容除以单侧对实验台热导与两倍横向热导之和。
 默认粗步长对直装的稳定时间高估一倍以上。小型线性模型可选 exponential，
 在采样时刻恢复解析读数。采样间隔仍影响首次达标时间。本例排序未随加密改变。
+
+## Settling between samples / 采样之间的稳定时间
+
+```sh
+os-physics examples/settling.json --fields settled_sample_s,continuous
+```
+
+Two sides of a synthetic post each warm by 1 K at equilibrium. Their
+decay rates are 1 and 2 per second. The angle relative to steady state
+is 0.001(exp(−t)−exp(−2t)) rad. Both samples at 0 and 10 s satisfy
+a 100 µrad limit, so settled_sample_s is zero. Yet at ln 2 seconds
+the angle reaches 250 µrad. The continuous settling time is
+−ln((1−√0.6)/2) s, bracketed by 2.1830110 and 2.1830120 s.
+
+Set positive settling_resolution_s and settling_limit_rad in monitor
+for constant linear nodal links, fixed temperatures and constant
+convection. No changing loads, flow, bars, radiation or grids. Use
+small networks, as the conductance eigensolve is dense. The frame
+loads and constraints must remain fixed. The calculation uses the
+capacity-scaled conductance spectrum and the affine pointing response
+to unit nodal changes. The dot product of coefficients_rad with
+exp(−rates_per_s · t) gives deviation from steady. Check its initial
+value and the measured thermal rates before relying on this model.
+
+The continuous calculation is independent of the history integrator
+and extends beyond the last sample. Bound each term and its derivative
+by endpoint values. When the derivative sum has fixed sign use the
+two endpoints of the total. Otherwise retain the summed bounds.
+Subdivide ambiguous intervals to the time resolution and merge adjacent
+like classifications. The sum of absolute coefficients times the
+slowest decay bounds the infinite tail. The bracket runs from the
+last proven violation (or zero) to the end of all possible violations.
+A witness is one evaluated point, without an extremum guarantee.
+The resolution limits single cells. Grazing can leave a much wider
+unresolved run. This uses floating point, excluding roundoff, parameter
+and model errors.
+
+合成接杆两侧稳态均升温 1 K，衰减率为每秒 1 和 2。零秒与十秒
+均满足 100 微弧度要求，按采样判为零秒即稳定。实际在 ln 2 秒
+达到 250 微弧度，最后进入允许带约为 2.183011 秒。设置两个正值
+参数可另算连续历程。仅限固定热源、恒定线性节点热导与对流、固定
+温度约束及不变力学载荷。用稠密热模态和单位温变的线性响应复算
+相对稳态的指向角，与原采样积分器无关。按各指数项及导数两端值
+包围区间，用最慢衰减率控制无限尾段。最后确定超限至最后可能超限
+给出稳定时间范围，未证实超限时下界为零。相邻未决格会合并。
+见证值不保证为峰值。未计舍入、参数和建模误差。

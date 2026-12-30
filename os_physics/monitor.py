@@ -18,7 +18,7 @@ def locate(nodes_m, point_m, tolerance_m):
 
 
 def solve(network, structure, sections, reference_K, near_m, far_m, datum_m,
-          tolerance_m, bench_frame, settling_limit_rad=None):
+          tolerance_m, bench_frame, settling_limit_rad=None, settling_resolution_s=None):
     """Thermal section pairs ordered from negative to positive local y."""
     if not bench_frame or reference_K <= 0 or len(sections) != len(structure["elements"]):
         raise ValueError("provide a bench frame, positive reference K and one section per element")
@@ -59,4 +59,11 @@ def solve(network, structure, sections, reference_K, near_m, far_m, datum_m,
                     if abs(v["pointing_rad"] - target) > settling_limit_rad), default=-1)
         report.update(steady_rad=target, settled_sample_s=(
             heat["times_s"][last+1] if last+1 < len(history) else None))
+    if settling_resolution_s is not None:
+        from ._monitor_settle import continuous
+
+        if settling_limit_rad is None:
+            raise ValueError("give settling_limit_rad for continuous settling")
+        report["continuous"] = continuous(network, steady["temperature_K"], response,
+                                          settling_limit_rad, settling_resolution_s)
     return report
