@@ -23,7 +23,18 @@ def cut(n, span):
     return .5*np.outer(scale, scale)*(moment(j[:, None]-j)+moment(j[:, None]+j))
 
 
-def response(ny, nz, span, limit=128):
+def covered_flux(ny, nz, span):
+    """Cosine coefficients of the positive source inside the patch, in W."""
+    z = cut(nz, span)[:, 0]
+    lo, hi = STRIP
+    k = np.pi*np.arange(1, ny)
+    def primitive(y):
+        return 2*np.sqrt(2.)*((y-.5)*np.sin(k*y)/k+np.cos(k*y)/k**2)
+    y = np.r_[(hi-.5)**2-(lo-.5)**2, primitive(hi)-primitive(lo)]
+    return np.outer(y, z)
+
+
+def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0.):
     """Laplace step, eliminating the bead and retaining tensor factors."""
     if ny < 2:
         raise ValueError("retain at least two y modes")
@@ -34,6 +45,12 @@ def response(ny, nz, span, limit=128):
     flux = np.zeros_like(square)
     flux[1::2, 0] = -4*np.sqrt(2.)/(np.pi*j[1::2])**2
 
+    if not (0 <= to_bead <= 1 and 0 <= rejected <= 1 and to_bead+rejected <= 1):
+        raise ValueError("give nonnegative fractions with sum at most one")
+    patch = covered_flux(ny, nz, span)
+    flux -= (to_bead+rejected)*patch
+    direct = to_bead*patch[0, 0]
+
     def solve(s):
         u = np.sqrt(square+10*s)
         t = np.tanh(u)
@@ -41,7 +58,7 @@ def response(ny, nz, span, limit=128):
         bead = w[0, 0]+.00205*s+.02-.02**2/(.04+.002*s)
         field = flux/plate
         for _ in range(limit):
-            p = np.sum(w*field)/bead
+            p = (direct+np.sum(w*field))/bead
             residual = flux-plate*field-.9*(Y @ field @ Z)+p*w
             if np.linalg.norm(residual) < 1e-13:
                 return p/s
