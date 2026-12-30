@@ -8,9 +8,10 @@ from os_physics import solve
 from .cut_shoe import case
 
 
-def moments(d):
+def moments(d, weight=None):
     """Return area-normalized integrals of NN' and NN' d over d>0.
 
+    Optional weight replaces the last d inside the integral only.
     A straight cut either retains a corner triangle or removes one.
     Integrate barycentric monomials by factorial moments.
     """
@@ -20,18 +21,20 @@ def moments(d):
     def cubic(values):
         return ((1+eye)*(values.sum()+values[:, None]+values[None, :]))/60
 
+    values = d if weight is None else weight
     positive = d > 0
     count = positive.sum()
     if count == 3:
-        return mass, cubic(d)
+        return mass, cubic(values)
     if count == 0:
         return 0*mass, 0*mass
     i, j, k = np.argsort(d) if count == 2 else np.argsort(-d)
     r, s = d[i]/(d[i]-d[[j, k]])
     transform = np.array([eye[i], eye[i]+r*(eye[j]-eye[i]), eye[i]+s*(eye[k]-eye[i])])
     A = r*s*(transform.T @ mass @ transform)
-    B = r*s*(transform.T @ cubic(np.array([d[i], 0., 0.])) @ transform)
-    return (A, B) if count == 1 else (mass-A, cubic(d)-B)
+    local = np.array([d[i], 0., 0.]) if weight is None else transform @ values
+    B = r*s*(transform.T @ cubic(local) @ transform)
+    return (A, B) if count == 1 else (mass-A, cubic(values)-B)
 
 
 def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None, condensed=False,

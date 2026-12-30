@@ -549,3 +549,46 @@ Neither comparison checks between-grid peaks.
 试算成功。温度和压力合力用共同时刻，限位流出热量先合并两个子步。
 细减粗，一次折半后两个暖初猜的最大温差分别为 −19.657 和 −20.822 K，
 加热消失，流出热量增加 12.400 和 18.258 J。不检查保存点间峰值。
+
+### Which warm guess repels the iteration? / 哪个暖解排斥迭代？
+
+```sh
+python -Werror -m benchmarks.shoe_face_iteration --probe
+python -Werror -m benchmarks.shoe_face_iteration --perturbation 1e-5
+python -Werror -m benchmarks.shoe_face_iteration --dt 1.5
+```
+
+At the cold start, solve the eight-node equation for the next iterate y
+from trial x, both as rises. Let C be lumped capacity, H conduction,
+B(x) the compressed-face heat transfer matrix, W(x) reversible energy,
+and D the step duration. At a fixed point x=y the linearization is
+
+    (C + D(H+B)) dy = D dB (20−x) − dW.
+
+Use the mechanical tangent and integrate pressure variation against
+the fixed driving temperature on each compressed subtriangle. The cut
+moves, but pressure vanishes at its edge. Differentiate both midpoint
+temperature and stress in W. The production iteration actually updates
+pressures and reversible loads. Its nonzero eigenvalues at unit relaxation
+are the same because reversing the product of the two derivative maps
+preserves them. Half relaxation maps λ to (1+λ)/2, including extra
+zero modes in the pressure and load space.
+
+At 2.5 s the three spectral radii are .001262, 1.943794 and .421081.
+Central differences at 0.0001 K agree within 2e−10 per entry. The
+partial root has a positive leading eigenvalue above one even after
+half relaxation. Normalize its eigenvector to +1 at the largest absolute
+component. Changing only the first guess by −0.0001 and +0.0001 K times
+this vector sends the native solve to cold and full contact in 20 and
+40 iterations respectively on the tested stack. Both signs around
+full contact return to full contact. These are iteration properties.
+The continuous detached solution and the unresolved warm searches
+at 1.5 s remain unchanged.
+
+对八节点末温试值到下一次试值的映射求导。在受压子三角形上积分压力
+变化乘以固定的温差，移动边缘压力为零。可逆能量同时计入中点温度
+和应力导数。生产迭代按相反次序更新压力与可逆载荷，非零特征值相同。
+2.5 秒时部分接触解的主特征值为 +1.943794，半松弛后仍大于一。
+主向量绝对值最大分量归一为 +1，仅将首步初猜沿此方向加减 0.0001 K，
+负向回到冷态，正向进入全接触。全接触解附近两向均回到暖解。仅描述
+数值迭代，不代表真实升温；1.5 秒两次暖解搜索仍未决。
