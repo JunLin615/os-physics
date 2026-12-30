@@ -5369,3 +5369,41 @@ change from any particular storage correction.
 不能确定误差来源，也不能认定所存初态合格。按所存刚度 k 报盘外径向
 超额储能密度 (x²+y²−a²)/(2k)，单位 J/m²，和滑移热、具体储存校正
 造成的能量变化分别记账。
+
+### Can adjacent strokes share their shear? / 相邻弦能否继承应力？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.shoe_continuity benchmarks/data/shoe_partner_reset.json
+```
+
+Replay the synthetic corrected motion on order-two strips. Include active
+strokes with zero reported heat. Compare consecutive strokes of one shoe
+material point only at a common time and equal positive Coulomb cap.
+The target shear components always have closed binary64 midpoint cells.
+For the preceding stroke, fixed holds all inputs exact, stress varies
+only its initial shear and all varies both shear vectors and both caps
+in such cells. Restrict to admissible starts. All modes share the same
+physical end and next start cap. Gaps and changed caps are separate.
+
+For affine trial increment v and cap a+(b−a)t, bracket the outward exit by
+the quadratic disk equation. After exit the signed half-angle tangent
+relative to v decays by exp(−|v|∫dt/cap). Bound that integral by monotonicity
+in both caps and exit time. Use 192-bit mpmath interval arithmetic.
+Test the target radius first, then the two components. In the all case,
+of 152 equal-cap connected links, 35 fail the radius test and one more
+fails a component. None of the 46 such links with stored next shear
+outside the disk fail these tests. Overlap leaves the link unresolved.
+Earlier arithmetic, chart errors, release, reset and consistency over
+multiple links are outside this test. No heat accounting is changed.
+
+按二阶条带重放合成 corrected 位移，包括未报热的活动弦。只核对同鞋材点、
+时间相接、限值相等且为正的相邻弦。后弦初剪应力取双精度末次舍入闭盒。
+前弦 fixed 固定输入，stress 仅放宽初应力，all 放宽初应力、试增量和
+两端限值。仅考虑盘内起点，交界处共用限值。断时、变限值另列。
+
+用二次式夹住出盘时刻。此后相对试增量方向的有符号半角正切按上式衰减，
+用积分对两端限值及出盘时刻的单调性取界，采用 192 位 mpmath 区间计算。
+all 下 152 个同限值相接点中，35 个半径不合，另有 1 个分量不合；
+其中后弦初应力盘外的 46 个均未排除。相交仍未决，未覆盖更早算术、
+图面误差、释放、重置及多次继承一致性。未修改热账。
