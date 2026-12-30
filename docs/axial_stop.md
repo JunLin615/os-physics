@@ -562,3 +562,33 @@ box. This distinction is mesh dependent.
 不重算热反馈。7 秒合成例共用 10 毫开误差在 16 格时倍率 1.833，
 独立时 0.903，右点可能触及。4 和 8 格均未触及。未包输入形成误差、
 热场和物性误差。
+
+### Interior force peak / 内部载荷峰值
+
+```sh
+os-physics examples/axial_sweep.json --fields sweep/peaks,sweep/unresolved
+```
+
+In axial_bank set overlap_sweep_m to a direction v. For −1 ≤ z ≤ 1
+use d+zv as the prescribed free overlaps. A numerical solve proposes
+a loaded set. On this set the two equilibrium equations and each
+contact sign are affine in z. Intersect all sign conditions using
+rational arithmetic on the binary inputs. Repeat on uncovered intervals.
+Interior loaded flags describe positive force away from boundaries.
+A set valid only at a single point cannot cover a segment. If proposals
+fail to cover part of the range, inspect unresolved. No global peaks
+are returned then. Otherwise each force peaks at a segment endpoint.
+
+In this synthetic example the right force is 28.571 and 28 N at the
+two extremes. At z≈7/48 it reaches 41.667 N as the middle point joins.
+Replacing free_overlap_m by [−3e−7,1e−7,7e−7] brings events near
+coincidence. On one run the first force peaked at 6.66e−16 N. The
+tiny branch comes from binary input values. A proposed set may also
+fail there. No physical resolution of this load is implied.
+
+用给定方向乘 −1 至 1 的参数改变自由重叠量。数值求解提出受力点集，
+精确求交每个符号约束，递归处理未覆盖段。分段内部标记正力，交接
+处可为零。若有未决段不报全局峰值。合成右点两端为 28.571 和 28 牛，
+中点加入时参数约 7/48，右点达 41.667 牛。改成上述近同时事件后，
+一次复算左点峰值仅 6.66e−16 牛。保留二进制输入带来的极小分支，
+并非物理分辨能力。若无法确定分支则保留未决。
