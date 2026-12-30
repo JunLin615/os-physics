@@ -3546,3 +3546,46 @@ reports 5/9 locally.
 出口，剔除粘着前段后用双流率重心界，再换回片段坐标。该约束不需
 末态方向和已算功量比，绝对热载仍依赖已算功。试应力 t、上限
 2(1−t) Pa 时，从 2/3 起滑，功重心 7/9，对末半步为 5/9。
+
+### Check all saved force balances / 检查所有保存时刻的力平衡
+
+```sh
+python -Werror -m benchmarks.shoe_partner_rebalance /tmp/live53.json --weighted --cap-chord --allocation 4 --passes 4 --save /tmp/cap54.json
+python -Werror -m benchmarks.shoe_partner_path_bound /tmp/cap54.json --allocation 4
+python -Werror -m benchmarks.shoe_partner_path_bound /tmp/cap54.json --allocation 16
+```
+
+Use a fresh output path. On the original direct-load rocking pair,
+replay all saved displacements and thermal loads to obtain signed
+force residuals. At each save restore every omitted component in
+free DOF order, including the lateral platen pairs with opposite
+signs. Subtract the change of thermal load, using every earlier bin.
+The time prefix ends at the save. A later deposit cannot affect it.
+Use the direction bound above to constrain platen shares, retaining
+the original geometric box across a crease. Read components_N for the
+24 component ranges, norm_N for the infinity norm enclosure and
+maximum_N for the maximum over the saves.
+
+centre_N independently rebuilds forces with temperatures from the
+forward matrix exponential and the original geometric centre deposits.
+These centres may lie outside the direction bound. Compare
+forward_difference_N to check the signed load reconstruction for the
+same deposits. At four cuts per bin, the synthetic cap-chord example
+has a terminal upper bound of 0.07015 nN, but save 2 (zero based)
+reaches an upper bound of 0.11968 nN. The 0.1 nN comparison remains
+unresolved across saves. This calculation assumes fixed paths, discrete
+piece work and thermal operators. It omits motion feedback, temperature
+convergence, behavior between saves, rounding and spatial error.
+
+用新路径保存。对原直接热载摇摆算例，按已存位移和热载复算带符号力
+残差。各时刻按自由度顺序补齐所有省略分量，包括平板反号切向载荷。
+减去截至该时刻所有热格引起的热载变化，后续功量不参与。用上述方向界
+限制平板分配，跨折线时保留原几何范围。components_N 为 24 个分量
+区间，norm_N 为无穷范数范围，maximum_N 为各保存时刻最大值范围。
+
+centre_N 用原几何中心分配和正向矩阵指数温场重新组装力，该中心未必
+在方向界内。forward_difference_N 核查相同分配下的带符号重建。每格
+四次分配的合成例末态上界 0.07015 nN，第三个保存时刻上界却达
+0.11968 nN，所有保存时刻能否满足 0.1 nN 仍未决。假定路径、离散
+分段功量和热算子固定，未计运动反馈、温度收敛、两保存时刻之间的
+行为、舍入和空间误差。
