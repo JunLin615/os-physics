@@ -4279,3 +4279,36 @@ contact_trace.trace 中另设 disk_storage 为真，可研究不同存储方法�
 storage_changes 保留原向量、新向量、上限、段和时刻，弹簧储能减少量
 removed_storage_J_m2 单列，不加入滑移热。此操作可能影响后续滑移，
 也不能证明功积分或跨材料对传递历史的物理有效性。
+
+### Independent heating from every stroke / 逐弦独立复算热源
+
+```sh
+python -c 'import json,sys;print(json.dumps(dict(json.load(sys.stdin),stroke_divisions=64)))' < examples/pair_heat.json |
+  os-physics - --fields history/0/stroke_replay,history/1/stroke_replay
+```
+
+On pair_heat, stroke_divisions splits each active chord independently
+of the original work bins. Replay the same return with work disabled,
+retaining even chords originally assigned zero. Use slip_work bounds
+on each subinterval, optionally refined with stroke_panels. Restrict
+each projected support to possible sliding. Carry mass uncertainty
+through the signed responses without imposing a nominal rate profile.
+The separate stroke_replay requires admissible starting stresses.
+If necessary compare a path with disk_storage enabled and inspect
+storage_changes. The temporal partition and stored stresses still
+come from floating operations. This does not enclose their accumulated
+error. The mechanical work ranges use rational sums and outward bounds,
+while material and thermal projections use floating arithmetic.
+
+In the round trip, totals are 0.625 and 0.5 J again. Four subdivisions
+leave the first right-minus-left sign unresolved. At 64 the two end
+ranges are about [16.22,20.16] and [−74.21,−69.38] mK. The original
+bin failures remain in history.
+
+另设 stroke_divisions 将每条承压弦等分，关掉原功积分独立重放返回过程，
+包括原先零功弦。逐段用 slip_work 积分界，可加 stroke_panels 细化。
+按可能滑移区间限制投影，传播功的不确定性，不指定代表功率曲线。
+初应力必须可行，必要时另用 disk_storage 比较并查看存储变化。机械功
+有理累加、向外取整，配对投影和热响应仍用浮点，未包事件及储存应力
+累积误差。往返例总功仍为 0.625 和 0.5 J。四等分去程末温差方向未决，
+64 等分右减左约 [16.22,20.16]、[−74.21,−69.38] mK，原超限标记保留。

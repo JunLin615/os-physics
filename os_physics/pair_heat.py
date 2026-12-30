@@ -23,14 +23,22 @@ def _leg(report, duration, area, share, modes, rates):
     deposited = np.zeros((len(rates), 2))
     for row in report["bins"]:
         for piece in row["pieces"]:
-            mass = area*piece["work_J_m2"]
+            if "work_range_J_m2" in piece:
+                mass = area*np.array(piece["work_range_J_m2"])
+            else:
+                mass = area*piece["work_J_m2"]
             ids = np.array(piece["nodes"])+1
             centre, radius = map(np.asarray, (piece["centre"], piece["radius"]))
             lo, hi = np.maximum(centre-radius, 0.), np.minimum(centre+radius, 1.)
             # All work on a piece follows the same pair. Keep the two
             # bodies together before taking either extremum.
-            values = mass*(share*modes[0]+(1-share)*modes[ids])
+            values = share*modes[0]+(1-share)*modes[ids]
+            if np.isscalar(mass):
+                values *= mass
             low, high = -_extreme(-values, lo, hi), _extreme(values, lo, hi)
+            if not np.isscalar(mass):
+                low *= np.where(low < 0, mass[1], mass[0])
+                high *= np.where(high > 0, mass[1], mass[0])
             start, end = piece["fraction"]
             factor = np.exp((np.array([start, end])[:, None]-1)*duration*rates)
             lower += (factor*low).min(axis=0)
@@ -45,7 +53,7 @@ def _linear(matrix, bounds):
 
 
 def solve(*, path, duration_s, area_m2, shoe_share, capacity_J_K, conductance_W_K,
-          initial_rise_K, probes=None):
+          initial_rise_K, probes=None, stroke_divisions=None, stroke_panels=1):
     """One shoe point (node zero), followed by platen nodes in reference order."""
     if (not isinstance(path, dict) or not {"platen_xyz_m", "point_xyz_m",
                                            "platen_reference_yz_m"} <= path.keys()
@@ -71,6 +79,10 @@ def solve(*, path, duration_s, area_m2, shoe_share, capacity_J_K, conductance_W_
         raise ValueError("supply named probe rows")
     rows = {k: _array(v, (n,), "probe") @ U for k,v in (probes or {}).items()}
     state = np.repeat((U.T @ C @ initial)[:, None], 2, axis=1)
+    if stroke_divisions is not None:
+        alternate = state.copy()
+    elif stroke_panels != 1 or type(stroke_panels) is not int:
+        raise ValueError("stroke_panels requires stroke_divisions")
     history = []
     for j, dt in enumerate(times):
         data = {k:v for k,v in path.items() if k not in ("kind", "metadata")}
@@ -86,6 +98,17 @@ def solve(*, path, duration_s, area_m2, shoe_share, capacity_J_K, conductance_W_
                             full_span_over=report["full_span_over"],
                             deposited_J=deposited.tolist(), end_range_K=_linear(U, state).tolist(),
                             probes_K={k:_linear(v, state).tolist() for k,v in rows.items()}))
+        if stroke_divisions is not None:
+            if j == 0:
+                from ._stroke_heat import independent
+                replay = independent(path, stroke_divisions, stroke_panels, area_m2)
+            leg = replay[j]
+            heat, inputs = _leg({"bins": [leg]}, dt, area_m2, shoe_share, U, rates)
+            alternate = alternate*np.exp(-rates*dt)[:, None]+heat
+            history[-1]["stroke_replay"] = dict(
+                strokes=leg["strokes"], work_range_J=leg["work_range_J"],
+                deposited_J=inputs.tolist(), end_range_K=_linear(U, alternate).tolist(),
+                probes_K={k:_linear(v, alternate).tolist() for k,v in rows.items()})
         if "storage_changes" in report:
             history[-1]["storage_changes"] = [p for p in report["storage_changes"] if p["leg"] == j]
     return dict(history=history)
