@@ -1926,3 +1926,35 @@ F − MBg − (KB − MBΛ)(q + βq′)。假定精确积分、非负瑞利系�
 合成固定测区 p=2、3、4、5 时估计约 0.013、0.039、0.118、0.197 pm，
 long double 有效位数为 64 位。仅隔离模态和投影缺陷，未计矩阵装配、
 阻尼算术、时间积分、估计量自身舍入与连续体误差。
+
+### Independent polynomial integrals / 独立多项式积分
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_ritz_integrals --degrees 2 3 4 5
+```
+
+Keep the computed eigensystem and projected drive and readout, replacing
+the reference matrices, input and patch in the preceding defect estimate.
+On [−1,1] use orthogonality, ∫Pᵢ′Pⱼ = 2 for positive odd i−j and zero
+otherwise, and ∫Pᵢ′Pⱼ′ = k(k+1) for equal parity with k=min(i,j), zero
+otherwise. Scale to the physical lengths and combine adjacent polynomials
+at the clamp. Evaluate patch means from rational endpoint values of the
+Legendre antiderivatives. Products use long double and Cholesky norms
+use binary64.
+
+For p=5 the largest absolute entry differences from Gauss assembly are
+1.09×10⁻¹⁵ kg or less in mass, 1.01×10⁻⁷ N/m or less in stiffness and
+below 4.1×10⁻¹⁶ in patch weights. Including these changes in the residual
+still gives approximately 0.197 pm. This is a combined estimate for the
+specified discrete model, with no guarantee of outward rounding.
+
+保留计算特征系及已投影的驱动与读数，替换前述缺陷估计中的参照矩阵、
+输入及测区。用 [−1,1] 上的正交性，i−j 为正奇数时 ∫Pᵢ′Pⱼ = 2，
+否则为零。令 k=min(i,j)，同奇偶时 ∫Pᵢ′Pⱼ′ = k(k+1)，否则为零。
+缩放至实际长度，约束端组合相邻多项式。由原函数的有理端点值求测区
+均值。乘积用 long double，Cholesky 范数用双精度。
+
+p=5 相对高斯装配的最大元素绝对差，质量不超过 1.09×10⁻¹⁵ kg，
+刚度不超过 1.01×10⁻⁷ N/m，测区权重小于 4.1×10⁻¹⁶。
+将这些差异计入残差后仍约 0.197 pm。这是指定离散模型的联合估计，
+未保证向外舍入。
