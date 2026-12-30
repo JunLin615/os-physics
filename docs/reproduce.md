@@ -1172,3 +1172,17 @@ nodes or interpret the samples as a continuous bound.
 −5.88 至 −2.19，刚度项 +8.18 至 +16.68。C 两项同向，温度 +6.97 至
 +17.44、刚度 +5.34 至 +9.84，总偏移 +16.46 至 +24.51。不能跨节点
 累加极值，也不能把节点值当作连续界。
+
+Run `python -m benchmarks.replay_gap_uniform --offsets 21 23 25 29 30`
+serially. Repeat the nonlinear stop solve with exactly 10 K at structural
+assembly, retaining the original thermal errors separately. At +25 the
+contact decisions **exchange**. A changes from open to fully loaded
+(55 to 5 iterations), C from fully loaded to open (6 to 21). At +23 the
+original A solve exhausted 64 steps. At +21, +29 and +30 the uniform A
+control did so. Keep these as unresolved. Neither agreement with an
+analytical sign nor more uniform input proves the computed field reliable.
+
+上述命令另行固定结构装配温升为精确 10 K，重算非线性接触，并保留原温差。
++25 时判定互换，A 从开离变为全接触（55→5 次迭代），C 从全接触变为开离
+（6→21 次）。A 原解在 +23、均匀对照在 +21、+29、+30 用尽 64 步，
+均保留未决。符号与解析解一致或输入更均匀都不足以证明场量可靠。
