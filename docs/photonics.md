@@ -1352,3 +1352,52 @@ reference and need not be feasible under a finite ceiling.
 同样投影能量下，合成半秒窗、每秒 4 的密度上限给出末温升约
 8.7774 至 9.3289、94.0687 至 99.9788 mK。重心瞬时脉冲仍作参考，
 未必满足有限功率约束。
+
+### Does the interval include its limiting pulses? / 区间包含极限脉冲吗？
+
+From the previous bounded illumination pipeline, save the JSON emitted by
+benchmarks.beam_events before calling the thermal solver. Recheck with
+
+```sh
+python -Werror -m benchmarks.beam_bounds < ../events.json
+```
+
+For independent initially cold nodes with one nonzero ray per heated
+node, compare the reported end rise and integrated rise with independent
+scalar controls. The reference uses the **recorded joules**, including
+any upstream rounding. A miss means the entire reference bracket is
+outside the reported interval. A partial overlap is unresolved. Compare
+the margins, since printing the rounded midpoints can hide a miss.
+outward contains binary64 bounds for the scalar problem only.
+
+In Python call `os_physics.pulse_reference.scalar_pulse(C,K,Q,T,[a,b],m,r)`
+with capacity in J/K, conductance in W/K, heat in J, times in s and the
+normalized density ceiling in 1/s. The unit mass needs width 1/r. The
+minimum end rise uses that width centered on m. For the maximum, split
+the width between the left and right edges to preserve the same mean.
+The terminal kernel exp((t−T)K/C) is convex. Subtract the secant through
+the two switching times. Its expectation is fixed for the affine part,
+and the remainder is nonpositive inside and nonnegative outside. Filling
+the center or the edges to the ceiling therefore attains the two extrema.
+For K>0 use C ΔT + K ∫ΔT dt = Q for the integrated range. For K=0 the
+integral depends only on the mean time. The reference brackets exp(−x)
+by odd and even Taylor sums on [0,1/2] with outward rational rounding
+after each squaring. For x≥256 use [0,2⁻²⁵⁶]. Pass the returned dictionary
+and end_K or integral_K_s to outward_range for directed float endpoints.
+
+For the fixed synthetic Photonics input at
+[1b30b43](https://github.com/JunLin615/os-photonics/tree/1b30b437632fa0c22aa44cb77374e494916ee816)
+the ordinary floating result missed both centered end rises and both
+edge-pulse integrals by tiny amounts. The largest end discrepancy was
+about 2.75×10⁻¹⁷ K. The original results remain available. The scalar
+reference does not certify a coupled network, optical inputs or timing.
+
+保存上例光束转脉冲命令的 JSON，在送入热求解器前用上述命令复核。仅限
+初始温升零、相互独立且每个受热节点只有一束非零输入。采用已记录的
+焦耳数。按归一密度上限 r 满功率持续 1/r 秒，居中和分占两端的两种
+波形保持同一能量重心。末温升核为凸函数，扣除两个切换时刻的割线后，
+中间非正、外侧非负，割线均值固定，所以两波形分别取极值。积分用能量
+平衡复算，零热导时只取决于重心。指数按上式用有理数夹逼。miss 表示
+参考区间完全落在原范围之外，部分相交为未决。舍入后的中点可能掩盖
+差异，应查看余量。固定合成例两束的居中末温升及两端波形积分都略微
+漏界。outward 给标量参照向外舍入的端点，未认证耦合热网、光学或时序。
