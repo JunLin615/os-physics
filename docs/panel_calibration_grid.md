@@ -1075,3 +1075,31 @@ Synthetic only, conditional on the 0.75 fast weight and prescribed inputs.
 只细分时钟坐标。合成零偏移、单位速率、快权重 .75 下，2.5 和 4.5 ms
 各 ±10 ppm 时每次标定都有同一组参数覆盖全格。其一增加 1–2%，另一
 保持 ±10 ppm 时排除。慢路 ±1% 虽包含可行小格，整格仍未决。
+
+### Partition lag uncertainty / 细分时间常数
+
+```sh
+python -m benchmarks.probe_lag_cover | python -m os_physics.probe_step
+```
+
+`cover_lags` accepts the same options as `cover_shift`, requiring
+`lag_scales` and adding `lag_levels` (default 6). Split the largest
+relative width among splittable axes and retain all leaves. Each
+feasible leaf contains one shared clock witness for its whole rectangle.
+Different leaves may need different clocks and fits. Exclusion requires
+every clock box to fail. The depth limits for clocks and lags are
+independent and their costs can multiply.
+
+In the ±1% slow, ±10 ppm fast case above the result has eight excluded,
+four feasible and four unresolved leaves. The feasible leaves cover
+approximately 0.9990625–1.0009375 in slow scale. The unresolved strips
+extend to about 0.9984375 and 1.0015625. Inspect the actual stored endpoints
+for boundary questions. There is no assumed probability on these boxes.
+
+cover_lags 沿用 cover_shift 参数，须提供 lag_scales，另有 lag_levels
+默认六层。按可分方向中相对宽度最大者切分并保留全部终格。每个可行格
+给出覆盖该矩形的共同时钟见证，格间允许不同的时钟及拟合结果。排除
+要求所有时钟格均失败。时钟与时间常数深度分别控制，成本可相乘。
+上例八格排除、四格可行、四格未决。慢路倍率约 0.9990625–1.0009375
+有可行覆盖，未决带外缘约 0.9984375、1.0015625。边界以输出值为准，
+未赋概率。
