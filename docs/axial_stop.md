@@ -522,3 +522,43 @@ and 16 cells. Even the finest interval does not include mesh error.
 收缩只保证球内唯一。每步最多二分 2048 次，分辨率只控制单格，
 未决区间合并后可更长。4、8、16 格右点首次接触附近分别约为
 7.2274、7.0589、7.0159 秒。结果不包含时间积分、空间和舍入误差。
+
+### Will a shared reading error change the active set? / 共用读数误差会改变接触集合吗？
+
+```sh
+python -c 'import json,sys; x=json.load(sys.stdin); print(json.dumps(dict(x,cells=16,overlap_modes_m={"common":[4e-9]*3})))' <examples/axial_bank_cycle.json | os-physics - --fields history/3/contact_margin
+```
+
+Both axial_bank and each axial_bank_cycle snapshot accept named signed
+overlap increments in m. Each name has one scalar coefficient in
+[−1,1] acting on all points. For independent errors use a separate name
+for each point, zero elsewhere. Keep the temperatures and mechanical
+parameters otherwise fixed. The perturbations do not rerun feedback.
+
+For the loaded set solve the two equilibrium equations in translation
+and rotation with exact rational arithmetic on the stored binary
+spring, overlap and offset values. Check the proposed set first.
+An inconsistent set has no margin estimate. Positive signed margins
+are local spring compression at loaded points and clearance elsewhere.
+For each point sum the absolute changes over all modes on that same
+branch. The smallest margin divided by its change is the first touch
+scale. A zero initial margin already counts as touch. The exact scale
+and a signed coefficient vector are rational strings. For strict
+results the vector is outside the unit box. No extension beyond the
+first contact change is justified. Floating point input assembly,
+thermal accuracy and material uncertainty remain separate.
+
+At 7 s, ±10 mK mean errors correspond to ±4 nm free overlap on the
+synthetic rods. At 4, 8 and 16 cells a common error gives first touch
+scales 25.796, 6.799 and 1.833. Independent errors give 12.711, 3.350
+and 0.903. Only the last reaches the right stop within the specified
+box. This distinction is mesh dependent.
+
+两入口可给各点的自由重叠扰动，单位米。每个命名向量乘同一个
+正负一以内系数。独立误差用各自只有一项非零的向量。按已存二进制
+输入精确求解原接触集合的平动与转动平衡，核对符号。受力点看局部
+弹簧压缩，其余点看余隙。逐点把余量除以各向量影响绝对值之和，取
+最小倍率并给出触界系数。倍率大于一时系数在原盒外。只针对快照，
+不重算热反馈。7 秒合成例共用 10 毫开误差在 16 格时倍率 1.833，
+独立时 0.903，右点可能触及。4 和 8 格均未触及。未包输入形成误差、
+热场和物性误差。
