@@ -1241,3 +1241,26 @@ d = r f(d)/f(d)ₘᵢd，核查全部平衡。恢复功率 P 后沿各反对称�
 四层、5–25 K 每隔 1 K 采样，n=4、6、8 的采样最小奇异值为
 0.965、0.951、0.922。两个反对称方向组成的子空间未见采样行列式
 变号。局部静态检查不能排除漏采奇异点、孤立非对称态或动力失稳。
+
+### Releasing symmetry at fixed watts / 同功率解除对称约束
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for k in 3 5 7; do python -m benchmarks.feedback_solid_intersections --order $k; done
+```
+
+Interpolate active rises only between adjacent resolved samples spanning
+2.8 W. Retain exact hits once. Start unconstrained balanced solves from
+each guess and with opposite 0.25 K changes on reflected node pairs.
+At n=6 depth=4 all nine starts per order reach three distinct candidates
+per rule. At order seven the peaks are 308.938626, 312.478323 and
+316.355340 K with active odd norms below 1 µK. The hot peak changes by
+6.53 mK from order three to seven. Interpolation is only an initializer.
+Sampled crossings can miss turns and the specified starts can miss roots.
+
+仅对夹住 2.8 W 的相邻已解采样插值受照节点温升，恰好命中的采样仅取
+一次。每个初值再分别给镜像节点对施加相反的 0.25 K 变化，解除中点
+和对称约束求平衡。n=6、四层、每阶九次起算，各恢复三个不同候选。
+七阶峰温 308.938626、312.478323、316.355340 K，受照节点反对称
+范数均低于 1 µK。热支峰值三到七阶改变 6.53 mK。插值只作初值，
+采样可能漏转折，指定初值可能漏根。
