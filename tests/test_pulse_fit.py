@@ -1,3 +1,4 @@
+from fractions import Fraction as Q
 import json
 from pathlib import Path
 import unittest
@@ -41,7 +42,38 @@ class PulseFit(unittest.TestCase):
         data["segments"][0]["max_rate_per_s"] = [4]
         # Uniform density remains feasible but need not be a mixture of
         # the central and outer saturated densities at the new ceiling.
-        self.assertEqual(solve(data)["window_fit"]["status"], "unresolved")
+        with patch("os_physics._pulse_fit._histogram", return_value=None):
+            self.assertEqual(solve(data)["window_fit"]["status"], "unresolved")
+        fit = solve(data)["window_fit"]
+        self.assertEqual(fit["status"], "compatible")
+        masses = list(map(Q, fit["witness"]["equal_bin_masses"]))
+        self.assertEqual(masses, [Q(1, 8)]*8)
+        self.assertEqual(sum(masses), 1)
+        self.assertEqual(sum(m*(2*j-7) for j, m in enumerate(masses)), 0)
+        self.assertTrue(all(0 <= m <= Q(1, 2) for m in masses))
+        for name, end in (("early", 4), ("extended", 6), ("short", 1)):
+            mean = sum(m*Q(2*(end-j)-1, 16) for j, m in enumerate(masses[:end]))
+            self.assertEqual(mean, data["window_observations"][name]["value_J_s"])
+
+    def test_asymmetric_histogram(self):
+        data = case()
+        data["mode_references"].clear()
+        data["window_observations"].clear()
+        rates = [2, 0, 0, 2, 1, 1, 1, 1]
+        for end in range(1, 9):
+            data["mode_references"][str(end)] = dict(terms=[dict(weights=[1])],
+                                                       windows_s=[[0, end/8]])
+            value = sum(r*(2*(end-j)-1)/128 for j, r in enumerate(rates[:end]))
+            data["window_observations"][str(end)] = dict(value_J_s=value, error_J_s=0)
+        found = solve(data)["window_fit"]["witness"]["equal_bin_masses"]
+        self.assertEqual(list(map(Q, found)), [Q(r, 8) for r in rates])
+
+        # A floating proposal can have perfect mass, moment and rate but
+        # fail to reproduce those eight cumulative readings.
+        with patch("os_physics._pulse_fit.linprog") as lp:
+            lp.return_value.x = [.125]*8
+            with patch("os_physics._pulse_fit._direction", return_value=None):
+                self.assertEqual(solve(data)["window_fit"]["status"], "unresolved")
 
     def test_decay_history_and_trial_radius(self):
         ctx = mpmath.mp.clone()

@@ -1588,7 +1588,7 @@ and centroid bounds and the sum of absolute weighted residual radii.
 Only a strictly positive separation decides. The proposal may vary by
 numerical stack. At a ceiling of 4/s the uniform density still gives
 exact readings 1/8, 9/32 and 1/128 J s up to 0.5, 0.75 and 0.125 s,
-but that mixture search returns unresolved. A witness does not establish
+but the mixture alone misses this witness. A witness does not establish
 uniqueness. No material, sensor or spatial error is inferred automatically.
 
 见证用有理数 center_fraction 混合中央饱和密度和两端饱和密度，其余
@@ -1596,5 +1596,37 @@ uniqueness. No material, sensor or spatial error is inferred automatically.
 排除用 32 格中点线性规划建议权重，再按实际表示的权重用连续密度分格界、
 重心对偶和绝对加权残差和复核。仅严格正间隔可排除。数值栈可改变建议
 方向。限速 4/s 时均匀密度在上述两时刻及 0.125 秒可给出精确值 1/8、
-9/32 和 1/128 J s，混合族仍会返回未决。见证不保证唯一，不自动估计材料、
+9/32 和 1/128 J s，仅用混合族仍会返回未决。见证不保证唯一，不自动估计材料、
 测量和空间误差。
+
+If the mixture fails, try eight equal bins over the relative support,
+initially uniform, then with masses proposed by a linear program.
+Convert the proposal to fractions with denominators up to one million.
+Check normalization, centroid and rate exactly. Integrate the kernel
+over each bin, including the full trial-mode allowance in the weighted
+prediction. Require the entire enclosure to lie inside every reported
+interval. A failed proposal cannot exclude a continuous density.
+Read `equal_bin_masses` as fractions of the pulse energy in time order.
+Divide by bin width in seconds for the normalized rate per second.
+
+混合族未找到见证时，将相对支撑等分八段，先试均匀分布，再以线性规划
+建议各段质量并转为分母不超过一百万的分数。严格复核总量、重心与限速，
+对各段解析积分并在加权结果中计足试算模态误差，要求所有预测范围整体
+落入对应观测区间。试值失败不足以排除连续密度。equal_bin_masses 依次给出
+各段能量占比，除以段长（秒）即归一化速率（每秒）。
+
+```sh
+python - <<'PY' | os-physics - --fields window_fit/witness
+import json
+with open("examples/pulse_windows.json") as f:
+    case = json.load(f)
+case["segments"][0]["max_rate_per_s"] = [4]
+case["mode_references"]["short"] = dict(terms=[dict(weights=[1])], windows_s=[[0, .125]])
+for name, value in zip(("early", "extended", "short"), (1/8, 9/32, 1/128)):
+    case["window_observations"][name] = dict(value_J_s=value, error_J_s=0)
+print(json.dumps(case))
+PY
+```
+
+Each bin carries 1/8 J. The three predictions reproduce the exact values
+above. 各段均为 1/8 J，三个预测值与上述精确观测一致。
