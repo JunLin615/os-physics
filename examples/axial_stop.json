@@ -1,0 +1,11 @@
+{
+  "kind": "axial_stop",
+  "source": "Synthetic uniform warm bath and axial coupon",
+  "length_m": 0.02, "area_m2": 0.0001,
+  "E_Pa": 7e10, "alpha_per_K": 2e-5,
+  "conductivity_W_mK": 10, "capacity_J_m3K": 1e6,
+  "gap_m": 2e-6, "stiffness_N_m3": 5e12,
+  "background_W_m2K": 4000, "slope_W_m2K_Pa": 0.01,
+  "initial_K": 300, "bath_K": 320,
+  "times_s": [0, 2.5, 4, 5, 6], "cells": 64
+}

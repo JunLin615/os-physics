@@ -543,3 +543,15 @@ and [fixed Photonics input](docs/photonics.md#fixed-detector-and-a-lower-bound-o
 [Finite fin histories and initial modes · 有限杆温度历程与初态模态](docs/fin.md)
 
 [Type T thermocouple voltage and compensation · T 型热电偶电压与补偿](docs/fin_holdout.md#type-t-junction-pair--t-型热电偶双接点)
+
+## When will the warm end touch? / 热端何时接触？
+
+```sh
+os-physics examples/axial_stop.json --fields touch_s,history/4/compression_N
+```
+
+A synthetic 20 mm rod starts 2 µm from a compliant stop. With 64 cells
+the end touches at 3.81368 s and carries 186.97 N at 6 s. Check
+[the axial assumptions and independent references](docs/axial_stop.md)
+before using the load. 合成杆长 20 毫米，初始间隙 2 微米。64 格时约
+3.81368 秒接触，6 秒承压 186.97 牛。见[轴向假设与独立对照](docs/axial_stop.md)。
