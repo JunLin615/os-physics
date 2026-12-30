@@ -2612,3 +2612,20 @@ the window and refining thermal grids cannot check the load model.
 均值 352.38、986.53、1034.70 µK。按 y = 10(j/n)² mm 加密，96 点求积，
 n = 64、128、256 得 1035.78、1036.13、1036.21 µK。相同合成 2×2
 力学面仍超配对限值，守恒不能验证局部值，热网格加密不验证力学载荷。
+
+#### Directional load refinement / 分方向加密力学载荷
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_strip_load`.
+Hold the 1 mm sensor, 128 thermal modes and order 24 integration fixed.
+Use quadratic spacing away from x+ and y−, uniform along z. Starting
+with four bricks per direction, doubling only x, y, or z changes the
+synthetic half-space mean of 937.01 µK to 873.78, 915.41 or 938.71 µK.
+Doubling all gives 841.25 µK. The changes interact. Even at fixed
+brick count and quadrature level 1 the uniform 4³ mesh gives 913.87 µK.
+These loads retain the pair-limit violation. No convergence bound.
+
+固定 1 mm 测区、128 热模态和 24 点求积，离 x+ 与 y− 面距离按二次
+分布，z 向均分。从各向四格出发，单独加倍 x、y、z 使合成半空间
+均温升由 937.01 分别变为 873.78、915.41、938.71 µK。全部加倍得
+841.25 µK，变化存在交互项。固定 4³ 格与一级力学求积，均分也给出
+不同的 913.87 µK。配对仍超限，未定界收敛误差。

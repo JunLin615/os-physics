@@ -6,7 +6,7 @@ import numpy as np
 
 from scipy.sparse import diags
 
-from os_physics import _sparse, assembly, solid
+from os_physics import _sparse, assembly, mesh, solid
 from os_physics.surface_contact import _expansion
 from os_physics.contact_front import integrate
 from os_physics.contact_heat import operator
@@ -22,16 +22,27 @@ def compare(divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
 
 def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
            relaxation=.5, pair_limit_m=3.05e-6, mu=.2, *, durations_s=None,
-           fraction=1., slope_W_KN=.01, tolerance_K=1e-14):
+           fraction=1., slope_W_KN=.01, tolerance_K=1e-14,
+           shape=None, axis_fractions=None):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
     if (type(iterations) is not int or iterations < 1 or not 0 < relaxation <= 1
             or not 0 < tolerance_N < math.inf or not 0 < pair_limit_m < math.inf):
         raise ValueError("positive iteration budget, tolerance, limit and relaxation <=1 required")
-    data = case(divisions, 0, 1, mu)
+    if shape is None:
+        shape = [divisions]*3
+    elif divisions != 1:
+        raise ValueError("specify shape or divisions")
+    data = case(1, 0, 1, mu)
     patch, = data["patches"]
     body = data["structure"]
+    grid = mesh.solve(shape, [.02, .01, .01], body["frame"], axis_fractions=axis_fractions)
+    body.update(nodes_m=grid["nodes_m"], tetrahedra=grid["tetrahedra"],
+                fixed=[3*i+j for i in grid["node_sets"]["x-"] for j in range(3)],
+                material_ids=[0]*len(grid["tetrahedra"]),
+                loads_N=[[0., 0., 0.] for _ in grid["nodes_m"]])
+    patch["faces"] = grid["faces"]["x+"]
     body["alpha_laws"] = [solid._expansion(m) for m in body["materials"]]
     if fixed:
         body["fixed"] = list(range(3*len(body["nodes_m"])))
@@ -101,11 +112,13 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         if durations_s is not None:
             field_records = [(ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, strains)]
         offset = float(np.linalg.norm(tangent, axis=1).max())
-        row = dict(divisions=divisions, level=level, fixed=fixed, mu=mu, iterations=step,
+        row = dict(divisions=shape[0] if len(set(shape)) == 1 else None, shape=list(shape),
+                   level=level, fixed=fixed, mu=mu, iterations=step,
                     residual_N=errors, max_pair_offset_m=offset, pair_limit_m=pair_limit_m,
                     pair_exceeded=offset > pair_limit_m, force_N=forces.sum(axis=0).tolist(),
                     cap_margin_N=float(mu*normal.sum()-np.linalg.norm(shear["force_N"])),
                     nodes=nodes.tolist(), shear=shear,
+                    yz_m=yz.tolist(), local_faces=local.tolist(),
                     signed_Pa=pressure.tolist(), trial_Pa=trial.tolist(),
                     structure=solid._fields(body["frame"], x, K, free, field_records, u, residual))
         if durations_s is not None:
