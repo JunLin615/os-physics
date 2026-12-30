@@ -1250,3 +1250,27 @@ and the same coefficient and evaluation guards as the resolved panels.
 斜率界。按边上两个触发时刻的变化率绝对值加权求和。`narrow_edges` 列出
 对应终点编号、未能插值的段数及该边最大附加余量。若单通道投影本身
 无法解析则仍报错。假设信号连续且给定的系数与求值余量成立。
+
+### Fixed physical gates across meshes / 固定物理窗端跨网格比较
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.base_shutter --divisions 1 --widths-s .003 .009 --rate-guard-rad-s 1e-20 --rate-bins 4 --first-bins 4 > ../gates.json
+python -m benchmarks.base_gate_axes ../gates.json --fine 2 2 2
+```
+
+Read the rate partition's four shared or independent witness schedules.
+Carry their actual opening and closing times into each Q2 mesh. The
+three fine counts specify half the x cell count, then y and z cells.
+Integrate both filtered chords using extended precision Taylor steps
+of at most 50 µs and degree 32. Subtract the second gate mean from the
+first. Only half of the second requested sensor is active. Compare
+single-axis and simultaneous changes at fixed times. These are witness
+values, not reoptimized extrema. Temporal truncation and spatial error
+remain open, particularly on finer meshes.
+
+从速率分格中提取共钟、独立时钟各自的高低见证。固定真实开闭窗时刻，
+带到各个 Q2 网格。加密参数依次为 x 单元数的一半、y 与 z 单元数。
+用扩展精度、至多 50 µs 步长、32 阶泰勒积分求两路滤波读数，第一窗
+均值减第二窗均值。第二测区仅半覆盖。比较单轴与共同加密后的变化。
+这里固定见证，未在细网格重新求极值，时间截断与空间误差仍待核对。
