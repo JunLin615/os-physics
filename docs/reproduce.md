@@ -1089,3 +1089,24 @@ C 减 A 为 +2.393、−4.254、0、−7.826 fW。试算力项包括整个耦合
 固定实际换热系数，按标称解核对六个单元热流密度和定温端各反力。
 仅适用于该试件原节点顺序，定温端四角权重为 (2,1,1,2)/6。
 在副本中交换前两个定温点反力，总量不变，局部却移动约 38 mW。
+
+### A contact decision changes / 接触判定变化
+
+`python -m benchmarks.replay_gap --offsets 20 25 35 40 50` changes the
+stop_variants reference coupon gap by binary64 spacings from 2.4 µm.
+This is a new stress test, separate from the archived variants. The
+uniform 10 K rise gives free normal travel (3/5)LαΔT. Compare the
+actual binary gap with both nominal decimal and represented L and α
+using rational arithmetic. At +25 (0x1.421f5f40d838fp-19 m), the latter
+predicts opening by 1.0233e−20 m. Both Python 3.12 installations A and B
+gave zero active area. Debian C gave 100 mm² and 5.622 pN. Even its
+area range was entirely active. The range concerns the computed field
+and excludes solution error. Preserve both decisions. Offsets do not
+model manufacturing tolerances.
+
+上述命令另设临界工况，不修改归档。均匀升温 10 K，沿法向自由行程为
+(3/5)LαΔT。间隙从 2.4 µm 的浮点数起按间距偏移，取实际二进制间隙，
+分别按标称十进制及已表示的长度、膨胀系数作有理数对照。+25 时后者
+应开离 1.0233e−20 m。A、B 接触面积为零，Debian C 却报 100 mm²、
+5.622 pN，面积区间两端也为全接触。该区间针对计算所得的场，未计求解误差。
+两种判定均保留，偏移量不代表制造公差。
