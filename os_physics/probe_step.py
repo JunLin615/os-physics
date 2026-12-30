@@ -1,6 +1,6 @@
 """Independent two-path thermometer calibration from a uniform input step.
 
-The filter starts in equilibrium. Samples are in K and times are in s.
+Window fits can also specify initial path states. Samples are in K and times are in s.
 All fits allow one constant offset and one unknown positive step amplitude.
 See docs/panel_calibration_grid.md for assumptions and reproducible controls.
 """
@@ -285,8 +285,10 @@ def adjustable(data, error, inside, outer):
                                               baseline_K=str(baseline), targets=targets))
 
 
-def fit_windows(record, mean_s, spread_s, weight, rise_s=0.):
+def fit_windows(record, mean_s, spread_s, weight, rise_s=0., initial_fractions=(0., 0.)):
     """Check fixed paths and a known linear input rise in physical seconds."""
+    if len(initial_fractions) != 2 or not all(0 <= c <= 1 for c in initial_fractions):
+        raise ValueError("expected two initial fractions in [0, 1]")
     if not 0 <= rise_s < math.inf:
         raise ValueError("expected nonnegative finite input rise")
     if not (0 < mean_s < math.inf and 0 <= spread_s < math.inf and 0 <= weight <= 1):
@@ -308,6 +310,23 @@ def fit_windows(record, mean_s, spread_s, weight, rise_s=0.):
         def read(t, h):
             return w*_ramp(ctx, fast, t, h, rise_s)+(1-w)*_ramp(ctx, slow, t, h, rise_s)
 
+        if any(initial_fractions):
+            # The initial contribution decreases even while the input rises.
+            # Separate extrema give an outer enclosure. Actual endpoints
+            # enclose an attainable interval by continuity, in either order.
+            cf, cs = initial_fractions
+
+            def tail(t, h):
+                return (w*cf*(1-rise(ctx, fast, t, h))
+                        +(1-w)*cs*(1-rise(ctx, slow, t, h)))
+
+            left, right = read(a, u), read(b, v)
+            early, late = tail(a, u), tail(b, v)
+            shapes.append((max(0., _bounds(left+late)[0]), min(1., _bounds(right+early)[1])))
+            x, y = _bounds(left+early), _bounds(right+late)
+            inside.append((F(min(x[1], y[1])), F(max(x[0], y[0]))))
+            continue
+
         # Uniform exposure is an average of the monotone step at t+h*U.
         low = _bounds(read(a, u))
         high = _bounds(read(b, v))
@@ -323,6 +342,7 @@ def fit_windows(record, mean_s, spread_s, weight, rise_s=0.):
 
     return dict(mean_s=mean_s, spread_s=spread_s, fast_weight=weight, responses=shapes,
                 **({"rise_s": rise_s} if rise_s else {}),
+                **({"initial_fractions": initial_fractions} if any(initial_fractions) else {}),
                 first_five=compare(5), full=compare(len(data)))
 
 
@@ -338,7 +358,7 @@ def shifted(record, lo, hi, rates=(1, 1)):
 
 
 def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels=10,
-                rates=(1, 1), rise_s=0.):
+                rates=(1, 1), rise_s=0., initial_fractions=(0., 0.)):
     """Cover one affine clock applying to every start and duration."""
     lo, hi = shifts
     if (type(levels) is not int or levels < 0 or not -math.inf < lo <= hi < math.inf):
@@ -354,7 +374,7 @@ def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels
 
     def check(a, b, x, y):
         data = shifted(record, a, b, (x, y))
-        return fit_windows(data, mean_s, spread_s, weight, rise_s)["full"]
+        return fit_windows(data, mean_s, spread_s, weight, rise_s, initial_fractions)["full"]
 
     while pending:
         a, b, x, y, depth = pending.pop()
@@ -391,6 +411,8 @@ def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels
     output = dict(mean_s=mean_s, spread_s=spread_s, fast_weight=weight, shifts_s=shifts,
                   excluded_by_depth=excluded, excluded=not retained, retained=retained,
                   feasible_witness=any("uniform" in r or r.get("points") for r in retained))
+    if any(initial_fractions):
+        output["initial_fractions"] = initial_fractions
     if rise_s:
         output["rise_s"] = rise_s
     if affine:
