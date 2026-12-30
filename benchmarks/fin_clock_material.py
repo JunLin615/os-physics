@@ -1,4 +1,5 @@
 """Material boxes and regenerated targets for the two synthetic fin clock runs."""
+from fractions import Fraction as Q
 from itertools import product
 import json
 from pathlib import Path
@@ -15,18 +16,27 @@ from os_physics import solve
 FIELDS = ("axial_W_m_K", "capacity_J_m_K", "side_W_m_K")
 
 
-def material_box(rod, frequency, relative, degree=12, *, return_hull=False, sharp=False):
+def material_box(rod, frequency, relative, degree=12, *, return_hull=False, sharp=False,
+                 audit_space=False, variance=False):
     """Hold geometry and probes fixed, enclose independent rod coefficients."""
     if type(sharp) is not bool:
         raise ValueError("sharp must be boolean")
     if not np.isfinite(relative) or not 0 <= relative < 1:
         raise ValueError("relative radius must be in [0,1)")
-    centre, nominal = ports(rod, frequency, degree)
+    if type(audit_space) is not bool or type(variance) is not bool:
+        raise ValueError("audit_space and variance must be boolean")
+    evaluate = ports
+    if audit_space:
+        from benchmarks.fin_clock_space import audited_ports
+        evaluate = audited_ports
+    centre, nominal = evaluate(rod, frequency, degree)
     corners, shifts, errors = [], [], []
     if relative:
+        values = [Q(rod[k]) if audit_space else rod[k] for k in FIELDS]
+        epsilon = Q(relative) if audit_space else relative
         for signs in product((-1, 1), repeat=len(FIELDS)):
-            changed = {k: rod[k]*(1+relative*s) for k, s in zip(FIELDS, signs)}
-            z, error = ports(dict(rod, **changed), frequency, degree)
+            changed = {k: v*(1+epsilon*s) for k, v, s in zip(FIELDS, values, signs, strict=True)}
+            z, error = evaluate(dict(rod, **changed), frequency, degree)
             corners.append(abs(z-centre)+error)
             shifts.append(z-centre)
             errors.append(error)
@@ -50,7 +60,11 @@ def material_box(rod, frequency, relative, degree=12, *, return_hull=False, shar
         traces = np.array([np.sqrt(1/p["contact_W_K"]+
                                    min(trace_sq, 1/(loss*np.diff(p["span_m"])[0])))
                            for p in rod["probes"]])
-    rest = left*traces*(np.sqrt(2)/(1-relative))**3*len(FIELDS)*relative**2
+    # Alternatively bound E||B u||² and E||B* v||² before taking the
+    # supremum over u, v. Independent signs and sum A_i² <= I for
+    # normalized positive material forms reduce the factor to one.
+    factor = 1 if variance else len(FIELDS)
+    rest = left*traces*(np.sqrt(2)/(1-relative))**3*factor*relative**2
     if return_hull:
         if not np.all(centre):
             raise ValueError("material hull requires nonzero nominal ports")
@@ -61,7 +75,7 @@ def material_box(rod, frequency, relative, degree=12, *, return_hull=False, shar
 
 
 def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=False,
-            sharp=False):
+            sharp=False, audit_space=False, variance=False):
     """Keep the generated targets nominal, vary material on the fitted side."""
     if type(trial) is not bool or (trial and not coherent):
         raise ValueError("trial requires coherent material corners")
@@ -81,7 +95,8 @@ def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=
         f = frequencies[i]
         readings = target(run, i, ref[i], *clock)
         data.append(readings)
-        box = material_box(rod, f, relative, return_hull=coherent, sharp=sharp)
+        box = material_box(rod, f, relative, return_hull=coherent, sharp=sharp,
+                           audit_space=audit_space, variance=variance)
         z, nominal, edge, rest = box[:4]
         if coherent:
             hulls.append((box[4][[1, 0]], box[5][[1, 0]]))
@@ -110,7 +125,10 @@ def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=
     extra = {}
     if trial:
         from benchmarks.fin_clock_trial import recover
-        extra["material_trial"] = recover(rod, runs, relative, filters, data, hulls, allowance, FIELDS)
+        extra["material_trial"] = recover(rod, runs, relative, filters, data, hulls, allowance, FIELDS,
+                                          audit_space=audit_space)
+    if audit_space or variance:
+        extra.update(audit_space=audit_space, variance=variance)
     return dict(**extra, sharp=sharp, coherent=coherent, relative=relative, fields=FIELDS, clocks=clocks, controls=controls,
                 target_allowance_uK=allowance, generated=result,
                 trial_upper_uK=result["best"]["residual_uK"]+allowance)

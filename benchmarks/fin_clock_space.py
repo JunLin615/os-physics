@@ -91,7 +91,11 @@ def _residual(rod, omega, degree, trial, cells):
 
 
 def audited_ports(rod, frequency, degree, *, max_length=.005, wire_cells=4):
-    trial = ports(rod, frequency, degree, max_length=max_length, wire_cells=wire_cells,
+    # Only the Galerkin proposal uses rounded corner coefficients.
+    rounded = dict(rod)
+    for key in ("axial_W_m_K", "side_W_m_K", "capacity_J_m_K"):
+        rounded[key] = float(rod[key])
+    trial = ports(rounded, frequency, degree, max_length=max_length, wire_cells=wire_cells,
                   return_trial=True)
     if trial[-1] or not np.isfinite(trial).all():
         raise ArithmeticError("require finite trial with grounded wire ends")

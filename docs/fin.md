@@ -3125,3 +3125,68 @@ audited_ports 沿用正杆参数、均匀接触、标量接地引线模型。按
 平衡式。用整数运算向上包围平方根，沿用实部能量界。固定试解后残差
 对 π 为仿射，覆盖 π 的小数点后 40 位区间两端取较大对偶界即可。
 材料插值、目标生成、滤波积分及钟差线性规划组装仍保留此前假设。
+
+### Variance of the material increments / 材料扰动方差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from benchmarks.fin_clock_material import compare
+for e in (6.5e-5, 6.6e-5, 6.72e-5):
+    row = compare(e, coherent=True, check_lp=True, trial=True, sharp=True,
+                  audit_space=True, variance=True)
+    b = row["generated"]
+    print(e, b["visited"], b["excluded"], b["pending"], b["smallest_excluded_lp_uK"],
+          row["target_allowance_uK"], row["material_trial"]["upper_uK"], flush=True)
+PY
+```
+
+Set `audit_space=True` to recheck the nominal rod, all vertices and
+the fitted rod with the continuum residual above. For a corner use
+the exact product of each binary coefficient by 1 ± ε, rounding only
+to obtain a trial field. The hull calculations that combine these
+radii and the subsequent filter and timing LP assembly still use floats.
+
+Set `variance=True` for the following sharper interior bound.
+In the nominal energy inner product, let Aᵢ represent each of the
+three positive rod forms including its nominal coefficient (and ω
+for capacity). Their sum is at most I. In the increment B, each
+Aᵢ is multiplied by an independent centred scalar with variance at
+most ε², and by i for capacity. For any fixed u,
+
+    E ‖Bu‖² ≤ ε² Σ ⟨u,Aᵢ²u⟩ ≤ ε² Σ ⟨u,Aᵢu⟩ ≤ ε² ‖u‖².
+
+The same holds for B*. Apply Cauchy–Schwarz to the two outer factors
+of the second-order resolvent term, with fixed input and output
+solutions at x. Bound the middle R(v) uniformly by D. This replaces
+3ε²D³ by ε²D³ before the trace factors. Independence is needed for
+the constructed distribution at each physical x. The LP can still
+relax its weights to arbitrary common convex combinations.
+
+audit_space=True 对标称、八角点及拟合所得杆均复核上节连续体残差。
+角点系数按二进制输入乘 1 ± ε 的精确乘积，仅在求试解时取整到浮点数。
+余量合并、滤波和时钟线性规划组装仍用浮点。
+
+variance=True 在标称能量内积下将三个杆体正半定项记为 Aᵢ，包含各自
+标称系数，热容另乘 ω，三项之和不超过 I。扰动 B 中各项乘独立零均值
+随机系数，方差至多 ε²，热容项另乘虚数单位。对固定 u，按上式先取
+平方范数期望，伴随 B* 同理。对二阶余项中固定在 x 的输入、输出解用
+柯西不等式，中间逆算子统一用 D，故乘迹因子之前的 3ε²D³ 收紧至
+ε²D³。独立性仅用于对每个实际材料 x 构造角点分布，线性规划仍可放宽
+为任意一组共用凸权重。
+
+| ε (ppm) | Visited / excluded / pending · 已访 / 排除 / 待判 | Minimum excluded LP µK · 已排除叶盒最小值 | Fitted rod upper µK · 试值上界 |
+|---|---|---|---|
+| 65 | 67 / 34 / 0 | 1.000181645 | 1.001835 |
+| 66 | 128 / 56 / 17 | 1.000001147 | 1.000987 |
+| 67.2 | 128 / 53 / 23 | 1.000001136 | 0.999970 |
+
+The synthetic target allowance is 1.352e−7 µK. At 65 ppm the strengthened
+bound conditionally excludes 1 µK. At 66 ppm neither test decides.
+The concrete 67.2 ppm fit survives independently of the unfinished box
+search. Keep the previous 65 ppm result with 21 pending boxes for
+comparison. Different search paths need not visit the same boxes.
+
+合成目标余量约 1.352e−7 µK。65 ppm 用新界可条件排除 1 µK，66 ppm
+两项均未决，67.2 ppm 虽未搜完仍有独立的相容试值。旧 65 ppm 的
+21 盒待判保留作对照，不同搜索路径的叶盒未必相同。
