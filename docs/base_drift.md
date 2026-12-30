@@ -7707,3 +7707,56 @@ density_subdivisions 为正整数 n，默认一。每个三角形等分 n² 片�
 仍允许连续变化。未计浮点和空间误差。同一合成例均匀响应峰差
 [36.32,36.55] nm。假定 C=2 时下界 22.10 nm，n 从 1 增至 8，上界
 从 36.55 降至 22.55 nm。C=5、n=4 时为 [13.91,14.04] nm。
+
+### How concentrated must the eighth-pulse response be? / 第八次响应需多集中？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_wave_cap
+python -Werror -m benchmarks.base_probe_wave_cap --n 30
+python -Werror -m benchmarks.base_probe_wave_cap --cells 16 --subdivisions 8 --caps 10 11 12 15 20 --replay 12
+```
+
+Retrospective use of the eighth synthetic target. Keep the old
+failure. Fit a density on the same 48 by 8 mm box, common to all
+three axes and six gates, with a shared prediction delay from zero
+to 20 µs. Normalize by the box area. The side-arrival condition
+applies to the unshifted reference. Reuse direct time integration,
+the reference modal tail and the clock chord allowance.
+
+Split clipped tip polygons into triangles. At each delay knot search
+for piecewise constant density as above, adding support directions
+of the largest Euclidean gate error. Combine trial directions using
+LP multipliers and normalize the sum of their vector lengths to at
+most one. Projecting the errors onto them gives a lower bound for
+the peak norm. Integrate the projected positive parts at both ends
+of each delay cell with the same cap, subtract the timing and reference
+allowances and take the worst admissible lower bound. The cap allows
+all normalized area densities in the lower bound. Upper trials share
+one density reconstructed with rational masses at fixed numerical
+triangle areas. The input geometry, clipping, sparse assembly and
+floating-point errors are outside these estimates.
+
+On 26×2×2 cells with eight delay intervals, caps one and two yield
+[12.796,12.804] and [10.965,10.992] nm. On 30×2×2 these become
+[11.811,11.819] and [9.454,9.478] nm. On 26×2×2 with 16 intervals
+and eight subdivisions, cap 11 gives [10.00089,10.00898] nm and
+cap 12 gives [9.98365,9.99139] nm. The 12-fold trial uses zero
+delay and 34 nonzero subtriangles. Native centroid probes with the
+48-point Green reference give 9.99138246 nm peak and change the
+error components by at most 6.07e−9 nm. This does not validate the
+assumed density or alter the registered comparison.
+
+回到已用第八次合成目标，原失败保留。48×8 mm 内三轴六窗共用一份
+响应密度，预测共同时偏 0 至 20 µs，侧面到达条件用于原参照。
+沿用直接时间积分、参照模态尾项和时偏弦误差。各节点对分片常密度
+逐次增加最大欧氏范数窗支撑方向。按线性规划乘子组合方向并令向量
+长度之和不超过一，投影给出峰值下界。各时段两端以相同峰均比上限
+按连续面积积分，扣除时间和参照余量。上界见证为固定数值面积上
+有理数质量重建的共用分片常密度。未计几何、裁剪、组装和舍入误差。
+
+峰均比上限为二时，26 格仍超 10 nm，30 格已有低于 10 nm 的见证。
+26 格时改用 16 时段和八等分，上限 11 得 [10.00089,10.00898] nm，
+上限 12 得 [9.98365,9.99139] nm。后者零时偏，34 个非零三角片。
+用原生重心点读数和 48 点格林参照复算峰值 9.99138246 nm，各分量
+变化不超过 6.07e−9 nm。仅事后检查，不代表真实探头或重新评分。
