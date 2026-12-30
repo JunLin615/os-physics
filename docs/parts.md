@@ -846,3 +846,17 @@ spatial quadrature with the direct solver.
 本例右上角单层第 10 点在约 4.09270663 s 进入。四角 0.5 N 轴向力
 分别计算，一层最大冲量在 (y,z)=(10,0) mm，二、三层移至 (0,0) mm。
 与直接重平衡共用装配与空间积分，角点集中载荷下未证体收敛。
+
+`python -m benchmarks.stop_paths --layers 1 --load 0 --exact` orders
+events using rational rank-one updates on the **stored condensed**
+compliance, free excess and spring coefficients with decimal −24 nm/s²
+slope. Equal roots enter together. The width uses the squared-offset
+difference divided by the sum of offsets, so inspect width_s even if
+offset_s rounds both ends to the same value. Integration still uses
+floating point. This does not recover accuracy lost before condensation.
+Rational updates can be expensive on larger faces.
+
+加 --exact 可在已存储的凝聚柔度、自由超程与弹簧系数上按有理数更新，
+斜率采用十进制 −24 nm/s²。同根同时进入，时间宽度由平方差除以两端
+偏移之和求出。即使 offset_s 两端舍入相同也应查看 width_s。积分仍用
+浮点，不能恢复凝聚前精度，大面有理更新代价较高。

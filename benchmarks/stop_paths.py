@@ -48,7 +48,51 @@ def path(free, influence, stiffness):
     return dict(unresolved="repeated mask", pieces=rows)
 
 
-def study(layers=1, load_N=.5, corner=(1, 1)):
+def exact_order(free, influence, stiffness):
+    """Rational rank-one updates on stored condensed inputs. Time integrals use floats."""
+    from fractions import Fraction as Q
+
+    h = np.array([[Q(float(x)) for x in row] for row in influence], dtype=object)
+    s = [Q(float(x)) for x in stiffness]
+    d = np.array([Q(float(x)) for x in free], dtype=object)
+    slope = np.full(len(d), Q(-24, 10**9), dtype=object)
+    active, remaining = [], set(range(len(d)))
+    upper, rows = None, []
+    while True:
+        if any(v >= 0 for v in slope):
+            return dict(unresolved="nonmonotone branch", pieces=rows)
+        roots = -d/slope
+        lower = max([Q(0)]+[roots[i] for i in remaining])
+        if upper is not None:
+            if lower >= upper or any(roots[i] < upper for i in active):
+                return dict(unresolved="inconsistent branch", pieces=rows)
+            a, b = sqrt(lower), sqrt(upper)
+            # Adjacent exact roots can map to the same binary64 time.
+            width = float(upper-lower)/(a+b)
+            # Average q over offset [a,b] is upper - width*(a+2*b)/3.
+            outer = sum(s[i]*(d[i]+upper*slope[i]) for i in active)
+            rate = sum(s[i]*slope[i] for i in active)
+            impulse = 2*width*(float(outer)-float(rate)*width*(a+2*b)/3)
+            rows.append(dict(offset_s=[a, b], width_s=width, active=sorted(active),
+                             impulse_N_s=impulse))
+        if not lower:
+            return dict(pieces=rows, impulse_N_s=fsum(r["impulse_N_s"] for r in rows))
+        entering = sorted(i for i in remaining if roots[i] == lower)
+        for i in entering:
+            # h = (I + H D)^-1 H before insertion of spring i.
+            pivot = 1+h[i, i]*s[i]
+            if pivot <= 0:
+                return dict(unresolved="nonpositive pivot", pieces=rows)
+            column = h[:, i]*(s[i]/pivot)
+            d -= column*d[i]
+            slope -= column*slope[i]
+            h -= np.outer(column, h[i])
+            active.append(i)
+            remaining.remove(i)
+        upper = lower
+
+
+def study(layers=1, load_N=.5, corner=(1, 1), exact=False):
     s = case(layers, load_N)["structure"]
     x = np.array(s["nodes_m"])
     loads = np.zeros_like(x)
@@ -66,13 +110,15 @@ def study(layers=1, load_N=.5, corner=(1, 1)):
     stop, = s["stops"]
     excess = normal @ np.linalg.solve(bulk, f[free])-stop["gap_m"]
     influence = normal @ np.linalg.solve(bulk, normal.T)
-    return path(excess, influence, area*stop["stiffness_N_m3"])
+    return (exact_order if exact else path)(excess, influence, area*stop["stiffness_N_m3"])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--layers", nargs="+", type=int, default=[1, 2])
+    parser.add_argument("--exact", action="store_true")
+    parser.add_argument("--load", type=float, default=.5)
     args = parser.parse_args()
     for n in args.layers:
         for corner in ((0, 0), (0, 1), (1, 0), (1, 1)):
-            print(json.dumps(dict(layers=n, corner=corner, **study(n, corner=corner)), allow_nan=False))
+            print(json.dumps(dict(layers=n, corner=corner, **study(n, args.load, corner, args.exact)), allow_nan=False))
