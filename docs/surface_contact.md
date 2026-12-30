@@ -1587,3 +1587,36 @@ for the bulk. The spatial discretization is shared.
 变化求得开离、重入滑速 10.006、7.994 mm/s。两种积分器均得热浴交换
 0.3068574102 J，最终最低温度 299.50468342 K。每段 32 步时端点、仿射法
 交换误差分别为 −0.376、+0.131 mJ。实体均用后向欧拉，空间离散仍相同。
+
+### Unload before changing partners · 换对之前显式卸载
+
+```sh
+python -m unittest discover -s tests -p test_remap_unload.py
+```
+
+`os_physics.contact_history.unload(state, kt_Pa_m, cap_Pa, relative_change_m)`
+advances all supplied old cells to separation. Give one initial friction
+limit (Pa) and relative tangential displacement **up to separation** per
+cell in its old two-axis frame. Assume affine displacement and a linear
+limit ramp to zero. Elastic trial shear changes by −kt times displacement.
+Feed the returned state into `remap` only if this unloading path applies.
+A changed identity alone supplies no release law.
+
+`remap` now partitions old history into retained, changed_pair and outside.
+Only retained intersections enter the returned state. Inspect per-source
+areas and signed area_residual_m2 for roundoff. Excluded work is historical,
+never a fresh heat source. Changed partners remain unresolved. For a
+10 mm square held at fixed tangential displacement during unloading,
+12.5 µJ stored adds to 25 µJ prior loss. A half-square target with one
+changed partner retains 3.125 µJ, rejects 15.625 µJ and leaves 18.75 µJ
+outside. Repeating an oblique unload before and after a fully covered
+diagonal swap checks frame consistency.
+
+显式卸载输入旧材料单元的初始摩擦上限和当地双轴下**截至分离**的相对切向
+位移。假设位移仿射、上限线性降至零，弹性试剪应力增量为 −kt 乘位移。
+全部输入单元均卸至分离，仅在该路径成立时把结果传给 remap。换对本身
+不提供卸载规律。原有历史分为保留、换对、范围外，只有保留交片进入新状态。
+检查各来源面积及有符号面积残差。排除的历史耗散不可再返热，换对仍未决。
+10 mm 方块固定切向位移卸载，原耗散 25 µJ 加释放 12.5 µJ。半方块接收且
+部分换对时依次为 3.125、15.625、18.75 µJ。另以全覆盖换对角线前后
+分别斜向卸载检查坐标一致性。
