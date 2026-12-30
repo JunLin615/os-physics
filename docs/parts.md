@@ -698,3 +698,23 @@ Do not treat it as dissipated heat or add it to the one-way thermal ledger.
 偏负 9.245 µJ，卸载时反号。外载恒定、约束不动，实体储能变化扣除外载、
 地基和限位做功后为热应变及模量变化的合计贡献。不可计为耗散热或直接加入
 单向传热账本。
+
+### Hidden compression pulse / 隐藏压紧脉冲
+
+```sh
+python -m benchmarks.stop_hidden
+python -m benchmarks.stop_hidden --emit 16 | python -m os_physics - --fields fields/stop_crossings/readout
+```
+
+In this synthetic bar a uniform 1 K/s rise reverses expansion. Axial
+tangent expansion starts at 17.5 ppm/K and falls by 4 ppm/K per kelvin.
+Free normal excess in nm is 24(0.25²−(t−4.375)²), with t in seconds.
+The peak is 0.495283 N and the exact impulse is 0.165094 N s.
+Eight equal steps in 10 s miss all pressure. Sixteen catch the peak
+and both half-height crossings but overestimate impulse by 87.5%.
+32 and 80 steps both give about 0.154776 N s, still 6.25% low.
+
+合成杆均匀升温 1 K/s，轴向切线膨胀系数从 17.5 ppm/K 开始，
+每升高 1 K 下降 4 ppm/K。10 秒内八等分漏掉全部压力，十六等分
+命中峰值和两次半高穿越，冲量却高估 87.5%。32 和 80 等分都给出
+约 0.154776 N s，仍低估 6.25%。两档一致不能证明收敛。
