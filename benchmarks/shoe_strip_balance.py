@@ -4,7 +4,10 @@ import math
 
 import numpy as np
 
-from os_physics import _sparse, solid
+from scipy.sparse import diags
+
+from os_physics import _sparse, assembly, solid
+from os_physics.surface_contact import _expansion
 from os_physics.contact_front import integrate
 from os_physics.contact_heat import operator
 from .shoe_solid import case
@@ -18,7 +21,8 @@ def compare(divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
 
 
 def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
-           relaxation=.5, pair_limit_m=3.05e-6, mu=.2):
+           relaxation=.5, pair_limit_m=3.05e-6, mu=.2, *, durations_s=None,
+           fraction=1., slope_W_KN=.01, tolerance_K=1e-14):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -44,7 +48,21 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
     solve = _sparse.factor(K[free][:, free], "fix the base") if len(free) else None
     u = np.zeros_like(base)
     history, rows = [], []
-    for shift in shifts_m:
+    if durations_s is not None:
+        if (np.shape(durations_s) != np.shape(shifts_m) or not np.isfinite(durations_s).all()
+                or np.min(durations_s) <= 0 or not 0 <= fraction <= 1
+                or not 0 <= slope_W_KN < math.inf or not 0 < tolerance_K < math.inf):
+            raise ValueError("positive durations and tolerance, valid heat share and slope required")
+        H, _, cap = assembly._conduction(x, np.array(body["tetrahedra"]), body["material_ids"],
+                                         np.array([10.]), [0., 1.], [1e6])
+        expand = _expansion(body, records, len(base))
+        rise = np.zeros(len(x))
+    for index, shift in enumerate(shifts_m):
+        if durations_s is not None:
+            dt = durations_s[index]
+            previous = rise.copy()
+        field_records = records
+        heat_error = 0.
         errors = []
         for step in range(iterations+1):
             relative = u.reshape(-1, 3)[nodes]-support-[0., shift, 0.]
@@ -57,20 +75,44 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             forces[nodes, 0] = -normal
             forces[nodes, 1:] = shear["nodal_N"]
             residual = K @ u-base-forces.ravel()
+            if durations_s is not None:
+                # Constant 300 K reference and bath. Solve in increments
+                # so that the small return heat survives subtraction.
+                thermal, strains = expand(rise)
+                residual -= thermal
+                signed = np.zeros(len(x))
+                signed[nodes] = pressure
+                exchange = operator(x, faces, signed, slope_W_KN)
+                deposited = np.zeros(len(x))
+                deposited[nodes] = fraction*np.array(shear["nodal_loss_J"])
+                A = diags(cap)+dt*(H+exchange)
+                target = _sparse.factor(A, "check thermal storage")(cap*previous+deposited)
+                heat_error = float(np.max(abs(target-rise)))
             error = float(np.max(abs(residual[free]), initial=0.))
             errors.append(error)
-            if error <= tolerance_N:
+            if error <= tolerance_N and heat_error <= tolerance_K:
                 break
             if step == iterations:
                 raise RuntimeError(f"strip balance unresolved, residual {error} N")
-            u[free] -= relaxation*solve(residual[free])
+            if len(free):
+                u[free] -= relaxation*solve(residual[free])
+            if durations_s is not None:
+                rise += relaxation*(target-rise)
+        if durations_s is not None:
+            field_records = [(ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, strains)]
         offset = float(np.linalg.norm(tangent, axis=1).max())
         row = dict(divisions=divisions, level=level, fixed=fixed, mu=mu, iterations=step,
                     residual_N=errors, max_pair_offset_m=offset, pair_limit_m=pair_limit_m,
                     pair_exceeded=offset > pair_limit_m, force_N=forces.sum(axis=0).tolist(),
                     cap_margin_N=float(mu*normal.sum()-np.linalg.norm(shear["force_N"])),
                     nodes=nodes.tolist(), shear=shear,
-                    structure=solid._fields(body["frame"], x, K, free, records, u, residual))
+                    structure=solid._fields(body["frame"], x, K, free, field_records, u, residual))
+        if durations_s is not None:
+            stored = float(cap @ (rise-previous))
+            outgoing = float(dt*(exchange @ rise).sum())
+            row.update(rise_K=rise.tolist(), heat_error_K=heat_error,
+                       input_J=float(deposited.sum()), storage_J=stored, bath_J=outgoing,
+                       heat_defect_J=float(deposited.sum()-stored-outgoing))
         history.append((pressure, trial))
         rows.append(row)
     return rows

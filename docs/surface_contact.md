@@ -2503,3 +2503,29 @@ These synthetic endpoint balances do not resolve path accuracy.
 零至四级使折返 y 力从 0.28936 变为 0.30182 N，扣除准备的往返耗散
 从 12.597 变为 11.924 nJ。四级下增至每程四步，折返 z 力从 5.971
 变为 5.758 mN。全部算例仍有配对超限，合成端点平衡未确定路径精度。
+
+#### Strip heat feedback / 条带返热
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_strip_heat` repeats
+the reversal with 1 ms preparation and 1 ms per leg. Compare returning
+all endpoint loss to the shoe with returning none. Solve backward
+Euler on the rise from 300 K with lumped storage, 10 W/(m K), 1 MJ/(m³ K)
+and a 300 K platen. Integrate h = 0.01 p W/(m² K) for p in Pa on the
+clipped patch. Iterate nodal heating, x expansion (20 ppm/K), compression
+and shear together to 10⁻¹¹ N free residual and 10⁻¹⁵ K thermal update.
+
+At quadrature level 2 and two steps per leg, 1, 2 and 4 divisions yield
+peak nodal rises of 3.085, 11.119 and 37.914 µK. Compression at reversal
+increases by 10.476, 14.023 and 18.949 µN with heating. Step energy
+defects below 10⁻¹⁷ J leave the diffusion layer and mechanics unresolved.
+The original pairing limit is still exceeded. The synthetic model uses
+endpoint losses including preparation, with no within-step heat timing.
+
+初始加载 1 ms，往返各 1 ms。对照端点耗散全部返热和不返热。以 300 K
+为基准和夹具温度，集中热容、后向欧拉，导热率 10 W/(m K)，体热容
+1 MJ/(m³ K)，压力 p 用 Pa 时裁切面热导 h = 0.01 p W/(m² K)。节点热源、
+x 膨胀（20 ppm/K）、法压和剪切同迭代，自由残差 10⁻¹¹ N、热更新
+10⁻¹⁵ K。二级求积每程两步，1、2、4 等分的节点峰值温升 3.085、
+11.119、37.914 µK，返热使折返压力合量增加 10.476、14.023、
+18.949 µN。单步能量缺口低于 10⁻¹⁷ J，扩散层与力学均未收敛。
+原配对仍超限。合成算例计入准备段端点耗散，未分辨步内热源时序。
