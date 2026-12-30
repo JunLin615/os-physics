@@ -737,3 +737,25 @@ precision. The clock rate is fixed.
 62.36288 至 62.38121 微应变，最大值在 +0.61769 毫秒。相邻移位节点
 之间，差值导数为常数加至多两项衰减指数。在导数可能转向处拆段求根，
 以免端点同号漏掉两个极值。仅针对插值信号，受浮点精度限制，未计钟速变化。
+
+### Stress-free gradient control / 无应力梯度对照
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.solid_compatible --divisions 1 2 3 4`.
+The final displacement in metres is 0.02 (xz, yz, (z²−x²−y²)/2) with
+coordinates in metres and coefficient in m⁻¹. It satisfies all fixed
+components and its symmetric gradient equals the thermal strain. Stress
+vanishes. For the centered square of half-width h the in-plane second
+and fourth moments are h²/3 and h⁴/5. Compare solved minus analytic
+readings with errors after injecting analytic nodal motion, including
+midside values for P2. At n=1 P1 interpolation gives the correct top
+mean strain but misses mean z by −220 nm. The P1 solve instead errs by
++224.62 nm. P2 represents the field exactly in exact arithmetic. Neither
+the small P2 roundoff nor agreement on strain checks a clamped assembly.
+
+运行上述命令，末态位移为 0.02 (xz, yz, (z²−x²−y²)/2)，坐标用 m，
+系数用 m⁻¹。各固定分量满足约束，对称梯度等于热应变，故应力为零。
+半宽 h 的方形测区中心二阶、四阶矩分别为 h²/3、h⁴/5。比较求解读数
+减解析值与注入解析节点位移后的误差，P2 也注入边中点。n=1 时 P1
+插值顶面平均应变正确，但 z 均值偏低 220 nm，P1 求解反而偏高
+224.62 nm。精确算术下 P2 可表示该场。小舍入误差或单一应变吻合
+都不足以验证实际夹持装配。
