@@ -3174,3 +3174,24 @@ interpolants. A successful screen still requires the full box check.
 各积分使用各自平移后的时长。中心及四角的最小值再取最优，给出
 整盒最优值的上界。（负正负负）上界 1.89651e−5 nrad，按这些插值
 可排除达到指定余量的稳健窗。通过筛查时仍须核对整盒。
+
+### Free choice of gate center / 可重新选窗的抖动极限
+
+```sh
+python -m benchmarks.fixture_gate_limit ../coupled_layers.json ../damped-layers.json 0 4e-6 1e-6 1.9e-6 1e-7 3e-7 --margin-nrad 2e-5
+```
+
+Bracket the largest common radius for two independent symmetric
+errors in trigger and width. Choose the center afresh on each trial.
+The default pattern is (−,+,−,−) in the order above. Change it with
+`--signs`. Every positive trial has a whole-box witness. Every
+excluded trial fails a necessary center and corner test over the
+entire legal center domain. A witness remains valid at all smaller
+radii. An unresolved trial stops bisection without tightening the
+last verified bracket. The bracket only concerns stored trajectories.
+
+触发与宽度允许独立对称偏差，求共同半径的上确界区间。每档均可
+重新选中心。默认符号按前述顺序为负正负负，可用 `--signs` 改变。
+通过档须有整盒见证，排除档须在全部合法中心上排除中心与角点
+必要条件。已有见证对更小半径仍成立。未决档停止二分，不收窄
+已经核实的区间。仅适用于所存轨迹。
