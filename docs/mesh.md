@@ -687,3 +687,26 @@ is shared with the tetrahedral calculation. No spatial bound is inferred.
 20 格恰好对齐探头边缘，仍有偏差。横向 40 格弱接触从 24.133 ms
 降到带 0.01 W/K 引线的零时长，热容同步调整。无引线时接触趋零且
 保持时间常数可恢复无负载探头。时长判定与四面体共用，无空间误差界。
+
+### Is the strip exposed? / 探头下是否继续散热？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_bead --divisions 4 8 16 --h 10000 --shield
+python -m benchmarks.panel_bead_tensor --nx 8 16 --ny 20 40 --h 10000 --shield
+```
+
+Set `pulse.loaded_probe.exclude_bath=true` with `surface_h_W_m2K`
+to remove background convection only on the bead footprint in the
+loaded calculation. The default is false. Prescribed flux and the
+unloaded controls stay unchanged. P1 subtracts the clipped Robin block.
+The Q2 comparison integrates the two remaining exposed intervals directly.
+In the synthetic 16×40 Q2 example the alarm duration increases from
+16.762 to 30.934 ms. At 16×16×1 consistent tetrahedra the corresponding
+values are 16.189 and 30.129 ms. Neither boundary assumption is measured.
+
+给定面散热系数时，可将 pulse.loaded_probe.exclude_bath 设为 true，
+仅在带负载计算中去除探头覆盖部分的背景对流。默认 false。指定热流
+及无负载对照不变。四面体减去覆盖面的散热矩阵，二阶模型独立积分
+剩余两段。16×40 二阶算例从 16.762 增至 30.934 ms，16×16×1 一致
+热容四面体从 16.189 增至 30.129 ms。两种假设均无实测支持。

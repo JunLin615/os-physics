@@ -26,7 +26,7 @@ def contact(n, strip=STRIP):
     return matrix
 
 
-def system(nx, ny, h, lead):
+def system(nx, ny, h, lead, shield=False):
     if (any(type(n) is not int or n < 1 for n in (nx, ny))
             or not 0 < h < np.inf or not 0 <= lead < np.inf):
         raise ValueError("give positive grid counts and h, nonnegative lead")
@@ -34,11 +34,16 @@ def system(nx, ny, h, lead):
     y, my, ky, _ = axis(np.linspace(0., 1., ny+1), 2)
     mx, kx = mx[1:, 1:], kx[1:, 1:]
     # 10 mm cube: cv L^3 = 1 J/K, k L = .1 W/K, 1000 L^2 = .1 W/K.
-    kx[-1, -1] += 1
+    if not shield:
+        kx[-1, -1] += 1
     K = np.pad(.1*(np.kron(kx, my)+np.kron(mx, ky)), ((0, 1), (0, 1)))
     M = np.pad(np.kron(mx, my), ((0, 1), (0, 1)))
     trace = slice(-len(y)-1, None)
     K[trace, trace] += h*1e-4*contact(ny)
+    if shield:
+        # Independently assemble the two exposed intervals, not a difference.
+        for span in ((0., STRIP[0]), (STRIP[1], 1.)):
+            K[-len(y)-1:-1, -len(y)-1:-1] += .1*contact(ny, span)[:-1, :-1]
     K[-1, -1] += lead
     M[-1, -1] = .005*K[-1, -1]
     q = np.zeros(len(K))
@@ -46,8 +51,8 @@ def system(nx, ny, h, lead):
     return M, K, q
 
 
-def compare(nx, ny, h, lead=0., threshold=.45):
-    M, K, q = system(nx, ny, h, lead)
+def compare(nx, ny, h, lead=0., threshold=.45, shield=False):
+    M, K, q = system(nx, ny, h, lead, shield)
     rate, v = eigh(K, M)
     d = v[-1]*(q @ v)
     rise = d*(-np.expm1(-.1*rate)/rate)
@@ -55,7 +60,7 @@ def compare(nx, ny, h, lead=0., threshold=.45):
     cool = float(rise @ np.exp(-.1*rate))
     alarms = [_coverage(rate, slope, initial, .1, threshold, 1.e-9, allowance_K=1.e-10)
               for slope, initial in ((d, 0.), (-rate*rise, switch))]
-    return dict(nx=nx, ny=ny, h_W_m2K=h, lead_W_K=lead, threshold_rise_K=threshold,
+    return dict(shield=shield, nx=nx, ny=ny, h_W_m2K=h, lead_W_K=lead, threshold_rise_K=threshold,
                 switch_rise_K=switch, final_rise_K=cool, alarms=alarms,
                 hot_s=np.sum([a["duration_s"] for a in alarms], axis=0).tolist())
 
@@ -66,8 +71,9 @@ if __name__ == "__main__":
     p.add_argument("--ny", type=int, nargs="+", default=[8, 10, 16, 20])
     p.add_argument("--h", type=float, nargs="+", default=[1000., 10000.])
     p.add_argument("--lead", type=float, default=0.)
+    p.add_argument("--shield", action="store_true")
     a = p.parse_args()
     for nx in a.nx:
         for ny in a.ny:
             for h in a.h:
-                print(json.dumps(compare(nx, ny, h, a.lead), allow_nan=False), flush=True)
+                print(json.dumps(compare(nx, ny, h, a.lead, shield=a.shield), allow_nan=False), flush=True)

@@ -99,6 +99,10 @@ def _history(stiffness, capacity, loads, times, reference, free, weights, alarm,
 
 def loaded(case, triangles, sensor, spec, alarm, **limits):
     """Isothermal bead exchanging heat locally over the clipped footprint."""
+    spec = spec.copy()
+    shield = spec.pop("exclude_bath", False)
+    if type(shield) is not bool or (shield and not case.get("thermal_baths")):
+        raise ValueError("exclude_bath must be boolean and shielding requires surface_h_W_m2K")
     required = {"capacity_J_K", "contact_W_m2K"}
     if (not required <= spec.keys() or spec.keys()-required-{"lead_W_K"}
             or any(type(v) not in (float, int) or not np.isfinite(v) or v < 0
@@ -107,9 +111,15 @@ def loaded(case, triangles, sensor, spec, alarm, **limits):
     x, free, stiffness, loads, capacities = _system(case)
     C, h, lead = spec["capacity_J_K"], spec["contact_W_m2K"], spec.get("lead_W_K", 0.)
     weights, matrix = _sensor(x, triangles, case["structure"]["frame"], **sensor,
-                              **limits, contact=h)
+                              **limits, contact=1.)
     active = np.r_[free, True]
-    operator = block_diag(stiffness, lead)+matrix[active][:, active]
+    footprint = matrix[active][:, active]
+    operator = block_diag(stiffness, lead)+h*footprint
+    if shield:
+        # Remove only the solid-solid Robin block on the covered strip.
+        # The bath and initial temperature coincide, so the relative load is zero.
+        bath, = case["thermal_baths"]
+        operator[:-1, :-1] -= bath["h_W_m2K"]*footprint[:-1, :-1]
     result = {}
     base = case["reference_K"]
     for name, cap in capacities.items():
@@ -118,7 +128,7 @@ def loaded(case, triangles, sensor, spec, alarm, **limits):
         for obs, mean, dt in zip(row["observation"], row["interval_mean_K"],
                                  np.diff(case["times_s"]), strict=True):
             surface = float(weights @ (np.array(mean[:-1])-base))
-            contact = matrix[-1, -1]*(surface-(mean[-1]-base))*dt
+            contact = h*matrix[-1, -1]*(surface-(mean[-1]-base))*dt
             loss = lead*(mean[-1]-base)*dt
             stored = C*(obs["end_K"]-obs["start_K"])
             obs.update(surface_mean_K=base+surface, contact_J=float(contact),
