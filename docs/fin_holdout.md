@@ -997,3 +997,30 @@ and logger drift is still indexed by nominal TC3 time.
 折线扣零点后的卷积，其导数由已知折线斜率的卷积及首值阶跃项组成。
 分别用稳态增益和全部镜像峰值之和控制，再乘错钟和增益上界。允许
 远路逐点独立错钟，仍以近路为参考钟，记录器零漂按远路名义时刻计。
+
+## Rebuild the LP from spatial modes / 用空间模态重建规划
+
+Repeat the kernel-skew commands with `--spatial-modes 384`. Replace
+both boundary and unit-offset columns at every corner with the
+[independent segment lifting](fin.md#independent-spatial-check--独立空间级数复核).
+Use the shortest effective length as the reference finite rod. For
+each loss and run, propagate once per boundary history and project
+to all spacing knots. Include the larger of the two loss endpoints'
+absolute series tails for the input plus half the unit-response tail.
+The spacing and loss interpolation arguments still refer to the
+half-line kernel. Pay the image allowance twice, once for the unknown
+physical tip and once to undo the finite reference at the corners.
+
+For the two bands the lower estimates after separate logger drift are
+.110279 and .110672 K with either assembly. This checks the boundary
+calculation. Both assemblies share calibration assumptions, interval
+relaxations, an LP solver and the two already scored datasets.
+Neither the series truncation bound nor the exact dual arithmetic
+covers floating-point evaluation of all coefficients.
+
+上节命令再加 `--spatial-modes 384`，取最短换算杆长，以空间级数
+分别重算每个角点的输入响应和单位零点响应。各散热率和各次输入只需
+推进一次，再投影至全部间距。取两端中较大的输入尾界加半倍单位响应
+尾界之和。插值仍针对半无限域，镜像界需计两次，分别覆盖真实有限端
+及参考杆。独立零漂下两档下限估计为 .110279 和 .110672 K。仅边界
+响应算法独立，标定假设、放宽、求解器及已用数据均共用。未认证舍入。

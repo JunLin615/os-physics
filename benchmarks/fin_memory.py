@@ -226,7 +226,7 @@ def _check_cell(A, rhs, fixed, runs, dual, far_outliers):
 def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
           loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False,
-          continuous_near=False, kernel_skew=False):
+          continuous_near=False, kernel_skew=False, spatial_modes=None):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -257,20 +257,35 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
     if not any(np.any(mask) for mask in masks):
         raise ValueError("no complete far observation interval")
 
-
     spikes = [missing_knot(t, a, slew) if missing_near else (0., 0.) for t, a, b in runs]
-
-    def endpoint(d):
-        return [[transfer(t, a, d*np.sqrt(h), alpha*h) for t, a, b in runs]
-                for h in sorted({low, high})]
 
     rows = []
     # Scale lengths by sqrt(reference k / actual conductivity), preserving d²/alpha.
     scale = np.sqrt(k/kmax)
     edges = np.linspace(.005*scale, .009*np.sqrt(k/kmin), cells+1)
-    first = endpoint(edges[0])
-    for lo, hi in zip(edges, edges[1:]):
-        second = endpoint(hi)
+    losses = sorted({low, high})
+    space = {}
+    omitted = np.zeros(len(runs))
+    if spatial_modes is not None:
+        from .fin_spatial import spectral_grid
+        for h in losses:
+            for j, (t, a, b) in enumerate(runs):
+                params = (L-.008)*scale, edges, alpha, alpha*M*M*h, spatial_modes
+                y, dy = spectral_grid(t, a, *params)
+                m, dm = spectral_grid(t, np.ones_like(a), *params)
+                space[h, j] = y, m
+                omitted[j] = max(omitted[j], dy+.5*dm)
+
+    def endpoint(index):
+        if space:
+            return [[(space[h, j][0][index], space[h, j][1][index]) for j in range(len(runs))]
+                    for h in losses]
+        return [[transfer(t, a, edges[index]*np.sqrt(h), alpha*h) for t, a, b in runs]
+                for h in losses]
+
+    first = endpoint(0)
+    for index, (lo, hi) in enumerate(zip(edges, edges[1:]), 1):
+        second = endpoint(index)
         corners = first+second
         tail = image_tail(hi*np.sqrt(low), (L-.008)*scale*np.sqrt(low))
         remainder = .75*((hi-lo)/lo)**2 + loss_remainder(low, high)
@@ -311,8 +326,10 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
             intercept, coeff = min(lines, key=lambda line: line[0]+line[1]*(boundary+height+.1))
             intercept += coeff*height
             propagated = gain + mismatch_s*coeff
-            extra = readout + 1.05*(timing + spike + propagated*boundary + mismatch_s*intercept + initial
-                                     + (tail+remainder)*(max(abs(a))+.5))
+            # A finite spectral corner also differs from its half-line counterpart.
+            geometry = (2*tail if space else tail)+remainder
+            extra = readout + 1.05*(timing + spike + propagated*boundary + mismatch_s*intercept
+                                     + initial + omitted[j] + geometry*(max(abs(a))+.5))
             for sign in (-1, 1):
                 mask = masks[j]
                 blocks.append(np.c_[sign*model[mask], np.full(mask.sum(), -1.-1.05*propagated)])
@@ -328,6 +345,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 lag_s=lag_s, mismatch_s=mismatch_s, slew_only=slew_only, slew_K_s=slew, skew_s=skew_s,
                 curvature_K_s2=curvature, interpolation_K=interpolation,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
+    if space:
+        result.update(spatial_modes=spatial_modes, series_tail_K=omitted.tolist())
     if continuous_near:
         result["continuous_near"] = True
         result["far_slew_K_s"] = result.pop("slew_K_s")
@@ -368,6 +387,7 @@ if __name__ == "__main__":
     p.add_argument("--far-drift-K-s", type=float)
     p.add_argument("--continuous-near", action="store_true")
     p.add_argument("--kernel-skew", action="store_true")
+    p.add_argument("--spatial-modes", type=int)
     args = vars(p.parse_args())
     runs = records(args.pop("first"), args.pop("second"))
     rate = args.pop("far_drift_K_s")
