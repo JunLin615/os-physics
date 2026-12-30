@@ -2410,3 +2410,63 @@ steady tones and stable single poles, without measured calibration.
 该固定组合。两频分别取 a = 0.4 和 1.6 秒，各自可行，共用
 [0,2] 秒未决，对半分后两格均排除。仅限稳态谐波与稳定单极点，
 未实测校准。
+
+### Correlated drift between runs / 多次实验间的相关漂移
+
+Use `loaded_cover.filters.drift` when independent calibration gives a
+known direction of change in gain ratio and filter times. For run j
+add `progress[j] * amount * changes` to the shared baseline triple
+(gain ratio, span seconds, bead seconds). Supply one progress in [0,1]
+per run, in input order. It can represent elapsed calibration time
+divided by the full campaign duration. The dimensionless amount is
+shared across runs. The whole domain must preserve positive gain and
+nonnegative times. Omit drift for the constant model.
+
+若独立标定给出了增益比与滤波时间的共同变化方向，可按下例输入。
+每次实验在共同基线三元组（增益比、首路秒、次路秒）上加
+progress[j] × amount × changes。进度按实验输入顺序给出，各在
+[0,1] 内，例如距标定起点的时间占总时长的比例。无量纲系数
+amount 由所有实验共用。整个范围都须保证增益为正且时间非负。
+省去 drift 即为常量模型。
+
+```py
+cover["filters"] = dict(
+    span_s=[1.2,1.2], bead_s=[.3,.3], resolution_s=.05,
+    drift=dict(progress=[.5,1.], changes=[.04,.6,-.2],
+               amount=[-1.,1.], resolution=.125))
+```
+
+Each cell gives baseline intervals and `filters.amount` at the requested
+resolution. For each run, add the absolute scaled slope times the
+amount radius to each baseline radius. Use the resulting intervals
+for the filter disk and gain strips. Correlation within a cell can
+be lost. A midpoint witness evaluates one common amount. Each run
+must reach steady oscillation under its own constant settings.
+This excludes changes during exposure and transients after switching.
+
+每格报告基线区间与按 resolution 细分的 filters.amount。逐次计算时，
+各基线半宽增加进度乘斜率的绝对值乘系数半宽，由此求滤波圆盘和
+增益约束。格内关联可能丢失，中点见证使用单一共同系数。假定每次
+实验都在各自固定设置下达到稳态振荡，未覆盖曝光内变化与切换瞬态。
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=tests python -Werror -m unittest test_fin_filters
+```
+
+For the synthetic 293.15 K reference in `examples/fin_channels.json`,
+regenerate the windows with a 0.5 mW left drive and time-domain
+integration of both filters. Use the preceding drift input with
+baseline gain 1.02, 120 ms delay and 20 ppm rate error. An amount of
++0.75 gives a witness and zero is excluded. Allowing ±0.1% in both
+rod heat capacity per length and first lead conductance at material
+resolution 0.0011 retains the generating point. With +0.75 and −0.75
+respectively the individual runs fit, but no common amount survives.
+The thermal transfer is shared with the generator. Only the filter
+and exposure calculation is independently integrated here.
+
+以 fin_channels.json 的 293.15 K 合成参考物性，左端驱动 0.5 mW，
+用两路滤波的时域积分重新生成读数。按上例漂移设置，基线增益比
+1.02、延迟 120 ms、钟速误差 20 ppm。系数 +0.75 有见证，零被排除。
+杆单位长度热容和首条引线热导各允许 ±0.1%，材料分辨率 0.0011
+仍保留生成点。分别取 +0.75 和 −0.75 时，逐次可行，联合排除。
+本例仅滤波及曝光独立积分，生成数据和反算共用热响应求解器。

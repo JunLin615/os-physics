@@ -228,8 +228,8 @@ def _material_cell(rod, intervals=None):
     return model,tuple(collected)
 
 
-def _filter_axes(*, span_s, bead_s, resolution_s):
-    """Independent electronics time constants, each common to all tones."""
+def _filter_axes(count, gain_min, *, span_s, bead_s, resolution_s, drift=None):
+    """Shared baseline time constants with optional run-to-run drift."""
     step = _positive(resolution_s)
     axes = []
     for key,pair in (("span_s",span_s),("bead_s",bead_s)):
@@ -237,7 +237,27 @@ def _filter_axes(*, span_s, bead_s, resolution_s):
         if not 0<=lo<=hi:
             raise ValueError("use ordered nonnegative filter time constants")
         axes.append((key,(lo,hi),step))
-    return axes
+    if drift is None:
+        return axes,None
+    minima = [gain_min,axes[0][1][0],axes[1][1][0]]
+    axis,slopes = _drift_axis(count,minima,**drift)
+    return axes+[axis],slopes
+
+
+def _drift_axis(count, minima, *, progress, changes, amount, resolution):
+    """One shared calibration trend, held constant during each run."""
+    fractions = _array(progress)
+    delta = _array(changes)
+    a,b = _array(amount).tolist()
+    if len(fractions)!=count or min(fractions)<0 or max(fractions)>1:
+        raise ValueError("give one calibration progress in [0,1] per run")
+    if len(delta)!=3 or a>b:
+        raise ValueError("give gain, span and bead changes and an ordered drift interval")
+    slopes = fractions[:,None]*delta
+    lower = minima + np.minimum(slopes*a,slopes*b)
+    if np.any(lower[:,0]<=0) or np.any(lower[:,1:]<0):
+        raise ValueError("drift must preserve positive gain and nonnegative filter times")
+    return ("amount",(a,b),_positive(resolution)),slopes
 
 
 def _filter_disk(f, mid, radii, span_min):
@@ -261,7 +281,7 @@ def _loaded(runs, *, rod, channels, gain_ratio, resolution_gain, delay_s, rate_p
     lo,hi = _array(gain_ratio).tolist()
     if not 0<lo<=hi:
         raise ValueError("need a positive ordered gain ratio")
-    axes = [] if filters is None else _filter_axes(**filters)
+    axes,slopes = ([],None) if filters is None else _filter_axes(len(runs),lo,**filters)
     ratio_ports = [channels[0]+2,channels[1]+2,0]
     frequencies = [run["frequency_Hz"] for run in runs]
 
@@ -275,11 +295,22 @@ def _loaded(runs, *, rod, channels, gain_ratio, resolution_gain, delay_s, rate_p
                 return None
             x,y,r = disks[index]
             ratio = complex(x,y)
+            gain,dg,gmax = mid[2],radii[2],box[2][1]
             if axes:
-                scale,width = _filter_disk(f,mid[3:],radii[3:],box[3][0])
+                times,dt,minimum = mid[3:5],radii[3:5],box[3][0]
+                if slopes is not None:
+                    slope = slopes[index]
+                    # Enclose the affine image of this one shared drift cell.
+                    gain += slope[0]*mid[5]
+                    dg += abs(slope[0])*radii[5]
+                    gmax = gain+dg
+                    times = times+slope[1:]*mid[5]
+                    dt = dt+abs(slope[1:])*radii[5]
+                    minimum = max(0.,times[0]-dt[0])
+                scale,width = _filter_disk(f,times,dt,minimum)
                 r = abs(scale)*r+width*(abs(ratio)+r)
                 ratio *= scale
-            return ratio*mid[2]*np.exp(2j*pi*f*mid[0]),r*box[2][1],radii[2]/mid[2]
+            return ratio*gain*np.exp(2j*pi*f*mid[0]),r*gmax,dg/gain
 
         return _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,
                       "gain_ratio",(lo,hi),_positive(resolution_gain),coarse=coarse,axes=axes)
