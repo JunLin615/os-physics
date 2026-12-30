@@ -2980,3 +2980,42 @@ stored trajectories. This does not select a damping model.
 32 步时有阻尼的层数变化量在整个窗宽带均低于 −3.896e−7 nrad。
 与无阻尼层数变化量之差在 1.5 µs 宽时穿零六次。前述换号消失
 依赖所选阻尼参数和已存轨迹，不能据此选定阻尼模型。
+
+### Isolating the two Rayleigh terms / 分离两项瑞利阻尼
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.fixture_pulse_exposure mechanical_layers --substeps 8 --alpha-per-s 635.18 > ../mass32.json
+python -m benchmarks.fixture_pulse_exposure mechanical_layers --substeps 8 --beta-s 1.02558e-6 > ../stiff32.json
+python -m benchmarks.fixture_gate_loss ../mechanical32.json ../damped32.json 0 4e-6 1.5e-6 1e-6 1.9e-6 --components ../mass32.json ../stiff32.json
+for f in ../mass32.json ../stiff32.json; do
+  python -m benchmarks.fixture_gate_zeros "$f" 0 4e-6 1.5e-6 --contrast space_at_fine_time
+  python -m benchmarks.fixture_gate_width "$f" 0 4e-6 1e-6 1.9e-6 --contrast space_at_fine_time
+done
+```
+
+Use the undamped and combined trials above. Repeat with mass damping
+alone and bulk stiffness damping alone. At fixed time resolution let D
+be the mechanical layer increment in the pulsed tilt response. Report
+the separate changes from D(0,0) and the interaction
+D(α,β)−D(α,0)−D(0,β)+D(0,0). Form each contrast at a common trigger
+before optimizing. Subtract stored knot angles and rates as exact
+rationals and reject mismatched component settings or paired knots.
+
+沿用上节无阻尼和两项共同施加的结果，分别单独施加质量阻尼及实体
+刚度阻尼。固定时间档，令 D 为脉冲倾角响应的力学层数变化量。分别
+报告相对 D(0,0) 的单项变化和上述交互项。各项按同一触发时刻作差
+后再求极值，按有理数精确扣减所存节点角度和角速度，拒绝参数或
+配对轨迹时间节点不一致的输入。
+
+At 32 steps the mass term alone retains four layer-effect crossings at
+1.5 µs. With the stiffness term alone D stays below −3.897e−7 nrad
+over the entire width band. The maximum interaction exceeds 1.408e−7
+nrad, larger than the largest absolute mass-only change (below 9.963e−8
+nrad). A small effect in isolation does not justify ignoring coupling.
+All bounds apply to the stored interpolants only.
+
+32 步时仅施加质量阻尼，1.5 µs 曝光仍有四次层数效应换号。仅施加刚度
+阻尼时 D 在整个窗宽带低于 −3.897e−7 nrad。交互最大值超过 1.408e−7
+nrad，大于单独改变质量阻尼的最大绝对影响（小于 9.963e−8 nrad）。
+单项影响小仍须检查耦合。以上只包围所存插值。
