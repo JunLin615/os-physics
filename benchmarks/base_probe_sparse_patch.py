@@ -83,7 +83,7 @@ def audit(K, M, square, modes, solve_mass):
                 nearest_upper_gap_ratio=float(dual[-1]/(square[-1]-shift)))
 
 
-def study(n, count=9, offsets=(0., .01531, .06162), *, check_cut=False, per_ms=None):
+def study(n, count=9, offsets=(0., .01531, .06162), *, check_cut=False, per_ms=None, defect=False):
     data = case([2, 1, 1], "")
     probe = data["relative_probes"]["side"]
     drive = acceleration_drive(data["times_s"], data["acceleration_logs"], 3)
@@ -155,6 +155,12 @@ def study(n, count=9, offsets=(0., .01531, .06162), *, check_cut=False, per_ms=N
     local = window_bounds(windows, times[:-1], amplitudes, omitted,
                           data["mass_per_s"], data["stiffness_s"])
     extra_fields = {}
+    if defect:
+        from .base_probe_sparse_defect import estimate
+        extra_fields["defect"] = estimate(
+            M, K, mass_lu.solve, lu.solve, read, forcing, times, square, modes, force,
+            static[:, 1:], lagged[:, 1:], data["mass_per_s"], data["stiffness_s"],
+            np.diff(np.asarray(probe["windows_s"]))[:, 0])
     if per_ms is not None:
         retained = allowances(square, read @ modes, force, np.diff(ends)[:, 0]*dt, dt)
         # The correction is a sum of filtered ramps and steps. Their second
