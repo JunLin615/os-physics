@@ -10,7 +10,7 @@ from .sensor_log import reduce_logs
 from .transfer import _project
 
 
-def _means(windows, times, force, q, velocity, square, decay, tau):
+def _means(windows, times, force, q, velocity, square, decay, tau, endpoints=None):
     """Integrate each modal displacement locally, restarting the area at a gate edge."""
     means = np.zeros((len(windows), len(square)))
     filtered = np.zeros_like(means)
@@ -34,6 +34,12 @@ def _means(windows, times, force, q, velocity, square, decay, tau):
                     state = expm(operator*(left-times[i])) @ state
                     state[4::2] = 0.
                 end = expm(operator*(right-left)) @ state
+                if endpoints is not None:
+                    index = 0 if tau is None else 5
+                    if left == a:
+                        endpoints[row, 0, j] = state[index]
+                    if right == b:
+                        endpoints[row, 1, j] = end[index]
                 means[row, j] += end[4]
                 filtered[row, j] += end[-1]
     if not np.isfinite([means, filtered]).all():
@@ -110,6 +116,25 @@ def _lag_bounds(windows, times, force, square, decay, projection, initial):
     return dict(first_m_s=list(map(float, speed)), second_m_s2=list(map(float, curvature)))
 
 
+def _window_bounds(windows, times, force, square, decay, projection, predicted,
+                   endpoints, tau, initial):
+    """Linearize a variable-width mean, bounding curvature throughout the history."""
+    edges = endpoints @ projection
+    impulse, peak = _forcing(times, force, times[-1])
+    weights = np.abs(projection)
+    speed = weights @ impulse
+    acceleration = weights @ (peak+(decay+np.sqrt(square))*impulse)
+    if tau is not None:
+        edges += initial*np.exp(-windows/tau)
+        acceleration = min(acceleration, 2*speed/tau)+abs(initial)/tau/tau
+        speed += abs(initial)/tau
+    derivatives = (edges-predicted[:, None])*[-1., 1.]/np.diff(windows)
+    if not np.isfinite([speed, acceleration]).all() or not np.isfinite(derivatives).all():
+        raise ArithmeticError("nonfinite window sensitivity")
+    return dict(endpoint_derivatives_m_s=derivatives.tolist(), speed_m_s=float(speed),
+                acceleration_m_s2=float(acceleration))
+
+
 def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, tail):
     """Preserve every admissible exterior projection, including empty and tied sets."""
     if not isinstance(probes, dict) or not probes:
@@ -122,8 +147,11 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
         if not isinstance(spec, dict) or spec.get("frame") != structure["frame"]:
             raise ValueError(f"probe {name} must use the structure frame")
         if set(spec)-{"point_m", "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
-                      "truncation_bound"}:
+                      "truncation_bound", "window_bounds"}:
             raise ValueError(f"unknown probe fields for {name}")
+        window_bounds = spec.get("window_bounds", False)
+        if type(window_bounds) is not bool:
+            raise ValueError("window_bounds must be boolean")
         truncation = spec.get("truncation_bound", False)
         if type(truncation) is not bool:
             raise ValueError("truncation_bound must be boolean")
@@ -143,7 +171,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                    windows_s=windows.tolist(), coverage=coverage, candidates=candidates)
         if "log" in spec:
             row["log"] = reduce_logs(windows, {name: spec["log"]})[name]
-        tau, initial, lag_bounds = None, 0., False
+        tau, initial, lag_bounds, y0 = None, 0., False, 0.
         if "readout" in spec:
             options = spec["readout"]
             if (not isinstance(options, dict)
@@ -161,7 +189,8 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             initial = y0*np.exp(-windows[:, 0]/tau)*(-np.expm1(-width)/width)
             row["readout"] = dict(tau_s=tau, initial_m=y0)
         if candidates:
-            raw, means = _means(windows, times, force, q, velocity, square, decay, tau)
+            endpoints = np.empty((*windows.shape, len(square))) if window_bounds else None
+            raw, means = _means(windows, times, force, q, velocity, square, decay, tau, endpoints)
             for candidate in candidates:
                 shape = phi.reshape(-1, 3, len(square))[candidate["vertices"]]
                 projection = np.einsum("i,j,ijk->k", candidate["weights"], axis, shape)
@@ -171,6 +200,10 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                 if tau is not None:
                     candidate["unfiltered_m"] = (raw @ projection).tolist()
                 candidate["predicted_m"] = predicted.tolist()
+                if window_bounds:
+                    candidate["window_bounds"] = _window_bounds(
+                        windows, times, force, square, decay, projection, predicted,
+                        endpoints, tau, y0)
                 if lag_bounds:
                     candidate["lag_bounds"] = _lag_bounds(windows, times, force, square,
                                                           decay, projection, y0)
