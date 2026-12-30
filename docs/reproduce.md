@@ -894,3 +894,27 @@ singular values and propagated uncertainties.
 记录可能较大。#814 两个 SciPy 版本的初始残差和雅可比一致，下一步两个
 坐标改变，对数漂移增益差最大约 6.94 × 10⁻¹⁸。同为七次求值且终止状态相同。
 单换 NumPy 时七次求值完全一致，奇异值和传播后的不确定度仍有变化。
+
+### Which change crosses 3.9 microstrain? / 哪项变化跨过 3.9 微应变？
+
+Run `python -m benchmarks.replay_axial --steps 32` and repeat with 64
+and 128. The synthetic unit tetrahedron has a 20 kg free axial mass,
+240 kN/m stiffness and a 50 kg base participation load coefficient.
+Advance each linear acceleration segment from the preceding displacement
+and velocity by an affine particular solution plus a damped sinusoid.
+The first pulse strain energy is about 1.808182665560561 µJ.
+
+For the separate constant drive, filter both the exact cosine response
+and its piecewise linear interpolant before sampling. The absolute
+asynchronous mean difference is 3.867594 µstrain in continuous time.
+At 32 steps it is 3.909595 µstrain in both #814 environments, above an
+illustrative 3.9 limit. At 64 and 128 steps it is 3.869384 and 3.870316.
+The interpolation error is nonmonotone. This calculation keeps the
+spatial model fixed. The continuous result is not a continuum-solid test.
+
+单位四面体的轴向等效质量为 20 kg，刚度 240 kN/m，基座加速度载荷系数为
+50 kg。分段线性激励用仿射特解和阻尼正弦解逐段衔接。脉冲首步应变能约
+1.808182665560561 µJ。另对恒加速度，分别滤波连续解和线性插值，再按两组
+时刻采样。示值差绝对值连续解约 3.867594 微应变，两环境 32 步均为
+3.909595，跨过示例门槛 3.9。64 和 128 步分别为 3.869384 和 3.870316，
+插值误差并不单调。只对固定空间离散核对时间误差。
