@@ -463,3 +463,34 @@ f=0.125、0.25 时分别超浴 0.118、0.575 K。两个暖初猜均在 f=0.375
 处的 0.326157，最大节点残差小于 2e−12 J。端点保留 1e−10 的浮点
 容差。采样提示折返，未定位精确折点或排除其他暖根。隐式解列不能
 证明实际加热可达。
+
+### Restart the first untied interval / 从冷态重算非等温首段
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.shoe_face_replay
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.shoe_face_replay --relaxation .5
+```
+
+Start all eight nodes at 300 K and use the three 2.5 s endpoints
+only as first trial fields. Use the native solver for 1, 2 and 4
+equal steps with a 320 K bath. Recompute the eight nodal balances
+by dense mechanics. Also insert the arithmetic midpoint of each step,
+recover its contact and stress, and test both half balances in joules.
+The straight path is a diagnostic. The separate refined solves are
+free to change it.
+
+At either relaxation the two warm single steps import 12.400 and
+18.258 J. Their largest absolute local residuals are below 1e−12 J.
+The straight paths leave half-step defects of 2.164 and 3.489 J,
+with midpoint contact areas 0 and 10.075 mm² respectively. The refined
+runs import zero heat and stay within 1e−9 K of the detached constant
+solution. This continuous solution follows directly from the open
+gap, zero gradients and zero stress change. The test checks synthetic
+branch selection on this mesh. It cannot exclude other discrete roots.
+
+各次从八节点 300 K 出发，三组末温只作首步初猜。主求解器分别走一、
+二、四步。稠密力学另算逐节点热账，并在每步两端的算术中点重算接触
+和应力，检验两段能量。两种松弛下一步暖根吸热 12.400 和 18.258 J，
+逐节点余量小于 1e−12 J，但沿直线插值的半步余量达 2.164 和 3.489 J。
+独立细分则均无吸热，回到开隙、无温差、无应力变化的恒定冷解。
+仅检验该合成网格上的选根，无法排除其他离散根。
