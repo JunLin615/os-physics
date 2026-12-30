@@ -27,11 +27,18 @@ def square_kernel(m, modes):
 
 
 def transfer(source, m, modes, separation=1e-6):
+    starts = (remap(np.array(seed["temperature_K"]).reshape(2, 2), 2*m)
+              for seed in source["candidates"])
+    return solve_starts(m, modes, source["watts"], starts, separation)
+
+
+def solve_starts(m, modes, watts, starts, separation=1e-6):
+    if not 0 < watts < np.inf:
+        raise ValueError("positive finite watts required")
     if not 0 < separation < np.inf:
         raise ValueError("positive finite field separation required")
     n = 2*m
     G = square_kernel(m, modes)
-    watts = source["watts"]
     grid = np.arange(n*n).reshape(n, n)
     unique, index = np.unique(np.minimum(grid, grid[::-1, ::-1].T).ravel(), return_inverse=True)
     I = np.eye(len(unique))
@@ -44,11 +51,15 @@ def transfer(source, m, modes, separation=1e-6):
         q, slope = film(T)
         return T-300.-H @ q, I-H*slope
 
-    for j, seed in enumerate(source["candidates"]):
-        initial = remap(np.array(seed["temperature_K"]).reshape(2, 2), n)
+    for j, initial in enumerate(starts):
         row = dict(source=j)
         trials.append(row)
         try:
+            initial = np.asarray(initial, float)
+            if initial.shape != (n, n) or not np.isfinite(initial).all():
+                raise ValueError("finite square temperature seed required")
+            if abs(initial-initial[::-1, ::-1].T).max() > 1e-7:
+                raise ValueError("seed violates prism diagonal")
             fit = root(residual, initial.ravel()[unique], jac=True, tol=1e-11)
             T = fit.x[index]
             error = float(abs(T-300.-watts*G @ film(T)[0]).max())
