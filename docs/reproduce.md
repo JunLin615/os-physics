@@ -858,6 +858,17 @@ different environment metadata changes numerical tolerances.
 所记录的十进制格式。实际并发数、链接库与处理器指令分派仍可能不同。
 旧记录保留原环境字段，不因缺项或差异改变容差。
 
+The optional `linear_algebra_build` reports BLAS and LAPACK build names
+and versions separately for NumPy and SciPy. Null denotes missing or
+unrecognized metadata. A generic blas declaration may resolve to a
+different provider at runtime. Paths, full build logs and flags are
+excluded. Compare these hints before exchanging frozen fields.
+
+可选字段 linear_algebra_build 分别记录 NumPy 和 SciPy 构建时声明的
+BLAS、LAPACK 名称与版本，缺失或无法识别时为 null。通用 blas 名称
+在运行时可能指向不同实现。不保存路径、完整构建日志或编译选项。
+交换冻结字段前可先比较这些线索。
+
 ### Check leakage independently / 独立核查泄漏增益
 
 Run `python -m benchmarks.replay_leakage ../records/modal_design.json --digits 60`
