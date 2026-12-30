@@ -565,13 +565,22 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                     from .base_probe_sweep import envelope, functionals, readings
                     path = candidate["sweep"]
                     readings(path, phi, axis, means, initial)
-                    if truncation or correction or "delay_knots_s" in spec:
+                    if (truncation or correction or "delay_knots_s" in spec
+                            or "response_weight_controls" in path):
                         shifts = delays if "delay_knots_s" in spec else np.array([0.])
+                        points = functionals(path)
+                        nominal = len(points)
+                        if "response_weight_controls" in path:
+                            points.extend(functionals(path, profile=True))
                         samples = _delay_samples(
-                            shifts, functionals(path), windows, times, force, q, velocity,
+                            shifts, points, windows, times, force, q, velocity,
                             square, decay, phi, axis, tau, y0,
                             tail if truncation or correction else None, correction)
-                        path["envelope"] = envelope(shifts, *samples)
+                        path["envelope"] = envelope(shifts, *(x[:nominal] for x in samples))
+                        if len(points) > nominal:
+                            path["response_envelope"] = envelope(
+                                shifts, *(x[nominal:] for x in samples),
+                                profile=(row["response_uv"], candidate["response_basis"]))
                 if "response_basis" in candidate:
                     candidate["response_range_m"] = sensitivity_range(
                         row["response_uv"], candidate["response_basis"], phi, axis, means, initial)

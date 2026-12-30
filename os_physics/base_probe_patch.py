@@ -165,7 +165,8 @@ def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None, slide
     slide = _slide(projected, faces, square, slide_uv) if slide_uv is not None else None
     if sweep_uv is not None:
         from .base_probe_sweep import sweep
-        path = sweep(projected, faces, square, profile, sweep_uv)
+        path = sweep(projected, faces, square, profile, sweep_uv,
+                     profile is not None and "lower" in response_uv)
     weights = defaultdict(Fraction)
     basis = defaultdict(lambda: defaultdict(Fraction))
     covered = Fraction()

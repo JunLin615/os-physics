@@ -81,3 +81,40 @@ class Sweep(unittest.TestCase):
         envelope = direct["relative_probes"]["side"]["candidates"][0]["sweep"]["envelope"]
         for key in ("retained", "all_modes"):
             np.testing.assert_array_equal(envelope[key]["endpoint_change_m"], np.zeros((3, 2)))
+
+    def test_profile_and_time_with_one_table_at_both_ends(self):
+        data = request(1, True)
+        probe = data["relative_probes"]["side"]
+        table = probe["response_uv"]
+        table["lower"] = [[0., .1], [0., 1.]]
+        table["values"] = [[1., .5], [.25, 2.]]
+        table["upper"] = [[1., 1.], [1., 4.]]
+        probe.update(delay_knots_s=[-50.e-6, 50.e-6])
+
+        def read():
+            return run(data, "base_history")["relative_probes"]["side"]["candidates"][0]["sweep"]
+
+        result = read()["response_envelope"]["retained"]
+        del probe["delay_knots_s"], table["lower"], table["upper"]
+        table["values"] = [[.5, .9], [.1, 3.]]
+        probe["windows_s"] = (np.asarray(probe["windows_s"])-21.e-6).tolist()
+        sample = np.asarray(read()["controls_m"])
+        lo, hi = np.asarray(result["range_m"]).T
+        self.assertTrue(np.all((lo <= sample) & (sample <= hi)))
+        delta = sample[-1, -1]-sample[0, 0]
+        low, high = np.asarray(result["endpoint_change_m"]).T
+        self.assertTrue(np.all((low <= delta) & (delta <= high)))
+        self.assertLess(high[0]-low[0], hi[0]-lo[0])
+
+    def test_profile_contrast_independent_on_one_face(self):
+        from benchmarks.base_probe_calibration import calibrated
+
+        data = calibrated()
+        probe = data["relative_probes"]["side"]
+        probe.update(sweep_uv=[.1, .1], truncation_bound=True)
+        data["count"] = 2
+        path = run(data, "base_history")["relative_probes"]["side"]["candidates"][0]["sweep"]
+        for key in ("retained", "all_modes"):
+            np.testing.assert_allclose(path["response_envelope"][key]["endpoint_change_m"],
+                                       path["envelope"][key]["endpoint_change_m"],
+                                       atol=1.e-18, rtol=0.)
