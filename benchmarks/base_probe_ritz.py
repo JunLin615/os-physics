@@ -33,6 +33,11 @@ def assemble(p):
         loads.append(w @ values)
         factors.append((values, deriv, w))
 
+    return forms(factors, loads)
+
+
+def forms(factors, loads):
+    """Tensor mass, elastic and inertial blocks for the synthetic support."""
     def gram(i, j):
         return product(*(pair[int(k == i)].T @ (pair[2][:, None]*pair[int(k == j)])
                          for k, pair in enumerate(factors)))
