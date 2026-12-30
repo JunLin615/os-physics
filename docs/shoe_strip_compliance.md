@@ -615,3 +615,43 @@ common-footprint calculation. Similar end loads leave the work open.
 183 个承压样点中 117 个曾进入，末态合计额度 0.06154343 N。合量余量降到
 0.177 µN，自由节点残差低于 1e−10 N。相较共同覆盖区，路径插值和积分
 规则也改变了。末态力相近仍不能判定耗散。
+
+## Where was work done? · 耗散发生在哪里？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_partner_work
+python -Werror -m unittest test_partner_work test_partner_full test_contact_trace
+```
+
+Call `sources(rows[:j+1], share=.5)` for leg j (first leg j=1).
+Extend the force samples on the current positive overlap by the
+nonpositive overlap and by the uncovered part of the shoe. Split
+these regions at previous boundary lines too. Replay every path from
+the preload, count only the last leg. by_end_J groups work by where
+the material finished. mean_slip_m averages accumulated plastic travel
+over the reference area. For unit heat conversion, shoe_J and platen_J
+are nodal sources after splitting work. Each surface uses its own
+material coordinates. edge_storage_J lists tangential energy carried
+across edges separately. The heat from detachment is unknown.
+
+第 j 程传入前 j+1 个状态。在当前承压积分点之外补齐当前非承压覆盖区
+与域外区，也按历次边界切分。逐点从预载回放，只累计末程。按终点状态
+分类汇总耗散，按参考面积平均累计塑性滑移距离。假定摩擦耗散全转热，
+按分配比例分别输出两侧材料节点热源。边缘切向储能单列，脱离热未知。
+
+On the synthetic rocking stroke, points that end open or outside
+contribute 0.58017 and 0.65414 µJ of the 151.76749 µJ outward loss.
+The return loss is 149.93678 µJ after reset and 149.91274 µJ after
+carry, despite practically identical end forces. Mean return slip
+is 8.22196 versus 8.22131 µm. The carried entry storage is 12.055 nJ.
+These numbers still depend on the quadrature. unresolved_cap_N
+reports any final shear budget where a clipped active sample finishes
+off-chart in the temporal reconstruction. Such an inconsistency still
+blocks equilibrium. This budget does not bound work errors.
+
+合成去程共耗散 151.76749 µJ，其中末态开离、域外点贡献 0.58017 和
+0.65414 µJ。尽管末力极接近，清零与继承的回程耗散分别为 149.93678、
+149.91274 µJ，平均滑移 8.22196 和 8.22131 µm。继承时带入切向储能
+12.055 nJ。结果依赖积分规则。若裁切承压样点按时间重建在终点出界，
+单列其末态剪力额度，平衡计算仍拒绝此类冲突。该额度不能约束功误差。
