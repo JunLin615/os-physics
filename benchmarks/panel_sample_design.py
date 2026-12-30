@@ -82,3 +82,43 @@ def holdout_margin(fixed, prediction_rows, times, holdout_s):
         return dict(result, unresolved="retained set infeasible or no verified holdout optimum")
     return dict(result, extra_radius_K=_range([fit[-1]]), exact_extra_radius_K=str(fit[-1]),
                 conditionally_separated=fit[-1] > 0)
+
+
+def observed_holdout(fixed, prediction_rows, times, models, radii, observations_K):
+    """Minimum extra K radius needed for specified held-out temperature changes."""
+    times = tuple(times)
+    if (not observations_K or not set(observations_K) <= set(times)
+            or len(set(times)) != len(times) or not prediction_rows
+            or len(prediction_rows) % len(times) or not models
+            or any(not abs(x) < float("inf") for x in observations_K.values())):
+        raise ValueError("need finite observations at distinct pulse times and complete rows")
+    training = list(fixed)
+    training.extend(row for i, row in enumerate(prediction_rows)
+                    if times[i % len(times)] not in observations_K)
+    if any(v[-1] for v, _ in training):
+        raise ValueError("reserve the last variable for the holdout radius")
+    groups = []
+    for grids, errors in zip(models, radii, strict=True):
+        if not grids or len(errors) != len(times):
+            raise ValueError("need grids and one radius per time")
+        rows = []
+        for grid in grids:
+            for t, v, radius in zip(times, grid, errors, strict=True):
+                if t not in observations_K:
+                    continue
+                if v[-1] or not 0 <= radius < float("inf"):
+                    raise ValueError("need unused final coefficient and nonnegative finite radius")
+                for sign in (-1, 1):
+                    rows.append(([sign*x for x in v[:-1]]+[-1],
+                                 F(radius)+sign*F(observations_K[t])))
+        groups.append(rows)
+
+    def evaluate(rows):
+        fit = optimize(training+rows, 128)
+        if fit is None:
+            return dict(unresolved="retained set infeasible or no verified optimum")
+        return dict(extra_radius_K=_range([fit[-1]]), excluded=fit[-1] > 0)
+
+    return dict(observed_change_K=[dict(time_s=t, value_K=x) for t, x in observations_K.items()],
+                by_hypothesis=[evaluate(rows) for rows in groups],
+                together=evaluate([row for group in groups for row in group]))
