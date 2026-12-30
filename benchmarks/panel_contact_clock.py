@@ -59,15 +59,28 @@ def study(record, contrasts=(.51, .49), *, q2=None, ny=64, nz=32, cells=256,
     return dict(result, pulse=data)
 
 
-if __name__ == "__main__":
+def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("file")
     p.add_argument("--contrasts", type=float, nargs=2, default=[.51, .49])
-    p.add_argument("--q2", type=int, nargs=3)
+    grid = p.add_mutually_exclusive_group()
+    grid.add_argument("--q2", type=int, nargs=3)
+    grid.add_argument("--modes", type=int, nargs=2, metavar=("Y", "Z"),
+                      help="cosine counts with distributed wire (default 64 32)")
+    p.add_argument("--wire-cells", type=int, help="P1 wire elements with the Q2 panel (default 256)")
     p.add_argument("--jitter", type=float, default=.000009)
     p.add_argument("--clock", type=float, default=.00001)
-    args = p.parse_args()
+    args = p.parse_args(argv)
+    if args.wire_cells is not None and (not args.q2 or args.wire_cells < 1):
+        p.error("--wire-cells requires a positive count and --q2")
+    ny, nz = args.modes or (64, 32)
+    if ny < 2 or nz < 1:
+        p.error("need at least two y modes and one z mode")
     with open(args.file, encoding="utf8") as stream:
         result = study(json.load(stream), args.contrasts, q2=args.q2,
-                       jitter=args.jitter, clock=args.clock)
+                       jitter=args.jitter, clock=args.clock, ny=ny, nz=nz, cells=args.wire_cells or 256)
     print(json.dumps(result, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

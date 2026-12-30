@@ -3062,3 +3062,25 @@ No spatial or temporal discretization error is included.
 非负值给出附加半径修补量及松弛间隙上界。若保留条件失效，仅保留下界
 并标记上界未决。区间针对恢复平方根条件且沿用原舍入系数的模型，仅
 评估切线近似，未计时空离散误差。
+
+### Fixed calibration data across refinements / 固定校准数据加密
+
+Reuse `cal.json` from the joint readout example without changing the
+observations. Refine the transverse modes and the P1 wire separately.
+
+```sh
+python -m benchmarks.panel_contact_clock cal.json --modes 80 40 > modal80.json
+python -m benchmarks.panel_contact_clock cal.json --q2 16 40 16 --wire-cells 512 > wire512.json
+```
+
+Keep the other record fixed in `panel_common_calibration` and
+`panel_joint_readout`, regenerating the common calibration for each
+pair. The default counts are 64 by 32 modes and 256 wire cells on
+the Q2 path. The modal path uses distributed wire admittance.
+Preserve skipped fits. The comparison does not bound the continuum
+error or the inverse-transform error.
+
+复用原校准观测，分别细化横向模态数和 P1 导线单元数。另一记录保持原样，
+每对先重算共用校准，再做联合读数研究。模态路径默认 64×32 项并用分布
+导纳，Q2 板路径默认导线 256 格。保留跳过的拟合。差值不能作为连续体
+或逆变换误差上界。
