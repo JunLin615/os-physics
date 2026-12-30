@@ -2036,3 +2036,32 @@ conversion 指新增耗散的转热比例。仅适用相对运动对热斑可忽
 `python -m unittest discover -s tests -p test_release_heat.py` checks
 a 6.25 µJ synthetic release with 2.5 µJ per body and 1.25 µJ unconverted.
 合成对照释放 6.25 µJ，两体各得 2.5 µJ，余 1.25 µJ 未转热。
+
+#### Resistance and pulse shape / 热阻和脉冲形状
+
+Run `python -m benchmarks.release_resistance`. Keep the local half spaces,
+place the heat at a massless interface and insert constant areal resistances
+R between it and each solid. With Laplace impedances Z = R + 1/(e√s),
+side A takes ZB/(ZA+ZB). Its unit-step response is
+H(t) = f + (g−f) erfcx((1/eA+1/eB)√t/(RA+RB)), with ideal share f and
+initial share g = RB/(RA+RB). Integrate H(Tx) over x = 0…1 for constant
+power to separation T. Weight by 2x for linearly falling power, from
+superposing step decrements. This latter case fits fixed displacement
+with shear at the cap and a cap declining linearly to zero.
+
+Synthetic eA,eB = 3000,1000 in SI and RA,RB = 3e−5,1e−5 m² K/W.
+At 1 ms equal-energy pulses give
+A fractions 0.478803 constant and 0.509410 falling, reversing which
+partner takes more. Ideal contact gives 0.75. The quadrature estimate
+concerns the kernel only. No temperature-dependent resistance, subsequent
+exchange, measured release profile or feedback. Check the two 1 ms
+cases by independent Laplace inversion in test_release_resistance.py.
+
+保持局部半无限体假设，在无热容发热界面至两体之间各加恒定面热阻。
+拉普拉斯阻抗 Z = R + 1/(e√s)，A 侧取 ZB/(ZA+ZB)。阶跃响应 H(Tx)
+对归一化滞后 x 从 0 至 1 积分为恒功率累计份额。线性降至零的功率
+用逐步扣减阶跃叠加，积分权为 2x，适用于位移固定、初剪达限且
+摩擦上限线性降至零的情形。合成热惯量 3000、1000，面热阻 3e−5、
+1e−5 m² K/W，1 ms 同能量恒功率与递减功率的 A 侧份额为 0.478803、
+0.509410，受热较多一侧反转，理想接触则为 0.75。用独立拉普拉斯
+反演核对。求积估计仅针对核积分，无温变热阻、后续交换、实测或反馈。
