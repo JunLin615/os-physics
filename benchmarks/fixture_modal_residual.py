@@ -8,8 +8,8 @@ from scipy.sparse.linalg import splu
 from benchmarks.fixture_sensors import direct, fit, footprints, study
 
 
-def discrepancy(field, loads, q, reference, w, alpha, beta):
-    """Separate a measured output difference using extended residual evaluation."""
+def _action(field, w, alpha, beta):
+    """Return an extended precision apply for the stored matrices."""
     # Reapply the stored real matrices separately. This also catches rounding
     # during sparse pencil assembly and during projection into the reduced basis.
     mass, bulk, tangent = (field[k+"_free"] for k in ("mass", "bulk", "tangent"))
@@ -19,6 +19,29 @@ def discrepancy(field, loads, q, reference, w, alpha, beta):
         mx = m@x
         return k@x-w*w*mx+1j*w*(alpha*mx+beta*(b@x))
 
+    return apply
+
+
+def refine(field, loads, reference, w, alpha, beta, iterations):
+    """Use a double LU preconditioner, accumulating corrections in long double."""
+    apply = _action(field, w, alpha, beta)
+    mass, bulk, tangent = (field[k+"_free"] for k in ("mass", "bulk", "tangent"))
+    pencil = tangent-w**2*mass+1j*w*(alpha*mass+beta*bulk)
+    factor = splu(pencil.tocsc())
+    u = np.array(reference, dtype=np.clongdouble, copy=True)
+    rows = []
+    for step in range(iterations+1):
+        residual = loads[:, 0]-apply(u)
+        rows.append(dict(step=step, residual_N=float(np.linalg.norm(residual)),
+                         change_m_N=abs(loads.T@(u-reference)).astype(float).tolist()))
+        if step < iterations:
+            u += factor.solve(residual.astype(complex))
+    return u, rows
+
+
+def discrepancy(field, loads, q, reference, w, alpha, beta):
+    """Separate a measured output difference using extended residual evaluation."""
+    apply = _action(field, w, alpha, beta)
     z, u = np.asarray(q, np.clongdouble), np.asarray(reference, np.clongdouble)
     d = u-z[:, 0]
     direct_residual = loads[:, 0]-apply(u)
@@ -38,7 +61,7 @@ def discrepancy(field, loads, q, reference, w, alpha, beta):
                 direct=pack(direct_part), dual=pack(remainder), closure=pack(closure))
 
 
-def estimate(field, loads, count, hz, alpha, beta, enrich=0, *, reference=None):
+def estimate(field, loads, count, hz, alpha, beta, enrich=0, *, reference=None, refined=None):
     """Real load columns in free coordinates. Bound complex errors in exact arithmetic."""
     if not (0 < hz < np.inf and 0 < alpha < np.inf and 0 <= beta < np.inf
             and 1 <= count <= field["vectors"].shape[1]):
@@ -84,11 +107,18 @@ def estimate(field, loads, count, hz, alpha, beta, enrich=0, *, reference=None):
     radius = abs(correction)+np.hypot(1., gamma)*np.sqrt(squares[0])*np.sqrt(squares)
     details = {} if reference is None else dict(
         balance_m_N=discrepancy(field, loads, q, reference, w, alpha, beta))
+    if refined is not None:
+        balance = discrepancy(field, loads, q, refined, w, alpha, beta)
+        details.update(refined_balance_m_N=balance, refined_outside_radius=np.flatnonzero(
+            np.greater(balance["difference"]["magnitude"], radius)).tolist())
     return dict(**details, dimension=v.shape[1], real_m_N=response.real.tolist(), imag_m_N=response.imag.tolist(),
                 radius_m_N=radius.tolist(), orthogonality_m_N=abs(correction).tolist())
 
 
-def check(factor=1, counts=(6, 12), frequencies=(10000., 20000.), alpha=635.18, beta=1.02558e-6, enrich=0):
+def check(factor=1, counts=(6, 12), frequencies=(10000., 20000.), alpha=635.18, beta=1.02558e-6,
+          enrich=0, iterations=0):
+    if type(iterations) is not int or iterations < 0:
+        raise ValueError("nonnegative iteration count required")
     run = study("P1", 2, 2, factor, factor, trilinear=True, heater_W=1.e-5,
                 include_temperature=True, cut_order=12)
     field = {}
@@ -103,10 +133,19 @@ def check(factor=1, counts=(6, 12), frequencies=(10000., 20000.), alpha=635.18, 
     solutions = []
     ref = direct(field, None, frequencies, alpha, beta, footprints_z=weights, solutions=solutions)
     rows = []
+    if iterations:
+        ref["refinements"] = []
     for i, hz in enumerate(frequencies):
+        refined = None
+        if iterations and "unresolved" not in ref:
+            try:
+                refined, history = refine(field, loads, solutions[i], 2*np.pi*hz, alpha, beta, iterations)
+                ref["refinements"].append(dict(frequency_Hz=hz, history=history))
+            except RuntimeError as exc:
+                ref["refinements"].append(dict(frequency_Hz=hz, unresolved=str(exc)))
         for k in counts:
             row = estimate(field, loads, k, hz, alpha, beta, enrich,
-                           reference=None if "unresolved" in ref else solutions[i])
+                           reference=None if "unresolved" in ref else solutions[i], refined=refined)
             if "unresolved" not in row and "unresolved" not in ref:
                 row["direct_difference_m_N"] = np.hypot(*(
                     np.subtract(row[key], ref[key][i]) for key in ("real_m_N", "imag_m_N"))).tolist()
@@ -121,6 +160,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--factor", type=int, default=1)
     p.add_argument("--enrich", type=int, default=0)
+    p.add_argument("--iterations", type=int, default=0)
     p.add_argument("--counts", type=int, nargs="+", default=[6, 12])
     p.add_argument("--frequencies", type=float, nargs="+", default=[10000., 20000.])
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))

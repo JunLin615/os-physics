@@ -3383,3 +3383,37 @@ dual，复数相加，closure 保留有符号余差。有效位 64 位、维数 
 总差幅值分别为 1.010e−10、6.197e−9 nm/N，闭合差幅值小于
 1.3e−12 nm/N。全阶数值参照的贡献不可忽略。只诊断已存解，未作定向
 舍入，其他平台的长双精度未必加宽。
+
+### Correct the full field / 修正全阶场
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_modal_residual --factor 2 --enrich 2 --iterations 3
+```
+
+Keep the original comparison. Separately apply three corrections to
+the full solution. Form each residual f₀−Au in complex long double as
+above, solve for a correction using a double precision sparse LU,
+and accumulate in complex long double. Inspect direct.refinements for
+the residual norm and magnitude of change relative to step zero at
+each patch. The refined balance uses the stored displacement difference
+before projection. The stopping count is fixed. Residuals can increase.
+
+保留原对照，另对全阶解修正三次。用上述复长双精度计算 f₀−Au，
+双精度稀疏 LU 求修正，复长双精度累加。direct.refinements 给出
+残差范数和各面域相对初始值的改变量幅值。修正后的分解先算存储位移
+差再投影。次数固定，残差可能回升。
+
+Synthetic 24-dimensional reduction, 64 significand bits for residuals.
+At 10 and 20 kHz the full residual norms fell from 2.39e−13 and
+2.69e−12 N to 1.15e−16 and 1.16e−15 N. Driven differences dropped from
+9.85e−11 and 1.30e−8 nm/N to 1.51e−11 and 5.49e−9 nm/N. **All three
+patches at both frequencies still exceed the original estimates**.
+The raw differences also changed relative to the prior run. This
+does not account for rounding in the reduced residual or its bound.
+
+合成降阶维数 24，残差有效位 64。10、20 kHz 全阶残差范数从
+2.39e−13、2.69e−12 N 降至 1.15e−16、1.16e−15 N。受载区差值
+从 9.85e−11、1.30e−8 nm/N 降至 1.51e−11、5.49e−9 nm/N。
+两频点三面域仍均超出原估计。未经修正的差值相对前次也发生变化。
+尚未计入降阶残差及估计值计算中的舍入误差。
