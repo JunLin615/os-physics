@@ -6138,3 +6138,45 @@ t，沿用原余弦插值界，仅控制时间多项式。表前两行与原四�
 324 个自由度且节点位置相同，连接、求积与基函数仍影响结果。二阶
 在此例低于示例门槛。三阶轴向六格时，横向仅从四格增至六格反而增大
 误差。均为事后对照，不改变原主检验失败。
+
+### Exact mass and exact strain quadrature / 质量与应变积分
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_wave_quadrature
+```
+
+Keep 13×3×3 nodes and the same eighth pulse. In a degree-p element
+of length h only the top Legendre self-product in the line mass
+misses Lobatto exactness. Its quadrature norm squared q=h/p becomes
+h/(2p+1). With v the nodal polynomial times its weights, add
+(h/(2p+1)−q) vvᵀ/q² to the local mass. Gradient and derivative
+products are already exact. Apply this correction independently to
+the inertia and to undifferentiated directions in the strain energy.
+Include the prescribed nodes when computing rigid-translation loads.
+They remain the same in all four choices at fixed degree. Tests
+integrate a polynomial field's kinetic and strain forms analytically
+and compare diagonal rules against polynomial time propagation.
+
+| Degree 阶次 | Inertia 惯性 | Lobatto strain 应变 | Exact strain 精确应变积分 |
+|---|---|---|---|
+| 1 | Lobatto | 17.619 | 18.547 |
+| 1 | Exact | 34.613 | 24.381 |
+| 2 | Lobatto | 4.015 | 4.914 |
+| 2 | Exact | 21.151 | 10.627 |
+
+Peak three-axis gate error in nm. Subtract both single changes from
+the joint change **as vectors within each gate**. The largest such
+interaction is 18.920 and 15.696 nm respectively. At degree two,
+exact integration of both forms puts gate five above 10 nm although
+all other gates remain below. This isolates numerical choices on
+one used case. Exact integration leaves spatial approximation error.
+
+沿用第八次输入及 13×3×3 节点。一维质量阵中仅最高阶勒让德多项式
+自乘超出洛巴托精度，按上式作秩一修正，梯度与导数乘积已精确。
+对惯性和应变能中未求导方向分别切换积分。刚体平移载荷计入指定位移
+节点，同阶四种方案保持不变。另以解析多项式动能及应变能、多项式
+时间推进核查。表列三轴窗误差峰值，单位 nm。逐窗按向量取两项
+共同变化减去两个单项变化，最大交互范数分别为 18.920 和
+15.696 nm。二阶两项均精确时第五窗超 10 nm，其余低于门槛。
+精确求积仍有空间近似误差，保留第八次原失败。
