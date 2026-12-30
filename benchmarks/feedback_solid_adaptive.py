@@ -3,7 +3,11 @@ import numpy as np
 
 
 def refine(advance, initial, H, C, heat, duration, blocks, *, scales, observe,
-           tolerance, levels, attempts):
+           tolerance, levels, attempts, event=None, event_step_s=None):
+    """Optionally limit fine step spacing when either trial samples an event."""
+    if (event is None) != (event_step_s is None) or (
+            event is not None and (not callable(event) or not 0 < event_step_s < np.inf)):
+        raise ValueError("provide event function and positive finite event_step_s together")
     if type(blocks) is not int or blocks < 1 or type(levels) is not int or levels < 0:
         raise ValueError("positive blocks and nonnegative refinement levels required")
     if not 0 < tolerance < np.inf or not 0 < duration < np.inf:
@@ -32,7 +36,19 @@ def refine(advance, initial, H, C, heat, duration, blocks, *, scales, observe,
         except (RuntimeError, ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
             row["unresolved"] = str(exc)
         else:
-            if difference <= tolerance:
+            split = False
+            if event is not None:
+                hits = []
+                for history in histories:
+                    values = [float(event(state)) for state in (x, *history)]
+                    if not np.isfinite(values).all():
+                        raise ValueError("nonfinite event")
+                    hits.append(min(values) <= 0 <= max(values))
+                spacing = duration*(b-a)/(4*blocks)
+                split = any(hits) and spacing > event_step_s
+                row.update(coarse_hit=hits[0], fine_hit=hits[1],
+                           fine_step_s=spacing, event_split=split)
+            if difference <= tolerance and not split:
                 row.update(accepted=True, audit=info)
                 accepted.append(info)
                 for j, sample in enumerate(samples, start=1):

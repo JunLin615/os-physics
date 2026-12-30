@@ -25,7 +25,10 @@ def passages(times, data, threshold):
     return result
 
 
-def track(turn, duration, counts, method="exponential", tolerance=None, levels=6):
+def track(turn, duration, counts, method="exponential", tolerance=None, levels=6,
+          event_step_s=None):
+    if event_step_s is not None and (tolerance is None or not 0 < event_step_s < np.inf):
+        raise ValueError("positive finite event step requires local temperature tolerance")
     stepper = {"exponential": integrate, "bdf2": advance, "coupled": coupled}[method]
     if not 0 < duration < np.inf:
         raise ValueError("positive duration required")
@@ -68,6 +71,10 @@ def track(turn, duration, counts, method="exponential", tolerance=None, levels=6
                     if tolerance is None:
                         current, info = stepper(current, H, C, heat, duration, count, **options)
                     else:
+                        if event_step_s is not None:
+                            row["event_step_s"] = event_step_s
+                            options.update(event=lambda d: (300.+d[center])-threshold,
+                                           event_step_s=event_step_s)
                         attempts = []
                         row["attempts"].append(attempts)
                         current, info = refine(stepper, current, H, C, heat, duration, count,
@@ -91,17 +98,19 @@ if __name__ == "__main__":
         p.add_argument("--"+key, type=type(default), default=default)
     p.add_argument("--method", choices=("exponential", "bdf2", "coupled"), default="exponential")
     p.add_argument("--tolerance", type=float)
+    p.add_argument("--event-step-s", type=float)
     p.add_argument("--levels", type=int, default=6)
     p.add_argument("--duration", type=float, default=.001)
     p.add_argument("--counts", type=int, nargs="+", default=[16, 32])
     args = vars(p.parse_args())
     method = args.pop("method")
+    event_step = args.pop("event_step_s")
     tolerance, levels = args.pop("tolerance"), args.pop("levels")
     duration, counts = args.pop("duration"), args.pop("counts")
     try:
         turn = study(**args)
-        result = dict(turn=turn, transient=track(turn, duration, counts, method, tolerance, levels))
+        result = dict(turn=turn, transient=track(turn, duration, counts, method, tolerance, levels, event_step))
     except (ValueError, ArithmeticError, RuntimeError, np.linalg.LinAlgError) as exc:
         result = dict(args, method=method, duration=duration, counts=counts, tolerance=tolerance,
-                      levels=levels, unresolved=str(exc))
+                      levels=levels, event_step_s=event_step, unresolved=str(exc))
     print(json.dumps(result, allow_nan=False))
