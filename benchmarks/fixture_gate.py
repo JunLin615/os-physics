@@ -43,11 +43,7 @@ def _controls(a, b, mean):
     return u, (18*x-9*y-5*u+2*v)/6, (18*y-9*x-5*v+2*u)/6, v
 
 
-def slide(traces, first_s, last_s, width_s, *, contrast="interaction", tolerance_nrad=1.e-10, budget=64):
-    """Enclose minimum and maximum signed space-time means for stored traces."""
-    first, last, width, tol = map(F, (first_s, last_s, width_s, tolerance_nrad))
-    if not first < last or width <= 0 or tol < 0 or type(budget) is not int or budget < 0:
-        raise ValueError("check trigger range, gate width, tolerance and budget")
+def _segments(traces, first, last, width, contrast):
     cuts = {first, last}
     terms = []
     if contrast not in CONTRASTS:
@@ -63,6 +59,15 @@ def slide(traces, first_s, last_s, width_s, *, contrast="interaction", tolerance
         return sum(s*(p(t+width)-p(t)) for s, p in terms)/width
 
     cuts = sorted(cuts)
+    return cuts, mean
+
+
+def slide(traces, first_s, last_s, width_s, *, contrast="interaction", tolerance_nrad=1.e-10, budget=64):
+    """Enclose minimum and maximum signed space-time means for stored traces."""
+    first, last, width, tol = map(F, (first_s, last_s, width_s, tolerance_nrad))
+    if not first < last or width <= 0 or tol < 0 or type(budget) is not int or budget < 0:
+        raise ValueError("check trigger range, gate width, tolerance and budget")
+    cuts, mean = _segments(traces, first, last, width, contrast)
     cells = {(a, b): _controls(a, b, mean) for a, b in zip(cuts, cuts[1:])}
     for n in range(budget+1):
         low = min(cells, key=lambda pair: min(cells[pair]))
