@@ -108,10 +108,41 @@ def neighborhood(deficit, relative, cap, lag_s, off_s, jump_s, sample_s, step_K)
                 remaining_K=_range([remaining]), conditionally_separated=remaining > 0)
 
 
+def causal_costs(times, timing, relative, cap, radii, shortest):
+    """Costs in K, using only the visible part of each delayed step."""
+    lag, off, jump, sample, error = map(F, radii)
+    gain, delta = 1+F(relative), min(F(cap), 2*F(relative))
+
+    def moments(age):
+        if age <= 0:
+            return 0, 0
+        if shortest <= 0 or age >= 32*shortest:
+            return 1, 1
+        # Unit exponential X. Bound P(X<=z) and E[X 1(X<=z)]
+        # using exp(-z) >= (1-z/32)^32 and round upper costs up.
+        z = age/F(shortest)
+        tail = (1-z/32)**32
+        scale = 10**9
+        return tuple(1-F((weight*tail*scale)//1, scale) for weight in (1, 1+z))
+
+    out = []
+    for t in times:
+        latest = F(t)+sample
+        visible, moment = moments(latest)
+        switched = latest-F(timing["jump_s"])+jump
+        ended = latest-F(timing["cutoff_s"])+off
+        motion = gain*(lag*moment+sample*visible+off*moments(ended)[0])
+        motion += delta*jump*moments(switched)[0]
+        step_weight = min(2*gain, gain+delta*(switched > 0)+gain*(ended > 0))
+        out.append(F(2000, 41)*motion+error*step_weight)
+    return out
+
+
 def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           channels=tuple(CHANNELS), jumps=None, step_K=0.,
           lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
-          calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None):
+          calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None,
+          causal=False):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -150,6 +181,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                 or not all(0 <= v < float("inf") for v in spread_uncertainty)):
             raise ValueError("spread uncertainty requires neighborhood, radius and calibration slope")
 
+    if causal and neighborhood_radii is None:
+        raise ValueError("causal costs require a neighborhood")
     if fraction_allowance is not None and (offset is None or not 0 <= fraction_allowance < float("inf")):
         raise ValueError("a fixed fraction radius needs a given offset and nonnegative finite radius")
 
@@ -286,7 +319,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                 if expansion:
                     enlarged = dict(cal, allowance_K=F(cal["allowance_K"])+expansion)
                     relaxed = calibration_rows(enlarged)+rows[calibration_count:fixed_count]
-                    phase = optimize(fixed_rows(relaxed)+widths, 128)
+                    fixed = fixed_rows(relaxed)
+                    phase = optimize(fixed+widths, 128)
                 if phase is None:
                     result["neighborhood"] = dict(calibration_step_K=calibration_step_K,
                                                   unresolved="no verified expanded basis", **details)
@@ -295,6 +329,27 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                     bound = neighborhood(gap-pulse_cost, rel, p["cap"], *neighborhood_radii)
                     result["neighborhood"] = dict(bound, calibration_step_K=calibration_step_K,
                                                   expanded_deficit_K=_range([gap]), **details)
+                if causal:
+                    costs = []
+                    for timing in selected:
+                        shortest = F(timing["lag_s"])-F(neighborhood_radii[0])-F(spread_s)
+                        if spread_uncertainty is not None:
+                            shortest -= F(spread_uncertainty[0])
+                        costs.append(causal_costs(p["times_s"], timing, rel, p["cap"],
+                                                  neighborhood_radii, shortest))
+                    # Match prediction order: two grids per hypothesis.
+                    sums = [a+b for left, right in permutations([c for c in costs for _ in records], 2)
+                            for a, b in zip(left, right, strict=True)]
+                    adjusted = [(v, s) for (v, _), s in zip(widths, sums, strict=True)]
+                    trial = optimize(fixed+adjusted, 128)
+                    local = dict(costs_K=[[_range([c]) for c in row] for row in costs])
+                    if trial is None:
+                        local["unresolved"] = "no verified causal basis"
+                    else:
+                        remaining = trial[-1]-radius-pulse_cost
+                        local.update(remaining_K=_range([remaining]),
+                                     conditionally_separated=remaining > 0)
+                    result["neighborhood"]["causal"] = local
         if fraction_allowance is not None:
             if "minimum_pulse_radius_K" not in result:
                 result["unresolved"] = "no verified pulse optimum at specified split resolution"
@@ -317,6 +372,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("files", nargs=3, help="common calibration and its two pulse files")
     p.add_argument("--offset", nargs="+", type=float, default=[.00005, .0001, .00015])
+    p.add_argument("--causal", action="store_true", help="also solve with sample-specific costs")
     p.add_argument("--fraction", type=float, help="fix split resolution and minimize pulse radius")
     p.add_argument("--sample", nargs="+", type=float)
     p.add_argument("--reserve", type=float, default=0.)
@@ -356,5 +412,6 @@ if __name__ == "__main__":
                                    lag_position=args.lag_position, off_position=args.off_position,
                                    neighborhood_radii=args.neighborhood,
                                    calibration_step_K=args.calibration_step_K, spread_s=args.spread_s,
-                                   spread_uncertainty=args.spread_uncertainty, fraction_allowance=args.fraction),
+                                   spread_uncertainty=args.spread_uncertainty, fraction_allowance=args.fraction,
+                                   causal=args.causal),
                              allow_nan=False))
