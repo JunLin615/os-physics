@@ -280,7 +280,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
           calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None,
           causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.,
-          direct_decay=False, spill_fraction=0., spill_peak_W_m2=None, sample_design=False):
+          direct_decay=False, spill_fraction=0., spill_peak_W_m2=None, sample_design=False,
+          spill_rms_W_m2=None, spill_imbalance_W=None):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -332,6 +333,11 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
         raise ValueError("spill fraction in [0,1] requires causal costs")
     if spill_peak_W_m2 is not None and (not spill_fraction or not 5000 <= spill_peak_W_m2 < float("inf")):
         raise ValueError("peak flux requires positive spill and at least 5000 W/m² at full relocation")
+    shape = (spill_peak_W_m2, spill_rms_W_m2, spill_imbalance_W)
+    if any(v is not None for v in shape[1:]):
+        if spill_peak_W_m2 is None:
+            raise ValueError("shape constraints require a peak flux")
+        patch_limits(0., *shape)
     if sample_design and (fraction_allowance is None or not causal):
         raise ValueError("sample design requires fixed split radius and causal costs")
     if direct_decay and not causal:
@@ -479,13 +485,15 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                     cutoff = max(F(row["cutoff_s"]) for row in selected)
                     duration = cutoff+clock_displacement(0, cutoff, clock_rate, clock_drift)
                     duration += F(neighborhood_radii[1])
-                    spill = max(spill_cost(f["depth_contrast"], duration, 1+rel, spill_fraction, spill_peak_W_m2)
+                    spill = max(spill_cost(f["depth_contrast"], duration, 1+rel, spill_fraction, *shape)
                                 for f in x["fits"])
                     details.update(spill_fraction=spill_fraction, spill_cost_K=_range([spill]))
                     if spill_peak_W_m2 is not None:
-                        details.update(spill_peak_W_m2=spill_peak_W_m2, patch_endpoints=[
+                        details.update(spill_peak_W_m2=spill_peak_W_m2, spill_rms_W_m2=spill_rms_W_m2,
+                                       spill_imbalance_W=spill_imbalance_W)
+                        details.update(patch_endpoints=[
                             [dict(lower_W=_range([a]), upper_W=_range([b]), energy_W_K=_range([d]))
-                             for a, b, d in patch_limits(f["depth_contrast"], spill_peak_W_m2)]
+                             for a, b, d in patch_limits(f["depth_contrast"], *shape)]
                             for f in x["fits"]])
                 if phase is None:
                     result["neighborhood"] = dict(calibration_step_K=calibration_step_K,
@@ -518,7 +526,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                 latest += F(neighborhood_radii[3])
                                 age = max(0, min(duration, latest))
                                 costs[-1][j] += spill_cost(x["fits"][i]["depth_contrast"], age,
-                                                          1+rel, spill_fraction, spill_peak_W_m2)
+                                                          1+rel, spill_fraction, *shape)
                     # Match prediction order: two grids per hypothesis.
                     sums = [a+b for left, right in permutations([c for c in costs for _ in records], 2)
                             for a, b in zip(left, right, strict=True)]
@@ -583,6 +591,10 @@ if __name__ == "__main__":
                    help="positive multipliers of the common split radius in channel order")
     p.add_argument("--sample-design", action="store_true",
                    help="check whether indispensable pulse samples suffice for separation")
+    p.add_argument("--spill-rms-W-m2", type=float,
+                   help="spatial RMS flux limit at 100 mW relocation")
+    p.add_argument("--spill-imbalance-W", type=float,
+                   help="maximum absolute power difference between halves at 100 mW relocation")
     p.add_argument("--spill-peak-W-m2", type=float,
                    help="alternative nonnegative patch shapes, peak flux at 100 mW relocation")
     p.add_argument("--spill-fraction", type=float, default=0.,
@@ -639,5 +651,6 @@ if __name__ == "__main__":
                                    shared_clock=args.shared_clock, log_time=args.log_time,
                                    clock_drift=args.clock_drift, direct_decay=args.direct_decay,
                                    spill_fraction=args.spill_fraction, spill_peak_W_m2=args.spill_peak_W_m2,
-                                   sample_design=args.sample_design),
+                                   spill_rms_W_m2=args.spill_rms_W_m2,
+                                   spill_imbalance_W=args.spill_imbalance_W, sample_design=args.sample_design),
                              allow_nan=False))
