@@ -1110,3 +1110,23 @@ model manufacturing tolerances.
 应开离 1.0233e−20 m。A、B 接触面积为零，Debian C 却报 100 mm²、
 5.622 pN，面积区间两端也为全接触。该区间针对计算所得的场，未计求解误差。
 两种判定均保留，偏移量不代表制造公差。
+
+Run `python -m benchmarks.replay_gap_field --offset 25`. Remove the stop
+but retain the right y restraint for a separate solve. On each stored P2
+trace, project with the exact 3:4:5 normal and subtract the binary gap.
+Form each edge coefficient as twice the midpoint value minus half the
+endpoint sum. Rational signs classify the Bernstein hull before conversion
+to floating point for display. A mixed hull leaves the triangle unresolved.
+On A the detached solve leaves four triangles unresolved and the coupled
+one has four nonpositive hulls after 55 iterations. On C both solves give
+four strictly positive hulls, with six coupled iterations. Thus on C even
+the separately computed free field disagrees with the axial reference.
+The detached solve need not reproduce a Newton iterate. This test cannot
+certify the displacement solution or isolate a single backend routine.
+
+另行移除限位但保留右端 y 约束求解。对存储的二次面位移，按精确 3:4:5
+法向投影后扣除二进制间隙，边系数为两倍中点值减两端值之和的一半。
+先按有理系数符号判定 Bernstein 凸包，再转浮点显示。跨零保留未决。
+A 的独立自由解四片均未决，耦合 55 次迭代后四片均非正。C 两解均为
+四片严格正，耦合迭代 6 次。C 即使移除限位，自由解也已偏离轴向参照。
+自由解不保证重现某一步牛顿迭代，结果不认证位移精度，也未锁定某个库函数。
