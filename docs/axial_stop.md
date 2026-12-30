@@ -451,3 +451,32 @@ is small. Its continuum sign needs a separate check.
 最大力差随容差收紧从约 5.32 微牛降至 0.157 微牛以内。7 秒右杆
 四格自由重叠为负，更细三档为正。计入横梁后四档均留隙，但从
 68.12 缩到 1.58 纳米。连续体符号仍需独立核对。
+
+### Three face integrals / 三杆端面积分
+
+```sh
+python -Werror -m benchmarks.axial_three_flux --hz 512
+python -Werror -m benchmarks.axial_three_flux --hz 1024
+```
+
+Use the same eight mechanical sets, replacing the cell equations with
+three face integrals. Subtract the detached constant-conductance solution
+including the 6 s switch. For step ages below 0.8 s use the half-line
+Robin flux fraction erfcx(400√(1e−5 t)), integrating it for the mean.
+For older steps use 12 finite rod modes. Convolve only the transformed
+flux correction, keeping the two sides of the switch separate. Iterate
+endpoint pressures until force changes fall below 1 nN. There is no
+proof of uniqueness or event coverage between endpoints.
+
+At 7 s right gap in nm for 128/256/512/1024 steps per second is
+0.501550/0.500148/0.499683/0.499523. The last two fall below 0.5 nm
+while the 32-cell result exceeds it. The right correction stayed zero
+at the checked knots. These are numerical comparisons. Neither contact
+nor compliance with a 0.5 nm clearance is certified.
+
+保留八组力学判据，用三杆端面卷积替换空间网格。扣除含换浴的自由解，
+短时用半无限体对流边界核，较晚用有限杆级数，仅卷积变换热流的差值。
+换浴两侧分开，端点力变化降至 1 纳牛以下停止迭代。7 秒右间隙从
+每秒 256 步的 0.500148 纳米变为 1024 步的 0.499523 纳米，32 格
+结果仍高于 0.5 纳米。只见离散时刻右路修正为零，未证唯一性、
+步间状态或间隙达标。
