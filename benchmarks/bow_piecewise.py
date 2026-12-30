@@ -1,4 +1,4 @@
-"""Continuous Q2 displacement on a regular box with global thermal modes."""
+"""Continuous nodal displacement on a regular box with global thermal modes."""
 from functools import partial, reduce
 import json
 from pathlib import Path
@@ -10,49 +10,56 @@ from .bow_plane import reference
 from .bow_ramp import ramp
 
 
-def line(cells, length, degree):
-    """Composite unit-mass quadrature and Q2 values and physical gradients."""
+def line(cells, length, degree, order=2):
+    """Composite unit-mass quadrature and nodal values and physical gradients."""
     if type(cells) is not int or cells < 1:
         raise ValueError("positive integer cell count required")
-    nodes, weights = np.polynomial.legendre.leggauss(max(3, degree+1))
+    if type(order) is not int or order not in (1, 2, 3, 4):
+        raise ValueError("mechanical order must be 1 through 4")
+    nodes, weights = np.polynomial.legendre.leggauss(max(3, degree+1, order+1))
     x = ((2*np.arange(cells)[:, None]+nodes+1)/cells-1).ravel()
     w = np.tile(weights/(2*cells), cells)
-    local = np.column_stack((nodes*(nodes-1)/2, 1-nodes**2, nodes*(nodes+1)/2))
-    slope = np.column_stack((nodes-.5, -2*nodes, nodes+.5))*2*cells/length
-    shape = np.zeros((len(x), 2*cells+1))
+    points = np.linspace(-1, 1, order+1)
+    V = np.polynomial.legendre.legvander
+    coeff = np.linalg.inv(V(points, order))
+    local = V(nodes, order) @ coeff
+    slope = V(nodes, order-1) @ np.polynomial.legendre.legder(coeff)*2*cells/length
+    shape = np.zeros((len(x), order*cells+1))
     derivative = np.zeros_like(shape)
     for i in range(cells):
         rows = slice(i*len(nodes), (i+1)*len(nodes))
-        shape[rows, 2*i:2*i+3] = local
-        derivative[rows, 2*i:2*i+3] = slope
+        shape[rows, order*i:order*(i+1)+1] = local
+        derivative[rows, order*i:order*(i+1)+1] = slope
     return x, w, shape, derivative
 
 
-def matrices(case, thermal_degree, lateral_degree, *, cells):
+def matrices(case, thermal_degree, lateral_degree, *, cells, orders=(2, 2, 2)):
     """Consistent mechanics with x/y reflection symmetry and tensor thermal coupling."""
     if type(thermal_degree) is not int or thermal_degree < 1:
         raise ValueError("positive thermal degree required")
     if type(lateral_degree) is not int or lateral_degree < 0 or lateral_degree % 2:
         raise ValueError("nonnegative even lateral degree required")
+    px, py, pz = orders
     nx, ny, nz = cells
     L, H = case["width_m"], case["thickness_m"]
     E, nu = case["E_Pa"], case["nu"]
     volume = L*L*H
     mu = E/(2*(1+nu))
     lam = E*nu/((1+nu)*(1-2*nu))
-    data = [line(nx, L, lateral_degree), line(ny, L, lateral_degree),
-            line(nz, H, thermal_degree)]
+    data = [line(nx, L, lateral_degree, px), line(ny, L, lateral_degree, py),
+            line(nz, H, thermal_degree, pz)]
 
     def basis(i, j):
-        n = cells[j]
         _, _, v, d = data[j]
         if j < 2:
             # One degree of freedom on each reflected pair. Drop the
             # center node for odd fields and keep it once for even ones.
-            fold = np.eye(2*n+1)[:, :n]
+            count = v.shape[1]
+            n = count//2
+            fold = np.eye(count)[:, :n]
             fold = fold + (-1 if i == j else 1)*fold[::-1]
-            if i != j:
-                fold = np.column_stack((fold, np.eye(2*n+1)[:, n]))
+            if i != j and count % 2:
+                fold = np.column_stack((fold, np.eye(count)[:, n]))
             v, d = v @ fold, d @ fold
         return v, d
 
@@ -95,7 +102,7 @@ def matrices(case, thermal_degree, lateral_degree, *, cells):
     x, w = data[0][:2]
     sensor = np.zeros(len(K))
     top = reduce(np.kron, ((w*(3*x*x-1)) @ field[2][0][0],
-                           data[1][1] @ field[2][1][0], np.eye(2*nz+1)[-1]))
+                           data[1][1] @ field[2][1][0], np.eye(pz*nz+1)[-1]))
     sensor[-len(top):] = -15/L*top
     # Same thermal space, using Legendre orthogonality for its two forms.
     _, C, G = reference(dict(case, degree=1), thermal_degree, lateral_degree)
@@ -103,18 +110,22 @@ def matrices(case, thermal_degree, lateral_degree, *, cells):
     return mass, stiffness(shear), stiffness(shear[::-1]), B, C, G, sensor
 
 
-def study(space, duration_us):
+def study(space, duration_us, *, orders=None):
     case = json.loads((Path(__file__).parents[1]/"examples/guide_bow.json").read_text())
     settings = dict(thermal_degree=6, lateral_degree=4)
     if isinstance(space, tuple):
-        settings["assembly"] = partial(matrices, cells=space)
+        if orders is None:
+            orders = (2, 2, 2)
+        settings["assembly"] = partial(matrices, cells=space, orders=orders)
+    elif orders is not None:
+        raise ValueError("orders require a tuple of cell counts")
     else:
         case["degree"] = space
     frozen, coupled = [ramp(case, duration_us, feedback=feedback, **settings)
                        for feedback in (False, True)]
     delta = [b["mean_change_rad"]-a["mean_change_rad"]
              for a, b in zip(frozen, coupled, strict=True)]
-    return dict(space=space, duration_us=duration_us, feedback_rad=delta,
+    return dict(space=space, orders=orders, duration_us=duration_us, feedback_rad=delta,
                 coupled=coupled, frozen=frozen)
 
 

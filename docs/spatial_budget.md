@@ -1428,3 +1428,39 @@ the balance check nor matching signs bound the continuum error.
 | 0 | +0.19104 | +0.22919 | +0.21820 |
 | 0.5 | +0.22710 | +0.29585 | +0.17947 |
 | 2 | +0.22434 | +0.26012 | +0.21151 |
+
+### Matched nodes / 同节点异分片
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.bow_orders
+python -Werror -c 'from benchmarks.bow_piecewise import study; print(study(6,0.))'
+```
+
+Keep the instantaneous swap above. In `study(cells, duration_us, orders=(px,py,pz))`
+choose local degrees 1–4 independently, with equispaced nodes within each
+cell. Each row below uses seven nodes per axis (280 mechanical unknowns
+after reflection). Degree two uses three cells and degree three uses two,
+so the comparison moves the element boundaries at fixed nodes. The
+thermal expansion, sensor and time integrator stay fixed. Units are µrad,
+coupled minus frozen.
+
+保持上述瞬切。各轴独立选一至四阶等距节点。下表每轴七节点，
+对称约化后共 280 个力学未知数。二阶分三格，三阶分两格，节点不变而
+分片边界改变。热胀、测量行、时间积分保持一致。读数为反馈减冻结，单位 µrad。
+
+| x,y degree / 面内阶 | z degree / 厚向阶 | 0–0.25 µs | 0.25–1 µs | 1–4 µs |
+|---:|---:|---:|---:|---:|
+| 2 | 2 | +0.15455 | +0.27313 | +0.19474 |
+| 2 | 3 | +0.13137 | +0.28654 | +0.18928 |
+| 3 | 2 | +0.13909 | +0.30423 | +0.19151 |
+| 3 | 3 | +0.12109 | +0.31176 | +0.18742 |
+| 6 (global / 全局) | 6 | +0.22317 | +0.25895 | +0.20018 |
+
+The final row uses the independent global Legendre basis with the same
+dimension. All five first windows are positive, yet the global result
+flips from −0.00361 µrad at degree four. These synthetic comparisons
+do not settle the sign under further refinement or for a local gauge.
+
+末行改用同维数的独立全局勒让德空间。五组首窗全正，但全局读数相对
+四阶的 −0.00361 µrad 反号。合成对照仍无法确定继续加密或改用局部测区后的符号。
