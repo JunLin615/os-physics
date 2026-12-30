@@ -18,6 +18,8 @@ def pulse(rows, bins, level, *, sample=None, track=None, contact=None, slip=Fals
                                     or r["local_faces"] != rows[0]["local_faces"]
                                     or r["mu"] != rows[0]["mu"] or r["restarted"] for r in rows)):
         raise ValueError("positive bins and nonnegative level on one ramp history required")
+    if any("partner" in row for row in rows):
+        raise ValueError("use sampled partner history instead of nodal interpolation")
     yz = np.array(rows[0]["yz_m"])
     p = np.array([r["signed_Pa"] for r in rows])
     cuts = p if fronts is None else np.asarray(fronts)
