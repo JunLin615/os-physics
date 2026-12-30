@@ -21,11 +21,12 @@ def study(trace_plane=4, mechanical_plane=1, mechanical_layers=4, gradient=False
                             probes=points))
     # First axis is thermal trace refinement. Second is the reflected diagonal.
     effects = contrasts([r["run"] for r in rows], weights)
+    names = dict(thermal="trace", mechanical="reflection",
+                 thermal_at_fine_mechanical="trace_at_reflected",
+                 mechanical_at_fine_thermal="reflection_at_fine_trace",
+                 interaction="interaction")
     return dict(points_m=points.tolist(), normalized_weights=weights.tolist(), rows=rows,
-                effects={k.replace("fine_mechanical", "reflected")
-                          .replace("fine_thermal", "fine_trace")
-                          .replace("mechanical", "reflection")
-                          .replace("thermal", "trace"): v for k, v in effects.items()})
+                effects={names[k]: v for k, v in effects.items()})
 
 
 if __name__ == "__main__":

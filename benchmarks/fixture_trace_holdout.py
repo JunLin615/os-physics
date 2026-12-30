@@ -14,9 +14,11 @@ def compare(cut_plane=8, trace_planes=(0, 4, 8), reverse_z=True, gradient=False,
     """Zero denotes direct thermal readout. All other traces use Q1 and its transpose."""
     if (type(cut_plane) is not int or cut_plane < 1 or cut_plane % 4
             or type(mechanical_plane) is not int or mechanical_plane < 1
-            or cut_plane % mechanical_plane or not trace_planes or any(type(n) is not int or n < 0 or (n and cut_plane % n)
-                                       for n in trace_planes)):
+            or cut_plane % mechanical_plane or not trace_planes
+            or any(type(n) is not int or n < 0 or (n and cut_plane % n) for n in trace_planes)):
         raise ValueError("cut count must be a common multiple of both volume factors and each trace")
+    if type(mechanical_layers) is not int or mechanical_layers < 1 or type(gradient) is not bool:
+        raise ValueError("expected positive mechanical layer count and boolean gradient")
     z = np.array(mesh((40, 8, 8), SIZE, "bench")["nodes_m"])[:, 2]
     seed = .1-.2*(1-z/SIZE[2]) if gradient else np.full_like(z, .1)
     for n in trace_planes:
