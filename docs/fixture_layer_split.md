@@ -1261,3 +1261,55 @@ printed digits across orders do not cover contour shift error.
 Newmark 取 8、16、32、1024 步时分别为 −12.95287146、−19.65125259、
 −21.17167553、−21.63951461 nrad/K。前两档大幅变化在此固定模型下
 仍出现。两阶打印数值相同不能覆盖平移参数误差。
+
+### Cancel the first repeated image / 消去首个重复像
+
+```sh
+python -Werror -m benchmarks.fixture_ramp_laplace --lower-shift 10 --orders 12 16 --steps 64
+```
+
+Consider exact transforms and the infinite trapezoidal sum, **before**
+Euler truncation. At time t the frequency spacing π/t periodizes the
+causal primitive A with period 2t after exponential weighting. Undoing
+the weight gives a sum of A((2j+1)t) qʲ for j ≥ 0 with q = exp(−2 shift).
+Here the underlying linear ramp continues past the gate. Two shifts
+with q_high < q_low therefore remove the j=1 term by taking
+(high − r low)/(1 − r), r = q_high/q_low.
+
+Assume symmetric positive definite stiffness K and mass, and symmetric
+positive semidefinite damping. For a unit step of F the initial energy
+about the static equilibrium K⁻¹F cannot increase. The displacement
+in the K norm is at most twice the dual norm of F. Integrating once
+for the ramp and again for the primitive gives
+
+```
+|A(t)| ≤ sqrt(pᵀK⁻¹p) sqrt(FᵀK⁻¹F) t² / T.
+```
+
+Use the sum of the two edge bounds divided by the exposure duration.
+Multiply by the sum of (2j+1)² qʲ starting at j=1 for one shift.
+For paired.remaining_alias_nrad_K start at j=2 and combine the two
+tails with absolute extrapolation weights. These are conditional
+image budgets computed with floating-point solves. They exclude
+matrix asymmetry, rounding, finite Euler sums and spatial errors.
+They cannot certify printed digits of the numerical inversion.
+
+在无限梯形求和、变换精确的条件下，频率间距 π/t 对应周期 2t。
+还原指数权后，第 j 项为 A((2j+1)t) qʲ，q = exp(−2 shift)，
+A 为线性加载持续延伸的累积读数。对两个平移参数按上式组合可消去
+j=1 项。假设质量、刚度对称正定，阻尼对称半正定。对阶跃 F，
+相对静力平衡的能量不增，位移的刚度范数不超过 F 对偶范数的两倍。
+积分两次并除以 T 得上式。窗口两端各自取界，相加除以窗宽，
+再乘从 j=1 开始的 (2j+1)² qʲ 级数。组合时从 j=2 开始，用外推
+权重绝对值相加。这些量按浮点求解估计，只约束上述条件下的重复像，
+不含矩阵非对称性、舍入、有限欧拉求和截断或空间误差，不能保证
+反演的有效位数。
+
+On the same stack, single-shift estimates at 10 and 12 are
+8.68 × 10⁻⁴ and 1.59 × 10⁻⁵ nrad/K. The paired image estimate is
+9.44 × 10⁻¹⁴ nrad/K, yet orders 12 and 16 give −21.639972307 and
+−21.639972445 nrad/K. The discrepancy exceeds that estimate.
+
+同一环境平移 10 和 12 单独估计为 8.68 × 10⁻⁴ 和 1.59 × 10⁻⁵ nrad/K，
+组合后重复像估计为 9.44 × 10⁻¹⁴ nrad/K，但 12、16 阶结果分别为
+−21.639972307 和 −21.639972445 nrad/K，两阶差仍超过重复像估计。

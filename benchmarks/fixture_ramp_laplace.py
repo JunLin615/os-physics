@@ -40,10 +40,48 @@ def ramp(mass, stiffness, damping, load, probe, duration, steps, gate):
     return exposure(rows, *gate)["mean_nrad"]
 
 
-def check(steps=(8, 16, 32, 64, 128), orders=(12, 20), shift=12.):
+def alias_scale(stiffness, load, probe, duration, gate):
+    """Energy scale for symmetric positive stiffness and passive damping."""
+    solve = splu(stiffness.tocsc()).solve
+    norms = np.array([x @ solve(x) for x in (load, probe)])
+    if not np.isfinite(norms).all() or np.any(norms < 0):
+        raise ArithmeticError("invalid static energy norm")
+    a, b = gate
+    return np.prod(np.sqrt(norms))*(a*a+b*b)/(duration*(b-a))
+
+
+def odd_tail(shift, start):
+    """Sum of (2j+1)^2 exp(-2j shift) from j=start."""
+    q = np.exp(-2*shift)
+    if q == 0.:
+        raise ArithmeticError("alias ratio underflow")
+    d = -np.expm1(-2*shift)
+    m = 2*start+1
+    with np.errstate(all="raise"):
+        try:
+            return q**start*(m*m/d+4*m*q/d**2+4*q*(1+q)/d**3)
+        except FloatingPointError as exc:
+            raise ArithmeticError("alias estimate outside floating-point range") from exc
+
+
+def extrapolate(scale, low, high, coarse, fine):
+    """Cancel the first image. No Euler truncation or roundoff allowance."""
+    if not 0 < low < high < np.inf:
+        raise ValueError("positive increasing contour shifts required")
+    ratio = np.exp(-2*(high-low))
+    denom = -np.expm1(-2*(high-low))
+    return dict(mean_nrad_K=fine+ratio*(fine-coarse)/denom,
+                low_alias_nrad_K=scale*odd_tail(low, 1),
+                high_alias_nrad_K=scale*odd_tail(high, 1),
+                remaining_alias_nrad_K=scale*(odd_tail(high, 2)+ratio*odd_tail(low, 2))/denom)
+
+
+def check(steps=(8, 16, 32, 64, 128), orders=(12, 20), shift=12., lower_shift=None):
     if (not steps or not orders or any(type(n) is not int or n < 1 for n in (*steps, *orders))
             or not 0 < shift < np.inf):
         raise ValueError("positive time counts, inversion orders and shift required")
+    if lower_shift is not None and not 0 < lower_shift < shift:
+        raise ValueError("lower shift must be positive and below shift")
     run = prepare()
     if "unresolved" in run:
         return run
@@ -73,9 +111,16 @@ def check(steps=(8, 16, 32, 64, 128), orders=(12, 20), shift=12.):
     args = mass, k, d, load, probe[free], duration
     transform = primitive(*args)
     contour = []
+    if lower_shift is not None:
+        scale = alias_scale(k, load, probe[free], duration, gate)
     for order in orders:
         a, b = (invert(transform, t, order, shift) for t in gate)
         contour.append(dict(order=order, mean_nrad_K=(b-a)/(gate[1]-gate[0])))
+        if lower_shift is not None:
+            x, y = (invert(transform, t, order, lower_shift) for t in gate)
+            low = (y-x)/(gate[1]-gate[0])
+            pair = extrapolate(scale, lower_shift, shift, low, contour[-1]["mean_nrad_K"])
+            contour[-1].update(lower_shift=lower_shift, lower_nrad_K=low, paired=pair)
     history = [dict(steps=n, mean_nrad_K=ramp(*args, n, gate)) for n in steps]
     return dict(gate_s=gate, shift=shift, contour=contour, newmark=history)
 
@@ -85,4 +130,5 @@ if __name__ == "__main__":
     p.add_argument("--steps", type=int, nargs="+", default=[8, 16, 32, 64, 128])
     p.add_argument("--orders", type=int, nargs="+", default=[12, 20])
     p.add_argument("--shift", type=float, default=12.)
+    p.add_argument("--lower-shift", type=float)
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))
