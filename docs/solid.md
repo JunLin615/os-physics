@@ -927,3 +927,20 @@ d = ‖I−AR‖∞。当 d < 1 时，残差 r 引起的位移修正上界为 �
 分别乘投影行绝对和，全部采样点严格不跨零才确认该线性根也解单侧方程。
 判断先于 JSON 舍入。仅适合小算例，不保证全局唯一、未采样处符号、
 装配准确性或实际接触状态。
+
+When strict signs hold, `check.gap_change` brackets the first sample to
+reach zero under a uniform gap increase or decrease, with all other stored
+inputs frozen. Solve the fixed-set equilibrium derivative and use the same
+inverse bound on its residual. Divide absolute excess by the speed toward
+zero, retaining every possible first point. Both directions give positive
+distances in metres with outward-rounded endpoints. An empty point list
+excludes a crossing along that ray, a null upper endpoint alone leaves its
+existence unresolved. Stop at the first zero. A decrease is physically
+admissible only up to the original gap. These are continuous parameters,
+even when an interval contains no other binary64 gap.
+
+严格符号成立后，固定其他已存输入，沿统一间隙增减方向重平衡。用相同逆界
+控制活动集方程导数的残差，按余量绝对值除以趋零速度，保留全部可能最先到零
+的采样点。两方向均输出正距离，单位米，端点向外舍入。空列表表示该方向
+无过零点，仅上端缺失则存在性未决。只追到首个零，减小量不得超过原间隙。
+参数连续，即使可保持同一活动集的区间内没有其他双精度间隙也照实记录。
