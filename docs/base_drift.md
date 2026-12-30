@@ -10651,3 +10651,43 @@ They do not resolve spatial or eigensolver error.
 六个值均落在上文对应时钟估计范围内。二分法本身可能漏相切和多根。
 额外精度用于固定合成模态数据下的时间和测区算法核验，未解决空间
 或特征求解误差。
+
+### Why are there four extra crossings? / 为何多出四次过零？
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_kink`
+keeps the full Q3 n=2 solution and decomposes the signed readout.
+Write the square-minus-point row as a y average of the z mean minus
+its central z value, plus the y mean minus point at that central z.
+For the first part let J be the right minus left slope of the
+y-averaged trace at z = 50 mm. Subtracting J(z−50)₊ leaves a continuous
+slope there. The contribution to the 4 mm mean minus point at c is
+J max(0,2−|c−50|)²/8 in mm coordinates. Keep the second part and all
+other terms in the remainder. This identity only splits the readout.
+
+保留 Q3 n=2 完整解，将面减点分为两项。先在 y 平均后求 z 均值减
+中心值，再加中心 z 处的 y 均值减点。对第一项，记 y 平均后在
+z = 50 mm 的右斜率减左斜率为 J。扣除 J(z−50)₊ 后该处斜率连续。
+按 mm 坐标，中心 c 处 4 mm 均值减点的这一项为
+J max(0,2−|c−50|)²/8。第二项和其他项全部保留在余项中。
+这是原读数的恒等分解。
+
+For gate 5 at y shift +12 mm, the jump term contributes
+[118.72,125.42] pm at each of z shifts −8 and −4 mm and vanishes
+at −10, −6 and −2 mm. The remainder stays between −96.99 and
+−32.55 pm for the whole [−10,−2] mm range under the same shared
+clock estimates. Thus the two jump contributions account for the
+four additional sign changes in this discretization. Keep all five
+Q3 crossings. A smooth continuum reading remains unresolved.
+
+第五窗 y 平移 +12 mm 时，跳跃项在 z 平移 −8 和 −4 mm 处各贡献
+[118.72,125.42] pm，在 −10、−6 和 −2 mm 处为零。相同共钟估计下，
+整个 [−10,−2] mm 内余项为 [−96.99,−32.55] pm。两个跳跃项足以
+解释这组离散中的四次额外反号。保留 Q3 全部五个零点，
+连续体读数仍未决。
+
+A unit slope jump check initially missed the 1e−14 absolute criterion
+by reaching 4.99e−14 in binary64. The vertical Simpson rows and
+Bernstein interpolation now use 60 digits before rounding. The same
+test passes. 单位斜率跳跃对照初次双精度误差达 4.99e−14，
+超过 1e−14 判据。竖向辛普森积分与 Bernstein 插值改用 60 位后
+再舍入，原判据通过。
