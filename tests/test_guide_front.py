@@ -49,3 +49,17 @@ class Front(unittest.TestCase):
         p = [1, 2, 0, Q(1, 16)]
         value = sum(u*v*gram[i, j] for i, u in enumerate(p) for j, v in enumerate(p))/2
         self.assertEqual(r["energy_J"], (value, value))
+
+    def test_quartic_moments(self):
+        from os_physics.guide_front import generalized
+        # 2 + P4 - P2 >= 0. Mapped Legendre orthogonality gives
+        # mean square of the bubble 1/9 + 1/5.
+        trace = [[0]*5 for _ in range(5)]
+        for i, value in ((0, 2), (1, 2), (4, 1)):
+            trace[i][:2] = [value]*2
+        result = evaluate(1, 1, 3, trace, 0, depth=2)
+        self.assertEqual(result["force_N"], (2,)*2)
+        self.assertEqual(result["energy_J"], (2+Q(7, 45),)*2)
+        forces = generalized(1, 1, 3, trace, 0, depth=2)
+        self.assertEqual(forces[20], (Q(7, 45),)*2)
+        self.assertEqual(forces[24], (0, 0))

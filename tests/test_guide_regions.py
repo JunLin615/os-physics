@@ -37,3 +37,10 @@ class Regions(unittest.TestCase):
             classify([(0, 1)]*16, 1, 3)
         with self.assertRaises(ValueError):
             classify([(1, 0)]*16, 1, 2)
+
+    def test_quartic_split(self):
+        u = [0]*25
+        u[5:7] = [1, 1]
+        box = controls(np.eye(25).tolist(), [(0, 0)]*25, u)
+        self.assertEqual(box, [(Q(i, 4),)*2 for i in range(5) for _ in range(5)])
+        self.assertEqual(classify(box, .5, 8)["unresolved_yz"], [[4, j] for j in range(8)])

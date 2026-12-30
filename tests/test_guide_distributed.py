@@ -29,3 +29,12 @@ class Distributed(unittest.TestCase):
         result = verify(self.row, data, trial, 1)
         self.assertEqual(result["bound"]["radius_N"], 0)
         self.assertEqual(result["faces"][1]["distributed_N"], [0, 0])
+
+    def test_quartic_opposition(self):
+        _, data = system(2, 0, 16, 4, 0)
+        trial = candidate(data, [0]*25, 16)
+        self.assertTrue(trial["stable"])
+        result = verify(dict(axial=4, n=2), data, trial, 2)
+        a, b = (face["distributed_N"] for face in result["faces"])
+        self.assertGreater(a[0], 0)
+        self.assertLessEqual(max(a[0], b[0]), min(a[1], b[1]))

@@ -6,18 +6,18 @@ from math import isqrt
 import numpy as np
 
 from .elastic_roundoff import _number, _dot, _solve
-from .guide_front import _basis, _LEFT, _RIGHT, pressure_budget
+from .guide_front import _basis, _OPS, pressure_budget
 
 
 def controls(stiffness_N_m, residual_N, trace_m):
-    """Global bicubic Bernstein intervals for the corrected solution."""
+    """Global tensor Bernstein intervals for the corrected solution."""
     box = [tuple(map(_number, pair)) for pair in residual_N]
     H = [tuple(map(_number, row)) for row in stiffness_N_m]
     u = tuple(map(_number, trace_m))
-    if len(u) != 16 or len(box) != 16:
-        raise ValueError("expected a condensed cubic end trace and residual")
+    if len(u) not in (16, 25) or len(box) != len(u):
+        raise ValueError("expected a condensed cubic or quartic end trace and residual")
     norm2 = pressure_budget(H, box, 1, 1)["dual_norm_squared_upper_J"]
-    basis = _basis(1)[0]
+    basis = _basis(1, isqrt(len(u))-1)[0]
     rows = np.kron(basis, basis)
     responses = _solve(H, rows)
     result = []
@@ -42,17 +42,19 @@ def classify(intervals, gap_m, divisions, direction=1):
         raise ValueError("power-of-two divisions and signed direction required")
     gap = _number(gap_m)
     rows = [tuple(map(_number, pair)) for pair in intervals]
-    if len(rows) != 16 or any(a > b for a, b in rows):
-        raise ValueError("expected sixteen ordered control intervals")
+    if len(rows) not in (16, 25) or any(a > b for a, b in rows):
+        raise ValueError("expected 16 or 25 ordered control intervals")
     if direction == -1:
         rows = [(-b, -a) for a, b in rows]
     # One positive common scale for all entries. Each split multiplies
-    # that scale by 64, so comparisons to zero remain exact.
+    # that scale by 4**degree, so comparisons to zero remain exact.
     from math import lcm
     scale = lcm(gap.denominator, *(x.denominator for pair in rows for x in pair))
+    width = isqrt(len(rows))
     low, high = (np.array([int((p[j]-gap)*scale) for p in rows],
-                          dtype=object).reshape(4, 4) for j in (0, 1))
-    halves = [np.vectorize(int, otypes=[object])(matrix*8) for matrix in (_LEFT, _RIGHT)]
+                          dtype=object).reshape(width, width) for j in (0, 1))
+    halves = [np.vectorize(int, otypes=[object])(matrix*2**(width-1))
+              for matrix in _OPS[width-1][1]]
     counts = dict(loaded=0, open=0, unloaded_boundary=0, unresolved=0)
     uncertain = []
 

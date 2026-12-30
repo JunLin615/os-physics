@@ -11,9 +11,9 @@ from .guide_traction import residual_budget
 
 def regions(report, divisions):
     row = report["pixel"]
-    if not row["verified"] or (row["axial"], row["transverse"]) != (3, 3):
-        raise ValueError("expected a verified cubic pixel seed")
-    _, data = system(row["n"], row["bias"], row["slope"], 3, 3)
+    if not row["verified"] or (row["axial"], row["transverse"]) not in ((3, 3), (4, 4)):
+        raise ValueError("expected a verified cubic or quartic pixel seed")
+    _, data = system(row["n"], row["bias"], row["slope"], row["axial"], row["transverse"])
     result = []
     for trial in report["trials"]:
         u = tuple(map(Q, trial["trace_m"]))
