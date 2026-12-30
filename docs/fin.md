@@ -1887,3 +1887,48 @@ No cell midpoint supplied a witness in this run. Setting both
 intervals to points [10,10] and [0.0143,0.0143] gives a witness.
 合成例第二次前移十周期至第 5 秒附近，探头时标除以 1.00001。
 保留范围如上，格中点均未决。将区间设为上述两个单点可核对生成值。
+
+### Common material segment / 共同物性线段
+
+```py
+import json
+from os_physics import solve
+with open("examples/fin_clock.json") as stream:
+    case = json.load(stream)
+clock = case["clock_cover"]
+clock.update(delay_s=[.0143]*2, rate_ppm=[10]*2, contact_W_K=.00999,
+             material_path=dict(end=dict(contact_W_K=.01001), resolution=1/256))
+print(solve(case)["clock_cover"])
+```
+
+Use `material_path` when independent evidence supports linear
+interpolation between two sets of thermal properties. `end` overrides
+any of the five probe parameters at fraction 1. Other properties
+stay fixed. The same fraction applies to every frequency. The
+fraction resolution is dimensionless. Joint subdivision retains
+clock and material correlations. A retained box can be infeasible.
+
+若独立证据支持两组物性之间的线性插值，end 给出终点处发生变化的
+探头参数，其余不变。每个频率使用同一无量纲插值分数，分辨率为
+resolution，和两项时钟参数一起细分。保留格可能无解。
+
+Let b, g, H, C and D be centre lead conductance, contact conductance,
+side loss, lead capacity and bead capacity. A prime denotes slope in
+fraction. Write z=(H+iωC)/b, F=√z coth(√z), R=(bF+iωD)/g.
+For fraction radius h the ratio change is bounded by
+
+    h (|b'F + iωD' − g'R| + |H' + iωC' − b'z|/3) / min(g).
+
+This follows by adding and subtracting the new lead conductance
+times F at the centre, then using |dF/dz| ≤ 1/3. Common proportional
+scaling cancels. Inflate each nominal span strip by this bound times
+the bead amplitude bound and span gain magnitude. The shifted
+component was already bounded by the span projection. The synthetic
+example above retains four cells within [9.99984375,10.00015625]
+mW/K at a fixed clock, with unresolved midpoints.
+
+上式以中心物性计算，撇号为对分数的导数，分母用本格最小接触热导。
+先加减新引线热导乘中心 F，再用其导数界。等比例缩放项抵消。
+测区名义约束按此界乘探头振幅上界与测区增益模扩大，时移增量
+已由测区投影控制。上例为合成输入，固定时钟，保留上述接触热导
+范围内四格，格中点未决。

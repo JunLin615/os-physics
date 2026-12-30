@@ -64,3 +64,47 @@ class CommonClock(unittest.TestCase):
             self.params.update(rate_ppm=rates)
             with self.assertRaises(ValueError):
                 self.cells()
+
+    def test_contact_segment(self):
+        self.params.update(contact_W_K=.00999,
+                           material_path=dict(end=dict(contact_W_K=.01001),resolution=1/256))
+        boxes = [cell["fraction"] for cell in self.cells()]
+        self.assertTrue(any(a<=.5<=b for a,b in boxes))
+        self.assertTrue(all(.49<=a<=b<=.51 for a,b in boxes))
+
+    def test_scale_invariance(self):
+        end = {k:3*self.params[k] for k in ("contact_W_K","lead_W_K",
+                                           "bead_capacity_J_K","lead_capacity_J_K")}
+        self.params.update(material_path=dict(end=end,resolution=.25))
+        cells = self.cells()
+        self.assertEqual(len(cells),4)
+        self.assertTrue(all(cell["midpoint"]=="witness" for cell in cells))
+        self.params.update(rate_ppm=[0.,0.])
+        self.assertEqual(self.cells(),[])
+
+    def test_ladder_envelope(self):
+        # Independent finite RC ladder, including distributed side loss.
+        from os_physics.fin_tones import _spread
+        centre = dict(lead_W_K=.002,contact_W_K=.01,lead_capacity_J_K=.004,
+                      bead_capacity_J_K=.002,lead_side_W_K=.001)
+        slope = dict(lead_W_K=.001,contact_W_K=-.003,lead_capacity_J_K=.003,
+                     bead_capacity_J_K=.001,lead_side_W_K=-.001)
+        n = 1024
+        for w in (.2,3.,20.):
+            def ladder(s):
+                p = {k:x+s*slope[k] for k,x in centre.items()}
+                r = 1/(n*p["lead_W_K"])
+                g = (p["lead_side_W_K"]+1j*w*p["lead_capacity_J_K"])/n
+                y = 1/r+g/2
+                for _ in range(n-1):
+                    y = g/2+1/(r+1/(y+g/2))
+                return 1+(y+1j*w*p["bead_capacity_J_K"])/p["contact_W_K"]
+
+            bound = _spread(w,centre,slope,.5,.0085)
+            for j in range(-5,6):
+                self.assertLess(abs(ladder(j/10)-ladder(0)),bound)
+
+    def test_bad_endpoint(self):
+        self.params.update(material_path=dict(end=dict(contact_W_K=0),resolution=.1))
+        with self.assertRaises(ValueError):
+            self.cells()
