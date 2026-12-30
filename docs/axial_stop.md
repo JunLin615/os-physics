@@ -864,3 +864,75 @@ checked step (about 8.82 and 8.64 s for 32 and 64 cells).
 
 各浴温同升 10 毫开后，四档首触相对 7 秒的毫秒区间见上。每档可能
 零点处进入速度下界均超过 302 纳米每秒。唯一性只覆盖已检验前缀。
+
+### Continuum residual from face integrals / 端面积分的连续体残差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.axial_continuum --hz 128
+python -Werror -m benchmarks.axial_continuum_bound --hz 64
+python -Werror -m benchmarks.axial_continuum_bound --hz 1024 --limit .01
+```
+
+For the same +10 mK synthetic case take the transformed temperature
+U=T exp(−βF) and the continuous insulated-back rod. Condition on a
+regular solution on the 321 K branch. Use linear trial forces, but
+prescribe the two one-sided corrections w to the detached inward flux
+on each span, interpolating them linearly. This defines a trial field
+satisfying the diffusion equation exactly. Its mean correction has rate
+w/20000. At the face convolve w with the Neumann kernel from the three
+face integrals. Thus there is no cell consistency assumption.
+
+The face response to a flux step is concave (its derivative is a
+positive sum of decaying Neumann modes and a constant). Its primitive,
+the ramp response, is convex. Expand w in jumps of value and slope.
+For each translated response bound the error of its chord by twice
+the absolute midpoint gap, from concavity of the unsigned gap.
+Sum with absolute jump sizes. At ages ≤10 s omitted image n≥4
+has exponential factor ≤exp(−64−36(n−4)). Include its integrated
+tail in the midpoint, chord and knot estimates.
+
+Apply the same chord rule separately to detached Robin steps at 0 and
+6 s. Mean and face are concave by their positive modal coefficients.
+At age ≥0.8 s, omitted modes n≥12 have amplitude ≤2/(nπ−0.5) and
+decay ≤exp(−0.02 n²π²). At younger ages drive the finite rod with the
+half-line flux, bounded by 4000 W/m² per K. Its extra face response
+is bounded by 4000 times the image step tail starting at n=1
+(exp(−50 n²)). Restoring the Robin condition changes temperature
+by at most that extra response by comparison. These tails are below
+1e−12 per unit step. Charge five times this in chord estimates for
+endpoints and the second difference. At a static snapshot 1e−7 nm
+covers the norm of the mean tail mapped to expansion.
+
+Use the previous static defect method with products of linear chords
+in quadratic Bernstein form and the second derivative remainder for
+each exponential chord. With B the bath, V the detached face and W
+the face correction, bound the flux residual directly as
+
+```text
+w − 100 F (B−V) − (4000+100 F) [B expm1(−βF) − W].
+```
+
+In each rod the spatial mean absolute transformed error grows at most
+by the absolute boundary forcing error divided by 20000. Integrating
+the diffusion equation against a smooth approximation of sign gives
+a nonpositive interior term, and the true Robin sink is dissipative.
+Propagate the same E tube as for cells with the flux derivative at the
+trial face and no half-cell resistance. All arithmetic including FFT,
+root evaluation and quadrature formulas assumes negligible roundoff.
+At 64 Hz the 1 mK tube ends at 6 s. At 1024 Hz the 10 mK tube reaches
+7 s but the right trial force 0.02214 N has radius about 0.355 N.
+Contact remains unresolved. Neither output is an experimental result.
+
+合成 +10 毫开例，假设 321 K 支路上存在正则解。力按线性插值，
+变换温度采用绝热背面的连续杆，指定自由解热流之外的分段线性
+修正，换浴两侧分别取值，故内部扩散方程精确满足。均温修正速率
+为 w/20000，端面由诺伊曼核卷积得到。热流阶跃与斜坡响应分别凹、
+凸，按值跳和斜率跳展开，逐项用两倍中点弦差包住整段。自由对流
+阶跃分别同样处理，镜像和模态截断尾项见上。静力与端面热流残差
+用二次伯恩斯坦形式与指数弦差包围。对每杆扩散方程乘符号函数的
+光滑逼近积分，内部扩散和真实对流散热不增加平均绝对误差，
+其余边界误差除以 20000 后沿用前述传播式，无半格热阻。
+不含 FFT 等运算舍入误差。64 Hz 的 1 毫开上限只覆盖至 6 秒，
+1024 Hz 的 10 毫开上限可到 7 秒，但右力约 0.02214 牛、半径
+约 0.355 牛，接触仍未决。

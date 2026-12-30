@@ -1,0 +1,51 @@
+import unittest
+
+import numpy as np
+from scipy.integrate import quad
+
+from benchmarks.axial_continuum import surface, trial
+from benchmarks.axial_three_flux import study
+
+
+class Continuum(unittest.TestCase):
+    def test_flux_jumps_and_reversal(self):
+        left = np.array([[3., 0., 2.], [-2., 1., 0.], [-1., 1., 0.]])*1e4
+        right = np.array([[0., 0., 1.], [-1., -1., 0.], [2., 0., 0.]])*1e4
+        dt = 3.
+        tip, error = surface(left, right, dt)
+        # Substitute sqrt(age) and integrate each segment directly.
+        for i in range(3):
+            for s in (.12, .5, .81, 1.):
+                t = (i+s)*dt
+                for k in range(3):
+                    def source(x, j):
+                        u = (t-x*x)/dt-j
+                        q = left[j, k]*(1-u)+right[j, k]*u
+                        return q*(1+2*sum(np.exp(-40*n*n/x**2) for n in range(1, 6)))
+                    val = 2/np.sqrt(np.pi*1e7)*sum(
+                        quad(source, np.sqrt(max(0., t-(j+1)*dt)), np.sqrt(t-j*dt), args=(j,))[0]
+                        for j in range(i+1))
+                    approx = (1-s)*tip[i, k]+s*tip[i+1, k]
+                    if s == 1.:
+                        self.assertAlmostEqual(approx, val, delta=2e-12)
+                    self.assertLessEqual(abs(approx-val), error[i, k]+2e-12)
+
+    def test_mechanical_replay(self):
+        r = trial(16, .01)
+        row = study(16, post=True, bath_K=.01)["snapshots"][2]
+        np.testing.assert_array_equal(r["force"][112], row["compression_N"])
+        expansion = 400*((300+r["mean"][112, 2])*np.exp(2e-7*r["force"][112, 2])-300)
+        self.assertAlmostEqual(expansion-2000, row["right_free_nm"], delta=5e-11)
+        self.assertGreater(r["tip_error"][96, 0]+r["face_error"][96, 0], 1.)
+        with self.assertRaises(ValueError):
+            surface(np.ones((4, 3)), np.ones((4, 3)), 3.)
+
+    def test_continuum_prefix(self):
+        from benchmarks.axial_continuum_bound import study as bound
+        row = bound(64)
+        self.assertEqual(row["checked_s"], 6.)
+        last = row["snapshots"][-1]
+        self.assertGreater(last["right_slack_lower_nm"], 57.)
+        self.assertLess(last["radius_N"], .01)
+        with self.assertRaises(ValueError):
+            bound(64, -.1)

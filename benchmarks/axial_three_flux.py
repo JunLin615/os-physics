@@ -38,7 +38,7 @@ def _onset(t, dt, delta, left, right):
     return None
 
 
-def study(hz=64, images=3, onset=False, *, post=False, gap_nm=0., bath_K=0.):
+def study(hz=64, images=3, onset=False, *, post=False, gap_nm=0., bath_K=0., capture=None):
     if type(hz) is not int or hz < 1:
         raise ValueError("positive integer steps per second required")
     if (onset and post) or (not post and (gap_nm or bath_K)):
@@ -66,6 +66,8 @@ def study(hz=64, images=3, onset=False, *, post=False, gap_nm=0., bath_K=0.):
     touch = None
     crossings = []
     last = -2000-gap_nm
+    if capture is not None:
+        capture.append(force.copy())
     for i in range(count):
         bath = 300+base+(jump if i >= 6*hz else 0.)
         h = 4000+100*force
@@ -89,6 +91,8 @@ def study(hz=64, images=3, onset=False, *, post=False, gap_nm=0., bath_K=0.):
         maximum = max(maximum, iteration+1)
         force = update
         surface_delta = history+new[0]*right[i]
+        if capture is not None:
+            capture.append((left[i].copy(), right[i].copy(), force.copy()))
         if onset and i >= 7*hz:
             if force[1] <= 0 or free[0] >= 2.5*force[1] or np.any(right[:i+1,2]):
                 raise ArithmeticError("centre-only continuation unavailable")
