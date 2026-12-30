@@ -1,0 +1,90 @@
+"""Continuous Coulomb return under an affine trial and positive affine cap."""
+import math
+
+import numpy as np
+from scipy.integrate import quad_vec
+from scipy.optimize import brentq
+
+
+def _on_disk(direction, cap):
+    # Make returned samples admissible as the next input without changing
+    # either cap or the strict input check.
+    force = direction*cap
+    norm = math.hypot(*force)
+    if norm > cap:
+        force *= math.nextafter(cap, 0.)/norm
+    if math.hypot(*force) > cap:
+        raise RuntimeError("unresolved rounding of boundary shear")
+    return force.tolist()
+
+
+def advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m):
+    """One fixed material pair, straight tangential stroke, two in-plane components.
+
+    change_Pa is the trial increment before return. Both cap endpoints must
+    be positive. Initial shear must lie in the starting disk.
+    """
+    s, b = np.asarray(initial_Pa, float), np.asarray(change_Pa, float)
+    if (s.shape != (2,) or b.shape != (2,) or not np.isfinite([s, b]).all()
+            or not all(0 < a < math.inf for a in (start_Pa, end_Pa, stiffness_Pa_m))):
+        raise ValueError("finite shear vectors and positive caps and stiffness required")
+    if math.hypot(*s) > start_Pa:
+        raise ValueError("initial shear exceeds cap")
+    end = s+b
+    if math.hypot(*end) <= end_Pa:
+        return dict(shear_Pa=end.tolist(), onset=None, slip_m=0., loss_J_m2=0.)
+    # Multiply both trial and cap by 1/(1-t). In w=t/(1-t)
+    # the disk boundary becomes A*w²+2*B*w-C=0. Use the exit root.
+    scale = max(start_Pa, end_Pa, math.hypot(*end))
+    u, v = s/scale, end/scale
+    a, z = start_Pa/scale, end_Pa/scale
+    A = (math.hypot(*v)-z)*(math.hypot(*v)+z)
+    B = float(u @ v)-a*z
+    C = max(0., (a-math.hypot(*u))*(a+math.hypot(*u)))
+    if A <= 0:
+        raise RuntimeError("unresolved friction exit at roundoff scale")
+    root = math.hypot(B, math.sqrt(A*C))
+    w = C/(B+root) if B > 0 else (root-B)/A
+    left = 1/(1+w)
+    onset = w*left
+    radius = left*start_Pa+onset*end_Pa
+    n = (left*s+onset*end)/radius
+    length = math.hypot(*b)
+    slope = end_Pa-start_Pa
+    if length == 0.:
+        slip = left*(-slope)/stiffness_Pa_m
+        return dict(shear_Pa=_on_disk(n, end_Pa), onset=onset, slip_m=slip,
+                    loss_J_m2=slip*(radius+end_Pa)*.5)
+    axis = b/length
+    perp = np.array([-axis[1], axis[0]])
+    along, across = float(n @ axis), float(n @ perp)
+    # On the rim, c=n.axis obeys c'=|b|(1-c²)/cap. Integrate
+    # atanh(c), retaining the transverse sign even near reversal.
+    offset = math.asinh(along/abs(across)) if across else math.copysign(math.inf, along)
+
+    def angle(t):
+        if not slope:
+            return offset+length*left*t/radius
+        cap = radius*(1-t)+end_Pa*t
+        ratio = slope*left*t/radius
+        log = math.log1p(ratio) if abs(ratio) < .5 else math.log(cap/radius)
+        return offset+length*log/slope
+
+    def rates(t):
+        cap = radius*(1-t)+end_Pa*t
+        flow = max(0., length*math.tanh(angle(t))-slope)
+        return np.array([flow, flow*cap/max(radius, end_Pa)])
+
+    # Split at rapid changes in direction, including initial boundary layers.
+    angles = (offset+1, offset+8, offset+24, -24., -8., 0., 8., 24.)
+    points = [brentq(lambda t: angle(t)-target, 0., 1.)
+              for target in angles if offset < target < angle(1.)]
+    integral, _, info = quad_vec(rates, 0., 1., points=points, epsrel=1e-10, full_output=True)
+    if not info.success:
+        raise RuntimeError("unresolved slip integral")
+    slip, loss = left*integral/stiffness_Pa_m
+    final = angle(1.)
+    decay = math.exp(-abs(final))
+    direction = math.tanh(final)*axis+math.copysign(2*decay/(1+decay**2), across)*perp
+    return dict(shear_Pa=_on_disk(direction, end_Pa), onset=onset, slip_m=float(slip),
+                loss_J_m2=float(loss*max(radius, end_Pa)))
