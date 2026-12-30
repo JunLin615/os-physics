@@ -17,46 +17,142 @@ def scan(mass, stiffness, square, modes, counts, times, loads, readout,
     signed contrasts as modal_gate_box.clock_averages. Shared initial
     sensor indications cancel. Each resolved cut reports a list of rows
     even for a single readout. No monotonicity in count is assumed.
+    A tuple of strictly increasing boundaries alternates retained and
+    omitted bands starting with retained, e.g. (2,4,5) keeps modes
+    1,2,5. Every boundary must separate spectral clusters.
     """
     square = list(map(_exact, square))
     n = len(square)
     counts = list(counts)
-    if (not counts or any(type(c) is not int or not 0 < c < n for c in counts)
-            or len(set(counts)) != len(counts)):
-        raise ValueError("supply distinct positive counts below the spectrum size")
+    patterns = {}
+    for key in counts:
+        edges = key if type(key) is tuple else (key,)
+        if (not edges or any(type(c) is not int or not 0 < c < n for c in edges)
+                or any(a >= b for a, b in zip(edges, edges[1:]))):
+            raise ValueError("supply increasing positive boundaries below the spectrum size")
+        patterns[key] = edges
+    if not counts or len(patterns) != len(counts):
+        raise ValueError("supply distinct nonempty truncation choices")
     bounds, _, _ = _certificate(mass, stiffness, square, modes, 0)
     inputs = _prepare(modes, times, loads, readout, force, projection, decay,
                       n, n, mass_per_s, stiffness_s)
     times, load, reads, f, projections, d, alpha, beta, _ = inputs
-    reports, rows, cuts = {}, [], {}
-    for c in counts:
+    reports, rows, cuts, cache = {}, [], {}, {}
+    for key, edges in patterns.items():
         try:
-            cut = _cut(bounds, square, c)
+            bounds_at = [_cut(bounds, square, c) for c in edges]
         except ArithmeticError as exc:
-            reports[c] = dict(unresolved=str(exc))
+            reports[key] = dict(unresolved=str(exc))
             continue
-        cuts[c] = _estimate(cut, square, c, times, load, reads, f[:, c:],
-                            projections[:, c:], d[c:], alpha, beta)
-        # Share transitions across all cuts. Zero weights exclude retained
-        # modes only in this additional error calculation.
+        # Alternate suffixes. Physical errors add by the triangle
+        # inequality, but frozen signal cancellation is preserved.
+        errors = [Q()]*len(reads)
         weights = projections.copy()
-        weights[:, :c] = Q()
+        for c, cut in zip(edges, bounds_at, strict=True):
+            if c not in cache:
+                cache[c] = _estimate(cut, square, c, times, load, reads, f[:, c:],
+                                     projections[:, c:], d[c:], alpha, beta)
+            errors = [a+b["readout_error_m"] for a, b in zip(errors, cache[c], strict=True)]
+        stops = edges[::2] if len(edges) % 2 else edges[::2]+(n,)
+        for a, b in zip((0,)+edges[1::2], stops, strict=True):
+            weights[:, a:b] = Q()
+        cuts[key] = min(b["cut_gap_lower_s2"] for b in bounds_at), errors
         rows.extend(weights)
     if not rows:
         return reports
     boxes = iter(clock_averages(square, d, rows, times, f, windows, tau,
                                 offset_s=offset_s, rate=rate, contrasts=contrasts, bits=bits))
-    for c, estimates in cuts.items():
+    for c, (gap, errors) in cuts.items():
         intervals = []
-        for estimate in estimates:
-            error = estimate["readout_error_m"]
+        for error in errors:
             box = next(boxes)
             if contrasts is None:
                 radii = [error]*len(box)
             else:
                 radii = [error*sum(abs(_exact(w)) for w in row) for row in contrasts]
             intervals.append([(a-r, b+r) for (a, b), r in zip(box, radii, strict=True)])
-        reports[c] = dict(cut_gap_lower_s2=estimates[0]["cut_gap_lower_s2"],
-                          readout_error_m=[r["readout_error_m"] for r in estimates],
+        reports[c] = dict(cut_gap_lower_s2=gap, readout_error_m=errors,
                           intervals_m=intervals)
     return {c: reports[c] for c in counts}
+
+
+def _layout(n, keep, prefix, width):
+    if (any(type(x) is not int for x in (keep, prefix, width))
+            or not 0 < prefix <= keep < n or width <= 0
+            or (n-prefix) % width or (keep-prefix) % width):
+        raise ValueError("require positive prefix and equal bands fitting spectrum and budget")
+
+
+def rank_bands(square, force, projection, *, keep, prefix, width):
+    """Propose a fixed-budget selection by summing step response bounds.
+
+    Reserve prefix low modes. Partition the rest into equal bands of width
+    and retain the largest scores up to keep modes total. Return boundaries
+    for scan. This heuristic does not check cluster separation or account
+    for cancellation, filtering or gate timing. Verify with scan.
+    """
+    n = len(square)
+    _layout(n, keep, prefix, width)
+    f = np.asarray(force, object)
+    p = np.atleast_2d(np.asarray(projection, object))
+    if f.ndim != 2 or len(f) < 2 or p.ndim != 2 or not len(p) or p.shape[1] != n or f.shape[1] != n:
+        raise ValueError("require force knots and projections with one column per mode")
+    f, p = (np.vectorize(_exact, otypes=[object])(x) for x in (f, p))
+    k = np.array(list(map(_exact, square)), object)
+    if min(k) <= 0 or any(a > b for a, b in zip(k, k[1:])):
+        raise ValueError("positive ordered frequencies required")
+    variation = abs(f[0])+abs(np.diff(f, axis=0)).sum(axis=0)
+    envelope = 2*abs(p)*variation/k
+    scores = {i: max(envelope[:, i:i+width].sum(axis=1)) for i in range(prefix, n, width)}
+    chosen = set(sorted(scores, key=scores.get, reverse=True)[:(keep-prefix)//width])
+    return _boundaries(chosen, range(prefix, n, width))
+
+
+def _boundaries(chosen, starts):
+    boundaries = []
+    retained = True
+    for i in starts:
+        if (i in chosen) != retained:
+            boundaries.append(i)
+            retained = not retained
+    return tuple(boundaries)
+
+
+def signed_bands(terms, *, keep, prefix, width, quantum):
+    """Enumerate fixed-size band combinations for signed nominal readings.
+
+    Each column is a mode, each row a scalar objective in the same unit.
+    Minimize the largest absolute omitted sum on the nearest integer grid
+    of the specified quantum. Time grows as a binomial coefficient. Return
+    a proposal for scan and a uniform rounding allowance for these inputs.
+    """
+    from itertools import combinations, islice
+
+    terms = np.asarray(terms, object)
+    quantum = _exact(quantum)
+    if terms.ndim != 2 or not len(terms) or quantum <= 0:
+        raise ValueError("require objective rows and positive quantum")
+    n = terms.shape[1]
+    _layout(n, keep, prefix, width)
+    starts = range(prefix, n, width)
+    omitted = (n-keep)//width
+    groups = np.vectorize(_exact, otypes=[object])(terms[:, prefix:]).reshape(
+        len(terms), len(starts), width).sum(axis=2)
+    rounded = np.vectorize(lambda x: round(x/quantum), otypes=[object])(groups)
+    if max(abs(rounded).sum(axis=1)) > np.iinfo(np.int64).max:
+        raise ValueError("increase quantum to avoid integer overflow")
+    scores = np.asarray(rounded.T, np.int64)
+    choices = combinations(range(len(starts)), omitted)
+    winners, count = [], 0
+    batch = max(1, 500000//(omitted*len(terms)))
+    while block := list(islice(choices, batch)):
+        peaks = abs(scores[np.asarray(block)].sum(axis=1)).max(axis=1)
+        for j in np.argsort(peaks, kind="stable")[:2]:
+            winners.append((int(peaks[j]), block[j]))
+        winners = sorted(winners)[:2]
+        count += len(block)
+    best, winner = winners[0]
+    retained = set(starts)-{starts[j] for j in winner}
+    return dict(boundaries=_boundaries(retained, starts), combinations=count,
+                rounded_peak=best*quantum, allowance=omitted*quantum/2,
+                second_peak=winners[1][0]*quantum if len(winners) == 2 else None)

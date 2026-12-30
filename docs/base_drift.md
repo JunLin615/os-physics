@@ -9364,3 +9364,76 @@ scan 的输入同 tail_error 的全模态数组，把 count 换成不同保留�
 首窗在 140、150、160 阶依次约 −7.752、+75.121、−73.976 pm，反映相邻
 频带相消。大区无限制时 170 阶为 [13.97,14.04] pm，低于 120 阶的
 [16.16,16.40]。回查六个阶数的排序取决于测区，未断言全局最优。
+
+### Select disjoint bands / 选择不连续频带
+
+In scan, replace any count by a tuple of increasing boundaries. Start
+retained and toggle at each boundary. For example (2,4,5) keeps modes
+1,2,5. A set is unresolved if any boundary splits an unresolved cluster.
+Its omitted response is an alternating sum of suffixes. Add physical
+allowances at those boundaries but project all omitted frozen modes
+together so their signs survive. The reported gap is the smallest
+boundary gap.
+
+`modal_reduction.rank_bands(square, force, projection, keep=..., prefix=..., width=...)`
+reserves a low prefix and fills the budget by equal bands. Score each
+by the largest across readouts of the sum of projected step bounds
+2 |p| B / k with per-mode force variation B including the initial step.
+This heuristic ignores cancellation. Run
+`python -m benchmarks.base_probe_cut_scan --rank`. Keeping 120 with an
+80-mode prefix, width one gives a large-panel unrestricted peak above
+36.84 pm and width five above 149.8 pm. Widths ten and twenty return
+the original prefix through 120, below 16.40 pm.
+
+For signed nominal contributions use
+`modal_reduction.signed_bands(terms, keep=..., prefix=..., width=..., quantum=...)`.
+Use one objective per row and one mode per column. Sum each band exactly,
+then round once to the nearest integer multiple of a positive quantum.
+Enumerate omitted combinations in batches. The cost grows as a binomial
+coefficient. Check integer overflow by absolute row sums. Keep both
+smallest rounded peaks, including ties. The nominal input rounding
+allowance is half a quantum per omitted band. These results alone do
+not cover uncertainty in the input terms or clock.
+
+`python -Werror -m benchmarks.base_probe_cut_scan --signed` compares all
+125970 ways of keeping the first 80 modes and eight of twenty subsequent
+five-mode bands. The objective is the worst absolute truncation among
+both panels, their uniform and unrestricted responses, five gates and
+the contrast, over the previous clock rectangle. Clipped vertices suffice
+for the unrestricted supremum. At nominal clock use midpoints of the
+128-bit integral boxes with quantum 1e−18 m. The first and second rounded
+peaks are 16.365388 and 26.142252 pm. For **every** alternative subtract
+6e−6 pm for rounding, less than 1.71e−10 pm for integration (sum of widths
+times maximum absolute projection, including two terms in a contrast)
+and less than 0.06322 pm for physical errors (twice the sum of maximum
+allowances at all possible boundaries). The nominal clock belongs to the
+rectangle. Thus every other selection has a worst peak above 26.07 pm,
+whereas the first 120 modes have an upper bound below 16.40 pm over the
+whole rectangle. This proves optimality only within this discrete family
+for these synthetic objectives. It does not imply optimality for other
+band widths, physical sensors, meshes or independent drives.
+
+scan 中可用递增边界元组替换保留数，起始保留，每过一个边界切换一次，
+如 (2,4,5) 保留第 1、2、5 阶。任一边界未分离则该方案未决。遗漏响应
+是各边界后缀响应的交替和，力学余量逐边界相加，冻结遗漏项一起带符号
+投影。报告最小边界间隔。
+
+rank_bands 固定低阶前缀后按等宽组打分，逐读出合计各模态投影阶跃界
+再取最大者。此法忽略相消。上列 --rank 例固定前 80 阶，共保留 120 阶，
+组宽 1 和 5 的大区无限制峰值分别超过 36.84 和 149.8 pm，组宽 10 和
+20 则回到前 120 阶，低于 16.40 pm。
+
+signed_bands 的每行是一项名义目标，每列一个模态。各组精确求和后按
+正量子就近舍入一次，分批枚举遗漏组合，按绝对行和排除整数溢出，留下
+含并列的前两名。计算量随组合数增长。输入量化余量为每遗漏组半个量子，
+不自动覆盖输入及时钟误差。
+
+上列 --signed 例固定前 80 阶，再从 20 个五阶组中选 8 组，共 125970 种。
+比较两测区、均匀和无限制响应、五窗及第三减第二差在原时钟矩形内的最坏
+截断绝对峰值。名义时钟取 128 位积分区间中点，量子 1e−18 m，前两名
+舍入峰值为 16.365388 和 26.142252 pm。对所有备选减去量化余量
+6e−6 pm、积分余量小于 1.71e−10 pm（宽度乘投影绝对最大值求和，含差值
+两项）和力学余量小于 0.06322 pm（所有可能边界的最大余量之和乘二）。
+名义时钟在矩形内，故其他方案最坏峰值均超过 26.07 pm，连续前 120 阶
+在全矩形低于 16.40 pm。只在该离散族及这些合成目标内证明最优，
+未推广至其他组宽、实测、网格或独立激励。
