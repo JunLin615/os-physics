@@ -6,7 +6,7 @@ import numpy as np
 from scipy.linalg import solve_triangular
 
 from . import solve as run_model
-from .correlate import _channel_noise, _label, _project, _vector
+from .correlate import _channel_noise, _contrast_root, _label, _project, _vector
 
 
 def _history(hz, windows_s, damping_ratio):
@@ -29,6 +29,25 @@ def _history(hz, windows_s, damping_ratio):
         integral[(cycles > 0) & (cycles == np.rint(cycles))] = 0.
     velocity = integral.imag/beta
     return np.stack((integral.real+damping_ratio*velocity, velocity), axis=-1)
+
+
+def _window_root(corr):
+    """Screen Cholesky with a reciprocal 1-norm condition estimate."""
+    from scipy.linalg.lapack import dpocon
+
+    matrix = (corr+corr.T)/2
+    try:
+        lower = np.linalg.cholesky(matrix)
+    except np.linalg.LinAlgError:
+        pass  # A rounded nonpositive pivot may be spurious.
+    else:
+        reciprocal, info = dpocon(lower, np.linalg.norm(matrix, 1), uplo="L")
+        if not info and reciprocal > np.sqrt(np.finfo(float).eps):
+            return lower
+    try:
+        return _contrast_root(corr, range(len(corr)))[0]
+    except ValueError as exc:
+        raise ValueError("window_correlation must be positive definite") from exc
 
 
 def _remove_baseline(values, q):
@@ -505,10 +524,7 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
                 or not np.isfinite(corr).all() or not np.allclose(corr, corr.T, atol=1e-12, rtol=0)
                 or not np.allclose(corr.diagonal(), 1., atol=1e-12, rtol=0)):
             raise ValueError("provide a finite symmetric unit-diagonal ringdown window_correlation")
-        try:
-            temporal = np.linalg.cholesky((corr+corr.T)/2)
-        except np.linalg.LinAlgError as exc:
-            raise ValueError("window_correlation must be positive definite") from exc
+        temporal = _window_root(corr)
         raw = solve_triangular(temporal, time.reshape(len(time), -1), lower=True)
         white_time = raw.reshape(time.shape)
         extra["window_correlation"] = corr.tolist()

@@ -1997,3 +1997,71 @@ translation_contacts 逐对记录片号及步内起止比例的有理数字符�
 `python -m unittest discover -s tests -p test_contact_motion_path.py`
 includes a synthetic crossing only at 1/3 of a step with clear endpoints.
 合成反例仅在步内三分之一处相交，两端均无交点。
+
+#### Heat deposited before replacement / 换对前两体受热
+
+```python
+from os_physics.contact_history import release_heat
+# row from replace_after_release, two old triangles sharing one diagonal
+heat = release_heat(row, [[0, 1, 2], [0, 2, 3]], [[6, 5, 4], [6, 4, 3]],
+                    [1000., 3000.], [3000., 1000.], conversion=.8)
+```
+
+Model each old contact as two semi-infinite solids initially at the same
+uniform temperature with perfect thermal contact and local 1D conduction.
+Temperature continuity equates both half-space heat-flux convolutions
+with the same inverse-square-root time kernel divided by each material's
+effusivity e = √(k ρ c) in J/(m² K √s). Thus side A receives eA/(eA+eB)
+of the heat even for a variable release rate. Supply e per old triangle,
+and the fraction of fresh dissipation converted to heat. Use only for
+negligible motion relative to the thermal footprint, small diffusion depth
+and negligible lateral spreading. No finite contact resistance or feedback.
+
+Both old node tables must match the original chart vertex for vertex,
+regardless of outward orientation. This correspondence is caller supplied.
+Each side gives sparse `nodes` and `nodal_J` integrated over release.
+Keep the unconverted loss separate. The projection residual compares
+converted energy with the two assembled loads and excludes model and
+quadrature error. No historical loss or new partner receives this pulse.
+
+假定原两体等初温、理想热接触、半无限局部一维导热。两侧表温相同，
+热流与时间差负二分之一次幂卷积后各除以热惯量 e = √(kρc) 相等，
+所以即使释放功率变化，A 侧仍占 eA/(eA+eB)。逐旧片输入热惯量，
+conversion 指新增耗散的转热比例。仅适用相对运动对热斑可忽略、
+扩散层薄且横向扩散可忽略的情形。无有限热阻和反馈。
+调用方保证两侧旧片节点逐列对应原材料图顶点，无须同向外法线。
+各侧按节点编号给出积分热量，另列未转化部分与投影残差，残差不含
+求积及模型误差。旧累计耗散不再计热，新伴体不分此热。
+
+`python -m unittest discover -s tests -p test_release_heat.py` checks
+a 6.25 µJ synthetic release with 2.5 µJ per body and 1.25 µJ unconverted.
+合成对照释放 6.25 µJ，两体各得 2.5 µJ，余 1.25 µJ 未转热。
+
+#### Resistance and pulse shape / 热阻和脉冲形状
+
+Run `python -m benchmarks.release_resistance`. Keep the local half spaces,
+place the heat at a massless interface and insert constant areal resistances
+R between it and each solid. With Laplace impedances Z = R + 1/(e√s),
+side A takes ZB/(ZA+ZB). Its unit-step response is
+H(t) = f + (g−f) erfcx((1/eA+1/eB)√t/(RA+RB)), with ideal share f and
+initial share g = RB/(RA+RB). Integrate H(Tx) over x = 0…1 for constant
+power to separation T. Weight by 2x for linearly falling power, from
+superposing step decrements. This latter case fits fixed displacement
+with shear at the cap and a cap declining linearly to zero.
+
+Synthetic eA,eB = 3000,1000 in SI and RA,RB = 3e−5,1e−5 m² K/W.
+At 1 ms equal-energy pulses give
+A fractions 0.478803 constant and 0.509410 falling, reversing which
+partner takes more. Ideal contact gives 0.75. The quadrature estimate
+concerns the kernel only. No temperature-dependent resistance, subsequent
+exchange, measured release profile or feedback. Check the two 1 ms
+cases by independent Laplace inversion in test_release_resistance.py.
+
+保持局部半无限体假设，在无热容发热界面至两体之间各加恒定面热阻。
+拉普拉斯阻抗 Z = R + 1/(e√s)，A 侧取 ZB/(ZA+ZB)。阶跃响应 H(Tx)
+对归一化滞后 x 从 0 至 1 积分为恒功率累计份额。线性降至零的功率
+用逐步扣减阶跃叠加，积分权为 2x，适用于位移固定、初剪达限且
+摩擦上限线性降至零的情形。合成热惯量 3000、1000，面热阻 3e−5、
+1e−5 m² K/W，1 ms 同能量恒功率与递减功率的 A 侧份额为 0.478803、
+0.509410，受热较多一侧反转，理想接触则为 0.75。用独立拉普拉斯
+反演核对。求积估计仅针对核积分，无温变热阻、后续交换、实测或反馈。

@@ -1998,3 +1998,27 @@ h 取 0、0.1、0.5 µs，该余量模型中的最小零偏观测允许差为 89
 101.012、146.380 µK。给定 150 µK 零偏允许差，最小分流半径为总功率的
 465.686、581.097、1048.764 ppm。这些最优值仅限指定滞后及停热端点，
 其他时序仍可能在更小允许差下重叠。
+
+### Independent switch times and kernel reserve / 异步跳变与热核余量
+
+```sh
+python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --jumps .009 .008 --offset .00015 --sample 0
+python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --jumps .009 .008 --offset .00015 --sample .0000001 --reserve .00002 --step-K .000001
+```
+
+The two jump times follow hypothesis order. At an interior jump, evaluate
+each grid's delayed step at the perturbed lag, with zero response before
+the jump. Keep the original cutoff and lag endpoints. The second command
+reserves 20 µK per calibration reading, 0.1 µs per pulse sample and 1 µK
+per raw pulse step. The three absolute coefficients sum to twice the
+larger gain, so each pulse prediction loses at most 2.1 µK of margin
+from step errors in this example. These assumed error budgets test a
+single witness against all such perturbations. They do not measure
+kernel accuracy or resolve untested timings. Retain unresolved rows.
+
+按假设顺序分别指定跳变时刻。格内跳变在各网格上用扰动后的滞后重算
+延迟阶跃，跳变前响应为零。停热及滞后仍取原端点。第二条命令给每个
+标定示值预留 20 µK，每次脉冲采样预留 0.1 µs，每个原始阶跃预留 1 µK。
+三个系数绝对值之和是较大增益的两倍，本例阶跃误差至多占用每个脉冲
+示值 2.1 µK 余量。上述假设检验同一组解能否承受全部指定扰动，
+未测得热核精度，未覆盖其余时序，未决行仍需保留。
