@@ -56,7 +56,7 @@ def trace(p, a, b, lo, hi, slope):
     return w @ legvander(20*x-1, p)/w.sum(), float(coverage)
 
 
-def problem(p, bounds, slopes):
+def problem(p, bounds, slopes, *, defect=False):
     patch = footprint(bounds, allow_partial=True)
     a, b, c, d = patch["active_m"]
     sy, sz = slopes
@@ -78,6 +78,15 @@ def problem(p, bounds, slopes):
     meta = dict(degree=[2*p, p, p], count=len(square), first_Hz=float(np.sqrt(square[0])/(2*np.pi)),
                 patch=patch, slopes=list(slopes), sensitivity_coverage=fy*fz,
                 windows_s=windows.tolist())
+    if defect:
+        if tuple(bounds) != (.07, .09, .05, .07) or tuple(slopes) != (0., 0.):
+            raise ValueError("analytic defect requires the fixed uniform reference patch")
+        from .base_probe_ritz_integrals import analytic
+        from .base_probe_ritz_defect import defects
+        m, k, f, r = analytic(p)
+        actual = -f @ np.asarray(drive["support_m_s2"]).T
+        meta["defect"] = defects(m, k, r, actual, np.asarray(drive["times_s"]), square, modes,
+                                 data["stiffness_s"], force, projection)
     return meta, square, projection, force, np.array(drive["times_s"]), decay, probe["readout"]["tau_s"]
 
 
