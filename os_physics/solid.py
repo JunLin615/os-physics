@@ -306,7 +306,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=(), midpoint_axes=None, energy_audit=False,
           midpoint_loads_N=(), cell_mean_K=None, cell_variance_K2=None, stop_bounds_depth=None,
           stop_observations=None, stop_secant_segments=None, stop_gap_errors_m=None, cell_covariance_K=None,
-          stop_stiffness_relative_errors=None, thermal_regions=None, stop_support_error_m=None):
+          stop_stiffness_relative_errors=None, thermal_regions=None, stop_support_error_m=None,
+          thermal_region_weights=None):
     """Stress at centroid or cell average with cell_mean_K. DOFs xyz per node."""
     if stop_stiffness_relative_errors is not None and (
             stop_observations is None or not isinstance(stop_stiffness_relative_errors, list)
@@ -354,6 +355,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         loads_N, gravity_m_s2, delta_K, tractions, order, laws, section_data, stiffness_laws,
         midpoint_loads_N)
     variance = covariance = None
+    if thermal_region_weights is not None and thermal_regions is None:
+        raise ValueError("thermal_region_weights requires thermal_regions")
     if thermal_regions is not None and cell_variance_K2 is None:
         raise ValueError("thermal_regions requires cell_mean_K and cell_variance_K2")
     if cell_covariance_K is not None and (cell_mean_K is None or order != 2):
@@ -469,6 +472,10 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             from ._thermal_regions import readings
             fields["thermal_regions"] = readings(thermal_regions, tetrahedra, x, records, u,
                                                   material_ids, laws, means, variance, covariance)
+            if thermal_region_weights is not None:
+                from ._thermal_regions import combinations as combine_regions
+                fields["thermal_region_weights"] = combine_regions(
+                    thermal_region_weights, thermal_regions, fields["thermal_regions"], variance, covariance)
     if stops:
         fields.update(stop_resultants=supports,stop_iterations=iterations)
         if stop_bounds_depth is not None:
