@@ -114,14 +114,22 @@ def propose(data, strain, end, dual, bias, slope, width):
     return kinematic(p, width, *uv), static(p, width, bubbles)
 
 
-def study(p, depth=10):
+def study(p, depth=10, cuts=(Q(1, 2),)):
     if type(p) is not int or p < 2 or type(depth) is not int or depth < 0:
         raise ValueError("order >=2 and nonnegative depth required")
     data = basis(p)
     h = stiffness(p, data)
-    w = Q(1, 2)
-    patches = [(c, restriction(p+3, c, w)) for c in (-w, w)]
-    systems = designs(p, w)
+    edges = [Q(), *map(Q, cuts), Q(1)]
+    if any(a >= b for a, b in zip(edges, edges[1:])):
+        raise ValueError("strictly increasing interior cuts required")
+    patches = []
+    systems = {}
+    for left, right in zip(edges, edges[1:]):
+        w = right-left
+        center = right+left-1
+        patches.append((center, w, restriction(p+3, center, w)))
+        if w not in systems:
+            systems[w] = designs(p, w)
     cases = []
     for bias, slope in ((1, 0), (1, 1), (0, 16), (0, -16)):
         result = response(data, h, bias, slope)
@@ -131,13 +139,13 @@ def study(p, depth=10):
         old = certify(strain, end, dual, bias, slope, depth)["combined_N"]
         gap = Q()
         panels = []
-        for center, transform in patches:
+        for center, w, transform in patches:
             r = transform[:p+1, :p+1]
             e = [a @ r.T for a in strain]
             t = [a @ transform.T for a in dual]
             u = r @ end
             b, m = bias+slope*center, slope*w
-            (de, du), dt = propose(systems, e, u, t, b, m, w)
+            (de, du), dt = propose(systems[w], e, u, t, b, m, w)
             _, _, _, energy, total, sides = contributions(
                 [a+d for a, d in zip(e, de)], u+du, [a+d for a, d in zip(t, dt)], b, m, depth)
             panels.append((w, u+du, total, sides))
@@ -148,12 +156,14 @@ def study(p, depth=10):
             raise ArithmeticError("disjoint patch and global intervals")
         cases.append(dict(bias=bias, slope=slope, candidate_converged=result["within_target"],
                           old_N=old, patch_N=local, combined_N=combined, twice_gap=gap))
-    return dict(order=p, depth=depth, cases=cases)
+    return dict(order=p, depth=depth, cuts=edges[1:-1], cases=cases)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--orders", type=int, nargs="+", default=[8, 12, 16])
     parser.add_argument("--depth", type=int, default=10)
+    parser.add_argument("--cuts", type=Q, nargs="*", default=[Q(1, 2)],
+                        help="ordered internal width fractions, e.g. 3/8 5/8")
     args = parser.parse_args()
-    print(json.dumps([study(p, args.depth) for p in args.orders], default=str, allow_nan=False))
+    print(json.dumps([study(p, args.depth, args.cuts) for p in args.orders], default=str, allow_nan=False))
