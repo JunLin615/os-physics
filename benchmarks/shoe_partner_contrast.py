@@ -16,6 +16,40 @@ def split(a,b,c,d):
     return dict(seed=seed,rebalance=final-seed,final=final)
 
 
+def transitions(left,right):
+    """Compare unique material/time keys. Leave duplicate keys unmatched."""
+    from collections import defaultdict
+
+    def index(rows):
+        groups = defaultdict(list)
+        for row in rows:
+            key = (row["source_bin"],row["allocation_bin"],tuple(row["shoe_yz_m"]),
+                   tuple(row["nodes"]),tuple(row["fraction"]))
+            groups[key].append(row)
+        return groups
+
+    before,after = index(left),index(right)
+    keys = sorted(k for k in before.keys() & after.keys()
+                  if len(before[k]) == len(after[k]) == 1)
+    matched = set(keys)
+
+    def unmatched(groups):
+        return sorted(row["piece"] for k,rows in groups.items() if k not in matched for row in rows)
+
+    changes = {}
+    for name in ("original","active_over","full_over","over_after_work_rounding",
+                 "over_after_cumulative_rounding"):
+        hits = []
+        for k in keys:
+            a,b = before[k][0],after[k][0]
+            if a[name] != b[name]:
+                hits.append(dict(reference_piece=a["piece"],trial_piece=b["piece"],
+                                 before=a[name],after=b[name]))
+        changes[name] = hits
+    return dict(matched=len(keys),unmatched_reference=unmatched(before),
+                unmatched_trial=unmatched(after),changes=changes)
+
+
 def compare(reference,trial):
     """Compare two runs known to start from the same mechanical seed."""
     def read(report):
@@ -49,7 +83,12 @@ def compare(reference,trial):
     keys = ("shoe_source_J","platen_source_J","storage_J",
             "shoe_mean_K","shoe_change_y_K","platen_mean_K","platen_change_y_K")
     legs = [contrast(group,keys) for group in zip(*(r["pulse_history"] for r in rows),strict=True)]
-    return dict(reference=ref,trial=new,legs=legs,**contrast(rows,("work_J","out_J")))
+    result = dict(reference=ref,trial=new,legs=legs,**contrast(rows,("work_J","out_J")))
+    if all("capacity_audit" in row for row in rows):
+        def audit(x,y):
+            return transitions(x["capacity_audit"]["records"],y["capacity_audit"]["records"])
+        result["capacity_changes"] = dict(seed=audit(a,b),final=audit(c,d))
+    return result
 
 
 if __name__ == "__main__":

@@ -37,3 +37,19 @@ class Contrast(unittest.TestCase):
             compare(a,dict(a,weighted=False))
         with self.assertRaises(ValueError):
             split(0,False,0,1)
+
+    def test_no_ordinal_matching(self):
+        from benchmarks.shoe_partner_contrast import transitions
+        def sample(i,x=0):
+            return dict(piece=i,source_bin=0,allocation_bin=0,shoe_yz_m=[x,0],nodes=[0,1,3],
+                        fraction=[0,1],original="over",active_over=True,full_over=True,
+                        over_after_work_rounding=False,over_after_cumulative_rounding=False)
+        left = [sample(0),sample(1,1),sample(2,2),sample(3,2)]
+        right = [sample(0,2),dict(sample(1),full_over=False),
+                 dict(sample(2,1),fraction=[1e-30,1])]
+        result = transitions(left,right)
+        self.assertEqual(result["matched"],1)
+        self.assertEqual(result["unmatched_reference"],[1,2,3])
+        self.assertEqual(result["unmatched_trial"],[0,2])
+        self.assertEqual(result["changes"]["full_over"],
+                         [dict(reference_piece=0,trial_piece=1,before=True,after=False)])
