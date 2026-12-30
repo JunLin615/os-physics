@@ -8,7 +8,7 @@ from os_physics.polynomial_exposure import _basis
 from .base_critical import audit
 
 
-def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad, *, slopes=None):
+def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad, *, slopes=None, channels=None):
     """Enclose extrema of the degree-seven dense interpolant on each shifted step."""
     t, w = np.asarray(nominal, float), np.asarray(weights, float)
     knots = np.asarray(knots, float)
@@ -31,7 +31,14 @@ def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad, *, slo
     times = grid[:, :, None]*slopes+t
     if np.any(np.diff(times, axis=1)*np.sign(slopes) <= 0):
         raise ValueError("offset panels too narrow for degree-seven evaluation")
-    values = np.asarray(signal(times.ravel())).reshape(times.shape) @ w
+    def project(grid):
+        if channels is None:
+            return np.asarray(signal(grid.ravel())).reshape(grid.shape) @ w
+        values = [np.asarray(fn(column.ravel())).reshape(column.shape)
+                  for fn, column in zip(channels, np.moveaxis(grid, -1, 0), strict=True)]
+        return np.stack(values, axis=-1) @ w
+
+    values = project(times)
     if not np.isfinite(values).all():
         raise ValueError("nonfinite trigger projection")
     coeff = values @ np.linalg.inv(_basis(nodes, 7)).T
@@ -66,8 +73,8 @@ def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad, *, slo
         ends = sorted((sign*(best-guard_rad), sign*(max(bound, best)+guard_rad)))
         report[key] = dict(range_rad=list(map(float, ends)), offset_s=float(at),
                            witness_rad=float(sign*best))
-    discrete = signal((t+np.array([-offset_s, 0., offset_s])[:, None]*slopes).ravel())
-    report["three_offsets_rad"] = (np.asarray(discrete).reshape(3, -1) @ w).tolist()
+    discrete = project(t+np.array([-offset_s, 0., offset_s])[:, None]*slopes)
+    report["three_offsets_rad"] = discrete.tolist()
     return report
 
 

@@ -9,7 +9,7 @@ from .base_critical import support
 from .base_sync import filtered_modes
 
 
-def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14):
+def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *, second=None):
     """Project the clock polytope to two sample times and trace its boundary."""
     if not 0 < ppm < 1e6 or not 0 < offset_s < np.inf:
         raise ValueError("need positive shift and rate ranges and monotone clock")
@@ -24,8 +24,9 @@ def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14):
     times = ([.0065, .0145] + shifts[:, None]
              + 1e-6*rates[:, :2] @ np.array([[.006, .006], [.0005, .0085]]))
     lo, hi = times.min(axis=0), times.max(axis=0)
-    axes = [interval(knots, signal, [(a+b)/2], [1.], (b-a)/2, depth, guard_rad)
-            for a, b in zip(lo, hi)]
+    channels = (signal, signal if second is None else second)
+    axes = [interval(knots, fn, [(a+b)/2], [1.], (b-a)/2, depth, guard_rad)
+            for a, b, fn in zip(lo, hi, channels)]
     # At fixed second trigger the objective decreases in the first if
     # its trace does. In that case the extrema are on these six edges.
     tight = axes[0]["decreasing"]
@@ -33,7 +34,7 @@ def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14):
     for i, end in enumerate(times):
         start = times[i-1]
         edges.append(interval(knots, signal, (start+end)/2, [1., -1.], 1.,
-                              depth, guard_rad, slopes=(end-start)/2))
+                              depth, guard_rad, slopes=(end-start)/2, channels=channels))
     report = dict(first_decreasing=tight, vertices_s=times.tolist(), guard_rad=guard_rad,
                   offset_s=offset_s, ppm=ppm, depth=depth)
     for sense, key, opposite in ((1, "maximum", "minimum"), (-1, "minimum", "maximum")):
@@ -51,6 +52,13 @@ def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14):
         report[key] = dict(range_rad=sorted([row["range_rad"][1-side], outer]),
                            witness_rad=row["witness_rad"], offset_s=clock[0],
                            rates_ppm=clock[1:].tolist(), samples_s=samples.tolist())
+        if second is not None:
+            independent = np.subtract(axes[0][key]["range_rad"],
+                                      axes[1][opposite]["range_rad"][::-1])
+            report[key]["independent_range_rad"] = independent.tolist()
+            report[key]["independent_samples_s"] = [
+                float((lo[j]+hi[j])/2+axes[j][kind]["offset_s"])
+                for j, kind in enumerate((key, opposite))]
     return report
 
 
