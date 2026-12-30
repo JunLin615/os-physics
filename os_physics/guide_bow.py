@@ -67,7 +67,7 @@ def _project(matrix,rhs):
     return matrix @ coef
 
 
-def _fields(p,h,nu,normal,shear,thermal,free=None):
+def _fields(p,h,nu,normal,shear,thermal,free=None,patches=None):
     x,w = legendre.leggauss(p+2)
     n = len(x)
     w /= 2
@@ -93,6 +93,11 @@ def _fields(p,h,nu,normal,shear,thermal,free=None):
     traction[2,1,:,-1] = -30*np.repeat((3*x*x-1)/2,n)
     rhs = vector(scale*metric(eigen,nu,inverse=True),face[None,None,:,None]*traction/
                  np.where(springs>0,springs,1.))
+    if patches is not None:
+        from ._bow_patches import columns as patch_columns
+        stress,tail = patch_columns(x,w,h,nu,patches)
+        rhs[:,-1] = 0.
+        rhs[:len(stress),-1] = stress[:,0]
     modes = np.hstack([vector(scale*metric(e,nu,inverse=True),springs*ends(u))
                        for e,u in _kinematic(x,p,h)])
     trial = _project(modes,rhs)
@@ -107,12 +112,23 @@ def _fields(p,h,nu,normal,shear,thermal,free=None):
                       np.divide(reaction,springs,out=np.zeros_like(reaction),where=springs>0))
     constrained = shear if free is None else np.where(free,0.,shear)
     static = np.hstack([equilibrium(s) for s in _static(x,p,h,constrained)])
+    if patches is not None:
+        # Keep surface rows last for the variable support calculation.
+        extra = np.zeros((len(tail),columns))
+        extra[:,-1] = tail[:,0]
+        rhs = np.vstack([extra,rhs])
+        trial = np.vstack([np.zeros_like(extra),trial])
+        static = np.vstack([np.zeros((len(tail),static.shape[1])),static])
+        lift = np.zeros((len(rhs),len(tail)-1))
+        lift[:len(tail)] = tail[:,1:]
+        lift[len(tail):len(tail)+len(stress)] = stress[:,1:]
+        static = np.hstack([static,lift])
     defect = rhs+_project(static,trial-rhs)-trial
     return rhs,trial,defect
 
 
-def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_m3,*,degree=4,uncertainty=None):
-    """Bound a P2-weighted mean of the upper face's normal displacement."""
+def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_m3,*,degree=4,uncertainty=None,patches_m=None):
+    """Bound quadratic area bow or a three-patch upper-face difference."""
     if not all(_number(v) and v>0 for v in (width_m,thickness_m,E_Pa)):
         raise ValueError("positive width, thickness and Young modulus required")
     if not _number(nu) or not -1<nu<.5 or not _number(alpha_per_K):
@@ -125,15 +141,21 @@ def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_
     shear = _table(tangent_N_m3,(2,),"tangent_N_m3",True)
     thermal = alpha_per_K*_table(delta_K,(2,),"delta_K")
     scale = width_m/E_Pa
-    rhs,u,r = _fields(degree,thickness_m/width_m,nu,normal*scale,shear*scale,thermal)
+    patches = None
+    if patches_m is not None:
+        from ._bow_patches import geometry
+        patches = geometry(patches_m,width_m)
+    rhs,u,r = _fields(degree,thickness_m/width_m,nu,normal*scale,shear*scale,thermal,patches=patches)
     direct = rhs[:,1] @ u[:,0]
     center = direct+(rhs[:,0]-u[:,0]) @ u[:,1]+.5*(r[:,0] @ r[:,1])
     gaps = np.linalg.norm(r,axis=0)
     radius = .5*gaps[0]*gaps[1]
     extra = {}
+    if patches is not None:
+        extra["patches_m"] = list(patches_m)
     if uncertainty is not None:
         extra["uncertainty"] = _range(uncertainty,degree,thickness_m/width_m,nu,scale,
-                                      alpha_per_K,delta_K,normal,shear)
+                                      alpha_per_K,delta_K,normal,shear,patches)
     return dict(**extra,degree=degree,trial_rad=float(direct),center_rad=float(center),
                 radius_rad=float(radius),bow_rad=[float(center-radius),float(center+radius)],
                 thermal_gap_J=float(gaps[0]**2*E_Pa*width_m**3),
@@ -184,7 +206,7 @@ def _envelope(rhs,u,r,n,intervals,spatial):
     return result
 
 
-def _range(spec,p,h,nu,scale,alpha,delta,normal,shear):
+def _range(spec,p,h,nu,scale,alpha,delta,normal,shear,patches):
     keys = {"normal_N_m3","tangent_N_m3","delta_K","spatial"}
     if not isinstance(spec,dict) or not spec or set(spec)-keys:
         raise ValueError("uncertainty expects spring or temperature intervals and optional spatial")
@@ -210,7 +232,7 @@ def _range(spec,p,h,nu,scale,alpha,delta,normal,shear):
             if lo<hi:
                 intervals.append((sl,side,lo/value,hi/value))
     corners = np.unique(list(product(*temperatures)),axis=0)
-    fields = _fields(p,h,nu,normal*scale,tangent*scale,alpha*corners,free=tangent_box[:,0]==0.)
+    fields = _fields(p,h,nu,normal*scale,tangent*scale,alpha*corners,free=tangent_box[:,0]==0.,patches=patches)
     results = [_envelope(*(a[:,[i,-1]] for a in fields),p+2,intervals,spatial)
                for i in range(len(corners))]
     return dict(bow_rad=[min(row[0] for row in results),max(row[1] for row in results)],
