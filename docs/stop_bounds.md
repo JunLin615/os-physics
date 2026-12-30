@@ -1224,3 +1224,56 @@ z 减 5 mm，时间误差范围分居零点两侧，连续体方向仍未决。
 零牵引、零偏差时两等分恰落在解析开离时刻，浮点穿透量仅约
 −5.83×10⁻²² m 就给出全程冲量半径 6.27×10⁻⁸ N s，此时弦线值与
 解析值之差不足 2×10⁻¹⁴ N s。比较宽度时应保留此数值敏感性。
+
+### How much guide error can change the sign? / 多大导向误差可能改变方向？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.stop_line_time --shape 2 1 2 --panels 64 --skew-error-nm .005
+python -m benchmarks.stop_line_time --shape 2 1 2 --panels 64 --skew-error-nm .02 --emit | os-physics - --fields impulse_center_m
+python -m benchmarks.stop_line_time --shape 2 1 2 --panels 64 --skew-nm -.27
+python -m benchmarks.stop_line_time --shape 2 1 2 --panels 64 --skew-nm -.23
+```
+
+In stop_chord give detached_change_m, a signed nodal change E of
+penetration **with the stop removed**, and change_range, the two ends
+of the dimensionless interval for a common multiplier a. The perturbation
+a E is constant over the record. Keep bulk stiffness, constrained degrees,
+trace operator, geometry and stop stiffness fixed. Changes in loads or
+prescribed displacements enter through the detached solution. The example
+uses zero traction and zero temperature rise in a separate linear solve
+for the added guide skew. This includes induced axial motion as well as
+the prescribed transverse change.
+
+Subtract the detached displacement change from the perturbed solution
+before comparing free displacements. The extra penetration a E then
+appears only in the slack equation. For pressure change from nominal
+chord to perturbed equilibrium, complete the square in the previous
+inequality. The pressure error ball shifts by a k E/2, with its squared
+radius increasing by the squared area norm of this shift. Integrate the
+shift against each observation and combine radii per interval. The upper
+bound is convex in a and the lower concave, so their outer extrema occur
+at endpoints. impulse_error_N_s includes the shift from the nominal chord.
+
+On the synthetic two-layer mesh at 64 panels, ±0.005 nm about −0.25 nm
+gives a positive offset [0.117,14.499] µm. ±0.010 nm leaves the sign
+unresolved. For ±0.020 nm the two separate rebalanced histories at −0.27
+and −0.23 nm already give opposite offsets [−6.800,−2.157] and
+[16.772,21.368] µm. This compares hypothetical inputs on one mesh.
+
+在 stop_chord 中输入移除限位时的节点穿透量有符号变化 E
+(detached_change_m)，以及共用无量纲系数 a 的区间 change_range。
+全程扰动 a E 恒定。保持体刚度、约束自由度、迹算子、几何和弹簧刚度
+不变。载荷或指定位移变化通过脱开解计入。示例另用零牵引零温升求导向
+偏差引起的增量，除指定横移外还包含诱发的轴向运动。
+
+先从受扰解中扣除脱开位移变化再比较自由位移，余隙方程额外出现 a E。
+对从标称弦线到受扰平衡的压力变化配方，误差球中心平移 a k E/2，
+半径平方增加该平移的面积范数平方。对各观测积分平移项，逐段合并半径。
+上界对 a 为凸、下界为凹，只需取两端的外极值。impulse_error_N_s
+包括相对标称弦线的平移。
+
+合成两层网格、64 等分、标称 −0.25 nm，±0.005 nm 时偏移
+[0.117,14.499] µm 仍为正，±0.010 nm 未决。±0.020 nm 时单独重算
+−0.27 和 −0.23 nm 已得相反偏移 [−6.800,−2.157] 和
+[16.772,21.368] µm。仅比较同一网格下的假设输入。

@@ -29,7 +29,7 @@ def _load(faces, area, d, functions):
 
 
 def solve(nodes_m, faces, stiffness_N_m3, times_s, penetration_m, residual_compliance_J, *,
-          time_curvature=None):
+          time_curvature=None, detached_change_m=None, change_range=None):
     """Fixed planar P1 triangles and linear bulk, common normal, piecewise affine load path."""
     t = np.asarray(times_s)
     if t.ndim != 1 or len(t) < 2:
@@ -68,6 +68,33 @@ def solve(nodes_m, faces, stiffness_N_m3, times_s, penetration_m, residual_compl
     values = np.sum(estimates, axis=0)
     radii = fsum(errors)*norms
     bounds = np.column_stack((values-radii, values+radii))
+    interval_errors = norms[0]*np.asarray(errors)
+    extra = {}
+    if (detached_change_m is None) != (change_range is None):
+        raise ValueError("use detached_change_m and change_range together")
+    if detached_change_m is not None:
+        change = _table(detached_change_m, (len(x),), "detached_change_m")[ids]
+        factors = _table(change_range, (2,), "change_range")
+        if factors[0] > factors[1]:
+            raise ValueError("increasing change_range required")
+        # Compare the nominal chord directly to the modified equilibrium.
+        # Completing the pressure square shifts its center by k*change/2.
+        half = .5*k*change
+        shift = area @ (half.sum(axis=1)[:, None]*g.sum(axis=1)
+                        +(half[..., None]*g).sum(axis=1))/12
+        norm = np.sqrt(area @ (half.sum(axis=1)**2+(half*half).sum(axis=1))/12)
+        sides = []
+        for factor in factors:
+            nominal = values+(t[-1]-t[0])*factor*shift
+            radius = norms*fsum(np.hypot(errors, factor*norm*np.diff(t)))
+            sides.append(np.column_stack((nominal-radius, nominal+radius)))
+        # The lower function is concave and the upper convex in factor.
+        bounds = np.column_stack((np.minimum(sides[0][:, 0], sides[1][:, 0]),
+                                  np.maximum(sides[0][:, 1], sides[1][:, 1])))
+        largest = max(abs(factors))
+        interval_errors = (norms[0]*np.hypot(errors, largest*norm*np.diff(t))
+                           +abs(shift[0])*largest*np.diff(t))
+        extra.update(change_range=factors.tolist(), nominal_impulse_error_N_s=float(radii[0]))
     bounds[0, 0] = max(0., bounds[0, 0])
     location = None
     if bounds[0, 0] > 0.:
@@ -75,5 +102,6 @@ def solve(nodes_m, faces, stiffness_N_m3, times_s, penetration_m, residual_compl
         location = np.column_stack([center+ratios.min(axis=(1, 2)), center+ratios.max(axis=(1, 2))]).tolist()
     return dict(reference_m=center.tolist(), impulse_N_s=bounds[0].tolist(),
                 centered_first_moment_N_m_s=bounds[1:].tolist(), impulse_center_m=location,
-                chord_impulse_N_s=float(values[0]), impulse_error_N_s=float(radii[0]),
-                interval_errors_N_s=(norms[0]*np.asarray(errors)).tolist())
+                chord_impulse_N_s=float(values[0]),
+                impulse_error_N_s=fsum(interval_errors) if extra else float(radii[0]),
+                interval_errors_N_s=interval_errors.tolist(), **extra)
