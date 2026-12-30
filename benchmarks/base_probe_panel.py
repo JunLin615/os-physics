@@ -149,8 +149,11 @@ def study(bits=160, total=False):
                         arbitrary_m=envelope, halves_third_minus_second_m=halves,
                         contrast_vertices=[dict(yz_mm=list(map(str, p)), third_minus_second_m=x[-1])
                                            for p, x in zip(points, local, strict=True)]))
-    return dict(bits=bits, panels=out, total=total, max_readout_error_m=upward(
-        max(report["readout_error_m"] for report in reports)))
+    keys = ["readout_error_m"]
+    if total:
+        keys += ["normalized_error_m", "direct_error_m"]
+    maxima = {"max_"+key: upward(max(report[key] for report in reports)) for key in keys}
+    return dict(bits=bits, panels=out, total=total, **maxima)
 
 
 if __name__ == "__main__":

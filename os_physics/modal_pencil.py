@@ -24,8 +24,9 @@ def _defect(matrix, basis, divisor, diagonal):
         raise ValueError("provide a symmetric matrix")
     gram = basis.T @ (a @ basis)
     scale = d*divisor**2
-    return max(Q(sum(abs(row))-abs(row[i]), scale)+abs(Q(row[i], scale)-diagonal[i])
-               for i, row in enumerate(gram))
+    bound = max(Q(sum(abs(row))-abs(row[i]), scale)+abs(Q(row[i], scale)-diagonal[i])
+                for i, row in enumerate(gram))
+    return gram, scale, bound
 
 
 def certify(mass, stiffness, square, modes, count):
@@ -38,27 +39,31 @@ def certify(mass, stiffness, square, modes, count):
     Set count=0 for the whole spectrum without a cut gap.
     Raises ArithmeticError if positivity or separation is unresolved.
     """
-    square = list(map(_exact, square))
+    return _certificate(mass, stiffness, list(map(_exact, square)), modes, count)[0]
+
+
+def _certificate(mass, stiffness, square, modes, count):
     n = len(square)
     if type(count) is not int or not 0 <= count < n:
         raise ValueError("count must be nonnegative and leave modes to bound")
     if square[0] <= 0 or square != sorted(square):
         raise ValueError("require ordered positive squared frequencies")
     basis, scale = _integers(modes, n)
-    g = _defect(mass, basis, scale, [1]*n)
+    gram, mg, g = _defect(mass, basis, scale, [1]*n)
     if g >= 1:
         raise ArithmeticError("mass normalization unresolved")
-    h = _defect(stiffness, basis, scale, square)
+    energy, kh, h = _defect(stiffness, basis, scale, square)
     # R=(V.T M V)^(-1/2), ||R-I|| <= (1-g)^(-1/2)-1.
     # Bound R H R - D by R(H-D)R + (R-I)D R + D(R-I).
     error = (h+square[-1]*g)/(1-g)
     gap = square[count]-square[count-1] if count else None
     if square[0] <= error or (count and gap <= 2*error):
         raise ArithmeticError("positive spectrum or cut separation unresolved")
-    return dict(mass_defect=g, stiffness_defect_s2=h, square_error_s2=error,
-                cut_gap_lower_s2=gap-2*error if count else None,
-                projector_error=error/(gap-error) if count else Q(),
-                normalization_error=g/(1-g))
+    bounds = dict(mass_defect=g, stiffness_defect_s2=h, square_error_s2=error,
+                  cut_gap_lower_s2=gap-2*error if count else None,
+                  projector_error=error/(gap-error) if count else Q(),
+                  normalization_error=g/(1-g))
+    return bounds, (gram, mg), (energy, kh)
 
 
 def _root(q):
@@ -90,7 +95,7 @@ def tail_error(mass, stiffness, square, modes, count, times, loads, readout,
     Matrices of readout and projection rows return one report per row.
     """
     square = list(map(_exact, square))
-    bounds = certify(mass, stiffness, square, modes, count)
+    bounds, gram, energy = _certificate(mass, stiffness, square, modes, count)
     times = list(map(_exact, times))
     n, h = len(square), len(square)-count
     if len(times) < 2 or any(b <= a for a, b in zip(times, times[1:])):
@@ -140,4 +145,37 @@ def tail_error(mass, stiffness, square, modes, count, times, loads, readout,
         reports.append(dict(**bounds, load_error=load_error, read_error=read_error,
                             damping_error_per_s=damping_error, projected_error=projected,
                             readout_error_m=error))
+    if not count:
+        _direct(reports, gram, energy, times, square, load, reads, f, projections, d, alpha, beta)
     return reports[0] if single else reports
+
+
+def _direct(reports, gram, energy, times, square, load, reads, f, projections, d, alpha, beta):
+    """Bound the residual of V q in physical coordinates, without whitening V."""
+    g = reports[0]["mass_defect"]
+    h = reports[0]["stiffness_defect_s2"]
+    mass = gram[0]*Q(1, gram[1])
+    stiffness = energy[0]*Q(1, energy[1])
+    square = np.asarray(square, object)
+    # Retain the cancellation between assembly errors and eigenpair
+    # defects, including the actual supplied modal decay coefficients.
+    defect = stiffness-mass*square
+    drag = alpha*mass+beta*stiffness-mass*d
+    drive = max(_norm(row) for row in load-f @ mass)
+    variation = abs(f[0])+abs(np.diff(f, axis=0)).sum(axis=0)
+    # Round positive displacement bounds outward to avoid a common
+    # denominator growing as the product of all modal frequencies.
+    scale = 2**160
+    motion = np.array([Q(-(-2*v*scale//k), scale)
+                       for v, k in zip(variation, square, strict=True)], object)
+    speed = variation*np.array([_root(1/k) for k in square], object)
+    residual = drive+_norm(abs(defect) @ motion+abs(drag) @ speed)
+    energy_bound = (times[-1]-times[0])*residual*_root(1/(1-g))
+    for report, read, p in zip(reports, reads, projections, strict=True):
+        # H >= D-hI and h < min(D) by the spectrum check. Bound the
+        # inverse diagonal factors separately to control denominator size.
+        compliance = _norm([r*_root(1/(k-h)) for r, k in zip(read, square, strict=True)])
+        direct = compliance*energy_bound+abs(read-p) @ motion
+        original = report["readout_error_m"]
+        report.update(normalized_error_m=original, direct_error_m=direct,
+                      readout_error_m=min(original, direct))

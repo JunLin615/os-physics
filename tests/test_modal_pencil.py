@@ -95,3 +95,22 @@ class Pencil(unittest.TestCase):
                             [1, 1], mass_per_s=1, stiffness_s=0)
         self.assertIsNone(report["cut_gap_lower_s2"])
         self.assertEqual(report["readout_error_m"], 0)
+
+    def test_exact_motion_without_mass_normalization(self):
+        # Physical equation is 1.01 times the candidate equation.
+        m = Q(101, 100)
+        report = tail_error([[m]], [[4*m]], [4], [[1]], 0, [0, 2],
+                            [[m], [m]], [1], [[1], [1]], [1], [1],
+                            mass_per_s=0, stiffness_s=Q(1, 4))
+        self.assertGreater(report["normalized_error_m"], 0)
+        self.assertEqual(report["direct_error_m"], 0)
+        self.assertEqual(report["readout_error_m"], 0)
+
+    def test_forced_scalar_direct_bound(self):
+        # At t=pi/2, compare two undamped constant-load responses.
+        report = tail_error([[1]], [[Q(401, 100)]], [4], [[1]], 0, [0, 2],
+                            [[1], [1]], [1], [[1], [1]], [1], [0],
+                            mass_per_s=0, stiffness_s=0)
+        actual = (1-np.cos(np.sqrt(4.01)*np.pi/2))/4.01
+        self.assertGreater(report["direct_error_m"], abs(actual-.5))
+        self.assertLess(report["direct_error_m"], .006)
