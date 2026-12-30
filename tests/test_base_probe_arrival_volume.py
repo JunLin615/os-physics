@@ -86,3 +86,32 @@ class Volume(unittest.TestCase):
         for args in ((1, 0), (-1, 2), (1, 2, -1)):
             with self.assertRaises(ValueError):
                 study(*args)
+
+    def test_centre_anchored_rectangles(self):
+        from benchmarks.base_probe_arrival_mixed import onset
+        from benchmarks.base_probe_arrival_plane import line
+        from benchmarks.base_probe_arrival_volume import controls
+
+        p = line(.1, 4, 4)[0]*1000
+        weights = sensors(4, 4)
+        masked = controls(weights, 4, 4)
+        tip = np.random.default_rng(814).normal(size=(17, 17))
+        for i, row in enumerate(weights):
+            for j, (_, end) in enumerate(GATES):
+                direct = sum(row[a, b]*(tip[a, b]-tip[a, 8]-tip[8, b]+tip[8, 8])
+                             for a, y in enumerate(p) for b, z in enumerate(p)
+                             if onset(y, z) > end*1e-6)
+                self.assertAlmostEqual((masked[i, j]*tip).sum(), direct)
+        for axis in (2, 3):
+            np.testing.assert_allclose(masked.sum(axis=axis), 0., atol=2e-15)
+
+    def test_axial_only_refinement_and_control_sum(self):
+        out = study(2, 2, axial=7, split=True)
+        self.assertEqual(out["cells"], [7, 2, 2])
+        baseline = study(2, 2, axial=7)
+        np.testing.assert_allclose(np.add(out["prearrival_m"], out["remainder_m"]),
+                                   baseline["contrast_m"], atol=1e-18)
+        with self.assertRaises(ValueError):
+            study(1, 3, split=True)
+        with self.assertRaises(ValueError):
+            study(1, 2, axial=0)

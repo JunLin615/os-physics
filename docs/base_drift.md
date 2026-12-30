@@ -5632,3 +5632,45 @@ amplitude nor its sign is resolved. Preserve the seventh failure.
 组装、谱估计及空间误差。k=8 增加 64 个插值点，最大变化约
 1.9×10⁻²¹ m，已大于多项式项。表中第二、三行节点数相同。早窗应为
 零却出现与末窗相近的量级。混合项幅值及符号仍未决，保留第七次失败。
+
+### Nodal controls at fixed axial spacing / 固定轴向步距的节点对照
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for pair in '4 8' '4 16' '8 8' '8 16' '4 32' '6 24' '8 24'; do
+  set -- $pair
+  python -Werror -m benchmarks.base_probe_arrival_volume --cells "$1" --axial "$2" --split
+done
+```
+
+In a four-point mixed contrast the interpolation weights have zero row
+and column sums. For transverse degree times cell count even, let c be
+the centre node. Replace each tip reading R(i,j) by
+R(i,j)−R(c,j)−R(i,c)+R(c,c) without changing the contrast. The mixed
+influence at the three added nodes can start no earlier than at (i,j).
+Sum these weighted rectangles separately when their entire exposure
+precedes that earliest onset. This part, prearrival_m, has exactly zero
+continuum counterpart. The remainder can include both propagation
+error and sampling nodes where a mixed wave could already arrive.
+Neither part bounds the total error.
+
+| Axial × transverse × transverse 轴向与横向 | 4.69–4.71 ms early + remainder 早到项与余项 | 4.715–4.735 ms early + remainder 早到项与余项 |
+|---|---|---|
+| 16×4×4 | +167.0 −413.4 | −99.2 −303.3 |
+| 16×8×8 | −415.6 +62.2 | +5.4 −328.8 |
+| 24×6×6 | −21.1 −60.1 | +6.4 −167.7 |
+| 24×8×8 | −109.2 +14.6 | +1.7 −164.0 |
+| 32×4×4 | +67.7 −40.0 | −30.3 +21.4 |
+
+Entries are the 53 mm rectangle x terms in fm with degree four.
+At 24 axial cells similar 4.69–4.71 ms totals hide a reversal of the
+remainder. With 32×4×4 cells even the small final sum −8.96 fm
+includes cancellation. Preserve both terms and the unresolved sign.
+
+四点差分的空间插值权重各行、各列之和均为零。横向阶数乘格数为偶数
+时，以中心节点 c 将每项改写为上述矩形差分，总值不变。补入三点的
+混合扰动最早到达时刻均不早于原节点。按原节点整窗是否早于到达界
+分组。整窗早到组的连续体真值必为零，余项可能同时含传播误差和插值
+支撑点上的已到响应。两项都不是误差上界。表列四阶 53 mm 矩形 x 项，
+单位飞米。轴向 24 格时前窗合计相近而余项异号。32×4×4 末窗合计
+仅 −8.96 fm，仍含抵消，保留符号未决。
