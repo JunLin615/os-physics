@@ -25,11 +25,13 @@ def _plate(n):
     return x, faces, cap, H
 
 
-def run(n, steps, gain_N_K=2., *, return_stroke=False, limit_N=30., width_m=0., order=None):
+def run(n, steps, gain_N_K=2., *, return_stroke=False, limit_N=30., width_m=0., order=None, clipped=False):
     """Fixed speed .08 m/s. Track local load roots on [0, limit_N]."""
     if (any(type(v) is not int or v < 1 for v in (n, steps))
             or not np.isfinite(gain_N_K) or not 0 < limit_N < np.inf):
         raise ValueError("positive mesh, steps, load limit and finite gain required")
+    if clipped and (order is not None or width_m == 0.):
+        raise ValueError("clipping requires a finite footprint without tensor order")
     if order is None:
         order = 3 if width_m else 1
     if type(order) is not int or order < 1 or not 0. <= width_m <= .002:
@@ -46,13 +48,21 @@ def run(n, steps, gain_N_K=2., *, return_stroke=False, limit_N=30., width_m=0., 
     force = 10.
     work = missing = missed_G = 0.
     record = dict(n=n, steps=steps, gain_N_K=gain_N_K, limit_N=limit_N, return_stroke=return_stroke,
-                  width_m=width_m, order=order, history=[])
+                  width_m=width_m, order=None if clipped else order, clipped=clipped, history=[])
     for left, right in zip(path, path[1:]):
         # Full kinetic slip, mu=.2, equal heat split, G/F=.001 W/(K N).
+        if clipped:
+            from .platen_clip import moments
+            blocks = moments(x, faces, left, right, width_m, dt)
+
         def unit(values):
             A, B = np.zeros_like(H), np.zeros_like(H)
             source = np.zeros_like(cap)
             source[0] = .008*dt*values.sum()/2
+            if clipped:
+                a, b = np.tensordot(values, blocks, axes=1)
+                source[1:] = -.008*(a+b)[0, 1:]
+                return .001*a, .001*b, source, 0., 0.
             lost = missed = 0.
             for offset, share in zip(offsets, shares):
                 segment = np.array([left, right])+offset

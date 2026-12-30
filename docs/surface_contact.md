@@ -3775,3 +3775,15 @@ quadrature approximate. No continuum error bound follows.
 保持垫块均温，2 mm 方形匀压面以张量高斯权重同时分配热功率和热导。
 一阶退化为点源。每边 8 格、16 步，3、5、7 阶板末峰升温约为
 0.503、0.488、0.484 K。面内积分跨单元边界仍有误差，无连续域误差界。
+
+`python -m benchmarks.platen_clip` independently clips the fully covered
+horizontal square stroke against each triangle. Split at vertex and
+corner events. Polygon vertices then vary linearly, area is quadratic,
+and two shape factors and two time hats raise the degree to at most six.
+Use four Gauss points per interval and exact triangle second moments.
+The coverage check rejects missing area above roundoff tolerance.
+
+独立切分全覆盖水平行程。按顶点、角点事件分时，交多边形顶点线性移动，
+面积二次，乘两形函数与两时间基函数后至多六次。每段四点高斯与三角形
+二次矩积分，覆盖检查超容差即中断。8 格 16 步末峰 0.481131 K，
+比 7 阶张量对照低约 2.71 mK。32 步为 0.480631 K，空间误差仍未决。
