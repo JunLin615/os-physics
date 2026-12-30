@@ -2331,3 +2331,60 @@ L−u−2Y 的正部作距离下界。按源时刻和滞后平方根分格，解
 KₛW 与 KₚW 后相减。默认行程与分热份额下，原 128 模态 512 段低估约
 1.32 至 2.36 nJ，方向保留。此差额含两种离散影响，未分项；按实数
 推导，浮点计算未作外向舍入，不外推至摇摆路径。
+
+### Separate the clock from the cosine cut / 分离时间与余弦截断
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_clock test_partner_continuous test_partner_cosine test_partner_tail test_partner_normal
+for n in 4 16 128; do
+    python -Werror -m benchmarks.shoe_partner_clock --bins "$n" --splits 32
+done
+python -Werror -m benchmarks.shoe_partner_clock --bins 512 --splits 32 --panels 1024 --count 128
+```
+
+Use the previous reflected kernels with the cosine solver's midpoint
+positions, constant bin fluxes and midpoint exchange. For a unit energy
+in bin i the adjoint response in bin j ≥ i includes Δtⱼ/Δtᵢ times
+the kernel integral over source bin i up to midpoint j. In particular
+the current bin contributes its first half, and the startup bin has
+different width. Sum the unrestricted coefficients for both bodies to
+bound each row by ηᵢ. Reject an unresolved contraction. Sweep backwards,
+initializing the current lower weight to 1−ηᵢ. Use lower weights including
+the current one with **lower** overlap masses to bound the current weight
+from above. Then use upper weights with unrestricted masses to raise
+its lower bound.
+
+For exchange at an arbitrary overlap point the unfolded interval mass
+is smallest at the old moving edge, by symmetry and Gaussian decay.
+For shoe deposition bound the loss inside [−uⱼ,uⱼ] at the strip ends
+and allow additional loss beyond ±(2L−uⱼ). The sheet lower estimate
+keeps a central interval. Split each positive-length lag interval
+quadratically, using the smallest and largest Gaussian tails per piece
+and exact kernel weights. This refinement leaves the midpoint clock
+unchanged. The optional continuous calculation uses its own panels.
+
+沿用反射核，位置和换热取原中点，格内热流常值。第 i 格单位热量对
+第 j 格的权重含 Δtⱼ/Δtᵢ，核在源格内只积至观测中点。当格只算前半，
+起滑格单独计宽。两体不限制重叠的增益和为 ηᵢ，若无法判定收缩则报错。
+逆序以 1−ηᵢ 初始化当格权重下界，用含当格的下界乘保留率下界得到
+权重上界，再用上界和全质量更新下界。任意换热点在展开区间的保留率
+以原移动边缘最低。垫块在热带两端估计落入 [−uⱼ,uⱼ] 的损失，并允许
+±(2L−uⱼ) 外全部损失。平板仅用中央区间作下界。按二次分格取各滞后
+小格的高斯尾值范围和解析核权重；加密滞后格不会移动中点时钟。
+
+| Bins after startup 起滑后分段 | All-mode midpoint heat 全空间中点流出 nJ |
+|---:|---:|
+| 4 | 36.143–37.543 |
+| 16 | 42.271–43.110 |
+| 128 | 45.953–46.414 |
+| 512 | 46.494–46.869 |
+
+At 512 bins the all-mode result minus 128 modes is +1.493 to +1.868 nJ.
+Continuous minus midpoint at all modes is −0.551 to +0.860 nJ. The time
+effect is unresolved. Both differences use the same intermediate result,
+so compare the endpoints directly for their sum. Same synthetic scope
+and floating limitations as above.
+512 段全空间减 128 项为 +1.493 至 +1.868 nJ，全空间连续减中点为
+−0.551 至 +0.860 nJ。时间项仍未定号。两差额共用中间结果，总差额
+应直接比较两端。限同一合成模型，未作浮点外向舍入。
