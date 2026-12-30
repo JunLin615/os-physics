@@ -609,3 +609,47 @@ load_N、skew_m 和 free_m 分段线性，独立均匀应变产生的法向运�
 合成例五次时首段与末段 z 偏移分别落在 [−324.23,−56.71]、
 [+101.51,+240.45] µm。四次与五次全程均未决。六次独立代入不等式
 得到全程 [+13.34,+164.57] µm，未计初值缺项、舍入及模型偏差。
+
+### Where do numerical stacks disagree? / 数值栈从哪里开始不同？
+
+```sh
+# A and B are paths to two Python executables at the same source revision.
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+dir=$(mktemp -d)
+for case in stop_guide stop_guide_gradient stop_guide_path; do
+    "$A" -Werror -m benchmarks.guide_rounding examples/$case.json --save "$dir/$case.npz"
+    "$B" -Werror -m benchmarks.guide_rounding examples/$case.json --compare "$dir/$case.npz"
+done
+```
+
+This diagnostic runs in an isolated process. It patches functions only
+during the call and writes a fresh numeric/string archive without pickle.
+Use trusted inputs and the same code revision. The first comparison uses
+the local computation throughout. Later comparisons substitute arrays
+from A at named stages in B. Counts are before each substitution, after
+earlier substitutions upstream. Use --all-stages for every prefix.
+
+* gauss and response cover Gauss rules and the elastic response matrix.
+* trial and cells cover contact trial coefficients and the map from
+  polynomial samples to pixel means.
+* projection replaces the weighted stress residual after fitting the
+  admissible stress corrections.
+* snapshot covers the pre-integration penetration means, corrected moments,
+  compliance, variance and detached upper estimate at each time.
+
+Compare same_result and the changes to both full impulse ends in N s.
+A sign change counts zero versus nonzero too. Inspect the largest magnitude
+at any such change within that stage. Coefficients can carry mixed units.
+Substitutions are diagnostics, never alternative physical results. A prior
+substitution can mask a later discrepancy. This does not prove any stack
+correct or bound roundoff.
+
+独立进程诊断，仅调用期间替换函数。用同版代码和可信输入，另存无
+pickle 的数组档案。首行全由本栈计算，随后将 A 栈中间量逐组代入 B 栈。
+计数在本次替换前、上游替换后取得。--all-stages 逐个增加替换组。
+依次为高斯规则、弹性响应矩阵、接触试解系数、方格均值映射、
+静力许可应力拟合后的加权残差，以及时间积分前各时刻的方格穿透均值、
+修正矩、柔度误差项、方差与脱离上估计。检查结果是否相同和全程冲量
+两端差（N s）。符号变化含零与非零差别，同时输出各组变号处最大幅值，
+系数可能单位不同。替换会掩盖后续差异，仅用于排查，不能作为物理解、
+正确性或舍入误差界。
