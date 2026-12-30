@@ -25,7 +25,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
            fraction=1., slope_W_KN=.01, tolerance_K=1e-14,
            shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False, exchange_order=None,
            rock_rad=None, restart=None, final_rise_K=None, path_rise_K=None,
-           force_fronts=None, sample_normal=False):
+           force_fronts=None, sample_normal=False, platen=None):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -83,6 +83,11 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
     solve = _sparse.factor(K[free][:, free], "fix the base") if len(free) else None
     u = np.zeros_like(base)
     history, rows = [], []
+    if platen is not None:
+        from .shoe_strip_compliance import Platen
+        if restart is not None or durations_s is not None:
+            raise ValueError("elastic platen requires a mechanical path")
+        plate = Platen(yz, local, shape[1:], **platen)
     if sample_normal and force_fronts is None:
         raise ValueError("normal sampling requires fixed material points")
     if force_fronts is not None:
@@ -138,6 +143,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             relative = u.reshape(-1, 3)[nodes]-support-[lifts_m[index], shift, 0.]
             # Rotate about the y line through the contact face centre.
             relative[:, 0] -= rock_rad[index]*(yz[:, 1]-.005)
+            if platen is not None:
+                relative -= plate.u[plate.nodes]
             pressure = patch["kn_Pa_m"]*(relative[:, 0]-patch["gap_m"])
             tangent = relative[:, 1:]
             trial = -patch["kt_Pa_m"]*tangent
@@ -185,11 +192,16 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                 target = _sparse.factor(A, "check thermal storage")(cap*previous+deposited-dt*prior_W)
                 heat_error = float(np.max(abs(target-rise)))
             error = float(np.max(abs(residual[free]), initial=0.))
+            if platen is not None:
+                reaction = plate.residual(forces[nodes])
+                error = max(error, float(np.max(abs(reaction.ravel()[plate.free]))))
             errors.append(error)
             if error <= tolerance_N and heat_error <= tolerance_K:
                 break
             if step == iterations:
                 raise RuntimeError(f"strip balance unresolved, residual {error} N")
+            if platen is not None:
+                plate.correct(reaction, relaxation)
             if len(free):
                 u[free] -= relaxation*solve(residual[free])
             if durations_s is not None:
@@ -212,6 +224,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                     offset_m=tangent.tolist(), yz_m=yz.tolist(), local_faces=local.tolist(),
                     signed_Pa=pressure.tolist(), trial_Pa=trial.tolist(),
                     structure=solid._fields(body["frame"], x, K, free, field_records, u, residual))
+        if platen is not None:
+            row["platen"] = plate.report(forces[nodes])
         if force_fronts is not None:
             exact = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
             row.update(sample_normal=sample_normal, samples=len(traction.weight),
