@@ -3002,3 +3002,29 @@ At scales (0.5, 1) and (1, 0.5), the full-schedule margins are
 比例依次为 (0.5, 1) 与 (1, 0.5) 时，全时序余量约 +805.30、
 +752.65 nK，20 ms 附加半径约 16.74、15.65 µK。同一能量限额不能
 唯一确定因果包络。
+
+### One energy history per hypothesis / 每个假设共用一条能量历程
+
+Add `--shared-spill 8` to the two-window 10 nJ example above. Compare
+`shared_spill.extra_radius_K` with `remaining_K` and
+`shared_holdout.extra_radius_K` with the original free holdout result.
+The latter study keeps all other samples fixed. Each model can use a
+different history but its grids and readings share it. Divide windows
+at every latest causal age. For energy Eᵢ in a segment with normalized
+power cap Uᵢ, its contribution to ∫u² dt is at most 10 Uᵢ Eᵢ in SI.
+Bound each Eᵢ by duration × 0.1 W × Uᵢ and enforce the total budget.
+For a prefix, divide its summed contribution by the original independent
+maximum to give x. Bound the error fraction by 1 and (x/a+a)/2 for
+a = 1/N, …, 1 with N tangent divisions. Zero independent costs stay
+zero. Doubling N retains all previous inequalities. Only a positive
+verified lower bound excludes overlap under these assumptions. Spatial
+shapes, error signs and the actual filtered temperature response need
+not be jointly attainable. No measured data are involved.
+
+在上述双窗 10 nJ 例子加此选项，分别比较完整时序余量和自由留出附加半径。
+留出时其余读数条件不变。两假设可有不同历程，各自两网格和所有读数共用
+分段能量。按最晚因果时刻切窗，各段受归一化功率上限、时长及总能量限制。
+前缀的平方功率积分上界除以原独立最大值得 x，用上述 N 条平方根切线及
+原上限限制误差半径，原零误差保持为零。N 翻倍时保留原有约束。仅核实的
+正下界支持条件分离。空间分布、误差符号和实际滤波温度响应未必可同时
+实现。仅为合成计算。

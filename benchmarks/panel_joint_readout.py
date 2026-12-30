@@ -13,6 +13,7 @@ from .panel_common_pulse import columns
 from .panel_fraction_readout import CHANNELS, constraints
 from .panel_followup import direct_rise
 from .panel_heater_spill import bead_compliance, energy_lines, patch_limits, spill_cost, spill_levels
+from .panel_shared_spill import shared_margin
 from .panel_many import dot, optimize
 from .panel_sample_design import energy_boundary, holdout_margin, indispensable, observed_holdout
 
@@ -282,7 +283,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.,
           direct_decay=False, spill_fraction=0., spill_peak_W_m2=None, sample_design=False,
           spill_rms_W_m2=None, spill_imbalance_W=None, holdout_s=None, observations_K=None,
-          spill_energy_J=None, energy_limit=False, spill_windows=None):
+          spill_energy_J=None, energy_limit=False, spill_windows=None, shared_spill=None):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -343,6 +344,9 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
             raise ValueError("relocation windows require a positive spill limit")
         spill_windows = tuple(map(tuple, spill_windows))
         spill_levels(0, 0, spill_windows)
+    if shared_spill is not None and (not spill_windows or not spill_energy_J
+                                     or fraction_allowance is None):
+        raise ValueError("shared spill requires windows, positive energy and fixed split radius")
     shape = (spill_peak_W_m2, spill_rms_W_m2, spill_imbalance_W)
     if any(v is not None for v in shape[1:]):
         if spill_peak_W_m2 is None:
@@ -528,6 +532,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                                   expanded_deficit_K=_range([gap]), **details)
                 if causal:
                     costs, envelopes = [], []
+                    ages, spills = [[], []], [[], []]
                     for i, timing in enumerate(selected):
                         shortest = F(timing["lag_s"])-F(neighborhood_radii[0])-F(spread_s)
                         if spread_uncertainty is not None:
@@ -551,9 +556,12 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                                          windows=spill_windows)
                                     base = costs[-1][j]+radius+pulse_cost
                                     envelopes[-1].append([(base+b, m) for b, m in lines])
-                                costs[-1][j] += spill_cost(x["fits"][i]["depth_contrast"], age,
-                                                          1+rel, spill_fraction, *shape,
-                                                          energy_J=spill_energy_J, windows=spill_windows)
+                                ages[i].append(age)
+                                value = spill_cost(x["fits"][i]["depth_contrast"], age,
+                                                   1+rel, spill_fraction, *shape,
+                                                   energy_J=spill_energy_J, windows=spill_windows)
+                                spills[i].append(value)
+                                costs[-1][j] += value
                     # Match prediction order: two grids per hypothesis.
                     sums = [a+b for left, right in permutations([c for c in costs for _ in records], 2)
                             for a, b in zip(left, right, strict=True)]
@@ -574,6 +582,13 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                         # causal perturbation and the common spread cost.
                         split_rows = [(v[:-1]+[0], rhs+2*(radius+pulse_cost))
                                       for v, rhs in adjusted]
+                        if shared_spill is not None:
+                            inputs = (fixed, split_rows, p["times_s"], ages, spills,
+                                      (1+rel)*F(spill_fraction), spill_windows,
+                                      spill_energy_J, shared_spill)
+                            local["shared_spill"] = shared_margin(*inputs)
+                            if holdout_s is not None:
+                                local["shared_holdout"] = shared_margin(*inputs, holdout_s)
                         boundary = optimize(relaxed+split_rows, 128)
                         if boundary is None:
                             local["split_boundary"] = dict(unresolved="no verified split optimum")
@@ -642,6 +657,8 @@ if __name__ == "__main__":
                    help="maximum absolute power difference between halves at 100 mW relocation")
     p.add_argument("--spill-peak-W-m2", type=float,
                    help="alternative nonnegative patch shapes, peak flux at 100 mW relocation")
+    p.add_argument("--shared-spill", type=int,
+                   help="tangent divisions for one energy history per model")
     p.add_argument("--spill-window", nargs=3, action="append", type=float,
                    metavar=("START_S", "END_S", "SCALE"),
                    help="allowed relocation interval and relative peak, zero outside all windows")
@@ -707,7 +724,7 @@ if __name__ == "__main__":
                                    causal=args.causal, clock_rate=args.clock_rate,
                                    shared_clock=args.shared_clock, log_time=args.log_time,
                                    clock_drift=args.clock_drift, direct_decay=args.direct_decay,
-                                   spill_windows=args.spill_window,
+                                   spill_windows=args.spill_window, shared_spill=args.shared_spill,
                                    spill_energy_J=args.spill_energy_J, energy_limit=args.energy_limit,
                                    spill_fraction=args.spill_fraction, spill_peak_W_m2=args.spill_peak_W_m2,
                                    spill_rms_W_m2=args.spill_rms_W_m2,
