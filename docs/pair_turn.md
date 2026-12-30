@@ -127,3 +127,30 @@ simple 只检查比例偏导与温度二阶偏导均不含零，需结合已定�
 13 格，无未访问格，四个不相交扩框均通过两项检查，范数界均低于
 0.009。计数前核对原格和扩框有无重叠。只核对 mpmath 区间函数和合成
 单膜模型，未验证物理稳定性及从物性域边界进入的分支。
+
+### Temperature boundaries and gaps / 温度边界和转折间隔
+
+```sh
+python -m benchmarks.feedback_pair_domain --levels 32
+```
+
+For a physically admissible steady pair, u−300 is a convex combination
+of P(t) and P(u), and t−u=f P(t). On 16 equal temperature intervals
+the numerical enclosure gives 6.203–15.737 K for P. Thus u stays
+between 306.203 and 315.737 K, and t between 306.203 and 331.474 K,
+strictly inside the law. A simple interior zero persists locally by
+the implicit function theorem. Under the interval assumptions, the
+root count can only change through a multiple zero in the remaining
+candidate regions. The five intervening share ranges have midpoint
+counts 3, 1, 3, 1 and 3 in order of increasing share. The code
+suppresses that comparison if the scan is incomplete or boundary
+exclusion fails. A null count leaves the sample unresolved. These
+checks do not identify stable operating branches in a real device.
+
+物性域内稳态解的 u−300 为 P(t)、P(u) 的凸组合，且 t−u=f P(t)。
+温度等分 16 段得 P 约在 6.203–15.737 K，故 u 在 306.203–315.737 K，
+t 在 306.203–331.474 K，均在物性域内部。隐函数定理给出内部单根的
+局部延续。按上述区间假设，根数变化还需经过保留区域中的重根。按
+分配比例递增，五段间隔中点的根数为 3、1、3、1、3。扫描不全或
+温度边界排除失败时跳过比较，根数为空表示样点未决。不能据此确定
+实际器件的稳定工作支。
