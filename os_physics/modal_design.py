@@ -56,7 +56,7 @@ def _remove_baseline(values, q):
 
 
 def _reconstruct(channels, readings, ids, lower, noise, time, projection, train, u, basis,
-                 logs, temporal, baseline):
+                 factors, temporal, baseline):
     """Estimate initial coordinates and every channel, using only layout readings."""
     names = list(channels)
     data = np.stack([readings[names[i]] for i in ids], axis=0)
@@ -79,8 +79,7 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
     local_u = u.reshape(len(time), len(ids), -1)
     if baseline is not None:
         local_u = _remove_baseline(local_u, q)
-    log_cov = {k: np.array(row["covariance_m2"]) for k, row in logs.items() if "covariance_m2" in row}
-    if log_cov:
+    if factors:
         # Propagate additional acquisition uncertainty at fixed estimator weights.
         sensitivity = np.linalg.solve(lower.T, local_u) @ basis.T
         if temporal is not None:
@@ -88,9 +87,9 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
             sensitivity = raw.reshape(sensitivity.shape)
         additional = np.zeros((len(amplitudes), len(amplitudes)))
         for j, idx in enumerate(ids):
-            if names[idx] in log_cov:
-                jac = sensitivity[:, j]
-                additional += jac.T @ log_cov[names[idx]] @ jac
+            if names[idx] in factors:
+                response = factors[names[idx]].T @ sensitivity[:, j]
+                additional += response.T @ response
         fit["log_covariance_m2_kg"] = additional.tolist()
     white_u = local_u
     if temporal is not None:
@@ -103,7 +102,7 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
         variance = np.sum(gain**2, axis=1)
         row = dict(training=i in ids, predicted_m=prediction.tolist(),
                    prediction_std_m=np.sqrt(variance).tolist())
-        if log_cov:
+        if factors:
             log_variance = np.einsum("ti,ti->t", sensor @ additional, sensor)
             row["combined_prediction_std_m"] = np.sqrt(np.maximum(variance+log_variance, 0.)).tolist()
         if name in readings:
@@ -129,14 +128,29 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
                     delta -= temporal[t, :, None]*noise[i]
                 error2[t] = np.sum(delta**2)
             row["error_std_m"] = np.sqrt(error2).tolist()
-            if log_cov:
+            if factors:
                 total = error2 + log_variance
-                if name in log_cov:
-                    total += np.diag(log_cov[name])
+                if name in factors:
+                    factor = factors[name]
+                    measured = np.asarray(factor.multiply(factor).sum(axis=1)).ravel()
+                    total += measured
                     if i in ids:
-                        cross = log_cov[name] @ sensitivity[:, ids.index(i)]
-                        total -= 2*np.einsum("ti,ti->t", sensor, cross)
-                row["combined_error_std_m"] = np.sqrt(np.maximum(total, 0.)).tolist()
+                        response = factor.T @ sensitivity[:, ids.index(i)]
+                        cross = np.einsum("ti,ti->t", sensor, factor @ response)
+                        total -= 2*cross
+                        # Preserve tiny independent sample contributions even if
+                        # a shared calibration term dominates the log covariance.
+                        for t in np.flatnonzero(total <= np.sqrt(np.finfo(float).eps)*
+                                                (log_variance + measured)):
+                            total[t] = error2[t]
+                            for j, idx in enumerate(ids):
+                                if names[idx] in factors:
+                                    weights = sensitivity[:, j] @ sensor[t]
+                                    if idx == i:
+                                        weights[t] -= 1
+                                    delta = factors[names[idx]].T @ weights
+                                    total[t] += delta @ delta
+                row["combined_error_std_m"] = np.sqrt(total).tolist()
         fit["channels"][name] = row
     return fit
 
@@ -549,11 +563,12 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
         extra["state_budget_m_sqrt_kg"] = budget
     if changes:
         extra["parameter_cases"] = parameter_cases
+    factors = {}
     if sensor_logs is not None:
-        from .sensor_log import reduce_logs
+        from .sensor_log import _reduce_logs
         if readings_m is not None or ringdown is None:
             raise ValueError("use sensor_logs with ringdown and without readings_m")
-        logs = reduce_logs(ringdown["windows_s"], sensor_logs)
+        logs, factors = _reduce_logs(ringdown["windows_s"], sensor_logs)
         readings_m = {key: row["readings_m"] for key, row in logs.items()}
         extra["sensor_logs"] = logs
     if readings_m is not None:
@@ -617,7 +632,7 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
                 row["worst_rms_m_sqrt_kg"] = float(worst)
         if reconstruct and readings_m is not None:
             row["fit"] = (_reconstruct(channels, readings_m, ids, lower, noise, time[:, target],
-                                       projected[target], train, u, vt.T/gains, extra.get("sensor_logs", {}),
+                                       projected[target], train, u, vt.T/gains, factors,
                                        temporal, baseline)
                           if rank == columns else None)
         return row

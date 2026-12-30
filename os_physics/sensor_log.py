@@ -71,20 +71,29 @@ def _trace(windows, *, source, csv_text, time_column, value_column, raw_unit, se
             values.extend(weights)
             pointers.append(len(indices))
             derivative.append((y[0]-y[-1])/(b-a))
+    factor = None
     extra = {}
     if uncertainty is not None:
         W = csr_matrix((values, indices, pointers), shape=(len(windows), len(t)))
         systematic = np.column_stack((np.full(len(means), -m_per_unit*zero),
                                       np.asarray(means)*gain, np.asarray(derivative)*clock))
+        from scipy.sparse import hstack
+        factor = hstack((W*(m_per_unit*sigma), csr_matrix(systematic)), format="csr")
         cov = (m_per_unit*sigma)**2*(W @ W.T).toarray() + systematic @ systematic.T
         extra.update(clock_sensitivity_m_s=derivative, covariance_m2=cov.tolist())
     return dict(source=source, raw_unit=raw_unit, samples=len(t), coverage_s=[float(t[0]), float(t[-1])],
                 seconds_per_tick=seconds_per_tick, clock_offset_s=clock_offset_s, zero_raw=zero_raw,
-                m_per_unit=m_per_unit, window_max_gap_s=gaps, readings_m=means, **extra)
+                m_per_unit=m_per_unit, window_max_gap_s=gaps, readings_m=means, **extra), factor
 
 
 def reduce_logs(windows_s, logs):
     """Return calibrated window means and coverage diagnostics by sensor name."""
+    return _reduce_logs(windows_s, logs)[0]
+
+
+def _reduce_logs(windows_s, logs):
+    """Retain independent sample and calibration responses for propagation."""
+    factors = {}
     windows = np.asarray(windows_s, float)
     if (windows.ndim != 2 or windows.shape[1] != 2 or not len(windows)
             or not np.isfinite(windows).all() or np.any(windows[:, 1] <= windows[:, 0])):
@@ -94,10 +103,12 @@ def reduce_logs(windows_s, logs):
     result = {}
     for channel, spec in logs.items():
         try:
-            result[channel] = _trace(windows, **spec)
+            result[channel], factor = _trace(windows, **spec)
+            if factor is not None:
+                factors[channel] = factor
         except (ValueError, TypeError) as exc:
             raise ValueError(f"sensor {channel}: {exc}") from exc
-    return result
+    return result, factors
 
 
 def acceleration_drive(times_s, logs, count):
