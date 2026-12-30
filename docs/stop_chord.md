@@ -45,3 +45,48 @@ assumed. These bounds exclude spatial integration, mesh, roundoff and
 thermal feedback errors. No measured data or continuum claim.
 保留 chord.intervals 内未决符号。扩大后的间隙和冲量范围假设精确算术，
 不含空间积分、网格、浮点和热反馈误差。无实测或连续域认证。
+
+## Can early errors affect a later peak? / 早期误差会影响后期峰值吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 1 2 3 4 6 8 12 16; do
+  python -m benchmarks.stop_chord --steps 64 --axial "$n" --gap-nm 428 > "local-$n.json"
+done
+python -m benchmarks.stop_chord --steps 8 --gap-nm 440
+python -m benchmarks.stop_chord --steps 128 --gap-nm 420
+```
+
+Compare the original global bounds with `local`. At each interval take
+its own detached peak plus and minus its displacement error, then maximize
+each endpoint across intervals. If the upper endpoint cannot exceed the gap,
+zero force solves the contact problem throughout that interval. Otherwise
+expand its impulse bounds by the local force error times duration and clip
+the lower endpoint at zero. Sum the resulting ranges. This uses memoryless
+elastic contact with prescribed temperature. In each interval `engages`
+means positive force somewhere, `unloaded` means zero throughout, and
+`unresolved` leaves both possibilities open. Chord sign diagnostics remain.
+
+At two cells and eight steps, the global critical gap upper estimate
+is 460.018 nm, the local one 432.753 nm. Only the latter excludes loading
+at 440 nm. At 420 nm and 128 steps the local impulse is about 1.175–1.200
+N s. At 64 steps the 428 nm decision reverses with axial mesh alone.
+The transverse grid still has one cell per direction.
+
+比较原全局区间与 `local`。每段自由峰值加减该段位移误差，再分别对
+上下端点取最大值。上端不超过间隙时整段零力满足接触方程，否则用
+本段合力误差乘时长扩大冲量区间，下端限于非负，最后逐段求和。
+仅适用于指定温度和无记忆弹性接触。engages 表示段内某时受力，
+unloaded 表示整段零力，unresolved 表示未决。保留原插温符号诊断。
+
+两格八步时临界间隙上端从 460.018 nm 收紧至 432.753 nm，可排除
+440 nm 接触。420 nm、128 步时局部冲量约 1.175–1.200 N s。
+下表固定 64 步和 428 nm，横向两方向各一格，仅改变轴向网格即可
+反转判定。区间为近似显示值，不含空间误差。
+
+| Axial cells / 轴向格数 | Critical gap / 临界间隙 (nm) | Contact / 接触 |
+|---|---|---|
+| 2 | 427.743–427.881 | unloaded / 未受力 |
+| 3 | 429.011–429.151 | engages / 受力 |
+| 4 | 428.528–428.666 | engages / 受力 |
+| 6 | 427.400–427.539 | unloaded / 未受力 |
