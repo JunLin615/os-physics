@@ -1569,3 +1569,41 @@ One completed refinement does not settle the warm trajectory.
 较热路径在每段 32、64 步时分别于升功率第 13、27 步失败。128 步时
 完成并终至 317.194 K，每次隐式求解至多调用九次。较冷路径在
 11.250 至 11.3125 ms 间越过。一次加密完成尚未确定热路径。
+
+### Local time refinement / 局部时间加密
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for t in .01 .0025; do
+  python -Werror -m benchmarks.feedback_solid_turn_delay --duration .008 --counts 4 --method coupled --tolerance "$t"
+done
+python -Werror -m benchmarks.feedback_solid_turn_delay --duration .008 --counts 4 --method coupled --tolerance .0025 --levels 8
+```
+
+With a tolerance in kelvin, counts specify initial blocks per leg. Restart
+each block twice from the same temperature, with two and four steps.
+Compare all free temperatures at the block midpoint and end. Accept the
+four-step path only if both comparisons meet the tolerance. Otherwise
+bisect, including on failed solves. Record rejected blocks and preserve
+only accepted states for continuation. Exhausting the split depth leaves
+an unresolved path. The comparison is local and provides no cumulative
+time error bound. It does not alter the implicit solve criteria.
+
+指定以 K 为单位的容差时，counts 表示每段的初始块数。每块从同一温度
+分别用两步、四步重启，在块中和块末比较全部自由温度。两次差异均满足
+容差才取四步路径，否则二分，求解失败时也二分。记录拒绝的块，只用
+接受的状态继续。耗尽二分层数的路径保留未决。局部比较不提供全时程
+误差界，隐式求解条件保持不变。
+
+At 10 mK the warmer path needs 80 accepted ramp steps and 16 hold
+steps, ending at 317.193738 K. At 2.5 mK six levels are exhausted at
+3.4375 ms. Allowing eight levels reaches level seven and finishes with
+132 ramp steps and 16 hold steps at 317.193677 K. Both completed runs
+retain four failed implicit block attempts. On the cooler path neither
+tolerance triggers a split, leaving a coarse 11–11.5 ms crossing bracket.
+
+10 mK 时热路径升功率接受 80 步、保持接受 16 步，末态 317.193738 K。
+2.5 mK 时在 3.4375 ms 耗尽六层。允许八层后用到第七层，升功率接受
+132 步、保持接受 16 步，末态 317.193677 K。两次完成的热路径均保留
+四次隐式块求解失败。冷路径两组均未触发二分，越过区间仍粗至
+11–11.5 ms。
