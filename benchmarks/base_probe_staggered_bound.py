@@ -11,6 +11,7 @@ from .base_probe_continuum_clock import sqrt_up
 from .base_probe_continuum_residual import midpoint
 from .base_probe_exact_residual import build, lag, readout, work
 from .base_probe_fan import fan
+from .base_probe_rectangular import Average
 from .base_probe_ritz_integrals import analytic
 from .base_probe_staggered import DRIVE, TIMES, INITIAL_NM, WINDOWS
 
@@ -23,7 +24,24 @@ def drive(t):
     raise ValueError("drive ends at 40 ms")
 
 
-def study(p=2, steps=1, count=4):
+class Window:
+    """Bound lagged displacement error after a causal rectangular average."""
+
+    def __init__(self, width, compliance):
+        self.filters = [Average(width) for _ in range(6)]
+        self.energy = Q(0)
+        self.compliance = compliance
+        self.errors = [(Q(0), Q(0)) for _ in compliance]
+
+    def push(self, body, elastic, h, subtract):
+        fields = [f.push(v) for f, v in zip(self.filters, body+elastic, strict=True)]
+        self.energy += work(fields[:3], fields[3:], h, subtract, extra_z_Pa=480)
+        for j, upper in enumerate(self.compliance):
+            limit = sqrt_up(upper*self.energy*5000)
+            self.errors[j], _ = lag(h, self.errors[j], limit, Q(0), Q(0))
+
+
+def study(p=2, steps=1, count=4, *, average=False):
     if type(steps) is not int or steps < 1 or type(p) is not int or p < 2:
         raise ValueError("positive integral steps per ms and degree >= 2 required")
     h = Q(1, 1000*steps)
@@ -46,7 +64,9 @@ def study(p=2, steps=1, count=4):
         return sum(a*b for a, b in zip(patch, vector[start:start+len(patch)], strict=True))
 
     compliance = [fan(count, component=c)[0] for c in "yz"]
-    subtract = reduction(2, coupled=True)
+    subtract = reduction(2, 4 if average else 3, coupled=True)
+    # Each width starts at time zero, including histories before the exposure.
+    averages = {end: Window(end-a, compliance) for a, end in zip([0]+ends[:-1], ends)} if average else {}
     u = [Q(0)]*len(velocity)
     left = u.copy()
     accumulated = Q(0)
@@ -69,6 +89,9 @@ def study(p=2, steps=1, count=4):
                 limit = sqrt_up(upper*accumulated*5000)
                 errors[j], area = lag(h, errors[j], limit, Q(0), Q(0))
                 radii[j] += area[1]
+            for target, record in averages.items():
+                if i < target:
+                    record.push(body, elastic, h, subtract)
             left = right
         width = (end-start)*h
         lower = [(a-r)/width for (a, b), r in zip(areas, radii)]
@@ -77,6 +100,15 @@ def study(p=2, steps=1, count=4):
                          lower_m=list(map(str, lower)), upper_m=list(map(str, upper)),
                          approximate_trial_m=[float(a/width) for a, _ in areas],
                          approximate_radius_m=[float(r/width) for r in radii]))
+        if average:
+            record = averages[end]
+            averaged = [b for a, b in record.errors]
+            best = [min(x/width, y) for x, y in zip(radii, averaged)]
+            rows[-1].update(averaged_work_J_s=str(record.energy),
+                            averaged_radius_m=list(map(str, averaged)),
+                            approximate_averaged_radius_m=list(map(float, averaged)),
+                            best_lower_m=[str(a/width-r) for (a, _), r in zip(areas, best)],
+                            best_upper_m=[str(b/width+r) for (_, b), r in zip(areas, best)])
         start = end
     return dict(p=p, steps_per_ms=steps, count=count, axes=["y", "z"],
                 compliance_m_N=list(map(str, compliance)), rows=rows)
@@ -87,4 +119,5 @@ if __name__ == "__main__":
     parser.add_argument("--p", type=int, default=2)
     parser.add_argument("--steps", type=int, default=1)
     parser.add_argument("--count", type=int, default=4)
+    parser.add_argument("--average", action="store_true")
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))

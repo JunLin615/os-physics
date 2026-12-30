@@ -3325,3 +3325,27 @@ remove the 12.931 nm failure between discrete models.
 区间端点取 lower_m 和 upper_m 中的分数字符串。三阶、每毫秒两步时
 三窗 y,z 半径依次约 (50.74,50.63)、(202.91,202.44)、(353.26,352.44) µm。
 均含零。连续体 10 nm 判断未决，保留两离散模型 12.931 nm 失败。
+
+### Unequal residual averages / 不等宽残差平均
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_staggered_bound --p 3 --steps 2 --average
+```
+
+For the same consumed synthetic case, apply the causal averaging argument
+above to the **error**, whose initial sensor state is zero. Start all
+three rectangular convolutions at t=0, with zero prehistory even for
+the 22 ms window ending at 33 ms. The zz reinforcement is linear and
+commutes with averaging. Retain all four local time coefficients for the
+stress projection. Propagate the lag once for each envelope and axis.
+Intersect componentwise with the original intervals (best_lower_m,
+best_upper_m). The new y,z radii in µm are (5.438,5.425), (37.828,37.741)
+and (101.608,101.372). All still include zero. This tightening does not
+establish convergence to 10 nm.
+
+同一合成工况，先平均**误差**，其滤波初值为零。三个矩形卷积均从零时刻
+开始，此前补零，包括 33 ms 截止的 22 ms 窗。线性 zz 增强项与平均可交换，
+应力投影保留四个局部时间系数。每个包络、每个方向各作一次滞后传播。
+与原区间逐分量求交，见 best_lower_m、best_upper_m。三窗 y,z 半径约为
+(5.438,5.425)、(37.828,37.741)、(101.608,101.372) µm。仍均含零，
+未证明收敛至 10 nm。
