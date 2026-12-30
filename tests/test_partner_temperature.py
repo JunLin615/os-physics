@@ -4,6 +4,7 @@ import numpy as np
 
 from benchmarks.shoe_partner_temperature import clipped, exchange, thermal
 from os_physics import mesh
+from benchmarks.shoe_partner_variable import compare
 
 
 class PressureHeating(unittest.TestCase):
@@ -35,6 +36,21 @@ class PressureHeating(unittest.TestCase):
         np.testing.assert_allclose(H.sum(axis=1), 0., atol=1e-12)
         np.testing.assert_allclose(H, H.T, atol=1e-12)
         self.assertGreaterEqual(np.linalg.eigvalsh(H)[0], -1e-12)
+
+    def test_subintervals(self):
+        first = clipped(self.rows, interval=(0., .5))
+        last = clipped(self.rows, interval=(.5, 1.))
+        self.assertAlmostEqual(first[:4,:4].sum(), 95.)
+        self.assertAlmostEqual(last[:4,:4].sum(), 85.)
+        np.testing.assert_allclose((first+last)/2, clipped(self.rows), atol=1e-12)
+        r = compare(self.rows, 2)
+        self.assertLess(r["max_nodal_source_change_J"], 1e-15)
+        for case in r["cases"].values():
+            self.assertLess(case["max_residual_J"], 1e-15)
+        self.assertGreater(abs(r["cases"]["heat"]["shoe_out_J"]
+                               -r["cases"]["fixed"]["shoe_out_J"]), 1e-10)
+        with self.assertRaises(ValueError):
+            clipped(self.rows, interval=(.5, .5))
 
     def test_local_balance(self):
         leg, = thermal(self.rows, share=0.)

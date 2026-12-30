@@ -8,7 +8,7 @@ from os_physics.surface_contact import _interior
 from .shoe_partner_full import _samples, crossing
 
 
-def sources(rows, share=.5, *, level=None, steps=None):
+def sources(rows, share=.5, *, level=None, steps=None, bins=None):
     """Reconstruct one leg on the final rule extended to all shoe material."""
     if len(rows) < 2 or not 0. <= share <= 1.:
         raise ValueError("need a leg and shoe heat share in [0,1]")
@@ -28,6 +28,11 @@ def sources(rows, share=.5, *, level=None, steps=None):
     platen = np.asarray([s["platen_xyz_m"] for s in states])
     kn, kt = states[-1]["kn_Pa_m"], states[-1]["kt_Pa_m"]
     left, right = np.zeros(len(yz)), np.zeros(len(yz))
+    if bins is not None:
+        if type(bins) is not int or bins < 1:
+            raise ValueError("positive bin count required")
+        L = np.zeros((bins, len(yz)))
+        R = np.zeros_like(L)
     force = np.zeros(2)
     loss = dict(active=0., open=0., outside=0.)
     storage = dict(exit=0., entry=0.)
@@ -35,7 +40,11 @@ def sources(rows, share=.5, *, level=None, steps=None):
     count = active_count = 0
     for face, ids, N, _, w, p, active in _samples(yz, faces, shoe, platen, kn, _interior(level), True):
         r = trace(yz, faces, platen, N @ shoe[:, face], N @ yz[face], kn, kt, rows[-1]["mu"],
-                  steps=steps, reentry=reentry)
+                  steps=steps, reentry=reentry, last_bins=bins)
+        if bins is not None:
+            released = w*np.asarray(r["last_platen_bins_J_m2"])
+            L[:, face] += share*released.sum(axis=1)[:, None]*N
+            R += (1-share)*released
         count += 1
         area += w
         work = w*r["loss_J_m2"][-1]
@@ -57,7 +66,8 @@ def sources(rows, share=.5, *, level=None, steps=None):
     ref = states[-1]["clipped"]["reference_m2"]
     if abs(area-ref) > 1e-10*ref:
         raise ArithmeticError("incomplete reference area")
-    return dict(unresolved_cap_N=unresolved, samples=count, active_samples=active_count, level=level, steps=steps,
+    history = {} if bins is None else dict(shoe_bins_J=L.tolist(), platen_bins_J=R.tolist())
+    return dict(**history, unresolved_cap_N=unresolved, samples=count, active_samples=active_count, level=level, steps=steps,
                 share=share, reentry=reentry, work_J=sum(loss.values()), by_end_J=loss,
                 area_m2=area, mean_slip_m=slip/area, edge_storage_J=storage,
                 shoe_J=left.tolist(), platen_J=right.tolist(),

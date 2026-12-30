@@ -29,6 +29,17 @@ class DistributedWork(unittest.TestCase):
         self.assertAlmostEqual(r["source_defect_J"], 0.)
         self.assertEqual(r["active_samples"], 0)
 
+    def test_release_bins(self):
+        r = sources(square([0., .1, 0.]), share=.25, bins=4)
+        # Starts sliding halfway through unloading. Remaining stored
+        # energy at three quarters is a quarter of its original value.
+        for side in ("shoe", "platen"):
+            actual = np.asarray(r[side+"_bins_J"])
+            expected = np.outer([0., 0., .75, .25], r[side+"_J"])
+            np.testing.assert_allclose(actual, expected, atol=1e-16)
+        with self.assertRaises(ValueError):
+            sources(square([0., .1, 0.]), bins=0)
+
     def test_exiting(self):
         # Unload the platen by translation beyond the entire shoe.
         # At y in (.1,1) the exit stress is min(y,.2).
