@@ -3082,3 +3082,52 @@ or laboratory procedure. No score, threshold or rod data was changed.
 联合相容。此为假设的敏感性对照，覆盖因子 2 的扩展不确定度不能直接
 解释为硬界或误差分配。显示精度模型失败不能据以判定设备或实验室
 方法失效。杆件历史评分及门限未动。
+
+### Which voltage conversion could produce the log? / 哪种电压换算能产生该记录？
+
+```sh
+os-physics examples/type_t_conversion.json
+python -Werror -m benchmarks.type_t_independent ../independent.pdf ../local.csv --conversion
+```
+
+Use named pairs of compensated voltage intervals in µV (referenced to
+0 °C) and indicated temperature intervals in °C. These are two records
+of the same conversion, independent of the temperature applied in a bath.
+Compare three candidate display laws.
+
+* reference inverts the forward Type T law numerically.
+* inverse_fit evaluates [NIST Monograph 175, Table A9.1](https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nistmonograph175.pdf#page=309)
+  in µV. This is a separate approximate polynomial. On each voltage
+  half its derivative has only positive Bernstein coefficients (above
+  0.016 K/µV). The test checks all coefficients, using the stored values.
+* rounded_table evaluates the forward law on integer degrees, rounds
+  to nearest µV and interpolates temperature linearly between knots.
+  This is a hypothetical table implementation.
+
+Stay in the intersection of the three voltage domains. All three
+functions are increasing. Thus for voltage [u,v] and indication [a,b]
+a common additive temperature bias must lie in [a−f(v), b−f(u)].
+Take the greatest lower and least upper limits L,U. If L>U then even
+a constant bias fails. The midpoint minimises the largest remaining
+gap and extra_K is max(0,(L−U)/2). This diagnostic includes neither
+floating point error nor calibration uncertainty.
+
+Only the rounded table fits the synthetic example with a 10 mK bias.
+On the 15 independent pairs above, zero bias overlaps 1, 0 and 3
+rows respectively. No constant bias fits across all three sections.
+The minimum extra radii after allowing a bias are about 1.330, 8.571
+and 6.674 mK. These are post hoc comparisons. They do not identify the
+actual conversion or test physical temperature accuracy.
+
+输入相对 0 °C 补偿后的电压区间（微伏）及对应示值区间（摄氏度）。
+此处只比较同一换算的两列记录，不使用施加温度。三种候选依次为参考
+曲线数值反演、上链表 A9.1 近似逆多项式、整数温度参考电势舍入到
+整微伏后线性插值。逆多项式两段导数的 Bernstein 系数全为正，
+测试逐项核验。限制在三者共同电压范围内，用单调性逐行求允许的
+加性温度偏置区间。下界最大值大于上界最小值时共同偏置也无解，
+二者中点使最大间隙最小。未计浮点及标定不确定度。
+
+合成例只有舍入表格法允许 10 毫开尔文偏置。上述 15 对独立记录中，
+零偏置相交数依次为 1、0、3。允许跨三段同一偏置后仍各需额外
+约 1.330、8.571、6.674 毫开尔文半径。这些事后比较不能识别实际
+换算方法或验证物理温度准确性。

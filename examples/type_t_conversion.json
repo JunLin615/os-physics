@@ -1,0 +1,9 @@
+{
+  "kind":"type_t_conversion",
+  "source":"Synthetic ice-reference conversion checks, independent display rounding",
+  "pairs":{
+    "zero":{"compensated_uV":[0,0],"indicated_C":[0.0095,0.0105]},
+    "positive":{"compensated_uV":[2776,2776],"indicated_C":[67.0095,67.0105]},
+    "negative":{"compensated_uV":[-757,-757],"indicated_C":[-19.9905,-19.9895]}
+  }
+}
