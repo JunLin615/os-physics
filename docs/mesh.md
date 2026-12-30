@@ -930,3 +930,32 @@ residual nor depth refinement alone bounds the spatial or time error.
 边缘工况 200 ms 温升却由 0.184189 增至 0.191376 K。n=4 一致
 热容一次场加密深度 1→4 层，边缘关断值 0.422914→0.408286 K。
 迭代余差和单独深度加密均无法定界时空误差。
+
+### Source partition / 遮挡区热源分配
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_partition --quadratic 6 10
+python -m benchmarks.panel_partition --span 0 .5 --nz 16
+python -c 'from benchmarks.panel_partition import quadratic,compare; print(quadratic(10,20,0.,1.),compare(128,1,(0.,1.),0.,1.))'
+```
+
+Retain 0.25 W extraction on the cold half. Of the prescribed positive
+0.25 W, integrate only the part inside the footprint and allocate
+fractions directly to the bead or outside the system. Subtract both
+from the local solid source. The convective mask stays fixed. For the
+edge half-depth case (64×16), moving 10 mW from solid to bead changes
+the switch rise from 0.437118 to 0.479834 K at unchanged net power.
+Rejecting that 10 mW instead gives 0.400185 K. These switch readings
+do not classify the entire interval. At full depth with all covered
+power rejected, the switch rise is 0.056615/0.052774 K at 6×10/10×20
+Q2, versus 0.052482/0.052364 K at 64/128 cosines. Source discontinuities
+at the footprint need independent refinement. No measured partition.
+
+冷半面保持抽热 0.25 W。从正半面 0.25 W 中积分出遮挡区功率，
+分别按比例直接送给探头或排除在系统外，两者均从固体原位扣除。
+对流遮挡不变。边缘半深度 64×16 项下，将 10 mW 从固体转至探头，
+净功率不变，关断温升却从 0.437118 到 0.479834 K。若这 10 mW
+未吸收则为 0.400185 K。单个关断值无法判定整个区间。全深度、
+遮挡区热源全排除时，6×10/10×20 二阶关断温升 0.056615/0.052774 K，
+64/128 项余弦给出 0.052482/0.052364 K。间断处仍需加密，无实测分配。
