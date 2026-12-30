@@ -37,15 +37,19 @@ def tent_envelope(radius_m, gates_s, *, separate=False):
     """Tangential y trace with a normalized tent in y and constant density in z."""
     first, axial = envelope(radius_m, gates_s)
     h = np.maximum(np.asarray(gates_s)[:, 1]-first, 0.)
+    return first, axial*tent_ratio(sqrt(3)*h/(2*radius_m), separate)
+
+
+def tent_ratio(gradient, separate=False):
+    """Tent-to-uniform weight norm and tangential-to-axial trace factor."""
     shear = 2/sqrt(640)
-    gradient = sqrt(3)*h/(2*radius_m)
     factor = shear+gradient
     if not separate:
         # Share the kinetic norm across velocity components. Maximise
         # sqrt(1-s²) (shear + gradient*s) over 0 <= s <= 1.
         s = 2*gradient/(shear+np.hypot(shear, np.sqrt(8)*gradient))
         factor = np.sqrt(1-s*s)*(shear+gradient*s)
-    return first, axial*(2/sqrt(3))*np.sqrt(factor/(2/40))
+    return (2/sqrt(3))*np.sqrt(factor/(2/40))
 
 
 def patch_request(n, transverse, gates_s, axis):

@@ -5844,3 +5844,48 @@ about the earlier axial point readings or actual sensor profiles follows.
 优化 x 分量所占范数比例。半宽 10 µm 首窗，两分量独立取满给出
 5.338 fm，共用后降至 4.848 fm。三档四面体均超界，四阶张量元
 轴向 16、48 格超界，32 格未决。仅为合成测区对照，保留原失败。
+
+### Change only the reference strips / 仅改参考条带
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 16 32 48; do
+  python -Werror -m benchmarks.base_probe_arrival_reference --tangent --axial "$n"
+done
+python -Werror -m benchmarks.base_probe_arrival_reference --axial 32
+```
+
+Keep the active patch centred at (73,56) mm. Replace the reference
+strips at y=53 and z=51 mm by strips at 50 mm with half-widths Y=10
+and Z=1 mm respectively. Use the same profiles along each axis,
+normalized at their new widths. For either signed product the plane
+terms still cancel. All products involving a reference strip remain
+free of mixed influence until at least 4.739488 ms. Hence both
+**continuum** contrasts are identical through all three gates.
+
+Disjoint active and reference supports give a new density norm
+equal to the old one times √((1+r/Y)(1+r/Z))/2. For the tent use
+D/W=√(3(1−r/Y+(r/Y)²))/r in the shared velocity bound since the
+squared norm of the tent derivative scales with inverse width cubed.
+Apply the smaller of the two resulting bounds to **both** readings.
+The program rejects reference substitutions that break the support
+or arrival conditions.
+
+For the 4713.9–4714.1 µs gate the axial ceiling decreases to 1.656 fm
+and the tangential one to 2.438 fm. The previously unresolved
+32×4×4 tangential value −2.760 fm now exceeds the ceiling. The same
+numerical field with the wider references gives −20.589 fm.
+At 16 and 48 axial cells these pairs are (+77.089,+15.845) and
+(−5.179,−20.688) fm. The axial 32-cell pair is (+12.702,+71.469) fm.
+These are post hoc checks with the same numerical exclusions. A
+tighter analytic bound need not give a better discrete reading.
+
+保留 (73,56) mm 主斑，仅把 y=53、z=51 mm 的参考条带移至 50 mm，
+半宽分别为 10、1 mm，各方向保持原权重形状并重新归一。两组带符号
+乘积均抵消平面项。涉及任一参考条带的位置在 4.739488 ms 前没有
+混合影响，故三窗的连续体真值均逐窗相等。按上式缩放权重范数与
+帐篷导数比，两组均可采用较小的上界。条带重叠或传播时间不足时拒绝。
+
+首窗轴向、切向界降至 1.656、2.438 fm。原未决的 32×4×4 切向
+−2.760 fm 超过新界。换成长参考条带后离散读数为 −20.589 fm，
+解析界收紧并不保证数值读数更准。保留原失败和数值限制。
