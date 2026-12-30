@@ -31,6 +31,25 @@ def _history(hz, windows_s, damping_ratio):
     return np.stack((integral.real+damping_ratio*velocity, velocity), axis=-1)
 
 
+def _drift_remainder(hz, windows_s, damping_ratio):
+    """Window means minus constant and linear Taylor terms for small omega*t."""
+    from math import factorial
+
+    # The mean of t^k on [a,b] is sum(a^i b^(k-i))/(k+1).
+    # Generate oscillator derivatives in scaled time without dividing by
+    # either window width or damped frequency.
+    a, b = np.asarray(windows_s, float).T[:, :, None]*(2*np.pi*hz)
+    out = np.zeros((*a.shape, 2))
+    power, moment = a, a+b
+    position, velocity = 0., 1.
+    for k in range(2, 14):
+        position, velocity = -velocity, position-2*damping_ratio*velocity
+        power = power*a
+        moment = power+b*moment
+        out += (moment/factorial(k+1))[..., None]*[position, velocity]
+    return out
+
+
 def _lag_root(lags):
     """Fraction-free Schur recursion for a symmetric Toeplitz covariance."""
     from mpmath import mp
@@ -721,6 +740,17 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
         if temporal is not None:
             offsets_design = solve_triangular(temporal, offsets_design, lower=True)
         baseline = np.linalg.qr(offsets_design)
+        if fit_baseline == "linear":
+            # Avoid subtracting nearly equal order-one displacements after
+            # whitening. Keep original for the unchanged rank threshold.
+            short = 2*np.pi*hz*ringdown["windows_s"][-1][1] <= .125
+            if short.any():
+                remainder = _drift_remainder(hz[short], **ringdown)
+                if temporal is not None:
+                    raw = solve_triangular(temporal, remainder.reshape(len(time), -1), lower=True)
+                    remainder = raw.reshape(remainder.shape)
+                white_time = white_time.copy()
+                white_time[:, short] = remainder
         white_time = _remove_baseline(white_time, baseline[0])
         extra["fit_baseline"] = fit_baseline
     if redundancy is not None and not isinstance(redundancy, dict):

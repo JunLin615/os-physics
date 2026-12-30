@@ -982,3 +982,17 @@ inverse at high precision does not make the measurement usable.
 零位和斜率。用 80 位矩阵指数、含两列基线的广义最小二乘与分段线性帽函数
 积分独立核对 ADC 贡献。异步均方根从 16.294 nm √kg 升到百分之一时长的
 0.01004 m √kg。百万分之一时长触发原有秩筛查，高精度求逆不能说明仪器可用。
+
+For a linear baseline and ω times the last window end at most 0.125,
+the estimator forms the oscillator series through degree 13 starting
+at degree two. The fitted baseline absorbs the first two terms. Average
+each power by its divided difference before whitening. Keep the original
+design for rank scaling. In the 1/10000 mixed-clock example this reduced
+the observed ADC RMS relative discrepancy from about 3.1e−7 to 4.1e−13
+on one stack. Physical signal differences and clock bias still involve
+separate subtractions.
+
+线性基线下，角频率乘末窗终点不超过 0.125 时，拟合矩阵用二至十三阶
+振子展开，前两项由基线吸收，白化前按幂函数差商求窗均值。秩判据尺度
+仍取原矩阵。万分之一时长的异步例中，一套数值环境下 ADC 均方根相对
+偏差绝对值由约 3.1e−7 降至 4.1e−13。物理信号差和时钟偏差仍有独立相消。
