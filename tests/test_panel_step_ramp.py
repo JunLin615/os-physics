@@ -24,3 +24,21 @@ class Ramp(unittest.TestCase):
             self.assertLessEqual(a-1e-15, v)
             self.assertLessEqual(v, b+1e-15)
             self.assertLess(b-a, 1e-14)
+
+    def test_initial_paths_and_dip(self):
+        self.assertTrue(solve(request(preload=True))["feasible_witness"])
+        self.assertTrue(solve(request(preload=True, reset=True))["excluded"])
+        r = request()["record"]
+        r["windows_s"][0] = [[0., .002], [0., .0001]]
+        common = dict(record=r, mean_s=.003, spread_s=.001, weight=.75, rise_s=.002)
+        with self.assertRaises(ValueError):
+            fit_windows(**common, initial_fractions=[1., 1.1])
+        a, b = fit_windows(**common, initial_fractions=[.4, .1])["responses"][0]
+        def sample(t, h):
+            return (.75*average(.0025, t, h, .002, .4)
+                    +.25*average(.0045, t, h, .002, .1))
+        self.assertLess(sample(.0005, 0), min(sample(0, 0), sample(.002, .0001)))
+        for t in (0., .0005, .001, .002):
+            for h in (0., .00003, .0001):
+                self.assertLessEqual(a, sample(t, h))
+                self.assertLessEqual(sample(t, h), b)

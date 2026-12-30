@@ -960,3 +960,30 @@ is excluded. These checks do not establish uniqueness or panel accuracy.
 两时间常数和时钟同时乘 1.04 在固定升温时间下被排除，若升温时间
 也同比放大则可行。原时间常数配瞬时阶跃被排除。尚不能确定唯一性
 或板上准确度。
+
+### Unequal starting states / 不同初态
+
+`initial_fractions` in the same two operations defaults to [0,0].
+Supply fast then slow fractions c in [0,1] of the common fitted rise
+above the fitted baseline. Hold each path at its starting indication
+before zero. At zero release it and let it track the specified input.
+Add c exp(−max(t,0)/τ) to the normalized zero-state response before
+averaging. The sum may dip within the window parameter box. Enclose
+the rising term and decaying term separately. Only the range between
+two attained corner values is used for independent adjustable windows,
+by continuity. Common clock witnesses still require uniform feasibility.
+
+同两个入口可用 initial_fractions 给出快慢两路初态，各为共用拟合
+幅值的 0 至 1 倍，叠加在拟合基线上，默认均为零。零时刻前保持初态，
+之后按对应时间常数衰减并叠加零初态响应。总和可能在窗参数区间内部
+下探，故分开外包升温与衰减。独立可调窗口只用两角点之间由连续性
+保证可达的区间，共同时钟仍需验证整格或同一点。
+
+```sh
+python -m benchmarks.panel_ramp_clock --preload | python -m os_physics.probe_step
+python -m benchmarks.panel_ramp_clock --preload --reset | python -m os_physics.probe_step
+```
+
+Synthetic initial fractions .4 and .1 admit a witness. Assuming zero
+on the same data is excluded. Fractions are prescribed, not inferred.
+合成初态 .4 和 .1 可行，强制清零被排除。初态由调用者指定，未辨识。
