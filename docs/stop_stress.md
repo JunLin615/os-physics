@@ -208,3 +208,67 @@ Python 接口可给有限个顶点，覆盖其凸包。
 顶点权重平方和至少为 1/n，故互补乘积均值除 k 的上界可取上式。例如
 D = +1 与 −1 两端对角项均为零，各半混合时乘积却为正。统一给出半径
 后，矩和冲量端点对权重为仿射，正分母的比值可在顶点取得极值。
+
+## Installed guide comparison / 安装版导向比较
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+os-physics examples/stop_guide.json --fields impulse_N_s,offset_m,tail_impulse_upper_N_s
+```
+
+The installed stop_guide model takes SI values. Use length_m along x and
+a square section of side width_m. Give Young's modulus E_Pa and spring
+density stiffness_N_m3. Poisson ratio is fixed at zero. Supply a normal
+in the xy plane with positive x component. The solver normalizes it.
+Replace 0.6 in the axial reaction formulas above by its unit x component
+and 0.8 in the transverse projection by its unit y component.
+
+Center time on the crest. Before mechanical loading and guide motion the
+normal penetration is peak_m − fall_m_s2 × t² − gap_change_m. The positive
+fall coefficient is half the magnitude of the second derivative. Include
+the nominal gap in peak_m. Give a list of vertices, each with load_N (total
+axial traction force), skew_m (top minus bottom guide displacement in y),
+and gap_change_m (positive opens). The convex hull uses common weights
+through time. The example is the paired line above. For independent
+intervals list every corner.
+
+The time_range_s endpoints must enclose [−half_window_s, +half_window_s].
+The core is integrated symmetrically. Any tails use the remaining duration
+and require positive trial clearance at the core boundary. If it fails,
+increase the core where the observation range allows. A symmetric range
+equal to the core needs no tail check. The displacement degree must be
+at least three for the stress basis. Use small degrees first. Dense matrix
+storage grows roughly as the sixth power of degree. Set pixels per side
+and panels per half window. The fixed trial iteration count affects width.
+A pressure error estimate uses the actual trial fields even if iteration
+has not converged.
+
+impulse_N_s bounds the scalar compressive impulse. centered_moment_N_m_s
+gives pressure first moments in y,z about the square center. offset_m gives
+the y,z offsets in that order or null for a zero impulse lower bound.
+The example gives 0.29076–0.37416 N s and z offset +132.98 to +469.26 µm.
+This model assumes prescribed uniform free expansion. Temperature gradients,
+bulk inertia, friction, thermal feedback and rounding error are excluded.
+
+安装版 stop_guide 使用 SI 单位。length_m 为 x 向长度，width_m 为方形截面
+边长。E_Pa 为杨氏模量，stiffness_N_m3 为弹簧密度，泊松比固定零。
+法向须位于 xy 平面且 x 分量为正，程序归一化。上文轴向反力公式的 0.6
+替换为单位法向 x 分量，横向投影的 0.8 替换为其 y 分量。
+
+以峰值为时间零点。施加力学载荷和导向位移前，法向穿透量为
+peak_m − fall_m_s2 × t² − gap_change_m。正的下降系数为二阶导绝对值的一半。
+peak_m 已扣除标称间隙。每个顶点需给 load_N（轴向牵引合力）、skew_m
+（顶部减底部的导向 y 位移）和 gap_change_m（正值增隙）。凸包权重全程
+共用。示例为上文配对线段，若区间独立需列出全部箱角。
+
+time_range_s 须包含 [−half_window_s, +half_window_s]。核心窗按对称性积分，
+剩余时间采用窗外界，要求核心窗边界试解严格脱开。未满足时可在观测范围
+允许下扩大核心窗。观测恰等于核心窗时无需窗外检查。应力基要求位移次数
+至少为三。稠密矩阵存储约随次数六次方增长，宜先取低次。pixels 为每边
+分格，panels 为半窗等分数。试解固定迭代次数影响范围宽度，即使未收敛
+仍按实际试场估计压力误差。
+
+impulse_N_s 为标量压缩冲量范围，centered_moment_N_m_s 为相对方形中心的
+y、z 压力一阶矩，offset_m 按 y、z 顺序给偏移，冲量下界为零时为空。
+示例得 0.29076–0.37416 N s，z 偏移 +132.98 至 +469.26 µm。限给定均匀
+自由热胀，不计温度梯度、惯性、摩擦、热反馈及舍入。

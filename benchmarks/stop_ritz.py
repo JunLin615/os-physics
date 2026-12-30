@@ -1,58 +1,22 @@
 """Independent Legendre displacement approximation on the reversing coupon."""
 import argparse
-from functools import reduce
 import json
 
 import numpy as np
 from numpy.polynomial import legendre
-from scipy.linalg import cho_factor, cho_solve
+
+from os_physics._guide_ritz import Model, basis, responses as _responses
 
 
 L, W, E, K = .02, .01, 70.e9, 5.e12
 CONTRACTION = .6**2*K*L/E
 
 
-def basis(x, p):
-    """Endpoint functions and interior bubbles on [-1,1]."""
-    coeff = np.eye(p+1)
-    coeff[:2, :2] = [[.5, .5], [-.5, .5]]
-    for j in range(2, p+1):
-        coeff[j-2, j] = -1.
-    values = legendre.legvander(x, p)
-    return values @ coeff, values[:, :-1] @ legendre.legder(coeff)
+MODEL = Model(L, W, E, K, .6, .8, 1.5e-9, 24.e-9)
 
 
 def responses(p, skew_nm, *, volume=False):
-    """Free axial trace under guide motion and unit axial trace test loads."""
-    x, w = legendre.leggauss(p+1)
-    shape, gradient = basis(x, p)
-    lines = [(shape, 2/h*gradient, w*h/2) for h in (L, W, W)]
-
-    def gram(i, j):
-        return reduce(np.kron, (line[int(axis == i)].T @ (line[2][:, None]*line[int(axis == j)])
-                                for axis, line in enumerate(lines)))
-
-    # At Poisson ratio zero the bilinear form is E times strain:strain.
-    g = [[gram(i, j) for j in range(3)] for i in range(3)]
-    laplace = sum(g[i][i] for i in range(3))
-    bulk = .5*E*np.block([[g[j][i]+(laplace if i == j else 0.) for j in range(3)]
-                          for i in range(3)])
-    ix, iy, iz = np.arange(len(bulk)).reshape((3, p+1, p+1, p+1))
-    fixed = np.concatenate([ix[0].ravel(), iy[1].ravel(), iz[:, :, 0].ravel()])
-    free = np.setdiff1d(np.arange(len(bulk)), fixed)
-    u = np.zeros(len(bulk))
-    u[iy[1, :2, :2]] = np.array([-.5, .5])*skew_nm*1.e-9
-    right = ix[1].ravel()
-    rhs = np.zeros((len(bulk), len(right)+1))
-    rhs[:, 0] = -bulk @ u
-    rhs[right, np.arange(len(right))+1] = 1.
-    solution = cho_solve(cho_factor(bulk[np.ix_(free, free)]), rhs[free])
-    if volume:
-        coefficients = np.zeros_like(rhs)
-        coefficients[free] = solution
-        coefficients[:, 0] += u
-        return coefficients, right
-    return solution[np.searchsorted(free, right)]
+    return _responses(p, skew_nm*1.e-9, MODEL, volume=volume)
 
 
 def study(degree=3, face_order=16, time_order=32, skew_nm=-.25, load_N=.5, iterations=48):

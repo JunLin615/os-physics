@@ -1,0 +1,98 @@
+"""Continuum impulse ranges for a square-section elastic guide with a unilateral stop."""
+from math import hypot, isfinite
+
+import numpy as np
+
+from ._guide_ritz import Model
+from ._guide_stress import snapshot, space, trials
+
+
+def _switch(d, beta, W):
+    """Bound mean complementary products over every convex combination of histories."""
+    m = .5-beta/6
+    cross = 1/6-beta**2/30
+    # For each vertex form q/k and slack at both ends. For fixed weights,
+    # the time-mean product is a quadratic form in the common weights.
+    positive, slack = np.maximum(d, 0.), np.maximum(-d, 0.)
+    def pair(a, b):
+        return np.einsum("itk,jtk->tij", a, b)*W**2/d.shape[-1]
+
+    weights = [(1-m-cross)[:, None, None], cross[:, None, None], (m-cross)[:, None, None]]
+    rows = pair(positive[:, :-1], slack[:, :-1])*weights[0]
+    rows += (pair(positive[:, :-1], slack[:, 1:])+pair(positive[:, 1:], slack[:, :-1]))*weights[1]
+    rows += pair(positive[:, 1:], slack[:, 1:])*weights[2]
+    symmetric = .5*(rows+rows.transpose(0, 2, 1))
+    # At least 1/n of the product weights occur on the diagonal.
+    diag = symmetric.diagonal(axis1=1, axis2=2).max(axis=1)
+    return diag+(1-1/len(d))*(symmetric.max(axis=(1, 2))-diag)
+
+
+def _number(value):
+    return type(value) in (float, int) and isfinite(value)
+
+
+def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
+          time_range_s, half_window_s, vertices, *, degree=4, pixels=32, panels=32):
+    """Bound a quasistatic pulse centered at t=0. Vertex keys are load_N, skew_m, gap_change_m."""
+    if (not _number(peak_m) or not all(_number(x) and x > 0 for x in
+            (length_m, width_m, E_Pa, stiffness_N_m3, fall_m_s2, half_window_s))):
+        raise ValueError("finite peak and positive dimensions, stiffnesses, quadratic fall and half window required")
+    if (not isinstance(normal, (tuple, list)) or len(normal) != 3 or not all(map(_number, normal))
+            or normal[0] <= 0 or normal[2] != 0 or not isfinite(hypot(*normal))):
+        raise ValueError("use a finite stop normal in the xy plane with positive x component")
+    if (not isinstance(time_range_s, (tuple, list)) or len(time_range_s) != 2
+            or not all(map(_number, time_range_s)) or time_range_s[0] > -half_window_s
+            or time_range_s[1] < half_window_s or not isfinite(time_range_s[1]-time_range_s[0])):
+        raise ValueError("time range must include the whole symmetric window")
+    tail_duration = (time_range_s[1]-half_window_s)+(-time_range_s[0]-half_window_s)
+    if not all(type(n) is int and n >= 1 for n in (degree, pixels, panels)) or degree < 3:
+        raise ValueError("integer degree >= 3 and positive integer pixels and panels required")
+    keys = ("load_N", "skew_m", "gap_change_m")
+    if (not isinstance(vertices, (list, tuple)) or not vertices
+            or any(not isinstance(v, dict) or set(v) != set(keys)
+                   or not all(map(_number, v.values())) for v in vertices)):
+        raise ValueError("give vertices with finite load_N, skew_m and gap_change_m")
+    W, K = width_m, stiffness_N_m3
+    nx, ny = [float(x/hypot(*normal)) for x in normal[:2]]
+    model = Model(length_m, W, E_Pa, K, nx, ny, peak_m, fall_m_s2)
+    x, scale, remainder = space(degree, model)
+    times = np.linspace(0., half_window_s, panels+1)
+    rows = []
+    for vertex in vertices:
+        load, skew, gap = (vertex[k] for k in keys)
+        u, end = trials(degree, skew, load, times, gap, model, detach_last=tail_duration > 0.)
+        rows.append([snapshot(degree, x, scale, remainder, pixels, skew, load, t, v, a, gap, model)
+                     for t, v, a in zip(times, u, end)])
+    d, moments, bulk, variance, upper = [
+        np.array([[sample[i] for sample in row] for row in rows]) for i in range(5)]
+    if tail_duration and np.any(upper[:, -1] >= 0):
+        raise ValueError("no common tail clearance, extend half_window_s or inspect detached inputs")
+    # Combine trial fields with the same weights across all times.
+    # R is convex. A ratio of positive affine functions is bounded
+    # by its vertex ratios, so this covers every tail.
+    tails = np.max(tail_duration*bulk[:, -1]/(-4*upper[:, -1])) if tail_duration else 0.
+    beta = 1/(2*np.arange(panels)+1)
+    m = .5-beta/6
+    def blend(values):
+        return (1-m)*values[:, :-1]+m*values[:, 1:]
+    product_bound = _switch(d.reshape(len(vertices), panels+1, -1), beta, W)
+    square = blend(K*bulk+K**2*variance).max(axis=0)/4+K**2*product_bound
+    radius = np.sqrt(square).mean()*W*np.array([1., W/np.sqrt(12), W/np.sqrt(12)])
+    values = np.stack([blend(moments[:, :, i]).mean(axis=1) for i in range(3)], axis=1)
+    radius *= 2*half_window_s
+    values *= 2*half_window_s
+    low = values-radius-tails*np.array([0., W/2, W/2])
+    high = values+radius+tails*np.array([1., W/2, W/2])
+    offset = None
+    if low[:, 0].min() > 0.:
+        # For fixed choices of moment and impulse ends, each quotient
+        # is linear fractional, so it takes its extrema at vertices.
+        ends = np.stack((low, high), axis=2)
+        ratios = ends[:, 1:, :, None]/ends[:, :1, None, :]
+        axes = (0, 2, 3)
+        offset = np.column_stack((ratios.min(axis=axes), ratios.max(axis=axes))).tolist()
+    return dict(vertices=list(vertices), normal=[nx, ny, 0.], degree=degree, pixels=pixels, panels=panels,
+                impulse_N_s=[max(0., float(low[:, 0].min())), float(high[:, 0].max())],
+                centered_moment_N_m_s=np.column_stack([low[:, 1:].min(axis=0), high[:, 1:].max(axis=0)]).tolist(),
+                offset_m=offset, tail_impulse_upper_N_s=float(tails),
+                tail_clearance_m=float(-upper[:, -1].max()) if tail_duration else None)
