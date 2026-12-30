@@ -1259,7 +1259,7 @@ specified pair. No continuous optimum or real sensor performance claim.
 
 ```sh
 python -Werror -m benchmarks.probe_extra_jitter
-python -Werror -m benchmarks.probe_extra_jitter --jitter 3.5e-9 3.6e-9 3.7e-9 4e-9
+python -Werror -m benchmarks.probe_extra_jitter --jitter 3.5e-9 3.6e-9 3.62e-9 3.63e-9 3.7e-9
 ```
 
 Keep all seven original pulse times fixed. Only the further 18 ms start
@@ -1278,12 +1278,25 @@ unresolved. The witness search samples a few starts only.
 拟合和同一追加读数。有理数字符串保留精确见证。见证只试少数起点，
 不能证明分离也未找到歧义时保留未决。
 
-With ±80 µK on the extra reading, the separate component bounds
+With ±80 µK on the extra reading, the separate component bounds in #1358
 give +0.05175 µK gap at ±3.5 ns, unresolved at ±3.6 ns and a common
 reading at ±3.7 ns. At ±5 ns the shared reading is about 296.144291946 K.
 Replaying the rational parameters verifies all eight readings in both
 explanations. These are synthetic timing assumptions.
 
-新窗 ±80 µK 时，分项外包在 ±3.5 ns 仍留 +0.05175 µK，±3.6 ns
+新窗 ±80 µK 时，#1358 的分项外包在 ±3.5 ns 仍留 +0.05175 µK，±3.6 ns
 未决，±3.7 ns 已有共同读数。±5 ns 时共同读数约 296.144291946 K，
 有理参数复核两套解释各八个读数。计时假设均为合成。
+
+After the fall ends, the nonnegative states only decay. If the earliest
+possible start is at or beyond that boundary, the shortest earliest
+window maximizes the mean and the longest latest one minimizes it.
+Use the complete endpoint responses. With the same ±80 µK synthetic
+allowance the gap stays positive at ±3.62 ns (about 0.488 nK). At
+±3.63 ns the two fits admit a common reading. These figures concern
+the specified pair, clock and pulse only.
+
+下降结束后非负状态只会衰减。若最早起点已到该时刻，最早最短窗均值
+最大，最晚最长窗最小，按完整响应取端点。相同合成 ±80 µK 下，
+±3.62 ns 仍有约 0.488 nK 正余量，±3.63 ns 两组已有共同读数。
+只适用于指定参数对、时钟和脉冲。
