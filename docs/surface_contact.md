@@ -2272,3 +2272,34 @@ iq(v−v_source)，加入线性递减包络状态，用矩阵指数推进后转�
 其表温升幅值 126.64、679.88、971.30 µK，A 峰位按周期取模为 384.04、
 586.33、803.41 µm。核对共同平移、整体变速、反向交换和均匀功率，
 不据此给出空间及矩阵指数误差界。
+
+#### Separated motion and recontact / 分离运动与再接触
+
+`python -m benchmarks.release_rejoin` propagates both complete depth
+fields. Supply steps to `history` as (seconds, A speed, B speed, source
+speed in m/s, power). None disconnects both faces. A pair of affine
+endpoints in W/m², including two zeros, connects them. Its complex
+cosine+i·sine coefficients use a source frame coincident with the lab
+at each step's start. Carry the source phase explicitly across splits.
+Only the zero wavenumber integral is the mean stored energy per area.
+The user must supply consistent motion and nonnegative combined heating.
+
+Take insulated backs, 64 elements each, and three 1 ms intervals. First
+move B with the source at 1 m/s under the previous declining pulse.
+Disconnect, translate B by 0 or 0.5 mm, then reconnect at rest without
+generation. At x = 0 final A/B rises are 717/958 or 539/343 µK, reversing
+order despite identical mean energies. A 1 mm shift recovers the first
+case. test_release_rejoin.py checks phase, storage and registration.
+Mechanical contact status, pressure, sliding work and heat conversion
+are prescribed or omitted. Instant velocity changes neglect inertia.
+
+逐步保存两体完整厚度场。每步给时长、A/B/热源速度及功率。
+None 表示断开，两个线性功率端值即使全零仍接通。余弦加 i 倍正弦
+系数按每步初始重合的随源系给定，切步时须传源相位。仅零波数积分
+为平均储热面密度。调用者保证运动相容和总功率非负。
+
+绝热背面、每层 64 元，三段各 1 ms。先让 B 与前述递减热源同速
+1 m/s，再断开移动 B 计 0 或 0.5 mm，最后静止重接且不发热。
+原点末态 A/B 温升 717/958 或 539/343 µK，平均储热相同而局部反序。
+移动 1 mm 恢复首例。核对相位、储热与配准。未求力学开闭、压力、
+滑移耗散或转热比例，速度跳变忽略惯性。
