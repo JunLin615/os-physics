@@ -10723,3 +10723,38 @@ The counts describe fixed synthetic modal estimates. Continuum root
 count, rounding and space errors remain open. C1 零点位于
 [6.883,7.472] mm。提高连续性同时减少了自由度并改变位移场，
 根数仅描述固定合成模态估计，连续体根数、舍入和空间误差仍未定。
+
+### Equal dimension, different knots / 同自由度与不同结点
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_knots`
+fixes all 1764 degrees of freedom in number. Keep the x and y spaces,
+physical drive and gate-5 translation path. Use seven cubic B-splines
+in z with three internal knots, retaining the same mass density.
+Reassemble each basis, integrate squares by spline primitives and
+split at all point and edge crossings. The triple knot at 50 mm
+recovers the earlier continuous Q3 space.
+
+固定为 1764 自由度。保持 x、y 空间、物理激励、第五窗平移路径及
+质量密度。z 方向用七个三次 B 样条和三个内部结点。对各组重新
+组装，用样条原函数积分方形测区，在点和边缘跨结点处切分。
+50 mm 三重结点复现此前的连续 Q3 空间。
+
+| Knots / 结点 (mm) | Gate 5 crossings / 第五窗根数 | Last possible z / 最末根范围 (mm) |
+|---|---:|---|
+| 50,50,50 | 5 | [8.978,9.652] |
+| 25,50,50 | 1 | [7.686,8.429] |
+| 50,50,75 | 1 | [−2.589,−0.468] |
+| 25,50,75 | 1 | [5.916,6.385] |
+| 42,50,58 | 1 | [8.759,9.532] |
+
+For (50,50,75), two possible intervals touch at −2 mm.
+Both one-sided slopes are positive and the outer readings have
+opposite signs, so they contain one shared crossing per clock.
+Reversing the knot sequence about mid-height moves this crossing by
+more than 8.15 mm even with the same continuity at 50 mm. The
+synthetic calculation leaves spatial and floating-point errors open.
+
+(50,50,75) 的两段可能区间在 −2 mm 相接，两侧斜率均正且外端读数
+反号，因此合并后每个时钟有一根。关于中面镜像结点后，50 mm 处
+连续性保持相同，根仍移动超过 8.15 mm。以上合成结果未界定空间
+和浮点误差。
