@@ -1670,3 +1670,36 @@ again. No repeatability or actual bandwidth has been established.
 记录时标。假定两次传热核和相对增益相同。4 毫开时两档都排除 0.1 K，
 6 毫开时第一档未决。仅固定支持的条件下限，未证重复性或带宽，
 未更改原留出失败。
+
+### One uncertain timer scale / 一个共同计时倍率
+
+Repeat the two point-sample, ideal-timer fin_memory commands, adding
+`--seconds-per-nominal-second .999 1.001`. Here the 0.2 s period
+is nominal. Assume one constant factor s shared by both channels
+and runs, with physical time equal to s times nominal time. A physical
+5 m/s series label provides no such clock calibration.
+
+In nominal time the same thermal equation has conductivity sk and
+loss sh. Their ratio is unchanged. This ambiguity persists even with
+the reflecting tip. In the bound, relax both scaled ranges independently.
+Divide lag, mismatch and skew upper bounds by the smallest factor.
+Multiply slew limits by the largest factor and curvature by its square.
+Charge independent far drift also for displacing each reading by its
+physical skew. The saved coefficients and times use nominal units.
+Thus the fin_reference command takes `--rate .00001001` for a physical
+10 µK/s, keeping `--difference-K .004`. No exposure widths or nonlinear
+time warp are covered by this switch.
+
+按两次试验、两路共用固定计时倍率，物理时间等于标称时间乘倍率。
+改用标称时标等效于导热与散热同时乘该倍率，有限杆也不能单独辨识。
+外包络分别放宽两者，并换算滞后、时偏、变化率及曲率。独立远表漂移
+另计物理采样时差。输出为标称时标，参考漂移需按上界倍率另换算。
+这里仅假设点采样，不包含窗宽及非线性时标。
+
+The two separate far drift floors are .101000 and .101290 K.
+Including the reference term above gives .099985 and .100279 K.
+The first loss range is unresolved under this relaxation. The
+second still excludes 0.1 K subject to assembly error and assumptions.
+
+两档独立远表漂移下限约 .101000 与 .101290 K，再含上述共同参考为
+.099985 与 .100279 K，第一档改为未决。未证真实时钟精度。

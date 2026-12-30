@@ -572,6 +572,32 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
     return result
 
 
+def clock_box(options, seconds_per_nominal_second, far_rate):
+    """Enclose one common physical time scale in nominal seconds for point data."""
+    lo, hi = seconds_per_nominal_second
+    if not 0 < lo <= hi < np.inf:
+        raise ValueError("need ordered positive seconds per nominal second")
+    if options.get("near_width_s") or options.get("far_width_s"):
+        raise ValueError("clock scaling currently requires point measurements")
+    result = dict(options)
+    k = options.get("k", 15.)
+    kmin, kmax = options.get("k_range") or (k, k)
+    a, b = options.get("loss", (1., 1.))
+    result.update(k_range=[lo*kmin, hi*kmax], loss=[lo*a, hi*b])
+    for key in ("lag_s", "mismatch_s", "skew_s"):
+        result[key] = options.get(key, 0.)/lo
+    for key in ("ambient_K_s", "reference_K_s"):
+        result[key] = options.get(key, 0.)*hi
+    result["slew"] = options.get("slew", 1.)*hi
+    result["curvature"] = options.get("curvature", 0.)*hi**2
+    if far_rate is not None:
+        # Independent far zero now drifts in physical time. Moving it
+        # to the labelled instant costs rate times physical skew.
+        result["far_K"] = options.get("far_K", 0.)+far_rate*options.get("skew_s", 0.)
+        far_rate *= hi
+    return result, far_rate
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("first", type=Path)
@@ -594,6 +620,7 @@ if __name__ == "__main__":
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
     p.add_argument("--terminal-C", type=float)
+    p.add_argument("--seconds-per-nominal-second", type=float, nargs=2)
     p.add_argument("--ideal-timer", action="store_true")
     p.add_argument("--continuous-near", action="store_true")
     p.add_argument("--near-triangle", action="store_true")
@@ -623,9 +650,14 @@ if __name__ == "__main__":
         from .fin_logger import ideal_timer
         runs = ideal_timer(runs)
     rate = args.pop("far_drift_K_s")
+    clock = args.pop("seconds_per_nominal_second")
+    if clock is not None:
+        args, rate = clock_box(args, clock, rate)
     if rate is not None:
         args["dual"] = True
     result = cover(runs, **args)
+    if clock is not None:
+        result.update(seconds_per_nominal_second=clock, far_drift_at_physical_sample=True)
     if terminal is not None:
         result.update(terminal_C=terminal, compensation_C=0., budget_on_remapped_rise=True)
     if ideal:
