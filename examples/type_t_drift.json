@@ -1,0 +1,88 @@
+{
+  "kind": "type_t_calibration",
+  "source": "Synthetic Type T chain with drift and independent terminal checks",
+  "reference_C": [
+    20,
+    30
+  ],
+  "gain": [
+    0.99,
+    1.01
+  ],
+  "offset_uV": [
+    -50,
+    50
+  ],
+  "standards": {
+    "bath": {
+      "hot_C": [
+        25,
+        25
+      ],
+      "reading_uV": [
+        -1,
+        1
+      ]
+    },
+    "warm": {
+      "hot_C": [
+        50,
+        50
+      ],
+      "reading_uV": [
+        1042,
+        1046
+      ]
+    }
+  },
+  "holdouts": {
+    "low": {
+      "hot_C": [
+        0,
+        0
+      ],
+      "reading_uV": [
+        -996,
+        -995
+      ]
+    },
+    "high": {
+      "hot_C": [
+        75,
+        75
+      ],
+      "reading_uV": [
+        2136,
+        2137
+      ]
+    }
+  },
+  "queries_uV": {
+    "unknown": [
+      499,
+      501
+    ]
+  },
+  "terminal_history": {
+    "times_s": {
+      "bath": 0,
+      "warm": 20,
+      "low": 30,
+      "high": 40,
+      "unknown": 10
+    },
+    "checks_s_C": [
+      [
+        0,
+        24.9,
+        25.1
+      ],
+      [
+        40,
+        24.95,
+        25.05
+      ]
+    ],
+    "slew_uV_s": 0.2
+  }
+}

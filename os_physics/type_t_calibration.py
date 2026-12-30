@@ -71,9 +71,10 @@ def _fit(ref, g0, g1, b0, b1, train):
 
 
 def solve(
-    *, source, reference_C, gain, offset_uV, standards, holdouts=None, queries_uV=None
+    *, source, reference_C, gain, offset_uV, standards, holdouts=None, queries_uV=None,
+    terminal_history=None
 ):
-    """One fixed terminal, positive gain and additive offset before compensation."""
+    """Positive gain and fixed offset with a fixed or rate-limited terminal."""
     if not isinstance(source, str) or not source.strip() or not standards:
         raise ValueError(
             "describe the evidence and provide at least one calibration standard"
@@ -93,6 +94,9 @@ def solve(
     ):
         raise ValueError("name each query")
     queries = {k: _interval(v) for k, v in queries.items()}
+    if terminal_history is not None:
+        from ._type_t_drift import fit
+        return fit(source, ref, (g0, g1), (b0, b1), train, checks, queries, terminal_history)
     poly, bounds = _fit(ref, g0, g1, b0, b1, train)
     if not poly:
         return dict(source=source, feasible=False, first_inconsistent=bounds)
