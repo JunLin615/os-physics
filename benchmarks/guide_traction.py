@@ -11,8 +11,19 @@ from .guide_front import compare
 def check(row, depth):
     _, data = system(row["n"], row["bias"], row["slope"], row["axial"], row["transverse"])
     report = compare(row, depth)
+    evidence = residual_budget(row, data, row["solution_m"], depth)
+    radius = evidence["bound"]["radius_N"]
+    for face in report["faces"]:
+        a, b = face["force_N"]
+        face["residual_N"] = max(0, a-radius), b+radius
+        face["intersection_N"] = [max(face["rebalanced_N"][0], face["residual_N"][0]),
+                                  min(face["rebalanced_N"][1], face["residual_N"][1])]
+    return dict(**evidence, **report)
+
+
+def residual_budget(row, data, u, depth):
+    """Independent of pixel stationarity, valid at arbitrary trace coefficients."""
     width = row["axial"]+1
-    u = row["solution_m"]
     trace = [u[i:i+width] for i in range(0, len(u), width)]
     forces = [generalized(W, K, row["n"], trace, F*L/(E*W**2), direction=s, depth=depth)
               for s in (1, -1)]
@@ -22,13 +33,7 @@ def check(row, depth):
         value = f-_dot(a, u)
         residual.append([value-left[j]-right[j] for j in (1, 0)])
     bound = pressure_budget(matrix, residual, W**2, K)
-    radius = bound["radius_N"]
-    for face in report["faces"]:
-        a, b = face["force_N"]
-        face["residual_N"] = max(0, a-radius), b+radius
-        face["intersection_N"] = [max(face["rebalanced_N"][0], face["residual_N"][0]),
-                                  min(face["rebalanced_N"][1], face["residual_N"][1])]
-    return dict(residual_N=residual, generalized_N=forces, bound=bound, **report)
+    return dict(residual_N=residual, generalized_N=forces, bound=bound)
 
 
 if __name__ == "__main__":
