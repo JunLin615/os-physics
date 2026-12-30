@@ -1728,3 +1728,35 @@ transport 分别记录新旧快照的自交。对包围盒相交的三角形双�
 也计入，换对标志保留。解决自接触前这些历史仅供诊断。对转为浮点后的二进制
 坐标按有理数求交，密集折叠成本可能较高。未考虑坐标不确定度和实体厚度。
 测试覆盖折叠、触点、一个浮点间距偏移和近共面穿越。
+
+### Selective partner replacement / 选择性换对
+
+```sh
+python -m unittest discover -s tests -p test_contact_replacement.py
+```
+
+Call `contact_history.replace_after_release` with the first eight arguments
+of `remap`, then `cap_Pa` and `relative_change_m` as for `unload`.
+Use only on the same planar footprint when unchanged intersections hold
+fixed and all changed intersections follow their old cell's prescribed
+unloading path to separation. Each replacement starts relaxed without
+history. The caller specifies identities and must establish these conditions.
+Inspect `partition` for the original remap including its rejected pieces.
+The outer coverage counts these pieces geometrically. If incomplete beyond
+the relative tolerance there is no restart. Otherwise `restart` holds the
+new planar cells and state. Keep `archive` separately. Only `release_J` is
+fresh loss, computed before combining with any prior work.
+
+For the synthetic 10 mm square at 0.5 MPa shear, replacing half its area
+at fixed displacement releases 6.25 µJ. The other half retains 6.25 µJ
+elastic and 12.5 µJ historical loss. Replacing both halves with ±0.5 µm
+motion along initial shear gives 0 or 25 µJ release respectively.
+
+沿用 remap 前八个参数，加 unload 的逐旧片摩擦上限及相对位移。仅适用平面
+范围相同、匹配交片保持不动、换对交片按原片给定路径卸载到分离、新配对
+无应力无历史的情况。调用者指定身份并核实假设。partition 保留原换对拒绝
+记录，外层覆盖计入这些交片。超出相对容差的缺失不生成 restart。新片与
+状态见 restart，旧历史另存 archive。只有 release_J 是新增耗散，独立计算
+以免被大额历史累计吞没。合成 10 mm 方块、0.5 MPa 剪应力，位移不变时
+半面换对释放 6.25 µJ，另一半保留同量储能和 12.5 µJ 历史耗散。整面换对
+沿初剪应力方向移动 ±0.5 µm 时释放量分别为 0、25 µJ。

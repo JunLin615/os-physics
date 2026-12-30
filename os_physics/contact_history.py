@@ -43,7 +43,8 @@ def remap(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs, state, kt_Pa_m
     for i, j in overlap._pairs(old, new):
         for area, triangle in overlap._clip(old[i], new[j]):
             if old_pairs[i] != new_pairs[j]:
-                rejected.append(dict(source=i, target=j, area_m2=float(area)))
+                rejected.append(dict(source=i, target=j, area_m2=float(area),
+                                     triangle_m=triangle.tolist()))
                 continue
             source.append(i)
             target.append(j)
@@ -104,6 +105,64 @@ def unload(state, kt_Pa_m, cap_Pa, relative_change_m):
                                for s, d, limit in zip(shear, motion, cap)]).T
     return dict(shear_Pa=np.zeros_like(shear).tolist(), slip_m=(slip+distance).tolist(),
                 dissipated_J_m2=(loss+work).tolist())
+
+
+def replace_after_release(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs,
+                          state, kt_Pa_m, cap_Pa, relative_change_m, tolerance=1e-10):
+    """Replace changed planar partners after prescribed unloading, leaving matches fixed.
+
+    The changed part of each old triangle follows its own affine path to
+    separation. New partners start relaxed, with no prior contact history.
+    """
+    row = remap(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs,
+                state, kt_Pa_m, tolerance)
+    old, new = np.asarray(old_m, float), np.asarray(new_m, float)
+    src = row["source"]+[part["source"] for part in row["rejected"]]
+    dst = row["target"]+[part["target"] for part in row["rejected"]]
+    weights = row["areas_m2"]+[part["area_m2"] for part in row["rejected"]]
+
+    def coverage(cells, indices):
+        edges = cells[:, 1:]-cells[:, :1]
+        areas = overlap._cross(edges[:, 0], edges[:, 1])/2
+        return overlap._coverage(areas, np.bincount(indices, weights=weights,
+                                                    minlength=len(cells)), tolerance)
+
+    result = dict(partition=row, old=coverage(old, src), new=coverage(new, dst))
+    if result["old"]["uncovered_faces"] or result["new"]["uncovered_faces"]:
+        return dict(result, unresolved="incomplete geometric coverage")
+
+    # Evaluate fresh increments from zero totals so large archived losses
+    # cannot erase a small heat pulse through subtraction.
+    cap = np.asarray(cap_Pa, float)
+    motion = np.asarray(relative_change_m, float)
+    if cap.shape != (len(old),) or motion.shape != (len(old), 2):
+        raise ValueError("provide one release path per old triangle")
+    changed = src[len(row["source"]):]
+    archive = []
+    if changed:
+        initial = dict(shear_Pa=np.asarray(state["shear_Pa"])[changed],
+                       slip_m=np.zeros(len(changed)), dissipated_J_m2=np.zeros(len(changed)))
+        released = unload(initial, kt_Pa_m, cap[changed], motion[changed])
+        for j, part in enumerate(row["rejected"]):
+            i = part["source"]
+            archive.append(dict(**part, old_pair=old_pairs[i], new_pair=new_pairs[part["target"]],
+                                old_axes=np.asarray(old_axes[i], float).tolist(),
+                                old_shear_Pa=np.asarray(state["shear_Pa"][i], float).tolist(),
+                                cap_Pa=float(cap[i]), relative_change_m=motion[i].tolist(),
+                                prior_slip_m=float(state["slip_m"][i]),
+                                prior_J=float(state["dissipated_J_m2"][i])*part["area_m2"],
+                                release_slip_m=released["slip_m"][j],
+                                release_J=released["dissipated_J_m2"][j]*part["area_m2"]))
+    zero = [0.]*len(changed)
+    refreshed = dict(shear_Pa=row["state"]["shear_Pa"]+[[0., 0.] for _ in changed],
+                     slip_m=row["state"]["slip_m"]+zero,
+                     dissipated_J_m2=row["state"]["dissipated_J_m2"]+zero)
+    cells = row["triangles_m"]+[a["triangle_m"] for a in archive]
+    restart = dict(source=src, target=dst, triangles_m=cells, areas_m2=weights,
+                   axes=np.asarray(new_axes, float)[dst].tolist(),
+                   pairs=[new_pairs[j] for j in dst], state=refreshed)
+    return dict(result, archive=archive, restart=restart,
+                release_J=sum(a["release_J"] for a in archive))
 
 
 def _tangents(axes, normals):
