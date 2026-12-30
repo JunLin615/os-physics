@@ -14,7 +14,7 @@ from .shoe_work_locations import paths
 from .shoe_work_rates import minimum
 
 
-def envelope(row, *, rounded=True):
+def envelope(row, *, rounded=True, fixed_caps=False, incoming=None):
     """Bound power per leg fraction using the derivative of stress dot trial."""
     def cell(x):
         return _rounding(x) if rounded else (Q(x), Q(x))
@@ -31,8 +31,13 @@ def envelope(row, *, rounded=True):
     if (min(a, b) < 0 or len(s) != 2 or len(v) != 2 or min(k, work) <= 0
             or not 0 <= lo < hi <= 1 or not 0 <= x < y <= 1):
         raise ValueError("invalid stroke or work interval")
-    al, au = cell(a)
-    bl, bu = cell(b)
+    if incoming is not None:
+        if len(incoming) != 2 or any(not low <= l <= h <= high
+                                     for (low, high), (l, h) in zip(s, incoming)):
+            raise ValueError("inherited shear outside the recorded cells")
+        s = incoming
+    al, au = (Q(a), Q(a)) if fixed_caps else cell(a)
+    bl, bu = (Q(b), Q(b)) if fixed_caps else cell(b)
     al, bl = max(Q(), al), max(Q(), bl)
     slope = bl-au, bu-al
     speed2 = sum(max(l*l, h*h) for l, h in v)
