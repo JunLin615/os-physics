@@ -29,23 +29,30 @@ def controls(shape, *, local=False):
     return np.unique(matrix, axis=0)
 
 
-def peak(nodes, values):
-    """Upper bound absolute degree-seven motion over all spatial controls."""
+def coefficients(nodes, values):
+    """Time Bernstein coefficients from degree-seven dense output."""
     t = .5*(1+nodes)
     b = np.stack([comb(7, i)*t**i*(1-t)**(7-i) for i in range(8)], axis=1)
-    return np.max(abs(values @ np.linalg.pinv(b).T), axis=(-1, -2))
+    return values @ np.linalg.pinv(b).T
 
 
-def advance(position, energy, step, gain, slope, drive=0.):
+def peak(nodes, values):
+    """Upper bound absolute degree-seven motion over all spatial controls."""
+    return np.max(abs(coefficients(nodes, values)), axis=(-1, -2))
+
+
+def advance(position, energy, step, gain, slope, drive=0., tangent=0.):
     """Compare P'=E, E'=drive + slope*gain*(max_trace + gain*P)."""
-    start, h, motion, drift, defect = step
+    start, h, motion, drift, defect = step[:5]
     p = position+drift
     e = energy+defect
-    rate = np.sqrt(np.sum(gain*gain*slope))
+    rate = np.sqrt(tangent+np.sum(gain*gain*slope))
     r = rate*h
     if not 0 <= r < 700.:
         raise ArithmeticError("contact comparison growth unresolved")
     a = drive+np.sum(slope*gain*(motion+gain*p))
+    if tangent:
+        a += tangent*(step[5]+p)
     s = np.sinh(r)/r if r else 1.
     c = 2*(np.sinh(.5*r)/r)**2 if r else .5
     position = p+h*s*e+h*h*c*a
@@ -55,7 +62,7 @@ def advance(position, energy, step, gain, slope, drive=0.):
     return position, energy
 
 
-def propagate(paths, gain, bands, alpha, gate):
+def propagate(paths, gain, bands, alpha, gate, *, force=0., tangent=0.):
     p = e = q = z = mean = width = 0.
     for base, delta in zip(*paths, strict=True):
         t, h = base[:2]
@@ -64,9 +71,9 @@ def propagate(paths, gain, bands, alpha, gate):
         for limit, slope in bands:
             if limit <= np.max(base[2]+delta[2]+gain*(p+q)):
                 continue
-            u, v = advance(p, e, base, gain, slope)
+            u, v = advance(p, e, base, gain, slope, drive=force, tangent=tangent)
             # The difference sees the baseline velocity error through alpha*M.
-            w, y = advance(q, z, delta, gain, slope, drive=alpha*v)
+            w, y = advance(q, z, delta, gain, slope, drive=alpha*v, tangent=tangent)
             needed = np.max(base[2]+delta[2]+gain*(u+w))
             if needed < limit:
                 break
@@ -80,7 +87,10 @@ def propagate(paths, gain, bands, alpha, gate):
                 change_speed_error_sqrtkg_m_s=z, mean_error_sqrtkg_m=mean)
 
 
-def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=False):
+def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=False,
+          cut_depth=None):
+    if cut_depth is not None and (type(cut_depth) is not int or cut_depth < 0):
+        raise ValueError("nonnegative cut depth required")
     if type(levels) is not int or levels < 1:
         raise ValueError("positive number of displacement levels required")
     if not 1.e-13 <= tolerance < 1. or not 0 <= beta < np.inf:
@@ -106,10 +116,27 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
     gram = trace @ solve(trace.T.toarray())
     gain = np.sqrt(np.max(np.sum((basis @ gram)*basis, axis=-1), axis=-1))
     paths = ([], [])
+    corrections = {}
+    cut = None
+    if cut_depth is not None:
+        from .fixture_mass_cut import audit
+
+        cut = audit(grid, op["cut_jacobian"].toarray(), gram, np.max(gain), cut_depth)
+        residual = op["residual_N"]
+        cut["static_residual_sqrtkg_m_s2"] = np.sqrt(residual @ solve(residual))
+        corrections.update(force=cut["static_residual_sqrtkg_m_s2"]+cut["force_error_sqrtkg_m_s2"],
+                           tangent=max(map(abs, cut["eigen_interval_per_s2"])))
+        root = np.linalg.cholesky(gram)
 
     def record(path):
         def observe(t, h, nodes, u, drift, defect):
-            path.append((t, h, peak(nodes, basis @ (trace @ u)), drift, defect))
+            motion = trace @ u
+            size = 0.
+            if cut is not None:
+                # Minimum mass norm among all extensions of each trace control.
+                projected = np.linalg.solve(root, coefficients(nodes, motion))
+                size = np.max(np.linalg.norm(projected, axis=0))
+            path.append((t, h, peak(nodes, basis @ motion), drift, defect, size))
         return observe
 
     gate, duration, alpha = (5.e-7, 1.5e-6), 6.e-6, 635.18
@@ -131,13 +158,15 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
     try:
         row = joint(m, k, beta*bulk, op["linear_force"][op["free"]], probes, duration, gate,
                     alpha, tolerance, material=material, observers=tuple(map(record, paths)))
-        test = propagate(paths, gain, bands, alpha, gate)
+        test = propagate(paths, gain, bands, alpha, gate, **corrections)
     except ArithmeticError as exc:
         return dict(unresolved=str(exc), stage="propagation")
     out = dict(beta_s=beta, tolerance=tolerance, depth=depth, gate_s=gate,
                trace_gain_per_sqrtkg=np.max(gain), switchable_m2=total, local=local,
                assumed_m=width, comparison=test)
     out["levels"] = levels
+    if cut is not None:
+        out["initial_cut"] = cut
     if "unresolved" in test:
         return dict(out, unresolved="insufficient displacement width")
     for key, g in probes.items():
@@ -154,4 +183,5 @@ if __name__ == "__main__":
     p.add_argument("--beta", type=float, default=1.8e-8)
     p.add_argument("--levels", type=int, default=48)
     p.add_argument("--local", action="store_true")
+    p.add_argument("--cut-depth", type=int)
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))
