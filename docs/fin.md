@@ -719,3 +719,50 @@ footprints cancel exactly. Rounding remains excluded.
 斜率极值和首值阶跃给出变化率界，再乘平均延迟上界及有限测区稳态
 增益。共同输入误差按先行核总变差给界，与两项镜像误差一并计入。
 等宽时差值严格抵消，未认证舍入。
+
+### One sensitivity profile across readings / 多次读取共用测区分布
+
+`os-physics examples/fin_sensor.json` uses the same uniform near sensor,
+initial condition, free downstream region and truncation rules as fin_pair.
+Each far bin [left_m, right_m, min_mass, max_mass] has uniform sensitivity
+within its span. Coordinates start at the near centre. Use ordered,
+nonoverlapping bins strictly inside (0,L). Gaps contribute zero. Masses
+are fractions of the total response, sum to one and stay fixed over time.
+Optional centroid_m limits their weighted mean position.
+
+Each contrast gives signed weights on the absolute far temperatures in
+sample order. For each bin combine its fin_pair temperatures using those
+weights and its error radii using their magnitudes. Optimise the resulting
+lower and upper objectives separately. The output mass fractions are
+exact optimisers of the relaxed bounds using the computed floating point
+values. radius_K is **already included** in value_K. Common histories need
+not realise all the error signs. Different contrasts need not attain
+their extrema together.
+
+For a maximum, fill from the minimum masses in descending score order
+up to each cap. If the centroid misses its interval, adjust scores by a
+linear function of position towards the violated face. As the price
+increases, only pair crossings can change the ordering. At a crossing,
+reverse the positional tie break to obtain both limiting centroids.
+Mix those optima to hit the face. This attains the bound from the
+adjusted scores because the active constraint holds at equality. The
+price search and mixing use rational arithmetic. The image evaluation
+still excludes floating point and small-loss approximation errors.
+
+For the synthetic example the change from 5 to 10 s lies in
+[−0.37555,−0.30304] K rounded outward. Combining the separate bounds
+would give [−0.38243,−0.29612] K. This uses a hypothetical calibration.
+
+近端测区、初态、下游无热源及截断条件同 fin_pair。远端各行给出相对
+近端中心的左右坐标（米）与响应份额上下限。各段按位置排序、互不重叠、
+严格位于 (0,L) 内，段内灵敏度均匀，间隙无响应。各份额总和为一，
+全程不变。可用 centroid_m 限制加权平均位置。每行 contrasts 按时序
+给出温度组合系数，对误差用绝对系数。每段用 fin_pair，再对同一组
+份额分别求上下限。value_K 已包含 radius_K，所列份额使放松后的界
+达到极值，误差符号和不同组合的极值未必能同时实现。
+
+最大化时先从下限起按得分降序分配至上限。重心越界时向需要移动的
+方向加入位置线性项。得分交点处按位置正序和逆序处理并列，混合两个
+最优分配使重心恰好落在边界，达到线性项给出的界。此步用有理数，
+镜像温度仍未计浮点和小散热近似误差。合成标定例 5 至 10 秒温差约
+[−0.37555,−0.30304] K，分开取界则为 [−0.38243,−0.29612] K。
