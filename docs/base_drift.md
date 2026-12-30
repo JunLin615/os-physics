@@ -2528,3 +2528,46 @@ remains large, with no claim of optimality or dynamic accuracy.
 用斜率矩形的三个角精确修复三项合力约束，再对有理试应力算余功。
 2×2、5×5、9×9 方向的静态上端约 0.002979、0.002140、0.002110 m/N。
 与位移试值仍有较大差距，未确定最优性或动态精度。
+
+### Continuum endpoint sensitivity / 连续体曝光端点灵敏度
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_continuum_clock --endpoint 5e-7
+```
+
+Use the exact decimal pulse in the two synthetic logs, zero extended.
+By linear time invariance from rest, averaging responses is equivalent
+to averaging translated drives. For acceleration a and exposure width w,
+the drive derivative for independent endpoint velocities p,q in [−1,1]
+is the integral over θ∈[0,1] of ((1−θ)p+θq) a′(t+wθ). Its L¹ norm is
+convex in p,q, so bound the common and opposite corners.
+
+For opposite velocities use V/2, where V is total variation of a. For
+common motion use D(w)/w, D(w)=∫‖a(t+w)−a(t)‖dt. Use trapezoids between
+all original and translated knots by convexity. Along the perturbed path
+D increases by at most 2δV and width stays at least w−2δ for independent
+endpoint uncertainties δ. Also retain the uniform bound V.
+
+The continuum energy norm for a drive change is at most √2.4 times its
+L¹ norm. Multiply the larger corner estimate by δ and √(2.4 times the
+static compliance upper bound). The positive unit-gain lag cannot enlarge
+it. With 9×9 strips and δ=0.5 µs, limits are about 66.46 and 39.61 nm.
+Fractions include upward square roots. This covers endpoint variation in
+the ideal linear continuum only. It leaves the 10 nm decision unresolved
+and does not bound displacement error relative to Q2 or Ritz solutions.
+
+取两组合成日志的精确十进制脉冲，域外补零。系统从静止开始且线性时不变，
+平均响应等价于平均平移后的驱动。设加速度 a、曝光宽 w，端点速度
+p,q 独立取 [−1,1]。驱动导数为 ((1−θ)p+θq) a′(t+wθ) 在 θ∈[0,1] 的
+积分。其 L¹ 范数对 p,q 凸，只需约束同向、反向两类顶点。
+
+反向用加速度总变差 V 的一半。同向用 D(w)/w，其中
+D(w)=∫‖a(t+w)−a(t)‖dt。按原节点与平移节点分段，以凸性取梯形上界。
+独立端点误差 δ 的扰动路径上 D 最多增加 2δV，宽度至少 w−2δ，同时
+保留统一上界 V。
+
+连续体能量范数变化不超过驱动变化 L¹ 范数乘 √2.4。取两类顶点中较大值，
+乘 δ 和 √(2.4 倍静态柔度上界)，正的单位增益滞后不放大该量。9×9 条带、
+δ=0.5 µs 时两窗上界约 66.46 和 39.61 nm，分数结果包含向上取整平方根。
+仅约束理想线性连续体的端点扰动。10 nm 判定仍未决，未约束相对 Q2
+或 Ritz 的位移误差。
