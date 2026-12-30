@@ -5777,3 +5777,46 @@ from the preceding stroke.
 为 d，后三次幂及零次幂的比值总变差都不超过 1/d + max|D′|/d²，导数以
 相邻分母控制值最大绝对差的三倍为界。两套测度均除以扰动后的总功，
 只在对照参照流率包络时放宽矩。各弦初态独立放宽，未强制上弦末态继承。
+
+### Can a pulse inherit its incoming stress? / 脉冲能继承上一步剪应力吗？
+
+```sh
+python -Werror -m benchmarks.shoe_inherited benchmarks/data/shoe_partner_reset.json
+python -Werror -m benchmarks.shoe_rate_moments ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json --inherit
+```
+
+Use the same fixed caps and rounded shears as above. Include active
+strokes with zero reported loss. For time-adjacent strokes at one shoe
+point, intersect each next initial box with the previous exit after
+radial projection onto the next disk. Propagate the intersection using
+192-bit mpmath intervals. On a sliding exit the projected radius is the
+smaller of the two caps. Use it to contract each component from the
+other. At a closing stroke with zero incoming cap, project the trial
+increment. At a zero final cap the exit is zero.
+
+Break the chain at a time gap, an undecided branch or a conflict.
+Restart locally, retaining earlier conflicts. Indices first and last
+span each tested chain prefix, without claiming a minimal conflict.
+On the synthetic seed 242 strokes give 34 radius and 20 component
+conflicts. Twenty-four of these prefixes span at least three strokes.
+These counts depend on forward traversal and fixed caps. The earlier
+common uncertain cap model remains separate.
+
+With --inherit, match each positive work piece uniquely by material
+point, leg, platen face, shears, caps and stiffness on the order-two
+default strips. Use the contracted box in the weighted work bounds.
+Report conflicting arrivals separately. Failure of a pulse observation
+does not remove later strokes from the mechanics check. An unresolved
+piece gives no proof that a complete chain can fit the observations.
+
+固定限值，沿用上节两类剪应力闭盒。计入记录耗散为零的活动弦。鞋侧同一
+材料点上时间相邻的弦，将上一末态径向投影到新盘，与下一初态盒相交，
+按 192 位区间传播。滑动出口取两限值最小值为投影半径，用一分量约束
+另一分量。初始限值为零的闭合弦直接投影试增量，末限值为零则清零。
+
+遇时间间隔、分支未决或冲突则分段，保留冲突后局部重启。first、last
+给出受检前缀，未求最短冲突。合成初态 242 弦，半径冲突 34、分量冲突 20，
+其中 24 个前缀至少三弦。计数取决于前推次序和固定限值，保留原共用
+不确定限值模型结果。--inherit 要求默认二阶测带上按材料点、时间段、
+压板面、剪应力、限值和刚度唯一配回正功片，用收紧的初态盒复算加权功界。
+单列继承冲突。脉冲观测不合不会删除后续力学检查，未决不证明全链可行。

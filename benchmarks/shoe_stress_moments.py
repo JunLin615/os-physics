@@ -14,7 +14,7 @@ def _radius(cells, center):
     return _norm([max(c-lo, hi-c) for (lo, hi), c in zip(cells, center, strict=True)])
 
 
-def perturbation(chord):
+def perturbation(chord, cells=None):
     """Construct an admissible reference and a work error for smooth weights.
 
     If |f| <= M and total variation <= V, the error is at most
@@ -23,9 +23,10 @@ def perturbation(chord):
     a, b = map(Q, chord["cap_Pa"])
     k = Q(chord["stiffness_Pa_m"])
     lo, hi = map(Q, chord["interval"])
-    cells = list(map(_rounding, chord["initial_Pa"]))
+    if cells is None:
+        cells = list(map(_rounding, chord["initial_Pa"]))
     s = tuple(map(Q, chord["initial_Pa"]))
-    if sum(x*x for x in s) > a*a:
+    if sum(x*x for x in s) > a*a or any(not l <= x <= r for x, (l, r) in zip(s, cells)):
         s = tuple(max(l, min(Q(), r)) for l, r in cells)
         if sum(x*x for x in s) > a*a:
             return None
@@ -41,10 +42,10 @@ def perturbation(chord):
     return s, constant, variation
 
 
-def conditioned(row, area, weights):
+def conditioned(row, area, weights, cells=None):
     """Necessary conditions without a stored direction interval."""
     chord = row["chord"]
-    reference = perturbation(chord)
+    reference = perturbation(chord, cells)
     if reference is None:
         return "outside_initial_cell", None
     s, constant, variation = reference
