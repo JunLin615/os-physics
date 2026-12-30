@@ -3186,3 +3186,25 @@ alone cannot establish accuracy. No coarsening or changed pairs.
 零级求积 n=1 → 2 转移热量变化 −2.33×10⁻²¹ J，末态节点峰值温升
 6.188 µK，全程 n=2 却为 29.291 µK。三组累计热账差均小于 10⁻¹⁷ J，
 合成算例仍未证明精度。未处理粗化或更换配对。
+
+#### Crossed restart fields / 重启场交叉对照
+
+`python -m benchmarks.shoe_strip_factor` transfers the old temperature,
+signed pressure and trial shear to the terminal grid before replay.
+Choose n=1 or 2 temperature by row and n=1 or 2 pressure and shear
+by column, solving the final n=2 step each time. Mixed inputs are
+deliberately inconsistent sensitivity controls. At level 0 the end
+temperature rise averaged over 1 mm increases 8.033 µK. Replacing
+temperature alone contributes +8.062 µK, mechanical history alone
+−0.029 µK. The change of returned heat, −2.890 nJ, instead comes
+mostly from mechanical history. Representing coarse fields on the
+fine grid changes integration cells relative to direct overlap
+replay. The coarse-history return is 13.923 versus 13.853 nJ there.
+Synthetic results remain sensitive to quadrature and prior loading.
+
+重放前将温升、有符号面压和试剪力转至末态网格。行取 n=1、2 温度，
+列取 n=1、2 面压及剪力，各自联算 n=2 末步。混合输入特意作为非自洽
+敏感性对照。零级时 1 mm 末态平均温升增加 8.033 µK，单换温度贡献
++8.062 µK，单换力学历史 −0.029 µK。返热变化 −2.890 nJ 则主要来自
+力学历史。先把粗场表示在细网格上会改变积分分片，粗历史返热为
+13.923 nJ，直接求交重放为 13.853 nJ。合成结果仍受求积和此前加载影响。
