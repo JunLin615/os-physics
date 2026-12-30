@@ -87,3 +87,32 @@ class Trilinear(unittest.TestCase):
         body = dict(materials=[dict(alpha_law=law, stiffness_law=law)])
         with self.assertRaisesRegex(ValueError, "outside"):
             assemble(body, np.ones(8), (1, 1, 1), reference=-np.ones(8))
+
+    def test_direction_virtual_work(self):
+        # Differentiate at theta=xyz in the spatially constant direction -2.
+        points = np.vstack([np.zeros(3), np.eye(3)])
+        grad = np.vstack([-np.ones(3), np.eye(3)])
+        material = dict(alpha_per_K=2., alpha_law=dict(slope_per_K2=6.),
+                        stiffness_law=dict(slope_per_K=.5))
+        mid = np.array([(a+b)/2 for a, b in combinations(points, 2)])
+        u = (np.vstack([points, mid])*[1., 0., 0.]).ravel()
+        temp = np.zeros(8)
+        temp[-1] = 1.
+        K, f = element(grad, 1/6, np.eye(6), material, points, temp, direction=-2*np.ones(8))
+        m = [factorial(k)**3/factorial(3*k+3) for k in range(3)]
+        self.assertAlmostEqual(u @ K @ u, -m[0], places=14)
+        self.assertAlmostEqual(u @ f, -4*m[0]-16*m[1]-9*m[2], places=14)
+        with self.assertRaises(ValueError):
+            element(grad, 1/6, np.eye(6), material, points, temp, reference=temp, direction=temp)
+
+    def test_ramp_derivative(self):
+        from benchmarks.fixture_initial_ramp import temperatures
+        from benchmarks.fixture_ramp_direction import check, direction
+
+        counts = (3, 2, 1)
+        run = dict(thermal=counts, thermal_delta_K=np.full(24, .25))
+        a, b = [temperatures(run, amplitude, 4) for amplitude in (-.25, .25)]
+        for i in range(5):
+            np.testing.assert_allclose(2*(b[i]-a[i]), direction(counts, i/4), atol=2.e-16)
+        with self.assertRaises(ValueError):
+            check(checks=[0.])

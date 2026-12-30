@@ -1069,3 +1069,49 @@ contributions. The physical sign remains unresolved.
 −1.29382 × 10⁻¹³ nrad。回放均值与两条绝对平衡记录不变。增量平衡项
 +1.45395 × 10⁻¹² 和 +6.13653 × 10⁻¹⁴ nrad 仍超过弹性分项，
 物理符号未决。
+
+### Differentiate the ramp / 温升幅值导数
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_ramp_direction
+```
+
+For the 0.01 K ramp, propagate the amplitude derivative from zero
+initial change. At time fraction r the input direction is
+r(x/L)(1−z/D), transferred to the mechanical mesh before multiplying
+by a small amplitude. For a temperature offset t, the derivative
+of the cubic material factor above is a + 2(b + as)t + 3bst².
+With primes denoting amplitude derivatives, use the load
+
+```
+f′ − H′ (u + βv)
+```
+
+at the reference endpoint. β is the stiffness coefficient in
+Rayleigh damping. The left operator uses the current active shoe
+matrix. This assumes that movement of the zero-pressure boundary
+has zero first variation of force and that no finite area is exactly
+at the gap. Motion of numerical quadrature points and changes in
+iteration count are outside this derivative. Compare centered
+differences of complete nonlinear replays. These share the mesh
+and material law. Pass `--checks` without values to skip those solves.
+
+0.01 K 温升，初始变化为零。在时间比例 r 处直接传递方向
+r(x/L)(1−z/D)，无需先乘小增幅。材料三次因子对温差 t 的导数为
+a + 2(b + as)t + 3bst²。上式撇号为幅值导数，β 为瑞利阻尼中
+刚度项系数，u、v 取基准步末值。左端使用当步活动接触矩阵。
+假定零压力边界移动不贡献一阶力，且没有有限面积恰好位于间隙处。
+不含数值求积点移动及迭代次数变化。与完整非线性回放的中心差分
+对照，两者共用网格与材料律。只传 `--checks` 不带数值可略去差分。
+
+On the same stack at eight steps the synthetic tangent is
+−12.952972035 nrad/K. Centered minus tangent is +4.44 × 10⁻⁹
+and +2.23 × 10⁻⁷ nrad/K at 10⁻⁴ and 10⁻⁶ K. Repeat with
+`--steps 16 --checks` to obtain −19.651327241 nrad/K.
+Agreement on the coarse discretization leaves time error unresolved.
+
+同一环境八步合成切线为 −12.952972035 nrad/K。10⁻⁴、10⁻⁶ K 的
+中心差分减切线为 +4.44 × 10⁻⁹、+2.23 × 10⁻⁷ nrad/K。
+加 `--steps 16 --checks` 后为 −19.651327241 nrad/K。
+同一粗离散下的吻合仍未解决时间误差。
