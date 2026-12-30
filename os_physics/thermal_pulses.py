@@ -250,7 +250,8 @@ def _readout(spec, history, tape, n, segments):
 
 def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_reference=False,
           mode_references=None, window_observations=None, window_calibration=None,
-          window_holdouts=None, pair_reference=None, window_holdout_contrasts=None):
+          window_holdouts=None, pair_reference=None, window_holdout_contrasts=None,
+          window_holdout_check=None):
     """Evolve signed rises above a fixed datum, with piecewise constant K."""
     if window_holdouts is not None and (
             not isinstance(window_holdouts, list) or not window_holdouts
@@ -259,6 +260,9 @@ def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_ref
             or not isinstance(mode_references, dict) or not set(window_holdouts) <= mode_references.keys()
             or not isinstance(window_observations, dict) or set(window_holdouts) & window_observations.keys()):
         raise ValueError("supply distinct unobserved mode names alongside observations")
+    if window_holdout_check is not None:
+        from ._pulse_validation import check, parse_check
+        validation = parse_check(window_holdout_check, window_holdouts)
     if window_holdout_contrasts is not None:
         from ._pulse_calibration import parse_contrasts
         window_holdout_contrasts = parse_contrasts(window_holdout_contrasts, window_holdouts)
@@ -317,6 +321,9 @@ def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_ref
             from ._pulse_fit import fit
             result["window_fit"] = fit(window_observations, kernels, refs,
                                        window_calibration, mode_references, window_holdout_contrasts)
+            if window_holdout_check is not None:
+                result["holdout_check"] = check(validation, window_calibration, mode_references,
+                                                window_holdout_contrasts, result["window_fit"])
     elif window_observations is not None:
         raise ValueError("window observations require mode references")
     if readouts:

@@ -1834,3 +1834,52 @@ conditional_J_s 为联合预测与前者的交集。二者均为外界，落在�
 故联合预测为 [333/4096, 339/4096] J s，另有向外舍入。中窗读数
 0.234375 与末窗读数 0.5 J s 各自可按上述两套标定匹配首窗 7/64 J s。
 二者同时出现时组合为 3/64 J s，即便计入首窗误差也在界外。
+
+### Holdout errors and baseline drift / 留出误差与零位漂移
+
+Add this before printing the case in the preceding example, then select
+`--fields holdout_check`. 在上例打印输入前加入下列内容，改选 `--fields holdout_check`。
+
+```python
+case["window_holdout_check"] = {
+    "baseline_drift_J": 1/16,
+    "readings": {
+        k: {"value_J_s": x, "error_J_s": 1/1024, "space_error_J_s": 1/512}
+        for k, x in (("extended", .234375), ("whole", .5))
+    }
+}
+```
+
+Supply all held-out readings. Bound each by P + g δ + D d + ε,
+where P is the original conditional prediction, δ an independent
+pre-gain spatial integration error, D the signed exposure in seconds,
+d one additional common energy baseline shift for the held-out
+readings and ε independent readout error. The three error inputs are
+nonnegative absolute radii. Provide spatial bounds valid across the
+pulse family. This calculation does not estimate mesh error.
+For weights w the independent radius is Σ |wᵢ|(εmaxᵢ + gmax δmaxᵢ).
+The drift coefficient is Σ wᵢ Dᵢ, which may cancel exactly. Each
+window and contrast imposes a necessary drift interval when this
+coefficient is nonzero. Intersect them with the allowed drift.
+A zero coefficient permits a direct check. Rational strings retain
+the represented coefficients and budgets. Positive gaps are rounded
+down. The original fit stays unchanged. An empty intersection or
+direct contradiction gives `excluded`. A remaining interval is
+`unresolved`, since the bounds can admit different waveforms, gains
+or errors. Missing conditional predictions give `unavailable`.
+
+传入全部留出读数。按上式，P 为原条件预测，δ 为各窗独立的增益前
+空间积分误差，D 为带符号的曝光秒数，d 为留出窗共用的附加零位
+漂移，ε 为独立读出误差。三个误差输入均给非负绝对半径。空间界
+需由调用者对全部波形给定，此处不估计网格误差。各独立误差按权重
+绝对值相加，空间项乘最大增益。漂移按带符号时长组合，可完全抵消。
+逐窗与逐组合求必要漂移区间，与允许范围求交，零时长直接核对。
+有理数字符串保留系数及预算，正缺口向下舍入。原拟合不变。
+交集为空或直接矛盾才排除。非空仍未决，各界可能使用不同波形、
+增益或误差。无条件预测时此项不可用。
+
+Here the separate windows survive. The contrast still misses by
+103/16384 J s up to rounding, after deducting 3/128 J s for drift,
+11/8192 J s for readout and 55/16384 J s for space.
+本合成例两窗单独均未排除。组合扣除上述漂移、读出与空间预算后
+仍差约 103/16384 J s。
