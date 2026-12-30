@@ -140,7 +140,7 @@ def _slide(projected, faces, square, slide_uv):
     return dict(vertices=list(face), weight_change=slopes, slide_uv=step.astype(float).tolist())
 
 
-def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None, slide_uv=None):
+def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None, slide_uv=None, sweep_uv=None):
     """The origin and its two adjacent corners define a parallelogram."""
     profile = _profile(response_uv) if response_uv is not None else None
     patch = _array(patch_m, (3, 3), "patch_m")
@@ -163,6 +163,9 @@ def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None, slide
             projected[node] = ((vv*du-uv*dv)/det, (uu*dv-uv*du)/det)
     square = [(0, 0), (1, 0), (1, 1), (0, 1)]
     slide = _slide(projected, faces, square, slide_uv) if slide_uv is not None else None
+    if sweep_uv is not None:
+        from .base_probe_sweep import sweep
+        path = sweep(projected, faces, square, profile, sweep_uv)
     weights = defaultdict(Fraction)
     basis = defaultdict(lambda: defaultdict(Fraction))
     covered = Fraction()
@@ -200,6 +203,8 @@ def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None, slide
                      fraction=float(sum(basis[key].values()))) for key in sorted(basis)]
         if slide is not None:
             candidate["slide"] = slide
+        if sweep_uv is not None:
+            candidate["sweep"] = path
         candidates.append(candidate)
     coverage = dict(area_m2=area_m2, summed_fraction=float(covered), overlapping_faces=overlaps,
                     complete=bool(candidates),

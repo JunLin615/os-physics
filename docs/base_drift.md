@@ -7381,3 +7381,57 @@ conditional 给出存在相容解时的各窗外界，不能证明存在，exclu
 弦误差及所选尾模态界复核。保留无条件下界作对照。合成例假设前两窗
 容许各偏差 25 nm，30–40 ms 预测为 [−18.408,−18.069] µm，不能解释
 同日志的 −25 µm。仅回溯分析，原留出结果不变。
+
+### Translate across exterior triangles / 跨三角形平移
+
+```sh
+for n in 1 2; do
+  python -Werror -m benchmarks.base_probe_sweep --graded --n "$n" |
+    os-physics --analysis base_history - --fields relative_probes/side/candidates/0/sweep
+done
+```
+
+Use sweep_uv instead of slide_uv for a forward calculation. The same
+dimensionless translation convention applies. Sweep uses the nominal
+profile, original timing and retained modes. Fit and tail estimates
+outside sweep still describe the starting patch. Reject holes and
+positive-area overlaps in the projected convex hull. Split the path
+where a mesh vertex meets a response grid line segment or a grid
+corner meets a triangle edge. cuts are rational strings in fractional
+travel from zero to one. Distinct events may round to the same float.
+
+Between events the clipped vertices move affinely. Each triangle
+piece contributes an area of degree at most two times a displacement
+of degree one and an optional bilinear density of degree two. The
+normalization stays constant. Reconstruct each nodal weight in the
+Bernstein basis by rational interpolation at equally spaced fractions,
+with degree three or five. weight_controls maps the listed vertices
+to control coefficients. controls_m has dimensions segment, control,
+gate. Evaluate by de Casteljau interpolation within the segment.
+Control extrema enclose the retained reading over the entire sweep,
+without roundoff or mesh allowances.
+
+The synthetic end patch moves by (+60,−60) mm in y,z. With density
+4uv and 2×1×1 cells, the first gate goes from −1.523895 to −1.553115
+µm. Doubling each count gives −1.492134 to −1.489673 µm, **reversing
+the endpoint comparison**. The two enclosed ranges are disjoint.
+For a geometric check, average |x−y| across a quarter-width square
+on a unit split square, translating from upper left to lower right.
+Both ends give .75, but halfway gives 1/12 with uniform sensitivity
+and 1/15 with the same graded density.
+
+sweep_uv 采用和 slide_uv 相同的无量纲平移约定，用于跨面正算，
+按给定响应、原时间和保留模态。外部拟合和截断估计仍指起点。
+扫掠投影凸包内不许有孔或正面积重叠。网格顶点经过响应分格线段
+或分格角点经过三角形边时分段。cuts 是行程比例的有理数字符串，
+不同事件转浮点可能重合。分段内各裁剪顶点仿射移动，三角片面积、
+位移、双线性权重次数分别至多为 2、1、2，分母固定。等距有理数插值
+得到三次或五次 Bernstein 控制系数，weight_controls 对应所列顶点，
+controls_m 依次为段、控制点、窗。段内可用 de Casteljau 算法求值，
+极值外界未计舍入与网格误差。
+
+合成端面测区沿 y,z 移动 (+60,−60) mm。4uv 响应下，2×1×1 格第一窗
+从 −1.523895 变到 −1.553115 µm，各向加倍后从 −1.492134 变到
+−1.489673 µm。两档范围不相交，端点比较反号。几何对照取单位方形
+上的 |x−y|，边长 .25 的方形从左上移到右下，起终点均为 .75，
+中点的均匀与 4uv 加权均值分别为 1/12 和 1/15。

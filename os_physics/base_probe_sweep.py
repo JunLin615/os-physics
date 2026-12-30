@@ -1,0 +1,118 @@
+"""Piecewise Bernstein representation for translated surface exposures."""
+from collections import defaultdict
+from fractions import Fraction
+from functools import cache
+from itertools import product
+from math import comb
+
+import numpy as np
+
+from .base_probe_patch import _exact, _hull, _pieces, _weighted, clip, cross
+from .frame import _array
+
+
+def _events(triangle, step, axes):
+    """Topology can change when a vertex hits an opposite edge."""
+    for i, vertex in enumerate(triangle):
+        for axis, knots in enumerate(axes):
+            if step[axis]:
+                for knot in knots:
+                    t = (vertex[axis]-knot)/step[axis]
+                    other = vertex[1-axis]-t*step[1-axis]
+                    if 0 < t < 1 and 0 <= other <= 1:
+                        yield t
+        a, b = triangle[i-1], vertex
+        slope = cross(a, b, step)-cross(a, b, (0, 0))
+        if slope:
+            for corner in product(*axes):
+                t = -cross(a, b, corner)/slope
+                if 0 < t < 1:
+                    point = corner+t*step
+                    if all(min(x, y) <= z <= max(x, y)
+                           for x, y, z in zip(a, b, point, strict=True)):
+                        yield t
+
+
+@cache
+def _inverse(n):
+    """Exact interpolation from j/n to Bernstein controls."""
+    x = [Fraction(j, n) for j in range(n+1)]
+    matrix = np.array([[comb(n, k)*t**k*(1-t)**(n-k) for k in range(n+1)] for t in x])
+    inverse = np.eye(n+1, dtype=int).astype(object)
+    for j in range(n+1):
+        pivot = matrix[j, j]
+        matrix[j] /= pivot
+        inverse[j] /= pivot
+        for i in range(n+1):
+            if i != j:
+                inverse[i] -= matrix[i, j]*inverse[j]
+                matrix[i] -= matrix[i, j]*matrix[j]
+    return inverse
+
+
+def sweep(projected, faces, square, profile, sweep_uv):
+    """Clip the entire path first, retaining jumps across nonmatching faces."""
+    step = _exact(_array(sweep_uv, (2,), "sweep_uv"))
+    square = [tuple(map(Fraction, p)) for p in square]
+    hull = _hull(square+[tuple(p+step) for p in square])
+    axes = ([0, 1], [0, 1]) if profile is None else profile[:2]
+    knots = {Fraction(0), Fraction(1)}
+    touched, pieces = [], []
+    for face in faces:
+        if any(i not in projected for i in face):
+            continue
+        triangle = [projected[i] for i in face]
+        twice = cross(*triangle)
+        if not twice:
+            continue
+        if twice < 0:
+            face, triangle, twice = face[::-1], triangle[::-1], -twice
+        poly = clip(triangle, hull)
+        if not any(_pieces(poly)):
+            continue
+        if any(any(_pieces(clip(poly, prior))) for prior in pieces):
+            raise ValueError("overlapping projected faces in sweep")
+        pieces.append(poly)
+        touched.append((face, triangle, twice))
+        knots.update(_events(triangle, step, axes))
+    if sum(a for poly in pieces for a, _ in _pieces(poly)) != sum(a for a, _ in _pieces(hull)):
+        raise ValueError("incomplete projected coverage in sweep")
+    vertices = sorted({i for face, _, _ in touched for i in face})
+
+    def row(t):
+        weights = defaultdict(Fraction)
+        for face, tri, twice in touched:
+            local = [tuple(p-t*step) for p in tri]
+            for area, center, density in _weighted(clip(local, square), profile):
+                response = 1 if profile is None else sum(
+                    profile[2][key]*value for key, value in density.items())
+                for i, node in enumerate(face):
+                    weights[node] += area*response*cross(local[i-2], local[i-1], center)/twice
+        mass = sum(weights.values())
+        if mass <= 0 or min(weights.values()) < 0:
+            raise ArithmeticError("invalid swept weights")
+        return [weights[node]/mass for node in vertices]
+
+    n = 3 if profile is None else 5
+    cuts = sorted(knots)
+    controls = []
+    start = row(cuts[0])
+    for a, b in zip(cuts[:-1], cuts[1:], strict=True):
+        values = [start]+[row(a+(b-a)*j/n) for j in range(1, n+1)]
+        controls.append(_inverse(n) @ np.asarray(values))
+        start = values[-1]
+    weights = np.array(controls, float)
+    if not np.isfinite(weights).all():
+        raise ArithmeticError("nonfinite sweep controls")
+    return dict(vertices=vertices, weight_controls=weights.tolist(),
+                sweep_uv=step.astype(float).tolist(), degree=n, cuts=[str(x) for x in cuts])
+
+
+def readings(path, phi, axis, means, initial):
+    modes = phi.reshape(-1, 3, means.shape[1])[path["vertices"]]
+    nodal = np.einsum("j,ijk->ik", axis, modes)
+    controls = np.asarray(path["weight_controls"]) @ (nodal @ means.T)+initial
+    if not np.isfinite(controls).all():
+        raise ArithmeticError("nonfinite sweep prediction")
+    path["controls_m"] = controls.tolist()
+    path["range_m"] = np.stack((controls.min((0, 1)), controls.max((0, 1))), axis=-1).tolist()
