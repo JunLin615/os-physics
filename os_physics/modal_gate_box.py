@@ -1,0 +1,124 @@
+"""Dyadic interval propagation for a frozen set of mass-normalized modes."""
+from fractions import Fraction as Q
+
+import numpy as np
+
+
+def _exact(x):
+    # Fraction can retain fixed-width NumPy integers internally.
+    if isinstance(x, np.floating):
+        a, b = x.as_integer_ratio()
+        return Q(int(a), int(b))
+    value = Q(x)
+    return Q(int(value.numerator), int(value.denominator))
+
+
+def _encode(values, scale):
+    """Integer midpoint and radius in units of 1/scale."""
+    def pair(x):
+        a = Q(x)*scale
+        return a.numerator//a.denominator, int(a.denominator != 1)
+    return np.vectorize(pair, otypes=[object, object])(values)
+
+
+def _product(left, right, scale):
+    a, u = left
+    b, v = right
+    value = a @ b
+    error = abs(a) @ v+u @ (abs(b)+v)
+    return value//scale, (error+value % scale+scale-1)//scale
+
+
+def _transition(operator, dt, scale):
+    """Scaling and squaring with an infinity-norm Taylor tail."""
+    norm = max(abs(operator).sum(1))*dt
+    halves = 0
+    while norm > Q(1, 2):
+        halves += 1
+        norm /= 2
+    # For ||Z|| <= 1/2, the remainder at degree m is no larger
+    # than 2/(2**(m+1)*(m+1)!). Reserve one grid unit per entry.
+    degree, denominator = 0, 2
+    while denominator < 2*scale:
+        degree += 1
+        denominator *= 2*(degree+1)
+    identity = np.eye(len(operator), dtype=object)*scale
+    argument = _encode(operator*(dt/2**halves), scale)
+    result = identity, np.zeros_like(identity)
+    for j in range(degree, 0, -1):
+        mid, radius = _product(argument, result, scale*j)
+        result = identity+mid, radius
+    result = result[0], result[1]+1
+    for _ in range(halves):
+        result = _product(result, result, scale)
+    return result
+
+
+def _mode(square, decay, tau, times, force, edges, scale):
+    """Local coordinates q, v/r, F/r², F'/r³, filtered q, r times area."""
+    exponent = (square.numerator.bit_length()-square.denominator.bit_length())//2
+    r = Q(2)**exponent
+    op = np.full((6, 6), Q(0), object)
+    op[0, 1] = op[1, 2] = op[2, 3] = r
+    op[1, 0], op[1, 1] = -square/r, -decay
+    if tau is None:
+        op[5, 0] = r
+    else:
+        op[4, 0], op[4, 4], op[5, 4] = 1/tau, -1/tau, r
+    transitions = {}
+    mid, radius = np.zeros((2, 6), dtype=object)
+    i = 0
+    for a, b in zip(edges[:-1], edges[1:], strict=True):
+        if a == times[i+1]:
+            i += 1
+        slope = (force[i+1]-force[i])/(times[i+1]-times[i])
+        load = force[i]+(a-times[i])*slope
+        mid[2:4], radius[2:4] = _encode([load/r**2, slope/r**3], scale)
+        mid[5] = radius[5] = 0
+        if b-a not in transitions:
+            transitions[b-a] = _transition(op, b-a, scale)
+        mid, radius = _product(transitions[b-a], (mid, radius), scale)
+        yield Q(mid[5], scale)/r, Q(radius[5], scale)/r
+
+
+def averages(square, decay, projection, times, force, windows, tau=None, *, bits=160):
+    """Bound the projected mean in each gate, at rest with zero sensor memory.
+
+    Use squared angular frequencies in s^-2, modal damping coefficients
+    in s^-1, time in s and force per unit modal mass at the drive knots.
+    Returns (low, high) Fraction pairs. Only the supplied mode set and
+    its piecewise affine drive are enclosed. Supply omitted modes alone
+    to bound their contribution to a truncated result.
+    """
+    if type(bits) is not int or bits < 32:
+        raise ValueError("use at least 32 integer precision bits")
+    times = list(map(_exact, times))
+    windows = [(_exact(a), _exact(b)) for a, b in windows]
+    if (len(times) < 2 or any(a >= b for a, b in zip(times, times[1:])) or not windows
+            or any(not times[0] <= a < b <= times[-1] for a, b in windows)):
+        raise ValueError("increasing drive times and positive covered gates required")
+    if tau is not None:
+        tau = _exact(tau)
+        if tau <= 0:
+            raise ValueError("positive sensor lag required")
+    if np.shape(force) != (len(times), len(square)):
+        raise ValueError("one force per knot and mode required")
+    edges = sorted(set(times).union(*windows))
+    prefix = np.full((len(edges), 2), Q(0), object)
+    for k, d, p, f in zip(square, decay, projection, np.asarray(force, object).T, strict=True):
+        k, d, p = map(_exact, (k, d, p))
+        if k <= 0 or d < 0:
+            raise ValueError("positive squared frequencies and nonnegative damping required")
+        if p:
+            pieces = _mode(k, d, tau, times, list(map(_exact, f)), edges, 2**bits)
+            for i, (mid, radius) in enumerate(pieces, start=1):
+                prefix[i] += [mid*p, radius*abs(p)]
+    # Prefix sums are exact. Difference the radii to charge only
+    # increments in the requested gate, including for overlapping gates.
+    prefix = prefix.cumsum(axis=0)
+    index = {x: i for i, x in enumerate(edges)}
+    result = []
+    for a, b in windows:
+        mid, radius = (prefix[index[b]]-prefix[index[a]])/(b-a)
+        result.append((mid-radius, mid+radius))
+    return result
