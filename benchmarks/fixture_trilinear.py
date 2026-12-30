@@ -110,7 +110,7 @@ def solve(body, field, counts, *, linearization=None, step=None, cut_order=None,
             support = B.T @ diags(area*bilateral)
             matrix = (stiffness+support @ B)[free][:, free]
             rhs = (load+support @ gaps)[free]
-            u[free], jac, _, _, _ = equilibrium(law, matrix, rhs, 0., 1., u[free], 16, tolerance_N)
+            u[free], jac, _, stop_N, _ = equilibrium(law, matrix, rhs, 0., 1., u[free], 16, tolerance_N)
         active = bilateral | (B @ u > gaps)
     if linearization is not None:
         mass = _sparse.matrix(indices, np.asarray(volumes)[:, None, None]*_quadratic_mass(), len(u))
@@ -122,7 +122,7 @@ def solve(body, field, counts, *, linearization=None, step=None, cut_order=None,
             from scipy.sparse import csr_matrix
             embed = csr_matrix((np.ones(len(free)), (free, np.arange(len(free)))),
                                shape=(len(u), len(free)))
-            linearization.update(cut_law=law, tolerance_N=tolerance_N,
+            linearization.update(cut_law=law, tolerance_N=tolerance_N, initial_stop_N=stop_N,
                                  stiffness=stiffness+support @ B+embed @ jac @ embed.T)
     motion = u.reshape(-1, 3)
     return dict(displacement_m=motion[:len(xyz)], mid_edges=np.asarray(edges),

@@ -1979,3 +1979,25 @@ and summation have no outward rounding.
 报告每步及完整时段法向冲量上下限（N·s）。两端零压仍可有非零冲量。
 扫过全域的前沿可能需要与 4 的细分深度次方成正比的工作量。
 该诊断不修正端点积分器，也不认证连续解。浮点求根与求和未外向舍入。
+
+### Vertical momentum / 竖向动量
+
+`--impulse-depth` also compares two vertical balances per accepted
+step. This fixture has no z restraints other than springs. Internal
+stress, thermal strain and bulk stiffness damping have zero resultant
+in exact arithmetic. Positive z is up. First subtract the trapezoidal
+spring impulse from ΔP + α Δt (P₀+P₁)/2. This checks the Newmark
+endpoint equations. Next integrate each linear support's quadratic
+force using its initial derivative, and subtract the bracketed shoe
+impulse. Both use the same momentum change and mass damping because
+velocity is interpolated linearly. A nonzero second residual measures
+imbalance of this interpolant even if the endpoint equations close.
+It does not bound the physical trajectory error.
+
+`--impulse-depth` 同时比较每个已接受步的两种竖向动量平衡。此算例
+除弹簧外没有竖向约束，内应力、热应变及实体刚度阻尼的合力在精确
+算术下为零。取向上为正，从 ΔP + α Δt (P₀+P₁)/2 减去梯形端点
+弹簧冲量，先核对 Newmark 端点方程。再用步初导数积分各线性支承的
+二次力轨迹并扣除鞋面冲量区间。两者使用相同的动量变化和线性速度
+插值下的质量阻尼冲量。即使端点方程平衡，插值轨迹仍可有非零的不平衡量。
+这不是物理轨迹误差界。

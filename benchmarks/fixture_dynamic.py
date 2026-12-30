@@ -137,3 +137,39 @@ def exposure(rows, start_s, end_s):
     return dict(start_s=start_s, end_s=end_s, mean_nrad=area/(end_s-start_s),
                 min_nrad=min(bounds), max_nrad=max(bounds),
                 endpoint_mismatch_nrad=mismatch)
+
+
+def vertical(state, current, density, stop_N=None):
+    """Vertical momentum and bilateral forces for the free-z fixture only."""
+    free = state["free"]
+    z = free % 3 == 2
+    if z.sum()*3 != len(state["initial"]):
+        raise ValueError("vertical momentum requires free vertical motion")
+    u, v, _, _ = current
+    B = state["B"][:, free]
+    if not np.allclose(B @ z.astype(float), -1., atol=1.e-13, rtol=0.):
+        raise ValueError("expected downward fixture normals")
+    mass = density*state["volume"][free][:, free]
+    both = state["bilateral"]
+    k = state["springs"]
+    gap = B @ u-state["gaps"]
+    if stop_N is None:
+        if "cut_law" in state:
+            stop_N = state["initial_stop_N"]
+        else:
+            stop_N = k[~both] @ gap[~both].clip(min=0)
+    return dict(momentum_Ns=(mass @ v)[z].sum(), shoe_N=stop_N,
+                supports_N=k[both] @ gap[both], supports_rate_N_s=k[both] @ (B @ v)[both])
+
+
+def balance(start, end, dt, alpha_per_s, impulse):
+    """Compare endpoint balance with the same interpolant used for impulse."""
+    p0, p1 = start["momentum_Ns"], end["momentum_Ns"]
+    a, b = start["supports_N"], end["supports_N"]
+    drag = alpha_per_s*dt*.5*(p0+p1)
+    samples = dt*.5*(a+b+start["shoe_N"]+end["shoe_N"])
+    supports = dt*(a+(b-a)/3+dt*start["supports_rate_N_s"]/6)
+    deficit = p1-p0+drag-supports
+    return dict(endpoint_residual_Ns=p1-p0+drag-samples, support_impulse_Ns=supports,
+                drag_loss_Ns=drag, interpolated_residual_Ns=[
+                    deficit-impulse["upper_Ns"], deficit-impulse["lower_Ns"]])
