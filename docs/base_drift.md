@@ -1988,3 +1988,34 @@ delays nor include spatial or eigensystem errors.
 合成固定测区延迟 0、37.07、70 ms，p=2 至 5，与高精度读数最大绝对差
 在 10 µs 钟格递推时低于 1.9×10⁻¹⁷ m，直接矩阵指数时低于 2.8×10⁻¹⁹ m。
 仅限这些样点，未覆盖所有延迟或空间、特征系误差。
+
+### Common delays across spatial bases / 不同空间基底的共同延迟
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_patch_bias --n 4 --p 5 --count 128 --per-ms 100 --threshold-m 1e-7
+```
+
+Subtract the corrected sparse Q2 estimate from the full global Ritz prediction
+on the same 20 mm square patch, at each common delay from −2 to 70 ms.
+For each clock interval use the sum of interpolation allowances and the
+right endpoint Q2 tail. With that radius e and linear interpolant L, integrate
+the lengths satisfying |L| > threshold + e and |L| > threshold − e to
+bracket the delay measure. A constant exactly at threshold contributes zero.
+
+In this synthetic example the nominal second window difference is −11.46 nm.
+The minimum lies between −351 and −345 nm and the maximum between 266
+and 272 nm. The absolute difference exceeds 100 nm over 51.14 to 51.97 ms
+of delay choices. These conditional estimates assume exact discrete modal
+spaces and arithmetic. The measure gives neither a clock probability nor
+a continuum error bound.
+
+固定同一边长 20 mm 方形测区，延迟 −2 至 70 ms，逐时刻以全部整体
+Ritz 模态预测减去稀疏 Q2 修正估计。各时钟格取两种插值余量与右端
+Q2 尾项之和 e，按线性插值 L 分别累计 |L| > 阈值 + e 和
+|L| > 阈值 − e 的区间长度，夹住超限延迟总长。常值恰好等于阈值时
+不计入。
+
+该合成例第二窗标称差 −11.46 nm，最小值在 −351 到 −345 nm，
+最大值在 266 到 272 nm。差的绝对值超过 100 nm 的延迟总长为
+51.14 至 51.97 ms。仅在离散模态空间与运算精确的假设下估计，
+不能推断时钟概率或连续体误差界。
