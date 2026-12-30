@@ -387,3 +387,40 @@ These bounds exclude rounding and model error.
 µK 内。十二个网格在保留集合上均定号，三负九正。1024×40 时共用
 滞后使分格差包络从 [−7.123,−6.254] 收紧至 [−6.899,−6.479] µK。
 保留集合含未核实组合。未计舍入与模型误差。
+
+### Cancellation across aligned axes / 对齐网格的两方向抵消
+
+Run `python -Werror -m benchmarks.panel_lag_axes`. It recomputes both
+verified synthetic witnesses, keeping the same 0.4772665 K limit, and
+doubles each cell count separately and together. The cell-centred
+fixed/free eigenvectors use a type IV sine transform, the free/free
+ones a type II cosine transform. The antisymmetric drive excites only
+odd cosines. Rates on an axis of n cells are
+0.4 n² sin²(πm/(2n)) per second with half-integer m for sines and
+integer m for cosines. Source, half layers and strip are face aligned.
+
+运行上述命令复算两个已核实的合成见证，保持 0.4772665 K 门槛，分别及
+同时加倍两轴格数。格心定温/绝热轴用 IV 型正弦变换，双绝热轴用
+II 型余弦变换，反对称驱动只激发奇次余弦。各轴 n 格衰减率为
+0.4 n² sin²(πm/(2n)) 每秒，正弦取半整数 m，余弦取整数 m。热源、
+两半层与条带均对齐格面。
+
+| cells / 格数 | first margin / 首点余量 µK | second margin / 次点余量 µK |
+| --- | ---: | ---: |
+| 1408 × 60 | +0.236 | −0.270 |
+| 2816 × 60 | −14.382 | −14.888 |
+| 1408 × 120 | +14.840 | +14.334 |
+| 2816 × 120 | +0.222 | −0.284 |
+
+This aspect ratio was selected after a search. The two diagonal grids
+both recover the opposite smooth signs. Their changes are only −0.01345
+and −0.01418 µK, although each single-axis change exceeds 14.6 µK in
+magnitude. The mixed difference is about −0.000303 µK in each case.
+The diagonal discrepancies from the smooth central estimates are
+smaller than the 0.0851 µK truncation radius, so their error signs are
+unresolved. This example gives no general convergence rate.
+
+该格数比经搜索选出。对角两网格均复现光滑解两点异号，变化仅
+−0.01345 和 −0.01418 µK，单轴变化量绝对值却都超过 14.6 µK。
+两点混合差均约 −0.000303 µK。对角网格与光滑中心估计的差小于
+0.0851 µK 截断半径，误差符号未决。本例不提供一般收敛阶。
