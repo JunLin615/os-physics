@@ -1763,3 +1763,54 @@ leg. These negative results cannot settle a continuum sign.
 固定垫块输入后，累计净流出具有相同半径。未计热源总量、跨段时序、弦、
 空间与舍入误差。两档粗积分都可能漏掉再入窄条。更换规则对净流出的
 影响远大于同一规则下插点，不能由此断定连续体换热为负。
+
+### Refine the moving heat allocation / 单独细分移动热源分配
+
+`--allocation m` cuts each thermal bin into m equal parts for projected
+platen weights. It evaluates cumulative slip work on the existing shear
+chords, then sums the deposits and their radii back onto the original
+thermal clock. The mechanical path, material points, conductance rule and
+number of heat solves stay fixed. Each pair reports path minus reference
+in J. Its independent radius adds both allocation radii, allowing either
+redistribution to vary freely within its bounds.
+
+每热步用 `--allocation m` 等分为 m 段，按原剪切弦累计滑移功，更新各段
+平板投影权重，再将热量及分配半径合并回原热步。机械路径、材料点、
+热导求积和热步数不变。每对结果为 path 减 reference，单位 J。允许两路
+在各自界内独立变动，因此分配半径相加。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_common_heat test_partner_temperature test_partner_adjoint
+python -Werror - <<'PY'
+import copy, json
+from test_partner_temperature import PressureHeating
+PressureHeating.setUpClass()
+a,b = PressureHeating.rows
+c = copy.deepcopy(b)
+c["partner"]["platen_xyz_m"][:,1] += 1e-6
+with open("../square51.json","x") as f:
+    json.dump(dict(base=[a,b,a],offset=[a,c,a]),f,default=lambda a:a.tolist())
+PY
+for m in 1 16 64 160; do
+    python -Werror -m benchmarks.shoe_partner_common_heat ../square51.json --bins 1 --share 0 --allocation "$m"
+done
+```
+
+Translate the synthetic 10 mm square by 2 or 2.001 mm and back, one
+thermal bin per stroke, all friction heat to the sheet. At each of the
+six shoe samples the outbound slip starts after 0.2 µm, ends at the
+edge or stroke limit and has constant 0.2 MPa traction. The test checks
+the heat centroid against the midpoint of each sliding interval weighted
+by its length. For the pair, the outgoing difference stays near −0.20814
+µJ while the independent radius falls through 12.4191, 1.72514, 0.44515
+and 0.17917 µJ. Only the last excludes zero **for allocation alone**.
+This comparison leaves the spatial, time averaging, chord and rounding
+errors unresolved.
+
+合成 10 mm 方块平移 2 或 2.001 mm 后返回，每程一热步，摩擦热全入平板。
+六个垫块样点去程移动 0.2 µm 后开始滑动，到边缘或行程末停止，切应力
+恒为 0.2 MPa。测试用各滑动区间中点按滑动长度加权核对热源重心。
+两路垫块净流出差约 −0.20814 µJ，独立分配半径依次为 12.4191、1.72514、
+0.44515、0.17917 µJ。仅末档在只计分配误差时排除零。空间、时间平均、
+弦近似及舍入误差仍未决。
