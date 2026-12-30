@@ -2330,3 +2330,28 @@ errors. Follow-up pulse accuracy remains a separate assumption.
 响应的试验扰动，前述分流精确情形 9.8 µs 的因果余量从 20.882 降至
 20.815 nK，9.9 µs 仍为负。差异不能包围共同数值误差，补测脉冲精度
 另作假设。
+
+### Follow-up contour comparison / 补测阶跃反演对照
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m benchmarks.panel_contour_check ../shared.json ../a-pulse.json ../b-pulse.json --pulse
+```
+
+Check the cold start, asynchronous jump and cutoff terms used in the
+same fit. On each grid reuse the archived steps where applicable and
+recompute the interior jump at the selected lag. Compare each term
+against inversion on the opposite contour. Include causal zeros.
+For the two grids and two hypotheses the largest absolute change
+among 120 entries is about 0.074 nK, at the 65 ms start-step reading
+on the cosine grid with +0.51 contrast. Add this discrepancy to the
+existing 1 µK step uncertainty and retain the calibration allowance
+from the preceding comparison. The 9.8 and 9.9 µs causal margins become
++20.663 and −97.344 nK. The latter remains unresolved. This compares
+nominal schedules only and does not bound errors shared by both contours.
+
+按同一拟合取冷启动、异步跳变与停热三项阶跃。复用可用的归档读数，
+在选定滞后下重算内部跳变，再逐项与另一反演路径对照。含因果零值的
+120 项中，最大绝对变化约 0.074 nK，出现在 +0.51 余弦网格 65 ms
+启动阶跃。保留上项标定扰动，在已有 1 µK 阶跃误差上叠加这项差异，
+9.8 和 9.9 µs 因果余量变为 +20.663 和 −97.344 nK，后者仍未决。
+对照限于标称时序，未包围两条反演路径共同的误差。
