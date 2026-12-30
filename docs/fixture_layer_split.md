@@ -426,3 +426,53 @@ The mechanical contact law is active throughout the replay.
 反馈项对热层差的贡献绝对值低于 1e−13 nrad，在 1e−10 nrad 未决余量
 之内。原扰动回放在所有节点差值为零，温差分解最大余差低于 3e−16 K。
 即便换热算子不随脉冲改变，曝光换号仍存在。力学接触定律始终参与计算。
+
+## Separate mechanical substeps and temperature histories / 分离力学子步与温度历程
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_pressure_replay --substeps 2 --subdivisions 2 4 --clock 4.9e-7 5.1e-7 9.9e-7 1.01e-6 --margin-nrad 1e-10 > ../pressure-4.json
+python -Werror -m benchmarks.fixture_pressure_replay --substeps 4 > ../pressure-8.json
+python -Werror -m benchmarks.fixture_pressure_time ../pressure-4.json ../pressure-8.json
+```
+
+Preserve the four-step baseline and perturbed thermal snapshots.
+Interpolate nodal temperatures linearly between them and repeat the
+mechanical solve at 8 and 16 steps, reassembling forces and stiffness
+and updating contact. Do not change the thermal trajectory during
+these replays. At each resolution subtract baseline from perturbed
+tilt, then subtract one thermal layer from two.
+
+保留四步基准与扰动温度快照。节点温度线性插值，分别用八、十六个
+力学步重新组装力和刚度并更新接触。回放时不更新热历程。每档均从
+扰动倾角扣除基准，再取热层二减一。
+
+The dynamics term compares the 8-step replay to the original 4-step
+result. The temperature history term replaces the replay by the live
+8-step result, keeping those mechanical step times. It therefore
+includes any return of mechanical changes into the heat solve.
+Both contrasts include the effects of the stated interpolation.
+Their signed sum at one gate equals the joint change. Integrate each
+before bounding over the shared clock box. Adding independently
+maximized values would discard that shared clock.
+
+dynamics 比较八步力学回放与原四步结果。temperature_history 保持
+八步力学时刻，用完整八步结果替换回放，包含力学变化回到热计算的影响。
+两项受上述插值假设影响，同一窗下有符号和等于联合变化。分别积分后
+对共用时钟盒求界。独立极值相加会丢失共用时钟约束。
+
+The four-step layer contrast [−8.058,−7.599] becomes
+[+0.0958,+0.2030] on doubling only mechanical steps and
+[+2.799,+2.854] on quadrupling them, in 10⁻⁶ nrad. For the
+4→8 split the dynamics contribution is [+7.802,+8.153] and the
+temperature history contribution [−0.000372,−0.000342] in the same
+units. Thus the mechanical substeps suffice to reproduce the sign
+change with the interpolated four-step temperature path. This
+comparison is conditional on the interpolation, damping and discrete
+contact. It gives no bound on remaining time or spatial error.
+
+四步热层差 [−8.058,−7.599]，仅力学步加倍后变为 [+0.0958,+0.2030]，
+增至四倍后为 [+2.799,+2.854]，单位 10⁻⁶ nrad。四步到八步的力学
+贡献为 [+7.802,+8.153]，温度历程贡献为 [−0.000372,−0.000342]，
+单位同上。固定四步温度插值历程，仅力学加密已能复现换号。该结论
+依赖插值、阻尼和接触离散，尚未限制剩余时空误差。

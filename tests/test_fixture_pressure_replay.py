@@ -12,8 +12,10 @@ class PressureReplay(unittest.TestCase):
         cls.pulse = redistribute((10, 2, 1), 1.e-7)
 
     def test_recover_full(self):
-        result = measure(self.source, self.pulse, 1, 0, (0., 3.e-6), 635.18, 1.02558e-6)
+        result = measure(self.source, self.pulse, 1, 0, (0., 3.e-6), 635.18, 1.02558e-6, (1, 2))
         traces = result["traces"]
+        self.assertEqual(traces["full"], traces["mechanical_x1"])
+        self.assertEqual(len(traces["mechanical_x2"]), 5)
         for key in ("tilt_nrad", "tilt_rate_nrad_s"):
             values = {k: np.array([r[key] for r in rows]) for k, rows in traces.items()}
             np.testing.assert_array_equal(values["replay_error"], 0.)
@@ -38,3 +40,17 @@ class PressureReplay(unittest.TestCase):
         with self.assertRaises(ValueError):
             envelopes(report, gate, -1.)
         self.assertEqual(envelopes(dict(unresolved="no path"), gate)["unresolved"], "no path")
+
+    def test_affine_subdivisions(self):
+        from benchmarks.fixture_pressure_replay import subdivide
+        a, b, c = np.array([.02]), np.array([-.1]), np.array([.6])
+        fields = list(subdivide(a, [b, c], 3))
+        self.assertIs(fields[0], a)
+        self.assertIs(fields[3], b)
+        self.assertIs(fields[6], c)
+        np.testing.assert_allclose(fields[1], [-.02])
+        np.testing.assert_allclose(fields[4], [(.6-.2)/3])
+        with self.assertRaises(ValueError):
+            list(subdivide(a, [b, c], 0))
+        with self.assertRaises(ValueError):
+            measure(self.source, self.pulse, 1, 0, (0., 3e-6), 0., 0., (1, 1))

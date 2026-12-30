@@ -45,9 +45,24 @@ def delta(x, y):
             for a, b in zip(x, y, strict=True)]
 
 
-def measure(run, pulse, substeps, depth, gate, alpha, beta):
+def subdivide(initial, fields, count):
+    """Retain every endpoint exactly and linearly interpolate thermal nodes."""
+    if type(count) is not int or count < 1:
+        raise ValueError("positive subdivision count required")
+    yield initial
+    left = initial
+    for right in fields:
+        for i in range(1, count):
+            yield left+(right-left)*(i/count)
+        yield right
+        left = right
+
+
+def measure(run, pulse, substeps, depth, gate, alpha, beta, subdivisions=()):
     if type(substeps) is not int or substeps < 1:
         raise ValueError("require positive steps per pulse")
+    if any(type(n) is not int or n < 1 for n in subdivisions) or len(set(subdivisions)) != len(subdivisions):
+        raise ValueError("use distinct positive subdivision counts")
     control = {}
     steps, dt = 2*substeps, 6.e-6/(2*substeps)
     row = compare(run, pulse, steps, 6.e-6, pulse_steps=substeps, control=control,
@@ -63,6 +78,13 @@ def measure(run, pulse, substeps, depth, gate, alpha, beta):
     traces = dict(full=delta(control["perturbed"], control["baseline"]),
                   fixed=delta(fixed, control["baseline"]), feedback=delta(full, fixed),
                   replay_error=delta(control["perturbed"], full))
+    for count in subdivisions:
+        try:
+            base, changed = (replay(run, subdivide(control["initial"], control[k], count),
+                                    dt/count, 2700., alpha, beta) for k in ("base", "full"))
+        except ArithmeticError as exc:
+            return dict(unresolved=str(exc), failed_subdivision=count)
+        traces[f"mechanical_x{count}"] = delta(changed, base)
     return dict(traces=traces, window={k: exposure(v, *gate) for k, v in traces.items()},
                 max_thermal_closure_K=max(r["closure_K"] for r in row["history"]))
 
@@ -78,13 +100,13 @@ def envelopes(report, gate, error_nrad=0.):
                          gate, error_nrad) for key in a}
 
 
-def check(substeps=2, depth=3, gate=(5e-7, 1.5e-6), alpha=635.18, beta=1.02558e-6):
+def check(substeps=2, depth=3, gate=(5e-7, 1.5e-6), alpha=635.18, beta=1.02558e-6, subdivisions=()):
     rows = []
     for layers in (1, 2):
         pulse = redistribute((20, 4, layers), 1e-7)
         run = study("P1", 2, layers, 1, 2, trilinear=True, heater_W=1.e-5,
                     include_temperature=True, initial_delta_K=np.full(len(pulse), .1), cut_order=12)
-        row = measure(run, pulse, substeps, depth, gate, alpha, beta)
+        row = measure(run, pulse, substeps, depth, gate, alpha, beta, subdivisions)
         rows.append(dict(thermal_layers=layers, **row))
     out = dict(substeps=substeps, depth=depth, gate_s=gate, alpha_per_s=alpha, beta_s=beta, rows=rows)
     if any("unresolved" in r for r in rows):
@@ -96,6 +118,7 @@ def check(substeps=2, depth=3, gate=(5e-7, 1.5e-6), alpha=635.18, beta=1.02558e-
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--substeps", type=int, default=2)
+    p.add_argument("--subdivisions", type=int, nargs="+", default=[])
     p.add_argument("--depth", type=int, default=3)
     p.add_argument("--gate", nargs=2, type=float, default=[5e-7, 1.5e-6])
     p.add_argument("--alpha", type=float, default=635.18)

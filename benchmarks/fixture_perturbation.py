@@ -24,7 +24,7 @@ def compare(run, pulse_J, steps, duration_s, *, pulse_steps=1, angle_trace=None,
     dt = duration_s/steps
     if control is not None:
         control.update(baseline=a["history"], perturbed=b["history"],
-                       initial=baseline[0]["start"], fixed=[], full=[])
+                       initial=baseline[0]["start"], fixed=[], full=[], base=[])
     frozen = np.zeros_like(baseline[0]["start"])
     feedback = frozen.copy()
     rows = []
@@ -41,6 +41,7 @@ def compare(run, pulse_J, steps, duration_s, *, pulse_steps=1, angle_trace=None,
         if control is not None:
             control["fixed"].append(x["end"]+frozen)
             control["full"].append(y["end"])
+            control["base"].append(x["end"])
         observed = x["observe"]
         computed_change = y["end"]-x["end"]
         left, right = a["history"][i], b["history"][i]
