@@ -2452,3 +2452,41 @@ margin at 1 ppb. These are conditional on the ideal slopes.
 可含单一时钟无法产生的扰动。保留已有预算，因果余量为 +20.656、
 +3.982 和 −12.692 nK。1 ppb 时仅扰动补测曾有正余量，加入标定后
 未决。以上取决于理想模型的斜率上限。
+
+### Late calibration ages / 标定后期的相对时间界
+
+Keep the preceding shared-clock comparison. Also run it with
+`--log-time` and rate radii 1e-9, 1.5e-9, 2e-9. Bound the same
+calibration changes a second way and take the smaller bound per step.
+Retain the axial series conductance 0.05, the grounded lead 0.01,
+the uncovered film 0.1 and the two contact conductances in normalized
+coordinates. Drop lateral gradients and eliminate each face point
+against the bead. The inverse of the remaining bead coefficient
+bounds the output dual norm squared. The load dual norm squared is
+bounded by the face load quadratic form plus the same compliance
+times the squared equivalent bead load. At contrast +0.51 the three
+products of dual norms round upward to 12, 11, 10 K.
+
+In static energy coordinates each relaxation mode with first-order
+readout has a normalized step equal to the distribution function of
+τX+λY with X,Y independent unit exponentials and τ,λ the two time
+constants. Conditional on X/(X+Y), this sum is a scaled gamma variable
+of shape two, so the derivative in log time is at most max x²exp(−x)
+= 4/e². Zero time constants obey the same bound at positive times.
+Cauchy–Schwarz bounds the absolute spectral weights by the dual norm
+product. Multiply by 4/e² and r/(1−r) to enclose a clock change, also
+for a convex mixture of lags. Causal margins are +7.761, +1.313 and
+−5.134 nK, conditional on the ideal thermal model and earlier budgets.
+The last case is unresolved.
+
+保留前项共同钟差对照，另加 `--log-time`，速率半径取 1、1.5、2 ppb。
+逐阶跃取原界和相对时间界中较小者。保留轴向串联、导线、外露膜和
+两区接触热导，去掉横向梯度并逐点消去面温。剩余珠热导的倒数包围
+输出对偶范数平方，面载荷二次型加上等效珠载荷平方乘该热阻，包围
+载荷对偶范数平方。对比度 +0.51 时三项对偶范数乘积向上取整为
+12、11、10 K。每个热模态与一阶滞后串联，归一化阶跃等于两个独立
+单位指数变量按时间常数加权求和的分布函数。固定两变量占比后，
+其和为缩放的二阶伽马变量，对数时间导数不超过 4/e²。由柯西不等式
+以对偶范数乘积包围谱权绝对值之和，再乘 4/e² 和 r/(1−r) 即得时钟
+扰动界，滞后凸组合亦适用。条件余量 +7.761、+1.313、−5.134 nK，
+末项未决。仍依赖理想热模型和前述误差假设。
