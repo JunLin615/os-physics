@@ -13,8 +13,15 @@ TIMES = (.01, .055, .1)
 
 def layer(t, source, detector, axial=2048, transverse=128):
     """Continuous linear y flux. Thicknesses are fractions of the 10 mm length."""
-    if not 0 <= t <= .1 or not 0 <= source <= 1 or not 0 <= detector <= 1:
-        raise ValueError("use the heating phase and thickness fractions in [0,1]")
+    if not 0 <= t <= .1:
+        raise ValueError("use the heating phase")
+    return _project(source, detector, axial, transverse, lambda lam: -np.expm1(-.1*t*lam))
+
+
+def _project(source, detector, axial, transverse, gain):
+    """Modal steady amplitudes weighted by a gain bounded by unity."""
+    if not 0 <= source <= 1 or not 0 <= detector <= 1:
+        raise ValueError("use thickness fractions in [0,1]")
     if min(axial, transverse) < 1:
         raise ValueError("require positive mode counts")
     lo, hi = STRIP
@@ -27,7 +34,7 @@ def layer(t, source, detector, axial=2048, transverse=128):
     # The signs of the half-integer sine basis at x=L cancel between
     # source and sensor. A uniform outer layer adds one sinc per average.
     shape = np.sinc(source*modes)*np.sinc(detector*modes)
-    response = 2*.01/10*(-np.expm1(-.1*t*lam)/lam) @ shape
+    response = 2*.01/10*(gain(lam)/lam) @ shape
     # Dropped axial terms decay at least as 1/(j+1/2)^2. Each nonzero
     # thickness adds another inverse power. Sum by a midpoint integral.
     layers = [f for f in (source, detector) if f]
