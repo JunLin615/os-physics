@@ -1233,3 +1233,29 @@ This is a floating-point stress test, not a measurable clearance.
 分别得面积占比 15.292%、10.667%，力 22.318、11.058 fN。求解器符合
 后者，但参照杆开离。−10 时 A 报开离，参照压力为 1.516 pN。仅为浮点
 压力测试，间隙变化无实测依据。
+
+### Bulk defect on both stacks / 两栈体刚度误差
+
+After capturing bulk.json with replay_stiffness on the first installation,
+run on the second from the checkout:
+
+```sh
+python -m benchmarks.replay_bulk_defect ../records/stop_bath.json ../bulk.json
+```
+
+Enumerate every within-cell DOF pair. For each stack sum absolute errors
+against exact tetrahedral integration by row, then round the maximum
+upward. Multiplying by a displacement infinity norm in m bounds the
+force error in N at that same displacement for stored geometry and
+elasticity. This excludes subsequent solves and boundary terms. In
+the synthetic A/C comparison, all 108 entries present on just one side
+integrate to zero. Both stacks have about 2.161e−5 N/m maximum row error,
+mostly from entries with identical values. Agreement can hide assembly
+error. The dense local enumeration is intended for small controls.
+
+先在第一环境用 replay_stiffness 保存 bulk.json，再在第二环境执行上式。
+逐单元枚举全部自由度对，按行累加相对有理积分的绝对误差，再将最大值
+向上舍入。乘以位移无穷范数（米）得到同一位移下的力误差界（牛），
+限存储几何与弹性矩阵，不含边界项和后续求解。合成 A/C 两栈仅一方
+存储的 108 项积分均为零。两边最大行误差均约 2.161e−5 N/m，主要
+来自数值相同的项。两栈一致也可能存在装配误差。适用于小规模对照。
