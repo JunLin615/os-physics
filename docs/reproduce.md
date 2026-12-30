@@ -1815,3 +1815,30 @@ on update 80. The scalar escape count belongs to a separate calculation.
 其他失败可能没有轨迹。失败仍为未决且不提供比较场，默认关闭。上文
 无暖根的合成步长，第一档接受 0.000847764 Pa，收紧后第 80 轮
 0.000847770 Pa 仍未决。标量退出轮数另算。
+
+### Direction of the last accepted update / 接受时的末次更新方向
+
+```sh
+python -m benchmarks.shoe_fold_seeds --emit | python -m os_physics --analysis stop_starts - --fields solved,trials/4/accepted_iterations
+for n in 1 2 3; do python -Werror -m benchmarks.shoe_fold_seeds --divisions "$n"; done
+```
+
+For clipped P1 faces, accepted intervals with `iteration_traces` include
+the minimum and maximum signed updated minus trial pressure over the
+stop nodes. These are changes before relaxation. A single direction at
+the sampled seeds cannot certify absence of a root between samples.
+
+At the preceding no-warm-root time step, allow exactly one update.
+Start at the fold pressure plus −280, −270, 0, +270 and +280 Pa.
+On all three isothermal meshes, 0.01 Pa accepts only the middle three
+and 0.0001 Pa accepts none. Every accepted change is negative. The
+largest difference between accepted temperatures is 655.714 µK,
+within the analytic band width 666.74 µK. The predictions are sensitive
+to the iteration seed despite consistent mesh results.
+
+裁切一阶面开启 iteration_traces 后，成功区间另报末次松弛前更新压力
+减试压的限位节点最小与最大值。单看样点同号不能排除其间的根。用上文
+无暖根步长，只允许更新一次，初压相对折返值偏移 −280、−270、0、+270、
++280 Pa。三种等温网格在 0.01 Pa 均只接受中间三档，0.0001 Pa 全部
+未决。接受的变化均负。接受温度最大差 655.714 µK，在解析带宽
+666.74 µK 内。网格结果一致仍有初压敏感性。
