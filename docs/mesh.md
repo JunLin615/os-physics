@@ -2869,3 +2869,28 @@ for one common history. Omitting this option keeps the old costs.
 约束热能估计中的平方积分。即使平均功率很小，满幅短脉冲仍可能
 达到该积分界。各时刻分别取最坏值，对共同历程仍可能高估。不指定
 此项时保留原代价。
+
+### Retained samples alone / 仅凭保留样本的判别
+
+In the integrated energy example try 0 and 5e−9 J. If the holdout
+radius has no verified optimum, remove the withheld samples entirely
+and minimize a common extra reading radius on the retained times.
+A positive verified `retained_extra_radius_K` means that even
+unlimited errors at the withheld times cannot restore a common fit.
+The extra radius on those withheld samples remains undefined. Failed
+basis recovery alone gives no exclusion. This diagnostic keeps every
+original allowance unchanged in the study.
+
+上条能量约束改试 0、5e−9 J。若留出半径未能核实最优值，去掉全部
+留出时刻，求保留时刻共同附加读数半径的最小值。核实为正意味着
+即使不限制留出误差也不能恢复共同拟合，留出附加半径仍无定义。
+找不到最优基本身不构成排除证据。诊断不改变原研究的允许量。
+
+For 0, 5, 6 and 7 nJ the retained samples alone require another
+2283.95, 348.80, 168.20 and 2.11 nK respectively. At 8 nJ a common
+retained fit exists. The 20 ms holdout then needs another 18.42 µK.
+All are conditional on the stated synthetic energy and shape bounds.
+
+0、5、6、7 nJ 时仅保留样本就分别还需 2283.95、348.80、168.20、
+2.11 nK。8 nJ 时保留集已有共同拟合，20 ms 留出读数还需 18.42 µK。
+均以给定合成能量与空间形状约束为条件。

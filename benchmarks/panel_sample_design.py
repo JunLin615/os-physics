@@ -79,7 +79,17 @@ def holdout_margin(fixed, prediction_rows, times, holdout_s):
     result = dict(holdout_s=list(withheld), retained_s=[t for t in times if t not in withheld])
     fit = optimize(training+test, 128)
     if fit is None:
-        return dict(result, unresolved="retained set infeasible or no verified holdout optimum")
+        # Distinguish failure to recover a basis from incompatibility
+        # already forced by the retained timing groups alone. Drop every
+        # withheld constraint before minimizing the retained radius.
+        retained = [(v[:-1]+[-2], rhs) for v, rhs in training[len(fixed):]]
+        trial = optimize(list(fixed)+retained, 128) if retained else None
+        if trial is not None:
+            result.update(retained_extra_radius_K=_range([trial[-1]]),
+                          retained_separated=trial[-1] > 0)
+            if trial[-1] > 0:
+                return dict(result, unresolved="retained samples already exclude a common fit")
+        return dict(result, unresolved="no verified holdout optimum")
     return dict(result, extra_radius_K=_range([fit[-1]]), exact_extra_radius_K=str(fit[-1]),
                 conditionally_separated=fit[-1] > 0)
 
