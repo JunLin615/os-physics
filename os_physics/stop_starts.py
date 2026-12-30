@@ -5,10 +5,11 @@ from itertools import combinations
 import numpy as np
 
 from . import solve
+from ._stop_feedback import IterationLimit
 
 
 def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, limits=None, watch_point=None,
-            tolerances_Pa=None):
+            tolerances_Pa=None, iteration_traces=False):
     """Change only the initial iteration guess, never the initial temperature."""
     case = deepcopy(model)
     if not isinstance(case, dict) or case.get("kind") not in ("parts", "assembly"):
@@ -19,6 +20,8 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
         raise ValueError("supply local pressure feedback")
     if spec.get("first_trial_K") is not None:
         raise ValueError("remove first_trial_K before comparing scalar pressure starts")
+    if type(iteration_traces) is not bool or (iteration_traces and (restart is not None or halvings is not None)):
+        raise ValueError("iteration_traces requires a boolean and fixed grids without restart or halvings")
     if tolerances_Pa is not None:
         if restart is not None or halvings is not None:
             raise ValueError("use tolerances_Pa on fixed time grids without restart or halvings")
@@ -65,7 +68,7 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
         return _restart(case, initial_Pa, **restart)
     if halvings is not None:
         raise ValueError("halvings requires restart settings")
-    return _compare(case, initial_Pa, assembly, tolerances=tolerances_Pa)[0]
+    return _compare(case, initial_Pa, assembly, tolerances=tolerances_Pa, traces=iteration_traces)[0]
 
 
 def _location(mesh, index, node, point):
@@ -122,7 +125,16 @@ def _disagreement(surface, left, right):
     return float(total)
 
 
-def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=False, tolerances=None):
+def _history(interval, row):
+    # Preserve diagnostic JSON even if the original iteration overflowed.
+    out = dict(interval=interval)
+    for key in ("trace_Pa", "heat_trace_W", "contact_trace_W"):
+        if row.get(key):
+            out[key] = [v if np.isfinite(v) else None for v in row[key]]
+    return out
+
+
+def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=False, tolerances=None, traces=False):
     thermal = case if assembly else case["thermal"]
     spec = thermal["stop_feedback"]
     trials, histories, pairs = [], {}, []
@@ -138,6 +150,8 @@ def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=Fal
             result = solve(case)
         except (RuntimeError, ValueError) as exc:
             trial["unresolved"] = str(exc)
+            if traces and isinstance(exc, IterationLimit):
+                trial["failed_iteration"] = _history(exc.interval, exc.history)
             continue
         fields = result if assembly else result["fields"]
         if i == 0 and capture is not None:
@@ -145,6 +159,8 @@ def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=Fal
         if "stop_windows" in fields:
             trial["stop_windows"] = fields["stop_windows"]
         rows = [r["stop_feedback"] for r in fields["intervals"]]
+        if traces:
+            trial["accepted_iterations"] = [_history(j, row) for j, row in enumerate(rows)]
         if tolerance is not None:
             trial.update(first_mismatch_Pa=[r["trace_Pa"][0] for r in rows],
                          final_mismatch_Pa=[r["trace_Pa"][-1] for r in rows])
