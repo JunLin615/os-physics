@@ -22,7 +22,7 @@ def basis(x, p):
     return values @ coeff, values[:, :-1] @ legendre.legder(coeff)
 
 
-def responses(p, skew_nm):
+def responses(p, skew_nm, *, volume=False):
     """Free axial trace under guide motion and unit axial trace test loads."""
     x, w = legendre.leggauss(p+1)
     shape, gradient = basis(x, p)
@@ -47,6 +47,11 @@ def responses(p, skew_nm):
     rhs[:, 0] = -bulk @ u
     rhs[right, np.arange(len(right))+1] = 1.
     solution = cho_solve(cho_factor(bulk[np.ix_(free, free)]), rhs[free])
+    if volume:
+        coefficients = np.zeros_like(rhs)
+        coefficients[free] = solution
+        coefficients[:, 0] += u
+        return coefficients, right
     return solution[np.searchsorted(free, right)]
 
 

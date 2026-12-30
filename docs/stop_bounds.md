@@ -1327,3 +1327,6 @@ x = L 指定横向导向。泊松比为零，刚度双线性型为 E 乘应变�
 位移近似误差。偏斜 −0.25 nm、面载荷 0.5 N 时，每方向 48 个面点、
 半窗 96 个时点，p = 4、6、8 的 z 偏移为 +298.464、+300.664、
 +300.792 µm，均与上述两套 P1 网格明显不同，阶次差不能界定连续体误差。
+
+[Equilibrated-stress comparison with the continuum, including both tails ·
+用平衡应力核对连续体及窗外贡献](stop_stress.md)
