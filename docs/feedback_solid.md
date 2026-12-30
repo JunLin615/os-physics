@@ -1008,3 +1008,40 @@ branches unresolved. The synthetic material and fixed mesh are unchanged.
 变化 −1.30 µK。两个较暖初值的冻结吸收功率分别变化 −33.20、
 −33.45 µW，四、五、七阶均未从两者恢复解。此局部失败仍未确定
 转折位置和其他分支，合成材料与固定网格不变。
+
+### Power sensitivity near the moving turn / 随动转折附近的功率灵敏度
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for k in 3 7; do
+  python -m benchmarks.feedback_solid_trace_growth --n 4 --depth 2 --watts 3.47805 --order $k --rises 7 13 13.8
+done
+```
+
+At fixed temperatures the geometry is fixed and absorbed load q scales
+linearly with incident power P. For conduction H and moving load Jacobian
+A solve (H−A) dT/dP = q/P. Report the Euclidean condition number of H−A
+and the slope at the current hottest free node (first index in a tie).
+Reclip along the normalized power tangent and scale the directional
+difference back for a residual check. A change of hottest node can make
+the maximum nondifferentiable.
+
+At 3.47805 W both rules recover two warm candidates in addition to a cold
+one. With a 0.1 mK difference step, order three gives slopes −61.88 and
++61.34 K/W at node 5. At order seven the peaks are 313.63162 and
+313.65012 K, slopes −266.17 and +265.63 K/W, condition numbers about
+5845 and 5928, and leading growth rates +6.19 and −6.08 per second.
+These are local linearizations on one synthetic mesh. They do not
+determine transient branch selection or bound spatial errors.
+
+固定温度时几何不变，吸收载荷 q 与入射功率 P 成正比。导热矩阵 H、
+随动载荷雅可比 A 下求解 (H−A) dT/dP = q/P。报告 H−A 的二范数
+条件数及当前最热自由节点的斜率（并列时取首个）。沿归一化功率
+切线重裁切，再将方向差分按原长度缩放核查残差。峰值换点时最大值
+可能不可微。
+
+3.47805 W 时两种规则均在冷态外恢复双暖态。使用 0.1 mK 差分步长，
+三阶节点 5 斜率 −61.88、+61.34 K/W。七阶峰温 313.63162、
+313.65012 K，斜率 −266.17、+265.63 K/W，条件数约 5845、5928，
+主增长率 +6.19、−6.08 每秒。单一合成网格局部线性化不能确定瞬态
+选支或约束空间误差。
