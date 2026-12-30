@@ -1682,3 +1682,27 @@ p=5 reading by +8.29 nm. These are finite comparisons without calibration.
 因子 1+slope·t 相乘，t 沿请求区间从 −1 到 1。分别报告面积和灵敏度覆盖率，
 只对重叠部分归一化。斜率 (+1,−1) 使 p=5 全阶结果改变 +8.29 nm。
 仅离散比较，未经实测标定。
+
+### Common delay search / 共用延迟搜索
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_ritz_clock --per-ms 100
+```
+
+Shift both windows together from −2 to +70 ms to explore the available
+synthetic record. Advance each filtered oscillator and its integral with a
+fixed matrix exponential, restarting the affine drive at each knot. Search
+each window, their difference and the signed modal error separately.
+At 10 µs spacing the second-window minima for p=2,3,4,5 are −137.117,
+−140.053, −140.274 and −140.423 µm at 14.97, 15.26, 15.30 and 15.31 ms.
+At p=5 the second minus first ranges from −98.762 to +110.956 µm.
+The nine-mode error for this difference reaches +9.04 nm near 9.13 ms.
+These sampled extrema leave the continuous clock and spatial limits open.
+
+两窗同时移动 −2 至 +70 ms，探索合成记录的可用范围。固定矩阵指数
+推进各滤波振子及其积分，在每个折点重设仿射激励。分别搜索单窗、
+两窗差及有符号模态误差。间距 10 µs 时 p=2、3、4、5 的第二窗最小值
+为 −137.117、−140.053、−140.274、−140.423 µm，延迟分别为
+14.97、15.26、15.30、15.31 ms。p=5 第二窗减第一窗为 −98.762
+至 +110.956 µm，九阶截断对此差值的误差在 9.13 ms 附近达到
++9.04 nm。仅为采样极值，连续时钟与空间极限未决。

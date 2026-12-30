@@ -56,7 +56,7 @@ def trace(p, a, b, lo, hi, slope):
     return w @ legvander(20*x-1, p)/w.sum(), float(coverage)
 
 
-def study(p, counts=(1, 8, 9), bounds=(.07, .09, .05, .07), slopes=(0., 0.)):
+def problem(p, bounds, slopes):
     patch = footprint(bounds, allow_partial=True)
     a, b, c, d = patch["active_m"]
     sy, sz = slopes
@@ -75,9 +75,19 @@ def study(p, counts=(1, 8, 9), bounds=(.07, .09, .05, .07), slopes=(0., 0.)):
     decay = data["mass_per_s"]+data["stiffness_s"]*square
     projection = read @ modes
 
+    meta = dict(degree=[2*p, p, p], count=len(square), first_Hz=float(np.sqrt(square[0])/(2*np.pi)),
+                patch=patch, slopes=list(slopes), sensitivity_coverage=fy*fz,
+                windows_s=windows.tolist())
+    return meta, square, projection, force, np.array(drive["times_s"]), decay, probe["readout"]["tau_s"]
+
+
+def study(p, counts=(1, 8, 9), bounds=(.07, .09, .05, .07), slopes=(0., 0.)):
+    meta, square, projection, force, times, decay, tau = problem(p, bounds, slopes)
+    windows = np.asarray(meta["windows_s"])
+
     def means(n):
-        area = _propagate(square[:n], projection[:n], force[:, :n], np.array(drive["times_s"]),
-                          windows.ravel(), decay[:n], probe["readout"]["tau_s"], False,
+        area = _propagate(square[:n], projection[:n], force[:, :n], times,
+                          windows.ravel(), decay[:n], tau, False,
                           integrate=True)
         return (np.diff(area.reshape(windows.shape))/np.diff(windows))[:, 0]
 
@@ -93,9 +103,7 @@ def study(p, counts=(1, 8, 9), bounds=(.07, .09, .05, .07), slopes=(0., 0.)):
             continue
         predicted = means(n)
         row.update(predicted_m=predicted.tolist(), reduced_minus_full_m=(predicted-full).tolist())
-    return dict(degree=[2*p, p, p], count=len(square), first_Hz=float(np.sqrt(square[0])/(2*np.pi)),
-                patch=patch, slopes=list(slopes), sensitivity_coverage=fy*fz,
-                windows_s=windows.tolist(), predicted_m=full.tolist(), trials=trials)
+    return dict(meta, predicted_m=full.tolist(), trials=trials)
 
 
 if __name__ == "__main__":
