@@ -2019,3 +2019,37 @@ Q2 尾项之和 e，按线性插值 L 分别累计 |L| > 阈值 + e 和
 最大值在 266 到 272 nm。差的绝对值超过 100 nm 的延迟总长为
 51.14 至 51.97 ms。仅在离散模态空间与运算精确的假设下估计，
 不能推断时钟概率或连续体误差界。
+
+### Shared gain and apparent clock error / 共同增益与表观钟差
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_patch_gain --offset .03707 --gain .99 1.01 --tolerance 1e-8
+```
+
+Use the preceding corrected Q2 model at one grid delay as a synthetic
+two-window observation q. Fit one Ritz delay and one positive drive gain g.
+Within a clock interval let y(t) be the affine interpolation, m its
+allowance, e the Q2 modal tail and r the chosen tolerance. With v=1/g,
+the outer test |y(t)−qv| ≤ (r+e)v+m is necessary. The inner test
+|y(t)−qv| ≤ (r−e)v−m suffices. Impose both windows simultaneously by
+comparing every lower affine bound on v to every upper bound. Retain
+constraints independent of v. Recompute gain intervals at inner midpoints.
+
+At 37.07 ms and r=10 nm, the unit-gain inner set is empty but its outer
+set survives near 37.1158 ms. With ±1% gain freedom the inner interval is
+approximately 37.11225–37.11470 ms. At 37.11347 ms with g≈0.999782,
+the unrounded witness has worst discrepancies below 7.03 and 2.37 nm.
+A spatial model change can mimic about 43 µs of delay. These conditional
+sets exclude arithmetic and continuum error. They use no measured clock.
+
+用前述修正 Q2 模型在一个格点延迟生成双窗合成观测 q。拟合共同的
+Ritz 延迟与正驱动增益 g。每格仿射插值 y(t)，插值余量 m，Q2 模态
+尾项 e，指定容差 r。令 v=1/g，则外层必要条件 |y(t)−qv| ≤ (r+e)v+m，
+内层充分条件 |y(t)−qv| ≤ (r−e)v−m。两窗同时约束，逐对比较 v 的
+仿射下、上界，并保留与 v 无关的限制。在内区间中点复算增益范围。
+
+37.07 ms、r=10 nm 时，单位增益内集为空，外集仍在 37.1158 ms
+附近。增益允许 ±1% 时内区间约 37.11225–37.11470 ms。取约
+37.11347 ms、g≈0.999782，未舍入见证点的两窗最坏偏差分别低于
+7.03、2.37 nm。空间模型变化可模拟约 43 µs 钟差。条件集合未计入
+运算和连续体误差，未用实测时钟。
