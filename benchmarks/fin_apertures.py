@@ -67,3 +67,40 @@ def allowance(apertures, k_min, high_loss, k_reference=15.):
         curvature = float((float(speed)*RHO*C+float(rise)*M*M*high_loss*k_reference)/k_min)
     return dict(distance_mm2=str(cost), curvature_K_m2=curvature,
                 near_units_K=float(cost)*(curvature or 0.)*.5e-6)
+
+
+def from_near(apertures, runs, options, reference_rate):
+    """Use a lower bound on near material excess instead of local far rates."""
+    if set(apertures) != {"near","far","minimum_near_K"}:
+        raise ValueError("give near and far profiles and a lower bound on near excess")
+    near, far = apertures["near"], apertures["far"]
+    cost = distance(near,far)
+    a,b = _number(near[-1][0]),_number(far[-1][0])
+    if a+max(a,b) >= 5:
+        raise ValueError("combined far span must be downstream of the entire near span")
+    lower = _number(apertures["minimum_near_K"])
+    if lower > 0:
+        raise ValueError("use a nonpositive lower bound in near units")
+    speed = options["slew"]+reference_rate
+    bounds = []
+    for t, data, _ in runs:
+        # One missing near sample leaves a good one within one maximum
+        # gap, even at an endpoint. The common sample error adds one e.
+        bound = (max(data)+.5+options["near_K"]+reference_rate*t[-1]
+                 +speed*(max(t[1:]-t[:-1])+options["lag_s"])-2*float(lower))
+        if not bound >= 0:
+            raise ValueError("near amplitude bound must be nonnegative")
+        bounds.append(float(bound))
+    return dict(distance_mm2=str(cost), near_radius_mm=float(a),
+                combined_radius_mm=float(max(a,b)), amplitude_K=bounds)
+
+
+def spatial_price(spatial, distance_m):
+    """Transfer of the near absolute mean into an error in far averaging."""
+    from math import pi
+    a,b = spatial["near_radius_mm"],spatial["combined_radius_mm"]
+    d = max(5.,distance_m*1000)
+    direct = 1/((d-a)**2-b*b)
+    # Both reflected sequences start at distance >= 2(142-a)-(9+a+b).
+    reflected = pi**2/(3*(2*(142-a)-(9+a+b))**2)
+    return 2.63*.5*float(F(spatial["distance_mm2"]))*(direct+reflected)

@@ -37,7 +37,8 @@ def compare(runs, checks, period_us, max_missed, spacing_us, jitter_us, loss, ce
                     near_K=0., loss=loss, far_outliers=2, missing_near=True, averaged_slew=True,
                     slew=1., kernel_skew=True, recent=True, spike_area=True, centred=True,
                     local_loss=True, dual=True, layer_tents=True, lag_area=True)
-    if apertures is not None:
+    near_bound = isinstance(apertures,dict) and "minimum_near_K" in apertures
+    if apertures is not None and not near_bound:
         from .fin_apertures import allowance
         spatial = allowance(apertures, settings["k_range"][0], loss[1])
         settings["far_K"] = 1.05*spatial["near_units_K"]
@@ -47,6 +48,10 @@ def compare(runs, checks, period_us, max_missed, spacing_us, jitter_us, loss, ce
     options["near_K"] += float(near)*settings["slew"]
     options["skew_s"] += float(far)
     options, drift = clock_box(options, scale, 1e-6)
+    if near_bound:
+        from .fin_apertures import from_near
+        spatial = from_near(apertures,runs,options,1e-5*scale[1])
+        options["spatial_mismatch"] = spatial
     result = cover(runs, **options)
     result.update(clock_checks=audit, nominal_origin_s=str(origin),
                   period_us=period_us, max_missed=max_missed, spacing_us=spacing_us,

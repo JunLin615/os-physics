@@ -342,7 +342,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           recent=False, spike_area=False, centred=False, ambient_K_s=0.,
           near_width_s=0., far_width_s=0., paired_widths=False, lag_area=False,
           reference_K_s=0., near_triangle=False, far_triangle=False, local_loss=False,
-          tick_us=10000, layer_tents=False):
+          tick_us=10000, layer_tents=False, spatial_mismatch=None):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -533,6 +533,18 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
             geometry = (2*tail if space else tail)+remainder
             extra = readout + 1.05*(timing + ambient + reference + spike + transmitted + mismatch_s*intercept
                                      + initial + omitted[j] + geometry*(max(abs(a))+.5))
+            if spatial_mismatch is not None:
+                from .fin_apertures import spatial_price
+                price = spatial_price(spatial_mismatch,lo*np.sqrt(kmin/k))
+                if price:
+                    # For the unforced initial component split the far
+                    # filter integral at half time. Both averages of the
+                    # initial component are bounded by comparison.
+                    old = np.exp(-alpha*M*M*low*earliest/2)
+                    if lag_s:
+                        old = np.minimum(1., old+np.exp(-earliest/(2*lag_s)))
+                    extra += 1.05*(2*initial_K*old+price*spatial_mismatch["amplitude_K"][j])
+                    propagated += price
             for sign in (-1, 1):
                 mask = masks[j]
                 blocks.append(np.c_[sign*model[mask], np.broadcast_to(-1.-1.05*propagated, t.shape)[mask]])

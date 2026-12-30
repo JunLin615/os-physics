@@ -2819,3 +2819,71 @@ for two. No probe density or local field bound was measured.
 代价为 1/40 平方毫米。两档损失下最多连续漏一次的条件下限约
 .050393/.050148 K，两次约 .028074/.027675 K。测区与局部温度、
 速率界均属假设，未实测。
+
+### Control spatial mismatch from near measurements / 由近端观测限制测区差异
+
+Replace the apertures file above by `benchmarks/fin_near_bound.json`.
+Keep the same near and far profiles. Drop the separate local speed
+and temperature bounds at the far sensor. Instead assume a lower
+bound −I on material excess over the near footprint at all relevant
+times. The synthetic example uses −0.5 K in near units. This would
+follow from the initial bound and nonnegative heating with a fixed
+ambient, but is not known from the scored records.
+
+The near density weighted mean of absolute material excess is at most
+the measured maximum plus the common sample error e, 0.5 K offset,
+projected time allowance, reference drift, and twice I. Also add
+(speed + reference rate) times the sum of the largest sample gap and
+largest lag. One missing near reading leaves a good reading within a
+full gap even at an endpoint. The lag term follows from inverse
+first-order filtering. Write this upper bound as B+e.
+
+To transfer the bound, cut the rod at **each** location y of the near
+sensor. Represent the field to its right as the convolution of the
+temperature at y with the finite-rod kernel plus a homogeneous start.
+Then average the representations in y. For one boundary image at
+distance l write x=l²/(4αt). Its absolute second spatial derivative is
+
+    exp(−γt) |2x−3| √x exp(−x) / (2α√π t²).
+
+If all distances are ≥m, the integral over time of their pointwise
+supremum is at most 2.63/m². Substitute z=m²/(4αt). For x≥z the
+factor |2x−3|√x exp(−x) is bounded by 1 for z≤1, by 0.4 for 1≤z≤3
+and by its value at z for z≥3. The stationary points are (3±√6)/2.
+Integrate these three bounds to get
+2(1+0.8+2·3^(3/2) exp(−3))/√π < 2.63.
+
+For the derivative with respect to squared offset, average curvature
+from −u to +u and divide by two. With near radius a and maximum radius
+b of both profiles, the direct inverse-square average is bounded by
+1/((d−a)²−b²), using the smallest physical spacing in the current cell.
+Require a+b<5 mm. Both sequences of reflections, indexed from j=1,
+are at least j [2(142−a)−(9+a+b)] mm away for radii in mm. Sum their
+inverse squares. Multiply the result including the direct term by
+2.63(B+e) and half the squared-coordinate transport cost. Keep the
+coefficient of e in the optimisation.
+
+The homogeneous component contributes at most twice the initial
+amplitude times exp(−γt), even for a discontinuous start. Split the
+far sensor filter at half the earliest possible age to allow its lag.
+Keep this additional cost distinct from the initial state already
+charged to the matched spatial averages.
+
+The two 96-cell numerical floors are .038937/.037388 K with one
+consecutive loss and .016570/.014888 K with two. The 16-cell first
+result was .017435 K. These conditional bounds leave 0.1 K unresolved
+and exclude floating point error. Use the attached spatial_allowance
+to inspect B for each run.
+
+将上节测区文件改为 benchmarks/fin_near_bound.json。取消远端局部
+超温与速率假设，另假定近端物理超温全程不低于 −0.5 K。由近端
+观测最大值、零偏、时偏、参考漂移、坏点间距和反算滞后限制近端
+加权绝对温差均值，加上两倍下界的绝对值，另保留共同样本误差变量。
+对近端测区每个位置分别以该处温度为边界表示下游温场，再按近端密度
+求平均。把核二阶空间导数绝对值先对距离取上界再对时间积分，最短
+距离 m 给出 2.63/m²。对称测区平方偏移的导数按整个对称跨度平均
+曲率的一半控制，计入镜像及任意初场经传感器滤波的额外贡献。
+
+相同两档损失下，最多连续漏一次的 96 格条件数值下限约为
+.038937/.037388 K，漏两次约为 .016570/.014888 K。0.1 K 仍未决，
+未认证舍入及真实测区参数。
