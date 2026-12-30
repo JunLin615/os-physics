@@ -52,10 +52,12 @@ def rebalance(K, top, background, H, G, conductance, heater):
                 upper_WK=float(residual @ _responses(base, top, residual)))
 
 
-def frozen(run, ratios=(1, 2, 4), *, resolve=False, variance=False):
+def frozen(run, ratios=(1, 2, 4), *, resolve=False, variance=False, bath_K=None):
     """Hold both P1 and the corresponding shoe pressure fixed through refinement."""
     if not ratios or any(type(m) is not int or m < 1 for m in ratios):
         raise ValueError("expected positive integer refinement ratios")
+    if bath_K is not None and not 0. < bath_K < np.inf:
+        raise ValueError("expected positive bath temperature")
     if "unresolved" in run:
         return dict(unresolved=run["unresolved"])
     if run["method"] != "P1" or run.get("mechanical_temperature") != "Q1":
@@ -87,6 +89,11 @@ def frozen(run, ratios=(1, 2, 4), *, resolve=False, variance=False):
         rows.append(dict(ratio=m, exact=formula, mean_K=w @ e, rms_K=np.sqrt(w @ (e*e)),
                          extra_change_W=.4*(force @ patch),
                          bound_W=.4*force.sum()*formula["max_abs_K"]))
+        if bath_K is not None:
+            from .fixture_support import holdout
+            data = holdout(corners, plane*m, shoe, force,
+                           basis(shoe, counts, "P1"), T, bath_K-300.)
+            rows[-1]["support"] = dict(bath_K=bath_K, **data)
         if resolve or variance:
             background = basis(base, counts, "P1")
             heater = background.T @ (area*(2*run.get("heater_W", 0.)/(L*W))*(base[:, 0]/L))
