@@ -2177,3 +2177,54 @@ nor justifies a new holdout protocol.
 固定正增益影响。两组相差约 0.317 rad。1200 格杆与 200 格引线
 独立校核，另加 1.7 s 延迟。钟漂、频变相位、接触不确定性仍有
 影响。不能据此确定样件物性或改变留出方案。
+
+### Asynchronous loaded channels / 异步加载双通道
+
+```sh
+os-physics examples/fin_channels.json --fields loaded_cover
+PYTHONPATH=tests python -Werror -m unittest test_fin_channels
+```
+
+In `fin_tones.loaded_cover`, supply `rod` as for `fin_impedance`
+without frequencies. Every tone uses left-end excitation alone.
+`channels` lists the zero-based bead indices corresponding to the
+two raw row groups `span` and `bead`, respectively. Here both
+groups record bead temperatures. As above, map logged second
+channel times to first channel times by a common rate and delay.
+The positive `gain_ratio` is the first readout gain divided by
+the second. Its subdivision width is `resolution_gain`. Each
+tone may have its own unknown complex drive and DC offsets.
+
+按 fin_impedance 输入杆与探头，频率从各次原始窗取得，仅左端
+谐波驱动。channels 按 span、bead 顺序给出珠编号（从零起），
+两组都读珠温。第二组时标仍按共同钟速和时偏换到第一组。增益比
+为首路除次路，共同正值，分辨率为 resolution_gain。各次驱动复幅
+与常数偏置独立。
+
+The physical ratio is the quotient of the two loaded transfers
+from the left boundary. Optional probe ranges give an outer disk
+per tone, reported as [real, imaginary, radius]. A denominator
+disk containing zero leaves that tone unresolved. Within a gain
+cell use one relative gain correction across the first channel's
+rows. Expand its product with the uncertain second phasor around
+the projected value. Enlarge each strip by the product of radii
+times nominal transfer and gate gain magnitudes. Multiply thermal
+disk error by maximum gain ratio and the second amplitude bound.
+Different tones may relax the same gain within a cell differently.
+A midpoint witness rechecks all rows at the nominal transfer and
+the same central gain and clock.
+
+加载传递比按左端输入的两个响应相除。可选探头范围产生各频点的
+外圆盘，分母含零时该频点未决。每次采样的首路各窗共用相对增益
+修正，与次路投影相量误差的交叉项按半径乘积扩大约束，热传递误差
+按最大增益与次路振幅界扩大。各频率在同一增益格内可有不同松弛，
+中点见证另以相同增益和时钟、名义物性逐窗核对。
+
+The synthetic 304 example uses 1 mW drive at 0.01 and 0.02 Hz,
+20 K offsets, independent 1 µK errors and 10 µs gate shifts.
+Setting delay, rate and gain intervals to [0.12,0.12] s, [20,20]
+ppm and [1.02,1.02] gives a witness. Freezing the rate at zero
+instead excludes this point. At the generating clock, substituting
+the earlier effective properties excludes even gains in [0.5,3].
+合成例参数如上，生成点可行，固定零钟漂时该点被排除。在生成时钟
+下代入旧有效物性，增益比放宽到 [0.5,3] 仍排除。未据实测做判断。
