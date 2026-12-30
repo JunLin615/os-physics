@@ -134,3 +134,75 @@ unverified. These comparisons leave all original holdout results intact.
 
 在细模态两组中，三个时刻对该冲突均必需。修补后的上端点为负只表明
 误差外包允许重叠，物理上能否共用一条可实现历程仍未决。原留出结果保持不变。
+
+### Which direction moves the reading? / 哪一方向改变读数？
+
+Use the same four generated files. The first command rebuilds the direct
+100 mW bead pulse at 10, 55 and 100 ms. The remaining commands recompute
+the common calibration including the original 20 and 60 ms holdouts.
+
+沿用前文四份文件。第一条重建 100 mW 珠体直接加热在 10、55、100 ms
+的读数。其余命令重做共同标定，仍将 20 和 60 ms 用作原留出。
+
+```sh
+python -Werror -m benchmarks.panel_axis_response "$d"/{a,ma,b,wb}.json --refine 24 60 24 > "$d/axes.json"
+for pair in '80 32' '64 40'; do
+  g=${pair/ /}
+  python -Werror -m benchmarks.panel_contact_clock "$d/cal.json" --modes $pair > "$d/m$g.json"
+  python -Werror -m benchmarks.panel_calibration_grid "$d"/{a,m$g,b,wb}.json --exclude-s .01 .055 .1 > "$d/axis$g.json"
+done
+for cells in 256 512; do
+  python -Werror -m benchmarks.panel_contact_clock "$d/cal.json" --q2 16 40 24 --wire-cells "$cells" > "$d/z$cells.json"
+done
+python -Werror -m benchmarks.panel_calibration_grid "$d"/{a,ma,z256,z512}.json --exclude-s .01 .055 .1 > "$d/zfit.json"
+```
+
+For each hypothesis, keep the selected clocks fixed. Combine the three
+step terms before taking extrema over the allowed pair of gains. Each
+interval is marginal over gains. Compare a refined grid minus its own
+base using Euler inversion and again on a parabolic contour. In
+`hypotheses[].effects`, `contour` subtracts Euler from parabolic,
+`interaction` is the change in this difference with refinement, and
+`modal_interaction` is yz + base − y − z. Failed solves leave affected
+contrasts unresolved. These are raw pulse changes at fixed settings.
+
+每个假设固定其所选时钟。先合并三个阶跃项，再对同一对增益求极值，
+各时刻的极值可以来自不同增益。分别用欧拉加速和抛物线围道反演，
+各做细档减自身基准。`contour` 为抛物线减欧拉，`interaction`
+为该差值随加密的变化，`modal_interaction` 为 yz + 基准 − y − z。
+失败的相关差值保留未决。以下是固定设置下的原始读数变化。
+
+First hypothesis (0.51), parabolic inversion, rounded µK.
+第一假设（0.51），抛物线反演，显示值按 µK 舍入。
+
+| change / 改动 | 10 ms | 55 ms | 100 ms |
+| --- | ---: | ---: | ---: |
+| modes y 64 → 80 | 5.18…5.72 | 39.60…43.77 | 15.45…17.08 |
+| modes z 32 → 40 | 6.53…7.22 | 49.34…54.53 | 18.67…20.63 |
+| Q2 x 16 → 24 | 1.74…1.92 | 3.11…3.43 | −0.123…−0.111 |
+| Q2 y 40 → 60 | 6.08…6.72 | 44.45…49.13 | 17.42…19.25 |
+| Q2 z 16 → 24 | 13.53…14.95 | 97.56…107.83 | 35.66…39.42 |
+| wire 256 → 512 | 0.297…0.328 | −0.287…−0.260 | −0.061…−0.055 |
+
+Across both hypotheses the observed contour discrepancies stay below
+0.035 nK. Both inversions reuse each grid's transfer model. This check
+cannot bound common errors in the model or spatial approximation.
+
+两假设的围道差值绝对值均小于 0.035 nK。两种反演复用各网格的传递模型，
+无法据此约束共同模型偏差和空间误差。
+
+Compare the first retained fit after each recalibration. With 256 wire
+cells and Q2 16 × 40 × 16 the extra radii for 64 × 32, 80 × 32,
+64 × 40 and 80 × 40 modes are −17.490, −7.051, −5.102 and +6.556 µK.
+Neither modal direction alone reproduces the positive radius. Increasing
+only Q2 z to 24 reverses both endpoint decisions. The 64 × 32 and
+80 × 40 mode fits give +2.344 and −19.284 µK. With 512 wire cells
+these last two become +2.284 and −19.272 µK. All use 16 tangents.
+Continuum separation remains unresolved.
+
+比较各次重标定后的首项保留拟合。导线 256 单元、Q2 16 × 40 × 16 时，
+模态数 64 × 32、80 × 32、64 × 40 和 80 × 40 的附加半径依次为
+−17.490、−7.051、−5.102 和 +6.556 µK。单独增加任一方向均未达到正值。
+仅把 Q2 的 z 向增至 24 单元，两端判定均反转。64 × 32 和 80 × 40 模态分别为
++2.344 和 −19.284 µK。导线 512 单元时后两者为 +2.284 和 −19.272 µK。
+均用 16 条切线。连续体能否分离仍未决。
