@@ -10,7 +10,7 @@ from .shoe_tree import FAILURES
 
 
 def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N=1e-10,
-          heater_W=None):
+          heater_W=None, volumetric_J_m3K=1e6):
     mechanics, P, volume, H = dense_coupon(nodal=True, divisions=divisions, tolerance_N=tolerance_N)
     capacity = heat_capacity(P, volume, scheme)
     if consistent_fraction is not None:
@@ -18,6 +18,9 @@ def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N
             raise ValueError("use fraction in [0,1] with the default scheme")
         capacity += consistent_fraction*(heat_capacity(P, volume, "consistent")-capacity)
 
+    if not 0 < volumetric_J_m3K < np.inf:
+        raise ValueError("finite positive volumetric sensible heat capacity required")
+    capacity *= volumetric_J_m3K/1e6
     source = np.zeros(len(capacity)) if heater_W is None else np.array(heater_W, float)
     if source.shape != (len(capacity),) or not np.all(np.isfinite(source) & (source >= 0)):
         raise ValueError("one finite nonnegative heater load per node required")
@@ -37,10 +40,11 @@ def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N
 def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=None,
               tolerance_N=1e-10, max_step_s=np.inf, consistent_fraction=None,
               baths_K=(290., 320., 290.), hold_s=.25, completed=None, method="DOP853",
-              heater_W=None):
+              heater_W=None, volumetric_J_m3K=1e6):
     """Apply a constant nodal heater. cumulative_inward_J counts bath heat alone."""
     evaluate = rates(divisions, scheme=scheme, tolerance_N=tolerance_N,
-                     consistent_fraction=consistent_fraction, heater_W=heater_W)
+                     consistent_fraction=consistent_fraction, heater_W=heater_W,
+                     volumetric_J_m3K=volumetric_J_m3K)
     start = np.asarray(initial_K, float)-300
     if start.shape != ((divisions+1)**3,) or not np.all(np.isfinite(start) & (start > -300)):
         raise ValueError("one positive temperature required per node")

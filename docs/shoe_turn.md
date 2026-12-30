@@ -559,3 +559,74 @@ DOP853 与 Radau 均得超温约 1078.224 微秒。缩至 960 微秒时入暖浴
 125 节点长窗两种暖浴的插值超温时长上限在系数余量假设下均为零。
 再次超温仍依赖网格。各离散模型可由单面加热达到所列状态，未证明
 某个隐式根可达或空间收敛。
+
+### Separate sensible capacity and its discretization / 分离材料热容与热容离散
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 2 3 4; do python -m benchmarks.shoe_heater_capacity --divisions "$n"; done
+for n in 2 3; do python -m benchmarks.shoe_heater_capacity --divisions "$n" --fractions .5 --capacities 950000 1050000; done
+python -m benchmarks.shoe_heater_capacity --divisions 2 --fractions .5 --capacities 1050000 --method Radau
+```
+
+For each synthetic case repeat the entire 2.5 W preparation from 300 K.
+Scale only the sensible term by the volumetric capacity in J/(m³ K)
+relative to 10⁶. The consistent fraction f blends lumped and consistent
+matrices at fixed total capacity. Reversible stress work still uses the
+same material law. After switching off the heater apply 290, 325, 290,
+325 and 290 K for 1250 µs each. Restart from the same prepared endpoint
+with warm centre delays (+150, −150) µs and full width changes (−40, +40)
+µs. Both histories spend 2500 µs warm in 6250 µs.
+
+Each entry in `edge_returns` is a zero-based pulse number with a hot,
+cold, hot witness at the preceding cold entry and the two warm edges,
+using the same 320 K threshold and 1e−7 K guard. Missing witnesses
+do not exclude interior crossings. Inspect hold-specific interpolant
+durations and unresolved steps, also when only a prefix completed.
+
+每组从 300 K 重算 2.5 W 加热全过程。相对 10⁶ J/(m³ K) 按体积热容缩放
+显热项，保持可逆应力功材料定律。固定总热容下用一致比例 f 混合集中与
+一致矩阵。停热后以 290、325、290、325、290 K 各保持 1250 微秒。
+从同一预热终态再算暖浴中心时差 (+150, −150) 微秒、全宽变化 (−40, +40)
+微秒。两时程均在 6250 微秒内有 2500 微秒暖浴。edge_returns 从零计数，
+在前一冷浴起点及暖浴两端以相同 320 K 门槛和 1e−7 K 余量检查高低高。
+空表不能排除内部穿越，须查看各段插值时长和未决，失败时保留已完成段。
+
+| Nodes 节点 | f | Nominal hot time 标称超温 ms | Shifted hot time 改时后超温 ms |
+|---:|---:|---:|---:|
+| 27 | 0 | 6.183737 | 6.184362 |
+| 27 | 0.5 | 3.921822 | 5.027188 |
+| 27 | 1 | 2.657890 | 1.256697 |
+| 64 | 0 | 2.789550 | 2.460113 |
+| 64 | 0.5 | 2.432508 | 1.230158 |
+| 64 | 1 | 0.779871 | 0.779871 |
+| 125 | 0 | 1.729169 | 1.164374 |
+| 125 | 0.5 | 0.948507 | 0.948507 |
+| 125 | 1 | 0.624080 | 0.624080 |
+
+With 125 nodes the lumped nominal first pulse crosses from −15.972 to
++10.867 mK. The half-consistent case stays below at both edges.
+125 节点集中热容标称首窗由 −15.972 升至 +10.867 毫开，半一致热容
+在两端都低于门槛。
+
+Table entries are approximate DOP853 interpolant durations for 10⁶
+J/(m³ K). On 64 nodes the first pulse witnesses a return at f = 0.5
+for nominal timing and at f = 0 for shifted timing. Keeping f = 0.5
+and changing the material to 0.95 or 1.05 MJ/(m³ K) moves the nominal
+first warm entry/exit excess to +52.655/+74.772 or −65.118/−30.074 mK.
+
+On 27 nodes at 1.05 MJ/(m³ K) and f = 0.5, the second pulse changes
+from −76.699/−27.091 to −48.479/+18.417 mK with the timing change.
+DOP853 and Radau both give a return and about 3.849618 ms total hot
+time on the shifted history. These are reachable samples for the
+assumed preparation. They do not bound all clocks or meshes.
+
+表中为 10⁶ J/(m³ K) 下 DOP853 插值超温时长近似值。64 节点首个暖浴，
+标称时序在 f = 0.5 出现再次超温，改时后在 f = 0 出现。固定 f = 0.5
+将体积热容改为 0.95 或 1.05 MJ/(m³ K)，标称首个暖浴两端相对门槛
+变为 +52.655/+74.772 或 −65.118/−30.074 毫开。
+
+27 节点、1.05 MJ/(m³ K)、f = 0.5 时，第二暖浴两端随改时从
+−76.699/−27.091 变为 −48.479/+18.417 毫开。DOP853 与 Radau
+均在改时后再次超温，总超温约 3.849618 毫秒。可达样本只针对所设
+预热方案，未覆盖全部时序和网格。
