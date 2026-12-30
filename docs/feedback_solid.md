@@ -1293,3 +1293,43 @@ a transient solution.
 +6300.57、−295.91 每秒，反对称为 −1321.97、−1314.36、−1321.25
 每秒。中间候选对对称扰动局部失稳。假定弹性瞬时响应，未确定瞬态
 选支。
+
+### Transient departure at fixed power / 定功率瞬态偏离
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.feedback_solid_select
+python -Werror -m benchmarks.feedback_solid_select --order 7 --counts 64
+```
+
+Sort the released candidates by peak and perturb the middle rise profile
+by scaling it to change the midpoint by ±0.25 K. Add opposite 0.05 K
+changes to every reflected pair of free nodes. Evolve all free temperatures
+without enforcing symmetry. Use the full consistent-capacity eigensystem
+and integrate constant heat to predict each step. Reclip the moving beam
+at the predictor and integrate the affine heat joining the two loads to
+correct it. Elastic response is instantaneous. The nodal energy check is
+for this interpolated drive and the free equations only.
+
+At 2.8 W on the n=6 four-layer prism, order three gives peaks at 2 ms
+of 309.683 and 315.910 K in 32 steps, 309.672 and 315.918 K in 64 steps.
+The latter states are closer to the cold and hot candidates respectively
+but still differ by 0.73 and 0.76 K in maximum nodal distance. These
+finite trajectories establish neither limiting equilibria nor basin
+boundaries. Time and quadrature differences are diagnostics only.
+
+按解除约束后的候选峰温排序，缩放中支温升场使中点改变 ±0.25 K，
+另在全部自由镜像节点对上施加相反的 0.05 K 变化。推进全部自由温度，
+不施加对称约束。一致热容全模态先按常热源预测，再在预测状态重裁
+随动光斑，按两端光热载荷的线性插值积分校正。弹性瞬时响应。
+节点能量核对只针对插值热源和自由方程。
+
+2.8 W、n=6 四层、三阶求积，2 ms 峰温在 32 步为 309.683 和 315.910 K，
+64 步为 309.672 和 315.918 K。后者分别靠近冷、热支，但最大节点差仍有
+0.73、0.76 K。有限时程未确定极限平衡或吸引域边界。时间步和求积变化
+只用于诊断。
+
+With order seven and 64 steps the peaks are 309.671 and 315.920 K.
+The terminal free heat imbalances are 1.29 and 1.75 mW. Neither is a
+steady solution. 七阶 64 步时峰温 309.671 和 315.920 K，末态自由节点
+热不平衡最大值为 1.29 和 1.75 mW，两者均未达到稳态。
