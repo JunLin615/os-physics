@@ -2561,3 +2561,31 @@ local fields. The synthetic input retains the exceeded pairing flag.
 与独立一维离散链核对。64 层两种矩阵指数均值 106.31、102.57 µK，
 半空间 103.68 µK。能量守恒和单次均值接近不能验证局部场，合成热源
 仍标记配对超限。
+
+#### Fixed strip temperature / 固定条带温升
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_strip_local` keeps
+the same mechanics and pulse. Average over 0 ≤ y ≤ 1 mm and all z.
+Project the continuous endpoint loss density on the clipped triangles
+using Duffy quadrature and insulated cosine modes. A mode of wavenumber
+q contributes its mean flux times coth(Lr)/(kr) for backward Euler,
+r² = q² + 1/d², or erf(qd)/(kq) for continuous time on the half-space,
+using the zero-mode limit above. test_strip_local checks the latter
+against a time integral of Gaussian images at the near edge.
+
+At 512 modes and order 96 the two means are 917.37 and 1036.23 µK.
+The same window on the 2×2 lateral mesh with 64 graded layers and
+tensor mass gives 325.59 and 367.92 µK, integrating the P1 trace on
+the clipped observation strip. Reintegrated power differs by only
+1.36 fJ over the pulse. A good whole-face mean conceals a large
+local deficit. The mode truncation error is unbounded by these
+comparisons. Pairing remains outside the stated limit.
+
+保持力学及脉冲，固定 0 ≤ y ≤ 1 mm、z 全宽。在裁切三角形上对连续
+端点耗散密度用 Duffy 求积和绝热余弦模态展开。波数 q 的均热流乘
+coth(Lr)/(kr) 得后向欧拉温升贡献，r² = q² + 1/d²，连续时间半空间
+则乘 erf(qd)/(kq)，零阶取前述极限。另以近边高斯镜像时间积分核对。
+512 阶、96 点求积得 917.37 和 1036.23 µK。2×2 面、64 层加密、
+张量热容下对同测区裁切积分一次迹场仅 325.59 和 367.92 µK。
+脉冲总能重积差仅 1.36 fJ。整面均值接近仍可低估局部温升，未定界
+模态截断误差，配对仍超限。

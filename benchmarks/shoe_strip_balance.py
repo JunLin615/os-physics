@@ -106,6 +106,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                     pair_exceeded=offset > pair_limit_m, force_N=forces.sum(axis=0).tolist(),
                     cap_margin_N=float(mu*normal.sum()-np.linalg.norm(shear["force_N"])),
                     nodes=nodes.tolist(), shear=shear,
+                    signed_Pa=pressure.tolist(), trial_Pa=trial.tolist(),
                     structure=solid._fields(body["frame"], x, K, free, field_records, u, residual))
         if durations_s is not None:
             stored = float(cap @ (rise-previous))
