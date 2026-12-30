@@ -167,10 +167,18 @@ def _evolve(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
     return (end, integral, defect), None if bounds is None else bounds[:2]
 
 
-def _readout(spec, history, tape, n):
+def _readout(spec, history, tape, n, segments):
     """Reverse one signed channel before bounding pulse timing errors."""
-    if not isinstance(spec, dict) or not spec or set(spec)-{"end", "integral_per_s"}:
+    if (not isinstance(spec, dict) or not set(spec) & {"end", "integral_per_s"}
+            or set(spec)-{"end", "integral_per_s", "waveform_panels", "waveform_ids"}):
         raise ValueError("supply end or integral_per_s weights per readout")
+    panels = spec.get("waveform_panels")
+    ids = spec.get("waveform_ids")
+    if ((panels is not None and (type(panels) is not int or panels < 1))
+            or (ids is not None and (panels is None or not isinstance(ids, list)
+                                     or len(ids) != len(history) or any(not isinstance(row, list) for row in ids)))):
+        raise ValueError("positive waveform_panels and optional waveform_ids by segment required")
+    groups = {}
     shape = (len(history), n)
     def coefficients(key):
         return _array(spec[key], shape, key) if key in spec else np.zeros(shape)
@@ -193,6 +201,9 @@ def _readout(spec, history, tape, n):
     for i in reversed(range(len(history))):
         C, U, rates, terminal, integrated, delta = tape[i]
         f, g = (future+end[i]) @ U, area[i] @ U
+        if panels is not None:
+            from ._pulse_kernel import collect
+            collect(groups, segments[i], None if ids is None else ids[i], (rates, U, f, g), i)
         if delta is not None:
             # For a fixed pulse mass and mean, integral and endpoint
             # corrections have opposite signs and ratio -1/rate. Divide
@@ -201,7 +212,11 @@ def _readout(spec, history, tape, n):
                                         where=rates != 0)*g
             result += np.sort(change, axis=0).sum(axis=1)
         future = C @ (U @ (f*terminal+g*integrated))
-    return dict(instantaneous_K=float(value), range_K=result.tolist(),
+    extra = {}
+    if panels is not None:
+        from ._pulse_kernel import envelope
+        extra["waveform_range_K"] = envelope(groups, panels, value)
+    return dict(**extra, instantaneous_K=float(value), range_K=result.tolist(),
                 separate_range_K=separate.tolist())
 
 
@@ -227,5 +242,5 @@ def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None):
                                integral_range_K_s=(integral[:, None]+exposure).tolist())
     result = dict(history=history)
     if readouts:
-        result["readouts"] = {k: _readout(v, history, tape, len(state)) for k, v in readouts.items()}
+        result["readouts"] = {k: _readout(v, history, tape, len(state), segments) for k, v in readouts.items()}
     return result

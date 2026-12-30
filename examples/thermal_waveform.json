@@ -1,0 +1,14 @@
+{
+  "kind":"thermal_pulses",
+  "metadata":{"source":"synthetic repeated pulse with shared shape"},
+  "capacity_J_K":[[1]],
+  "initial_rise_K":[0],
+  "segments":[
+    {"duration_s":1,"conductance_W_K":[[1]],"offsets_s":[0.5],"support_s":[[0,1]],"impulses_J":[[1]]},
+    {"duration_s":1,"conductance_W_K":[[1]],"offsets_s":[0.5],"support_s":[[0,1]],"impulses_J":[[1]]}
+  ],
+  "readouts":{
+    "independent":{"end":[[-1.3678794411714423],[1]],"waveform_panels":64},
+    "shared":{"end":[[-1.3678794411714423],[1]],"waveform_panels":64,"waveform_ids":[["a"],["a"]]}
+  }
+}
