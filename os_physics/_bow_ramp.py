@@ -5,7 +5,7 @@ from scipy.linalg import solve
 
 
 def integrate(case, duration_us, *, feedback, thermal_degree, lateral_degree, rtol,
-              assembly, reference, damping, ends_us, observe=None):
+              assembly, reference, damping, ends_us, observe=None, vertical=0):
     """Integrate in microseconds relative to the initial equilibrium."""
     if not np.isfinite(duration_us) or duration_us < 0:
         raise ValueError("nonnegative finite switch duration in microseconds required")
@@ -18,7 +18,14 @@ def integrate(case, duration_us, *, feedback, thermal_degree, lateral_degree, rt
     # 10 nm, 0.01 m/s, mK, microradian microseconds, microjoules.
     # Optional patch temperature integrals in mK microseconds.
     integrals = slice(t.stop, t.stop+(0 if observe is None else len(observe.rows)))
-    state = np.zeros(integrals.stop+3)
+    # With one common temperature trajectory, the mechanical response
+    # to its increments is linear even during the stiffness ramp.
+    terms = {}
+    if vertical:
+        terms = dict(face_linear=slice(2), interior=slice(2, vertical),
+                     lateral=slice(vertical, len(C)))
+    driven = slice(integrals.stop, integrals.stop+len(terms)*(2*n+1))
+    state = np.zeros(driven.stop+3)
     if not duration_us:
         state[-2] = .5e6*start @ change @ start
     stiffness = 1e-12*solve(M, old, assume_a="pos")
@@ -46,6 +53,13 @@ def integrate(case, duration_us, *, feedback, thermal_degree, lateral_degree, rt
             rate[t] -= pumping @ y[v]
         if observe is not None:
             rate[integrals] = observe.rows @ y[t]
+        if terms:
+            for cols, z, dz in zip(terms.values(), y[driven].reshape(-1, 2*n+1),
+                                   rate[driven].reshape(-1, 2*n+1), strict=True):
+                dz[x] = z[v]
+                dz[v] = (thermal[:, cols] @ y[t][cols] - stiffness @ z[x]
+                         - (1e-6*damping)*z[v] - fraction(time)*(shift @ z[x]))
+                dz[-1] = .01*sensor @ z[x]
         rate[-3] = .01*sensor @ y[x]
         rate[-2] = .5e6*u @ change @ u/duration_us if moving else 0.
         rate[-1] = (1e-4*damping)*y[v] @ M @ y[v] + 1e-6*y[t] @ G @ y[t]/reference
@@ -55,6 +69,8 @@ def integrate(case, duration_us, *, feedback, thermal_degree, lateral_degree, rt
     left = 0.
     for right in ends_us:
         state[integrals] = 0.
+        if terms:
+            state[driven].reshape(-1, 2*n+1)[:, -1] = 0.
         state[-3] = 0.
         a = left
         for b in ([duration_us, right] if left < duration_us < right else [right]):
@@ -70,6 +86,9 @@ def integrate(case, duration_us, *, feedback, thermal_degree, lateral_degree, rt
         windows.append(dict(window_us=[left, right], mean_change_rad=state[-3]*1e-6/(right-left),
                             work_J=work, dissipation_J=loss, stored_change_J=energy,
                             balance_J=energy+loss-work, end_delta_K=(state[t][:2]*.001).tolist()))
+        if terms:
+            means = state[driven].reshape(-1, 2*n+1)[:, -1]*1e-6/(right-left)
+            windows[-1]["feedback_terms_rad"] = dict(zip(terms, means.tolist(), strict=True))
         if observe is not None:
             windows[-1]["end_patch_delta_K"] = observe(state[t]*.001)
             windows[-1]["mean_patch_delta_K"] = observe.pack(state[integrals]*.001/(right-left))
