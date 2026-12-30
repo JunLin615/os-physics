@@ -104,7 +104,7 @@ def increment(force, radius):
 
 
 def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
-          slope_nm_K=0., independent_nm=0., adaptive=False, shape_nm=None):
+          slope_nm_K=0., independent_nm=0., adaptive=False, shape_nm=None, capture=None):
     """One common bath error, a correlated gap change and a separate gap offset."""
     if not (0 <= band_K and 0 <= bath_K-band_K and bath_K+band_K <= .1 and 0 < limit <= 1):
         raise ValueError("bath increments from 0 through 0.1 K and positive tube up to 1 K required")
@@ -173,6 +173,8 @@ def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
         low = low_tip[i]-sup
         high = high_tip[i]+sup
         lower = slack[i]-margin*radius-TEMP*error
+        if capture is not None:
+            capture.append((f.copy(), radius))
         step = increment(f, radius)
         step[inactive | (lower > 0)] = 0.
         impulse += step/hz
