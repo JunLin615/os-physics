@@ -771,3 +771,23 @@ SVD and whitening errors remain. Synthetic check from checkout
 NumPy 2.6.0 下得到 1.317 nm。差方差不超过方差和乘机器精度平方根时，
 逐行回看全部窗口，把相同通道和时间噪声的响应先相减再平方。
 仅切换算法，未改判据。仍有白化与奇异值分解误差。上述为合成对照。
+
+### Acquisition contrasts / 采集误差差分
+
+For `sensor_logs`, the fit keeps sparse per-channel maps from independent
+samples, zero, gain and clock errors to window readings. When the combined
+residual variance is small relative to log terms, it subtracts the measured
+window from the prediction weights before applying those maps. This costs
+an extra sparse product per contributing channel and affected window.
+The estimator remains fixed and the clock model is first order.
+`PYTHONPATH=.:tests python -m unittest test_acquisition_contrast` exercises
+a synthetic 50 mm zero uncertainty and two interpolated windows at
+correlation 0.9. Direct variance subtraction left 0.931 nm instead of zero
+for x on NumPy 2.6.0. An independent holdout still adds its own error.
+
+CSV 拟合保留各通道独立采样、零位、增益和时钟误差到各窗读数的稀疏映射。
+合成残差方差相对采集项很小时，先从预测权重中扣除当窗观测，再逐通道
+施加映射。每个受影响窗口对每个相关通道增加一次稀疏乘法。估计器固定，
+时钟为一阶近似。合成压力测试取 50 mm 零位不确定度、两窗相关系数 0.9。
+原方差相减在 NumPy 2.6.0 下给本应抵消的 x 留下 0.931 nm。
+独立留出通道仍计入自身观测误差。
