@@ -12,9 +12,9 @@ from .panel_common_calibration import rebuild
 from .panel_common_pulse import columns
 from .panel_fraction_readout import CHANNELS, constraints
 from .panel_followup import direct_rise
-from .panel_heater_spill import bead_compliance, patch_limits, spill_cost
+from .panel_heater_spill import bead_compliance, energy_lines, patch_limits, spill_cost
 from .panel_many import dot, optimize
-from .panel_sample_design import holdout_margin, indispensable, observed_holdout
+from .panel_sample_design import energy_boundary, holdout_margin, indispensable, observed_holdout
 
 
 @lru_cache(maxsize=128)
@@ -282,7 +282,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.,
           direct_decay=False, spill_fraction=0., spill_peak_W_m2=None, sample_design=False,
           spill_rms_W_m2=None, spill_imbalance_W=None, holdout_s=None, observations_K=None,
-          spill_energy_J=None):
+          spill_energy_J=None, energy_limit=False):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -336,6 +336,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
         raise ValueError("peak flux requires positive spill and at least 5000 W/m² at full relocation")
     if spill_energy_J is not None and (not spill_fraction or not 0 <= spill_energy_J < float("inf")):
         raise ValueError("relocated energy requires a positive spill limit and finite nonnegative joules")
+    if energy_limit and (not spill_fraction or fraction_allowance is None):
+        raise ValueError("energy limit requires positive spill and a fixed split radius")
     shape = (spill_peak_W_m2, spill_rms_W_m2, spill_imbalance_W)
     if any(v is not None for v in shape[1:]):
         if spill_peak_W_m2 is None:
@@ -518,7 +520,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                     result["neighborhood"] = dict(bound, calibration_step_K=calibration_step_K,
                                                   expanded_deficit_K=_range([gap]), **details)
                 if causal:
-                    costs = []
+                    costs, envelopes = [], []
                     for i, timing in enumerate(selected):
                         shortest = F(timing["lag_s"])-F(neighborhood_radii[0])-F(spread_s)
                         if spread_uncertainty is not None:
@@ -528,6 +530,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                                   neighborhood_radii, shortest, clock_rate, clock_drift,
                                                   direct_contrast=contrast))
                         if spill_fraction:
+                            envelopes.append([])
                             cutoff = F(timing["cutoff_s"])
                             duration = cutoff+clock_displacement(0, cutoff, clock_rate, clock_drift)
                             duration += F(neighborhood_radii[1])
@@ -535,6 +538,11 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                 latest = F(t)+clock_displacement(0, t, clock_rate, clock_drift)
                                 latest += F(neighborhood_radii[3])
                                 age = max(0, min(duration, latest))
+                                if energy_limit:
+                                    lines = energy_lines(x["fits"][i]["depth_contrast"], age,
+                                                         1+rel, spill_fraction, *shape)
+                                    base = costs[-1][j]+radius+pulse_cost
+                                    envelopes[-1].append([(base+b, m) for b, m in lines])
                                 costs[-1][j] += spill_cost(x["fits"][i]["depth_contrast"], age,
                                                           1+rel, spill_fraction, *shape,
                                                           energy_J=spill_energy_J)
@@ -566,6 +574,12 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                 minimum_outer_radius=_range([boundary[-1]]),
                                 exact_radius=str(boundary[-1]),
                                 below_boundary=F(fraction_allowance) < boundary[-1])
+                        if energy_limit:
+                            lines = [row for row in envelopes for _ in records]
+                            local["energy_boundary"] = energy_boundary(fixed, predictions, lines, p["times_s"])
+                            if holdout_s is not None:
+                                local["retained_boundary"] = energy_boundary(
+                                    fixed, predictions, lines, p["times_s"], holdout_s)
                         if holdout_s is not None:
                             local["holdout"] = holdout_margin(
                                 fixed, split_rows, p["times_s"], holdout_s)
@@ -620,6 +634,8 @@ if __name__ == "__main__":
                    help="maximum absolute power difference between halves at 100 mW relocation")
     p.add_argument("--spill-peak-W-m2", type=float,
                    help="alternative nonnegative patch shapes, peak flux at 100 mW relocation")
+    p.add_argument("--energy-limit", action="store_true",
+                   help="minimum relocated joules for possible overlap of the affine envelopes")
     p.add_argument("--spill-energy-J", type=float,
                    help="upper bound on integrated relocated energy after heater gain (J)")
     p.add_argument("--spill-fraction", type=float, default=0.,
@@ -680,7 +696,7 @@ if __name__ == "__main__":
                                    causal=args.causal, clock_rate=args.clock_rate,
                                    shared_clock=args.shared_clock, log_time=args.log_time,
                                    clock_drift=args.clock_drift, direct_decay=args.direct_decay,
-                                   spill_energy_J=args.spill_energy_J,
+                                   spill_energy_J=args.spill_energy_J, energy_limit=args.energy_limit,
                                    spill_fraction=args.spill_fraction, spill_peak_W_m2=args.spill_peak_W_m2,
                                    spill_rms_W_m2=args.spill_rms_W_m2,
                                    spill_imbalance_W=args.spill_imbalance_W, sample_design=args.sample_design,
