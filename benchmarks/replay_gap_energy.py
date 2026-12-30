@@ -66,8 +66,9 @@ def bounds(k, free, lo, hi, total_spring):
                 compression_error_N=_upper_root(total_spring*squared/(4*lam)))
 
 
-def study(level, depth=10):
-    row = audit(0, depth, update=partial(assess, level=level, depth=depth, estimate=bounds))
+def study(level, depth=10, *, signs=(1, 1, 1), shape=(4, 2, 1)):
+    row = audit(0, depth, signs=signs, shape=shape,
+                update=partial(assess, level=level, depth=depth, estimate=bounds))
     if "rebalanced" in row:
         error = row["rebalanced"]["error"].get("compression_error_N")
         if error is not None:
