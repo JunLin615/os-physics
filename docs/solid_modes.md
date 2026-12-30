@@ -208,6 +208,58 @@ m/s²。顶点剩余自由度刚度 240000 N/m、质量 20.4 kg，在上述解�
 原主元判据保留。此估计未计舍入，也未搜索全谱，激励未覆盖的共振
 仍可能漏检。复算可用 `PYTHONPATH=.:tests python -Werror -m unittest test_sparse_sweep_pole`。
 
+### Drive selected nodes independently / 多点独立时程加载
+
+```sh
+os-physics --analysis base_history studies/nodal_history.json --fields cell_stress/sampled_peak_Pa,cell_stress/sampled_peak_time_s,relative_m/10/4
+```
+
+A synthetic test piece is fixed at nodes 0–2. Apply a triangular 4 N
+pulse in z at node 3 and a later 2 N pulse in y at node 4, then let it
+vibrate freely. With all modes, the two sampled von Mises peaks are
+3.35 and 7.22 Pa at 16 ms. At 20 ms node 4 moves +3.83 µm in y.
+To compare direct time integration and add simultaneous base motion:
+
+合成试件固定节点 0–2，节点 3 沿 z 加 4 N 三角脉冲，节点 4 稍后沿 y
+加 2 N 三角脉冲，卸载后自由振动。全模态下两个单元的采样等效应力
+峰值分别为 3.35 和 7.22 Pa，均在 16 ms。20 ms 时节点 4 沿 y 位移
++3.83 µm。可用以下代码对照直接积分，再叠加基座运动。
+
+```python
+import json
+from pathlib import Path
+from os_physics.base_response import history, sparse_history
+
+case = json.loads(Path("studies/nodal_history.json").read_text())
+modal = history(**case)
+direct = sparse_history(**case, observe=[4])
+print(modal["relative_m"][-1][4], direct["relative_m"][-1][0])
+case["base_m_s2"] = [[0., 0., .01] for t in case["times_s"]]
+combined = sparse_history(**case, observe=[4])
+print(combined["cell_stress"]["sampled_peak_Pa"])
+```
+
+In both methods set `nodal_loads.nodes` to distinct zero-based vertex
+indices and supply `nodal_loads.forces_N` indexed by input time, listed
+node, then xyz in the structure frame. Values are applied forces in N,
+including at time zero. Distribute a known resultant over its loaded
+area before entry. Components at constrained DOFs must be zero.
+Omit both base inputs for stationary supports, or add either
+`base_m_s2` or `acceleration_logs`. Forces interpolate linearly on
+`times_s`. The returned load table includes any extra acceleration log
+knots. Modal probes and omitted-mode estimates include the node forces.
+Newmark work uses total effective force on relative motion. Check mesh,
+step size and mode count before using local stresses near point loads.
+
+两个入口的 `nodal_loads.nodes` 均为从零起算、不重复的顶点编号。
+`nodal_loads.forces_N` 按输入时间、所列节点、结构系 xyz 排列，
+单位 N，包含初始时刻。在输入前按受力面积分配合力，约束分量填零。
+省略两种基座输入时支座静止，也可叠加 `base_m_s2` 或
+`acceleration_logs` 之一。节点力在 `times_s` 之间线性插值，
+返回力表含加速度日志插入的时间点。模态探针和省略模态估计均计入
+节点力。Newmark 功按总等效力与相对运动计算。使用集中力附近的局部
+应力前，应检查网格、时间步与保留阶数。
+
 ### Which tetrahedra carry the largest transient stress? / 哪些单元的瞬态应力最大？
 
 Select tetrahedra by zero-based row number in `structure.tetrahedra`.
