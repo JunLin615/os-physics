@@ -112,7 +112,9 @@ def signed_intervals(changes):
 
 def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=False,
           cut_depth=None, equilibrium=False, adjoint=None, layers=2, reverse=False,
-          unpin=False, pad_ratio=0.):
+          unpin=False, pad_ratio=0., contact_history=False):
+    if contact_history and not local:
+        raise ValueError("contact history needs local trace gains")
     if (not 0 <= pad_ratio < np.inf or (pad_ratio and not unpin)
             or (equilibrium and unpin and not pad_ratio)):
         raise ValueError("horizontal pads require released pins, released equilibrium needs positive pads")
@@ -173,9 +175,19 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
             cut["equilibrium"] = prior
             corrections["initial"] = prior["mass_sqrtkg_m"], prior["energy_sqrtJ"]
 
-    def record(path):
+    traces = ([], [])
+    velocities = ([], [])
+
+    def speed(path):
+        def observe(nodes, v):
+            path.append(coefficients(nodes, trace @ v))
+        return observe
+
+    def record(path, fields):
         def observe(t, h, nodes, u, drift, defect):
             motion = trace @ u
+            if contact_history:
+                fields.append(coefficients(nodes, motion))
             size = 0.
             if cut is not None:
                 # Minimum mass norm among all extensions of each trace control.
@@ -202,8 +214,9 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
         bands.append((width, 1.e12*slope))
     try:
         row = joint(m, k, beta*bulk, op["linear_force"][op["free"]], probes, duration, gate,
-                    alpha, tolerance, material=material, observers=tuple(map(record, paths)))
-        history = [] if adjoint is not None else None
+                    alpha, tolerance, material=material, observers=tuple(map(record, paths, traces)),
+                    velocities=tuple(map(speed, velocities)) if contact_history else (None, None))
+        history = [] if adjoint is not None or contact_history else None
         test = propagate(paths, gain, bands, alpha, gate, history=history, **corrections)
     except ArithmeticError as exc:
         return dict(unresolved=str(exc), stage="propagation")
@@ -216,6 +229,10 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
         out["initial_cut"] = cut
     if "unresolved" in test:
         return dict(out, unresolved="insufficient displacement width")
+    if contact_history:
+        from .fixture_mass_active import exposure
+
+        out["contact"] = exposure(history, gate, traces, velocities, basis, blocks, gain, depth-2)
     for key, g in probes.items():
         change = row["changes"][key]
         change["moving_radius_nrad"] = np.sqrt(g @ solve(g))*test["mean_error_sqrtkg_m"]
@@ -239,6 +256,7 @@ if __name__ == "__main__":
     p.add_argument("--beta", type=float, default=1.8e-8)
     p.add_argument("--levels", type=int, default=48)
     p.add_argument("--local", action="store_true")
+    p.add_argument("--contact-history", action="store_true")
     p.add_argument("--cut-depth", type=int)
     p.add_argument("--equilibrium", action="store_true")
     p.add_argument("--adjoint", type=float)
