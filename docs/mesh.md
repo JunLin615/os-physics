@@ -621,3 +621,41 @@ the 64-element probe is below threshold at shutdown yet exceeds it for
 
 At 512 modes the delayed event is resolved to 67–104 µs.
 提高到 512 项后，延迟事件时长落在 67–104 微秒。
+
+### Does a bead change the reading? / 探头吸热会改变读数吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_bead --divisions 4 8 16
+python -m benchmarks.panel_bead --divisions 8 --lead .01
+python -m benchmarks.panel_bead --divisions 4 --h 10000 --emit | os-physics --analysis import_loads - --fields loaded/consistent/observation
+```
+
+With an explicit sensor and capacity comparison, add `pulse.loaded_probe`
+with positive `capacity_J_K`, positive `contact_W_m2K` and optional
+nonnegative `lead_W_K` to the reference bath. The separate `loaded`
+solution appends an isothermal bead to each solid temperature vector.
+Its observation is the bead itself. Each interval reports the mean
+contact surface temperature, heat into the bead, lead loss, storage
+and residual in joules. Integrate h(T(x)−p) locally over the clipped
+sensor, retaining the full triangle mass matrix. The corresponding
+quadratic form is the integral of h(T(x)−p)². Background convection
+still acts under the bead. No mechanical load or radiation is included.
+`result` and `continuous` keep the unloaded controls.
+
+At fixed 5 ms time constant C/(hA+G_lead), no lead loss and consistent
+solid capacity, increasing h from 1000 to 10000 W/(m² K) changes the
+synthetic 300.45 K alarm from 23.658 to 16.189 ms at 16×16×1.
+The unloaded filter gives 24.493 ms. At 4×4×1 the higher h misses
+the alarm entirely. This comparison varies C with h. It does not
+establish a converged duration.
+
+指定 sensor 并开启热容比较后，pulse.loaded_probe 可给等温探头热容
+capacity_J_K、单位面积接触传热系数 contact_W_m2K 和可选引线热导
+lead_W_K。引线接参考热浴。独立 loaded 计算将探头温度附在各温度
+向量末尾，观测量为探头示值，逐段列接触面均温、流入热、引线散热、
+储热与余差。对裁剪测区逐点积分温差，探头下仍保留背景对流，不含
+机械载荷和辐射。原步进和连续结果保留为无负载对照。无引线时同步
+改变接触系数和热容维持 5 ms 时间常数，16×16×1 一致热容下合成
+超温时长由 23.658 降到 16.189 ms，无负载为 24.493 ms。粗网格
+可完全漏报，尚未确定空间误差。
