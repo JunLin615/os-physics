@@ -592,3 +592,31 @@ fail there. No physical resolution of this load is implied.
 中点加入时参数约 7/48，右点达 41.667 牛。改成上述近同时事件后，
 一次复算左点峰值仅 6.66e−16 牛。保留二进制输入带来的极小分支，
 并非物理分辨能力。若无法确定分支则保留未决。
+
+### Right contact after 7 s / 7 秒后的右点接触
+
+```sh
+python -Werror -m benchmarks.axial_three_flux --hz 1024 --onset
+```
+
+Continue the face integrals from 7 s with the centre alone loaded,
+checking zero prior right flux correction at the knots. At right
+touch the right free travel beyond the gap equals the translation,
+so the required centre force in N is 0.4 times this excess in nm.
+Use this force to undo the centre temperature transformation. Subtract
+the centre free overlap from the translation plus local compression.
+Solve this scalar zero on the first sign-changing interval, integrating
+the linear correction flux up to the trial time and evaluating the
+detached series there. The centre-only continuation is hypothetical
+beyond touch. It does not predict loads after engagement.
+
+At 128, 256, 512 and 1024 steps/s the right touch delay from 7 s is
+1.64733, 1.64273, 1.64120 and 1.64067 ms. Compare about 15.89 ms on
+the 16-cell BDF interpolant. No time step extrapolation, exclusion of
+earlier hidden pairs or numerical error certificate is assumed.
+
+从 7 秒起只延续中点受力的假设分支。右点刚触时自由超程等于横梁
+平移，乘 0.4 牛每纳米即所需中点力。用该力还原中杆温度，按平移
+加局部压缩等于中杆自由超程定位变号根，步内积分线性修正热流。
+每秒 128 至 1024 步的延迟从 1.64733 到 1.64067 毫秒，16 格 BDF
+插值约 15.89 毫秒。不预测接触后的载荷，未排除更早步内成对过零。
