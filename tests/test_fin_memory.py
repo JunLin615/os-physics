@@ -446,3 +446,35 @@ class InitialProfile(unittest.TestCase):
         for width in (0., .05, .2):
             delta = np.mean(abs(width*u)-abs(.1*u))
             self.assertAlmostEqual(delta, (width-.1)/4)
+
+    def test_derivative_tents_with_sign_change(self):
+        from benchmarks.fin_memory import kernel_slope, centred_slew, integrals
+        alpha, d = 4e-6, .006
+        peak = 6**1.5*np.exp(-1.5)/np.sqrt(4*np.pi)*alpha/d**2
+        decay = alpha*M*M
+        slope = kernel_slope(alpha, d, decay)
+        # Integrate the actual tent derivatives using independent step masses.
+        knots = np.arange(101.)/5
+        bound = centred_slew(np.diff(knots), 1., 2*peak, 2*slope)
+        for fraction in (.2, .5, .8):
+            interior = knots[:-1]+.2*fraction
+            for clock in (1.98, 5.51, 20.):
+                def at(t):
+                    return integrals(np.maximum(clock-t, 0.), d, alpha)[0]
+                first = at(knots[:-1])-at(interior)
+                last = at(interior)-at(knots[1:])
+                # Choose the worst sign independently on each interval.
+                actual = sum(abs(2*(1-fraction)*first-2*fraction*last))
+                # The largest absolute departure may use a chord of either sign.
+                self.assertLessEqual(actual, bound)
+
+    def test_lag_area_reduces_charge(self):
+        t = np.arange(501.)/5
+        runs = [(t, np.zeros_like(t), y) for y in (np.sin(t), -np.sin(t))]
+        options = dict(cells=2, kernel_skew=True, averaged_slew=True, centred=True,
+                       recent=True, lag_s=.2, mismatch_s=.1, dual=True)
+        baseline = cover(runs, **options)
+        tightened = cover(runs, lag_area=True, **options)
+        self.assertGreater(tightened["min_dual_K"], baseline["min_dual_K"])
+        with self.assertRaises(ValueError):
+            cover(runs, lag_area=True)

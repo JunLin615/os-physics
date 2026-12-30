@@ -1317,3 +1317,30 @@ These calculations reuse the scored data.
 错钟。将两个窗按相同相对位置配对，近路差值上界为限速乘窗宽差
 绝对值的四分之一，同宽时此项消失。时变环境导数界在平均后仍成立。
 以上窗宽是假设，不能将瞬时初态界直接移作平均初态界。
+
+### Pair the lag term with the same tents / 滞后项也按分段面积计
+
+Add `--lag-area` to the preceding sensitivity test. The departure
+from the true chord vanishes at each knot, including every suffix cut.
+Integrating this term by parts therefore leaves just the convolution
+with the direct kernel derivative and its exponential delay. Keep the
+existing spike, knot, reflected and old-history charges separately.
+
+Let P bound the direct kernel peak and D bound its derivative as above.
+The two signs of the derivative have combined mass at most 2P and
+sum of maxima at most 2D. Their combined total variation is at most 4D.
+Indeed the lossless density K₀ has a derivative with one positive
+and one negative extremum. Differentiating K=exp(−γt)K₀ gives
+
+    ∫ |K″| ≤ ∫ |K₀″| + γ ∫ |K₀′| + γ ∫ |K′| ≤ 4D₀ + 4γP ≤ 4D,
+
+where D₀ is the lossless derivative bound and P is taken from the
+lossless kernel. Splitting signs preserves the total variation, and
+averaging delays cannot increase the bounds. Use the centred-tent
+calculation with mass 2P and peak parameter 2D. This leaves the sample
+budget coefficient unchanged. The model and data remain as above.
+
+真实示值减去真实弦线的差在每个结点为零，所以分段切点没有这部分
+的边界代价。对直接核分部积分后，将核导数正负部分分别与三角上界
+配对。两者总质量至多 2P，峰值之和至多 2D，总变差至多 4D。指数
+延迟平均不增加这些量。样点误差系数不变，另计坏点、旧段和镜像项。
