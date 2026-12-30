@@ -3813,3 +3813,14 @@ error remains. Compare the same windows, not nodal maxima.
 保留局部双向换热。DOP853 分段同时积分温度、功与测区曝光，反向处分步。
 16、32、48 阶去程 101.07、100.54、100.69 mK，48 阶回程 489.72 mK。
 截断差仍有振荡，仅对照相同时窗和测区，不作为连续域认证。
+
+`python -m benchmarks.platen_clock` repeats each fixed mesh with DOP853,
+instantaneous clipping and triangle edge midpoint products. Subtract
+this reading from the fixed-step result, then compare adaptive P1 with
+the adaptive 32-mode-index reference. The latter difference includes
+modal truncation and time integration residuals. Neither is an error bound.
+
+同网格用 DOP853 与瞬时切分、三角形边中点积矩对照。8 格每程 16 步，
+固定步减自适应去、回程分别 +1.728、−2.456 mK。自适应 P1 再减最高
+32 阶余弦读数分别 +7.372、−64.418 mK。后项仍含模态截断及时间积分
+残差，均非误差界。
