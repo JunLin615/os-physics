@@ -1197,3 +1197,36 @@ agreement does not bound bulk discretization or assembly error.
 用二次迹的峰值、自由接近量下界和最大平均间隙代入上式。允许盒内开闭变化。
 两套固定网格均得到 16.50943396–49.52830189 N，逐次核对存储方程一致。
 此结论不涵盖体离散、装配或真实几何误差。
+
+### Nominal bulk equations / 标称体方程
+
+```sh
+for n in 1 2; do OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_assembly --layers $n; done
+```
+
+Reassemble the coupon with exact subdivisions of the stored lengths,
+ν = 0, E = 70 GPa and uniform 10 K rise. Axial free expansion u₀ uses the
+stored expansion coefficient. The same face coordinates, spring, normal
+and gap profiles are retained. Integrate the linear P2 gradients by the
+tetrahedral moments ∫λᵢλⱼ = V(1+δᵢⱼ)/20 in rational arithmetic.
+Let δ bound the stiffness difference in operator 2-norm by the larger
+of the absolute row and column sums, λ bound stored coercivity from below
+and S denote total spring stiffness. For nominal equilibrium u, test with
+u−u₀. Pointwise pressure p contributes at most p(d−p/k) ≤ k(d₊)²/4
+where d is free excess. Thus
+
+    ‖u−u₀‖ ≤ max(d₊) √(S/(4(λ−δ))).
+
+At u the stored residual is bounded by ‖Kstored u₀−fstored‖ + δ‖u−u₀‖.
+Apply the preceding equilibrium error estimate. Over the entire wedge
+box one run bounded the resulting force change by 0.59 and 3.17 nN for
+one and two layers respectively. This compares two discrete operators
+on the same connectivity. No uncertainty in physical inputs, mesh
+convergence or continuum solution is included.
+
+按已存边长精确等分，以零泊松比、70 GPa、均匀升温 10 K 及存储膨胀系数
+重建标称自由伸长 u₀。保留面坐标、弹簧、法向与间隙。以四面体重心坐标
+二阶矩有理积分，行列绝对和约束刚度差 δ。用标称平衡位移减自由伸长作
+虚位移，按上式界定位移变化，再将存储方程残差传至总力。整盒一层和两层
+算例的力差分别不超过 0.59、3.17 nN。只比较相同连接下的两组离散方程，
+未涵盖物理输入误差、网格收敛或连续体解。

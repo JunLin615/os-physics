@@ -27,7 +27,8 @@ def area_band(traces, displacement_l2_m, depth):
     return [max(0., endpoint(1, 0)), min(1., endpoint(-1, 1))]
 
 
-def audit(subdivisions, depth=10, *, update=None, signs=(1, 1, 1), shape=(4, 2, 1), verify=None):
+def audit(subdivisions, depth=10, *, update=None, signs=(1, 1, 1), shape=(4, 2, 1), verify=None,
+          geometry=None):
     if len(signs) != 3 or any(type(x) is not int or abs(x) > 1 for x in signs):
         raise ValueError("expected three profile coefficients in {-1,0,1}")
     model = coupon()
@@ -72,6 +73,8 @@ def audit(subdivisions, depth=10, *, update=None, signs=(1, 1, 1), shape=(4, 2, 
             ids = list(sorted(tri))
             nodes = ids+[mids[p] for p in combinations(ids, 2)]
             faces.append(nodes)
+        if geometry is not None:
+            geometry(k, f, t, x, cells, edges, faces, spring)
         if verify is not None:
             verify(k, f, t, faces, coords, spring)
         if update is not None:
