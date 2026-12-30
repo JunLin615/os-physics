@@ -2727,3 +2727,38 @@ reference scan only. Python takes physical `beta_edges` in seconds.
 较细网格四个相邻阻尼区间保留总宽分别为 375、250、375、750 Hz，
 其中仍可能换支。幅值容差仅适用于标称扫描。Python 接口的
 `beta_edges` 以秒为单位。
+
+### Registered pulse and time interaction / 固定面域脉冲的时空交互
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for axis in thermal_plane thermal_layers; do
+  python -m benchmarks.fixture_patch_pulse "$axis"
+done
+```
+
+Transfer 100 nJ uniformly from x=16–18 to 18–20 mm on the z=0 face,
+y=0–4 mm, over the first 3 µs. Cool for another 3 µs. Integrate P1
+shape functions on each fitted triangle so the net energy is zero and
+the x moment is 2×10⁻¹⁰ J m on every grid. Each mesh has its own
+equilibrium and unperturbed trajectory. Compare the changes caused by
+the pulse on the same 45 stations and separately track pressure feedback.
+
+At switch-off and final time subtract the spatial change at full dt
+from the spatial change at half dt. With consistent heat capacity,
+2→4 steps and fixed mechanical mesh the interaction in tilt is
+−0.0000385 then +0.0000777 nrad for in-plane thermal refinement.
+Doubling the thermal layers instead gives +0.0001350 then −0.0003233
+nrad. These are differences of synthetic responses. Neither a small net
+energy nor two levels imply convergence. The 20 nrad question stays open.
+
+在 z=0、y=0–4 mm 的面上，前 3 µs 从 x=16–18 mm 向 18–20 mm
+均匀转移 100 nJ，随后冷却 3 µs。在贴合边界的三角形上积分 P1 形函数，
+各网格净能量为零，x 向一阶矩为 2×10⁻¹⁰ J m。每个网格单独重算平衡
+及无扰动轨迹，在同一组 45 个测点比较扰动，并单列压力反馈。
+
+在停热和末时刻，以半时间步时的空间变化减去原时间步时的空间变化。
+一致热容、2→4 步且力学网格固定，面内热网格加密时倾角交互量分别为
+−0.0000385 和 +0.0000777 nrad，厚度层数加倍时为 +0.0001350 和
+−0.0003233 nrad。均为合成响应差，净零能量和两档加密不足以判断收敛，
+20 nrad 仍未决。
