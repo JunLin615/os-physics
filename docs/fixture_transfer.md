@@ -1499,3 +1499,35 @@ spatial error and measurements.
 20 ms 时直接矩阵指数给 112.882 µW 附加散热。2/4/8 步时直接解的
 最大节点时间误差为 1512 / 757 / 376 µK，显著大于同步长改用保护平均
 的变化（4.93 / 4.73 / 4.35 µK）。本对照不含压力变化、空间误差和实测。
+
+## Direct crossing brackets / 直接解过零区间
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_bathstep --intervals 400 --duration-s .004 --steps 4
+```
+
+For the direct fixed-pressure system, inspect all P1 shoe vertices.
+Subtract equilibrium. Temperature acceleration follows the same linear
+homogeneous equation as the deviation, so its capacity norm cannot grow.
+With diagonal capacity C, divide that norm at the left endpoint by √Cᵢ
+to bound |Tᵢ″| by M. Over width h the secant temperature and slope errors
+are at most Mh²/8 and Mh/2 respectively. Isolate strict sign changes
+only with strict monotonicity. Keep possible tangencies, zeros at sample
+times and ambiguous windows unresolved. The two-mode test hides two
+crossings between same-sign endpoints.
+
+固定压力直接解检查全部 P1 鞋面顶点。扣除稳态后，温度二阶导数与偏差
+满足同一齐次线性方程，故其热容范数不增。对角热容 C 下用左端该范数
+除以 √Cᵢ 得 |Tᵢ″| 上界 M。宽 h 内割线温度和斜率偏差分别至多为
+Mh²/8 和 Mh/2。仅在严格单调且严格变号时隔离单根。可能相切、采样
+时刻零值及其他不确定窗口均记未决。双模态测试在同号端点间隐藏两次过零。
+
+The 45 vertices give four isolated upward crossings in the first 4 ms,
+nodes 80, 81, 39, 40 at 540–550, 1110–1120, 2120–2130, 2420–2430 µs
+respectively, with no unresolved intervals. These are floating-point
+matrix exponential estimates on the direct discrete model. They exclude
+roundoff bounds, smoothed feedback and continuum errors.
+
+前 4 ms 的 45 个顶点共检出四次向上过零。节点 80、81、39、40 分别在
+540–550、1110–1120、2120–2130、2420–2430 µs，无未决区间。
+这是直接离散模型的浮点矩阵指数估计，不含舍入界、平滑反馈和连续体误差。
