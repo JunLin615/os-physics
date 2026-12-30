@@ -11,6 +11,7 @@ from os_physics.sensor_log import acceleration_drive
 from .base_factor import _mean
 from .base_matrix import _line
 from .base_probe_mesh import case
+from .base_probe_ritz_clock import histories, ticks, allowances
 from .base_sync import _propagate
 
 
@@ -82,13 +83,22 @@ def audit(K, M, square, modes, solve_mass):
                 nearest_upper_gap_ratio=float(dual[-1]/(square[-1]-shift)))
 
 
-def study(n, count=9, offsets=(0., .01531, .06162), *, check_cut=False):
+def study(n, count=9, offsets=(0., .01531, .06162), *, check_cut=False, per_ms=None):
     data = case([2, 1, 1], "")
     probe = data["relative_probes"]["side"]
     drive = acceleration_drive(data["times_s"], data["acceleration_logs"], 3)
     times = np.array(drive["times_s"])
     tau = probe["readout"]["tau_s"]
+    if per_ms is not None:
+        if type(per_ms) is not int or per_ms <= 0:
+            raise ValueError("positive integer ticks per millisecond required")
+        dt = .001/per_ms
+        ends = ticks(probe["windows_s"], dt)
+        delays = np.arange(-ends.min(), ticks(times, dt)[-1]-ends.max()+1)
+        offsets = dt*delays
     windows = np.asarray(probe["windows_s"])[None]+np.asarray(offsets)[:, None, None]
+    if per_ms is not None:
+        windows = np.clip(windows, times[0], times[-1])  # rounded grid endpoints
     if not np.all((windows >= times[0]) & (windows <= times[-1])):
         raise ValueError("delay exceeds drive record")
     M, K, load, read = assemble(n)
@@ -108,8 +118,12 @@ def study(n, count=9, offsets=(0., .01531, .06162), *, check_cut=False):
     forcing = -load @ np.asarray(drive["support_m_s2"]).T
     force = forcing.T @ modes
     decay = data["mass_per_s"]+data["stiffness_s"]*square
-    area = _propagate(square, read @ modes, force, times, windows.ravel(), decay,
-                      tau, False, integrate=True)
+    if per_ms is None:
+        area = _propagate(square, read @ modes, force, times, windows.ravel(), decay,
+                          tau, False, integrate=True)
+    else:
+        history = histories(square, read @ modes, force, times, decay, tau, [count], dt)
+        area = history[ends+delays[:, None, None], 0]
     means = (np.diff(area.reshape(windows.shape))/np.diff(windows))[:, :, 0]
     # Remove retained components before the static solve to avoid
     # subtracting nearly equal scalar compliances.
@@ -140,7 +154,16 @@ def study(n, count=9, offsets=(0., .01531, .06162), *, check_cut=False):
     amplitudes = read_norm*np.sqrt(energy2)
     local = window_bounds(windows, times[:-1], amplitudes, omitted,
                           data["mass_per_s"], data["stiffness_s"])
-    return dict(cut_check=report, n=n, dofs=len(read), count=count, first_Hz=float(np.sqrt(square[0])/(2*np.pi)),
+    extra_fields = {}
+    if per_ms is not None:
+        retained = allowances(square, read @ modes, force, np.diff(ends)[:, 0]*dt, dt)
+        # The correction is a sum of filtered ramps and steps. Their second
+        # derivatives away from a knot do not bound a window crossing that
+        # knot. Instead take the endpoint difference of first derivatives.
+        slope = abs(read @ static[:, 1:]).sum()+abs(read @ lagged[:, 1:]).sum()/tau
+        allowance = retained.sum(axis=1)+2*slope/(np.diff(ends)[:, 0]*dt)*dt**2/8
+        extra_fields.update(interpolation_m=allowance.tolist())
+    return dict(**extra_fields, cut_check=report, n=n, dofs=len(read), count=count, first_Hz=float(np.sqrt(square[0])/(2*np.pi)),
                 offsets_s=list(offsets), predicted_m=means.tolist(), correction_m=correction.tolist(),
                 corrected_m=(means+correction).tolist(), remainder_m=float(amplitudes.sum()),
                 first_omitted_Hz=float(np.sqrt(omitted)/(2*np.pi)), window_bound_m=local.tolist())
