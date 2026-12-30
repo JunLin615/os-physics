@@ -3459,3 +3459,27 @@ for band in (0, 1e-6, 1e4):
         print(band, key, np.sum([r[key]["near_peak"]["volume_inner_outer_m3"] for r in rows], axis=0))
 PY
 ```
+
+### Stress at a fixed material point / 固定材料点应力
+
+For thermal_overlap with mechanics add named stress_points. Each
+entry needs a zero-based target tetrahedron cell and point_m in the
+undeformed mesh frame. At a shared boundary request each mechanical
+side separately. The closed-cell membership and P1 source interpolation
+use exact rational arithmetic on represented coordinates and nodal
+values. No snapping is used. All containing source tetrahedra must agree.
+The resulting temperature rise is rounded to float. Displacement gradients,
+stress and invariants use floating arithmetic. The six stress components
+are xx, yy, zz, xy, yz, zx in Pa. A point sample makes no peak claim.
+
+```sh
+python -Werror -m benchmarks.material_stress
+python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin),stress_points={"center":{"cell":0,"point_m":[.01,.005,.005]}})))' < examples/thermal_solid.json |
+  os-physics - --fields mechanics/stress_points/center
+```
+
+给含 mechanics 的 thermal_overlap 增加具名 stress_points。每点给出从零
+计数的目标四面体 cell 和未变形网格坐标 point_m。在共享边界上分侧指定
+力学单元。按所存坐标与节点温度的有理值判定闭单元归属并做一次温度插值，
+不吸附到边界。所有覆盖点的源单元必须给出相同温升。温升转浮点后计算
+位移梯度、应力和不变量。六分量顺序同上，单位 Pa。固定点不代表峰值。
