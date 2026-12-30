@@ -5149,3 +5149,29 @@ of the box and chart, independent of the chosen deposit or work magnitude.
 组合，以前两权和总和确定第三权，检验三阶矩。每片只报首次排除，单列
 秩亏和未决。所存系数视为精确值，只核对方向盒与轨迹是否兼容，未约束
 实际沉积点或功的大小。
+
+### How much work can the histories share? / 两条历程最多能共有多少功？
+
+```sh
+python -Werror -m benchmarks.shoe_work_overlap ../insulated.json ../shifted.json
+```
+
+Use the same four-leg reports. Read seed_overlap and final_overlap.
+Within each source bin and shoe material point, let each piece divide its
+combined shoe and platen heat arbitrarily among compatible pieces on the
+other run. Compare closed interval intersection, positive-length overlap,
+and positive overlap with identical ordered face nodes. A bipartite
+maximum flow limits each piece to its own energy even when many cuts
+cross it. Every allowed pair can carry more than the full reference
+total. Check the result against the capacity of the residual reachable
+cut in exact arithmetic. Pairs give one allocation, which need not be
+unique. The two unmatched amounts in joules are computed before rounding
+for display. This relaxation ignores rates, direction, and inherited
+state. Equal face nodes do not imply equal positions or valid pairing.
+
+同一四段报告，分别看初始与最终历程。只在同源格、同鞋材点内允许
+任意拆分两体合计热量。两片依次要求时段闭交、正长交、正长交且面
+节点顺序相同。二分图最大流限制每片总分配量，任意一对的边容量均
+超过参考总功。按残余网络可达割的容量有理复核。输出一组分配与
+两侧各自的剩余焦耳数，先算差再转浮点。分配可以不唯一。放松了
+流率、方向及继承状态，面节点相同也不能推出位置相同或配对有效。
