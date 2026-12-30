@@ -79,3 +79,61 @@ def normal(reference_yz_m, shoe_faces, shoe_xyz_m, platen_faces, platen_xyz_m, k
     return dict(reference_m2=float(ref.sum()), uncovered_m2=float(np.maximum(0., ref-covered).sum()),
                 active_m2=float(active), compression_N=float(force_a.sum()),
                 shoe_N=force_a.tolist(), platen_N=force_b.tolist())
+
+
+def crossings(platen_xyz_m, faces, point_xyz_m, duration_s):
+    """Partition one affine vertex step by projected partner and x contact.
+
+    Two endpoint arrays include clearance. Requires a conforming, injective
+    yz chart throughout. Use the first incident triangle on a shared edge.
+    Floating polynomial roots give candidate times, not verified enclosures.
+    """
+    from .overlap import _cross
+
+    x, q, ids = np.asarray(platen_xyz_m, float), np.asarray(point_xyz_m, float), np.asarray(faces)
+    if (x.ndim != 3 or x.shape[0] != 2 or x.shape[2] != 3 or q.shape != (2, 3)
+            or not np.isfinite(x).all() or not np.isfinite(q).all()
+            or ids.ndim != 2 or ids.shape[1] != 3 or not len(ids) or ids.dtype.kind not in "iu"
+            or ids.min() < 0 or ids.max() >= x.shape[1] or not 0. < duration_s < np.inf):
+        raise ValueError("two finite endpoint states, positive duration and valid faces required")
+
+    def determinant(a, b):
+        da, db = a[1]-a[0], b[1]-b[0]
+        return np.array([_cross(a[0], b[0]), _cross(a[0], db)+_cross(da, b[0]), _cross(da, db)])
+
+    def roots(coeff):
+        return [float(r.real) for r in np.polynomial.polynomial.polyroots(coeff)
+                if r.imag == 0. and 0. < r.real < 1.]
+
+    knots = {0., 1.}
+    data = []
+    for f in ids:
+        v = x[:, f]-q[:, None]
+        a, b, c = v[:, :, 1:].transpose(1, 0, 2)
+        area = determinant(b-a, c-a)
+        if min(np.polynomial.polynomial.polyval(t, area)
+               for t in [0., 1., *roots([area[1], 2*area[2]])]) <= 0.:
+            raise ValueError("projected face degenerates or turns inside out during step")
+        bary = np.array([determinant(b, c), determinant(c, a), determinant(a, b)])
+        depth = np.zeros(4)
+        for w, (start, stop) in zip(bary, v[:, :, 0].T):
+            knots.update(roots(w))
+            depth -= np.convolve(w, [start, stop-start])
+        knots.update(roots(depth))
+        data.append((bary, depth))
+    intervals = []
+    points = sorted(knots)
+    for left, right in zip(points, points[1:]):
+        t = (left+right)/2
+        owner, active = None, False
+        for i, (bary, depth) in enumerate(data):
+            if np.all(bary @ [1., t, t*t] >= 0.):
+                owner = i
+                active = bool(np.polynomial.polynomial.polyval(t, depth) > 0.)
+                break
+        if intervals and (intervals[-1]["face"], intervals[-1]["active"]) == (owner, active):
+            intervals[-1]["end_s"] = float(right*duration_s)
+        else:
+            intervals.append(dict(start_s=float(left*duration_s), end_s=float(right*duration_s),
+                                  face=owner, active=active))
+    return intervals
