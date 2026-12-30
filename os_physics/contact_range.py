@@ -1,6 +1,6 @@
 """Exact contact sign tests on a straight six-node triangular face."""
 from fractions import Fraction as Q
-from itertools import combinations
+from itertools import combinations, product
 from numbers import Integral, Number
 
 
@@ -44,6 +44,12 @@ def contact_range(approach_m, gap_m, *, node_error_m=0, gap_error_m=0):
     vertex A,B,C then midpoint AB,AC,BC order. The gap is spatially constant.
     Positive excess denotes compression. No equilibrium is solved here.
     """
+    pairs = _envelopes(approach_m, gap_m, node_error_m, gap_error_m)
+    bounds = [(_range(low)[0], _range(high)[1]) for low, high in pairs]
+    return min(a for a, b in bounds), max(b for a, b in bounds)
+
+
+def _envelopes(approach_m, gap_m, node_error_m, gap_error_m):
     values = tuple(map(_ratio, approach_m))
     if isinstance(node_error_m, Number):
         node_error_m = [node_error_m]*6
@@ -52,27 +58,60 @@ def contact_range(approach_m, gap_m, *, node_error_m=0, gap_error_m=0):
     if len(values) != 6 or len(errors) != 6 or min(*errors, tolerance) < 0:
         raise ValueError("need six values and nonnegative error radii")
     if not any(errors):
-        low, high = _range(values)
-    else:
-        # Vertex shapes change sign at barycentric coordinate 1/2.
-        # On each subtriangle both envelopes are quadratic.
-        points = ((4, 0, 0), (0, 4, 0), (0, 0, 4),
-                  (2, 2, 0), (2, 0, 2), (0, 2, 2))
+        yield ([v-gap-tolerance for v in values], [v-gap+tolerance for v in values])
+        return
+    # Vertex shapes change sign at barycentric coordinate 1/2.
+    # On each subtriangle both envelopes are quadratic.
+    points = ((4, 0, 0), (0, 4, 0), (0, 0, 4),
+              (2, 2, 0), (2, 0, 2), (0, 2, 2))
 
-        def envelope(point, sign):
-            shape = [i*(i-2) for i in point]
-            shape.extend(2*i*j for i, j in combinations(point, 2))
-            return sum(w*v+sign*abs(w)*e for w, v, e in zip(shape, values, errors))/8
+    def envelope(point, sign):
+        shape = [i*(i-2) for i in point]
+        shape.extend(2*i*j for i, j in combinations(point, 2))
+        return sum(w*v+sign*abs(w)*e for w, v, e in zip(shape, values, errors))/8
 
-        bounds = []
-        for ids in ((0, 3, 4), (1, 3, 5), (2, 4, 5), (3, 4, 5)):
-            corners = [points[i] for i in ids]
-            mids = [tuple((x+y)//2 for x, y in zip(a, b))
-                    for a, b in combinations(corners, 2)]
-            for sign in (-1, 1):
-                bounds.append(_range([envelope(t, sign) for t in corners+mids]))
-        low, high = min(a for a, b in bounds), max(b for a, b in bounds)
-    return low-gap-tolerance, high-gap+tolerance
+    for ids in ((0, 3, 4), (1, 3, 5), (2, 4, 5), (3, 4, 5)):
+        corners = [points[i] for i in ids]
+        mids = [tuple((x+y)//2 for x, y in zip(a, b))
+                for a, b in combinations(corners, 2)]
+        yield ([envelope(t, -1)-gap-tolerance for t in corners+mids],
+               [envelope(t, 1)-gap+tolerance for t in corners+mids])
+
+
+def contact_envelope(approach_m, gap_m, *, depth, node_error_m=0, gap_error_m=0):
+    """Enclose P2 contact fraction and mean compression under bounded errors.
+
+    Same six-node order and radii as contact_range. Integrate pointwise
+    envelopes on equal sign regions. Individual extrema at different points
+    need not share a single perturbation. No equilibrium is recomputed.
+    """
+    values = tuple(map(_ratio, approach_m))
+    if isinstance(node_error_m, Number):
+        node_error_m = [node_error_m]*6
+    errors = tuple(map(_ratio, node_error_m))
+    pairs = list(_envelopes(values, gap_m, errors, gap_error_m))
+    rows = []
+    for low, high in pairs:
+        lower = contact_moments(low, 0, depth=depth)
+        upper = lower if low == high else contact_moments(high, 0, depth=depth)
+        rows.append((lower, upper))
+
+    def band(key):
+        return tuple(sum(row[i][key][i] for row in rows)/len(rows) for i in (0, 1))
+
+    lo, hi = band("mean_m")
+    if any(errors[:3]):
+        # The signed mean only depends on edge nodes. The positive part
+        # dominates it. For the upper end use convexity in the three
+        # vertices and monotonicity in the three edge values.
+        gap = _ratio(gap_m)
+        dg = _ratio(gap_error_m)
+        lo = max(lo, sum(x-e for x, e in zip(values[3:], errors[3:]))/3-gap-dg)
+        vertices = [{v-e, v+e} for v, e in zip(values[:3], errors[:3])]
+        edges = tuple(x+e for x, e in zip(values[3:], errors[3:]))
+        hi = min(hi, max(contact_moments(corner+edges, gap-dg, depth=depth+1)["mean_m"][1]
+                         for corner in product(*vertices)))
+    return dict(fraction=band("fraction"), mean_m=(lo, hi))
 
 
 def _children(coefficients):
