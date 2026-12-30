@@ -41,7 +41,61 @@ def _exponential(x):
     return _decay(x)
 
 
-def _range(terms, shape):
+def _dual_upper(panels, shape):
+    """Mass and centroid dual for a piecewise linear upper envelope."""
+    a, b, ceiling = shape
+    width = b-a
+    top = max(max(u, v) for x, y, u, v in panels)
+    scale = top-min(min(u, v) for x, y, u, v in panels)
+    if not scale:
+        return top
+
+    # Find a useful affine line on dimensionless coordinates. For fixed
+    # slope, choose an intercept leaving unit mass above the line. Raising
+    # the slope favours earlier times. Ties or a clipped search can only
+    # spoil optimality: no floating calculation is used to certify the line.
+    rows = [(float(x/width), float(y/width), float((u-top)/scale),
+             float((v-top)/scale)) for x, y, u, v in panels]
+    target = float(1/(ceiling*width))
+    low, high = -8., 8.
+    for _ in range(20):
+        slope = (low+high)/2
+        edges = [(x, y, u-slope*x, v-slope*y) for x, y, u, v in rows]
+        left = min(min(u, v) for x, y, u, v in edges)
+        right = max(max(u, v) for x, y, u, v in edges)
+        for _ in range(24):
+            level = (left+right)/2
+            mass = moment = 0.
+            for x, y, u, v in edges:
+                if u <= level and v <= level:
+                    continue
+                if u <= level:
+                    x += (y-x)*(level-u)/(v-u)
+                elif v <= level:
+                    y -= (y-x)*(level-v)/(u-v)
+                mass += y-x
+                moment += (y-x)*(x+y)/2
+            if mass > target:
+                left = level
+            else:
+                right = level
+        if moment > 0:
+            low = slope
+        else:
+            high = slope
+
+    # Integral of (u + (v-u)t)_+ over [0,1] is a trapezoid or a triangle.
+    alpha, beta = top+scale*Q(level), scale*Q(slope)/width
+    bound = alpha
+    for x, y, u, v in panels:
+        lo, hi = sorted((u-alpha-beta*x, v-alpha-beta*y))
+        if hi > 0:
+            area = (hi+lo)/2 if lo >= 0 else hi**2/(2*(hi-lo))
+            bound += ceiling*(y-x)*area
+    return bound
+
+
+def _range(terms, shape, *, centroid=False):
     a, b, ceiling = shape
     grouped = {}
     for c, k, cut in terms:
@@ -56,7 +110,7 @@ def _range(terms, shape):
         return result
 
     if a == b:
-        return value(a)
+        return (value(a), value(a)) if centroid else value(a)
     cuts = {a+(b-a)*i/32 for i in range(33)}
     curvature = Q()
     for c, k, cut in terms:
@@ -69,8 +123,12 @@ def _range(terms, shape):
     slope = (sum(value(b))-sum(value(a)))/(2*(b-a))
     nodes = [(x, _add(value(x), _point(-slope*x))) for x in sorted(cuts)]
     panels = []
+    upper, negative = [], []
     for (x, left), (y, right) in zip(nodes, nodes[1:]):
         pad = curvature*(y-x)**2/8
+        if centroid:
+            upper.append((x, y, left[1]+pad, right[1]+pad))
+            negative.append((x, y, pad-left[0], pad-right[0]))
         panels.append((min(left[0], right[0])-pad, max(left[1], right[1])+pad, (y-x)*ceiling))
 
     def fill(i):
@@ -83,7 +141,10 @@ def _range(terms, shape):
                 return total
         raise ValueError("insufficient pulse support")
 
-    return fill(0), fill(1)
+    old = fill(0), fill(1)
+    if not centroid:
+        return old
+    return old, (-_dual_upper(negative, shape), _dual_upper(upper, shape))
 
 
 def _budget(rows, index, gate):
@@ -203,11 +264,14 @@ def exposures(capacity, initial, segments, spec, controls, output):
             independent = _add(independent, _mul(box, _point(gain)))
         grouped += abs(gain)*sum(_budget(rows, i, gate) for rows in combined)
         radius = min(grouped, adjoint[i])
-        lo, hi = _add(_range(terms, shape), (-radius, radius))
-        joint = max(lo, independent[0]), min(hi, independent[1])
+        panel, dual = _range(terms, shape, centroid=True)
+        lo, hi = _add(panel, (-radius, radius))
+        old = max(lo, independent[0]), min(hi, independent[1])
+        joint = max(old[0], dual[0]-radius), min(old[1], dual[1]+radius)
         if joint[0] > joint[1]:
             raise ArithmeticError("inconsistent partial window ranges")
         output[i]["window_J_s"] = dict(joint=list(_outward(joint)), separate=list(_outward(independent)),
+                                       panel_joint=list(_outward(old)),
                                        grouped_upper=_outward((0, grouped))[1],
                                        adjoint_upper=_outward((0, adjoint[i]))[1],
                                        residual_upper=_outward((0, radius))[1])

@@ -33,3 +33,12 @@ def partial(*, coupled=False):
             K[1][1] += h
             K[0][1] = K[1][0] = -h
     return data
+
+
+def consistent():
+    """Off-diagonal capacity and a longer second segment, same two pulses."""
+    data = partial(coupled=True)
+    data["capacity_J_K"] = [[1, 2**-15], [2**-15, 1]]
+    data["segments"][1]["duration_s"] = 1.5
+    data["mode_references"]["difference"]["windows_s"][1] = [.375, 1.25]
+    return data
