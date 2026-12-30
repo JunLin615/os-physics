@@ -40,6 +40,9 @@ class Traction:
     def evaluate(self, pressure, trial, *, commit=False):
         p = self.N @ pressure
         t = self.N @ trial
+        return self.sample(p, t, commit=commit)
+
+    def sample(self, p, t, *, commit=False, partner=None):
         cap = self.mu*np.maximum(0., p)
         if self.old is None:
             stress = t.copy()
@@ -64,6 +67,12 @@ class Traction:
             self.old = p, t, stress
         weighted = self.N.T*self.weight
         normal = weighted @ np.maximum(0., p)
+        if partner is not None:
+            partner["reaction_N"] = (partner["shape"].T @
+                                     (self.weight[:, None]*np.column_stack([np.maximum(0., p), -stress])))
+            partner["signed_Pa"] = p
+            partner["trial_Pa"] = t
+            partner["shear_Pa"] = stress
         return normal, dict(nodal_N=(weighted @ stress).tolist(),
                             force_N=(self.weight @ stress).tolist(),
                             closed_m2=float(self.weight[p > 0].sum()))

@@ -114,3 +114,61 @@ through-thickness thermal gradients and reversible thermoelastic heating.
 
 10 µ/K 工况压紧力较大，滑移较短，摩擦功反而较小。三条合成历程均曾
 配对超限。仅供小位移敏感性对照，忽略厚向温差与可逆热弹性热源。
+
+## Moving mechanical partners · 更新力学配对
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_strip_partner
+python -Werror -m unittest test_shoe_strip_partner
+```
+
+In `stroke`, use `repartner=True` with an elastic platen, fixed force
+points and sampled normals. At each equilibrium iterate, project shoe
+material samples along x onto the current P1 platen. The function
+`os_physics.contact_partner.locate` takes reference yz, counterclockwise
+faces, current yz and projected points in metres. It returns interpolation
+rows M and face indices on a conforming one-to-one chart. Shared edges
+count once. An off-chart sample rejects the step, including during iteration.
+
+在 stroke 中使用弹性平板、固定力积分点、采样法向及 repartner=True。
+每次平衡迭代沿 x 将垫块材料点投影至变形后的线性平板。locate 输入参考
+yz、逆时针三角形、现态 yz 和投影点，坐标单位米，返回一一映射相容网格
+上的插值行 M 与面号。共边仅计一次，迭代中有点越界也会拒绝该步。
+
+Let N denote the shoe row, v the platen motion including support
+motion and u the shoe displacement. Compute pressure from
+(Nu−Mv)ₓ minus clearance. Shear trial is −kₜ(Nu−Mv)ᵧ𝓏, equivalently
+−kₜ(M−N) applied to reference yz. Accumulate increments in this
+material chart. Keep the returned shear at each shoe point even across
+platen triangles. Reset on separation. Apply opposite forces by N and M
+respectively. The partner block stores actual sampled fields. Original
+nodal pressure and trial fields and the clipping comparison remain
+fixed-pair diagnostics. The force law uses fixed axes, small strain and
+piecewise affine pressure and trial between endpoints. It excludes
+normal rotation, chart exit and general large-strain contact.
+
+N 为垫块插值行，v 含平板运动与支承运动，u 为垫块位移。法向压入量取
+Nu−Mv 的 x 分量减间隙，切向试应力为其 yz 分量乘 −kₜ，等价于参考 yz
+乘 −kₜ(M−N)。在该材料坐标系累积增量，跨平板三角形保留垫块点的
+返回剪应力，开离时清零。反向载荷分别按 N、M 分配。实际采样场见
+partner，旧节点压力、试应力与裁切对照仍是固定配对诊断。采用小应变、
+固定轴及端点间线性压力和试应力。未处理法向转动、越界及一般大应变接触。
+
+With 168 points, sampled normal forces and no thermal load, the final
+compression changes from 2.50114 to 2.49254 N even without a triangle
+change. In a separate 12-point crossing control, cut along y−z=10 µm,
+advance 0.5 µm further in x toward the shoe, translate by 20 µm in y
+and return. Six samples change triangles each way, three under positive
+pressure at both ends. Removing the extra compression leaves zero
+closed-to-closed changes. Using the original 168-point partition at
+6 µm shift instead rejects six off-chart samples. These synthetic controls
+retain the original offset warning. They test history transfer and force
+balance, with spatial and time errors unresolved.
+
+168 点采样法向、无热载荷下，虽无跨面，末压紧力仍从 2.50114 变成
+2.49254 N。另以 12 点在 y−z=10 µm 切分，向垫块多压入 0.5 µm，
+沿 y 平移 20 µm 再回程。每程 6 点跨面，其中 3 点两端均承压。去掉
+附加压入则没有两端均承压的跨面点。原 168 点分区横移 6 µm 时 6 点
+越界，拒绝计算。合成对照保留原配对警示，仅核对历史传递与力平衡，
+时空误差未决。

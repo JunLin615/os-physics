@@ -25,7 +25,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
            fraction=1., slope_W_KN=.01, tolerance_K=1e-14,
            shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False, exchange_order=None,
            rock_rad=None, restart=None, final_rise_K=None, path_rise_K=None,
-           force_fronts=None, sample_normal=False, platen=None, sheet_path_K=None):
+           force_fronts=None, sample_normal=False, platen=None, sheet_path_K=None, repartner=False):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -92,6 +92,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         if (platen is None or not plate.sheet or sheet_path_K is None
                 or len(sheet_path_K) != len(shifts_m)):
             raise ValueError("provide one sheet field per step for an expanding platen")
+    if repartner and (not sample_normal or platen is None):
+        raise ValueError("re-pairing requires sampled normals and an elastic platen")
     if sample_normal and force_fronts is None:
         raise ValueError("normal sampling requires fixed material points")
     if force_fronts is not None:
@@ -154,7 +156,19 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             pressure = patch["kn_Pa_m"]*(relative[:, 0]-patch["gap_m"])
             tangent = relative[:, 1:]
             trial = -patch["kt_Pa_m"]*tangent
-            if force_fronts is not None:
+            if repartner:
+                from os_physics.contact_partner import locate
+                # Project along x in the current chart. The tangential
+                # spring measures travel in reference material coordinates.
+                moving = support+[lifts_m[index], shift, 0.]+plate.u[plate.nodes]
+                moving[:, 0] += rock_rad[index]*(yz[:, 1]-.005)
+                N = traction.N
+                M, owner = locate(yz, local, yz+moving[:, 1:], N @ (yz+u.reshape(-1, 3)[nodes, 1:]))
+                partner = dict(shape=M, face=owner, material_yz_m=M @ yz)
+                pp = N @ pressure+patch["kn_Pa_m"]*((N-M) @ moving[:, 0])
+                tt = -patch["kt_Pa_m"]*(N @ tangent+(N-M) @ moving[:, 1:])
+                sampled, shear = traction.sample(pp, tt, partner=partner)
+            elif force_fronts is not None:
                 sampled, shear = traction.evaluate(pressure, trial)
             elif restart is not None:
                 shear = remesh(source["yz_m"], source["local_faces"],
@@ -199,7 +213,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                 heat_error = float(np.max(abs(target-rise)))
             error = float(np.max(abs(residual[free]), initial=0.))
             if platen is not None:
-                reaction = plate.residual(forces[nodes])
+                shoe_force = -partner["reaction_N"] if repartner else forces[nodes]
+                reaction = plate.residual(shoe_force)
                 error = max(error, float(np.max(abs(reaction.ravel()[plate.free]))))
             errors.append(error)
             if error <= tolerance_N and heat_error <= tolerance_K:
@@ -212,7 +227,9 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                 u[free] -= relaxation*solve(residual[free])
             if durations_s is not None:
                 rise += relaxation*(target-rise)
-        if force_fronts is not None:
+        if repartner:
+            traction.sample(pp, tt, commit=True)
+        elif force_fronts is not None:
             traction.evaluate(pressure, trial, commit=True)
         elif restart is None and ramp and durations_s is None:
             shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level,
@@ -231,7 +248,10 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                     signed_Pa=pressure.tolist(), trial_Pa=trial.tolist(),
                     structure=solid._fields(body["frame"], x, K, free, field_records, u, residual))
         if platen is not None:
-            row["platen"] = plate.report(forces[nodes])
+            row["platen"] = plate.report(shoe_force)
+        if repartner:
+            row["partner"] = {name: v.tolist() for name, v in partner.items()}
+            row["partner"]["area_m2"] = traction.weight.tolist()
         if force_fronts is not None:
             exact = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
             row.update(sample_normal=sample_normal, samples=len(traction.weight),
