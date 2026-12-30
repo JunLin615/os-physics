@@ -24,17 +24,28 @@ def _project(source, detector, axial, transverse, gain):
         raise ValueError("use thickness fractions in [0,1]")
     if min(axial, transverse) < 1:
         raise ValueError("require positive mode counts")
-    lo, hi = STRIP
-    # Odd lateral cosines. Mean over the strip and heat-flux coefficients.
-    y = np.pi*np.arange(1., transverse+1, 2.)
-    mean = (np.sin(hi*y)-np.sin(lo*y))/((hi-lo)*y)
-    weights = -4*2e6*.01*mean/y**2
+    y, weights = _strip_weights(transverse)
     modes = np.arange(axial)+.5
     lam = y[:, None]**2+(np.pi*modes)**2
     # The signs of the half-integer sine basis at x=L cancel between
     # source and sensor. A uniform outer layer adds one sinc per average.
     shape = np.sinc(source*modes)*np.sinc(detector*modes)
     response = 2*.01/10*(gain(lam)/lam) @ shape
+    radius = _radius(source, detector, axial, transverse, weights)
+    return dict(rise_K=float(weights @ response), radius_K=radius)
+
+
+def _strip_weights(transverse):
+    lo, hi = STRIP
+    # Odd lateral cosines. Mean over the strip and heat-flux coefficients.
+    y = np.pi*np.arange(1., transverse+1, 2.)
+    mean = (np.sin(hi*y)-np.sin(lo*y))/((hi-lo)*y)
+    weights = -4*2e6*.01*mean/y**2
+    return y, weights
+
+
+def _radius(source, detector, axial, transverse, weights, *, parseval=False):
+    lo, hi = STRIP
     # Dropped axial terms decay at least as 1/(j+1/2)^2. Each nonzero
     # thickness adds another inverse power. Sum by a midpoint integral.
     layers = [f for f in (source, detector) if f]
@@ -42,7 +53,12 @@ def _project(source, detector, axial, transverse, gain):
     tail_x = 2*.01/10*abs(weights).sum()/(np.pi**2*power*axial**power*np.prod(np.pi*np.array(layers)))
     # |sinc| <= 1. Use the full surface steady impedance <= L/(k*y).
     tail_y = 8*2e6*.01**2/(3*10*np.pi**4*(hi-lo)*transverse**3)
-    return dict(rise_K=float(weights @ response), radius_K=float(tail_x+tail_y))
+    if parseval and source and detector:
+        # Cauchy-Schwarz for the two layers in the fixed/free sine basis.
+        # Bound omitted lateral indices by all integers > transverse.
+        cap = 8*2e6*.01**2/(4*10*np.pi**5*(hi-lo)*np.sqrt(source*detector)*transverse**4)
+        tail_y = min(tail_y, cap)
+    return float(tail_x+tail_y)
 
 
 def model(nx, ny, modes=64, cells=1):

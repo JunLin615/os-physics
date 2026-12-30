@@ -424,3 +424,39 @@ unresolved. This example gives no general convergence rate.
 −0.01345 和 −0.01418 µK，单轴变化量绝对值却都超过 14.6 µK。
 两点混合差均约 −0.000303 µK。对角网格与光滑中心估计的差小于
 0.0851 µK 截断半径，误差符号未决。本例不提供一般收敛阶。
+
+### Does the absolute error grow? / 绝对误差是否增大？
+
+The same command also reports `parseval_radius_K`. The original
+witness radius above uses a surface bound. For positive relative
+thickness f the unit-integral layer has squared norm 1/f. Parseval in
+the orthonormal fixed/free sine basis gives
+Σ sinc²(fm) = 1/(2f), with m positive half integers and normalized
+sinc. Cauchy–Schwarz bounds the sum of absolute source/sensor products
+by 1/(2√(fg)) for thicknesses f,g. Replacing each modal denominator
+by (πn)² and summing n⁻⁵ over integers above N gives a lateral bound
+8 G L²/(4 k π⁵ w √(fg) N⁴) with gradient G = 2×10⁶ W/m³,
+L = 0.01 m, k = 10 W/(m K), w = 0.4. Keep the smaller lateral
+bound and the original axial tail. Combine full and half depth
+bounds with absolute coefficients.
+
+同一命令还输出 parseval_radius_K。上文原始见证半径用表面界。相对
+厚度 f 为正时，单位积分层平方范数为 1/f。对定温/绝热正交归一正弦
+基用 Parseval 等式，正半整数 m 上归一化 sinc(fm) 平方和为 1/(2f)。
+用柯西不等式，厚度 f、g 的源和探头系数乘积绝对值之和至多
+1/(2√(fg))（略去共同的归一化因子）。模态分母以下界 (πn)² 代入，
+对大于 N 的整数求 n⁻⁵ 的和，横向尾界如上。保留较小横向界，轴向
+尾界不变。全层和半层按系数绝对值合成。
+
+At 4096 × 256 the new radius is 0.009384 µK. All four diagonal
+errors are negative. For each witness use the **same** smooth value s
+in both errors. The function |fine−s| − |coarse−s| is monotone
+between and constant outside the two readings, so its extrema occur
+at interval endpoints. The absolute errors increase by 0.01345 and
+0.01418 µK despite unchanged decisions. This excludes floating-point
+and model uncertainty.
+
+4096 × 256 时新半径为 0.009384 µK，四个对角误差均为负。每个见证的
+两个误差共用同一光滑值 s。|细−s| − |粗−s| 在两读数之间单调，之外
+为常数，故区间两端足以求极值。判定未变，绝对误差却分别增加
+0.01345 和 0.01418 µK。未含浮点及模型不确定性。

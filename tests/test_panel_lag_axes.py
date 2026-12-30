@@ -1,6 +1,7 @@
 import unittest
 
-from benchmarks.panel_lag_axes import axes, patch
+from benchmarks.panel_lag_axes import axes, patch, refine
+from benchmarks.panel_layer_strip import _radius, _strip_weights, layer
 from benchmarks.panel_lag_grid import compare
 
 
@@ -23,3 +24,27 @@ class LagAxes(unittest.TestCase):
             with self.assertRaises(ValueError):
                 axes(x, y, 5, .75)
         self.assertIn("unresolved", patch(dict(unresolved="empty"), 30, 20, 5))
+
+    def test_shared_reference(self):
+        d = refine(32, 20, 8, .33, .477, 6, 512, 128)
+        self.assertLess(d["parseval_radius_K"], d["witness"]["trials"][0]["radius_K"])
+        for i, row in enumerate(d["changes"]):
+            lo, hi = row["absolute_error_change_K"]
+            for f in (-1., -.2, 0., .5, 1.):
+                def err(j):
+                    return abs(d["grids"][j]["trials"][i]["difference_K"]+f*d["parseval_radius_K"])
+                self.assertLessEqual(lo-1e-15, err(-1)-err(0))
+                self.assertLessEqual(err(-1)-err(0), hi+1e-15)
+
+    def test_layer_tail(self):
+        for n in (31, 32):
+            _, weights = _strip_weights(n)
+            for a, b in ((0., .1), (.2, .3)):
+                old = layer(.1, a, b, 512, n)
+                new = _radius(a, b, 512, n, weights, parseval=True)
+                if a:
+                    self.assertLess(new, old["radius_K"])
+                else:
+                    self.assertEqual(new, old["radius_K"])
+                ref = layer(.1, a, b, 1024, 256)
+                self.assertLess(abs(old["rise_K"]-ref["rise_K"]), new+ref["radius_K"])
