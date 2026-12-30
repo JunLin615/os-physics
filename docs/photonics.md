@@ -1503,3 +1503,23 @@ the storage enclosure. Shared final ranges for bath pairs (4,4) and
 取界，分别用系数下端和上端生成逐点包络。共用波形先合并同一相对
 时刻的核，再用曲率和二阶矩取界，最后与储能界求交。两组不同浴速率
 下的共用末温差界如上，不保证端点可达。
+
+### Floating slot propagation / 分时段浮点传播
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.beam_pair_roundoff`.
+These are synthetic controls with capacities 1 and 2 J/K and pulses
+of 1 and 2 J. For each relative half-second support the center schedule
+powers the middle two eighth-second slots and the edge schedule the
+other two. Propagate each slot by an augmented 3×3 matrix exponential.
+Compare against modal_difference_K at the stored binary endpoints.
+With NumPy 2.6.0 and SciPy 1.18.1 here, 36/54 binary results were
+strictly inside, eight equalled an endpoint and ten were outside.
+All 54 independent 70-digit calculations were inside the closed
+bounds. The largest absolute binary discrepancy against that calculation
+was below 3.63e−16 K. This numerical comparison does not certify expm.
+
+合成对照热容为 1、2 J/K，两脉冲各 1、2 J。在各自半秒支撑区间内，
+居中方案开中间两段，两端方案开其余两段，每段 1/8 秒。增广矩阵
+指数逐段传播。本环境 54 个浮点结果有 36 个严格在界内，8 个等于
+端点，10 个在界外。70 位独立计算均在闭区间内。两算法最大绝对差
+小于 3.63e−16 K，无矩阵指数舍入误差保证。
