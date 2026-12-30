@@ -1718,3 +1718,41 @@ This explains a possible extra iteration without equating the histories.
 k(αLΔT−g)。下一轮热导仍为零。300 K 时指标为 −10 MPa，实际接触
 压力为零。有符号对照用 26 轮，与原生 A 轮数和终温一致，未说明逐轮
 相同。
+
+### An accepted iterate without a warm root / 无暖根仍满足停止条件
+
+```sh
+python -Werror -m benchmarks.shoe_residual_bands --native
+python -m benchmarks.shoe_residual_bands --dt 33999999993/70000000000 --tolerance .0001
+```
+
+For the decimal isothermal design let β=14,000,000/17 Pa/K and
+q=2,000,000/Δt Pa with time in seconds. For p>q/3 the next pressure
+is β(20p/(q+p)−5). The level r of its signed change satisfies
+p²+(q−15β+r)p+q(5β+r)=0. At tolerance ε take the closed interval
+for change ≥−ε and remove the open interval for change >ε. Isolate
+the square roots by integer arithmetic on exact fractions. For
+0≤p≤q/3 the signed residual is affine in the thermal rise minus p,
+concave in p and increasing here for the allowed time range. It ends
+at −q/3, outside the allowed tolerances. For negative p keep the band
+around −10 MPa separately.
+
+At 1 s the two warm temperature widths at 0.01 Pa are 32.37 and
+8.08 nK. At 17/35 s the roots coalesce and the accepted width is
+696.93 µK. Just 10⁻¹⁰ s earlier the warm roots are absent, yet
+a 666.74 µK wide interval passes. Native A with the fold pressure
+seed accepts 309.99999999897 K in one iteration at 0.000847764 Pa.
+At 0.0001 Pa there is no accepted warm interval for this earlier
+step. These are bounds for the exact scalar map, excluding assembly
+and solver error. The native result is a separate numerical comparison.
+No general instability or physical branch choice follows.
+
+十进制等温设计用上式求压力更新差为 r 的二次方程。以精确分数和整数
+平方根包围端点，取更新差不小于负容差的闭区间，再去掉大于正容差
+的开区间。0 至 q/3 上差值递增但仍低于负容差；负压另保留 −10 MPa
+附近的带。1 s、0.01 Pa 时两暖带温宽仅 32.37、8.08 nK，17/35 s
+重根时增至 696.93 µK。步长再短 0.1 ns，无暖根却仍有 666.74 µK
+温宽满足停止条件。原生 A 用折返点压力起算，首轮残差 0.000847764 Pa，
+接受近 310 K。该步容差 0.0001 Pa 时解析暖带为空。解析界只针对标量
+映射，不含组装与求解误差，原生结果另列。不能据此认定普遍不稳定
+或判断物理分支。
