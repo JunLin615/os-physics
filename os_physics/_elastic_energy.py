@@ -6,7 +6,7 @@ from ._stiffness_law import volume_rule
 
 
 def report(x,cells,records,u,material_ids,laws,delta_K,stiffness_laws,external,
-           reaction,foundation_J,stops,resultants,*,cell_variance_K2=None):
+           reaction,foundation_J,stops,resultants,*,cell_variance_K2=None,cell_covariance_K=None):
     # Quadratic displacement gives affine strain, thermal strain is at most
     # quadratic and stiffness affine. The energy density reaches degree five.
     bary,weights = map(np.array,zip(*volume_rule()))
@@ -20,15 +20,25 @@ def report(x,cells,records,u,material_ids,laws,delta_K,stiffness_laws,external,
     for i,(ids,B,D,thermal,volume) in enumerate(records):
         mid = material_ids[i]
         if cell_variance_K2 is not None:
-            # Linear displacement, constant material. The fluctuation
-            # energy is quadratic in rise and cancels in virtual work.
+            # Constant material. Separate the mean and affine fluctuations.
+            # The orthogonal thermal remainder cancels in virtual work.
             alpha = laws[mid][0]
             total_strain = B @ u[ids]
             strain = total_strain-thermal
             stress = D @ strain
-            correction = (alpha @ D @ alpha)*cell_variance_K2[i]
-            elastic[i] = .5*volume*(strain @ stress+correction)
+            remainder = cell_variance_K2[i]
             work[i] = volume*(total_strain @ stress)
+            correction = 0.
+            if cell_covariance_K is not None:
+                c = cell_covariance_K[i]
+                mechanical = strains[i]-total_strain
+                fluctuation = mechanical-20*c[:, None]*alpha
+                traction = fluctuation @ D.T
+                correction = (fluctuation*traction).sum()/20
+                work[i] += volume*(mechanical*traction).sum()/20
+                remainder -= 20*(c*c).sum()
+            correction += (alpha @ D @ alpha)*remainder
+            elastic[i] = .5*volume*(strain @ stress+correction)
             continue
         change = delta[cells[i]]
         d = (bary @ change)[:,None]

@@ -100,3 +100,40 @@ class SolidCellHeat(unittest.TestCase):
         linear = 10+5*np.sqrt(7)/3*u
         self.assertAlmostEqual(mean((linear-mean(linear))**2), 25*7/27)
         self.assertAlmostEqual(1e-5*mean(z*linear)/mean(z*z), .04409585518440985)
+
+    def test_quadratic_affine_comparison(self):
+        field = lambda g: np.array(g["nodes_m"]) @ [300., 500., -120.]
+        r = thermal_overlap.solve(self.source, self.target, field(self.source), 1e6)
+        case = dict(self.case, energy_audit=True, order=2)
+        old = solve(dict(case, delta_K=field(self.target).tolist()))
+        direct = solve(dict(case, cell_mean_K=r["cell_mean_K"], cell_variance_K2=r["cell_variance_K2"],
+                            cell_covariance_K=r["cell_covariance_K"]))
+        for key, tolerance in (("displacement_m", 1e-18), ("mid_displacement_m", 1e-18),
+                               ("reaction_N", 1e-10), ("mid_reaction_N", 1e-10), ("stress_Pa", 1e-6)):
+            np.testing.assert_allclose(direct[key], old[key], atol=tolerance, rtol=0.)
+        np.testing.assert_allclose(direct["elastic_energy"]["cell_J"], old["elastic_energy"]["cell_J"],
+                                   atol=1e-16, rtol=0.)
+        self.assertLess(abs(direct["elastic_energy"]["virtual_work_J"]["imbalance"]), 1e-16)
+
+    def test_quadratic_work_with_kink(self):
+        # Prescribe u_x=x²/(2L) in the virtual field. Its axial strain
+        # x/L needs the first thermal moment, not just the mean.
+        L = .02
+        t = np.maximum(np.array(self.source["nodes_m"])[:, 0]/L-.2, 0.)
+        r = thermal_overlap.solve(self.source, self.target, t, 1e6)
+        case = dict(self.case, order=2, energy_audit=True, fixed=list(range(24)),
+                    cell_mean_K=r["cell_mean_K"], cell_variance_K2=r["cell_variance_K2"],
+                    cell_covariance_K=r["cell_covariance_K"])
+        direct = solve(case)
+        x = np.array(self.target["nodes_m"])[:, 0]
+        mid = x[direct["mid_edges"]].mean(axis=1)
+        work = -(x*x @ np.array(direct["reaction_N"])[:, 0]
+                 +mid*mid @ np.array(direct["mid_reaction_N"])[:, 0])/(2*L)
+        expected = 2e-6*70e9*1e-5/.5*(.8**3/3+.2*.8**2/2)
+        self.assertAlmostEqual(work, expected, delta=1e-14)
+        self.assertAlmostEqual(direct["elastic_energy"]["solid_J"], 7.168e-6, delta=1e-18)
+        self.assertGreater(min(direct["unresolved_variance_K2"]), 0.)
+        for updates in (dict(order=1), dict(cell_mean_K=None), dict(cell_variance_K2=[0.]*6),
+                        dict(cell_covariance_K=[[1.]*4]*6), dict(cell_covariance_K=[[1., -1.]]*6)):
+            with self.assertRaises(ValueError):
+                solve(dict(case, **updates))

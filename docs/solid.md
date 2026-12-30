@@ -1543,3 +1543,36 @@ This analytical example omits 3D end effects, warping and contact.
 −3.5 和 +3.5 MPa，对合成 +2 MPa 拉应力上限判断相反。等方差仿射对照
 10 + (5√7/3)u K 无应力，曲率为 0.04409586 m⁻¹。单元矩乃至总能量都
 不能认证指定表面应力。此解析例不含三维端部、翘曲或接触。
+
+### Quadratic displacement and first thermal moments / 二次位移与温度一阶矩
+
+For order=2, supply both cell_mean_K and cell_covariance_K from the same
+[thermal transfer](mesh.md). Include cell_variance_K2 for energy_audit.
+As for the linear element, use constant material properties and interpret
+stress_Pa as a volume average. The strain operator B is now affine.
+For four local vertices with operators Bᵢ, add V Σ cᵢ Bᵢᵀ D α to the load
+from the cell mean. The temperature component orthogonal to affine fields
+contributes no nodal work, but its variance contributes to elastic energy.
+unresolved_variance_K2 reports Var(ΔT) − 20 Σ cᵢ² including any tiny signed
+roundoff remainder. For consistency checks the sum of cᵢ must vanish
+relative to their absolute sum, and the projected variance must not exceed
+the supplied variance, allowing 512 double-precision epsilons of relative
+roundoff. These checks do not bound spatial discretization error.
+
+In the constrained kink example above add order=2 and
+cell_covariance_K=heat["cell_covariance_K"]. For the axial virtual field
+uₓ=x²/(2L), axial strain x/L, the load work should equal
+V E α/(1−2ν) × (0.8³/3 + 0.2 × 0.8²/2). The test checks this using all
+vertex and midpoint reactions. Total strain energy remains 7.168 µJ.
+
+二次位移 order=2 时，从同一次传递提供 cell_mean_K 和 cell_covariance_K，
+审计能量时另提供 cell_variance_K2。仍要求恒定材料，stress_Pa 为体平均。
+应变矩阵 B 现在为仿射，在均温载荷上加 V Σ cᵢ Bᵢᵀ D α，其中 Bᵢ 取自四个
+局部顶点。温场中与仿射场正交的部分不产生节点功，但其方差影响弹性能。
+unresolved_variance_K2 报告 Var(ΔT) − 20 Σ cᵢ²，保留微小舍入余量的符号。
+核对 cᵢ 和相对绝对值之和为零、投影方差不超过给定方差，允许 512 倍双精度
+机器精度的相对舍入量，不能据此界定空间离散误差。
+
+上文约束折线例增加 order=2、cell_covariance_K=heat["cell_covariance_K"]。
+对轴向虚位移 uₓ=x²/(2L)、轴向应变 x/L，用顶点和中点全部反力核对上式
+中的解析热载功。总弹性能仍为 7.168 µJ。
