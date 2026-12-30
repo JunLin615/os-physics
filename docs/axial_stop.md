@@ -1275,3 +1275,41 @@ datum. Do not infer a common measured clearance.
 取形状与热浴间隙顶点的笛卡尔积，静态快照保持三杆配对。范数传播
 会丢失部分跨时相关性，外界可能偏宽。例中倾斜不改变中杆初始间隙，
 但五秒时左杆已经受压，中间基准也会移动。
+
+### Multiple entries and releases / 多次进入与释放
+
+Read `events_on_prefix` in left, centre, right order for the same command.
+The report covers only checked_s. At a possible zero of rod j, remove it
+and consider the signed overlap it would have against the remaining head.
+This continuation changes sign exactly when the rod changes state, by
+uniqueness and positive effective compliance. For each possible active
+subset A of other rods, its derivative at the zero is
+
+```text
+d_j − H[j,A] (H[A,A]−D)⁻¹ d_A
+d_i = 400 h_i (B_i − exp(β F_i) U_tip,i) / 20000
+D_ii = 400 β mean(T_i)
+```
+
+Use F_j=0. Bound d with signed interval products, including cooling.
+Enumerate D endpoints 0 and 400 β 321. Holding other diagonals fixed,
+every inverse entry is linear fractional with positive denominator,
+so each scalar extreme occurs at a corner. Include both possibilities
+for simultaneous switches and both one-sided rates at bath jumps.
+This speed is for detached continuation at a zero, in nm/s.
+
+Between strict endpoint states a uniform strict sign at **every possible
+zero** permits at most one crossing. Opposite endpoint states then force
+a single compatible transition. Equal states imply no zero under that
+sign condition. Retain unresolved windows for possible grazing, multiple
+roots, inconsistent signs or an unbracketed prefix end. This logic allows
+several distinct windows for the same rod.
+
+按左、中、右查看 events_on_prefix，仅覆盖已核验前缀。在候选零点
+去除目标杆，考察相对剩余横梁的有符号自由重叠量。由唯一性和正有效
+柔度，其符号区分进入与脱离。用上式求零点处的延拓速度，目标力取零。
+带符号区间乘法保留冷却；对其他可能活动组合枚举对角项端点，因固定
+其余项后分母为正且为线性分式，极值在角点。计入同时切换和换浴两侧。
+严格端态间若每个可能零点速度严格同号，至多穿越一次。端态相异时
+须与穿越方向相符，同态时可排除零点。擦触、多根、方向矛盾和缺少
+端态的窗口保留未决，同杆可有多个独立窗口。

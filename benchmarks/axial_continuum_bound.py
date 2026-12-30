@@ -5,6 +5,7 @@ import json
 import numpy as np
 
 from .axial_branch import check
+from .axial_events import record, events
 from .axial_continuum import trial
 from .axial_snapshot import classify
 from .axial_defect import BETA, FMAX, GAIN, H, TEMP
@@ -134,6 +135,7 @@ def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
     high_tip = np.maximum(tip_max[:-1], tip_max[1:])+edges
     error = 0.
     rows, trace = [], []
+    traces = [[], [], []]
     sup = largest = 0.
     checked = retries = 0
     impulse = np.zeros((3, 2))
@@ -176,6 +178,7 @@ def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
         impulse += step/hz
         state, speed = crossing(lower, f, radius, bath+[0., band_K, -band_K], low, high)
         append_run(trace, state, speed, i, hz)
+        record(traces, f, radius, lower, bath, band_K, low, high, i, hz)
         if i+1 in (5*hz, 6*hz, 7*hz, 8*hz, 9*hz, 10*hz):
             # At a knot no chord errors are needed. Charge the Robin series tail.
             v = f[1]
@@ -190,6 +193,7 @@ def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
                              -TEMP*error-1e-7))
     return dict(branch=check(), shape_nm=shapes.tolist(), gap_nm=gap_nm, band_K=band_K, slope_nm_K=slope_nm_K, independent_nm=independent_nm,
                 match=match, hz=hz, bath_K=bath_K, limit_K=limit, snapshots=rows,
+                events_on_prefix=[events(t) for t in traces],
                 right_trace=trace, unique_entry=unique(trace), max_field_error_K=sup,
                 adaptive=adaptive, retries=retries, largest_tube_K=largest,
                 checked_s=checked/hz, checked_impulse_N_s=impulse.tolist())
