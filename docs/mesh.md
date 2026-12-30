@@ -1812,3 +1812,36 @@ original models does not extend to even these two additional profiles.
 两种网格各 64 个组合中均有四个重叠见证。滞后 3.01/3.09 ms，停热
 50.009/49.991 ms，均在 10 ms 跳变，所需跳幅约为 0.09895%（模态）和
 0.09898%（Q2）。原五个候选的可分性不能推广到这两个新接触分布。
+
+### One witness across two kernels / 两种热核的共同见证
+
+```sh
+python -m benchmarks.panel_contact_clock ../cal.json > ../a-pulse.json
+python -m benchmarks.panel_contact_clock ../cal.json --q2 16 40 16 > ../b-pulse.json
+python -m benchmarks.panel_common_pulse ../a-pulse.json ../b-pulse.json
+python -m benchmarks.panel_common_pulse ../a-pulse.json ../b-pulse.json --jump .0075
+```
+
+Hold each contact hypothesis's gain pair and offset fixed across the two
+discretizations. Use the intersection of their fitted bias intervals with
+endpoints moved inward. For each thermometer sample minimize the worst
+pairwise width jointly over the ten samples. Recompute all predictions
+as rationals at the proposed parameters. Use the midpoint of the four
+predictions' range as the shared reading. Negative reserve is inconclusive.
+
+At 10 ms the verified candidate leaves 33.188 µK within the thermometer
+allowance. Independent step errors up to 17.245 µK around either grid
+still admit these same readings, by the sum of absolute step coefficients.
+At 7.5 ms the figures are 33.286 and 17.294 µK. These are conservative
+rounded values. The calibration fractions may differ between grids.
+This check does not vary the original calibration kernels or establish
+a physical error bound.
+
+每个接触假设在两种离散间保持前后增益及零偏相同。取拟合零偏区间交集，
+端点向内移动。联合最小化十个时刻中最大的示值极差。候选参数下以有理数重算
+四个预测，取极值中点作为共同示值，负余量仅表示未决。
+
+10 ms 跳变时，所得候选在允许差内尚余 33.188 µK。由阶跃系数绝对值之和，
+两网格任一阶跃再独立偏移至多 17.245 µK，原共同示值仍成立。7.5 ms 时两数
+分别为 33.286 和 17.294 µK，均向下取整。原标定分流比例可随离散而异，
+未扰动标定热核，未证明物理误差上界。
