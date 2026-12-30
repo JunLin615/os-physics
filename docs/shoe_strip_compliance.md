@@ -1130,3 +1130,42 @@ two-chord radius still exceeds the reported reset/carry difference.
 2、4、8、16 条弦的半径为 953.61、248.88、70.31 和 22.00 nJ。
 最后剪力合量半径向上取整为 1.429 mN。给定事件假设下无未决样点。
 两弦的半径仍大于清零与继承的耗散差。
+
+## Cancel unaffected paths · 抵消不受重入影响的路径
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_paired test_contact_path_error test_contact_trace
+python -Werror -m benchmarks.shoe_partner_paired
+```
+
+Freeze the carried solution's vertex paths for both laws. Compute
+reset minus carried on exactly the same material samples. Until a
+loaded exit followed by loaded reentry, the two histories agree.
+An intervening uncovered interval retains memory only for carry.
+Opening on the chart clears both springs. Exclude paths where the
+laws necessarily agree, then add twice the individual work radius
+for each remaining point. This cancellation requires shared motion.
+
+两种规律都冻结在继承解的顶点路径上，同材料点求清零减继承。若没有
+发生承压移出后承压进入，两条历史相同。面外阶段仅继承假设保留历史，
+面内开离则两者均清零。排除两者必然一致的路径，剩余点按单点功界的
+两倍加权。抵消要求两种假设共用运动。
+
+Of 393 samples, 108 may differ, representing 0.174363 mm².
+With 2, 4 and 8 chords per active span the differences are
+24.04066 ± 0.737, 24.04065 ± 0.225 and 24.04064 ± 0.080 nJ.
+The bounds exclude event and spatial error, roundoff, per-chord
+integration error and independent rebalancing.
+
+393 点中 108 点可能不同，面积 0.174363 mm²。承压段分别取 2、4、8
+条弦，得到上述差值。界未计事件和空间误差、舍入、逐弦求积误差及
+两种假设各自重平衡的变化。
+
+Subdividing each spatial triangle into four gives 431 potentially
+affected points out of 1572. At two chords the difference is
+24.04879 ± 0.740 nJ, compared with 24.04066 ± 0.737 nJ before
+refinement. Agreement here is not a spatial error bound.
+
+空间三角形各四分后，1572 点中 431 点可能不同。两弦差值
+24.04879 ± 0.740 nJ。两档接近不构成空间误差界。
