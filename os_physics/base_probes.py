@@ -41,6 +41,32 @@ def _means(windows, times, force, q, velocity, square, decay, tau):
     return means/np.diff(windows), filtered/np.diff(windows)
 
 
+def _lag_bounds(windows, times, force, square, decay, projection):
+    """Bound first and second derivatives of zero-state gate means w.r.t. lag."""
+    omega = np.sqrt(square)
+    speed, curvature = [], []
+    weights = np.abs(projection)
+    for a, b in windows:
+        j = np.searchsorted(times, b)
+        fraction = (b-times[j-1])/(times[j]-times[j-1])
+        final = (1-fraction)*force[j-1]+fraction*force[j]
+        values = np.abs(np.vstack((force[:j], final)))
+        # For a damped oscillator, d||(q', omega*q)||/dt <= |force|.
+        # Trapezoids overestimate absolute values of linear ramps.
+        impulse = np.diff(np.r_[times[:j], b]) @ (.5*values[1:]+.5*values[:-1])
+        velocity = weights @ impulse
+        displacement = weights @ (impulse/omega)
+        acceleration = weights @ (values.max(axis=0)+(decay+omega)*impulse)
+        # The first lag derivative is minus velocity after two lags.
+        # The second is twice acceleration after three. Each cascade
+        # has unit L1 norm; an interval mean also admits endpoint bounds.
+        speed.append(min(velocity, 2*displacement/(b-a)))
+        curvature.append(min(2*acceleration, 4*velocity/(b-a)))
+    if not np.isfinite([speed, curvature]).all():
+        raise ArithmeticError("nonfinite lag sensitivity bound")
+    return dict(first_m_s=list(map(float, speed)), second_m_s2=list(map(float, curvature)))
+
+
 def evaluate(probes, structure, times, force, q, velocity, square, decay, phi):
     """Preserve every admissible exterior projection, including empty and tied sets."""
     if not isinstance(probes, dict) or not probes:
@@ -70,16 +96,20 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi):
                    windows_s=windows.tolist(), coverage=coverage, candidates=candidates)
         if "log" in spec:
             row["log"] = reduce_logs(windows, {name: spec["log"]})[name]
-        tau, initial = None, 0.
+        tau, initial, lag_bounds = None, 0., False
         if "readout" in spec:
             options = spec["readout"]
-            if not isinstance(options, dict) or set(options) != {"tau_s", "initial_m"}:
+            if (not isinstance(options, dict)
+                    or set(options)-{"lag_bounds"} != {"tau_s", "initial_m"}):
                 raise ValueError("supply probe readout tau_s and initial_m")
             tau, y0 = options["tau_s"], options["initial_m"]
             if (any(np.ndim(x) or np.asarray(x).dtype.kind not in "iuf" for x in (tau, y0))
                     or not 0 < tau < np.inf or not np.isfinite(y0)):
                 raise ValueError("need a positive finite lag and finite initial reading")
             tau, y0 = float(tau), float(y0)
+            lag_bounds = options.get("lag_bounds", False)
+            if type(lag_bounds) is not bool or (lag_bounds and y0 != 0):
+                raise ValueError("lag_bounds requires a boolean and zero initial indication when enabled")
             width = np.diff(windows)[:, 0]/tau
             initial = y0*np.exp(-windows[:, 0]/tau)*(-np.expm1(-width)/width)
             row["readout"] = dict(tau_s=tau, initial_m=y0)
@@ -94,6 +124,9 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi):
                 if tau is not None:
                     candidate["unfiltered_m"] = (raw @ projection).tolist()
                 candidate["predicted_m"] = predicted.tolist()
+                if lag_bounds:
+                    candidate["lag_bounds"] = _lag_bounds(windows, times, force, square,
+                                                          decay, projection)
                 if "log" in row:
                     candidate["predicted_minus_log_m"] = (predicted-row["log"]["readings_m"]).tolist()
         results[name] = row

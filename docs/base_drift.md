@@ -1518,3 +1518,31 @@ only. The finite precision assumptions and missing clock coverage remain.
 默认 128 格的中点最大绝对差约 3.39e−20 m。未决面积占已有覆盖的滞后
 与时钟矩形约从 8.37% 降至 1.09%。面积仅描述几何范围。数值精度假设
 和时钟缺覆盖仍需保留。
+
+### Damped probe sensitivity / 阻尼模型测点灵敏度
+
+In a relative probe use `"readout": {"tau_s": 0.005, "initial_m": 0, "lag_bounds": true}`.
+Each projection candidate reports `lag_bounds.first_m_s` and
+`second_m_s2` in gate order. They bound the magnitudes of the first
+and second derivatives of the indicated mean with respect to any
+positive time constant. Multiply the first by the time-constant change
+for a variation allowance, or the second by the squared interval
+width divided by eight for linear interpolation error.
+
+With nonnegative modal decay, the norm of (velocity, angular frequency
+times displacement) grows at most at the absolute modal forcing rate.
+Integrate a trapezoidal upper bound up to each gate closure, then use
+the modal equation to bound acceleration. Combine with absolute
+projection weights and the cascade identities above. Bounds apply
+only to the retained, zero-state model. They omit discarded modes,
+mesh, clock, calibration and floating-point errors.
+
+在相对测点的 `readout` 设置 `lag_bounds=true` 和 `initial_m=0`。
+每个投影候选按窗序报告 `lag_bounds.first_m_s`、`second_m_s2`，
+约束示值均值相对任意正时间常数的一阶、二阶导数绝对值。前者乘时间
+常数变化量可界定示值变化，后者乘区间宽度平方除八可界定线性插值误差。
+
+非负阻尼下，模态速度与角频率乘位移组成的向量，其范数增长率不超过
+模态激励绝对值。逐窗积至闭窗时刻，按梯形上界累积，再按模态方程约束
+加速度。结合投影权重绝对值及前述滤波级联关系求界。仅对零初态保留模态
+成立，未计舍弃模态、网格、时钟、校准及浮点误差。
