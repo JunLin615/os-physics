@@ -113,9 +113,9 @@ def integrated(stress, E, nu, t=2):
     return ((1+nu)*(a @ b.T)-nu*(trace @ weighted.T))/divisor
 
 
-def study(hot, *, corner=False):
+def study(hot, *, corner=False, spans=(1, 1), single=False):
     t = 4 if corner else 2
-    gram, _, fields = candidate(6, t, hot, corner=corner)
+    gram, _, fields = candidate(6, t, hot, corner=corner, spans=spans, single=single)
     floating = np.linalg.solve(gram[:120, :120], gram[:120, 120:])
     coeff = np.vectorize(Q, otypes=[object])(floating)
     fields = np.vectorize(Q, otypes=[object])(fields)
@@ -123,19 +123,24 @@ def study(hot, *, corner=False):
         raise ArithmeticError("nonzero clamp data")
     for y, z in product(range(2*t+1), repeat=2):
         if corner:
-            target = Q(max(0, abs(y-4)-2)**2*max(0, abs(z-4)-2)**2, 64)
+            target = Q(1)
+            for i, n in zip((y, z), spans):
+                distance = i if single else min(i, 8-i)
+                target *= max(0, 1-Q(distance, 2*n))**2/(1 if single else 2)
         else:
             target = Q((y-2)**2+(z-2)**2, 8)
         if fields[0, 0, y, z, 1] != target:
             raise ArithmeticError("incorrect lift")
-    J = Q()
+    J = lift = Q()
     terms = np.zeros((2, 2), object)
     for cell, y, z in product(range(6), range(t), range(t)):
         E, nu = (70000000000, Q(23, 100)) if cell < 3 else (35000000000, Q(31, 100))
         if not hot:
             nu = Q()  # The analytic cold control sets both Poisson ratios to zero.
         raw = base(cell, y, z, fields, hot, E, nu, t)
-        J -= integrated(raw, E, nu, t)[0, 1]
+        direct = integrated(raw, E, nu, t)
+        J -= direct[0, 1]
+        lift += direct[1, 1]
         terms += integrated(raw-corrections(cell, y, z, coeff, t), E, nu, t)
     if terms[0, 1] != terms[1, 0] or min(terms.diagonal()) < 0:
         raise ArithmeticError("invalid complementary energies")
@@ -147,8 +152,11 @@ def study(hot, *, corner=False):
     result = dict(heated=hot, direct_N=str(J), center_N=str(center), radius_squared_N2=str(square),
                   limits_N=[_round(center-radius, -1), _round(center+radius)])
     if corner:
-        area = Q(1, 400)**2/9
-        result.update(corner_depth_m=.0025, effective_area_m2=str(area),
+        area = Q(spans[0]*spans[1], 400**2*9)
+        if spans[0] == spans[1]:
+            result["corner_depth_m"] = spans[0]/400
+        result.update(single=single, spans_m=[n/400 for n in spans],
+                      trial_lift_N_m=str(lift), effective_area_m2=str(area),
                       weighted_xx_Pa=[_round((center-radius)/area, -1), _round((center+radius)/area)])
     return result
 

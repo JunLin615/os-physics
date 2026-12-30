@@ -10,7 +10,7 @@ from .layer_clamp import radial
 from .layer_sections import case
 
 
-def trials(a, t, hot, *, corner=False):
+def trials(a, t, hot, *, corner=False, spans=(1, 1), single=False):
     model = case(heated=hot)
     laws = model["mechanics"]["materials"]
     profile = model["rise_K"][:4]
@@ -24,10 +24,17 @@ def trials(a, t, hot, *, corner=False):
     if corner:
         if t != 4:
             raise ValueError("corner footprint needs four transverse cells")
-        # Grid indices give exact dyadic values at d = 2.5 mm.
-        edge = np.maximum(0., np.abs(np.arange(9)-4)/2-1)**2
-        fields[:cross, 1] = np.kron(edge, edge)/4
+        if len(spans) != 2 or any(type(n) is not int or n not in (1, 2) for n in spans):
+            raise ValueError("two spans of one or two cells required")
+
+        def weight(n):
+            edge = np.maximum(0., 1-np.arange(9)/(2*n))**2
+            return edge if single else (edge+edge[::-1])/2
+
+        fields[:cross, 1] = np.kron(*map(weight, spans))
     else:
+        if single or spans != (1, 1):
+            raise ValueError("specify corner for footprint options")
         fields[:cross, 1] = radial(np.repeat(axis, len(axis)), np.tile(axis, len(axis)))
     loads = np.column_stack((f, np.zeros_like(f)))
     fields[free] = splu(K[free][:, free].tocsc()).solve((loads-K @ fields)[free])
@@ -99,10 +106,10 @@ def stresses(fields, law, rise, xbasis, functions):
     return E/(1+nu)*values
 
 
-def candidate(a, t, hot, *, extra=0, corner=False):
+def candidate(a, t, hot, *, extra=0, corner=False, spans=(1, 1), single=False):
     if (a, t) not in ((6, 2), (6, 4), (12, 4)):
         raise ValueError("expected a registered knot-aligned grid")
-    grids, laws, profile, fields, weak = trials(a, t, hot, corner=corner)
+    grids, laws, profile, fields, weak = trials(a, t, hot, corner=corner, spans=spans, single=single)
     if type(extra) is not int or extra < 0:
         raise ValueError("nonnegative additional quadrature order required")
     axis, weights, functions = quadrature(grids[1], 7+extra)
@@ -129,8 +136,8 @@ def candidate(a, t, hot, *, extra=0, corner=False):
     return gram, weak, fields
 
 
-def study(a, t, hot, *, extra=0, corner=False):
-    gram, weak, _ = candidate(a, t, hot, extra=extra, corner=corner)
+def study(a, t, hot, *, extra=0, corner=False, spans=(1, 1), single=False):
+    gram, weak, _ = candidate(a, t, hot, extra=extra, corner=corner, spans=spans, single=single)
 
     def estimate(ids):
         terms = gram[-2:, -2:].copy()
