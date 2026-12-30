@@ -1,0 +1,10 @@
+{
+ "kind":"clock_checks",
+ "source":"Synthetic independent start and end checks on two logger runs",
+ "scale":[0.999,1.001],
+ "rate":0.000001,
+ "runs":{
+   "first":{"end_s":801.6,"checks_s":[[801.6,801.6,801.6]]},
+   "second":{"end_s":842,"checks_s":[[842,842,842]]}
+ }
+}
