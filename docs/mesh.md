@@ -2235,3 +2235,32 @@ the Laplace transform remain outside this slope argument.
 的二次型至多为 ∫ v²/(0.05+h)。两种对比度最大向上取整斜率为 336 K/s，
 18 µs 时辅助标定外扩增至 20.535 µK，18 与 19 µs 的余量仍异号。
 模型斜率推导未覆盖响应表计算及拉普拉斯反演误差。
+
+### Fixed offset and split resolution / 同时固定零偏与分流观测精度
+
+```sh
+for r in 0 .0004 .00045; do
+  python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --jumps .009 .008 --offset .00015 --fraction "$r" --neighborhood 5e-8 5e-8 1e-5 5e-8 1e-6 --spread-radius-s 1e-5
+done
+```
+
+Fix the radius of each independent fraction observation as a fraction
+of total power. In both the original and expanded calibration fits,
+the difference between hypotheses in each observed channel is limited
+to twice that radius. Minimize the pulse reading radius over the
+remaining nuisance parameters. The rational witness at this optimum
+can exceed the original pulse budget. Compare the signed deficit with
+zero before using it.
+
+At 0, 400 and 450 ppm the respective nominal deficits are +20.229,
++1.240 and −0.977 µK. Even at zero fraction error, allowing calibration
+refits and debiting the timing, step and path uncertainties above leaves
+−0.412 µK. This leaves neighborhood separation unresolved. It does
+not demonstrate a feasible perturbed thermal model.
+
+以总功率为基准，固定各分流通道独立观测的半径。原标定与外扩标定均
+约束两假设的各通道差不超过两倍半径，再求脉冲示值所需最小半径。
+该最小值对应的有理数解仍可能超过原预算，应先检查有符号缺口。
+0、400、450 ppm 三例标称缺口为 +20.229、+1.240、−0.977 µK。
+即使分流精确，计入重拟合及时序、阶跃、路径不确定性后也只余
+−0.412 µK。邻域内能否区分仍未决，未构造可行的扰动热模型。
