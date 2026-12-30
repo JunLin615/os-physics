@@ -39,7 +39,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
               density=None, alpha_per_s=0., beta_s=0., max_updates=16, pressure_depth=None,
               impulse_depth=None, defect_tolerance_N=None, heat_depth=None, heat_order=None,
               heat_space_order=None, front_depth=0, heat_moments=False, local_heat=False,
-              max_front_depth=None, first_pulse_J=None, thermal_trace=None):
+              max_front_depth=None, first_pulse_J=None, pulse_steps=1, thermal_trace=None):
     """Iterate pressure with implicit Euler or use frozen cooling and exponential samples."""
     if (mass not in ("lumped", "consistent") or type(frozen) is not bool
             or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
@@ -93,6 +93,9 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
     free = np.setdiff1d(np.arange(len(xyz)), top)
     if thermal_trace is not None and order is None:
         raise ValueError("thermal trace requires moving heat integration")
+    if (type(pulse_steps) is not int or not 1 <= pulse_steps <= steps
+            or (first_pulse_J is None and pulse_steps != 1)):
+        raise ValueError("pulse duration must span whole steps within the history")
     if first_pulse_J is not None:
         pulse = np.asarray(first_pulse_J, dtype=float)
         if (exponential or pulse.shape != capacity.shape or not np.isfinite(pulse).all()
@@ -147,7 +150,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                   tolerance_K=tolerance_K, stations_m=stations().tolist(), history=rows)
 
     if first_pulse_J is not None:
-        result["first_pulse_J"] = pulse.tolist()
+        result.update(first_pulse_J=pulse.tolist(), pulse_steps=pulse_steps)
     if heat_order is not None:
         result["heat_order"] = heat_order
     if heat_space_order is not None:
@@ -248,8 +251,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
             depth = front_depth
             operator = partial(temporal_robin, depth=depth)
         rhs = load+C @ t/dt
-        if step == 1 and first_pulse_J is not None:
-            rhs = rhs+pulse/dt
+        if step <= pulse_steps and first_pulse_J is not None:
+            rhs = rhs+pulse/(dt*pulse_steps)
         guess = t
         # Seed each coupled step with the previously accepted endpoint pressure.
         robin, history_load = law[2], np.zeros_like(t)
