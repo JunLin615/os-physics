@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 
+from .feedback_solid_adaptive import refine
 from .feedback_solid_bdf import advance
 from .feedback_solid_bdf_coupled import advance as coupled
 from .feedback_solid_dual_clip import paired
@@ -24,7 +25,7 @@ def passages(times, data, threshold):
     return result
 
 
-def track(turn, duration, counts, method="exponential"):
+def track(turn, duration, counts, method="exponential", tolerance=None, levels=6):
     stepper = {"exponential": integrate, "bdf2": advance, "coupled": coupled}[method]
     if not 0 < duration < np.inf:
         raise ValueError("positive duration required")
@@ -50,6 +51,9 @@ def track(turn, duration, counts, method="exponential"):
             times = [0.]
             samples = [float(initial[center]+300.)]
             row = dict(steps_per_leg=count, times_s=times, midpoint_K=samples, legs=[])
+            if tolerance is not None:
+                row["blocks_per_leg"] = row.pop("steps_per_leg")
+                row.update(tolerance_K=tolerance, levels=levels, attempts=[])
             paths.append(row)
             current = initial
             try:
@@ -60,8 +64,15 @@ def track(turn, duration, counts, method="exponential"):
                         times.append(float(duration*(leg+i/count)))
                         samples.append(float(300.+d[center]))
 
-                    current, info = stepper(current, H, C, heat, duration, count,
-                                              scales=(previous/start, target/start), observe=observe)
+                    options = dict(scales=(previous/start, target/start), observe=observe)
+                    if tolerance is None:
+                        current, info = stepper(current, H, C, heat, duration, count, **options)
+                    else:
+                        attempts = []
+                        row["attempts"].append(attempts)
+                        current, info = refine(stepper, current, H, C, heat, duration, count,
+                                               tolerance=tolerance, levels=levels, attempts=attempts,
+                                               **options)
                     info.update(odd_norm_K=float(np.linalg.norm(odd.T @ current)),
                                 peak_K=float(300.+current.max()),
                                 imbalance_W=float(abs(heat(current)*(target/start)-H @ current).max()))
@@ -79,14 +90,18 @@ if __name__ == "__main__":
                          ("offset", .01), ("horizontal", 1.), ("vertical", 2.)):
         p.add_argument("--"+key, type=type(default), default=default)
     p.add_argument("--method", choices=("exponential", "bdf2", "coupled"), default="exponential")
+    p.add_argument("--tolerance", type=float)
+    p.add_argument("--levels", type=int, default=6)
     p.add_argument("--duration", type=float, default=.001)
     p.add_argument("--counts", type=int, nargs="+", default=[16, 32])
     args = vars(p.parse_args())
     method = args.pop("method")
+    tolerance, levels = args.pop("tolerance"), args.pop("levels")
     duration, counts = args.pop("duration"), args.pop("counts")
     try:
         turn = study(**args)
-        result = dict(turn=turn, transient=track(turn, duration, counts, method))
+        result = dict(turn=turn, transient=track(turn, duration, counts, method, tolerance, levels))
     except (ValueError, ArithmeticError, RuntimeError, np.linalg.LinAlgError) as exc:
-        result = dict(args, method=method, duration=duration, counts=counts, unresolved=str(exc))
+        result = dict(args, method=method, duration=duration, counts=counts, tolerance=tolerance,
+                      levels=levels, unresolved=str(exc))
     print(json.dumps(result, allow_nan=False))
