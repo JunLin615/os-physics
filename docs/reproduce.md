@@ -582,3 +582,24 @@ Omit both new inputs to reproduce earlier fields exactly.
 9.46–10.25% 和 9.81–9.90%。半径改为 0.3 mK 后前者仍可行，后者为空。
 结果包含响应变化对留出读数的影响。独立误差假设不描述共同偏差，
 示例半径没有经过网格误差标定。
+
+### One thermometer zero / 共用测温零偏
+
+```sh
+python -m benchmarks.panel_uncertainty --radii-K .0002 --bias-K -.0005 .0005
+```
+
+Use `shared_bias_K` = [low, high] for one unknown offset added to every
+indicated reading. In this mode `joint_vertices` lists solid, bead, rejected
+fractions and the offset in K. The fraction triples in `vertices` are their
+distinct projections and may include interior points. `predictions_K` includes
+the same offset even for holdouts. With require_all, choose one split and
+one offset that work for every allowed set of independent responses. For
+small studies the solver enumerates triples of active planes. A fixed bias
+only needs pairs.
+
+共用零偏加在全部示值上，留出预测也包括同一个偏置。joint_vertices 每行
+依次为固体、探头、未吸收比例和零偏 K。vertices 只列不同的比例投影，
+可能包含投影内部点。require_all 要求固定同一个分配与零偏，再遍历允许的响应。
+在 0.2 mK 独立误差与 ±0.5 mK 共用零偏假设下，探头分配可行范围约
+9.27–10.44%，对全部响应都适用的范围约 9.62–10.09%。仅适用小规模线性问题。

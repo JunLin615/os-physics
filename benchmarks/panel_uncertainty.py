@@ -17,7 +17,8 @@ def cases(radius):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--radii-K", type=float, nargs="+", default=[0., .0002, .0003])
+    parser.add_argument("--bias-K", nargs=2, type=float)
     args = parser.parse_args()
     for radius in args.radii_K:
         for case in cases(radius):
-            print(json.dumps(dict(radius_K=radius, **solve(**case)), allow_nan=False))
+            print(json.dumps(dict(radius_K=radius, **solve(**case, shared_bias_K=args.bias_K)), allow_nan=False))
