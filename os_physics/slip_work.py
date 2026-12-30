@@ -91,7 +91,7 @@ def _interval(pair):
     return [_round(pair[0], -1), _round(pair[1])]
 
 
-def _timing(profile, a, b, k, bounds, work=None):
+def _timing(profile, a, b, k, bounds, work=None, observation=None):
     """First moment and normalized centroid without dividing by uncertain work."""
     if not bounds[1]:
         return dict(first_moment_J_m2=[0., 0.], centroid=None)
@@ -137,43 +137,49 @@ def _timing(profile, a, b, k, bounds, work=None):
     centroid = locate(False), locate(True)
     result = dict(first_moment_J_m2=_interval((total[2]/k, total[3]/k)),
                   centroid=_interval(centroid))
-    if work is None:
+    if work is None and observation is None:
         return result
 
-    target = work*k
-    if not 0 < target or not total[0] <= target <= total[1]:
+    field = "observed_work_centroid" if observation is not None else "fixed_work_centroid"
+    targets = (work*k, work*k) if observation is None else tuple(x*k for x in observation)
+    if not (0 < targets[0] <= targets[1] and total[0] <= targets[0] <= targets[1] <= total[1]):
         raise ArithmeticError("inconsistent work and panel capacities")
 
     # At either capacity endpoint the density is fixed almost everywhere.
-    if target in total[:2]:
+    if targets[0] == targets[1] and targets[0] in total[:2]:
+        target = targets[0]
         mean = total[2+total[:2].index(target)]/target
-        result["fixed_work_centroid"] = _interval((mean, mean))
+        result[field] = _interval((mean, mean))
         return result
 
     def constrained(upper):
-        # At every x, x*target + extremum integral(t-x) dW is a
-        # valid dual bound on the first moment (here scaled by k).
-        # Its derivative is target - mass. Never round a partial fill.
-        lo, hi = profile[0][0], profile[-1][1]
+        # Every cut bounds the centroid by x + extremum integral(t-x)dW / M.
+        # The weakest value over positive M occurs at a mass endpoint.
+        # Search near both endpoint optima and retain the strongest valid cut.
         best = centroid[upper]
-        for _ in range(54):
-            x = (lo+hi)/2
-            mass, first = extreme(x, upper)
-            value = x+(first-x*mass)/target
-            best = (min if upper else max)(best, value)
-            if mass == target:
-                break
-            if (mass < target) != upper:
-                lo = x
-            else:
-                hi = x
+        for target in dict.fromkeys(targets):
+            lo, hi = profile[0][0], profile[-1][1]
+            for _ in range(54):
+                x = (lo+hi)/2
+                mass, first = extreme(x, upper)
+                residual = first-x*mass
+                divisor = targets[0] if (residual > 0) == upper else targets[1]
+                value = x+residual/divisor
+                best = (min if upper else max)(best, value)
+                if mass == target:
+                    break
+                if (mass < target) != upper:
+                    lo = x
+                else:
+                    hi = x
         return best
 
-    result["fixed_work_centroid"] = _interval((constrained(False), constrained(True)))
+    result[field] = _interval((constrained(False), constrained(True)))
     return result
 
 
-def solve(*, initial_Pa, change_Pa, cap_Pa, stiffness_Pa_m, interval, work_J_m2=None, panels=1, timing=False):
+def solve(*, initial_Pa, change_Pa, cap_Pa, stiffness_Pa_m, interval, work_J_m2=None,
+          panels=1, timing=False, observed_J_m2=None):
     """Check recorded work against a necessary interval for this stroke."""
     def number(x):
         if type(x) not in (float, int) or not math.isfinite(x):
@@ -191,6 +197,9 @@ def solve(*, initial_Pa, change_Pa, cap_Pa, stiffness_Pa_m, interval, work_J_m2=
     lo, hi = pair(interval)
     k = number(stiffness_Pa_m)
     work = None if work_J_m2 is None else number(work_J_m2)
+    observation = None if observed_J_m2 is None else pair(observed_J_m2)
+    if observation is not None and (work is not None or not 0 < observation[0] <= observation[1]):
+        raise ValueError("expected positive ordered observation instead of exact work")
     if (min(a, b) < 0 or k <= 0 or not 0 <= lo < hi <= 1 or work is not None and work < 0):
         raise ValueError("nonnegative caps and work, positive stiffness and ordered fractions required")
     if type(timing) is not bool:
@@ -202,7 +211,13 @@ def solve(*, initial_Pa, change_Pa, cap_Pa, stiffness_Pa_m, interval, work_J_m2=
     bounds, onset = result
     status = ("uncompared" if work is None else "below" if work < bounds[0]
               else "above" if work > bounds[1] else "within")
+    if observation is not None:
+        left, right = max(observation[0], bounds[0]), min(observation[1], bounds[1])
+        status = ("below" if observation[1] < bounds[0] else
+                  "above" if observation[0] > bounds[1] else "overlap")
+        observation = (left, right) if left <= right else None
     return dict(status=status, onset=None if onset is None else _interval(onset),
                 work_range_J_m2=_interval(bounds),
-                **(_timing(profile, a, b, k, bounds, work if status == "within" and work else None)
+                **(_timing(profile, a, b, k, bounds, work if status == "within" and work else None,
+                           observation)
                    if timing else {}))

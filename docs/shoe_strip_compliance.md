@@ -5647,3 +5647,33 @@ rounding or physical history follows.
 除以对应因子，与 W 盒求交。超过流率上限积分的 20 片中，只计 W 盒仍
 排除 8 片，三盒共同排除 13 片，含 2 片初态盘外沿用自由上限。仅在固定
 弦输入和面积因子下成立，未覆盖更早舍入和完整物理历史。
+
+### Can an uncertain work reading constrain time? / 功读数有误差还能约束时刻吗？
+
+```sh
+echo '{"kind":"slip_work","initial_Pa":[0,1],"change_Pa":[2,0],"cap_Pa":[1,1],"stiffness_Pa_m":2,"interval":[0,1],"observed_J_m2":[0.25,0.75],"timing":true}' | os-physics - --fields status,observed_work_centroid
+python -Werror -m benchmarks.shoe_centroid_meter benchmarks/data/shoe_partner_reset.json
+```
+
+Supply a positive ordered observed_J_m2 interval instead of work_J_m2.
+Intersect with the stroke work bounds. For overlap and timing=true,
+observed_work_centroid encloses the centroid in whole-stroke fractions.
+At each cut x, bound the signed integral of t−x against dissipated work.
+Divide by the positive total work, taking the weaker bound over both
+ends of the intersection, and add x. The single-panel example returns
+[0.125,0.875]. Unconditional timing fields retain their original meaning.
+Overlap does not establish physical feasibility.
+
+The replay uses the three staged cells above and eight panel lower
+and upper rates. Test the full stored direction interval, its exact
+centre and the piece midpoint independently before pulse arithmetic.
+Off-disk starts stay separate. See the preceding free-ceiling audit
+for these starts. Counts concern fixed binary64 input chords.
+
+用正且有序的 observed_J_m2 区间替代单值 work_J_m2，与弦功界求交。
+相交且启用 timing 时，observed_work_centroid 用整弦时间分数表示质心界。
+每个切点 x 处对 t−x 乘耗散功求积分界，再除以正总功，取交集两端较宽
+的界，加回 x。单段示例得到 [0.125,0.875]。原无条件字段含义不变。
+相交未证明物理可行。合成重放结合上节三盒与八段流率上下界，分别检查
+原方向时刻区间、其精确中心、片中点，未加后续脉冲算术。盘外初态单列，
+其自由流率见上节。只针对固定双精度输入弦。
