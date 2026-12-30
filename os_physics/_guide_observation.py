@@ -1,8 +1,41 @@
 """Signed linear pressure observations with a nonnegative exact field."""
 import numpy as np
+from numpy.polynomial import legendre
 
 
-def observations(weights, width, duration, centers, slack_Pa, square, integrated):
+def _split(spec, width, count, smooth):
+    """Yield two extremal gains, their center corrections and squared tails."""
+    if set(spec) != {"axis", "split_m", "low_gain", "high_gain"} or spec["axis"] not in ("y","z"):
+        raise ValueError("split readout needs axis y or z, split_m, low_gain and high_gain")
+    for key in ("split_m", "low_gain", "high_gain"):
+        pair = spec[key]
+        if (not isinstance(pair,(tuple,list)) or len(pair) != 2 or
+                not all(type(x) in (float,int) and np.isfinite(x) for x in pair) or pair[0]>pair[1]):
+            raise ValueError(f"{key} needs two ordered finite values")
+    if not 0 <= spec["split_m"][0] <= spec["split_m"][1] <= width:
+        raise ValueError("split_m outside face")
+    field, pixels = smooth
+    # Integrate the smooth part along the orthogonal direction first.
+    x,w = legendre.leggauss(len(field))
+    profile = (field if spec["axis"]=="y" else field.T) @ (w/2)
+    coeff = np.linalg.solve(legendre.legvander(x,len(x)-1),profile)
+    primitive = legendre.legint(coeff)
+    for side in (0,1):
+        a,b = spec["low_gain"][side], spec["high_gain"][side]
+        # P >= 0 so a single position extremizes the integral for any P.
+        split = spec["split_m"][side if a >= b else 1-side]/width
+        portion = np.clip(count*split-np.arange(count),0.,1.)
+        gain = np.tile(portion*a+(1-portion)*b,(count,1))
+        if spec["axis"] == "y":
+            gain = gain.T
+        left, cut, right = legendre.legval([-1,2*split-1,1],primitive)
+        exact = (a*(cut-left)+b*(right-cut))/2
+        correction = width**2*(exact-np.mean(pixels*gain))
+        tail = width**2*(a-b)**2*np.mean(portion*(1-portion))
+        yield gain, correction, tail, a, b
+
+
+def observations(weights, width, duration, centers, slack_Pa, square, integrated, *, smooth=None):
     """Per panel, intersect the pressure ball with pixel positivity and slack.
 
     centers contain pixel means at the time knots. integrated gives the
@@ -43,10 +76,24 @@ def observations(weights, width, duration, centers, slack_Pa, square, integrated
     arm = width*((np.arange(count)+.5)/count-.5)
     arms = (unit*arm[:,None],unit*arm)
     moment_limits = [bound(g,c,area*width**2/12) for g,c in zip(arms,moment)]
+    if smooth is not None:
+        smooth = [duration*np.mean(v[:-1]+fraction*(v[1:]-v[:-1]),axis=0) for v in smooth]
     channels = {}
     for name, values in weights.items():
         if not isinstance(name,str) or not name:
             raise ValueError("readout name must be a nonempty string")
+        if isinstance(values,dict):
+            pair = []
+            for side, (gain, correction, tail, a, b) in enumerate(_split(values,width,count,smooth)):
+                center = duration*area*np.sum(gain*mean)/panels+correction
+                end = bound(gain,center,tail)[side]
+                if side == 0 and min(a,b) >= 0:
+                    end = max(0.,end)
+                if side == 1 and max(a,b) <= 0:
+                    end = min(0.,end)
+                pair.append(end)
+            channels[name] = pair
+            continue
         gain = np.asarray(values)
         if gain.shape != unit.shape or gain.dtype.kind not in "iuf" or not np.isfinite(gain).all():
             raise ValueError("each readout needs a finite pixels by pixels matrix")
