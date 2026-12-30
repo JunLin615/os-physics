@@ -515,3 +515,43 @@ Finite sensor area and thermal spreading need a separate spatial model.
 试块的滞后。只有小探头能在关断前达到示例 310 K 门槛。用总储能 26 J
 和上述试块减探头温差的独立标量方程复核。假定两节点各自等温，无引线散热，
 有限面积和热扩散需另作空间检验。
+
+### Fixed volume thermometers / 固定体积测温
+
+```sh
+os-physics examples/cube_probe.json --fields grid_probes/sensor
+```
+
+In a thermal grid solve add `grid_probes` keyed by probe name. Each
+`frame` must equal the grid frame. Specify `low_m` and `high_m` as
+three coordinates in metres, fully covered. Endpoints within 1e−12
+cell widths of a grid plane snap to it. Each resolved width must exceed
+1e−10 cells. The reported `cells` use the x-fastest indexing of the
+grid. Their weights are fractions of the requested box volume.
+`temperature_K` averages piecewise constant cell values and `history_K`
+includes the initial sample when transient. No sensor lag is implied.
+
+For steady uniform conductivity with just one fixed-temperature face,
+insulated elsewhere, optional `modes_xyz` gives an independent series
+check. Specify three positive integer mode counts in x,y,z order. Use
+only `grid.generation_W_m3` for sources. Omit network additions and
+contact resistances. The fixed face can be any of the six. The series
+treats each source cell as uniform, reports rise relative to that face,
+and uses the [box-average tail estimate](photonics.md#fixed-detector-and-a-lower-bound-on-the-peak--固定探头与峰值下界).
+Memory includes the product of the three mode counts. The radius excludes
+roundoff, model and source errors. It does not bound the finite-volume
+solution. In this synthetic case the cell average rises 4.658 mK and
+the independent box average rises 4.129 ± 0.003 mK.
+
+在 thermal 网格输入顶层按名称添加 grid_probes。每个探头使用与网格
+相同的 frame，以米给出完全覆盖的 low_m、high_m 三维坐标。距格面
+不超过 1e−12 格的端点对齐格面，各轴宽度须大于 1e−10 格。cells 按
+x 最快排列，权重为各格占探头的体积分数。temperature_K 是分格常值
+的体平均，瞬态 history_K 包含初始值，不含探头滞后。
+
+稳态、均匀导热率、仅一面定温且其余绝热时，可指定 modes_xyz 三轴
+正整数模态数，独立核对体均温。仅用 grid.generation_W_m3 给出分格
+常值体热源，不附加网络或接触热阻。六面均可作为定温面。温升相对
+定温面，截断半径仅限级数，不含浮点、热源与建模误差，也不限制有限
+体积解。内存开销含三轴模态数乘积。合成例有限体积温升 4.658 mK，
+独立级数温升 4.129 ± 0.003 mK。

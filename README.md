@@ -525,3 +525,15 @@ python -m benchmarks.stop_gradient --gap-nm 440 --steps 8
 | Is the returning plate hotter? / 平板回程更热吗？ | [Moving footprint · 移动热面](docs/surface_contact.md) |
 | Can a repeated mode be cut safely? / 截重根的读数可靠吗？ | [Beam exposures · 梁曝光](docs/base_drift.md) |
 | Can final values hide an interaction? / 末值会掩盖交互作用吗？ | [Common times · 共同采样](docs/feedback_solid.md#shared-times-on-the-illuminated-face--受光面共同时刻) |
+
+## Does a fixed detector see the same rise? / 同一体积探头的温升一致吗？
+
+```sh
+os-physics examples/cube_probe.json --fields grid_probes/sensor
+```
+
+The same synthetic 1 nW source gives 4.658 mK by cell averaging and
+4.129 ± 0.003 mK by an independent series. See [grid probes](docs/thermal.md#fixed-volume-thermometers--固定体积测温)
+and [fixed Photonics input](docs/photonics.md#fixed-detector-and-a-lower-bound-on-the-peak--固定探头与峰值下界).
+同一合成 1 nW 体热源，分格平均与独立级数相差约 0.529 mK。
+半径仅表示级数截断误差。上例可离线复算。

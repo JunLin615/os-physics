@@ -175,7 +175,7 @@ def _enclosure(*, nodes, emissivity, source, area_m2=None, view_factors=None, ge
 
 def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
           times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler",
-          path_energy=False, coolant_streams=()):
+          path_energy=False, coolant_streams=(), grid_probes=None):
     """Steady balance, backward Euler or linear exponential propagation."""
     if type(path_energy) is not bool or (path_energy and times_s is None):
         raise ValueError("path_energy must be boolean and needs a transient network when enabled")
@@ -184,6 +184,12 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     exponential = integrator != "backward_euler"
     if exponential and times_s is None:
         raise ValueError("exponential propagation requires times_s")
+    if grid_probes is not None:
+        if grid is None:
+            raise ValueError("grid_probes requires a grid")
+        series_allowed = (times_s is None and power_W is None and not fixed_K
+                          and not any(len(v) for v in (links, bars, convection, radiation,
+                                                       enclosures, coolant_streams)))
     geometry = {}
     if grid is not None:
         p, edges, baths, cap, geometry = _grid(**grid)
@@ -664,6 +670,9 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         result["enclosures"] = cavities
     if geometry:
         result.update(grid=geometry, power_W=power.tolist())
+        if grid_probes is not None:
+            from ._grid_probes import observe
+            result["grid_probes"] = observe(grid, result, grid_probes, series_allowed)
     if conductors or geometry:
         result["link_nodes"] = ([[i, j] for i, j, *_ in edges]
                                 + [[bar.i, bar.j] for bar in conductors])
