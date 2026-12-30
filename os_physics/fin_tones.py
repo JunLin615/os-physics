@@ -213,31 +213,20 @@ def _loaded(runs, *, rod, channels, gain_ratio, resolution_gain, delay_s, rate_p
     lo,hi = _array(gain_ratio).tolist()
     if not 0<lo<=hi:
         raise ValueError("need a positive ordered gain ratio")
-    data = impedance(**rod,frequency_Hz=[run["frequency_Hz"] for run in runs])
-    disks = []
-    for i in range(len(runs)):
-        def port(j):
-            z = complex(data["real_K_W"][i][j+2][0],data["imag_K_W"][i][j+2][0])
-            r = data["radius_K_W"][i][j+2][0] if "radius_K_W" in data else 0.
-            return z,r
-        a,r = port(channels[0])
-        b,s = port(channels[1])
-        if abs(b)<=s:
-            disks.append(None)
-        else:
-            z = a/b
-            disks.append((z,(r+s*abs(z))/(abs(b)-s)))
+    ratio_ports = [channels[0]+2,channels[1]+2,0]
+    data = impedance(**rod,frequency_Hz=[run["frequency_Hz"] for run in runs],
+                     response_ratio=ratio_ports)
+    disks = data["response_ratio"]
 
     def disk(index,f,mid,radii,box):
         if disks[index] is None:
             return None
-        z,r = disks[index]
-        return z*mid[2]*np.exp(2j*pi*f*mid[0]),r*box[2][1],radii[2]/mid[2]
+        x,y,r = disks[index]
+        return complex(x,y)*mid[2]*np.exp(2j*pi*f*mid[0]),r*box[2][1],radii[2]/mid[2]
 
     result = _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,
                     "gain_ratio",(lo,hi),_positive(resolution_gain))
-    result["transfer_ratio"] = [None if d is None else [d[0].real,d[0].imag,d[1]]
-                                for d in disks]
+    result["transfer_ratio"] = disks
     return result
 
 
