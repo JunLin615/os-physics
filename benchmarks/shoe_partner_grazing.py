@@ -1,6 +1,7 @@
 """Compare spatially clipped samples to the last time span before equilibrium."""
 import argparse
 import json
+from fractions import Fraction
 
 import numpy as np
 
@@ -8,6 +9,28 @@ from os_physics.contact_partner import crossings
 from os_physics.surface_contact import _interior
 from .shoe_partner_feedback import _motion
 from .shoe_partner_full import _samples
+
+
+def exact_endpoint(point, weights, shoe, platen, faces):
+    """Orientation in the saved binary geometry. Assumes positive winding."""
+    def rational(x):
+        return tuple(Fraction(float(v)) for v in x)
+
+    def classify(q):
+        def orientation(a, b):
+            return (b[0]-a[0])*(q[1]-a[1])-(b[1]-a[1])*(q[0]-a[0])
+
+        best = max(min(orientation(vertices[i], vertices[j])
+                       for i, j in zip(f, (f[1], f[2], f[0]))) for f in faces)
+        return "inside" if best > 0 else "outside" if best < 0 else "on_edge"
+
+    vertices = [rational(v) for v in platen]
+    w = rational(weights)
+    # Normalize in exact arithmetic to enforce partition of unity
+    # without choosing a privileged triangle vertex.
+    rebuilt = [sum(a*b for a, b in zip(w, rational(column), strict=True))/sum(w)
+               for column in np.asarray(shoe).T]
+    return dict(stored=classify(rational(point)), normalized=classify(rebuilt))
 
 
 def coverage(rows, level=0):
@@ -32,7 +55,8 @@ def coverage(rows, level=0):
         point = N @ shoe[-2:, face]
         span = crossings(platen[-2:], faces, point, 1.)[-1]
         if span["face"] is None:
-            failed.append(dict(yz_m=(N @ yz[face]).tolist(), platen_face=ids.tolist(),
+            signs = exact_endpoint(point[-1, 1:], N, shoe[-1, face, 1:], platen[-1, :, 1:], faces)
+            failed.append(dict(endpoint=signs, yz_m=(N @ yz[face]).tolist(), platen_face=ids.tolist(),
                                shape=M.tolist(), area_m2=float(w), cap_N=float(last["mu"]*w*p),
                                outside_fraction=1.-span["start_s"]))
     return dict(points=count, area_m2=float(area), off_chart=failed,

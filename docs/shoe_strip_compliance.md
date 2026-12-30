@@ -611,6 +611,26 @@ Python 3.13.5、NumPy 2.2.4 则为 63 点且无此冲突。数值栈同时变化
 边缘处的裁切和时间分段影响计数。该上限仅针对这些采样贡献，不能据此
 舍弃区域、确认事件时刻或限定重平衡后的响应。
 
+For each conflict inspect `endpoint`. Use rational orientation tests
+against every saved triangle in the binary endpoint geometry. Test
+the floating query point itself (stored), then rebuild the query
+from the saved shoe triangle and exact ratios of each quadrature
+weight to their sum (normalized). A point on any shared edge can
+read on_edge. For NumPy 2.3.5 all 21 conflicts are outside under
+both tests. Omitting the intermediate save gives 9 conflicts in 48
+points, also outside under both tests. Spatial clipping already
+admits exterior points in this representation. Refining time roots
+alone cannot turn these endpoints into interior points. This does
+not establish exact geometry before clipping or earlier events.
+
+逐个冲突点查看 endpoint。以存储的二进制末态几何为准，对所有三角形
+用有理数判向。先查实际浮点查询坐标 stored，再用保存的垫块三角形、
+积分点各重心权重与其总和的精确比值重建 normalized。内部共边也可能
+记为 on_edge。NumPy 2.3.5 的 21 点在两种检查下都落在外部，省略
+中点则 48 点中 9 点冲突，也全在外部。按此表示，空间裁切已经纳入
+外点，单独细化时间求根无法让这些末态点进入内部。未证明裁切前的精确
+几何或先前事件。
+
 ## Include returning shear in equilibrium · 重入剪力参与平衡
 
 ```sh
