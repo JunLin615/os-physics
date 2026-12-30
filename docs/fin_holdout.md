@@ -3001,3 +3001,84 @@ branch admits zero. These synthetic checks do not align the rod logger.
 段，沿该方向电势变化约为 0.8729 至 1 微伏。两支路温差分别约为
 [20.919,23.966] 或 [−23.976,−20.928] 毫开尔文，方向未决，两个
 支路都不允许零。不能据此推断实测杆件时钟。
+
+### A fixed-terminal residual on independent wire / 独立热电偶的固定端子残差
+
+`type_t_calibration` accepts `diagnose:true` for a fixed terminal.
+This returns the smallest extra symmetric reading interval radius e
+in µV that would make all **training** rows fit. It never changes
+feasible, queries or holdout tests. The radius is uniform but error
+signs can differ. This is a diagnostic of the chosen model and priors.
+
+For each row the intercept c lies above y_min−gE_max−e and below
+y_max−gE_min+e. Include both intercept priors without e. For every
+lower/upper pair their gap at zero e divided by the number of
+measurement terms (one or two) is an affine lower bound on e. The
+maximum of all these lines and zero is attainable for each gain.
+Sort by slope, removing obscured lines from the upper envelope.
+The first nonnegative slope or a gain endpoint gives a minimum.
+Residuals are rational after the floating point EMF conversion.
+Active labels refer to one witness, null denotes a prior. Generating
+the lines uses quadratic work in the number of standards.
+
+**Independent measurement comparison.** See Lambda Calibration Ltd,
+[certificate 659926, 21 May 2021](https://www.djblabcare.co.uk/djb/data/certificate/691/259201_8-Certificate_May_2021-DJB.pdf),
+both pages. This is a separate Type T wire comparison to a reference
+PRT, with a 0 °C reference junction. It supplies no information on
+the logger, terminal or probes used in the scored rod runs. The
+certificate and transcription are not redistributed. Keep both local.
+The following is our post hoc analysis after seeing all points.
+
+```sh
+curl -fLsS https://www.djblabcare.co.uk/djb/data/certificate/691/259201_8-Certificate_May_2021-DJB.pdf -o ../independent.pdf
+python -Werror -m benchmarks.type_t_independent ../independent.pdf ../local.csv
+```
+
+For local.csv transcribe the first three numerical columns of each
+measurement table in page order, top to bottom. Use applied °C,
+calculated °C and measured mV with 3, 3 and 4 decimal places. Use a
+leading zero for fractions, ASCII minus, commas without spaces, one
+line per row including a final newline, no headers. The script checks
+the full PDF and normalised text SHA-256. Do not commit the inputs.
+
+Use applied and measured columns to fit each wire section separately.
+Try a positive gain in [0.95,1.05] and offset in [−100,100] µV. Assume
+nearest rounding and allow half of the last digit in each column.
+Fit the coldest and hottest rows, then check the other three including
+the repeat. For all three sections the endpoints fit but **all nine
+interior checks fail**, even individually. Using all five rows per
+section the extra radii are 3.3867, 3.1934 and 3.6062 µV in table order.
+Separately, invert the measured voltage intervals using the reference
+curve and compare to the printed calculated temperature intervals.
+Only 1 of 15 overlaps. The largest interval gap is about 5.554 mK.
+The laboratory conversion algorithm and unrounded inputs are unknown.
+
+The reported expanded uncertainty (0.32 °C, k=2) is much larger than
+display rounding. As a separate sensitivity exercise, add its magnitude
+to the applied-temperature radius alone. All checks then fit jointly.
+This allocation is hypothetical. An expanded uncertainty is neither a
+hard limit nor a decomposition of the calibration errors. These failures
+of the display-only model do not establish failure of the instruments
+or laboratory procedure. No score, threshold or rod data was changed.
+
+固定端子下可设 diagnose 为真，求令所有训练行相容所需的最小额外
+电压半径。每行可独立取正负误差。将截距下限和上限逐对比较，零半径
+时的差除以该对所含测量项数，得到半径的仿射下界。对所有下界与零
+取上包络，在增益范围内求最小值。结果仅作诊断，不改可行性和留出。
+活动行中的空值代表先验。参考电势换算后用有理数计算。
+
+上链公开证书是独立 T 型热电偶与铂电阻的实测比较，参考端 0 °C。
+按页序逐行抄录各测量表前三个数值列，摄氏度、摄氏度、毫伏依次保留
+三、三、四位小数。逗号分隔，无空格或表头，末行换行。程序核验原件
+及转录的 SHA-256。文件仅留本地。以下为看过全部数据后的事后分析，
+与杆件仪器无关。
+
+每段用最低与最高温度两行拟合，假定增益 0.95 至 1.05，零偏 ±100 微伏。
+仅按显示位数允许半个末位误差时，三段端点均能拟合，其余九项各自
+均失败。分别用每段全部五行，所需额外半径约 3.3867、3.1934、3.6062
+微伏。另将实测电压区间按参考曲线反算，仅 1/15 与所列计算温度
+区间相交，最大间隙约 5.554 毫开尔文。原换算算法及未舍入输入未知。
+另将扩展不确定度 0.32 °C 的数值全部加在施加温度半径上，则各段均
+联合相容。此为假设的敏感性对照，覆盖因子 2 的扩展不确定度不能直接
+解释为硬界或误差分配。显示精度模型失败不能据以判定设备或实验室
+方法失效。杆件历史评分及门限未动。

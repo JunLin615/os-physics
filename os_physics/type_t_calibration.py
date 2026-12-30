@@ -72,7 +72,7 @@ def _fit(ref, g0, g1, b0, b1, train):
 
 def solve(
     *, source, reference_C, gain, offset_uV, standards, holdouts=None, queries_uV=None,
-    terminal_history=None
+    terminal_history=None, diagnose=False
 ):
     """Positive gain and fixed offset with a fixed or rate-limited terminal."""
     if not isinstance(source, str) or not source.strip() or not standards:
@@ -94,12 +94,18 @@ def solve(
     ):
         raise ValueError("name each query")
     queries = {k: _interval(v) for k, v in queries.items()}
+    if type(diagnose) is not bool or (diagnose and terminal_history is not None):
+        raise ValueError("diagnose is a boolean for fixed-terminal calibrations")
     if terminal_history is not None:
         from ._type_t_drift import fit
         return fit(source, ref, (g0, g1), (b0, b1), train, checks, queries, terminal_history)
+    extra = {}
+    if diagnose:
+        from ._type_t_residual import diagnose as residual
+        extra["residual"] = residual(ref,(g0,g1),(b0,b1),train)
     poly, bounds = _fit(ref, g0, g1, b0, b1, train)
     if not poly:
-        return dict(source=source, feasible=False, first_inconsistent=bounds)
+        return dict(source=source, feasible=False, first_inconsistent=bounds, **extra)
     lo, hi = bounds
     vertices = []
     for g, c in poly:
@@ -126,7 +132,7 @@ def solve(
     return dict(
         source=source,
         feasible=True,
-        vertices=vertices,
+        vertices=vertices, **extra,
         gain=[float(min(poly)[0]), float(max(poly)[0])],
         reference_C=[temperature(float(lo)), temperature(float(hi))],
         queries={k: _hot(poly, v) for k, v in queries.items()},
