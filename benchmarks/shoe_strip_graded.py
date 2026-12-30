@@ -23,8 +23,23 @@ def _weights(yz, n, knots=None):
             [1-max(y, z), abs(y-z), min(y, z)])
 
 
+def _sample_history(rows, chart, divisions):
+    """Reproduce coarse pressure and zero-anchor trial fields at thermal nodes."""
+    weights = [_weights(point, divisions) for point in chart["yz_m"]]
+    samples = []
+    for row in rows:
+        p = np.asarray(row["signed_Pa"])
+        t = np.asarray(row["trial_Pa"])
+        samples.append(dict(yz_m=chart["yz_m"].tolist(), local_faces=chart["local_faces"].tolist(),
+                            ramp=row["ramp"], restarted=row["restarted"], mu=row["mu"],
+                            signed_Pa=[float(w @ p[ids]) for ids, w in weights],
+                            trial_Pa=[(w @ t[ids]).tolist() for ids, w in weights]))
+    return samples
+
+
 def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
-            depths=(8, 16, 32, 64), power=2., width_m=.001, *, refinement=1, fractions=None):
+            depths=(8, 16, 32, 64), power=2., width_m=.001, *, refinement=1, fractions=None,
+            thermal_quadrature=False):
     if (type(bins) is not int or bins < 2 or bins % 2 or not 0 < width_m <= .01
             or not depths or any(type(d) is not int or d < 1 for d in depths)
             or not 0 < power < np.inf):
@@ -42,6 +57,8 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         # cell diagonal remains a union of thermal triangle edges.
         knots = np.r_[((np.arange(divisions)[:, None]+f[:-1])/divisions).ravel(), 1.]
         axes = dict(y=knots, z=knots)
+    if type(thermal_quadrature) is not bool:
+        raise ValueError("thermal_quadrature must be boolean")
     rows = path(slide_first, travel_m, divisions)
     yz = rows[0]["yz_m"]
     n = divisions*refinement
@@ -49,6 +66,7 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
     face_ids = trace["node_sets"]["x+"]
     chart = dict(yz_m=np.array(trace["nodes_m"])[face_ids, 1:],
                  local_faces=np.searchsorted(face_ids, trace["faces"]["x+"]))
+    sampled = _sample_history(rows, chart, divisions) if thermal_quadrature else None
     loads = np.zeros((3*bins, len(face_ids)))
     pressure = np.zeros((3*bins+1, len(yz)))
     index = 0
@@ -57,10 +75,13 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
             ids, weights = _weights(point, n, knots)
             loads[index:index+count, ids] += np.outer(energy, weights)
 
-        original = pulse(rows[:i+2], count, level, sample=deposit)[0]
-        if not np.allclose(original.sum(axis=1), loads[index:index+count].sum(axis=1),
-                           atol=0., rtol=1e-12):
-            raise RuntimeError("heat mapping mismatch")
+        if thermal_quadrature:
+            loads[index:index+count] = pulse(sampled[:i+2], count, level)[0]
+        else:
+            original = pulse(rows[:i+2], count, level, sample=deposit)[0]
+            if not np.allclose(original.sum(axis=1), loads[index:index+count].sum(axis=1),
+                               atol=0., rtol=1e-12):
+                raise RuntimeError("heat mapping mismatch")
         pressure[index:index+count+1] = np.linspace(rows[i]["signed_Pa"],
                                                     rows[i+1]["signed_Pa"], count+1)
         index += count
@@ -106,6 +127,7 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
     return dict(slide_first=slide_first, travel_m=travel_m, bins=bins, level=level,
                 divisions=divisions, refinement=refinement, power=power, width_m=width_m,
                 fractions=None if fractions is None else f.tolist(),
+                thermal_quadrature=thermal_quadrature,
                 pair_exceeded=any(r["pair_exceeded"] for r in rows),
                 stage_J=loads.reshape(3, -1).sum(axis=1).tolist(),
                 cases=[solve(d) for d in depths])

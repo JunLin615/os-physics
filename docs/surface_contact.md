@@ -3447,3 +3447,21 @@ quadrature. Neither difference is a bound.
 32 层，每毫秒八段，先平移与先闭合在一级求积时为 9.384 与
 42.409 µK，二级时为 9.044 与 42.396 µK。两种次序对热源求积
 敏感性不同，差值均非误差界。
+
+Set `thermal_quadrature=True` to interpolate every signed pressure and
+zero-anchor trial vector onto the nested thermal triangles **before**
+the Coulomb replay. This resolves the thermal shape function breaks
+in deposition. With four bins/ms, level zero, 16 layers,
+`refinement=4, fractions=[0,.05,.1,.3,1]`, changing from the mechanical
+to the thermal face rule changes the two exposures from 6.902 and
+38.243 µK to 7.450 and 37.218 µK. The first path's return input also
+changes from 15.551 to 17.792 nJ. Both results use the same frozen
+mechanical traces. The two quadratures sample different material points
+and need not produce the same energy.
+
+使用 `thermal_quadrature=True` 时，先把各段有符号压力和零锚点试剪力
+插值到嵌套热面，再分片回放摩擦，使热形函数折线落在求积片边缘。
+每毫秒四段、零级、16 层、上述四份划分，从力学面求积换成热面求积，
+两曝光由 6.902、38.243 变为 7.450、37.218 µK。先平移的回程输入从
+15.551 变为 17.792 nJ。冻结力学迹相同，但取样材料点不同，积分总热量
+也会改变，不能据此认定后者已收敛。
