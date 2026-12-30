@@ -1259,3 +1259,45 @@ This does not rescore the measured runs.
 合成例 150/300/600 格远端 20–20.2 s 平均示值如上。仅取消近端引线
 散热使远端也升温约 20 mK。未计径向扩散、引线储热和电路，未使用实测
 时序或标定接触数据，不重评实测留出。
+
+### Heating and sensing at multiple ports / 多端加热与测温
+
+```sh
+os-physics examples/fin_impedance.json --fields real_K_W/0/2/0,imag_K_W/1/2/0
+```
+
+`fin_impedance` uses the same loaded fin in steady or sinusoidal
+operation. At each frequency the complex matrix (real and imaginary
+parts in K/W) maps powers entering the left end, tip and beads, in
+that order, to the temperatures there. Rows measure, columns heat,
+with exp(+i 2πft) convention. A zero-power end is insulated. An empty
+probe list gives the bare rod. For a calibration with electrical bead
+heating, include only power actually deposited in the bead.
+
+沿用上节探头模型。各频率给出复热阻矩阵实部和虚部（K/W），端口顺序为
+左端、右端、各探头。列为注入功率，行为温度，约定 exp(+i 2πft)。端点
+不加热即绝热。探头列表为空可计算裸杆。若用电热自校，只计实际沉积在
+探头内的功率。
+
+Split at all contact edges. On a segment of length d let g be the
+vector of local contact conductances integrated over d, k the axial
+coefficient kA, H=d(h+i 2πfc)+sum(g) with side loss and capacity per
+metre h,c. The local particular temperature is g·B/H for bead phasors
+B. After subtracting it, endpoint shape functions are hyperbolic
+sines with mean tanh(z/2)/z, z²=Hd/k. Use these means for the bead
+balance and exact endpoint fluxes for the rod. This removes the cell
+grid. Very short segments or extreme conductances may still make the
+linear solve ill-conditioned.
+
+按接触边界分段。段长 d 内各接触热导组成向量 g，轴向系数 k=kA，单位长
+侧热导和热容 h,c。令 H=d(h+i 2πfc)+sum(g)，B 为探头温度相量，减去
+特解 g·B/H 后，两端形函数为双曲正弦，均值 tanh(z/2)/z，z²=Hd/k。
+按此均值及端部热流联立求解，无需空间网格。极短分段或极端热导仍可能
+导致病态。
+
+The synthetic first bead sees 80.162430 K/W at DC and
+25.793478−35.975420i K/W at 5 mHz from the left port. With
+`fin_loaded`, times [0,10000] s and power [1] W, 150/300/600 cells
+give 80.129956/80.154298/80.160396 K at the final time.
+合成例左端激励的首探头直流及 5 mHz 响应如上，另用上节有限体积法
+计算 1 W 恒功率至 10000 秒对照。无实测校准或浮点误差认证。
