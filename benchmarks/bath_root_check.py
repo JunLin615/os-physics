@@ -41,7 +41,39 @@ def outward(x, direction):
     return nextafter(v, direction*inf) if direction*(Q(v)-x) < 0 else v
 
 
-def study(hot=False, upper=1000, width=1.e-14):
+def partial(free, full, k, slope, spring, upper):
+    """Exclude intermediate masks by uniqueness or a bound on total compression."""
+    # Excess = (a*F+b)/(k+slope*F), with a positive denominator.
+    cuts = {Q(0), Q(upper)}
+    for a, b in free+full:
+        if a and 0 < -b/a < upper:
+            cuts.add(-b/a)
+    cuts = sorted(cuts)
+    pending = []
+    bounds = []
+
+    def check(lo, hi):
+        mid = (lo+hi)/2
+        if all(a*mid+b <= 0 for a, b in free) or all(a*mid+b > 0 for a, b in full):
+            return
+        # Free = d + H D positive(d), with H positive semidefinite.
+        # Hence ||positive(d)||_D <= ||positive(free)||_D.
+        peak = max([Q(0)]+[(a*x+b)/(k+slope*x) for a, b in free for x in (lo, hi)])
+        limit = spring*peak
+        row = dict(trial_N=[outward(lo, -1), outward(hi, 1)],
+                   compression_upper_N=outward(limit, 1))
+        (pending if limit >= lo else bounds).append(row)
+
+    # Point tests retain ties, even when the open intervals on both sides
+    # satisfy one of the two extreme masks.
+    for x in cuts:
+        check(x, x)
+    for lo, hi in zip(cuts, cuts[1:]):
+        check(lo, hi)
+    return dict(unresolved=pending, excluded_by_force=bounds, cuts=len(cuts))
+
+
+def study(hot=False, upper=1000, width=1.e-14, check_partial=False):
     spec = heating([0, upper]) if hot else case()
     # Assemble once with both ends prescribed. No nonlinear root solver.
     part = spec["model"]
@@ -59,7 +91,10 @@ def study(hot=False, upper=1000, width=1.e-14):
         return [forces[i] for i in ids]
 
     cold, warm = load(bath), load(Q(310))
-    candidates = []
+    if bulk != list(map(list, zip(*bulk))):
+        raise ValueError("requires symmetric integrated stiffness")
+    # The detached exact elimination checks every leading pivot.
+    candidates, masks = [], []
     for active in ([], list(range(len(samples)))):
         # End = bath + (310-bath) * g/(g+h). Signed excess
         # equals a + b*g/(g+h) on this fixed branch.
@@ -68,6 +103,7 @@ def study(hot=False, upper=1000, width=1.e-14):
         f = sum((samples[i][1]*a[i] for i in active), Q(0))
         r = sum((samples[i][1]*b[i] for i in active), Q(0))
         k = g+background
+        masks.append([(slope*x, k*x+g*y) for x, y in zip(a, b)])
         for lo, hi in roots(slope, k-slope*f, -k*f-g*r, Q(upper), Q(width)):
             def excess(force):
                 return [x+y*g/(k+slope*force) for x, y in zip(a, b)]
@@ -80,11 +116,16 @@ def study(hot=False, upper=1000, width=1.e-14):
                 wrong = any(min(pair) > 0 for pair in limits)
             candidates.append(dict(active=len(active), force_N=[outward(lo, -1), outward(hi, 1)],
                                    status="consistent" if valid else "excluded" if wrong else "unresolved"))
-    return dict(hot=hot, upper_N=upper, partial_masks_checked=False, candidates=candidates)
+    if not check_partial:
+        return dict(hot=hot, upper_N=upper, partial_masks_checked=False, candidates=candidates)
+    coverage = partial(*masks, k, slope, sum(s[1] for s in samples), upper)
+    return dict(hot=hot, upper_N=upper, partial_masks_checked=True, partial=coverage,
+                candidates=candidates)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hot", action="store_true")
+    parser.add_argument("--partial", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(study(args.hot), allow_nan=False))
+    print(json.dumps(study(args.hot, check_partial=args.partial), allow_nan=False))
