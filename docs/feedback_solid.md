@@ -323,3 +323,44 @@ t = 2s−1，深度坐标按 sᑫ 重分布。两方向分别向光斑中心及 
 影响变号。n=8 同样四层则为 3.376、3.270、2.724、2.552 W。全部截获
 一半光功率仍有显著变化。单元长宽比、求积分区也随之变化，光线计数
 可能包含极小裁切片，不能据此确定误差界。
+
+## Independent conduction check / 独立导热核查
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.feedback_solid_cosine
+python -c 'from benchmarks.feedback_solid_cosine import mean_rise; print(mean_rise(.1,1024))'
+```
+
+Replace feedback by uniform **absorbed** power W=0.1 W on the intercepted
+triangle. Reflect across the insulated diagonal. The resulting square
+column takes 2W on a centered square of side aL, a=0.16. Other exterior
+sides are insulated and the back at depth L remains isothermal. The two
+footprint means agree by symmetry. For conductivity k the surface rise
+averaged over the illuminated region is
+
+`2W/(kL) Σᵢⱼ Aᵢ Aⱼ tanh(r)/r`, with `r=2π√(i²+j²)`, i,j ≥ 0.
+
+Use unity at r=0. Neumann cosine modes of odd index vanish by centering.
+Testing the solution with the same top hat gives A₀=1 and
+Aᵢ=2 sinc²(ia) for i>0 with normalized sinc. Parseval gives ΣAᵢ=1/a.
+Outside the square cutoff N the nonnegative remainder is at most
+`2W/(kL) [a⁻²−(Σ₀ᴺ Aᵢ)²]/[2π(N+1)]` in exact arithmetic.
+
+N=1024 gives 6.679654 K before a tail below 15 µK. On eight front
+intervals and four layers the uniform and doubly graded tetrahedra give
+4.002 and 5.119 K. This exposes spatial bias under a prescribed load.
+The tail estimate excludes roundoff and applies only to this series.
+It does not bound the nonlinear turn locations.
+
+改用截获三角区上均匀**吸收**功率 W=0.1 W。沿绝热斜边反射为方柱，
+中心边长 aL 的正方形接收 2W，a=0.16。其余侧面绝热，深度 L 处恒温。
+由对称性两种光斑均温相同。上式中 k 为导热率，r=0 时取一。中心对称
+消去奇数阶余弦。用同一方斑取平均得到 A₀=1，正指标 Aᵢ=2 sinc²(ia)，
+采用归一化 sinc。由帕塞瓦尔等式 ΣAᵢ=1/a，截断外项非负且 r 至少
+为 2π(N+1)，得上式余项估计。
+
+N=1024 时部分和 6.679654 K，余项小于 15 µK。正面八段深度四层，
+均匀和双向二次分级四面体结果分别为 4.002 和 5.119 K，给定热流下
+存在明显空间偏差。余项估计不含浮点舍入，仅适用本级数，不能限定
+非线性转折位置。
