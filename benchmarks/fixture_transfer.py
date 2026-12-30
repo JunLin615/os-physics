@@ -52,7 +52,7 @@ def basis(points, counts, method):
                       shape=(len(ids), size))
 
 
-def _shoe(xyz, motion, p):
+def _shoe(xyz, motion, p, *, gap_nm=GAP):
     """Signed penetration at quadratic face nodes from the mechanical solve."""
     uz = np.asarray(motion["displacement_m"])[:, 2]
     if "mid_edges" in motion:
@@ -61,7 +61,7 @@ def _shoe(xyz, motion, p):
     active = (xyz[:, 2] == 0.) & (xyz[:, 0] >= .018-1e-14)
     ids = np.rint((xyz[active, :2]-[.018, 0.])*[2*p/.002, 4*p/W]).astype(int)
     grid = np.full((2*p+1, 4*p+1), np.nan)
-    grid[tuple(ids.T)] = -GAP-1e9*uz[active]
+    grid[tuple(ids.T)] = -gap_nm-1e9*uz[active]
     if len(ids) != grid.size or not np.isfinite(grid).all():
         raise ValueError("incomplete shoe trace")
     return grid

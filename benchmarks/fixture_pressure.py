@@ -130,3 +130,54 @@ def equilibrium(law, matrix, rhs, start, scale, initial, max_updates, tolerance_
             if not np.isfinite(x).all():
                 raise ArithmeticError("invalid cut contact correction")
     raise ArithmeticError("cut contact force tolerance unresolved")
+
+
+def _positive(a, b, c):
+    """Integral of max(a+b*s+c*s²,0) on [0,1] by splitting real roots."""
+    discriminant = b*b-4*a*c
+    q = -.5*(b+np.copysign(np.sqrt(discriminant.clip(min=0)), b))
+    r = np.divide(q, c, out=np.zeros_like(c), where=(discriminant >= 0) & (c != 0))
+    t = np.divide(a, q, out=np.zeros_like(q), where=(discriminant >= 0) & (q != 0))
+    lo, hi = np.minimum(r, t).clip(0, 1), np.maximum(r, t).clip(0, 1)
+    total = np.zeros_like(a)
+    for left, right in ((0., lo), (lo, hi), (hi, 1.)):
+        x, h = .5*(left+right), right-left
+        total += h*(a+x*(b+c*x)+c*h*h/12).clip(min=0)
+    return total
+
+
+def impulse(start_nm, end_nm, rate_nm_s, dt, depth):
+    """Normal impulse range on a fixed P2 trace with linear-in-time velocity."""
+    grids = np.asarray([start_nm, end_nm, rate_nm_s], float)
+    p = (grids.shape[1]-1)//2 if grids.ndim == 3 else 0
+    if (not p or grids.shape != (3, 2*p+1, 4*p+1) or not np.isfinite(grids).all()
+            or type(depth) is not int or depth < 0 or not 0 < dt < np.inf):
+        raise ValueError("expected three finite P2 grids, nonnegative depth and positive step")
+    start, end, rate = grids
+    data = np.array([_controls(g) for g in (start, dt*rate, end-start-dt*rate)])
+    scale = 1.e3*dt*SIZE[0]*SIZE[1]/(10*data.shape[1])
+    children = _children()
+    i, j = np.triu_indices(3)
+
+    def bounds(blocks, level):
+        # Integrate the spatial Jensen bounds through all time crossings.
+        coeff = blocks[:, :, i, j]
+        low = _positive(*coeff.mean(axis=2))
+        high = _positive(*coeff).mean(axis=1)
+        if level == depth:
+            return np.array([low.sum(), high.sum()])
+        a, b, c = coeff
+        controls = np.stack([a, a+.5*b, a+b+c])
+        mixed = (controls.min(axis=(0, 2)) < 0) & (controls.max(axis=(0, 2)) > 0)
+        # Uniform switching has no spatial Jensen gap.
+        mixed &= np.any(np.ptp(coeff, axis=2) > 0, axis=0)
+        result = np.array([low[~mixed].sum(), high[~mixed].sum()])
+        # Keep memory bounded even for a front sweeping across the full face.
+        selected = blocks[:, mixed]
+        for k in range(0, selected.shape[1], 512):
+            sub = children @ selected[:, k:k+512, None] @ children.transpose(0, 2, 1)
+            result += .25*bounds(sub.reshape(3, -1, 3, 3), level+1)
+        return result
+
+    low, high = scale*bounds(data, 0)
+    return dict(lower_Ns=low, upper_Ns=high, depth=depth)
