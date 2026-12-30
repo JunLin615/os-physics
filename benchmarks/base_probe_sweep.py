@@ -26,6 +26,7 @@ if __name__ == "__main__":
     parser.add_argument("--free-density", action="store_true")
     parser.add_argument("--count", type=int)
     parser.add_argument("--delay-cells", type=int)
+    parser.add_argument("--delay-motion-bounds", action="store_true")
     args = parser.parse_args()
     data = request(args.n, args.graded)
     probe = data["relative_probes"]["side"]
@@ -40,6 +41,10 @@ if __name__ == "__main__":
     if args.count is not None:
         data["count"] = args.count
         probe["tail_correction"] = True
+    if args.delay_motion_bounds:
+        if not args.delay_cells:
+            parser.error("--delay-motion-bounds requires --delay-cells")
+        probe["delay_motion_bounds"] = True
     if args.delay_cells is not None:
         probe["delay_knots_s"] = np.linspace(-50.e-6, 50.e-6, args.delay_cells+1).tolist()
     print(json.dumps(data, allow_nan=False))
