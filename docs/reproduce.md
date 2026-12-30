@@ -1043,3 +1043,33 @@ no global ordering recommendation or spatial error bound.
 本次自然排序补零差为零。高精度稠密解按未缩放矩阵估计系数影响为
 5.28e−23 m。仅限固定网格与载荷的代数对照，不能据此推荐通用排序
 或界定空间误差。
+
+### Force and bath balance / 压紧力与热浴平衡
+
+Run `python -m benchmarks.replay_bath_balance ../records39/stop_bath.json`
+on a replay_all archive. This diagnostic requires the synthetic axial
+coupon in benchmarks.stop_bath. Nominal decimal dimensions and properties
+define a 60-digit arithmetic reference. Geometry and input rounding
+therefore remain in the discrepancy. With trial F, h = h₀ + sF, the end
+temperature is T(h) = B + 500(310−B)/(500+h) K for bath B. Apply normal
+series compliance and clip compression at zero to get R(T). Solve the
+active quadratic and also check the detached root. Isolate one reference
+F* by bracket. For stored values A (returned compression), H and U
+(applied coefficient and mean temperature), define g as the secant of
+R(T(h(F))) from F* to F, using its rational expression at coincidence.
+Then (1−g)(A−F*) equals
+
+    [A−R(U)] + [R(U)−R(T(H))] + [R(T(H))−R(T(h(F)))] + g(F−A).
+
+The terms separate force, temperature, coefficient and iteration effects
+by substitution. They depend on this order. They do not identify a
+particular library routine. Compare heat leaving with both the reference
+and the reported patch law. No replay tolerance changes.
+
+对合成轴向试件，按标称十进制尺寸与物性用 60 位算术求参照解，输入和
+几何舍入也计入偏差。对接触二次方程及脱开支分别检查，用括区间隔离
+一个参照解。上式按顺序替换返回力、端温、实际换热系数与试算力，
+各项除以 1−g，g 为解析反馈割线增益。另查外流热功率对参照值和面上
+换热律的偏差。按此顺序，1c9daa5 的 A 归档与 Debian C 复算相差
++3.951 pN，四项依次约 +0.883、−2.054、0、+5.121 pN。两者在同一支。
+归因依赖替换顺序，不能锁定某个库函数，不改回放容差。
