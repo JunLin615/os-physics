@@ -11,7 +11,7 @@ from .fixture_pressure_time import _pairs, split
 
 
 def crossing(coarse, fine, width=1.e-6, first=0., last=1.e-6, jitter=1.e-11,
-             margin=1.e-10, tolerance=1.e-15):
+             margin=1.e-10, tolerance=1.e-15, trigger=None):
     if any("unresolved" in r for r in (coarse, fine)):
         return dict(unresolved="incomplete pressure replay")
     if not 0 < jitter < width or not isfinite(margin) or margin < 0:
@@ -31,16 +31,19 @@ def crossing(coarse, fine, width=1.e-6, first=0., last=1.e-6, jitter=1.e-11,
         bands.append(r[0]["trigger_s"])
     (a, b), (c, d) = bands
     out["replay_minus_live_s"] = _range([Fraction(a)-Fraction(d), Fraction(b)-Fraction(c)])
-    if max(a, c) <= min(b, d):
+    if trigger is None and max(a, c) <= min(b, d):
         return dict(out, unresolved="crossing brackets overlap")
-    start = .5*(max(a, c)+min(b, d))
+    start = .5*(max(a, c)+min(b, d)) if trigger is None else trigger
+    if not isfinite(start):
+        raise ValueError("finite trigger required")
+    out.update(center_s=start, center_source="midpoint" if trigger is None else "specified")
     box = [start-jitter, start+jitter, width-jitter, width+jitter]
     if box[0] < first or box[1] > last or box[1]+box[3] > original[0][-1]["time_s"]:
         return dict(out, unresolved="requested jitter exceeds the available domain")
     effects = {k: _effect(pair, contrast, box, margin) for k, pair in pairs.items()}
     out.update(clock_s=box, effects=effects, contributions=split(coarse, fine, box, margin))
     if {effects[k]["sign"] for k in ("replay", "live")} != {-1, 1}:
-        out["unresolved"] = "no robust opposite signs at the selected midpoint"
+        out["unresolved"] = "no robust opposite signs at the selected center"
     return out
 
 
@@ -50,6 +53,7 @@ if __name__ == "__main__":
     p.add_argument("--width", type=float, default=1.e-6)
     p.add_argument("--first", type=float, default=0.)
     p.add_argument("--last", type=float, default=1.e-6)
+    p.add_argument("--trigger", type=float, help="use the same center in seconds across runs")
     p.add_argument("--jitter", type=float, default=1.e-11)
     p.add_argument("--margin", type=float, default=1.e-10)
     p.add_argument("--tolerance", type=float, default=1.e-15)

@@ -620,3 +620,30 @@ Both eight-step paths have zero change on these records.
 四步接受端点的牛顿更新总数分别从 8 升至 10 和 11。原解热层差变化
 在全部触发时刻都落在 [−5.892,−0.638] × 10⁻¹³ nrad，存值八步力学
 回放和完整八步解的热层差变化均为零。
+
+### Reuse the same trigger / 固定触发中心
+
+Use the rounded center from the earlier study for every tolerance pair.
+Without `--trigger`, each run selects its own midpoint. Both paths must
+still have a single isolated crossing for this comparison.
+
+沿用前文四舍五入后的中心，所有容差档共用。省略 --trigger 时每档各自
+选取中点。此比较仍要求两路径各有一个隔离穿越。
+
+```sh
+for pair in 11-9 13-9 11-13 13-13 14-13; do
+  for j in 1e-11 2e-11; do
+    python -Werror -m benchmarks.fixture_pressure_crossing "$d/$pair-2.json" "$d/$pair-4.json" --trigger 5.484524e-7 --jitter "$j"
+  done
+done
+```
+
+At the default and tightened force settings (10⁻¹¹ and 10⁻¹³ N,
+10⁻⁹ K), ±10 ps gives replay [+1.410,+2.718] and live
+[−2.630,−1.322] in 10⁻¹⁰ nrad on the stack above. With ±20 ps both
+still have definite signs on the saved data. Neither meets the requested
+10⁻¹⁰ nrad margin. This fixed center was selected retrospectively.
+
+上述环境、温度容差 10⁻⁹ K、两档力容差下，±10 ps 回放与完整解区间
+如上，单位 10⁻¹⁰ nrad。放宽至 ±20 ps 时存值仍可定号，但两者都未达
+10⁻¹⁰ nrad 的要求余量。该固定中心来自事后选择。
