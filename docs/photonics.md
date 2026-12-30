@@ -672,3 +672,33 @@ reference is unchanged. This bound also covers the continuous surface.
 加入复场半径。本例增加约 1.13e−9。96 阶未决，128 阶两种规则的相移
 均在 [−265.172,265.031] µrad 内。限精确算术及指定场，仍为正入射，
 未计入角度变化或求解场误差。端点核验不保证其余参数处的舍入误差。
+
+### Rebalance each stack / 逐个膜系重算热平衡
+
+With a read-only Photonics checkout (tested at
+`b43013ff2680fcdfdf8826e271a158f4d1bd3a30`, Node 24.22.3), from Physics:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../os-photonics OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_stack --angles 0 45 70
+```
+
+The synthetic right tetrahedron uses the 532 nm s and p rays at separate
+vertices. Add a 105 nm cap before the 80 nm absorber for the two-layer
+case. Re-solve every temperature field with live calls. The independent
+check uses tangential-field characteristic matrices at 45 decimal digits,
+then a double precision root solve with the exact thermal conductances of
+this single P1 element. At 45° two layers absorb 0.461751 W at 300 K and
+0.514390 W on rebalancing. The two sampled vertices reach 330.8634 and
+354.2321 K. Across six cases reflected, transmitted and absorbed powers
+at the same optical temperatures differ by less than 3e−16 W per ray,
+and temperatures by less than 8e−9 K. These are numerical comparisons,
+not measurement uncertainties. Rays and angles stay fixed. No thickness
+change, moving normals, root uniqueness or continuum accuracy is assumed.
+
+只读 Photonics，逐角度及膜系实时重算。合成四面体的两个顶点分别受
+532 nm 的 s 和 p 光照射。双层在 80 nm 吸收层前增加 105 nm 盖层。
+独立用 45 位切向场矩阵与单元导热系数求双精度平衡根。双层 45° 时
+吸收由 300 K 的 0.461751 W 变为 0.514390 W，两点温度 330.8634 和
+354.2321 K。六例同温反射、透射和吸收逐光线差小于 3e−16 W，温度差
+小于 8e−9 K。仅数值核对，固定入射位置、角度和膜厚，未证明根唯一，
+未定界连续体误差，未经实测。
