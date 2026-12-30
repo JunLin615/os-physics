@@ -60,6 +60,49 @@ def _witness(kernels, intervals, shape):
     return dict(center_fraction=str(weight), predictions_J_s=predictions)
 
 
+def _histogram(kernels, intervals, shape, count=8):
+    """Propose bin masses, then certify a rational piecewise constant density."""
+    a, b, ceiling = shape
+    width = (b-a)/count
+    centers = [a+width*Q(2*j+1, 2) for j in range(count)]
+    cap = min(Q(1), ceiling*width)
+    rows, limits, responses = [], [], {}
+    for name, (terms, _, radius) in kernels.items():
+        # Each column is a full unit mass spread uniformly over its bin.
+        # Taking a convex combination counts the trial radius exactly once.
+        unit = terms, (a, b, 1/width), radius
+        values = [_predict(unit, [(j*width, (j+1)*width)]) for j in range(count)]
+        responses[name] = values
+        for i, sign in enumerate((-1, 1)):
+            row = [sign*(v[i]-intervals[name][i]) for v in values]
+            scale = max(map(abs, row))
+            if scale:
+                rows.append([float(x/scale) for x in row])
+                limits.append(0.)
+
+    def verify(masses):
+        if (sum(masses) != 1 or any(m < 0 or m > cap for m in masses)
+                or sum(m*t for m, t in zip(masses, centers)) != 0):
+            return None
+        predictions = {}
+        for name, values in responses.items():
+            low, high = (sum(m*v[i] for m, v in zip(masses, values)) for i in range(2))
+            if not intervals[name][0] <= low <= high <= intervals[name][1]:
+                return None
+            predictions[name] = list(_outward((low, high)))
+        return dict(equal_bin_masses=list(map(str, masses)), predictions_J_s=predictions)
+
+    uniform = verify([Q(1, count)]*count)
+    if uniform:
+        return uniform
+    proposal = linprog([0.]*count, rows or None, limits or None,
+                       [[1.]*count, [float(t/(b-a)) for t in centers]], [1., 0.],
+                       bounds=(0., float(cap)))
+    if proposal.success:
+        return verify([Q(float(x)).limit_denominator(10**6) for x in proposal.x])
+    return None
+
+
 def _direction(kernels, intervals, shape):
     """Midpoint mass LP suggests a separating direction. It never decides."""
     a, b, ceiling = shape
@@ -108,7 +151,7 @@ def fit(observations, kernels, references):
                             model_J_s=[lo, hi], overlap=lo <= x+r and x-r <= hi)
     if not all(row["overlap"] for row in report.values()):
         return dict(status="excluded", windows=report)
-    witness = _witness(kernels, intervals, shape)
+    witness = _witness(kernels, intervals, shape) or _histogram(kernels, intervals, shape)
     if witness:
         return dict(status="compatible", windows=report, witness=witness)
     weights = _direction(kernels, intervals, shape)
