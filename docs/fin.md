@@ -3234,3 +3234,59 @@ This still assumes upstream filter, hull and timing box bounds.
 要求 c 小于一，再将 r 上界用于交叉项。每行计入八个复乘积实部最大的
 舍入差，因为角点权重构成凸组合。两个有理右端均向上舍入，再检查
 已组装的线性规划。上游滤波、材料凸包和钟差分盒仍另计。
+
+### Cover every timing endpoint / 覆盖钟差盒全部端点
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from benchmarks.fin_clock_material import compare
+for e in (6.4e-5, 6.5e-5, 6.6e-5):
+    row = compare(e, coherent=True, check_lp=True, trial=True, sharp=True,
+                  audit_space=True, variance=True, check_assembly=True, cover_time=True)
+    b = row["generated"]
+    print(e, b["visited"], b["excluded"], b["pending"], b["smallest_excluded_lp_uK"],
+          row["target_allowance_uK"], row["material_trial"]["upper_uK"], flush=True)
+PY
+```
+
+The earlier 64 and 65 ppm exclusions assumed floating timing boxes
+covered the whole closed domain. Reading each binary64 value exactly,
+the upper delay limit 0.14 exceeds 0.12 + 0.02 by 5/2⁵⁸ s. Similarly,
+the two old children of the first delay split miss a gap of 2/2⁵⁹ s.
+
+```py
+from fractions import Fraction as Q
+print(Q(.14)-Q(.12)-Q(.02))
+print(Q(.12+.02/2)-Q(.12-.02/2)-Q(.02))
+```
+
+With cover_time=True, enclose both decimal and binary endpoint conventions
+at the root. Split the exact parent at its centre. Round the child centre
+first, then round the larger required half-width upward. Children may
+overlap. Coverage cannot be inferred from the sum of volumes
+alone. Clip trial points inward to both conventions. A box too narrow
+for a shrinking floating split raises an error.
+
+旧 64 和 65 ppm 排除依赖浮点分盒完整覆盖的假设。按二进制数精确计算，
+延迟上端 0.14 比 0.12 + 0.02 多 5/2⁵⁸ 秒，首次延迟分裂的两个子盒间
+另有 2/2⁵⁹ 秒窄隙。cover_time=True 将十进制与浮点端点一起包入根盒，
+按父盒中心精确切分。先取子盒浮点中心，再将覆盖两端所需的较大半宽
+向上舍入。子盒允许相交，仅比较体积和无法判断覆盖。试值向内裁至
+两种边界的交集。若浮点切分无法缩小盒宽会报错。
+
+| ε (ppm) | Visited / excluded / pending · 已访 / 排除 / 待判 | Minimum excluded LP µK · 已排除叶盒最小值 | Fitted rod upper µK · 试值上界 |
+|---|---|---|---|
+| 64 | 59 / 30 / 0 | 1.000160038 | 1.002682 |
+| 65 | 67 / 34 / 0 | 1.000180554 | 1.001835 |
+| 66 | 128 / 55 / 19 | 1.000001155 | 1.000987 |
+
+These synthetic exclusions at 64 and 65 ppm cover the timing domain
+under the remaining filter, material hull and target roundoff assumptions.
+Material radii here are binary64 inputs. In particular `6.5e-5` is about
+5.7e−21 below the decimal value. The target allowance is about
+1.352e−7 µK. The 66 ppm result remains unresolved.
+
+合成 64 与 65 ppm 条件排除已覆盖时钟域。仍依赖滤波、材料凸包及目标
+舍入假设。此表材料半径按二进制输入，6.5e−5 比十进制值小约 5.7e−21。
+目标余量约 1.352e−7 µK。66 ppm 仍未决。

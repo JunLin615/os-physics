@@ -34,12 +34,16 @@ def material(rod, relative, weights, fields):
     return result
 
 
-def recover(rod, runs, relative, filters, data, hulls, allowance, fields, *, audit_space=False):
+def recover(rod, runs, relative, filters, data, hulls, allowance, fields, *, audit_space=False,
+            cover_time=False):
     centre, half = np.array([.12, 20., 0.]), np.array([.02, 20., .5])
     proposal = {}
     tangent, point = relax(filters, data, centre, half, 1.+allowance, tangent_only=True,
                            hulls=hulls, proposal=proposal)
     point = np.clip(point, [.10, 0., -.5], [.14, 40., .5])
+    if cover_time:
+        from benchmarks.fin_clock_cover import feasible
+        point = feasible(point)
     coefficients = material(rod, relative, proposal["weights"], fields)
     changed = dict(rod, **coefficients)
     evaluate = ports
