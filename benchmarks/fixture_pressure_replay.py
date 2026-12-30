@@ -11,7 +11,7 @@ from benchmarks.fixture_patch_pulse import compare, redistribute, study
 from benchmarks.fixture_transfer import GAP, SIZE, _mechanical, basis, mesh
 
 
-def replay(run, fields, dt, density, alpha, beta, bath=299.98):
+def replay(run, fields, dt, density, alpha, beta, bath=299.98, *, observe=None):
     """Advance live mechanical contact on prescribed thermal snapshots."""
     solid = run["mechanical"]
     coords = np.asarray(mesh(solid, SIZE, "bench")["nodes_m"])
@@ -23,6 +23,8 @@ def replay(run, fields, dt, density, alpha, beta, bath=299.98):
         nonlocal previous
         previous, u, _ = advance(initial, previous, frame, density, dt,
                                  alpha_per_s=alpha, beta_s=beta)
+        if observe is not None:
+            observe(initial, frame, previous[0])
         return u
 
     rows = []
@@ -33,6 +35,8 @@ def replay(run, fields, dt, density, alpha, beta, bath=299.98):
                             cut_order=run.get("cut_order"), tolerance_N=run.get("tolerance_N", 1.e-11))
         if i == 0:
             previous = start_motion(initial, run)
+            if observe is not None:
+                observe(initial, None, previous[0])
         speed = np.zeros_like(initial["initial"])
         speed[initial["free"]] = previous[1]
         a, b = speed[initial["probe_dofs"]]

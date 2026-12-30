@@ -824,3 +824,38 @@ time grids, without an extrapolation or a time error bound.
 |128|8|7.521 (397.54)|4.210 (210.86)|
 |32|128|2.696 (756.40)|2.621 (738.94)|
 |128|128|5.033 (270.44)|4.915 (264.21)|
+
+### Update the tangent during a ramp / 温升时逐步更新切线
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fixture_initial_ramp
+```
+
+On the one-layer prepared temperature add 0.01 K times
+(x/L)(1−z/D)t/(6 µs), with length L and thickness D. This is a
+prescribed field. Both static starts use the same nodal histories.
+Compare their nonlinear replay difference to two discrete adjoints.
+The first freezes the initial contact and material tangent. The
+second rebuilds the integrated contact tangent and bulk damping
+at each right endpoint of the tighter static start. Compare the
+zero-acceleration columns to replay. Consistent acceleration is a
+separate linear control. The tangent uses the contact integration
+rule at the reference displacement. Quadrature changes, finite
+changes of contact, stopping and cancellation remain in the
+discrepancy.
+
+一热层准备温度上叠加 0.01 K × (x/L)(1−z/D)t/(6 µs)，L、D 为长度
+和厚度。两档静力初态共用指定节点温度历程。非线性回放作差，对比两种
+离散伴随。前者冻结初始接触和材料切线，后者在较严初始静力解的每个
+右端点重新求积分接触切线和实体阻尼。用零初始加速度列对照回放，
+平衡加速度列为单独线性控制。切线按基准位移上的接触积分规则计算，
+差异中仍有求积变化、有限接触变化、停止误差及相消影响。
+
+At eight steps on the same stack the replay difference is
+6.615063 × 10⁻⁶ nrad. Subtracting the frozen and varying predictions
+gives +1.952 × 10⁻¹² and −8.929 × 10⁻¹⁴ nrad. The smaller difference
+on this ramp does not bound the error on coupled paths.
+
+同一环境八步回放差为 6.615063 × 10⁻⁶ nrad。分别减冻结和逐步更新
+预测得 +1.952 × 10⁻¹² 和 −8.929 × 10⁻¹⁴ nrad。该指定温升下的
+偏差缩小不能限定耦合历程误差。

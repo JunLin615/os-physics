@@ -45,3 +45,21 @@ class InitialDual(unittest.TestCase):
         data = csr_matrix(np.eye(2))
         with self.assertRaises(ValueError):
             pulls(data, data, data, np.ones(2), .25, 4, (0., 1.01))
+
+    def test_varying_right_tangent(self):
+        m = csr_matrix([[1.]])
+        k0 = csr_matrix([[2.]])
+        frames = [(csr_matrix([[k]]), csr_matrix([[d]])) for k, d in [(4., .5), (1., .25)]]
+        g = pulls(m, k0, m, np.ones(1), 1., 2, (0., 2.), endpoints=frames)
+        for name in g:
+            u, v, a = 1., 0., -2. if name == "consistent" else 0.
+            area = 0.
+            for k, d in ((4., .5), (1., .25)):
+                # Eliminate u1 = u + (v+v1)/2 from velocity balance.
+                end = (v+.5*a-.5*k*(u+.5*v))/(1.+.5*d+.25*k)
+                area += u+v/3+end/6
+                u += .5*(v+end)
+                v, a = end, -k*u-d*end
+            self.assertAlmostEqual(g[name][0], area/2, places=12)
+        with self.assertRaises(ValueError):
+            pulls(m, k0, m, np.ones(1), 1., 2, (0., 2.), endpoints=frames[:1])
