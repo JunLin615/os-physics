@@ -1,0 +1,137 @@
+"""Synthetic bath switch with quasi-static pressure and local P1 heat return."""
+import argparse
+import json
+
+import numpy as np
+from scipy.sparse import diags
+from scipy.sparse.linalg import splu
+
+from .fixture_cuts import quadrature
+from .fixture_events import consistent
+from .fixture_feedback import study
+from .fixture_flux import _tetra
+from .fixture_transfer import BATH, GAP, SIZE, _mechanical, _shoe, basis, mesh
+
+
+def stations():
+    """Fixed bench coordinates of the 45 original shoe vertices."""
+    x, y = np.meshgrid(np.linspace(.018, SIZE[0], 5), np.linspace(0., SIZE[1], 9))
+    return np.column_stack((x.ravel(), y.ravel(), np.zeros(x.size)))
+
+
+def sample_events(history):
+    """Sign changes or endpoint zeros only, with no uniqueness claim."""
+    events = []
+    for a, b in zip(history, history[1:]):
+        x, y = (np.asarray(row["excess_K"]) for row in (a, b))
+        for index in np.flatnonzero(x*y <= 0.):
+            events.append(dict(station=int(index), start_s=a["time_s"], end_s=b["time_s"],
+                               start_K=x[index], end_K=y[index]))
+    return events
+
+
+def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
+              frozen=False, max_iterations=12, tolerance_K=1.e-9):
+    """Implicit Euler with pressure iteration. Frozen runs still recompute motion."""
+    if (mass not in ("lumped", "consistent") or type(frozen) is not bool
+            or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
+            or not all(0 < v < np.inf for v in (duration_s, bath_K, tolerance_K))):
+        raise ValueError("expected positive time, counts, tolerance and bath, and known mass")
+    if "unresolved" in run:
+        return dict(unresolved=run["unresolved"])
+    if (run["method"] != "P1" or run["mechanical_temperature"] != "Q1"
+            or "extra_temperature" in run):
+        raise ValueError("expected direct P1 cooling and Q1 mechanical temperature")
+    counts, solid = run["thermal"], run["mechanical"]
+    dt = duration_s/steps
+    xyz, K = _tetra(counts, 3)[:2]
+    cells = np.asarray(mesh(counts, SIZE, "bench")["tetrahedra"])
+    capacity = np.bincount(cells.ravel())*np.prod(SIZE)*2.4e6/(4*len(cells))
+    C = consistent(cells, capacity) if mass == "consistent" else diags(capacity)
+    top = np.flatnonzero(xyz[:, 2] == SIZE[2])
+    free = np.setdiff1d(np.arange(len(xyz)), top)
+    coords = np.asarray(mesh(solid, SIZE, "bench")["nodes_m"])
+    transfer = basis(coords, counts, "P1")
+    observe = basis(stations(), counts, "P1")
+    settings = dict(plane=solid[0]//10, layers=solid[2], gap_nm=GAP)
+    offset = 300.-bath_K
+    t = np.asarray(run["thermal_delta_K"])+offset
+
+    def contact(state):
+        motion = {}
+        tilt = _mechanical("P1", transfer @ (state-offset), settings, run["depth"],
+                           trace=motion, reverse_z=run["reverse_z"], trilinear=True)
+        grid = _shoe(coords, motion, settings["plane"])
+        base, area, points, force = quadrature(grid, "P1", counts[0]//10, 12)
+        H = basis(points, counts, "P1")
+        return tilt, base, area, (H, force, H.T @ diags(.4*force) @ H)
+
+    tilt, base, area, law = contact(t)
+    G = basis(base, counts, "P1")
+    background = K+G.T @ diags(2500*area) @ G
+    flux = 2*run.get("heater_W", 0.)*base[:, 0]/(SIZE[0]**2*SIZE[1])
+    load = G.T @ (area*(2500*(BATH-bath_K)+flux))
+    system = background+C/dt
+    rows = []
+    result = dict(thermal=counts, mechanical=solid, reverse_z=run["reverse_z"],
+                  bath_K=bath_K, mass=mass, frozen=frozen, steps=steps, duration_s=duration_s,
+                  tolerance_K=tolerance_K, stations_m=stations().tolist(), history=rows)
+
+    def record(step, reaction, **details):
+        H, force, _ = law
+        theta = H @ t
+        watts = .4*force*theta
+        rows.append(dict(time_s=step*dt, tilt_nrad=tilt, excess_K=(observe @ t).tolist(),
+                         reaction_N=reaction, cooling_force_N=force.sum(),
+                         outgoing_W=watts.clip(min=0).sum(), incoming_W=-watts.clip(max=0).sum(),
+                         dissipation_WK=watts @ theta, **details))
+
+    record(0, law[1].sum())
+    for step in range(1, steps+1):
+        rhs = load+C @ t/dt
+        guess = t
+        for iteration in range(1, max_iterations+1):
+            A = system+law[2]
+            new = t.copy()
+            new[free] = splu(A[free][:, free].tocsc()).solve(rhs[free]-A[free][:, top] @ t[top])
+            mismatch = np.max(abs(new-guess))
+            tilt, _, _, updated = contact(new)
+            if not frozen:
+                law = updated
+            residual = ((system+law[2]) @ new-rhs)[free]
+            if frozen or mismatch <= tolerance_K:
+                t = new
+                record(step, updated[1].sum(), iterations=iteration, last_update_K=mismatch,
+                       residual_W=np.max(abs(residual)))
+                break
+            guess = new
+        else:
+            result.update(unresolved="pressure iteration limit", failed_step=step,
+                          last_update_K=mismatch, residual_W=np.max(abs(residual)))
+            break
+    result["sample_events"] = sample_events(rows)
+    if "unresolved" not in result:
+        result["mean_nrad"] = sum(a["tilt_nrad"]+b["tilt_nrad"]
+                                  for a, b in zip(rows, rows[1:]))/(2*steps)
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--steps", type=int, nargs="+", default=[4])
+    parser.add_argument("--plane", type=int, default=4)
+    parser.add_argument("--layers", type=int, default=8)
+    parser.add_argument("--mechanical-layers", type=int, default=4)
+    parser.add_argument("--duration-s", type=float, default=.004)
+    parser.add_argument("--reverse-z", action="store_true")
+    parser.add_argument("--compare-frozen", action="store_true")
+    args = parser.parse_args()
+    size = (10*args.plane+1)*(2*args.plane+1)*(args.layers+1)
+    source = study("P1", args.plane, args.layers, 1, args.mechanical_layers,
+                   trilinear=True, include_temperature=True, reverse_z=args.reverse_z,
+                   heater_W=1.e-5, initial_delta_K=np.full(size, .1))
+    for n in args.steps:
+        for name in ("lumped", "consistent"):
+            for fixed in ([False, True] if args.compare_frozen else [False]):
+                row = transient(source, n, args.duration_s, mass=name, frozen=fixed)
+                print(json.dumps(row, allow_nan=False), flush=True)
