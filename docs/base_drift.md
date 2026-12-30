@@ -7943,3 +7943,39 @@ The two synthetic standards supply no evidence for linearity.
 标称示值，不参与此下界。可复核 fitted_reference_m 和按残差行排列的
 calibrated_m。合成倍率 1.01 和 0.99、零位 +200 nm 产生超过 310 nm
 的标称联合峰差。按给定基准可低于 1 nm。两点不能验证量程内线性假设。
+
+### Keep the phases of forcing knots / 保留激励节点相位
+
+```sh
+python -m benchmarks.base_probe_gate_holdout --digits 60
+python -m benchmarks.base_probe_mixed --digits 60
+```
+
+For a lagged tail_correction, coherent_correction_m and coherent_remainder_m
+form one more alternative pair. With the underdamped poles p and
+coefficients C defined above, integrate each knot's free term over its
+overlap width h starting at age t. Keep the signed lag memory
+Re(C)τ exp(−t/τ) expm1(−h/τ). Bound the oscillatory area by
+
+    | Σ C exp(pt) expm1(ph) / p |
+
+where the sum runs over knots of one mode. This preserves cancellation.
+Use the previous envelope for real poles, larger radii or a modulus at
+most √ε times the sum of absolute memory and unintegrated amplitude
+bounds times duration. Calibration intersects the resulting intervals
+with earlier ones. Floating point and spatial error are excluded.
+
+On the consumed 120/180 synthetic check, the first gate correction
+is 5.80546 ± 5.12847 pm, resolving a positive difference against
+the 13.04452 pm envelope radius. The 80/144 mixed case still leaves
+all signs unresolved. Both checks cover the five full-minus-reduced
+values each, including adjacent floating point gate times.
+
+带滞后时可选 coherent_correction_m 与 coherent_remainder_m 这一对。
+按前述欠阻尼极点 p 和系数 C，从年龄 t 起积分重叠时长 h。保留带符号
+的滞后记忆项，振荡面积按上式在同一模态内先跨激励节点相加再取模。
+实极点、新半径更大或模长不超过绝对记忆项与振幅乘时长之和的 √ε 倍
+时保留原包络。标定取各区间交集。未计浮点及空间误差。已用合成例
+120/180 首窗由包络半径 13.04452 pm 改至 5.80546 ± 5.12847 pm，
+能判正。80/144 混合阻尼例仍全部无法定号。两例各五个全阶与降阶差
+均覆盖，包含相邻浮点时刻。

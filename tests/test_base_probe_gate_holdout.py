@@ -34,6 +34,8 @@ class FilteredTail(unittest.TestCase):
             self.assertTrue(np.all(error <= row["decay_remainder_m"]))
             refined = abs(means-row["envelope_correction_m"])
             self.assertTrue(np.all(refined <= row["envelope_remainder_m"]))
+            grouped = abs(means-row["coherent_correction_m"])
+            self.assertTrue(np.all(grouped <= row["coherent_remainder_m"]))
             if damping >= 4:
                 self.assertEqual(row["decay_correction_m"], row["lag_correction_m"])
                 self.assertEqual(row["decay_remainder_m"], row["lag_remainder_m"])
@@ -53,4 +55,8 @@ class FilteredTail(unittest.TestCase):
         envelope = result["envelope"]
         self.assertTrue(all(envelope["covered"]))
         self.assertLess(envelope["remainder_m"][3], 18e-12)
+        coherent = result["coherent"]
+        self.assertTrue(all(coherent["covered"]))
+        self.assertTrue(np.all(np.array(coherent["remainder_m"]) < envelope["remainder_m"]))
+        self.assertEqual(coherent["sign_resolved"], [True, False, True, False, True])
         self.assertLess(np.max(np.abs(result["prediction_minus_residues_m"])), 1e-16)
