@@ -375,3 +375,51 @@ first unresolved result when comparing trial quality.
 [−58.094,+672.319] µm，仍未决。分成四个子箱，在各自中心重建试场，
 合并得 [+51.461,+550.296] µm。两次均覆盖同一连续参数集，比较试场
 质量时保留首次未决结果。
+
+### Uncertain stop stiffness / 限位刚度不确定性
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+
+case = json.loads(Path("examples/stop_guide.json").read_text())
+box = dict(E_Pa=[69e9, 71e9], nu=[.29, .31])
+for fraction in (.01, .02, .05, .10):
+    springs = [5e12*(1-fraction), 5e12*(1+fraction)]
+    out = solve(dict(case, degree=6, nu=.3, elastic_range=box, stiffness_range_N_m3=springs))
+    print(fraction, out["impulse_N_s"], out["offset_m"][1])
+```
+
+Use stiffness_range_N_m3 for a positive interval of spring densities.
+One density applies on the whole face and throughout the history.
+Retain the same nominal trial pressure q and its equilibrated stress for
+every density k. Write K for the scalar stiffness_N_m3 used to construct
+the trial. In the pressure error inequality replace e by
+
+    e + (1/K − 1/k) q .
+
+This keeps the same nonnegative trial slack h. The term e has zero mean
+in each pixel and q is constant there. The squared radius becomes
+
+    k ∫ q h + k R/4 + k² ‖e‖²/4 + (k−K)² ‖q/K‖²/4 .
+
+Average the final squared norm by convexity. Bound the convex squared
+radius using both stiffness ends. The pressure center of the error ball
+is affine in k. Preserve this dependence in the moment and impulse before
+taking their ratio. A zero-pressure tail needs no stiffness correction.
+
+Over the paired synthetic line with the stated material box, ±5% gives
+z offset [10.755,601.327] µm. ±10% leaves [−86.795,721.561] µm
+unresolved. A range straddling zero alone does not exhibit a reversal.
+
+以 stiffness_range_N_m3 给出正的弹簧刚度密度区间，整个面和全程共用
+同一密度 k。保留标称试压力 q 和对应的平衡应力，以 K 表示构造试场
+所用的 stiffness_N_m3。在压力误差不等式中用上式修正 e，即可沿用
+非负试余隙 h。因 e 在每格均值为零，q 在格内恒定，半径平方展开如上。
+最后一个范数平方按凸性取平均上界。半径平方对 k 为凸，取刚度两端
+的上界。压力误差球中心对 k 为仿射，矩与冲量保留这一关联再相除。
+窗外试压力为零，无须刚度修正。
+
+上述配对线段与材料箱下，±5% 得 z 偏移 [10.755,601.327] µm。
+±10% 得 [−86.795,721.561] µm 未决，仅凭范围跨零不能确认反号。
