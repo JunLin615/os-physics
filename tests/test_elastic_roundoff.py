@@ -28,3 +28,21 @@ class Roundoff(unittest.TestCase):
         for matrix in ([[1, 2],[0, 1]], [[1, 2],[2, 1]], [[0, 0],[0, 0]], [[1]], [[1,0],[0,np.inf]]):
             with self.assertRaises(ValueError):
                 decompose(matrix, [0,0], np.eye(2), [0,0], [0,0])
+
+    def test_upper_bank(self):
+        from os_physics.elastic_roundoff import split_upper_solve
+        # U.T U = [[4,2],[2,5]], X p = [1,1], u = [2,1].
+        for lower in (2, 7):
+            out = split_upper_solve(np.eye(2), [[5,2],[lower,6]], [[2,1],[np.nan,2]],
+                                    np.eye(2), [1,1], [5,8], [2,1])
+            self.assertEqual(out["force_terms_N"], dict(
+                triangle=(0,2*(lower-2)), factor=(2,1), columns=(1,-1), product=(4,2)))
+            self.assertEqual(out["displacement_terms_m"],out["force_terms_N"])
+
+    def test_upper_shapes(self):
+        from os_physics.elastic_roundoff import split_upper_solve
+        for factor in ([[0]], [[np.inf]], [[1,2]]):
+            with self.assertRaises(ValueError):
+                split_upper_solve([[1]], [[1]], factor, [[1]], [1], [1], [1])
+        with self.assertRaises(ValueError):
+            split_upper_solve([[1]], [[1]], [[1]], [[1]], [1,2], [1], [1])

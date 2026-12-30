@@ -1783,3 +1783,32 @@ with different assembly or integration methods.
 否则中心贡献为空。积分残差固定在最终求解位移上，单独加在恰切面上
 可能激活格点，即使最后加时未改变活动集。这是冻结误差归因，未将
 各子集重新组装求解。
+
+### Which solve stage changes the active count? / 哪个求解环节改变活动格数？
+
+Run the same guide_ritz_errors command. The response bank uses an upper
+Cholesky factor. The stored free stiffness R can be slightly asymmetric.
+Let H mirror its upper triangle, U be the stored upper factor, X the
+unit response columns, p the weights in N, f the assembled load and u
+the computed displacement. In os_physics.elastic_roundoff.split_upper_solve
+the residual R u − f is the sum of
+
+* triangle — (R − H)u
+* factor — (H − UᵀU)u
+* columns — UᵀU(Xp) − f
+* product — UᵀU(u − Xp)
+
+All these products treat stored entries as exact rationals. The benchmark
+checks that repeating the factorization reproduces every response column.
+It solves with the exact reference stiffness for each residual and checks
+the sum against the original solve term in both force and displacement.
+solve_peak_N is the maximum absolute component per term on free coordinates.
+solve_stages reports **cumulative** passive reactions starting from load,
+in the order above. These are not separate equilibrium solutions.
+
+沿用上例命令。存储刚度 R 可能略不对称，H 由其上三角镜像得到。U 是实际
+上三角因子，X 为单位载荷响应列，p 为权重，f 为组装载荷，u 为计算位移。
+按上式用有理数分开三角选取、因子重构、响应列求解与末次乘积。重复分解
+核对所有响应列。各项分别通过精确参考刚度求位移，力与位移均核对原求解
+项之和。solve_peak_N 给各项自由坐标残差绝对峰值。solve_stages 从 load
+起依次累加，给出单向探头读数，各中间状态未重新平衡。
