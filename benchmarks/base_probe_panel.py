@@ -6,6 +6,7 @@ import numpy as np
 from scipy.linalg import eigh
 
 from os_physics.base_probe_patch import clip, cross
+from os_physics.modal_aperture import capped_minimum
 from os_physics.modal_gate_box import clock_averages
 from os_physics.modal_pencil import tail_error
 from os_physics.solid_modes import _system
@@ -25,6 +26,7 @@ def panel(structure, dy, dz):
     nodes = {i: (Q(int(b)*10, 3), Q(int(c)*10, 3))
              for i, (a, b, c) in enumerate(xyz) if a == 60}
     vertices = {}
+    pieces = []
     area = Q()
     mean = np.full(len(xyz), Q(), object)
     for cell in structure["tetrahedra"]:
@@ -45,11 +47,51 @@ def panel(structure, dy, dz):
         for j in range(2, len(poly)):
             a, b, c = poly[0], poly[j-1], poly[j]
             measure = cross(a, b, c)/2
+            if measure > 0:
+                pieces.append((measure/(4*dy*dz), (a, b, c)))
             area += measure
             mean += measure*(vertices[a]+vertices[b]+vertices[c])/3
     if area != 4*dy*dz:
         raise ValueError("panel outside the synthetic end face")
-    return vertices, mean/area
+    return vertices, mean/area, pieces
+
+
+def cap_threshold(points, pieces, local, steps=14):
+    """Bracket the onset of possible sign reversal of gate 3 minus 2."""
+    areas = [w for w, _ in pieces]
+    field = dict(zip(points, local, strict=True))
+
+    def minimum(j, ratio):
+        values = [[field[p][-1][j] for p in tri] for _, tri in pieces]
+        return capped_minimum(areas, values, ratio, steps=32)["minimum"]
+
+    def bisect(j):
+        a, b = Q(1), Q(2)
+        if minimum(j, a)[0] <= 0 or minimum(j, b)[1] >= 0:
+            return None
+        for _ in range(steps):
+            t = (a+b)/2
+            lo, hi = minimum(j, t)
+            if lo > 0:
+                a = t
+            elif hi < 0:
+                b = t
+            else:
+                break
+        return a, b
+
+    positive, negative = bisect(0), bisect(1)
+    if positive is None or negative is None:
+        return dict(unresolved=True)
+    a, b = positive[0], negative[1]
+    ceilings = [[field[p][-1][1] for p in tri] for _, tri in pieces]
+    trial = capped_minimum(areas, ceilings, b, steps=32)
+    return dict(positive_through=float(a), negative_trial_at=float(b),
+                upper_weight=str(trial["upper_weight"]),
+                levels_m=list(map(str, trial["levels"])),
+                triangles=[[points.index(p) for p in tri] for _, tri in pieces],
+                guaranteed_floor_m=-upward(-minimum(0, a)[0]),
+                trial_ceiling_m=upward(trial["minimum"][1]))
 
 
 def study(bits=160):
@@ -68,8 +110,8 @@ def study(bits=160):
     sizes = [(1, Q(1, 5)), (4, 2)]
     rows, regions = [], []
     for dy, dz in sizes:
-        vertices, mean = panel(data["structure"], dy, dz)
-        regions.append((len(rows), list(vertices)))
+        vertices, mean, pieces = panel(data["structure"], dy, dz)
+        regions.append((len(rows), list(vertices), pieces))
         rows.extend([mean, *vertices.values()])
     read = np.kron(np.array(rows), [0, Q(4, 5), Q(3, 5)])[:, free]
     projection = read.astype(float) @ vectors
@@ -87,7 +129,7 @@ def study(bits=160):
         results.append([[-upward(n*error-a), upward(b+n*error)]
                         for (a, b), n in zip(box, [1]*5+[2], strict=True)])
     out = []
-    for (dy, dz), (start, points) in zip(sizes, regions, strict=True):
+    for (dy, dz), (start, points, pieces) in zip(sizes, regions, strict=True):
         local = results[start+1:start+1+len(points)]
         envelope = [[min(a for a, b in group), max(b for a, b in group)]
                     for group in zip(*local, strict=True)]
@@ -101,6 +143,7 @@ def study(bits=160):
                           for j in (0, 1)]
                 halves.append([-upward(-bounds[0]), upward(bounds[1])])
         out.append(dict(half_width_mm=[float(dy), float(dz)], uniform_m=results[start],
+                        cap=cap_threshold(points, pieces, local),
                         arbitrary_m=envelope, halves_third_minus_second_m=halves,
                         contrast_vertices=[dict(yz_mm=list(map(str, p)), third_minus_second_m=x[-1])
                                            for p, x in zip(points, local, strict=True)]))
