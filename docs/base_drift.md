@@ -5365,3 +5365,65 @@ includes the base translation and original sensor memory once.
 12 格三维全阶减 40×20、5 µs 估计为 (−89.038,+20.747) nm。对照窗
 4.64–4.67 ms 保留 xz 原始计算值，依因果性不计入合成。绝对响应
 从零示值起算，相对比较仅计一次基座平动和原示值初态。
+
+### Does the moving load explain the sign? / 移动载荷能解释变号吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_arrival_side --cells 20 --nodal
+for pair in '20 4' '30 4' '20 6' '15 8' '12 10' '20 8'; do
+  set -- $pair
+  python -Werror -m benchmarks.base_probe_arrival_side --cells "$1" --order "$2"
+done
+python -Werror -m benchmarks.base_probe_arrival_side --cells 15 --order 8 --step-us 2
+python -Werror -m benchmarks.base_probe_arrival_side --cells 20 --order 8 --step-us 2
+```
+
+Keep the previous xz correction and side gates. Instead of sampling
+traction at Lobatto nodes, split each incident and reflected ramp at
+its front. The active integrand is quadratic times a degree-p shape
+function. Use Gauss integration exact through degree p+2 on that part
+of each cell, then divide by the same diagonal mass. Apply the two
+1D operators in succession to check the earlier assembled stiffness.
+At 40×20, degree four, the last x contribution changes from +27.202
+to +25.740 fm. Changing the quadrature alone leaves the sign intact.
+
+For a zero control add copies of the side traction at d, 2d and 3d
+with weights −3, +3 and −1. These finite differences cancel a quadratic
+after all copies start. At d = 40, 50 or 60 µs the earliest possible
+added response is at 4.713507 ms or later. All three gates must be
+unchanged. For grid-aligned shifts recover this difference by linear
+superposition of earlier gates, including the lag. Check the construction
+against an actual shifted-load solve on a coarse grid. Δ below is the
+largest absolute difference over delays for 4.69–4.71 ms. It measures
+numerical leakage, with no upper bound on the original error.
+
+| Grid 网格 | p | Step 步长 µs | x,z fm | Δx,Δz fm |
+|---|---:|---:|---|---|
+| 40×20 | 4 | 5 | +25.740, −22.217 | 153.525, 59.753 |
+| 60×30 | 4 | 5 | −41.658, +7.477 | 31.338, 10.801 |
+| 40×20 | 6 | 5 | −51.058, +13.735 | 18.504, 4.231 |
+| 30×15 | 8 | 5 | −52.824, +14.988 | 13.511, 1.164 |
+| 24×12 | 10 | 5 | −53.176, +14.735 | 8.886, 2.295 |
+| 30×15 | 8 | 2 | −51.393, +14.632 | 14.383, 1.318 |
+| 40×20 | 8 | 5 | −55.482, +14.934 | 1.516, 0.204 |
+| 40×20 | 8 | 2 | −54.033, +14.589 | 2.044, 0.212 |
+
+Rows two through five keep 121 transverse nodes. The earlier 4.68–4.69
+ms x term still changes sign from +2.393 to −0.023 fm between the
+two eighth-degree grids at 5 µs. On the latter grid its control reaches
+1.591 fm. Retain unresolved continuum signs and the seventh failure.
+
+保留 xz 平面修正，将入射和反射各段按移动波前切开，对激活部分的
+二次式乘 p 阶形函数按 p+2 次精度高斯积分，仍除以原对角质量。按两
+个方向分别施加一维算子核对原组装。四阶 40×20 末窗 x 项由节点法
++27.202 变为 +25.740 fm，仅改变求积未改变符号。
+
+附加延迟 d、2d、3d 的载荷副本，权重 −3、+3、−1，齐备后可抵消
+二次项。取 d 为 40、50、60 µs，最早附加响应在 4.713507 ms 左右
+或更晚。三窗均应不变。整步平移下用早窗线性叠加复算，含探头滞后，
+另用粗格实际平移载荷检查。表列 4.69–4.71 ms 结果与三次附加中最大
+绝对差 Δ，单位飞米。第 2 至 5 行均为横向 121 节点。较早 4.68–4.69 ms
+窗的 x 项在八阶两网格、5 µs 步长下仍由 +2.393 变为 −0.023 fm，
+后者对照差可达 1.591 fm。对照不构成原误差上界，连续体符号未决，
+保留第七次原失败。

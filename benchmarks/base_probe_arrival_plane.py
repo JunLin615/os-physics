@@ -118,14 +118,15 @@ def compare(absolute, gates=GATES):
     return np.array(delta).T.tolist()
 
 
-def _solve(cells, order, step_us, direct, gates, end, *, z_plane=False):
+def _solve(cells, order, step_us, direct, gates, end, *, z_plane=False, project=None,
+           assemble=acceleration):
     if direct and z_plane:
         raise ValueError("z-plane correction requires axial traction")
     if type(cells) is not int or cells < 1 or type(order) is not int or order < 1:
         raise ValueError("positive integral cell count and polynomial degree required")
     if type(step_us) is not int or step_us < 1 or np.any(gates % step_us):
         raise ValueError("microsecond step must divide all gate endpoints")
-    x, my, operator, upper = acceleration(cells, order)
+    x, my, operator, upper = assemble(cells, order)
     h = step_us*1e-6
     if h*h*upper >= 12:
         raise ValueError("time step exceeds fourth-order recurrence stability check")
@@ -138,7 +139,8 @@ def _solve(cells, order, step_us, direct, gates, end, *, z_plane=False):
         drive = base(times)
         root = -(operator @ lift)
     else:
-        traction = loads(x, times, my[-1], axial_only=z_plane)
+        traction = (loads(x, times, my[-1], axial_only=z_plane) if project is None
+                    else project(cells, order, times, my[-1]))
 
     def add_force(vector, j, factor):
         if direct:
