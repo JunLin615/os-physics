@@ -71,23 +71,47 @@ def _off_block(matrix, count):
     return _root(Q(max(block.sum(axis=0))*max(block.sum(axis=1)), scale**2))
 
 
-def _cut(bounds, square, count, gram=None, energy=None):
+def _block_edge(gram, energy, block, upper):
+    """Rayleigh quotient bound on one principal block, in s^-2."""
+    g, mg = gram
+    h, kh = energy
+    sign = 1 if upper else -1
+    ratios = []
+    for i, (grow, hrow) in enumerate(zip(g[block, block], h[block, block], strict=True)):
+        # Bound each cross term by |a_ij| (x_i²+x_j²). Both lower
+        # diagonals are positive by the global defect checks.
+        num = hrow[i]+sign*(sum(abs(hrow))-hrow[i])
+        den = grow[i]-sign*(sum(abs(grow))-grow[i])
+        ratios.append(Q(num*mg, den*kh))
+    return (max if upper else min)(ratios)
+
+
+def _cut(bounds, square, count, gram, energy):
+    if not count:
+        return dict(bounds, cut_gap_lower_s2=None, projector_error=Q())
     error = bounds["square_error_s2"]
-    gap = square[count]-square[count-1] if count else None
-    if count and gap <= 2*error:
+    low = square[count-1]+error
+    high = square[count]-error
+    # Min-max uses each trial space separately. No orthogonality
+    # between the low and high coordinate blocks in G is required.
+    low = min(low, _block_edge(gram, energy, slice(count), True))
+    high = max(high, _block_edge(gram, energy, slice(count, None), False))
+    gap = high-low
+    if gap <= 0 or square[count] == square[count-1]:
         raise ArithmeticError("cut separation unresolved")
-    angle = error/(gap-error) if count else Q()
-    if count and gram is not None and energy is not None:
-        # Test the low block against the actual high invariant subspace.
-        # Its normalized Ritz residual sees only cross-block entries.
-        lower = 1-bounds["mass_defect"]
-        coupling = _off_block(gram, count)
-        edge = (square[count-1]+bounds["stiffness_defect_s2"])/lower
-        residual = (_off_block(energy, count)+coupling*edge)/lower
-        # The low block belongs to the original nonorthogonal basis.
-        # Transforming it by sqrt(G) contributes its own subspace angle.
-        angle = min(angle, residual/(gap-2*error)+coupling/(2*lower))
-    return dict(bounds, cut_gap_lower_s2=gap-2*error if count else None,
+    angle = Q(1)
+    if high > square[count-1]:
+        angle = min(angle, error/(high-square[count-1]))
+    # Test the low block against the actual high invariant subspace.
+    # Its normalized Ritz residual sees only cross-block entries.
+    lower = 1-bounds["mass_defect"]
+    coupling = _off_block(gram, count)
+    edge = (square[count-1]+bounds["stiffness_defect_s2"])/lower
+    residual = (_off_block(energy, count)+coupling*edge)/lower
+    # The low block belongs to the original nonorthogonal basis.
+    # Transforming it by sqrt(G) contributes its own subspace angle.
+    angle = min(angle, residual/gap+coupling/(2*lower))
+    return dict(bounds, cut_gap_lower_s2=gap,
                 projector_error=angle)
 
 

@@ -9739,7 +9739,8 @@ now also use a block residual. In the notation above let G = VᵀMV,
 H = VᵀKV, D be the candidate diagonal, g and h the defects from I and
 D, and L = 1−g. Let Q select the first c coordinate columns and use
 subscripts 1,2 for the low and high blocks. Use the previous full
-spectrum error ε and still require δ = D[c+1]−D[c]−2ε > 0 (one-based).
+spectrum error ε. The original test required δ = D[c+1]−D[c]−2ε > 0
+(one-based). See the stronger test below.
 Set B = G₁₁⁻¹ᐟ² H₁₁ G₁₁⁻¹ᐟ² and W = G¹ᐟ² Q G₁₁⁻¹ᐟ².
 
 For A = G⁻¹ᐟ² H G⁻¹ᐟ², the residual AW−WB is the product of G⁻¹ᐟ²,
@@ -9761,7 +9762,7 @@ diagonal defect contributes zero angle even when it changes frequencies.
 
 沿用原接口。G、H 是候选基中的质量和刚度矩阵，D 为候选频率平方
 对角阵。g、h 是 G 对单位阵、H 对 D 的误差界，L = 1−g。Q 取前
-c 个坐标，低高块下标为 1 和 2。仍要求扣两倍全谱误差 ε 后间隔
+c 个坐标，低高块下标为 1 和 2。原检查要求扣两倍全谱误差 ε 后间隔
 δ 为正。归一化后低阶 Ritz 基 W 和小矩阵 B 如上。残差 AW−WB
 的中间因子低块为零，高块为 H₂₁−G₂₁ G₁₁⁻¹ H₁₁。用绝对行和、
 列和最大值乘积的平方根界定块范数。B 的最大特征值不超过
@@ -9772,3 +9773,43 @@ D[c]+ε，距真实高谱至少 δ。投影到高谱并用分离谱 Sylvester
 均不小于 √L，由上述平方关系可得 W 的高坐标块范数至多
 ‖G₂₁‖/(2L)。用投影三角不等式加上此项，再与原全局界取小值。
 块内误差仍影响频率，质量与刚度均无跨界耦合时不会引入子空间转角。
+
+### Separate a cut with block quotients / 逐块检验切分间隔
+
+For each principal block define rᵢ(X) as the sum of absolute off-diagonal
+entries in row i **within that block**. Use
+
+* U = maxᵢ (Hᵢᵢ+rᵢ(H))/(Gᵢᵢ−rᵢ(G)) on the low block,
+* T = minᵢ (Hᵢᵢ−rᵢ(H))/(Gᵢᵢ+rᵢ(G)) on the high block.
+
+The global positivity checks imply positive numerators and denominators.
+Bounding 2|xᵢxⱼ| by xᵢ²+xⱼ² gives upper and lower bounds on the two
+Rayleigh quotients. By min-max, λ[c] ≤ max eig(B) ≤ U and λ[c+1] ≥ T.
+The trial spaces need only have complementary dimensions. Intersect
+these bounds with D[c]+ε and D[c+1]−ε respectively. Use the resulting
+positive difference for the Ritz residual above. The global projector
+estimate may also use the improved high edge minus D[c] if positive.
+A nominal tie or nonpositive certified gap remains unresolved. The
+forced-response operator defect still uses the whole spectrum. Multiple
+histories and bands share the same calculation per boundary.
+
+对每个主块，rᵢ 只计块内第 i 行非对角元绝对值之和。全谱正性检查
+保证上式分子、分母为正。交叉项用两平方和控制，得到低块 Rayleigh
+商上界 U 和高块下界 T。极小极大原理只需两个试探空间维数互补，
+无需在质量内积下互相正交。将 U 与 D[c]+ε 取小，T 与 D[c+1]−ε
+取大，所得间隔用于上节 Ritz 残差。改进的高端下界减 D[c] 若为正，
+还可用作全局转角界分母。名义重根或间隔下界非正仍未决。受迫响应
+仍使用全谱算子误差，多个时程与频带复用同一边界计算。
+
+With synthetic D=(2,3,4) s⁻², the first entry shifts by +0.75 and the
+last pair rotates through sine s=100/2501. At c=2 the global gap bound
+is −0.5 s⁻². The block bound is 1−2s² s⁻² and the projector bound
+s√(1−s²)/(1−2s²) is below 0.05. The test also checks a 1 N step and
+unit-duration exposures at eleven start times. No continuum or measured
+validation follows. 合成三阶例首阶偏差使原全谱间隔下界为负，末两阶
+旋转后，块间隔下界约 0.9968 s⁻²，转角正弦上界小于 0.05。另核对
+1 N 阶跃与 11 个起始时刻的一秒曝光。未验证连续体或实测精度。
+
+```sh
+OPENBLAS_NUM_THREADS=1 PYTHONPATH=.:tests python -Werror -m unittest test_modal_coupling test_modal_pencil test_modal_histories test_modal_reduction test_modal_shared_clock test_modal_drives
+```
