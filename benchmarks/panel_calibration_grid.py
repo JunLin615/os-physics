@@ -15,7 +15,7 @@ def contrasts(bounds):
     """Enclose signed differences of optimized radii, retaining missing controls."""
     def difference(positive, negative):
         keys = positive + negative
-        missing = [k for k in keys if "root_model_K" not in bounds[k]]
+        missing = [k for k in PAIRS if k in keys and "root_model_K" not in bounds[k]]
         if missing:
             return dict(unresolved=missing)
         lo = hi = Fraction(0)
