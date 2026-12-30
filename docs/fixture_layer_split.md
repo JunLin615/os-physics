@@ -702,3 +702,30 @@ error at eight steps.
 由 4、5 变为各 8，最大动态残差 6.072 × 10⁻¹⁸ N，同一均值变化
 −9.410 × 10⁻¹² nrad。共用 10⁻¹⁴ N 容差的失败仍保留，不能据此
 限制八步误差。
+
+### Cross the saved thermal paths / 交叉回放初始误差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_initial_paths --substeps 4 --depth 3 --initial-N 1e-11 1e-8 --dynamic-N 1e-11
+```
+
+Use one steady preparation per layer count. For the baseline and
+pulse independently, save the two live nodal temperature histories
+at initial equilibrium tolerances A and B. Replay each history twice
+with the full mechanical contact solve, starting once at A and once
+at B. Write U(initial, temperatures) for each replay. The reported
+motion term is U(B,A) − U(A,A), thermal is U(A,B) − U(A,A), and
+interaction is the remaining change to U(B,B). The latter temperature
+path includes any change of thermal iteration error. Check the
+diagonal replays against the live histories in replay_discrepancy.
+Contrast is pulse minus baseline, layer_difference is two layers
+minus one. Each exposure uses the same linear velocity interpolant.
+
+每种热层数只做一次稳态准备。无脉冲与有脉冲分别按初始静力容差 A、B
+保存两套耦合节点温度历程。每套温度都从 A 和 B 起步，各自重新求解
+接触动力学。记 U(初始档，温度档)，motion 是 U(B,A) − U(A,A)，
+thermal 是 U(A,B) − U(A,A)，interaction 是到 U(B,B) 的剩余变化。
+温度路径还含热迭代误差的变化。replay_discrepancy 比较同档回放与
+耦合原解，contrast 为有脉冲减基准，layer_difference 再取二层减一层。
+曝光统一使用速度线性插值。
