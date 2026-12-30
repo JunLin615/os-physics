@@ -102,3 +102,41 @@ detached witness. These synthetic limits have no calibration basis.
 假设限值 7 nm，共同间隙误差时合力仍在 1.4136–45.3962 mN 内。
 分别给六点限值则包络为 0–69.5000 mN。各顶点加 7 nm、各边中点
 减 7 nm 可使整面脱开。合成限值没有实测校准依据。
+
+## Audit a solved solid / 复算实体限位
+
+```sh
+python -c 'import json;from benchmarks.stop_strip import strip;print(json.dumps(dict(strip(0),stop_bounds_depth=1)))' | os-physics - --fields stop_resultants/0/normal_force_N,stop_resultants/0/bounds
+```
+
+For a [solid](solid.md#unresolved-contact-strips--未分辨的接触窄带)
+set `stop_bounds_depth` to a nonnegative integer. The result adds
+`bounds` to each unilateral stop. It uses the original triangles,
+the normalized stop direction and the computed vertex and midpoint
+displacements. For P1 it inserts linear midpoints. Bilateral springs
+are unchanged. Bounds use the solid convention, with negative
+`normal_force_N` for compression. Vector intervals list componentwise
+lower then upper values in the solid frame. Moments are about the
+frame origin. On each unresolved strip bound the moment from the
+omitted compression by the extrema of the affine lever arm at the
+three vertices, also allowing zero omitted load.
+
+The installed solver can consume a solid case directly. The command
+above uses the source tree only to generate a prescribed strip.
+Its original sampled force is zero. The bounds recover −4 N and
+[0, −0.02, 0.0394667] N m within rounding on this prescribed field.
+This diagnostic leaves the solve, sampled quantities and reactions
+unchanged. With free displacement unknowns it cannot bound how much
+the equilibrium would change under a different contact integration.
+
+在实体输入中给出非负整数 `stop_bounds_depth`。各单边限位的结果
+新增 `bounds`。使用原三角形、归一化的限位方向以及计算得到的顶点和
+中点位移，一次元用线性中点。双边弹簧不变。沿用实体符号，受压时
+`normal_force_N` 为负。向量区间依次给实体坐标系内各分量下、上界，
+力矩相对该系原点。未决窄带内，遗漏压力所产生的力矩由仿射力臂在
+三顶点的极值包围，同时允许遗漏合力为零。
+
+安装后的求解器可直接读实体输入。上方命令只在生成指定位移窄带
+时用源码树。原采样力为零，复算在舍入范围内恢复 −4 N 和
+[0, −0.02, 0.0394667] N m。不改变原求解、采样量和反力。有自由
+位移未知量时，这项诊断不界定更换接触积分后静平衡位置的变化。

@@ -734,6 +734,11 @@ After 1 µm clearance, the load magnitude is
 
 ### Unresolved contact strips / 未分辨的接触窄带
 
+Use [stop_bounds_depth](stop_bounds.md#audit-a-solved-solid--复算实体限位)
+to reintegrate force, moment, energy and area at the computed displacement.
+可用 [stop_bounds_depth](stop_bounds.md#audit-a-solved-solid--复算实体限位)
+在计算位形上复算合力、力矩、储能和接触面积。
+
 ```sh
 python benchmarks/stop_strip.py
 python benchmarks/stop_strip.py --emit 4 | os-physics - --fields stop_resultants
