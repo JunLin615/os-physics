@@ -1490,3 +1490,49 @@ bounds g to 9.890–10.111 mW/K, bead capacity to 3.873–4.129 mJ/K
 and lead capacity to 29.492–30.513 mJ/K. Generate the nominal
 ratio with g=0.01 W/K, C_bead=0.004 J/K and C_wire=0.03 J/K.
 合成例用上述名义值生成比值。结果未用于实测杆件标定。
+
+### Which exposure belongs to a delayed read? / 延迟读取对应哪个曝光窗？
+
+```sh
+os-physics examples/fin_timed.json
+```
+
+`fin_timed` takes the inputs of [fin_flag](fin_holdout.md#a-single-pending-read-flag--只保留一个待读标志)
+in `timer` and the physical parameters of `fin_gate` in `rod`.
+Power knots are signed integer microseconds from timer tick zero.
+Each contrast term [row, bead, start offset µs, width µs, weight]
+uses zero-based indices. Gate start equals the chosen read instant
+plus the offset. Use several terms on the same row for shared timing.
+The gate offsets and widths themselves are assumed known, with no
+additional sample hold.
+
+输入上述定时器和连续体模型，功率节点相对第零次触发用有符号整数微秒。
+每项为 [行号, 探头编号, 起点偏移微秒, 窗宽微秒, 权重]，下标从零开始，
+读取时刻加偏移给出窗起点。同行共用时刻，假设偏移和宽度已知，没有
+额外的保持过程。
+
+A nonnegative heat input preserves nonnegative excess temperatures:
+at a zero minimum neither diffusion nor thermal exchange can cool a
+component below ambient. Therefore each positive step response
+and its sliding mean are nondecreasing (subtract time translates).
+Split signed drive jumps and use opposite time extrema for negative
+weights. Include the analytical inversion budget at each endpoint.
+Bisect the widest read range among requested rows and recompute
+jointly feasible schedules on both sides, stopping at `partitions`
+or fixed times. `outer_K` covers the union. The low and high traces
+are attainable timing witnesses with their own contrast intervals,
+not guaranteed optimizers. As with fin_gate, floating-point error is
+outside this budget.
+
+非负热源保持超温非负，因为温度在零最小值处不会因扩散或换热继续降温。
+将时间平移的阶跃相减可知正阶跃响应及滑动均值非减。按功率跳变与权重
+乘积的符号取端点，并计解析反演误差。每次对指定行中最宽读取范围二分，
+两边各自重算可行时序。达到分区数或指定时刻固定后给出联合外界及两个
+可行见证，未必最优，未计浮点误差。
+
+For the synthetic second bead, compare the final two 100 ms gates
+before row 1. One partition allows −7.888 to 23.585 mK in the
+outer calculation. Separating the two trigger branches gives
+7.774 to 7.932 mK. Both branches still fit the last timestamp.
+合成例比较第 1 行读取前最后两个 100 ms 窗。单区间外界跨零，
+分开两种触发后为正。两种仍均符合末行校时。
