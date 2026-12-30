@@ -1312,3 +1312,52 @@ cases do not establish reversal. No data from an actual sensor.
 [0.00019,0.24311] 牛秒。±50 微米时下界约 −0.00132 牛秒。固定分界
 5 毫米、两侧各 ±0.5% 增益时下界约 −0.00055 牛秒。未决不能说明
 确有反向，未用实际探头数据。
+
+### Grazing and multiple crossings / 擦触与多次过零
+
+```python
+from fractions import Fraction as Q
+from os_physics.stop_exact import exposure
+print(exposure(1,1,[-Q(3,32)]*6,[Q(3,32)]*6,1,[-1]*3,
+               velocities_m_s=[[Q(11,16)]*6]*2,gain=[0,2],time_depth=2))
+```
+
+Use a prescribed P2 trace with endpoint penetrations (m) on a time
+interval of positive duration (s). Time variation is linear by default.
+Supply two rows of six endpoint velocities (m/s) to select cubic Hermite
+interpolation. The example gives (t−1/4)(t−1/2)(t−3/4) m in SI units.
+A linearly interpolated nonnegative gain multiplies both pressure
+integrals, without normalization. The area-time of strictly positive
+penetration remains unweighted. The interface reports rational intervals
+for m² s, N s and N m s. It assumes the entire prescribed history.
+
+Convert to tensor Bernstein controls on the triangle and interval.
+Subdivide mixed signs up to depth spatial cuts and time_depth temporal
+halvings per path. Bound the weighted positive part below by the positive
+part of the weighted integral and above by integrating positive controls.
+Time basis i of degree n−1 has integral 1/n and centroid (i+1)/(n+1),
+so the linear gain needs no time quadrature. Use the signed moment and
+arm extrema as for the static probe. No root separation is needed.
+
+Run `python -Werror -m benchmarks.guide_cube_grazing`. Subtract a virtual
+gap 2×10⁻²¹(2t/0.1−1)² m on the x=10 mm side over 0.1 s. This artificial
+scale probes numerical sensitivity. The analytic displacement gives zero
+impulse. With NumPy 2.2.4 and SciPy 1.15.3, wheels and system libraries
+gave disjoint intervals of about [3.286,4.009] and [5.947,6.303] ×10⁻¹⁷
+N s. No physical probe accuracy or change in true contact is implied.
+
+给定一个二次三角面在正时长（秒）两端的穿透（米）。默认时间线性，
+给两行各六个端点速度（米每秒）则用三次 Hermite 插值。上例在 SI 下为
+(t−1/4)(t−1/2)(t−3/4) 米。线性非负增益乘在压力的冲量与矩积分中，
+不归一化。严格正穿透的面积时间积不加权。有理区间单位分别为平方米秒、
+牛秒及牛米秒，假定整个插值历程成立。
+
+在三角形乘时间段上转为张量 Bernstein 系数。异号时每条路径最多做
+depth 次空间细分和 time_depth 次时间二分。加权积分正部和正系数积分
+夹住正部加权积分。n−1 次时间基 i 的积分为 1/n，重心为 (i+1)/(n+1)，
+线性增益无需时间求积。沿用静态矩与力臂极值，无需分离各根。
+
+上面的立方体命令在 0.1 秒内于 x=10 毫米侧面减去虚拟间隙
+2×10⁻²¹(2t/0.1−1)² 米，仅作数值灵敏度检查。解析位移给零冲量。
+NumPy 2.2.4、SciPy 1.15.3 的 wheel 与系统库分别得约 [3.286,4.009]
+和 [5.947,6.303] ×10⁻¹⁷ 牛秒，互不重叠。不能推出真实接触变化或仪器精度。
