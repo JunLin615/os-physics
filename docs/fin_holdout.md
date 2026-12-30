@@ -268,3 +268,48 @@ geometry and model mismatch are still confounded. Both records are used.
 全部十五对差值均方乘 5/12 核对。7 至 14 mm 温差两次合并预测减实测
 均差依次 −1.0394、−1.0239、−1.0435 K，共同基线不能解释。固定通道
 偏差、几何与模型失配仍混淆。两次记录均已使用。
+
+### Is the end profile consistent with equal spacing? / 末段剖面与等距假设相容吗？
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.fin_steady ../50ss1.csv ../50ss2.csv
+```
+
+Post-score, using each record's own final 250, 500 and 1000 rows.
+For 500 rows the largest change in adjacent drops between equal halves
+is .02548 and .04344 K respectively. These diagnostics cannot establish
+steady state or bound remaining drift.
+
+For a steady uniform rod with linear side loss and equal spacing Δx,
+successive drops d obey d₀+d₂=a d₁ with a=2 cosh(m Δx) ≥ 2,
+independent of the end conditions and any common additive baseline.
+A site error ≤ e changes this equation by at most 2(a+2)e. Divide
+by this coefficient and minimize the largest absolute normalized
+residual over z=1/(a+2) in [0,¼]. The signed lines attain their
+minimax at an endpoint or intersection. This necessary lower bound
+relaxes correlations across equations and allows arbitrary m.
+
+For a separate sensitivity check fix h/k=39.1085/3.74382 per metre,
+insulate the tip and allow each nominal position to move independently
+within ±s, clipped at x=0. Minimize maximum absolute discrepancy over
+nonnegative amplitude and free shared offset. At each trial error all
+six allowable offset intervals must intersect. Pairwise inequalities
+give amplitude bounds directly. JSON includes fitted positions and
+signed prediction errors. Values below are in K for the last 500 rows.
+
+| Run 次 | Necessary lower bound 必要下界 | s=0 | .25 mm | .5 mm | 1 mm |
+|---|---:|---:|---:|---:|---:|
+| 1 | .26425 | .42035 | .19794 | .08863 | <1e−12 |
+| 2 | .26555 | .41730 | .19452 | .08586 | <1e−12 |
+
+两次已用记录分别取末 250、500、1000 行。500 行时前后半段各相邻
+温差最大变化分别为 .02548、.04344 K，不能证明稳态或限定残余漂移。
+等距均匀杆稳态温差递推消去共同基线。以四个测点系数绝对值和归一化，
+对上式 z 求最大绝对残差的最小值，得到任意换热比下必要的单点最大
+误差下界。另固定换热比和绝热端，允许各位置独立移动（近端截于零），
+通过六个公共零点区间交集求非负振幅与最小最大误差。表中两次各自
+拟合，位置公差是假设，未要求共用位置或偏差。可拟合不证明实际错位，
+非稳态、通道偏差和模型误差仍未排除。
+
+Fits are independent across runs. Position budgets are hypothetical.
+Agreement cannot identify actual placement, channel bias or transient error.
