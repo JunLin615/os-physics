@@ -560,7 +560,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             storage = _capacity.Law(x, cells, structure["material_ids"], capacity_J_m3K, **capacity_law)
             storage.check(T)
         if stop_feedback is not None:
-            from ._stop_feedback import Feedback, LocalFeedback
+            from ._stop_feedback import Feedback, IterationLimit, LocalFeedback
             method = LocalFeedback if "slope_W_m2K_Pa" in stop_feedback else Feedback
             feedback = method(structure,reference_K,x,patch,len(times)-1,**stop_feedback)
         reversible = feedback is not None and getattr(feedback, "heat_tol", None) is not None
@@ -580,7 +580,12 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             applied = q + bath_load(i)
             iterations = 0
             if feedback:
-                loss,feedback_row = feedback.advance(i,T,H,A,free,cap,dt,applied,reduced_factor)
+                try:
+                    loss,feedback_row = feedback.advance(i,T,H,A,free,cap,dt,applied,reduced_factor)
+                except IterationLimit as failure:
+                    # Keep previous accepted diagnostics distinct from this failed trial.
+                    failure.previous = [row["stop_feedback"] for row in audit]
+                    raise
             elif (radiators or closed or law or storage) and free.any():
                 iterations = _radiation.advance(radiators, H, T, free, applied, i, cap/dt, law=law,
                                                 capacity=storage, dt=dt, cavities=closed)
