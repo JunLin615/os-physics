@@ -8,6 +8,7 @@ import json
 import numpy as np
 
 from os_physics.modal_reduction import scan_waveforms, waveform_range
+from .base_probe_clock_polygon import clock_polygon
 from .base_probe_gap import upward
 from .base_probe_panel import problem
 from .base_probe_ritz_time import reference
@@ -129,6 +130,7 @@ def study(subdivisions, local=False, target_pm=None, tail=False):
                          shared_A_minus_B=report(shared), independent_pm=bounds((lo-high, hi-low))))
     labels = [lo*Q(10000, 9999) for lo, _ in windows]
     clock = common_clock(a, b, labels)
+    clock["polygon"] = clock_polygon(a, b, labels)
     return dict(clock=clock, local=local, target_pm=target_pm, tail=tail, subdivisions=subdivisions,
                 cases=[first, second], rows=rows)
 
