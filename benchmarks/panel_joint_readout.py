@@ -20,9 +20,26 @@ def _delayed(fit_json, times, jump):
     return [direct_rise(fit, t-jump) if t > jump else 0. for t in times]
 
 
+def neighborhood(deficit, relative, cap, lag_s, off_s, jump_s, sample_s, step_K):
+    """Spend a nominal minimax gap on possible shifts in both hypotheses."""
+    lag, off, jump, sample, error = map(F, (lag_s, off_s, jump_s, sample_s, step_K))
+    if not 0 <= relative < 1 or min(lag, off, jump, sample, error, cap) < 0:
+        raise ValueError("neighborhood radii must be nonnegative")
+    gain, slope = 1+F(relative), F(2000, 41)
+    # A causal lagged pulse is E[pulse(t-lag*X)] with X unit exponential.
+    # The pulse is M*gain Lipschitz, and E[X] = 1. A jump delay affects
+    # only the middle term, whose absolute coefficient is bounded by cap.
+    time_cost = slope*(gain*(lag+off+sample)+min(F(cap), 2*F(relative))*jump)
+    step_cost = 2*gain*error
+    remaining = F(deficit)-time_cost-step_cost
+    return dict(radii=[lag_s, off_s, jump_s, sample_s, step_K],
+                time_cost_K=_range([time_cost]), step_cost_K=_range([step_cost]),
+                remaining_K=_range([remaining]), conditionally_separated=remaining > 0)
+
+
 def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           channels=tuple(CHANNELS), jumps=None, step_K=0.,
-          lag_position=(1., -1.), off_position=(1., -1.)):
+          lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -48,6 +65,11 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
             raise ValueError("positions must lie in [-1, 1] for both hypotheses")
     if not 0 <= x["jitter_s"] < x["timestamp_s"] or not 0 <= p["lag_drift_s"]:
         raise ValueError("check timing ranges")
+    if neighborhood_radii is not None:
+        if reserve or sample_s or step_K:
+            raise ValueError("neighborhood needs a nominal fit without reserves")
+        if len(neighborhood_radii) != 5 or not all(0 <= v < float("inf") for v in neighborhood_radii):
+            raise ValueError("five finite nonnegative radii required")
     rows = [(v[:-1]+[0]*4+v[-1:], rhs)
             for v, rhs in constraints(cal, 0 if offset is None else offset, channels, reserve,
                                       .0005, minimize_offset=offset is None)]
@@ -133,6 +155,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
             result.update(minimum_pulse_radius_K=_range([cost]),
                           pulse_deficit_K=_range([cost-radius]),
                           budget_incompatible=cost > radius)
+            if neighborhood_radii is not None:
+                result["neighborhood"] = neighborhood(cost-radius, rel, p["cap"], *neighborhood_radii)
         return dict(result, unresolved="no verified joint optimum")
     x, y, b, u, v, c, *gains, cost = solution
     values = [[dot(r, solution) for r in m] for m in predictions]
@@ -147,7 +171,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("files", nargs=3, help="common calibration and its two pulse files")
     p.add_argument("--offset", nargs="+", type=float, default=[.00005, .0001, .00015])
-    p.add_argument("--sample", nargs="+", type=float, default=[0., .0000001, .0000005])
+    p.add_argument("--sample", nargs="+", type=float)
     p.add_argument("--reserve", type=float, default=0.)
     p.add_argument("--jump", type=float, default=.01)
     p.add_argument("--jumps", type=float, nargs=2, help="independent jump times (s), overrides --jump")
@@ -155,7 +179,12 @@ if __name__ == "__main__":
     for name in ("lag", "off"):
         p.add_argument("--"+name+"-position", type=float, nargs=2, default=[1., -1.],
                        help="signed fractions of the two drift half-widths")
+    p.add_argument("--neighborhood", type=float, nargs=5,
+                   metavar=("LAG_S", "OFF_S", "JUMP_S", "SAMPLE_S", "STEP_K"),
+                   help="allow possible disturbances around a failed nominal fit")
     args = p.parse_args()
+    if args.sample is None:
+        args.sample = [0.] if args.neighborhood else [0., .0000001, .0000005]
     files = []
     for path in args.files:
         with open(path, encoding="utf8") as stream:
@@ -164,5 +193,6 @@ if __name__ == "__main__":
         for t in args.sample:
             print(json.dumps(joint(files[0], files[1:], e, reserve=args.reserve, sample_s=t,
                                    jump=args.jump, jumps=args.jumps, step_K=args.step_K,
-                                   lag_position=args.lag_position, off_position=args.off_position),
+                                   lag_position=args.lag_position, off_position=args.off_position,
+                                   neighborhood_radii=args.neighborhood),
                              allow_nan=False))
