@@ -2,7 +2,7 @@
 from math import fsum
 
 import numpy as np
-from scipy.linalg import eigh
+from scipy.linalg import block_diag, eigh
 from scipy.special import exprel, hyp1f1
 
 from . import assembly, _conductivity, _sparse
@@ -23,6 +23,17 @@ def _advance(rate, state, forcing, dt):
 
 def compare(case, triangles, alarm=None, sensor=None, probe_tau_s=None, **limits):
     """Called after assembly validation for uniform start and constant thermostat."""
+    x, free, stiffness, loads, capacities = _system(case)
+    times = case["times_s"]
+    if sensor is None:
+        weights = _area_weights(x, triangles)
+    else:
+        weights = _sensor(x, triangles, case["structure"]["frame"], **sensor, **limits)
+    return {name: _history(stiffness, cap, loads, times, case["reference_K"], free,
+                           weights, alarm, probe_tau_s) for name, cap in capacities.items()}, weights.tolist()
+
+
+def _system(case):
     s = case["structure"]
     x = np.asarray(s["nodes_m"])
     ids = np.asarray(s["tetrahedra"])
@@ -46,48 +57,74 @@ def compare(case, triangles, alarm=None, sensor=None, probe_tau_s=None, **limits
     loads = np.zeros((len(times)-1, len(x)))
     for source in case["additional_sources"].values():
         loads += np.outer(source["power_scale"], source["integrated_surface"]["nodal_power_W"])
-    if sensor is None:
-        weights = _area_weights(x, triangles)
-    else:
-        weights = _sensor(x, triangles, s["frame"], **sensor, **limits)
-    stiffness = H[free][:, free].toarray()
+    capacities = dict(lumped=np.diag(lumped[free]),
+                      consistent=consistent[free][:, free].toarray())
+    return x, free, H[free][:, free].toarray(), loads, capacities
 
-    def history(capacity):
-        rate, modes = eigh(stiffness, capacity)
-        state = np.zeros(len(rate))
-        base = np.full(len(x), case["reference_K"], float)
-        end = [base.tolist()]
-        means = []
-        observation = weights[free] @ modes
-        gauge = []
-        probe = float(base[0])
-        for dt, load in zip(np.diff(times), loads):
-            forcing = modes.T @ load[free]
-            start = float(base[0]+observation @ state)
-            row = dict(start_K=start)
-            if alarm is not None:
-                row["alarm"] = _coverage(rate, observation*(forcing-rate*state),
-                                         start, dt, **alarm)
-            state_before = state
-            state, average = _advance(rate, state, forcing, dt)
-            row.update(mean_K=float(base[0]+observation @ average),
-                       end_K=float(base[0]+observation @ state))
-            if probe_tau_s is not None:
-                derivative = observation*(forcing-rate*state_before)
-                row["probe"] = _probe(rate, derivative, start, probe, dt, probe_tau_s,
-                                      row["mean_K"], alarm)
-                probe = row["probe"]["end_K"]
-            gauge.append(row)
-            for coeff, records in ((state, end), (average, means)):
-                row = base.copy()
-                row[free] += modes @ coeff
-                if not np.isfinite(row).all() or min(row) <= 0:
-                    raise ValueError("nonphysical modal temperature, check mesh and forcing")
-                records.append(row.tolist())
-        return dict(observation=gauge, history_K=end, interval_mean_K=means, rate_per_s=rate.tolist())
 
-    return dict(lumped=history(np.diag(lumped[free])),
-                consistent=history(consistent[free][:, free].toarray())), weights.tolist()
+def _history(stiffness, capacity, loads, times, reference, free, weights, alarm, probe_tau_s):
+    rate, modes = eigh(stiffness, capacity)
+    state = np.zeros(len(rate))
+    base = np.full(len(free), reference, float)
+    end = [base.tolist()]
+    means = []
+    observation = weights[free] @ modes
+    gauge = []
+    probe = float(base[0])
+    for dt, load in zip(np.diff(times), loads):
+        forcing = modes.T @ load[free]
+        start = float(base[0]+observation @ state)
+        row = dict(start_K=start)
+        if alarm is not None:
+            row["alarm"] = _coverage(rate, observation*(forcing-rate*state),
+                                     start, dt, **alarm)
+        state_before = state
+        state, average = _advance(rate, state, forcing, dt)
+        row.update(mean_K=float(base[0]+observation @ average),
+                   end_K=float(base[0]+observation @ state))
+        if probe_tau_s is not None:
+            derivative = observation*(forcing-rate*state_before)
+            row["probe"] = _probe(rate, derivative, start, probe, dt, probe_tau_s,
+                                  row["mean_K"], alarm)
+            probe = row["probe"]["end_K"]
+        gauge.append(row)
+        for coeff, records in ((state, end), (average, means)):
+            row = base.copy()
+            row[free] += modes @ coeff
+            if not np.isfinite(row).all() or min(row) <= 0:
+                raise ValueError("nonphysical modal temperature, check mesh and forcing")
+            records.append(row.tolist())
+    return dict(observation=gauge, history_K=end, interval_mean_K=means, rate_per_s=rate.tolist())
+
+
+def loaded(case, triangles, sensor, spec, alarm, **limits):
+    """Isothermal bead exchanging heat locally over the clipped footprint."""
+    required = {"capacity_J_K", "contact_W_m2K"}
+    if (not required <= spec.keys() or spec.keys()-required-{"lead_W_K"}
+            or any(type(v) not in (float, int) or not np.isfinite(v) or v < 0
+                   for v in spec.values()) or not all(spec[k] for k in required)):
+        raise ValueError("give positive capacity_J_K and contact_W_m2K and nonnegative lead_W_K")
+    x, free, stiffness, loads, capacities = _system(case)
+    C, h, lead = spec["capacity_J_K"], spec["contact_W_m2K"], spec.get("lead_W_K", 0.)
+    weights, matrix = _sensor(x, triangles, case["structure"]["frame"], **sensor,
+                              **limits, contact=h)
+    active = np.r_[free, True]
+    operator = block_diag(stiffness, lead)+matrix[active][:, active]
+    result = {}
+    base = case["reference_K"]
+    for name, cap in capacities.items():
+        row = _history(operator, block_diag(cap, C), np.pad(loads, ((0, 0), (0, 1))),
+                       case["times_s"], base, active, np.r_[np.zeros(len(x)), 1.], alarm, None)
+        for obs, mean, dt in zip(row["observation"], row["interval_mean_K"],
+                                 np.diff(case["times_s"]), strict=True):
+            surface = float(weights @ (np.array(mean[:-1])-base))
+            contact = matrix[-1, -1]*(surface-(mean[-1]-base))*dt
+            loss = lead*(mean[-1]-base)*dt
+            stored = C*(obs["end_K"]-obs["start_K"])
+            obs.update(surface_mean_K=base+surface, contact_J=float(contact),
+                       lead_J=float(loss), stored_J=stored, residual_J=float(contact-loss-stored))
+        result[name] = row
+    return result
 
 
 def _coverage(rate, derivative, initial, width, threshold_K, resolution_s,
@@ -159,17 +196,27 @@ def _area_weights(x, triangles):
     return weights/area.sum()
 
 
-def _sensor(x, triangles, frame, *, nodes_m, faces, tolerance_m, coverage_tolerance):
+def _sensor(x, triangles, frame, *, nodes_m, faces, tolerance_m, coverage_tolerance, contact=None):
     """Clip uniform detector sensitivity to a registered face, rejecting holes."""
     from .overlap import solve
     ids = np.unique(triangles)
     patch = dict(nodes_m=x[ids], triangles=np.searchsorted(ids, triangles)[:, ::-1])
     sensor = dict(nodes_m=nodes_m, triangles=faces)
-    audit = solve(frame, sensor, patch, flux_W_m2=np.ones(len(nodes_m)),
+    audit = solve(frame, sensor, patch, flux_W_m2=np.ones(len(nodes_m)), samples=contact is not None,
                   require_full=False, tolerance_m=tolerance_m,
                   coverage_tolerance=coverage_tolerance)
     if audit["a"]["uncovered_faces"] or audit["area_m2"] <= 0:
         raise ValueError("sensor not covered by observation surface")
     weights = np.zeros(len(x))
     weights[ids] = np.asarray(audit["b"]["power_W"])/audit["area_m2"]
-    return weights
+    if contact is None:
+        return weights
+    # Integrate h (T(x)-p)^2 with positive degree-two quadrature on each
+    # intersection triangle. Keep the fixed vertices until after assembly.
+    matrix = np.zeros((len(x)+1, len(x)+1))
+    for sample in audit["samples"]:
+        face = ids[patch["triangles"][sample["b_face"]]]
+        index = np.r_[face, len(x)]
+        shape = np.column_stack((sample["b_shape"], -np.ones(3)))
+        matrix[np.ix_(index, index)] += contact*sample["weight_m2"]*(shape.T @ shape)
+    return weights, matrix

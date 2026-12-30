@@ -55,11 +55,19 @@ def solve(frame, reference, rebuilt, panels, materials, conductivity_W_mK,
         output["continuous"], output["sensor_weights"] = compare(
             case, after["faces"][observe], pulse.get("alarm"),
             pulse.get("sensor"), pulse.get("probe_tau_s"), **limits)
+        if pulse.get("loaded_probe") is not None:
+            from ._panel_history import loaded
+            output["loaded"] = loaded(case, after["faces"][observe], pulse["sensor"],
+                                      pulse["loaded_probe"], pulse.get("alarm"), **limits)
     return output
 
 
 def _pulse(case, names, faces, times_s, capacity_J_m3K, power_scale, compare_capacity=False,
-           alarm=None, sensor=None, surface_h_W_m2K=None, probe_tau_s=None):
+           alarm=None, sensor=None, surface_h_W_m2K=None, probe_tau_s=None,
+           loaded_probe=None):
+    if loaded_probe is not None and (not isinstance(loaded_probe, dict) or sensor is None
+                                     or not compare_capacity):
+        raise ValueError("loaded_probe requires sensor and compare_capacity=true")
     if surface_h_W_m2K is not None:
         if type(surface_h_W_m2K) not in (int, float) or not 0 < surface_h_W_m2K < float("inf"):
             raise ValueError("give positive surface_h_W_m2K")
@@ -68,7 +76,8 @@ def _pulse(case, names, faces, times_s, capacity_J_m3K, power_scale, compare_cap
     if probe_tau_s is not None and (not compare_capacity or type(probe_tau_s) not in (int, float)
                                     or not 0 < probe_tau_s < float("inf")):
         raise ValueError("positive probe_tau_s requires compare_capacity=true")
-    if sensor is not None and (not isinstance(sensor, dict) or not compare_capacity):
+    if sensor is not None and (not isinstance(sensor, dict) or set(sensor) != {"nodes_m", "faces"}
+                               or not compare_capacity):
         raise ValueError("sensor requires an object and compare_capacity=true")
     if alarm is not None and (not isinstance(alarm, dict) or not compare_capacity):
         raise ValueError("alarm requires an object and compare_capacity=true")
