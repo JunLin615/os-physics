@@ -828,3 +828,30 @@ power. At n=1 the difference is 886.163 µW. The 16-division
 sampled projection defect reaches 0.340 nm.
 16 等分截获 0.502728 W，吸收 0.245896 W，曲边积分多截获
 2.167 µW，单面时差 886.163 µW。16 等分采样投影偏差达 0.340 nm。
+
+### Recompute hot thickness / 按温度更新膜厚
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../os-photonics OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_stack --expand
+```
+
+Pass one effective through-thickness coefficient per layer in
+`thickness_expansion_per_K` to `os_physics.feedback.iterate` or its law
+JSON. Each ray uses the original thickness in nm times 1+α(T−T_ref)
+at every iterate. Omitting the array preserves fixed thickness.
+An effective coefficient is a separate input. It is not inferred from
+the structural material, in-plane strain or stress.
+
+In the synthetic two-layer check use 30 and 10 ppm/K from front to
+back. At 0°, 45° and 70° the x-axis vertex changes by +2.214, +21.144
+and +26.300 mK relative to fixed thickness. Across six one- and
+two-layer runs the independent matrix and thermal root differ by
+less than 6e−16 W per ray and 9e−9 K. The angles are fixed here.
+
+在反馈函数或 law JSON 中给 thickness_expansion_per_K，每层一个
+厚度方向有效膨胀系数。按各光线局部温度从参考膜厚重新计算，
+省略时保持原厚度。系数另行输入，不由结构材料、面内应变或应力
+推断。合成双层从入射端依次取 30、10 ppm/K，0°、45°、70° 的
+x 轴顶点相对固定膜厚升温 2.214、21.144、26.300 mK。固定角度的
+六组单、双层算例和独立矩阵及热平衡根差小于 6e−16 W/光线和
+9e−9 K，均为计算对照。
