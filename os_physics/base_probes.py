@@ -353,10 +353,8 @@ def _window_bounds(windows, times, force, square, decay, projection, gradients, 
                 acceleration_m_s2=float(acceleration), raw_acceleration_m_s2=float(raw_acceleration))
 
 
-def _fit_delays(delays, table, basis, readings, windows, times, force, q, velocity,
-                square, decay, phi, axis, tau, initial, tail, correction, slide, prediction):
-    if prediction is not None:
-        windows = np.vstack((windows, prediction["windows_s"]))
+def _delay_samples(delays, points, windows, times, force, q, velocity, square, decay,
+                   phi, axis, tau, initial, tail, correction):
     shifted = (windows[None, :, :]+delays[:, None, None]).reshape(-1, 2)
     if not np.all(np.diff(shifted) > 0):
         raise ValueError("shifted exposure collapsed")
@@ -367,12 +365,9 @@ def _fit_delays(delays, table, basis, readings, windows, times, force, q, veloci
         memory = initial*np.exp(-shifted[:, 0]/tau)*(-np.expm1(-width)/width)
     impulse, peak = _forcing(times, force, times[-1])
     samples, curvature, extra = [], [], []
-    points = list(basis)
-    if slide is not None:
-        points.append(dict(vertices=slide["vertices"], weights=slide["weight_change"]))
     for point in points:
         # The common initial indication cancels in a translated difference.
-        change = "fraction" not in point
+        change = point.get("difference", False)
         local = phi.reshape(-1, 3, len(square))[point["vertices"]]
         projection = np.einsum("i,j,ijk->k", point["weights"], axis, local)
         values = (means @ projection+(0. if change else memory)).reshape(len(delays), len(windows))
@@ -390,6 +385,19 @@ def _fit_delays(delays, table, basis, readings, windows, times, force, q, veloci
                                     2*motion["speed_m_s"]/np.diff(windows).ravel()))
             samples[-1]["truncation"] = {k: np.reshape(v, values.shape)
                                          for k, v in truncation.items() if k.endswith("_m")}
+    return samples, curvature, extra
+
+
+def _fit_delays(delays, table, basis, readings, windows, times, force, q, velocity,
+                square, decay, phi, axis, tau, initial, tail, correction, slide, prediction):
+    if prediction is not None:
+        windows = np.vstack((windows, prediction["windows_s"]))
+    points = list(basis)
+    if slide is not None:
+        points.append(dict(vertices=slide["vertices"], weights=slide["weight_change"], difference=True))
+    samples, curvature, extra = _delay_samples(
+        delays, points, windows, times, force, q, velocity, square, decay,
+        phi, axis, tau, initial, tail, correction)
     if prediction is not None:
         # Keep the extra gates out of all fitting and support selection.
         full_samples = samples
@@ -471,13 +479,14 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             raise ValueError("need positive probe windows inside base history")
         if "delay_knots_s" in spec:
             delays = np.asarray(spec["delay_knots_s"], float)
-            if (not fit or delays.ndim != 1 or len(delays) < 2 or not np.all(np.diff(delays) > 0)
+            if ((not fit and "sweep_uv" not in spec) or delays.ndim != 1 or len(delays) < 2
+                    or not np.all(np.diff(delays) > 0)
                     or windows.min()+delays[0] < times[0] or windows.max()+delays[-1] > times[-1]):
-                raise ValueError("delay_knots_s requires fit_response and increasing shifts within history")
+                raise ValueError("need fit_response or sweep_uv and increasing shifts within history")
         prediction = None
         if "forecast" in spec:
             opts = spec["forecast"]
-            if ("delay_knots_s" not in spec or not isinstance(opts, dict)
+            if (not fit or "delay_knots_s" not in spec or not isinstance(opts, dict)
                     or set(opts) != {"windows_s", "tolerance_m"}):
                 raise ValueError("forecast requires delay_knots_s and forecast windows_s, tolerance_m")
             gates = np.asarray(opts["windows_s"], float)
@@ -553,8 +562,16 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                     candidate["unfiltered_m"] = (raw @ projection).tolist()
                 candidate["predicted_m"] = predicted.tolist()
                 if "sweep" in candidate:
-                    from .base_probe_sweep import readings
-                    readings(candidate["sweep"], phi, axis, means, initial)
+                    from .base_probe_sweep import envelope, functionals, readings
+                    path = candidate["sweep"]
+                    readings(path, phi, axis, means, initial)
+                    if truncation or correction or "delay_knots_s" in spec:
+                        shifts = delays if "delay_knots_s" in spec else np.array([0.])
+                        samples = _delay_samples(
+                            shifts, functionals(path), windows, times, force, q, velocity,
+                            square, decay, phi, axis, tau, y0,
+                            tail if truncation or correction else None, correction)
+                        path["envelope"] = envelope(shifts, *samples)
                 if "response_basis" in candidate:
                     candidate["response_range_m"] = sensitivity_range(
                         row["response_uv"], candidate["response_basis"], phi, axis, means, initial)

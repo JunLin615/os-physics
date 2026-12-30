@@ -2,6 +2,8 @@
 import argparse
 import json
 
+import numpy as np
+
 from .base_probe_mesh import case
 
 
@@ -20,4 +22,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n", type=int, default=1)
     parser.add_argument("--graded", action="store_true")
-    print(json.dumps(request(**vars(parser.parse_args())), allow_nan=False))
+    parser.add_argument("--count", type=int)
+    parser.add_argument("--delay-cells", type=int)
+    args = parser.parse_args()
+    data = request(args.n, args.graded)
+    probe = data["relative_probes"]["side"]
+    if args.count is not None:
+        data["count"] = args.count
+        probe["tail_correction"] = True
+    if args.delay_cells is not None:
+        probe["delay_knots_s"] = np.linspace(-50.e-6, 50.e-6, args.delay_cells+1).tolist()
+    print(json.dumps(data, allow_nan=False))
