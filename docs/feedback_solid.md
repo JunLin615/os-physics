@@ -1630,3 +1630,27 @@ of both trials. Spacing does not bound the error in the crossing time.
 仍须通过原温差检查。尝试记录给出粗、细路径命中与事件细分标记。
 只用接受的采样报告越过区间。越过可在重启后消失，两路采样也可能
 同时漏过事件。步长不能界定越过时刻误差。
+
+### Shared asymmetric thermal starts / 共用非对称温度初场
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.feedback_solid_shared_start --depth 2 4
+```
+
+Sample (1−z/L)(11±2(x−y)/L) K above the 300 K rear on each mesh.
+This prescribes common nodal samples of a continuous field. The P1
+interpolants and stored energy can differ. At constant 2.8 W evolve
+both reflected starts independently, retaining local step retries.
+Compare the reflected end fields within each mesh and the common front
+midpoint across meshes. The Euclidean odd norm depends on node count.
+Seek steady candidates anew on each mesh. Report a match only within
+the existing 1 µK full-field separation and 1 nW free-node balance
+limits. Even a unique match among the starts cannot establish a basin
+of attraction, stability or completeness of the candidate list.
+
+各网格在 300 K 后端基准上取 (1−z/L)(11±2(x−y)/L) K 温升。采样函数
+相同，P1 插值与储热可不同。恒功率 2.8 W 下独立推进两个反射初场，
+保留局部重试。同网格比较反射后的末态，跨网格比较共用前表面中点。
+奇分量欧氏范数随节点数而变。每张网格独立搜索稳态。按已有全场
+1 µK 分离尺度与自由节点 1 nW 热平衡门槛共同匹配。即使所搜候选中
+恰有一个匹配，也未证明吸引域、稳定性或候选完整性。
