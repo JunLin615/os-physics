@@ -1,0 +1,16 @@
+{
+  "kind": "fin",
+  "metadata": {"source": "synthetic"},
+  "times_s": [0, 0.12, 1, 2.5, 5, 10, 50],
+  "boundary_K": [300, 304, 305, 305, 302, 300, 300],
+  "ambient_K": 300,
+  "initial_K": 300,
+  "initial_modes_K": [0.2, -0.05],
+  "initial_error_K": 0.1,
+  "boundary_error_K": 0.02,
+  "length_m": 0.02,
+  "position_m": 0.007,
+  "diffusivity_m2_s": 0.000004,
+  "loss_per_s": 0.04,
+  "image_pairs": 4
+}
