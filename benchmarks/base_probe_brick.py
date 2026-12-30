@@ -79,13 +79,19 @@ def bricks(n):
 
 def compare(actual, reference, scale):
     """Subtract exact binary64 entries from rational values, including zeros."""
-    if sparse.issparse(actual):
+    stored = sparse.issparse(actual)
+    if stored:
         # Union of the two patterns, including entries that cancel exactly.
         i, j = (abs(actual)+abs(reference)).nonzero()
         actual, reference = (np.asarray(a[i, j]).ravel() for a in (actual, reference))
-    pairs = set(zip(actual.ravel().tolist(), reference.ravel().tolist(), strict=True))
-    worst = max(abs(Q(x)-scale*y) for x, y in pairs)
-    return dict(max_abs=float(worst), exact_fraction=str(worst))
+    pairs = list(zip(actual.ravel().tolist(), reference.ravel().tolist(), strict=True))
+    errors = {(x, y): abs(Q(x)-scale*y) for x, y in set(pairs)}
+    worst = max(errors.values(), default=Q(0))
+    result = dict(max_abs=float(worst), exact_fraction=str(worst))
+    if stored:
+        sums = np.bincount(i, weights=[float(errors[pair]) for pair in pairs])
+        result["row_norm"] = float(sums.max(initial=0.))
+    return result
 
 
 def audit(n):
