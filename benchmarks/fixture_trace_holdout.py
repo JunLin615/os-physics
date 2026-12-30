@@ -10,18 +10,20 @@ from .fixture_transfer import SIZE, mesh
 
 
 def compare(cut_plane=8, trace_planes=(0, 4, 8), reverse_z=True, gradient=False,
-            max_steps=16):
+            max_steps=16, *, mechanical_plane=1, mechanical_layers=4, probes=None):
     """Zero denotes direct thermal readout. All other traces use Q1 and its transpose."""
     if (type(cut_plane) is not int or cut_plane < 1 or cut_plane % 4
-            or not trace_planes or any(type(n) is not int or n < 0 or (n and cut_plane % n)
+            or type(mechanical_plane) is not int or mechanical_plane < 1
+            or cut_plane % mechanical_plane or not trace_planes or any(type(n) is not int or n < 0 or (n and cut_plane % n)
                                        for n in trace_planes)):
-        raise ValueError("cut count must be a common multiple of four and each positive trace")
+        raise ValueError("cut count must be a common multiple of both volume factors and each trace")
     z = np.array(mesh((40, 8, 8), SIZE, "bench")["nodes_m"])[:, 2]
     seed = .1-.2*(1-z/SIZE[2]) if gradient else np.full_like(z, .1)
     for n in trace_planes:
         row = dict(trace_plane=n, cut_plane=cut_plane, reverse_z=reverse_z, gradient=gradient)
         try:
-            row["run"] = study("P1", 4, 8, 1, 4, max_steps=max_steps,
+            row["run"] = study("P1", 4, 8, mechanical_plane, mechanical_layers,
+                               max_steps=max_steps, probes=probes,
                                reverse_z=reverse_z, trilinear=True, path_m=PATH,
                                initial_delta_K=seed, heater_W=1.e-5, cut_plane=cut_plane,
                                mechanical_cooling=bool(n), adjoint=bool(n), trace_plane=n or None)
@@ -32,6 +34,8 @@ def compare(cut_plane=8, trace_planes=(0, 4, 8), reverse_z=True, gradient=False,
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mechanical-plane", type=int, default=1)
+    parser.add_argument("--mechanical-layers", type=int, default=4)
     parser.add_argument("--cut-plane", type=int, default=8)
     parser.add_argument("--trace-planes", type=int, nargs="+", default=[0, 4, 8])
     parser.add_argument("--reverse-z", action=argparse.BooleanOptionalAction, default=True)
