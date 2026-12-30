@@ -2512,3 +2512,37 @@ I − C⁻¹ᐟ² F C⁻¹ᐟ² 进入方程，F 是上步温度对应的半正�
 至多为一及时间权重 1−s 的积分，得上式特征值上限 ρ。上步热容范数界乘
 max(1,ρ−1) 再加当步对偶范数。示例末态测点最大估计为 0.914 和
 4.571 pK。冻结整段已算压力历程，温度变化引起的力学前沿移动仍未计入。
+
+### A local pulse with mechanical feedback / 局部热扰动与力学反馈
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_perturbation
+```
+
+Apply ±100 nJ at free node 21 during the first 3 µs step only, starting
+from the same steady solution. Repeat the full two-step pressure iteration.
+For each accepted step write the heat equation as
+(A+R)T₁ = (C/Δt−L)T₀ + q. Here L and R are the early and late moving
+contact matrices. Propagate the pulse on the baseline matrices. Separately
+propagate (L−L′)T′₀ + (R−R′)T′₁ through those same matrices, using the
+perturbed temperatures and operators denoted by primes. Positive values
+add heat to the right hand side. The sum should recover the temperature
+change up to residual and rounding errors. Inspect closure_K over all
+nodes and the two residual_W values before interpreting the 45 stations.
+
+For +100 nJ at spatial order 4 and front depth 4, the last step's largest
+absolute feedback at the stations is 0.443 pK with lumped capacity and
+2.697 pK with consistent capacity. The corresponding tilt changes are
++0.0000437 and −0.0001977 nrad. The finite perturbation probes one
+direction only. This synthetic calculation gives no enclosure for
+quadrature errors, changes of contact state or the continuous solution.
+
+同一稳态起步，仅在首个 3 µs 时间步给自由节点 21 加入 ±100 nJ，重算两步
+压力反馈。上式 L、R 是接触换热的前后端矩阵。用基准矩阵分别推进外加
+热量和压力变化引起的等效热源 (L−L′)T′₀ + (R−R′)T′₁，撇号表示扰动后的解，
+正值增加热输入。两项之和与实际重算温差的偏离由方程残差与舍入造成。
+先查全节点 closure_K 和两组 residual_W，再查 45 个测点。
+
+空间阶次 4、前沿深度 4 时，+100 nJ 算例末步集中与一致热容的测点最大
+绝对反馈为 0.443、2.697 pK，倾角增量分别为 +0.0000437、−0.0001977 nrad。
+仅合成单方向有限扰动，未包围求积误差、接触状态变化或连续体解。
