@@ -50,3 +50,83 @@ def bracket(penetration_nm, depth):
             return dict(lower_N=lo, upper_N=hi, mixed_triangles=int(mixed.sum()), depth=level)
         blocks = (children @ blocks[mixed, None] @ children.transpose(0, 2, 1)).reshape(-1, 3, 3)
         scale *= .25
+
+
+def tangent(penetration_m, order=12):
+    """Return force in N and active tangent in N/m in positive penetration DOFs.
+
+    Integrate the fixed-plane P2 trace on each cut triangle. Boundary
+    movement has zero first-order force contribution at zero pressure.
+    """
+    from scipy.sparse import coo_matrix
+
+    from .fixture_curves import patch
+    from .fixture_cuts import _restrict
+
+    grid = np.asarray(penetration_m, float)
+    p = (len(grid)-1)//2 if grid.ndim == 2 else 0
+    if (not p or grid.shape != (2*p+1, 4*p+1) or not np.isfinite(grid).all()
+            or type(order) is not int or order < 3):
+        raise ValueError("expected finite P2 shoe grid and order >= 3")
+    indices = np.arange(grid.size).reshape(grid.shape)
+    # Convert P2 nodal data to the tensor grid of the same polynomial,
+    # extrapolating across the diagonal only to construct its coefficients.
+    transforms = []
+    for side in ("lower", "upper"):
+        Q = np.array([_restrict(x.reshape(3, 3), 1, 0, 0, "P1", side).ravel()
+                      for x in np.eye(9)]).T
+        transforms.append((side, Q))
+    scale = 1.e12*SIZE[0]*SIZE[1]/(80*p*p)
+    rows, cols, blocks = [], [], []
+    for i in range(p):
+        for j in range(2*p):
+            ids = indices[2*i:2*i+3, 2*j:2*j+3].ravel()
+            local = grid.ravel()[ids]
+            block = np.zeros((9, 9))
+            for side, Q in transforms:
+                B, w = patch((Q @ local).reshape(3, 3), order, half_face=side)
+                shapes = B @ Q
+                block += (shapes.T*(scale*w)) @ shapes
+            rows.extend(np.repeat(ids, 9))
+            cols.extend(np.tile(ids, 9))
+            blocks.extend(block.ravel())
+    matrix = coo_matrix((blocks, (rows, cols)), shape=(grid.size, grid.size)).tocsr()
+    matrix.eliminate_zeros()
+    return matrix @ grid.ravel(), matrix
+
+
+def cut_law(xyz, edges, plane, stop, order):
+    """Build the vertical trace map for the synthetic fixture's sole one-way stop."""
+    from scipy.sparse import csr_matrix
+    if (stop["normal"] != [0, 0, -1] or stop["stiffness_N_m3"] != 1.e12
+            or "gap_m" not in stop):
+        raise ValueError("expected synthetic shoe law")
+    nodes = np.vstack((xyz, xyz[np.asarray(edges)].mean(axis=1)))
+    ids = np.flatnonzero((nodes[:, 2] == 0.) & (nodes[:, 0] >= .018-1.e-14))
+    cells = np.rint((nodes[ids, :2]-[.018, 0.])*[2*plane/.002, 4*plane/SIZE[1]]).astype(int)
+    grid = np.full((2*plane+1, 4*plane+1), -1)
+    grid[tuple(cells.T)] = ids
+    if len(ids) != grid.size or grid.min() < 0:
+        raise ValueError("incomplete shoe trace")
+    trace = csr_matrix((-np.ones(grid.size), (np.arange(grid.size), 3*grid.ravel()+2)),
+                       shape=(grid.size, 3*len(nodes)))
+    return trace, grid.shape, stop["gap_m"], order
+
+
+def equilibrium(law, matrix, rhs, start, scale, initial, max_updates, tolerance_N):
+    """Newton solve for x, with penetration evaluated at start + scale*x."""
+    from scipy.sparse.linalg import spsolve
+    trace, shape, gap, order = law
+    x = initial.copy()
+    for i in range(max_updates+1):
+        grid = (trace @ (start+scale*x)-gap).reshape(shape)
+        force, K = tangent(grid, order)
+        residual = matrix @ x-rhs+trace.T @ force
+        jac = trace.T @ K @ trace
+        if np.max(abs(residual)) <= tolerance_N:
+            return x, jac, residual, force.sum(), i
+        if i < max_updates:
+            x -= spsolve((matrix+scale*jac).tocsc(), residual, permc_spec="MMD_AT_PLUS_A")
+            if not np.isfinite(x).all():
+                raise ArithmeticError("invalid cut contact correction")
+    raise ArithmeticError("cut contact force tolerance unresolved")

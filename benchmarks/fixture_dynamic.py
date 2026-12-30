@@ -44,29 +44,43 @@ def advance(state, previous, frame, density, dt, *, max_updates=16,
     speed = v+.5*dt*a
     rhs = load-K @ trial-C @ speed
     penetration = B @ trial-gap
-    for update in range(max_updates):
-        linear = B.T @ diags(k*active)
-        matrix = M+.5*dt*C+c*(K+linear @ B)
-        acc = spsolve(matrix.tocsc(), rhs-linear @ penetration,
-                      permc_spec="MMD_AT_PLUS_A")
-        if not np.all(np.isfinite(acc)):
-            raise ArithmeticError("invalid dynamic solution")
+    if "cut_law" in state:
+        from .fixture_pressure import equilibrium
+        support = B.T @ diags(k*both)
+        matrix = M+.5*dt*C+c*(K+support @ B)
+        acc, _, residual, stop, count = equilibrium(
+            state["cut_law"], matrix, rhs-support @ penetration, trial, c,
+            a, max_updates, state["tolerance_N"])
         new = trial+c*acc
         d = B @ new-gap
-        current = both | (d > 0)
-        if np.array_equal(current, active):
-            break
-        active = current
+        active = both | (d > 0)
     else:
-        raise ArithmeticError("unresolved active set")
-    force = k*active*d
+        for update in range(max_updates):
+            linear = B.T @ diags(k*active)
+            matrix = M+.5*dt*C+c*(K+linear @ B)
+            acc = spsolve(matrix.tocsc(), rhs-linear @ penetration,
+                          permc_spec="MMD_AT_PLUS_A")
+            if not np.all(np.isfinite(acc)):
+                raise ArithmeticError("invalid dynamic solution")
+            new = trial+c*acc
+            d = B @ new-gap
+            current = both | (d > 0)
+            if np.array_equal(current, active):
+                break
+            active = current
+        else:
+            raise ArithmeticError("unresolved active set")
+        force = k*active*d
+        count = update+1
+        stop = force[~both].sum()
     velocity = speed+.5*dt*acc
     drag = C @ velocity
-    residual = M @ acc+drag+K @ new+B.T @ force-load
+    if "cut_law" not in state:
+        residual = M @ acc+drag+K @ new+B.T @ force-load
     full = state["initial"].copy()
     full[free] = new
     info = dict(residual_N=float(max(abs(residual))),
-                stop_N=float(force[~both].sum()), updates=update+1,
+                stop_N=float(stop), updates=count,
                 changed=int(np.count_nonzero(active != state["active"])),
                 switched=int(np.count_nonzero(active != previous[3])),
                 interior_excursions=excursions(B @ u-gap, d, dt*(B @ v), both),

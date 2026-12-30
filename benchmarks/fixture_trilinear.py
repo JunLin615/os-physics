@@ -48,7 +48,7 @@ def element(grad, volume, D, material, offsets, temperatures):
     return block, load
 
 
-def solve(body, field, counts, *, linearization=None, step=None):
+def solve(body, field, counts, *, linearization=None, step=None, cut_order=None, tolerance_N=1.e-11):
     """Synthetic fixture only. No applied forces apart from thermal strain and stops."""
     material, = body["materials"]
     for law in ("alpha_law", "stiffness_law"):
@@ -93,7 +93,7 @@ def solve(body, field, counts, *, linearization=None, step=None):
         tangent, _ = _rollers.project((), len(xyz), edges, free, u)
         _stops.equilibrium(body["stops"], xyz, cells, edges, stiffness, load, u, tangent,
                            "check fixture restraints and conditioning")
-    if linearization is not None:
+    if linearization is not None or (step is None and cut_order is not None):
         from scipy.sparse import diags
         from os_physics.solid_modes import _quadratic_mass
         B, area, _, patches = _stops._samples(body["stops"], xyz, cells, edges, len(u))
@@ -103,12 +103,27 @@ def solve(body, field, counts, *, linearization=None, step=None):
             area[s] *= k
             gaps[s] = gap
             bilateral[s] = not one_way
+        if cut_order is not None:
+            from .fixture_pressure import cut_law, equilibrium
+            trace, *settings = cut_law(xyz, edges, counts[0]//10, body["stops"][-1], cut_order)
+            law = (trace[:, free], *settings)
+            support = B.T @ diags(area*bilateral)
+            matrix = (stiffness+support @ B)[free][:, free]
+            rhs = (load+support @ gaps)[free]
+            u[free], jac, _, _, _ = equilibrium(law, matrix, rhs, 0., 1., u[free], 16, tolerance_N)
         active = bilateral | (B @ u > gaps)
+    if linearization is not None:
         mass = _sparse.matrix(indices, np.asarray(volumes)[:, None, None]*_quadratic_mass(), len(u))
         linearization.update(stiffness=stiffness+B.T @ diags(area*active) @ B,
                              volume=mass, free=free, B=B, gaps=gaps, active=active,
                              bilateral=bilateral, initial=u, bulk=stiffness,
                              force=load, springs=area)
+        if cut_order is not None:
+            from scipy.sparse import csr_matrix
+            embed = csr_matrix((np.ones(len(free)), (free, np.arange(len(free)))),
+                               shape=(len(u), len(free)))
+            linearization.update(cut_law=law, tolerance_N=tolerance_N,
+                                 stiffness=stiffness+support @ B+embed @ jac @ embed.T)
     motion = u.reshape(-1, 3)
     return dict(displacement_m=motion[:len(xyz)], mid_edges=np.asarray(edges),
                 mid_displacement_m=motion[len(xyz):])

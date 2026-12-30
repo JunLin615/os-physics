@@ -1912,3 +1912,44 @@ the solution too.
 一致热容末端样本的切分求积各自在相应区间内。离散弹簧合力分别超过
 上端约 13.20、1.34 µN，曝光均值从 13.170250 移至 13.227066 nrad。
 改变求积也会改变解本身。
+
+### Integrating cut forces in mechanics / 在力学中切分受压区
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.fixture_live --density 2700 --steps 2 --plane 1 --layers 1 \
+  --mechanical-layers 1 --duration-s 6e-6 --pressure-depth 10 --stop-depth 2 --cut-order 12
+python -m benchmarks.fixture_live --density 2700 --steps 2 --plane 1 --layers 1 \
+  --mechanical-layers 1 --duration-s 6e-6 --pressure-depth 10 --stop-depth 0 --cut-order 24
+```
+
+Use `--cut-order` for the synthetic P2 shoe to integrate the nodal
+forces and active tangent over the compressed part of each triangle.
+The moving boundary term in the force derivative vanishes at zero
+pressure, assuming the zero set has zero area. At zero penetration
+everywhere use the open tangent. The Newton correction uses displacement
+in the initial static solve and acceleration in the dynamic solve.
+`--tolerance-N` sets the maximum absolute free-row force residual.
+In this mode `--stop-depth` supplies the static starting guess and
+sample sites for switch diagnostics. These sites no longer define
+the integrated shoe force. Thermal feedback still uses order 12 on
+its common grid. Shared cut geometry means agreement on identical
+meshes and orders is a consistency check only. Inspect independent
+pressure brackets and retain unresolved iterations.
+
+对合成 P2 鞋面指定 `--cut-order`，在每个三角形受压部分求积节点力
+与活动切线。零压集合面积为零时，移动边界的力导数项因边界压力
+为零而消失。整片零压入时采用开离切线。静力初值按位移、动力步按
+加速度做牛顿修正，`--tolerance-N` 控制自由行最大绝对力残差。
+此时 `--stop-depth` 提供静力起猜和开闭诊断采样点，不再定义鞋面合力。
+散热仍按共用网格 12 阶切分。相同网格与阶次共享切分算法，吻合仅
+检验一致性。仍需独立检查法压区间并保留迭代未决。
+
+The two commands give consistent-capacity exposure means 13.233025455
+and 13.233025450 nrad. Both final forces fall in the independent
+depth-10 intervals. This combines order and starting-guess changes,
+without bounding the remaining spatial or time errors.
+
+两条命令的一致热容曝光均值分别为 13.233025455 与 13.233025450 nrad，
+末端合力均落在独立十层区间内。该对照同时改变阶次与初值，尚未限定
+时空离散误差。

@@ -148,7 +148,8 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
           path_m=(.018,.00271,.00041,.020,.00271,.00041), *, depth=2, reverse_z=False,
           trilinear=False, include_temperature=False, initial_delta_K=None,
           heater_W=0., probes=None, mechanical_cooling=False, adjoint=False,
-          project_shoe=False, trace_plane=None, cut_plane=1, weighted=False):
+          project_shoe=False, trace_plane=None, cut_plane=1, weighted=False,
+          cut_order=None, tolerance_N=1.e-11):
     sizes = plane, layers, mechanical_plane, mechanical_layers, max_steps, cut_plane
     if any(type(n) is not int or n < 1 for n in sizes) or not 0 < tolerance_K < np.inf:
         raise ValueError("expected positive counts and finite positive tolerance")
@@ -185,6 +186,11 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
     settings = dict(plane=mechanical_plane, layers=mechanical_layers, gap_nm=GAP)
     result = dict(method=method, thermal=counts, mechanical=solid, tolerance_K=tolerance_K,
                   history=[])
+    if cut_order is not None:
+        if (not trilinear or type(cut_order) is not int or cut_order < 3
+                or not 0 < tolerance_N < np.inf):
+            raise ValueError("expected Q1 temperature, cut order >=3 and positive force tolerance")
+        result.update(cut_order=cut_order, tolerance_N=tolerance_N)
     if method == "P1":
         result.update(depth=depth, reverse_z=reverse_z)
     if trilinear:
@@ -213,8 +219,13 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
     for step in range(max_steps):
         motion = dict(trilinear=trilinear)
         field = transfer @ temp
-        tilt = _mechanical(method, field, settings, depth, trace=motion,
-                           reverse_z=reverse_z, trilinear=trilinear)
+        try:
+            tilt = _mechanical(method, field, settings, depth, trace=motion,
+                               reverse_z=reverse_z, trilinear=trilinear,
+                               cut_order=cut_order, tolerance_N=tolerance_N)
+        except ArithmeticError as exc:
+            result.update(unresolved=str(exc), failed_iteration=step+1)
+            return result
         grid = _shoe(sites, motion, mechanical_plane)
         base, area, shoe, force = quadrature(grid, method, target_plane, 12)
         H = basis(np.vstack((base, shoe)), counts, method)

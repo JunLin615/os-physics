@@ -86,13 +86,17 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         tilt = _mechanical("P1", transfer @ (state-offset), settings, run["depth"],
                            trace=motion, reverse_z=run["reverse_z"], trilinear=True,
                            linearization=initial if previous is None else None,
-                           step=trial if previous is not None else None)
+                           step=trial if previous is not None else None,
+                           cut_order=run.get("cut_order"), tolerance_N=run.get("tolerance_N", 1.e-11))
         shoe = _shoe(coords, motion, settings["plane"])
         base, area, points, force = quadrature(shoe, "P1", counts[0]//10, 12)
         H = basis(points, counts, "P1")
         return tilt, base, area, (H, force, H.T @ diags(.4*force) @ H)
 
-    tilt, base, area, law = contact(t)
+    try:
+        tilt, base, area, law = contact(t)
+    except ArithmeticError as exc:
+        return dict(unresolved=str(exc), failed_step=0, history=[])
     G = basis(base, counts, "P1")
     background = K+G.T @ diags(2500*area) @ G
     flux = 2*run.get("heater_W", 0.)*base[:, 0]/(SIZE[0]**2*SIZE[1])
@@ -103,6 +107,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                   bath_K=bath_K, mass=mass, frozen=frozen, steps=steps, duration_s=duration_s,
                   tolerance_K=tolerance_K, stations_m=stations().tolist(), history=rows)
 
+    if "cut_order" in run:
+        result.update(cut_order=run["cut_order"], tolerance_N=run["tolerance_N"])
     if pressure_depth is not None:
         result["pressure_depth"] = pressure_depth
     if density is not None:
@@ -195,6 +201,8 @@ if __name__ == "__main__":
     parser.add_argument("--mechanical-layers", type=int, default=4)
     parser.add_argument("--duration-s", type=float, default=.004)
     parser.add_argument("--pressure-depth", type=int)
+    parser.add_argument("--cut-order", type=int)
+    parser.add_argument("--tolerance-N", type=float, default=1.e-11)
     parser.add_argument("--stop-depth", type=int, default=2)
     parser.add_argument("--density", type=float, help="dynamic mass density in kg/m³")
     parser.add_argument("--alpha-per-s", type=float, default=0.)
@@ -207,7 +215,8 @@ if __name__ == "__main__":
     size = (10*args.plane+1)*(2*args.plane+1)*(args.layers+1)
     source = study("P1", args.plane, args.layers, 1, args.mechanical_layers,
                    trilinear=True, include_temperature=True, reverse_z=args.reverse_z, depth=args.stop_depth,
-                   heater_W=1.e-5, initial_delta_K=np.full(size, .1))
+                   heater_W=1.e-5, initial_delta_K=np.full(size, .1),
+                   cut_order=args.cut_order, tolerance_N=args.tolerance_N)
     for n in args.steps:
         for name in ("lumped", "consistent"):
             for fixed in ([False, True] if args.compare_frozen else [args.exponential]):

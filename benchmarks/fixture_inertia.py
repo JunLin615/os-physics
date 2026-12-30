@@ -48,7 +48,8 @@ def check(run, mass, duration, steps, subdivisions, density=2700., *, direct=Fal
     body["stops"][-1]["subdivisions"] = run["depth"]
     body["materials"][0]["stiffness_law"]["slope_per_K"] = SLOPE
     state = {}
-    solve(body, fields[0], counts, linearization=state)
+    options = dict(cut_order=run.get("cut_order"), tolerance_N=run.get("tolerance_N", 1.e-11))
+    solve(body, fields[0], counts, linearization=state, **options)
     free, initial = state["free"], state["initial"]
     K = state["stiffness"][free][:, free]
     M = density*state["volume"][free][:, free]
@@ -64,7 +65,7 @@ def check(run, mass, duration, steps, subdivisions, density=2700., *, direct=Fal
     angles = [tilt(initial)]
     for field in fields[1:]:
         frame = {} if direct else None
-        result = solve(body, field, counts, linearization=frame)
+        result = solve(body, field, counts, linearization=frame, **options)
         if direct:
             frames.append({key: frame[key] for key in ("bulk", "force")})
         u = np.vstack((result["displacement_m"], result["mid_displacement_m"])).ravel()
