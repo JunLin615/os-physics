@@ -33,11 +33,17 @@ def durations(offsets, values, tail, margin, threshold):
 
 def traces(n, p, count, per_ms):
     q = study(n, count, check_cut=True, per_ms=per_ms)
-    meta, square, projection, force, times, decay, tau = problem(p, (.07, .09, .05, .07), (0., 0.))
+    offsets = np.asarray(q["offsets_s"])
+    data = problem(p, (.07, .09, .05, .07), (0., 0.))
+    ritz, error = ritz_grid(data, offsets, per_ms, data[-1])
+    return q, offsets, ritz, error
+
+
+def ritz_grid(data, offsets, per_ms, tau):
+    meta, square, projection, force, times, decay, _ = data
     dt = .001/per_ms
     area = histories(square, projection, force, times, decay, tau, [len(square)], dt)[:, 0]
     windows = ticks(meta["windows_s"], dt)
-    offsets = np.asarray(q["offsets_s"])
     delay = ticks(offsets, dt)
     if not np.array_equal(delay, np.arange(-windows.min(), len(area)-windows.max())):
         raise ValueError("clock ranges differ")
@@ -45,7 +51,7 @@ def traces(n, p, count, per_ms):
     samples = area[windows+delay[:, None, None]]
     ritz = np.diff(samples, axis=2)[:, :, 0]/widths
     error = allowances(square, projection, force, widths, dt).sum(axis=1)
-    return q, offsets, ritz, error
+    return ritz, error
 
 
 def compare(n, p, count=128, per_ms=100, threshold_m=1e-7):

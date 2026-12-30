@@ -76,11 +76,7 @@ def lag_sensitivity(p):
     return factor @ (abs(projection)*variation)
 
 
-def study(n=4, p=5, count=128, per_ms=100, gain=(.99, 1.01), tolerance=1e-8, offset=.03707,
-          shifts=(), iterations=None):
-    if not 0 < gain[0] <= gain[1] < np.inf or not 0 <= tolerance < np.inf:
-        raise ValueError("positive gain and finite nonnegative tolerance required")
-    q, offsets, ritz, margin = traces(n, p, count, per_ms)
+def covered(offsets, offset, shifts):
     i = int(np.argmin(abs(offsets-offset)))
     if not abs(offsets[i]-offset) < 1e-12:
         raise ValueError("Q2 reference delay must lie on the grid")
@@ -95,6 +91,16 @@ def study(n=4, p=5, count=128, per_ms=100, gain=(.99, 1.01), tolerance=1e-8, off
     base = np.arange(i-min(indices), len(offsets)+i-max(indices))
     if len(base) < 2:
         raise ValueError("no common delay interval")
+    return indices, base
+
+
+def study(n=4, p=5, count=128, per_ms=100, gain=(.99, 1.01), tolerance=1e-8, offset=.03707,
+          shifts=(), iterations=None):
+    if not 0 < gain[0] <= gain[1] < np.inf or not 0 <= tolerance < np.inf:
+        raise ValueError("positive gain and finite nonnegative tolerance required")
+    q, offsets, ritz, margin = traces(n, p, count, per_ms)
+    indices, base = covered(offsets, offset, shifts)
+    i = indices[0]
     actual = offsets[indices]-offsets[i]
     offsets = offsets[base]
     ritz = np.column_stack([ritz[base+(j-i)] for j in indices])
