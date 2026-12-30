@@ -80,7 +80,7 @@ def compare(request, retained, full, digits):
     delta = predictions[1]-predictions[0]
     reports = {}
     for name, prefix in (("affine", ""), ("lag", "lag_"), ("decay", "decay_"),
-                         ("envelope", "envelope_")):
+                         ("envelope", "envelope_"), ("coherent", "coherent_")):
         center = np.array(tail[prefix+"correction_m"])
         bound = np.array(tail[prefix+"remainder_m"])
         reports[name] = dict(correction_m=center.tolist(), remainder_m=bound.tolist(),

@@ -146,6 +146,25 @@ def _decay_bound(a, knots, span, tau, terms, omega, half, extra, radius):
     return correction, allowance
 
 
+def _coherent_bound(a, knots, span, tau, terms, square, half, centers, radii):
+    """Combine free terms on each underdamped mode before bounding its real part."""
+    under, amplitude = terms
+    center = centers.sum(0)
+    radius = radii.sum(0)
+    age = np.maximum(a-knots, 0.)[:, None]
+    width = span[:, None]
+    pole = -half[under]+1j*np.sqrt(square[under]-half[under]**2)
+    area = amplitude*np.exp(age*pole)*np.expm1(width*pole)/pole
+    memory = amplitude.real*tau*np.exp(-age/tau)*np.expm1(-width/tau)
+    joint = abs(area.sum(0))
+    # Near cancellation or a repeated pole keep the earlier enclosure.
+    scale = (abs(amplitude)*np.exp(-age*half[under])*width+abs(memory)).sum(0)
+    use = (joint < radius[under]) & (joint > np.sqrt(np.finfo(float).eps)*scale)
+    center[under] = np.where(use, memory.sum(0), center[under])
+    radius[under] = np.where(use, joint, radius[under])
+    return center.sum(), radius.sum()
+
+
 def _free_envelope(a, knots, span, tau, square, half, u, v, signed):
     """Bound the lagged free area even at repeated mechanical or lag poles."""
     # q(t)=exp(-half*t)[u cosh(g*t)+(v+half*u) sinh(g*t)/g].
@@ -202,7 +221,7 @@ def _tail_correction(windows, times, force, square, decay, signed, tau):
         envelope = amplitude*np.hypot(1-ratio**2, ratio)/square
         terms = _decaying_terms(square, decay, displacement, -jumps, signed, tau)
         refined, remaining, decayed, allowances = [], [], [], []
-        bounded, radii = [], []
+        bounded, radii, grouped, joint = [], [], [], []
     values, slopes = start @ signed, rate @ signed
     # Filter the signed sum once. The common initial reading is already
     # in the retained response. The particular value can jump at a knot.
@@ -247,12 +266,18 @@ def _tail_correction(windows, times, force, square, decay, signed, tau):
                 a, times[:-1], overlap, tau, square, decay/2, displacement, -jumps, signed)
             selected = np.where(envelope_area < allowance, center, memory)
             bounded.append(float((area+selected.sum())/(b-a)))
-            radii.append(float(np.minimum(allowance, envelope_area).sum()/(b-a)))
+            best = np.minimum(allowance, envelope_area)
+            radii.append(float(best.sum()/(b-a)))
+            offset, bound = _coherent_bound(a, times[:-1], overlap, tau, terms, square,
+                                             decay/2, selected, best)
+            grouped.append(float((area+offset)/(b-a)))
+            joint.append(float(bound/(b-a)))
     result = dict(correction_m=corrections, remainder_m=bounds)
     if tau is not None:
         result.update(lag_correction_m=refined, lag_remainder_m=remaining,
                       decay_correction_m=decayed, decay_remainder_m=allowances,
-                      envelope_correction_m=bounded, envelope_remainder_m=radii)
+                      envelope_correction_m=bounded, envelope_remainder_m=radii,
+                      coherent_correction_m=grouped, coherent_remainder_m=joint)
     if not np.isfinite(list(result.values())).all():
         raise ArithmeticError("nonfinite tail correction")
     return result

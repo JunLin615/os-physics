@@ -137,7 +137,7 @@ def _mode_pair(point):
     tail = point["truncation"]
     high = np.asarray(tail["bound_m"])
     low = -high
-    for key in ("", "lag_", "decay_", "envelope_"):
+    for key in ("", "lag_", "decay_", "envelope_", "coherent_"):
         if key+"correction_m" in tail:
             offset = np.asarray(tail[key+"correction_m"])
             radius = np.asarray(tail[key+"remainder_m"])
