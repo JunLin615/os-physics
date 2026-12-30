@@ -4,23 +4,10 @@ import json
 
 import numpy as np
 
+from os_physics.stop_bounds import _positive
+
 from benchmarks.fixture_pressure import _children, _controls
 from benchmarks.fixture_transfer import SIZE
-
-
-def _positive(values):
-    """Area fraction of a triangle where a linear interpolant is strictly positive."""
-    a, b, c = np.sort(values, axis=-1).T
-    fraction = np.zeros_like(c, float)
-    fraction[a >= 0] = 1.
-    fraction[c <= 0] = 0.
-    small = (a < 0) & (b <= 0) & (c > 0)
-    x, y, z = a[small], b[small], c[small]
-    fraction[small] = z/(z-x)*(z/(z-y))
-    large = (a < 0) & (b > 0)
-    x, y, z = a[large], b[large], c[large]
-    fraction[large] = 1.-x/(x-y)*(x/(x-z))
-    return fraction
 
 
 def _clip(controls, extreme, midpoint, witness):

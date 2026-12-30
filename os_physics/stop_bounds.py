@@ -1,0 +1,115 @@
+"""Bounds for a unilateral linear spring density on a flat P2 triangle."""
+import numpy as np
+
+
+def _positive(values):
+    """Area fraction of a triangle where a linear interpolant is strictly positive."""
+    a, b, c = np.sort(values, axis=-1).T
+    fraction = np.zeros_like(c, float)
+    fraction[a >= 0] = 1.
+    fraction[c <= 0] = 0.
+    small = (a < 0) & (b <= 0) & (c > 0)
+    x, y, z = a[small], b[small], c[small]
+    fraction[small] = z/(z-x)*(z/(z-y))
+    large = (a < 0) & (b > 0)
+    x, y, z = a[large], b[large], c[large]
+    fraction[large] = 1.-x/(x-y)*(x/(x-z))
+    return fraction
+
+
+def _children():
+    eye = np.eye(3)
+    a, b, c = eye
+    ab, ac, bc = (a+b)/2, (a+c)/2, (b+c)/2
+    return np.array([[a, ab, ac], [ab, b, bc], [ac, bc, c], [ab, bc, ac]])
+
+
+def gram(shapes, fractions):
+    """Sum triangle averages of the shape outer product with signed area factors."""
+    q, w = np.polynomial.legendre.leggauss(3)
+    u, v = np.meshgrid(.5*(q+1), .5*(q+1))
+    weights = (.5*u*np.outer(w, w)).ravel()
+    b = np.stack([1-u, u*(1-v), u*v], axis=-1).reshape(-1, 3)
+    products = (b[:, :, None]*b[:, None, :]).reshape(9, 9)
+    n = shapes.shape[-1]
+    values = (products @ shapes.reshape(-1, 9, n)).reshape(-1, n)
+    return (values.T*(fractions[:, None]*weights).ravel()) @ values
+
+
+def clip(shapes, vertices):
+    """Integrate over the positive side of an affine field on each triangle."""
+    order = vertices.argsort(axis=1)
+    a, b, c = np.sort(vertices, axis=1).T
+    full = (b > 0) | ((a >= 0) & (c > 0))
+    result = gram(shapes[full], np.ones(full.sum()))
+    mixed = (a < 0) & (c > 0)
+    # One positive corner adds a triangle. Two subtract a negative corner.
+    rows = np.where((b > 0)[:, None], order, order[:, ::-1])[mixed]
+    unit = np.eye(3)[rows]
+    values = np.take_along_axis(vertices[mixed], rows, axis=1)
+    ratios = values[:, :1]/(values[:, :1]-values[:, 1:])
+    cut = unit.copy()
+    cut[:, 1:] = unit[:, :1]+ratios[:, :, None]*(unit[:, 1:]-unit[:, :1])
+    mapped = cut[:, None] @ shapes[mixed].transpose(0, 3, 1, 2) @ cut[:, None].transpose(0, 1, 3, 2)
+    signed = np.where(b[mixed] > 0, -1., 1.)*ratios.prod(axis=1)
+    return result+gram(mapped.transpose(0, 2, 3, 1), signed)
+
+
+def matrix_bounds(shapes, grid, scale, depth):
+    """Integrate positive-region shape products on equal-area triangles."""
+    resolved = np.zeros((grid.size, grid.size))
+    children = _children()
+    for level in range(depth+1):
+        blocks = shapes @ grid.ravel()
+        full = (blocks.min(axis=(1, 2)) >= 0.) & (blocks.max(axis=(1, 2)) > 0.)
+        resolved += scale*gram(shapes[full], np.ones(full.sum()))
+        mixed = ~full & (blocks.max(axis=(1, 2)) > 0.)
+        shapes = shapes[mixed]
+        if not len(shapes):
+            return resolved, resolved, 0.
+        if level == depth:
+            v = blocks[mixed].diagonal(axis1=1, axis2=2)
+            defect = blocks[mixed]-.5*(v[:, :, None]+v[:, None, :])
+            guard = (2/3)*abs(defect).max(axis=(1, 2))[:, None]
+            lower, upper = v-guard, v+guard
+            # On the unresolved strip the true positive part is at most 2*guard.
+            missed = scale*(2*guard[:, 0] @ (_positive(upper)-_positive(lower)))
+            return resolved+scale*clip(shapes, lower), resolved+scale*clip(shapes, upper), missed
+        sub = children[:, None] @ shapes.transpose(0, 3, 1, 2)[:, None] @ children[:, None].transpose(0, 1, 3, 2)
+        shapes = sub.reshape(-1, grid.size, 3, 3).transpose(0, 2, 3, 1)
+        scale *= .25
+
+
+def _basis():
+    """P2 Lagrange shapes in Bernstein form, vertices then edges 01, 12, 20."""
+    shapes = np.zeros((1, 3, 3, 6))
+    for i in range(3):
+        shapes[0, i, i, i] = 1.
+        j = (i+1)%3
+        shapes[0, i, j, [i, j, i+3]] = [-.5, -.5, 2.]
+        shapes[0, j, i] = shapes[0, i, j]
+    return shapes
+
+
+def solve(area_m2, penetration_m, stiffness_N_m3, depth=4):
+    """Positive penetration closes the stop. Input order 0, 1, 2, 01, 12, 20."""
+    p = np.asarray(penetration_m, float)
+    if p.shape != (6,) or not np.isfinite(p).all():
+        raise ValueError("finite signed penetrations in metres at vertices 0,1,2 then midpoints 01,12,20 required")
+    if (any(isinstance(x, bool) or not np.isscalar(x) or not 0 < x < np.inf
+            for x in (area_m2, stiffness_N_m3)) or type(depth) is not int or depth < 0):
+        raise ValueError("positive finite area and stiffness density and nonnegative integer depth required")
+    scale = area_m2*stiffness_N_m3
+    if not 0 < scale < np.inf:
+        raise ValueError("unrepresentable integrated stiffness")
+    low, high, missed = matrix_bounds(_basis(), p, scale, depth)
+    area = [float(x.sum()/stiffness_N_m3) for x in (low, high)]
+    energy = [float(.5*p @ x @ p) for x in (low, high)]
+    load = float((low @ p).sum())
+    result = dict(area_m2=area_m2, depth=depth, active_area_m2=area,
+                  compression_N=[load, load+float(missed)], energy_J=energy)
+    if np.any(p):
+        result["tangent_N_m"] = dict(lower=low.tolist(), upper=high.tolist())
+    else:
+        result["tangent_unresolved"] = "zero penetration over entire face, no unique tangent"
+    return result
