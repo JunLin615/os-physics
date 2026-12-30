@@ -83,3 +83,30 @@ class InitialProfile(unittest.TestCase):
         bound = min(b+.02*m for b, m in lines)
         self.assertGreaterEqual(bound, max(abs(exact)))
         self.assertLess(bound, .15)
+
+    def test_joint_scaling(self):
+        from benchmarks.fin_memory import loss_remainder
+        from scipy.integrate import quad
+        alpha = 15/(RHO*C)
+        d = .007
+        for loss in (.91, .99, 1.08):
+            x = (loss-.9)/.2
+            def difference(t):
+                y = alpha*M*M*t
+                base = d*np.exp(-d*d/(4*alpha*t))/np.sqrt(4*np.pi*alpha*t**3)
+                return base*((1-x)*np.exp(-.9*y)+x*np.exp(-1.1*y)-np.exp(-loss*y))
+            self.assertLess(quad(difference, 0, np.inf)[0], loss_remainder(.9, 1.1))
+
+    def test_joint_interior(self):
+        t = np.array([0., .21, 1., 3., 10., 15., 25., 60., 200.])
+        a = 8*np.sin(t/12)
+        # k=12.5, h=1.07 times nominal for k_ref=15, d=6.3 mm.
+        alpha = 12.5/(RHO*C)
+        q = 1.07*15/12.5
+        b = transfer(t, a, .0063*np.sqrt(q), alpha*q)[0]
+        out = cover([(t, a, b)]*2, cells=10, k_range=[12, 18], loss=[.9, 1.1])
+        point = 6.3*np.sqrt(15/12.5)
+        row, = [r for r in out["rows"] if r["effective_mm"][0] <= point <= r["effective_mm"][1]]
+        self.assertAlmostEqual(row["floor_K"], 0.)
+        with self.assertRaises(ValueError):
+            cover([(t, a, b)]*2, loss=[1., .9])

@@ -793,3 +793,38 @@ under identical assumptions. This does not establish the actual lag.
 按 .1 K 选择有效仿射界，规划中仍保留误差变量。时间常数相差至多
 100 ms 时，仅用限速为 .09184 K，未决；计入扩散平滑后下限估计
 升至 .11434 K。实际滞后仍未知。
+
+## Loss and conductivity as independent intervals / 独立散热和导热区间
+
+```sh
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --loss .9 1.1
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --loss .9 1.1 --k-range 12 18 --cells 48
+```
+
+Here --k sets the reference conductivity k₀, by default 15 W/(m K).
+The loss multiplier r scales h₀=k₀·39.1085/3.74382 independently
+of the trial conductivity k. Fix ρ,c,D. The half-line kernel depends
+on d/√k and h, so scale distances by √(k₀/k), including the tip.
+The reported effective_mm is this transformed distance. Allow the
+smallest transformed remaining rod length independently in the image
+tail. The dataset cannot by itself separate d from k in this half-line
+transfer. A finite tip breaks that symmetry in principle.
+
+At each corner evaluate the original primitive with distance multiplied
+again by √r and diffusivity r k₀/(ρc). For the interpolation error,
+differentiating twice in r gives a nonnegative kernel. Its integral
+is the second derivative of exp(−x), x=M d_eff √r, namely
+exp(−x)x(1+x)/(4r²). The numerator peaks at the golden ratio.
+Add the resulting chord error to the spacing error by successive linear
+interpolation. Relax one shared gain and near-zero product per corner.
+Use minimum loss for the startup envelope, image tail and mass.
+The image bound requires the largest effective spacing below the
+smallest effective tip distance. No fitted h or k is claimed.
+
+以 --k 给出参考导热率，--loss 是相对上述参考散热系数的倍率，
+与实际导热率分别变化。半无限传递只依赖间距除以导热率平方根和
+散热系数，故将间距和剩余杆长同时换算到参考导热率。有限绝热端
+原则上破坏此等价性，镜像项按最短换算杆长放宽。散热倍率二阶导
+非负，积分可由稳态传递二阶导求得，按黄金分割点取分子最大值。
+两方向插值误差相加，角点分别放宽增益与近路零点乘积，两次共用。
+启动项及总质量采用最低散热。仅为事后必要条件，不辨识物性。
