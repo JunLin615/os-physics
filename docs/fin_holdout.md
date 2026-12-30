@@ -828,3 +828,31 @@ smallest effective tip distance. No fitted h or k is claimed.
 非负，积分可由稳态传递二阶导求得，按黄金分割点取分子最大值。
 两方向插值误差相加，角点分别放宽增益与近路零点乘积，两次共用。
 启动项及总质量采用最低散热。仅为事后必要条件，不辨识物性。
+
+## Check the linear-program bound / 复核线性规划下限
+
+```sh
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --k-range 12 18 --cells 48 --lag-s 2 --mismatch-s .1 --curvature 2 --skew-s .01 --loss .9 1 --dual
+# Repeat with --loss 1 1.1
+```
+
+For rows Ax≤b and objective cᵀx=e, take any nonpositive row prices y.
+Then cᵀx≥bᵀy+(c−Aᵀy)ᵀx. Ignore positive prices and scale the rest
+toward zero until the coefficient of e is nonnegative. Minimize each
+remaining term over its own relaxed bounds. Each corner gain lies in
+[0,1.05], its zero product in [−.525,.525], and the far offset in
+[−.5,.5]. The computation uses exact fractions of the **assembled
+binary coefficients**, with lower_K rounded downward. No optimality
+claim or feasibility tolerance from the solver is needed for this
+inequality. It does not cover numerical errors in building A or b.
+
+The support lists nonzero prices. Calibration rows precede sample
+rows. Each run contributes its negative block then its positive block
+in timestamp order. Row numbers are zero-based. The listed observations
+support a joint inequality, without identifying a faulty sensor.
+
+行价仅保留非正项，必要时向零缩放，使预算变量剩余系数非负。其余
+各项在独立放宽区间内最小化。对已组装的二进制系数用分数复核弱对偶
+下界，向下取整输出，不依赖求解器的最优性或可行容差。组装过程的
+数值误差仍未覆盖。非零行价按从零开始的行号列出，先标定行，再按
+试验分组，每组负号在前、正号在后。共同支持下界不说明哪支探头有错。
