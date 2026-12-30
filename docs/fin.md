@@ -1351,3 +1351,64 @@ are conditional calculations without floating-point certification.
 合成点接触解析核对及有限接触复算如上。后者用 0.1 W、5 mHz，
 分别假设 ±2 ms、1 µK 误差，预测圆盘包含直接计算的第三档。
 没有实测校准或浮点误差认证。
+
+### Continuum exposure with probe feedback / 探头反馈下的连续体曝光
+
+```sh
+os-physics examples/fin_gate.json --fields windows/0
+python -m unittest discover -s tests -p test_fin_gate.py
+```
+
+`fin_gate` keeps the loaded contacts, exact spatial segments and
+initial ambient. The left-end drive is zero outside `times_s`.
+Each [left,right] in `windows_s` may cross any power changes.
+Output means follow probe order. For the 20–20.2 s window, the
+second bead reads 1.053485854 K. With the first lead conductance set
+to zero, it reads 1.073406016 K. At 600 cells the corresponding
+`fin_loaded` change is 19.912001 mK versus 19.920162 mK here.
+
+沿用连续分段解和带负载探头。初始与环境等温，时段外左端输入为零。
+每窗可跨多个功率跳变，按探头顺序给出平均超温。合成例首窗第二探头温升
+及仅取消第一探头引线散热的结果如上。600 格有限体积与连续体的差值
+预测相差约 8 µK。
+
+For each age t>0 invert Z(s)/s², the **integral** of a unit step
+response. Apply signed power jumps and difference the two gate
+edges. With N=`nodes`, μ=0.3N, h=2.5/N, use q=st=μ(1+ix)² on
+x=jh, −N≤j≤N. The contour passes right of zero and all negative
+poles, and exp(q) decays on the tails. The ramp integrand is
+t exp(q) μ(1+ix) Z(q/t)/(π q²).
+
+For ports 0,j set M=√(Z₀₀(0) Zⱼⱼ(0)). The positive symmetric
+thermal energy form (conduction, side, contacts and leads) controls
+point traces in one dimension and bead values. In its orthonormal
+basis diagonalizing heat capacity, Z is a sum of cross products of
+port coefficients times λ/(λ+s) for positive decay rates λ. Absolute
+cross products sum to at most M by Cauchy–Schwarz. On x→x+iy with
+a=1−y>0 each multiplier is bounded by |a+ix|/a, by minimizing its
+inverse magnitude over positive λ. Hence the integrand divided by
+tM is bounded by exp(μ(a²−x²))/(π μ a³).
+
+For each sign of the nonzero Fourier aliases of the infinite
+trapezoid sum, shift the Fourier integral to y=0.8 or −1.5 for
+decay and sum the geometric series. Integrate the Gaussian bound
+beyond Nh for omitted samples. The total bound per tM is
+
+```text
+[Σ_y exp(μa²) √(π/μ) / (a³ (exp(2π|y|/h)−1))
+ + exp(μ(1−(Nh)²))/(μNh)] / (πμ).
+```
+
+`inversion_bound_K` sums with absolute jump weights and divides
+by gate length. It excludes roundoff and input/model uncertainty.
+At 24 and 32 pairs, the example's first far means differ by about
+0.1 pK despite much smaller analytical truncation terms. More nodes
+increase cancellation. Narrow late windows can also lose digits.
+
+按每个功率跳变反演单位阶跃响应的积分 Z(s)/s²，再取窗端差。正定热能
+形式控制一维点值和探头温度，按容量对角化，交叉系数绝对值之和不超过
+两端直流自热阻的几何平均 M。复平移后用上式界定各模态因子和高斯尾。
+无限梯形求和的正负频率混叠项分别平移后按几何级数求和，截断项用尾部
+积分包络。误差按各项 tM、功率跳变绝对值加权后除以窗长。只界定解析
+反演误差，未计浮点、输入和模型误差。24 和 32 对节点的远端首窗读数
+相差约 0.1 pK，已超过各自截断项。过多节点和晚期窄窗均可加剧消减。
