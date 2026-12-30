@@ -90,7 +90,7 @@ def region(vertices, target, candidates, source, cells, temperatures):
     if variance < 0 or (variance and not float(variance)):
         raise ArithmeticError("unrepresentable thermal region variance")
     return dict(volume_m3=float(total), centroid_m=[float(v/4) for v in xyz.sum(axis=0)],
-                rise_K=float(mean), variance_K2=float(variance), coverage_error=0.,
+                rise_K=_checked(mean, "region mean"), variance_K2=float(variance), coverage_error=0.,
                 rational_pieces=count)
 
 
@@ -167,8 +167,9 @@ def assembled(sx, sc, tx, tc, axes, grid_shape, shape, temperature, pieces):
         variance = squares-means**2
         if any(x < 0 or (x and not float(x)) for x in variance):
             raise ArithmeticError("unrepresentable thermal cell variance")
-        result.update(cell_mean_K=np.asarray(means, float), cell_variance_K2=np.asarray(variance, float),
-                      cell_covariance_K=np.asarray(centered, float))
+        export = np.vectorize(_checked, otypes=[float])
+        result.update(cell_mean_K=export(means, "cell mean"), cell_variance_K2=np.asarray(variance, float),
+                      cell_covariance_K=export(centered, "cell covariance"))
     return result
 
 
