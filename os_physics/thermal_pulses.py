@@ -249,8 +249,16 @@ def _readout(spec, history, tape, n, segments):
 
 
 def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_reference=False,
-          mode_references=None, window_observations=None, window_calibration=None):
+          mode_references=None, window_observations=None, window_calibration=None,
+          window_holdouts=None):
     """Evolve signed rises above a fixed datum, with piecewise constant K."""
+    if window_holdouts is not None and (
+            not isinstance(window_holdouts, list) or not window_holdouts
+            or not all(isinstance(k, str) for k in window_holdouts)
+            or len(set(window_holdouts)) != len(window_holdouts)
+            or not isinstance(mode_references, dict) or not set(window_holdouts) <= mode_references.keys()
+            or not isinstance(window_observations, dict) or set(window_holdouts) & window_observations.keys()):
+        raise ValueError("supply distinct unobserved mode names alongside observations")
     if window_calibration is not None and window_observations is None:
         raise ValueError("window calibration requires window observations")
     if type(diagonal_reference) is not bool:
@@ -291,7 +299,7 @@ def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_ref
             raise ValueError("supply observations keyed by mode reference name")
         kernels = {}
         for name, spec in mode_references.items():
-            if window_observations is None or name not in window_observations:
+            if name not in (window_observations or {}) and name not in (window_holdouts or []):
                 refs[name] = mode_history(capacity_J_K, initial_rise_K, segments, spec)
                 continue
             from ._shared_pulse import projection

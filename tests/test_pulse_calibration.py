@@ -74,3 +74,61 @@ class PulseCalibration(unittest.TestCase):
         del data["window_observations"]
         with self.assertRaises(ValueError):
             solve(data)
+
+
+class PulseHoldouts(unittest.TestCase):
+    def test_shared_scale_and_offset(self):
+        data = fixture()
+        expected = data["window_observations"].pop("extended")["value_J_s"]
+        data["window_holdouts"] = ["extended"]
+        for error in (0, 1/1024):
+            for row in data["window_observations"].values():
+                row["error_J_s"] = error
+            fit = solve(data)["window_fit"]
+            self.assertNotIn("extended", fit["witness"]["predictions_J_s"])
+            result = fit["holdouts"]["extended"]
+            # P(.75) = 3/4 P(.5) + 3/8 P(1) for any calibration of
+            # the forced uniform pulse. Both error extremes are feasible.
+            lo, hi = result["conditional_J_s"]
+            self.assertLessEqual(lo, expected-9*error/8)
+            self.assertGreaterEqual(hi, expected+9*error/8)
+            self.assertLess(hi-lo, 9*error/4+1e-12)
+            self.assertLess(hi, expected+1/64)
+            self.assertGreater(result["prior_J_s"][1], expected+1/64)
+
+    def test_multiple_signed_targets_with_free_density(self):
+        data = fixture()
+        data["segments"][0]["max_rate_per_s"] = [4]
+        data["window_observations"] = dict(early=dict(value_J_s=.125, error_J_s=0))
+        data["mode_references"]["reverse"] = dict(
+            data["mode_references"]["early"], window_gains=[-2])
+        data["window_holdouts"] = ["reverse", "extended"]
+        result = solve(data)["window_fit"]["holdouts"]
+        self.assertEqual(result["reverse"]["conditional_J_s"], [-.25, -.25])
+        lo, hi = result["extended"]["conditional_J_s"]
+        # Uniform density with g=1, B=0 remains possible.
+        self.assertLessEqual(lo, 9/32)
+        self.assertGreaterEqual(hi, 9/32)
+
+    def test_missing_direction_retains_prior(self):
+        data = fixture()
+        del data["window_calibration"]
+        data["segments"][0]["max_rate_per_s"] = [2]
+        data["window_observations"] = dict(early=dict(value_J_s=.125, error_J_s=0))
+        data["window_holdouts"] = ["extended"]
+        with patch("os_physics._pulse_calibration.linprog") as lp:
+            lp.return_value.success = False
+            result = solve(data)["window_fit"]["holdouts"]["extended"]
+        self.assertEqual(result["conditional_J_s"], result["prior_J_s"])
+        self.assertEqual(result["contrast_weights"], {})
+
+    def test_bad_targets_and_excluded_data(self):
+        data = fixture()
+        del data["window_observations"]["early"]
+        for bad in ([], ["whole"], ["missing"], ["early"]*2, "early", [[]]):
+            with self.assertRaises(ValueError):
+                solve(dict(data, window_holdouts=bad))
+        data["window_observations"]["whole"]["value_J_s"] = -10
+        fit = solve(dict(data, window_holdouts=["early"]))["window_fit"]
+        self.assertEqual(fit["status"], "excluded")
+        self.assertNotIn("holdouts", fit)
