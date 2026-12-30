@@ -102,6 +102,13 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
     tail = np.zeros_like(t)
     first = (modes+.5)*math.pi/L
     jump = abs(u-a[0])+abs(u)*gamma/(alpha*first**2)
+    absolute_factor = L**2/(math.pi**3*alpha*modes**2)
+    factor = absolute_factor
+    if first >= mu:
+        # The positive prefactor q/(gamma+alpha*q²) decreases past mu.
+        # Sum the spatial sines before bounding the temporal integral.
+        rate0 = gamma+alpha*first**2
+        factor = min(factor, 2*alpha*first/(L*rate0**2*math.sin(math.pi*d/(2*L))))
     previous = slew = 0.
     for i, dt in enumerate(widths):
         change = a[i+1]-a[i]
@@ -131,7 +138,7 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
         filtered += (left-filtered)*(-math.expm1(-beta*dt))+change*_ramp(beta*dt)
         signal[i+1] += steady*filtered+weights@y
         slew = max(slew, abs(slope))
-        tail[i+1] = (beta*jump+(1+2*near_lag*beta)*slew)*L**2/(math.pi**3*alpha*modes**2)
+        tail[i+1] = (beta*jump+(1+2*near_lag*beta)*slew)*factor
     driven_mean = -np.expm1(-beta*t[:-1])+np.exp(-beta*t[:-1])*_ramp(beta*widths)
     mean_radius = (tail[1:]+initial_error_K*decay_mean
                    +(field_error+boundary_error)*driven_mean)
@@ -139,6 +146,7 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
               +(field_error+boundary_error)*(-np.expm1(-beta*t)))
     return dict(indicated_K=(ambient+signal).tolist(), modes=modes,
                 interval_mean_K=(ambient+means).tolist(), interval_radius_K=mean_radius.tolist(),
+                truncation_factor_s=factor, absolute_factor_s=absolute_factor,
                 truncation_K=tail.tolist(), radius_K=radius.tolist())
 
 
