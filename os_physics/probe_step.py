@@ -370,8 +370,19 @@ def shifted(record, lo, hi, rates=(1, 1)):
 
 def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels=10,
                 rates=(1, 1), rise_s=0., initial_fractions=(0., 0.),
-                pulse_s=None):
-    """Cover one affine clock applying to every start and duration."""
+                pulse_s=None, companions=()):
+    """Cover one affine clock across runs with independent offsets and gains."""
+    runs = [(record, rise_s, initial_fractions, pulse_s)]
+    if not isinstance(companions, (list, tuple)):
+        raise ValueError("companions must be a list")
+    for item in companions:
+        if (not isinstance(item, dict) or "record" not in item or
+                set(item)-{"record", "rise_s", "initial_fractions", "pulse_s"} or
+                not isinstance(item["record"], dict) or
+                set(item["record"]) != {"windows_s", "samples_K", "error_K"}):
+            raise ValueError("invalid companion window record or source options")
+        runs.append((item["record"], item.get("rise_s", 0.),
+                     item.get("initial_fractions", (0., 0.)), item.get("pulse_s")))
     lo, hi = shifts
     if (type(levels) is not int or levels < 0 or not -math.inf < lo <= hi < math.inf):
         raise ValueError("ordered finite shifts and nonnegative depth required")
@@ -379,14 +390,21 @@ def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels
         raise ValueError("expected positive ordered clock scale limits")
     rate_box = tuple(map(F, rates))
     affine = rate_box != (1, 1)
-    span = max((abs(F(t))+F(h) for (t, _), (h, _) in record["windows_s"]), default=F(0))
+    span = max((abs(F(t))+F(h) for run, *_ in runs
+                for (t, _), (h, _) in run["windows_s"]), default=F(0))
     pending = [(F(lo), F(hi), *rate_box, 0)]
     excluded = [0]*(levels+1)
     retained = []
 
     def check(a, b, x, y):
-        data = shifted(record, a, b, (x, y))
-        return fit_windows(data, mean_s, spread_s, weight, rise_s, initial_fractions, pulse_s)["full"]
+        rows = [fit_windows(shifted(run, a, b, (x, y)), mean_s, spread_s, weight,
+                            ramp, initial, pulse)["full"]
+                for run, ramp, initial, pulse in runs]
+        if len(rows) == 1:
+            return rows[0]
+        if all("witness" in r for r in rows):
+            return dict(excluded=False, witness=dict(runs=[r["witness"] for r in rows]))
+        return dict(excluded=any(r["excluded"] for r in rows))
 
     while pending:
         a, b, x, y, depth = pending.pop()

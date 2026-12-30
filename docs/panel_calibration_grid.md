@@ -1014,3 +1014,32 @@ fall starts. All seven admit the true 15.5 ms and exclude 16 ms with
 独立合成常微分方程推进两路并积分加权读数。固定时钟下前五窗对
 15.5、16 ms 两个下降起点均可行，七窗在 100 µK 容差下保留真实的
 15.5 ms 并排除 16 ms。输入已指定，未计热扩散。
+
+### A clock shared by several runs / 多次标定共用时钟
+
+```sh
+python -m benchmarks.probe_joint_clock | python -m os_physics.probe_step
+python -m benchmarks.probe_joint_clock --offset-s .00005 | python -m os_physics.probe_step
+```
+
+In `cover_shift`, each element of `options.companions` has its own
+`record` and optional `rise_s`, `pulse_s` and `initial_fractions`.
+Omitted companion settings take their normal defaults. All runs use
+the primary path constants, weight, rate and shift. Gains and baselines
+are independent. A single excluded run eliminates a clock box. A shared
+witness needs every run at the same point or throughout the same box.
+Read `runs` in primary then companion order. Unresolved boxes may remain.
+
+The synthetic rise and pulse have different amplitudes and baselines.
+Both admit zero shift in the first command. Moving only the pulse labels
+50 µs earlier still allows separate shifts 0 and +50 µs, yet excludes
+all shared shifts within ±100 µs at unit rate. This checks calibration
+compatibility conditional on the specified paths and inputs.
+
+cover_shift 的 options.companions 各项含独立 record，可选升温时间、
+脉冲时长和初态。省略项按默认值。多次标定共用两路时间常数、权重、
+时钟速率和偏移，幅值及基线各自独立。任一次排除即可排除整格。
+见证须在同一点或整格对所有记录成立，runs 先主记录再按附加顺序，
+仍可有未决格。合成升温与脉冲零点和幅值不同。第一例零偏移可行。
+仅将脉冲标签提前 50 µs 后，分开可取 0 和 +50 µs，共同偏移在单位
+速率、±100 µs 内全部排除。结论只对指定路径和输入成立。
