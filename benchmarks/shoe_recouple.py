@@ -12,14 +12,19 @@ from .shoe_stroke_history import centroids, compare as strokes, history, project
 from .shoe_tree import FAILURES
 
 
-def event_history(p, area, command, times, drive_N_m, deposit, event_limit):
+def event_history(p, area, command, times, drive_N_m, deposit, event_limit, ramps=False):
     """Keep event mechanics inside each thermal interval, returning integrated heat."""
     shear = None
     rows = []
     for i, (dx, dt) in enumerate(zip(np.diff(command), np.diff(times))):
         row = segment(p[i:i+2], area, dx, dt, drive_N_m,
-                      initial_Pa=shear, limit=event_limit, detail=False)
+                      initial_Pa=shear, limit=event_limit, detail=ramps)
         rows.append(row)
+        if ramps:
+            for part in row["intervals"]:
+                part.pop("patch_J")
+                for key in ("start_W", "end_W"):
+                    part[key] = deposit(np.array(part[key])).tolist()
         if "unresolved" in row:
             return dict(steps=rows, unresolved=row["unresolved"])
         shear = np.array(row.pop("shear_Pa"))
@@ -31,7 +36,7 @@ def event_history(p, area, command, times, drive_N_m, deposit, event_limit):
                 max_abs_residual_J=max(abs(r["residual_J"]) for r in rows))
 
 
-def return_map(structure, level, n, travel_m, drive_N_m=None, event_limit=None):
+def return_map(structure, level, n, travel_m, drive_N_m=None, event_limit=None, ramps=False):
     """From corrected nodal temperatures to the next full distribution of losses."""
     xyz = np.array(structure["nodes_m"])
     stop, = structure["stops"]
@@ -48,7 +53,7 @@ def return_map(structure, level, n, travel_m, drive_N_m=None, event_limit=None):
         u = np.arange(len(states))/n
         command = travel_m*(1-abs(u%2-1))
         if event_limit is not None:
-            return event_history(p, area, command, .00125*u, drive_N_m, deposit, event_limit)
+            return event_history(p, area, command, .00125*u, drive_N_m, deposit, event_limit, ramps)
         return history(p, area, command, .00125*u, deposit=deposit,
                        drive_N_m=drive_N_m)
 

@@ -10,7 +10,7 @@ from .shoe_tree import FAILURES
 
 
 def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N=1e-10,
-          heater_W=None, volumetric_J_m3K=1e6):
+          heater_W=None, volumetric_J_m3K=1e6, heater_end_W=None):
     mechanics, P, volume, H = dense_coupon(nodal=True, divisions=divisions, tolerance_N=tolerance_N)
     capacity = heat_capacity(P, volume, scheme)
     if consistent_fraction is not None:
@@ -25,13 +25,18 @@ def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N
     if source.shape != (len(capacity),) or not np.all(np.isfinite(source) & (source >= 0)):
         raise ValueError("one finite nonnegative heater load per node required")
 
-    def evaluate(rise, bath):
+    end = source if heater_end_W is None else np.asarray(heater_end_W, float)
+    if end.shape != source.shape or not np.all(np.isfinite(end) & (end >= 0)):
+        raise ValueError("one finite nonnegative final heater load per node required")
+
+    def evaluate(rise, bath, fraction=0.):
         _, B, area, ds = mechanics(rise, nodal_tangent=True)
         # Reversible work uses absolute element temperature times stress rate.
         weights = volume*2e-5*(300+P @ rise)
         effective = capacity + P.T @ (weights[:, None]*ds)
         heat = B @ (bath-300-rise)
-        rate = np.linalg.solve(effective, heat-H @ rise+source)
+        load = source if heater_end_W is None else (1-fraction)*source+fraction*end
+        rate = np.linalg.solve(effective, heat-H @ rise+load)
         return rate, heat.sum(), area
 
     return evaluate
@@ -40,10 +45,10 @@ def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N
 def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=None,
               tolerance_N=1e-10, max_step_s=np.inf, consistent_fraction=None,
               baths_K=(290., 320., 290.), hold_s=.25, completed=None, method="DOP853",
-              heater_W=None, volumetric_J_m3K=1e6):
-    """Apply a constant nodal heater. cumulative_inward_J counts bath heat alone."""
+              heater_W=None, volumetric_J_m3K=1e6, heater_end_W=None):
+    """Repeat a constant or linear heater per hold. cumulative_inward_J counts bath heat alone."""
     evaluate = rates(divisions, scheme=scheme, tolerance_N=tolerance_N,
-                     consistent_fraction=consistent_fraction, heater_W=heater_W,
+                     consistent_fraction=consistent_fraction, heater_W=heater_W, heater_end_W=heater_end_W,
                      volumetric_J_m3K=volumetric_J_m3K)
     start = np.asarray(initial_K, float)-300
     if start.shape != ((divisions+1)**3,) or not np.all(np.isfinite(start) & (start > -300)):
@@ -61,7 +66,7 @@ def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=Non
         raise ValueError("positive finite baths and hold duration required")
     for bath, duration in zip(baths_K, durations):
         def rhs(t, state):
-            rate, power, _ = evaluate(state[:-1], bath)
+            rate, power, _ = evaluate(state[:-1], bath, t/duration)
             return np.r_[rate, power]
         result = solve_ivp(rhs, (0., float(duration)), y, method=method, rtol=rtol, atol=rtol*.01,
                            dense_output=observe is not None, max_step=max_step_s)
