@@ -1422,3 +1422,36 @@ General zero sets and feedback with changing θ are untested.
 限制后采样点均无逆流，但十六阶在 0.12 处的插值绝对值仍为 216.22 µW/N，
 说明仍有逆流区间。支撑域对照关闭所有触及已知零点的基函数平均，其余
 支撑内此仿射场均同号。未检验一般零点集合或比例变化的反馈。
+
+## P1 zero lines / P1 温差零线
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_support --bath-K 299.98 --ratios 1 2 4
+```
+
+Freeze the standard P1 fixture temperature and pressure from the 299.02 K
+bath. Change only the extra-flux evaluation to 299.98 K. This is an
+instantaneous diagnostic before the temperature responds. To locate
+every Q1 support touching the P1 zero set, divide both rectangular grids
+at their least common multiple and use rising diagonals. Each shared
+triangle lies in one P1 triangle. Extremes on each closed support are
+attained at shared vertices. The grid cost grows quadratically with
+that common multiple. Disable averaging on supports with minimum ≤ 0 ≤
+maximum. The others have a single sign even outside the loaded subset.
+
+冻结 299.02 K 热浴下正向 P1 夹具温度和压力，仅将附加热流的浴温切换至
+299.98 K，考察温场响应前的瞬间。为找出所有触碰 P1 零线的 Q1 支撑域，
+两矩形网按最小公倍数细分并采用上升对角线。公共三角形各自包含于单个
+P1 三角形，故闭支撑域极值可在公共顶点取得。网格开销随公倍数平方增长。
+最小值 ≤ 0 ≤ 最大值时停用该支撑域的平均，其余即使在未受力区域也同号。
+
+For n=4/8/16, 8/16/32 of 35/99/318 loaded nodes require direct readout.
+Sampled reversed power before protection is 10.206 / 3.161 / 1.297 nW
+and zero afterwards. At n=16 local absolute differences **increase**
+from 0.651 to 0.778 µW. These are quadrature sums on the discrete P1
+field. Neither reversal magnitude nor the new equilibrium is certified.
+
+n=4/8/16 时 35/99/318 个受力节点中 8/16/32 个需直接取温。
+保护前采样逆流为 10.206 / 3.161 / 1.297 nW，保护后为零。但 n=16
+时局部绝对差之和从 0.651 增至 0.778 µW。上述为离散 P1 温场的求积和，
+未认证逆流量值或新热平衡。
