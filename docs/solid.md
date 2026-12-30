@@ -1024,3 +1024,28 @@ bound the continuum error. This dense check limits depth to two.
 但全正角点压紧力依次为 17.4502、17.4178、17.4297 N，按弹簧权重计受压
 占比 86.17%、82.65%、82.11%。本例单位面积刚度相同，占比对应求积面积，
 不能按点数直接估计。差值不界定连续域误差。稠密核查限两级细分。
+
+### Integrate a fixed quadratic face / 固定二次面积分
+
+`os_physics.contact_range.contact_moments(approach_m, gap_m, depth=10)`
+takes the six values in the same order as contact_range and returns
+rational bounds on positive area fraction and on mean positive excess
+over the entire triangle. Split mixed Bernstein controls into four
+children at edge midpoints. On a mixed leaf, clip the control mean for
+the lower bound and average clipped controls for the upper bound. The
+basis functions are nonnegative with equal integral. Zero excess over
+a whole triangle counts as inactive. Work increases along the zero set.
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_patch` independently
+solves the (+,+,+) corner on each rule, then freezes that displacement
+and uses exact 3:4:5 projection and a linear gap on nominal equal-area
+triangles. For 24 samples, 17.450155 N becomes 17.427534–17.427538 N.
+At 384 samples, 17.429726 N becomes 17.429603–17.429607 N. JSON endpoints
+are rounded to nearest. Reintegration does not rebalance the field.
+
+按 contact_range 的节点顺序给六个值，返回正区面积占比及全片平均正压入量
+的有理上下界。混号 Bernstein 控制值按边中点分四片。末级先平均再取正部
+给下界，先取正部再平均给上界，利用非负基函数等积分。整片为零视为未接触。
+上述合成全正角点逐级重平衡后固定每一位移场，按 3:4:5 法向和标称等面积
+三角片重新积分。24 点总力由 17.450155 变为约 17.427536 N，384 点由
+17.429726 变为约 17.429605 N。JSON 端点就近舍入。重新积分后未再平衡。

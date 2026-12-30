@@ -62,3 +62,60 @@ def contact_range(approach_m, gap_m, *, node_error_m=0, gap_error_m=0):
                 bounds.append(_range([envelope(t, sign) for t in corners+mids]))
         low, high = min(a for a, b in bounds), max(b for a, b in bounds)
     return low-gap-tolerance, high-gap+tolerance
+
+
+def _children(coefficients):
+    """Four midpoint partitions, Bernstein controls scaled by four."""
+    a, b, c, d, e, f = coefficients
+    ab, ac, bc = a+b+2*d, a+c+2*e, b+c+2*f
+    # Polar form evaluated on pairs of midpoints.
+    u, v, w = a+d+e+f, b+d+e+f, c+d+e+f
+    yield (4*a, ab, ac, 2*(a+d), 2*(a+e), u)
+    yield (4*b, ab, bc, 2*(b+d), 2*(b+f), v)
+    yield (4*c, ac, bc, 2*(c+e), 2*(c+f), w)
+    yield (ab, ac, bc, u, v, w)
+
+
+def contact_moments(approach_m, gap_m, *, depth):
+    """Enclose positive area fraction and mean compression on a fixed P2 trace.
+
+    Same six-node order as contact_range. A scalar gap can be subtracted
+    here or a nonuniform quadratic gap subtracted at the nodes beforehand.
+    Mean is over the full face. Results are exact rational endpoints.
+    """
+    from math import lcm
+
+    if type(depth) is not int or depth < 0:
+        raise ValueError("choose a nonnegative integer depth")
+    values = [Q(v)-Q(gap_m) for v in approach_m]
+    if len(values) != 6:
+        raise ValueError("expected six triangle values")
+    controls = values[:3]+[2*m-(a+b)/2 for m, (a, b) in
+                           zip(values[3:], combinations(values[:3], 2))]
+    scale = lcm(*(v.denominator for v in controls))
+    pending = [tuple(int(x*scale) for x in controls)]
+    area = mean = Q(0)
+    for level in range(depth+1):
+        positive = integral = lower = upper = mixed = 0
+        children = []
+        for row in pending:
+            if max(row) <= 0:
+                continue
+            if min(row) >= 0:
+                positive += 1
+                integral += sum(row)
+            elif level < depth:
+                children.extend(_children(row))
+            else:
+                # Mean of each Bernstein basis function is 1/6.
+                mixed += 1
+                lower += max(sum(row), 0)
+                upper += sum(max(v, 0) for v in row)
+        count = 4**level
+        denominator = 6*scale*count**2
+        area += Q(positive, count)
+        mean += Q(integral, denominator)
+        if not children:
+            return dict(fraction=(area, area+Q(mixed, count)),
+                        mean_m=(mean+Q(lower, denominator), mean+Q(upper, denominator)))
+        pending = children
