@@ -4910,3 +4910,50 @@ tetrahedra. The registered failure stands.
 
 n=6 镜像 yz 后截断点拆开重根，保留 48 阶未决。n=12 棱柱事后对照
 满足 10 nm。仅用于基准，未改变安装版四面体，原预登记失败保留。
+
+### Transfer to short gates / 短窗迁移
+
+[Sixth synthetic protocol before solving · 第六次合成预登记](https://github.com/JunLin615/os-physics/issues/94#issuecomment-8216974281)
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.base_probe_wave_transfer
+python -Werror -m benchmarks.base_probe_wave_transfer --emit | os-physics --analysis base_history - --fields relative_probes/side/candidates/0/predicted_m
+python -Werror -m unittest test_base_probe_wave test_base_probe_wave_space test_base_probe_wave_prism test_base_probe_wave_transfer
+```
+
+Freeze the fifth axial bar, point and initial mechanical rest. Use new
+accelerations (0,−.9,.4,.8,0,−.5,.2,0,0) m/s² at
+(0,.75,1.5,3.25,5.75,8,10.5,16,40) ms. Initialize a continuous
+.65 ms lag at +61 nm. Compare each prediction minus the free-end echo
+in nm. The CLI emits the full tetrahedral comparator. Prism columns
+use n×2×2 cells with all modes or the first 48.
+
+固定第五次轴向杆、点位和机械静止初态，采用上列全新加速度和时间结点。
+探头时间常数 .65 ms，初值 +61 nm，连续运行。各误差列为预测减自由端
+回波，单位 nm。CLI 输出全阶四面体对照。棱柱按 n×2×2 分格，用全阶
+或前 48 阶。
+
+| ms | Echo 回波 | n=12 full 全阶 | 12 cut 截断 | 24 full 全阶 | 24 cut 截断 | 12 tetra 四面体 |
+|---|---:|---:|---:|---:|---:|---:|
+| 0–4.75 | +311.862 | −0.592 | −6.076 | −0.041 | −6.957 | +1.785 |
+| 4.75–5.25 | −536.949 | +24.092 | +42.194 | +2.548 | +31.182 | +35.089 |
+| 5.25–9.5 | −4382.096 | −11.450 | −13.062 | −2.593 | −3.895 | −35.518 |
+| 9.5–14.5 | −1333.479 | +13.888 | +11.021 | +3.076 | +4.056 | −20.421 |
+| 14.5–15.5 | +2247.206 | −104.943 | −95.407 | −21.290 | −46.900 | −79.261 |
+| 15.5–24.5 | +1956.778 | +2.648 | +3.934 | −0.259 | +1.117 | +22.497 |
+| 24.5–26 | −2315.440 | +122.527 | +107.666 | +40.026 | +37.244 | +32.053 |
+| 26–36 | −1297.143 | −30.965 | −29.637 | −9.930 | −8.342 | −39.918 |
+
+The 8192-mode sine discrepancy stays below 5.61e−18 m against a
+1.154e−13 m tail allowance. Full prisms and the line agree within
+9e−18 m against 1e−14 m required. The primary n=12 full prism
+**fails** 10 nm in six gates. The n=24 full prism still fails in two.
+The 48-mode cut changes the second decision at n=24. The new input
+is consumed. This separable control excludes transverse excitation,
+nonzero Poisson ratio and actual measurements.
+
+8192 项正弦级数差小于 5.61e−18 m，尾项余量约 1.154e−13 m。全阶棱柱
+与一维相差小于 9e−18 m，满足 1e−14 m 自检。12 格全阶棱柱主检验
+**失败**，六窗超过 10 nm。24 格全阶仍有两窗超差，截至 48 阶另使
+第二窗改变判定。此输入已用，未覆盖横向激励、非零泊松比或实测。

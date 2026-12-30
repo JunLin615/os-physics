@@ -7,7 +7,7 @@ from scipy.linalg import eigh
 from os_physics.base_response import _check_count
 from os_physics.mesh import solve as mesh
 from os_physics.transfer import _project
-from .base_probe_wave import echoes, filtered, request
+from .base_probe_wave import FIFTH, echoes, filtered, request
 from .base_probe_wave_space import axial
 
 
@@ -33,7 +33,7 @@ def element(h, yz):
     return k, m
 
 
-def study(n=12, section=2, mirror=""):
+def study(n=12, section=2, mirror="", *, pulse=FIFTH):
     if mirror not in ("", "yz"):
         raise ValueError("use a constant triangular mesh along x")
     grid = mesh([n, section, section], [.2, .1, .1], "bench", mirror_axes=mirror)
@@ -58,13 +58,13 @@ def study(n=12, section=2, mirror=""):
     lift = lift[free, 1:]
     weights = np.bincount(np.ravel(tip)//(n+1))/np.size(tip)
     spread = lift*np.repeat(weights, 3*n)[:, None]
-    ka, ma, fa, line = axial(n)
+    ka, ma, fa, line = axial(n, pulse)
     ratios = [np.linalg.norm(a-b)/np.linalg.norm(b) for a, b in
               ((k @ lift, spread @ ka), (m @ lift, spread @ ma), (f, spread @ fa))]
     if not max(ratios) < 1e-12:
         raise ArithmeticError("inconsistent prism restriction")
 
-    probe = request(n)["relative_probes"]["side"]
+    probe = request(n, pulse=pulse)["relative_probes"]["side"]
     vertices, bary, coverage = _project([probe["point_m"]], nodes, tip, probe["tolerance_m"])
     if len(vertices) != 1 or coverage["multiple_indices"]:
         raise ArithmeticError("expected a unique face")
@@ -72,8 +72,8 @@ def study(n=12, section=2, mirror=""):
     read[3*vertices[0]] = bary[0]
     square, modes = eigh(k, m)
     coeff = (read[free] @ modes)*(f @ modes)
-    full = filtered(np.sqrt(square), coeff)
-    exact = echoes()
+    full = filtered(np.sqrt(square), coeff, pulse)
+    exact = echoes(pulse)
     result = dict(cells=[n, section, section], mirror_axes=mirror, count=len(square),
                   relative_defects=dict(zip(("stiffness", "mass", "load"), ratios)),
                   full_minus_line_m=(full-line).tolist(), full_minus_echo_m=(full-exact).tolist())
@@ -82,7 +82,7 @@ def study(n=12, section=2, mirror=""):
     except ValueError as exc:
         result["unresolved_48"] = str(exc)
     else:
-        reduced = filtered(np.sqrt(square[:48]), coeff[:48])
+        reduced = filtered(np.sqrt(square[:48]), coeff[:48], pulse)
         result["reduced_minus_echo_m"] = (reduced-exact).tolist()
     return result
 
