@@ -214,7 +214,8 @@ def _window(name, face, faces, x, bounds, tolerance):
 
 def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
           gravity_m_s2=(0,0,0), order=1, thermal=None, mirrors=None, mirror_axes="",
-          traction_jump_count=0, force_sections=None, strain_gauges=None, named_midpoints=False, energy_audit=False):
+          traction_jump_count=0, force_sections=None, strain_gauges=None, named_midpoints=False, energy_audit=False,
+          pressure_checks=None):
     """Resolve named faces and point anchors after each rebuild."""
     if not parts or not source or tolerance_m < 0:
         raise ValueError("specify parts, source and a nonnegative tolerance_m")
@@ -456,6 +457,15 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                                                      settings,exposures))
             elif exposures is not None:
                 raise ValueError("mirror exposures_s requires thermal snapshot_indices")
+    if pressure_checks is not None:
+        from ._pressure import check
+        if not isinstance(pressure_checks, dict):
+            raise ValueError("pressure_checks maps stop anchor names to settings")
+        for name, settings in pressure_checks.items():
+            if name not in resolved or "stop_index" not in resolved[name]:
+                raise ValueError(f"pressure check requires a stop on {name}")
+            anchor = resolved[name]
+            anchor["pressure_check"] = check(stops[anchor["stop_index"]], coordinates, motion, settings)
     from ._anchor_forces import groups, reactions
     layout = groups(anchors,resolved,coordinates,motion,named_midpoints)
     cartesian = reactions(layout,motion)
