@@ -2947,3 +2947,29 @@ pairing exceeds the offset limit. No continuous time bound.
 单砖八段一级求积，13.116 nJ 使热浴获得 0.234 和 0.394 pJ。中点节点
 最大温升 9.30 和 23.51 nK，末态最大值之差却小于 0.004 nK。零级
 耗散为 12.279 nJ，仍受空间积分影响。合成配对超限，无连续时间界。
+
+#### Fixed window on the last pulse / 末次脉冲固定测区
+
+`python -m benchmarks.shoe_strip_window` uses the same frozen path
+and samples. Project each bin directly onto lateral cosine modes
+before nodal averaging. Average over all z and 0–1 mm in y.
+Use insulated edges, semi-infinite depth, no bath, 10 W/(m K)
+and 1 MJ/(m³ K). For wave number q and diffusivity α, the surface
+step kernel times conductivity is erf(q√(αt))/q with the continuous
+limit at zero. Difference the kernel across bin edges for the end
+value and its time primitive for mean exposure over the full 1 ms.
+
+With eight bins, level 2 and 256 nonconstant modes, the binned
+versus uniform source gives 19.626 versus 14.444 µK at the end,
+but 7.275 versus 9.643 µK over the exposure. Level 1 gives 18.481
+and 7.306 µK for the binned source. The ordering depends on the
+observable. No error bound, thermal feedback or pairing clearance.
+
+沿用冻结路径的材料点，在节点平均之前将各段热量直接投影到横向余弦
+模态。取整个 z 和 y 的 0–1 mm 均温，侧边绝热、半无限深度、无热浴，
+导热率 10 W/(m K)，体热容 1 MJ/(m³ K)。各段边缘的阶跃核之差给出
+末态，其时间原函数之差用于 1 ms 全曝光平均。
+
+八段、二级、256 个非常数模态，分时与均匀返热末态为 19.626 与
+14.444 µK，全曝光却为 7.275 与 9.643 µK。一级分时返热对应 18.481
+与 7.306 µK。排序随读数定义改变，无误差界、热反馈，配对仍超限。

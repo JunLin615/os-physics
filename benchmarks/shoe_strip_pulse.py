@@ -11,7 +11,7 @@ from .shoe_strip_balance import stroke
 from .shoe_strip_ramp import _pieces, _point
 
 
-def pulse(rows, bins, level):
+def pulse(rows, bins, level, *, sample=None):
     """Equal-duration final bins. Reuse material points for the unsplit control."""
     if (type(bins) is not int or bins < 1 or type(level) is not int or level < 0
             or len(rows) < 2 or any(r["yz_m"] != rows[0]["yz_m"] or not r["ramp"]
@@ -44,6 +44,8 @@ def pulse(rows, bins, level):
                     return np.concatenate((v[:-2], np.linspace(v[-2], v[-1], bins+1)))
 
                 energy = weight*_point(split(pressure), split(shear), mu, 1e12)[0][-bins:]
+                if sample is not None:
+                    sample(N @ yz[face], energy.sum(axis=1))
                 events += energy
                 deposited[:, face] += energy.sum(axis=1)[:, None]*N
     return deposited, events, reference
