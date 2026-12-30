@@ -1,0 +1,8 @@
+{
+  "kind": "fin_flag",
+  "metadata": {"source":"synthetic one-bit flag, independent last timestamp"},
+  "period_us": 200000,
+  "latency_us": [[0,1000],[0,1000],[0,1000],[0,1000]],
+  "clear_us": [[199500,200500],[199500,200500],[0,1000]],
+  "readings_us": [null, null, null, [800200,800400]]
+}
