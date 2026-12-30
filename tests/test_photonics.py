@@ -47,3 +47,32 @@ class Exchange(TestCase):
         self.beam["result"]["heat"]["power_W"] = [[.25], [.75]]
         with self.assertRaisesRegex(ValueError, "point powers"):
             with_beam(self.case, self.beam)
+
+    def test_details_detect_spatial_swap_at_fixed_centroid(self):
+        # Equal and opposite outer/central transfers leave total, first
+        # moment and band sums unchanged. Only the detailed rows separate them.
+        points = [[0, 0, 0], [.0005, 0, 0], [.001, 0, 0]]
+        rays = [dict(point_m=x, power_W=1, band="a") for x in points]
+        samples = [dict(R=.25, T=.75-a, A=a) for a in [.25, .5, .25]]
+        band = dict(incident_W=3, reflected_W=.75, transmitted_W=1.25,
+                    absorbed_W=1, uncovered_W=0)
+        heat = dict(self.case["absorption"], points_m=points, power_W=[.25, .5, .25])
+        self.beam["input"]["rays"] = rays
+        result = self.beam["result"]
+        result.update(samples=samples, bands=dict(a=band), heat=heat, centroid_m=points[1])
+        audit = with_beam(self.case, self.beam)["metadata"]["optical_audit"]
+        self.assertEqual(audit["film_samples"], dict(count=3, max_error_W=0.))
+        heat["power_W"] = [.375, .25, .375]
+        with self.assertRaisesRegex(ValueError, "sample 0"):
+            with_beam(self.case, self.beam)
+        result["samples"] = None
+        self.assertNotIn("film_samples", with_beam(self.case, self.beam)["metadata"]["optical_audit"])
+        heat["power_W"] = [.25, .5, .25]
+        for bad in ([], [None]*3, [dict(R=.1, T=.65, A=float("nan"))]*3):
+            result["samples"] = bad
+            with self.assertRaises(ValueError):
+                with_beam(self.case, self.beam)
+        result["samples"] = samples
+        band.update(reflected_W=1, transmitted_W=1)
+        with self.assertRaisesRegex(ValueError, "exit powers"):
+            with_beam(self.case, self.beam)
