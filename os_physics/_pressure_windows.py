@@ -5,7 +5,7 @@ from math import fsum, sqrt
 from mpmath import mp
 
 
-def windows(left, middle, right):
+def windows(left, middle, right, *, min_fraction=None):
     """Union positive portions of fitted quadratics, merging touching runs."""
     ctx = mp.clone()
     ctx.dps = 50
@@ -46,7 +46,22 @@ def windows(left, middle, right):
             union[-1][1] = max(end, union[-1][1])
         else:
             union.append([start, end])
-    return union
+    if min_fraction is None:
+        return union
+    # Split the union at separated individual entries and exits. Always
+    # keep both outer endpoints, even for very short isolated windows.
+    split = []
+    endpoints = iter(sorted({t for pair in runs for t in pair}))
+    t = next(endpoints, None)
+    for start, end in union:
+        last = start
+        while t is not None and t <= end:
+            if t-last >= min_fraction and end-t >= min_fraction:
+                split.append([last, t])
+                last = t
+            t = next(endpoints, None)
+        split.append([last, end])
+    return split
 
 
 def integrate(runs, begin, end, evaluate, panels):

@@ -46,7 +46,7 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
     output = {}
     for label,spec in requests.items():
         if (not isinstance(label,str) or not label or not isinstance(spec,dict)
-                or set(spec)-{"substeps", "free_peak", "window_panels"}!={"stop","compression_N","tolerance_s"}):
+                or set(spec)-{"substeps", "free_peak", "window_panels", "window_cut_s"}!={"stop","compression_N","tolerance_s"}):
             raise ValueError("give stop, compression_N and tolerance_s per stop_crossings request")
         index,limit,tol = spec["stop"],spec["compression_N"],spec["tolerance_s"]
         if (type(index) is not int or not 0<=index<len(stops)
@@ -61,6 +61,10 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
         if "window_panels" in spec and (type(panels) is not int or panels < 1
                                         or not spec.get("free_peak")):
             raise ValueError("window_panels requires a positive integer and free_peak")
+        cut = spec.get("window_cut_s")
+        if "window_cut_s" in spec and (not panels or type(cut) not in (int, float)
+                                        or not 0 < cut < np.inf):
+            raise ValueError("positive window_cut_s requires window_panels")
         probe = None
         if spec.get("free_peak"):
             if detached is None:
@@ -94,7 +98,10 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
                 peak = _peak(left, mid, right)
                 if panels:
                     from ._pressure_windows import integrate, windows
-                    runs = integrate(windows(left, mid, right), start, end, evaluate, panels)
+                    from fractions import Fraction
+                    minimum = None if cut is None else Fraction(cut)/(Fraction(end)-Fraction(start))
+                    ranges = windows(left, mid, right, min_fraction=minimum)
+                    runs = integrate(ranges, start, end, evaluate, panels)
                 left = right
                 time = end if peak["fraction"] == 1 else start+(end-start)*peak["fraction"]
                 if 0 < peak["fraction"] < 1:
