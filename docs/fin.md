@@ -2675,3 +2675,73 @@ comparisons cannot exclude clocks between samples or validate measured data.
 最小残差分别仍有 5.84 和 5.57 µK。输入时钟不同时，联合最优取
 (0.11, 0) 和零坡偏移，无一组达到 1 µK。不能排除采样之间的时钟，
 也未据此验证实测数据。
+
+### Continuous common clock / 连续共钟域
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_clock_domain
+PYTHONPATH=.:tests python -Werror -m unittest test_fin_clock_domain
+```
+
+Keep the preceding targets and two independent finite-volume meshes. Allow
+all delays [0.10,0.14] s, rates [0,40] ppm and common ramp shifts [−0.5,0.5] s.
+Integrate the complex filter and its area by DOP853 between knots. For
+shift h evaluate exp(sh)y(t−h), s = 2πif. The shift derivative without the
+phase factor is d = sy−y′. For gain g and time constant τ it satisfies
+
+    τd′ + (1+τ′)d = τ′sy − g′ exp(st).
+
+The initial d vanishes. Since |y| ≤ max g, bound |d| by the largest
+(|τ′s|max g + |g′|)/(1−|τ′|) on the ramps. Apply exponential decay for
+windows wholly on a plateau. With D bounding |d|, V bounding |y′|,
+w the minimum duration, H the shift radius and C the largest clock
+displacement at either edge, the mean changes by at most DH+VC.
+For a first-order expansion use remainder
+
+    D(|s|+2/w)H²/2 + 4DHC/w + 2VC²/w.
+
+The shift curvature uses the boundary difference of d. For the mixed and
+clock curvature integrate d′ and y″ by parts against the affine edge
+displacement and its square. Their endpoint sums plus total variations
+are bounded by 4C and 4C² respectively. Scale both bounds by the modulus
+of the port temperature at 0.5 mW.
+
+对每频消去两通道常量后，取中心复驱动两列最小奇异值 σ。以 0.5 mW
+为单位，中心单位实驱动对目标的逐窗差为 e，逐窗变化界向量为 v，
+允许残差为 L。若拟合可行，驱动相对单位实驱动的偏差模至多为
+
+    R = (‖|e|+L‖₂ + ‖v‖₂)/(σ−‖v‖₂).
+
+This follows by projecting away both offsets and using the triangle
+inequality (positive denominator required). Add Rv to the Taylor remainder
+to cover the discarded drive × timing variation. Solve both frequencies
+together by linear programming with free drive corrections and offsets.
+Exclude only when the relaxed residual exceeds L by over 10⁻⁶ µK.
+The LP value is conditional on the proposed L. A tangent-only fit seeds
+the search and is always evaluated again with the nonlinear response.
+
+固定上节目标及两档独立有限体积网格。对延迟、速率和坡偏移连续分盒，
+用平移后的复滤波解及积分求窗均值和导数。上式 D 为坡偏移导数界，
+V 为时间导数界，w 为最短窗宽，H 为坡偏移半径，C 为窗两端最大校时
+变化。分部积分得到二阶余项，再加 Rv 覆盖驱动与校时交叉项。共用
+三个时钟参数、逐频放开复驱动和两零位，线性放松超过 L 加 10⁻⁶ µK
+才排除。仅用切线得到的候选另外按非线性响应复算。
+
+| Cells / 格数 | Shared input µK / 同钟 | Split input best tried µK / 异钟最小试值 | Smallest rejected LP µK / 排除叶片最小放松值 |
+|---|---:|---:|---:|
+| 1200/200 | 0.06064 | 1.05286 | 1.00783 |
+| 4800/800 | 0.00379 | 1.05670 | 1.01163 |
+
+At L = 1 µK the common input passes at the centre. With split inputs
+each mesh visits 23 boxes and rejects all 12 leaves. The fine mesh trial
+uses delay 0.11363465 s, rate 0 ppm and shift 0.01004158 s. Check
+`best`, `leaves` and `remaining`. Pending boxes without a fitting trial
+leave the answer open. These are numerical exclusions using floating-point
+ODE, linear algebra and LP solves. Integration, roundoff, material and
+spatial errors are outside the bounds. The best trial need not be optimal.
+
+1 µK 下同钟中心可行。异钟两档均查 23 盒、排除全部 12 叶，细网格
+试值对应 0.11363465 秒、0 ppm、0.01004158 秒。试值未证明最优。
+预算耗尽且仍有未查盒、无可行点时保留未决。浮点排除未包住积分、
+舍入、空间及材料误差。仅合成 293.15 K 参考，不作实测推断。
