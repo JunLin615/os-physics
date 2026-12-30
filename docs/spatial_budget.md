@@ -1761,3 +1761,24 @@ The angles scale by bc, thermal responses by c and energies by es³(bc)².
 温度依次乘以 s,t,e,b,c,d。弹簧密度、密度和阻尼率依次乘以
 e/s、e(t/s)² 和 1/t。记 h = eb²d，热容、热导率和换热系数依次
 乘以 h、hs²/t 和 hs/t。角度、温升与能量的比例应为 bc、c 和 es³(bc)²。
+
+### Very close rectangles / 极小间距矩形
+
+`PYTHONPATH=.:tests python -Werror -m unittest test_bow_patch_rows`
+checks the piecewise three-rectangle sensor. With a 1 m face, 0.2 m
+rectangle width and d = 1e−11 m, a prescribed top displacement
+u = x²/(1 m) must yield −2e−11 rad. Direct binary64 quadrature and
+subtraction on three Q2 cells previously gave zero, and on two Q3
+cells even gave +8.87e−7 rad in one run. The nodal sensor in
+`benchmarks.bow_three` now integrates each Lagrange polynomial with
+rational endpoints from the round-trip decimal dimensions. It folds
+reflection pairs, subtracts and divides by d before converting to
+binary64. The subsequent field contraction and solve remain floating
+point. The global Legendre switch retains its separate Taylor formula.
+
+面宽 1 m、测区宽 0.2 m、半间距 d = 1e−11 m 时，顶面位移
+u = x²/(1 m) 的解析读数为 −2e−11 rad。一次旧浮点求积相减
+在三格 Q2 得零，两格 Q3 甚至为 +8.87e−7 rad。三矩形分片
+节点观测行现按输入可往返的十进制尺寸转为有理数，逐格积分
+拉格朗日基函数，合并镜像点、相减并除以 d 后才转双精度。
+后续场点积和求解仍有浮点误差，全局勒让德切换仍用独立泰勒式。
