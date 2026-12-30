@@ -22,10 +22,10 @@ def fingerprint(data):
     return result.hexdigest()
 
 
-def prepare(low=5, high=7, count=COUNT):
+def prepare(low=5, high=7, count=COUNT, *, resolver=patch_modes):
     data = dict(times=CROSS.times, tau=np.array([TAU]))
     for key, degree, cut in (("retained", low, count), ("full", high, None)):
-        square, read, loads = patch_modes(degree, cut)
+        square, read, loads = resolver(degree, cut)
         data[key+"_square"] = square[:cut]
         data[key+"_read"] = read[:, :cut]
         data[key+"_force"] = -CROSS.drive @ loads[:, :cut]

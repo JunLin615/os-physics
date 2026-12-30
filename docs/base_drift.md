@@ -4300,3 +4300,49 @@ A 回放 A 的 JSON 逐字节相同。冻结 A 的输入只换 C 推进时，
 +2.97e−16 m。可确认时间推进之前的输入变化影响判断，未单独区分
 组装、特征求解及投影误差。两栈在 398 ns 时均越限，399 ns 时均
 达标。保留标称预登记失败。
+
+### Reproject a frozen eigenbasis / 固定特征基后重新投影
+
+With the same interpreters above, reserve about 65 MiB per full archive.
+Use matching trusted archives and compare system_sha256 and
+eigenpairs_sha256 before interpreting any propagation differences.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.
+"$A" -Werror -m benchmarks.base_probe_basis_replay --write ../basis-a.npz
+"$A" -Werror -m benchmarks.base_probe_basis_replay --read ../basis-a.npz
+"$C" -Werror -m benchmarks.base_probe_basis_replay --read ../basis-a.npz
+"$C" -Werror -m benchmarks.base_probe_basis_replay --write ../basis-c.npz
+"$A" -Werror -m benchmarks.base_probe_basis_replay --read ../basis-c.npz
+```
+
+In this control each environment assembles both Ritz systems afresh.
+The archives retain all eigenvalues and eigenvectors, including the
+higher p5 modes, to preserve projection dimensions. Recompute the readout
+and force projections, damping, and propagation. The mass, stiffness,
+load and patch arrays have identical hashes across A and C at both
+degrees. With A eigenpairs, the two projected readouts and two force
+arrays change hashes in C. Those changes leave the 398.3 ns test passing.
+Replaying A eigenpairs on A produced byte-identical JSON.
+
+同上指定解释器，每份完整档案约 65 MiB。仅用可信配套档案，并核对
+系统与特征对摘要。各环境都重新组装两套 Ritz 系统。档案保存全部特征
+值和特征向量，包括 p5 高阶模态，以保持投影维数。投影、阻尼和时间
+推进重算。两阶质量、刚度、载荷、测区数组摘要在 A 和 C 中一致。
+固定 A 特征对，C 的两套测区投影和两套模态力摘要变化，398.3 ns 时
+仍达标。A 回放 A 特征对得到逐字节相同的 JSON。
+
+| Eigenpairs / 特征对 | Projection and propagation / 投影与推进 | 398.3 ns norm / 范数 nm | ≤10 nm |
+|---|---|---:|---|
+| A | A | 9.999999898954 | yes / 是 |
+| A | C | 9.999999898931 | yes / 是 |
+| C | C | 10.000000196072 | no / 否 |
+| C | A | 10.000000196012 | no / 否 |
+
+On this input the decision tracks the supplied eigenpairs. This does
+not identify the more accurate solve or bound roundoff. The archive
+assumes corresponding modes belong to the specified model. Shape
+checks cannot establish that correspondence.
+
+该例的判定随所用特征对变化，不能据此确定哪次求解更准确，未约束
+舍入误差。档案以对应模型为前提，仅凭维度检查不能确认这一点。
