@@ -9901,3 +9901,68 @@ at offset π−2 s with mean 1+2 sin(0.5) for response 1−cos(t).
 重复计数。这里只约束第四窗。另以单位阶跃响应 1−cos(t) 检验，窗长
 一秒，中心在 2 秒加时偏，最大均值 1+2 sin(0.5) 出现在 [0,2] 秒内部
 的 π−2 秒时偏处。
+
+### Bound the whole omitted waveform / 选阶后的整段波形误差
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_modal_wave
+```
+
+Use `modal_reduction.scan_waveforms` with the stacked drive data of
+`scan_histories`, without windows or clock inputs. Pass an optional
+first-order lag `tau` in seconds and positive integer `subdivisions` per
+linear drive piece. For a resolved cut, take
+`reports[history][cut]["waveforms"][readout]`. Each `samples_m` pair
+encloses the signed full minus retained reading at its `times_s` knot.
+Interpolate both limits linearly and expand both sides by that piece's
+`interpolation_m` at interior times. `peak_abs_m` bounds the continuous
+absolute peak. `witness_s` gives the knot for its lower bound. Keep
+unresolved cuts separate.
+
+For a frozen mode from rest let V be the initial absolute forcing plus
+the total variation of the piecewise linear force. Superpose unit steps.
+The velocity of the step response solves the free oscillator with unit
+initial velocity, so energy bounds acceleration by V and velocity by
+V/ω. A first-order filter with cancelling initial memory preserves the
+acceleration bound. Its output acceleration is also the difference of
+raw and filtered velocities divided by τ, bounded by 2V/(ωτ).
+Sum the smaller bounds times absolute projection weights to obtain C.
+For spacing h the chord error is at most Ch²/8. Add the uniform mechanical
+allowance once via the knot intervals. This argument needs no bound on
+the curvature of the mechanical discrepancy. A knot's distance from
+zero provides a lower witness. The largest endpoint magnitude plus
+the chord allowance bounds the entire piece.
+
+For the synthetic diagonal unit-mass system with squared frequencies
+(¼,1,4) s⁻² and unit steps and readout weights on modes 2 and 3,
+keep the first two modes. From 0 to 6 s, the omitted response
+(1−cos(2t))/4 peaks at 0.5 m. Six equal pieces give
+[0.45976,0.58477] m and 48 give [0.49929,0.50125] m. With τ=0.5 s the
+48-piece interval is [0.42663,0.42859] m. A separate root solve on the
+closed-form filtered step gives about 0.426772 m. The script also checks
+the low prefix alone and the lowest plus highest modes. Numerical
+reference values and dense sampling are checks. The bounds are for
+the supplied discrete mechanical system during its drive only.
+
+使用 `scan_histories` 的多路载荷输入调用 `modal_reduction.scan_waveforms`，
+去掉窗口和时钟参数，按需指定一阶滞后 `tau`（秒），每个线性载荷段等分
+`subdivisions` 份。对可解析的切分，按历程、切分、`waveforms`、读出
+索引取结果。`samples_m` 给出各 `times_s` 时刻全阶减保留项的有符号
+区间。段内线性插值上下端点，再各向外扩展对应的 `interpolation_m`。
+`peak_abs_m` 包围整段绝对峰值，`witness_s` 给出下界对应时刻。保留
+未决切分。
+
+从静止开始，冻结模态的初始力绝对值加总变差记作 V。单位阶跃响应的
+速度满足初速度为一的自由振子方程。由能量和阶跃叠加，加速度和速度
+绝对值分别不超过 V 和 V/ω。初始示值抵消时，一阶滤波保留加速度界，
+且由滤波前后速度之差另得 2V/(ωτ)。取较小值乘各模态投影权重绝对值
+再求和得 C。间距 h 内弦线误差至多 Ch²/8。全时段机械余量在节点区间
+内计一次，无需假定机械误差本身的曲率。区间到零的距离给出下界，
+两端最大绝对值加弦线余量覆盖整段。
+
+合成对角单位质量系统平方角频率为 (¼,1,4) s⁻²，后两阶施单位阶跃，
+读出权重均为一。保留前两阶，0–6 秒遗漏响应 (1−cos(2t))/4 的峰值
+为 0.5 m。六段得 [0.45976,0.58477] m，48 段得 [0.49929,0.50125] m。
+加 0.5 秒滞后后，48 段得 [0.42663,0.42859] m。由滤波闭式解独立求根
+约为 0.426772 m。另核对仅保留最低阶和保留首末阶两例。密采样和数值
+求根仅作检查，范围限给定离散机械系统及驱动时段。

@@ -3,7 +3,7 @@ from fractions import Fraction as Q
 
 import numpy as np
 
-from .modal_gate_box import _exact, clock_averages
+from .modal_gate_box import _bounds, _exact, clock_averages
 from .modal_pencil import _certificate, _cut, _estimate, _prepare
 
 
@@ -67,12 +67,25 @@ def scan_clock_cells(mass, stiffness, square, modes, counts, times, loads, reado
     cells. The complete pencil and mechanical estimates are reused.
     """
     no, nr = divisions
+    windows = [tuple(pair) for pair in windows]
+    offset_s, rate = tuple(offset_s), tuple(rate)
+    boundaries, square, patterns, histories = _setup(
+        mass, stiffness, square, modes, counts, times, loads, readout, force,
+        projection, decay, mass_per_s, stiffness_s)
+    for offset in _partition(offset_s, no):
+        for scale in _partition(rate, nr):
+            reports = [_history(boundaries, square, patterns, inputs, windows, tau,
+                                offset, scale, contrasts, bits, affine, cache)
+                       for inputs, cache in histories]
+            yield dict(offset_s=offset, rate=scale, reports=reports)
+
+
+def _setup(mass, stiffness, square, modes, counts, times, loads, readout, force,
+           projection, decay, mass_per_s, stiffness_s):
     loads, force = list(loads), list(force)
     if not loads or len(loads) != len(force):
         raise ValueError("provide matched nonempty load and force histories")
     times = list(times)
-    windows = [tuple(pair) for pair in windows]
-    offset_s, rate = tuple(offset_s), tuple(rate)
     square = list(map(_exact, square))
     n = len(square)
     counts = list(counts)
@@ -99,16 +112,10 @@ def scan_clock_cells(mass, stiffness, square, modes, counts, times, loads, reado
         inputs = _prepare(modes, times, load, readout, frozen, projection, decay,
                           n, n, mass_per_s, stiffness_s)
         histories.append((inputs, {}))
-    for offset in _partition(offset_s, no):
-        for scale in _partition(rate, nr):
-            reports = [_history(boundaries, square, patterns, inputs, windows, tau,
-                                offset, scale, contrasts, bits, affine, cache)
-                       for inputs, cache in histories]
-            yield dict(offset_s=offset, rate=scale, reports=reports)
+    return boundaries, square, patterns, histories
 
 
-def _history(boundaries, square, patterns, inputs, windows, tau, offset_s, rate,
-             contrasts, bits, affine, cache):
+def _history_rows(boundaries, square, patterns, inputs, cache):
     n = len(square)
     times, load, reads, f, projections, d, alpha, beta, _ = inputs
     reports, rows, cuts = {}, [], {}
@@ -132,6 +139,13 @@ def _history(boundaries, square, patterns, inputs, windows, tau, offset_s, rate,
             weights[:, a:b] = Q()
         cuts[key] = min(b["cut_gap_lower_s2"] for b in bounds_at), errors
         rows.extend(weights)
+    return reports, rows, cuts
+
+
+def _history(boundaries, square, patterns, inputs, windows, tau, offset_s, rate,
+             contrasts, bits, affine, cache):
+    times, _, _, f, _, d, *_ = inputs
+    reports, rows, cuts = _history_rows(boundaries, square, patterns, inputs, cache)
     if not rows:
         return reports
     boxes = iter(clock_averages(square, d, rows, times, f, windows, tau,
@@ -152,6 +166,53 @@ def _history(boundaries, square, patterns, inputs, windows, tau, offset_s, rate,
         reports[c] = dict(cut_gap_lower_s2=gap, readout_error_m=errors)
         reports[c]["affine_m" if affine else "intervals_m"] = intervals
     return {c: reports[c] for c in patterns}
+
+
+def scan_waveforms(mass, stiffness, square, modes, counts, times, loads, readout,
+                   force, projection, decay, tau=None, *, mass_per_s, stiffness_s,
+                   subdivisions, bits=160):
+    """Enclose full minus retained response throughout the physical drive.
+
+    Use the stacked histories and modal inputs of scan_histories. Split
+    every affine load interval into subdivisions equal pieces. Shared
+    sensor memory cancels. For each resolved cut, waveforms has one
+    report per readout. Interpolate both endpoints of samples_m linearly
+    in times_s and widen by the piece's interpolation_m on either side.
+    peak_abs_m encloses the supremum of the absolute error over all
+    pieces. Its lower bound is witnessed at witness_s.
+    """
+    if type(subdivisions) is not int or subdivisions <= 0:
+        raise ValueError("positive integer subdivisions required")
+    boundaries, square, patterns, histories = _setup(
+        mass, stiffness, square, modes, counts, times, loads, readout, force,
+        projection, decay, mass_per_s, stiffness_s)
+    result = []
+    for inputs, cache in histories:
+        times, _, _, f, _, d, *_ = inputs
+        reports, rows, cuts = _history_rows(boundaries, square, patterns, inputs, cache)
+        if rows:
+            pieces = [piece for pair in zip(times, times[1:])
+                      for piece in _partition(pair, subdivisions)]
+            edges, values, curvature = _bounds(square, d, rows, times, f, pieces,
+                                                tau, bits, Q(), Q(), waveform=True)
+            traces = iter(zip(values, curvature, strict=True))
+            for c, (gap, errors) in cuts.items():
+                waves = [_wave(edges, *next(traces), error) for error in errors]
+                reports[c] = dict(cut_gap_lower_s2=gap, readout_error_m=errors, waveforms=waves)
+        result.append({c: reports[c] for c in patterns})
+    return result
+
+
+def _wave(edges, values, curvature, mechanical):
+    # The mechanical allowance is uniform. Interpolating it unchanged
+    # leaves just the frozen waveform to charge for curvature.
+    samples = [(y-e-mechanical, y+e+mechanical) for y, e in values]
+    extra = [curvature*(b-a)**2/8 for a, b in zip(edges, edges[1:])]
+    low, at = max((max(Q(), a, -b), t) for t, (a, b) in zip(edges, samples, strict=True))
+    high = max(max(map(abs, left+right))+e
+               for left, right, e in zip(samples[:-1], samples[1:], extra, strict=True))
+    return dict(times_s=list(edges), samples_m=samples, interpolation_m=extra,
+                peak_abs_m=(low, high), witness_s=at)
 
 
 def _layout(n, keep, prefix, width):
