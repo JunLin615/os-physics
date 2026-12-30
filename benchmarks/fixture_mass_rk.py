@@ -44,7 +44,7 @@ def coefficients(body, field, rise, counts, state):
     return dk[free][:, free], first[free], (.5*(plus+minus))[free], (.5*(plus-minus)-linear)[free]
 
 
-def model(run):
+def model(run, *, operators=None):
     start, end = temperatures(run, .01, 1)
     records = []
     replay(dict(run, tolerance_N=1.e-11), [start], 6.e-6, 2700., 0., 0.,
@@ -60,6 +60,9 @@ def model(run):
     free = state["free"]
     mass = 2700.*state["volume"][free][:, free]
     solve = splu(mass.tocsc()).solve
+    if operators is not None:
+        operators.update(mass=mass, stiffness=state["stiffness"][free][:, free],
+                         bulk=state["bulk"][free][:, free])
     bulk = state["bulk"][free][:, free]
     b = state["B"][:, free]
     support = b.T @ diags(state["springs"]*state["bilateral"]) @ b

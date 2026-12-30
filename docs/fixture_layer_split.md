@@ -1680,3 +1680,49 @@ remain negative at 18 ns, opposite to the adaptive time result.
 平衡项仍超过接触返回量（−4.0297 × 10⁻¹² nrad）的绝对值。这仅是
 已存轨迹的重建。18 ns 下 32、64、128 步演化对照仍均为负，与自适应
 时间积分反号。
+
+### Finer time steps in displacement increments / 位移增量下的时间加密
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_pair --audit --beta 1.8e-8 --steps 256 512
+python -Werror -m benchmarks.fixture_mass_time
+python -Werror -m benchmarks.fixture_mass_time --frozen --steps 128 256 512 1024
+```
+
+Use the same incremental force function as DOP853, now with implicit
+average-acceleration Newmark. At a trial acceleration a evaluate
+M (f(x,u,v) − a), where f returns acceleration at the current trial
+displacement and velocity. Correct a by solving with the fixed
+M + h C₀/2 + h² K₀/4. Here h is the time step, C₀ excludes support
+damping and K₀ includes the initial unilateral tangent. Reuse the
+factorization but update the force at every trial. Failure to satisfy
+the componentwise force tolerance in the correction budget marks the
+case unresolved. The reported residual includes the numerical mass
+solve. The first command instead solves in absolute coordinates and
+uses different assembly and stopping arithmetic. Both start with
+zero velocity and acceleration, and keep the stored initial imbalance
+in the evolving forces.
+
+这里复用 DOP853 的增量力函数，按隐式平均加速度 Newmark 推进。
+对试探加速度 a，按当前试探位移、速度求加速度 f(x,u,v)，取
+M (f(x,u,v) − a) 为残差，解固定矩阵 M + h C₀/2 + h² K₀/4
+得到加速度修正。h 为时间步长，C₀ 不含支承阻尼，K₀ 含初始
+单边接触切线。复用分解，每次试探都更新力。修正次数用尽仍有
+分量超过力容差时标为未决。所报残差包括质量矩阵数值求解的影响。
+首条命令使用绝对坐标，组装及停止判据的数值算法也不同。两者初始
+速度、加速度均为零，演化时保留已存初始不平衡。
+
+At β=18 ns the evolving contrast at 128, 256 and 512 steps in
+incremental coordinates is −0.309743, +0.047404 and +0.142573 ×
+10⁻⁶ nrad, respectively. The absolute-coordinate values are
+−0.309742, +0.047403 and +0.142573. Compare adaptive +0.174762.
+The frozen incremental case gives +0.166344 at 1024 steps versus
+adaptive +0.174412. The earlier sign reversal is reproduced, and
+the new positive results do not certify a limit.
+
+β=18 ns，128、256、512 步位移增量坐标演化差值为 −0.309743、
++0.047404、+0.142573 × 10⁻⁶ nrad。绝对坐标对应 −0.309742、
++0.047403、+0.142573。对照自适应 +0.174762。同一单位下，
+1024 步增量坐标冻结值 +0.166344，自适应冻结值 +0.174412。
+保留早先反号结果，新增正值也不证明时间极限。
