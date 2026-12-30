@@ -1364,3 +1364,54 @@ end_J that prevented JSON output. Intersections now round outwards.
 15.529 µJ s（四舍五入）。第二组两段均加 2⁻¹⁵ W/K 节点间热导并
 求两节点能量和。这一输入还暴露了 end_J 交集有理端点无法输出 JSON
 的问题，现已对交集向外舍入。
+
+### Keeping the pulse centroid in a cut window / 跨脉冲窗的重心约束
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from benchmarks.pulse_projection import partial, consistent, solve
+for data in (partial(), partial(coupled=True), consistent()):
+    print(solve(data)["mode_references"]["difference"][-1]["window_J_s"])
+PY
+PYTHONPATH=.:tests python -Werror -m unittest test_pulse_centroid test_pulse_projection
+```
+
+With windows_s, panel_joint keeps the previous combined panel-fill
+interval. For each sign of the cumulative kernel use the same cuts and
+curvature padding as above, retaining each sloping secant as an upper
+envelope U. For any line α+βx the expected signed kernel is at most
+
+    α + ceiling × ∫ max(0, U(x) − α − βx) dx.
+
+This follows from unit mass, zero relative centroid and the density
+ceiling. Search for a useful slope and intercept by bisecting the moment
+and mass of the regions above the line in scaled floating point. Convert
+the line to rational coefficients and integrate every positive trapezoid
+or triangle exactly. Add the same residual budget and intersect with
+panel_joint to get joint. A suboptimal line still gives a valid bound.
+
+设相对时刻为 x，脉冲密度总量为一、重心为零。在原分格和曲率余量下，
+用斜割线加余量构造累计核及其相反数的逐格上包络 U。减去任何直线
+α+βx 的期望均只减去 α，剩余正部可用密度上限乘面积包围。按直线上方
+区域的一阶矩与总量在缩放浮点坐标上二分选择斜率和截距。把直线转为有理
+系数，逐格精确积分正部梯形或三角形。加入原残差半径后与保留的
+panel_joint 旧区间求交得到 joint。直线无需最优。
+
+| Synthetic case / 合成输入 | panel_joint (J s) | joint (J s) |
+|---|---|---|
+| Leak / 漏热 | [0.06856, 0.13832] | [0.07510, 0.13019] |
+| Link / 耦合 | [−0.51069, −0.16255] | [−0.49114, −0.18204] |
+| Link and capacity / 耦合与热容 | [−0.94741, −0.59968] | [−0.91658, −0.63495] |
+
+In the last row add symmetric off-diagonal capacity 2⁻¹⁵ J/K, keeping
+the unit diagonal. Extend segment two to 1.5 s with a 0.375–1.25 s
+gate. Both pulses still use the first second. Check three densities
+with 70-digit matrix exponentials on nodal energy, generator −K C⁻¹.
+These checks concern fixed synthetic matrices. Prefix residual work
+still grows quadratically in the number of segments.
+
+表末组保留单位对角热容，非对角元均为 2⁻¹⁵ J/K。第二段延长为
+1.5 秒，窗为 0.375 至 1.25 秒，两脉冲仍限于各段首秒。以节点能量
+为状态、−K C⁻¹ 为生成矩阵，70 位矩阵指数核对三种密度。只核验给定
+合成矩阵。全部前缀残差的计算量仍随段数平方增长。
