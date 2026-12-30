@@ -354,3 +354,53 @@ R−y，余下加速度核的二次 Bernstein 控制量如上。先合并节点�
 局部误差与偏置，也可结合相对时钟细分。原三窗例仍未决。另假设速度
 上限从 2 降到 0.2 µm/s，标称上确界在 0.3744 至 0.3808 µrad 间，最终
 区间为负。示例没有支持这一新假设的实测证据。
+
+### Do the near readings admit that speed? / 近端读数允许这个速度吗？
+
+```sh
+python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin), fit_motion=True)))' < examples/monitor_bracket.json | os-physics - --fields motion_fit
+```
+
+Use fit_motion on monitor_bracket if both near observations share one
+constant offset and bias. Include any time-varying local displacement
+in local_error_m. Subtract the two near readings. Remove at most their
+two local error allowances, then divide the remaining absolute change
+by the integral of the absolute cumulative difference of their normalized
+shutters plus both jitter limits. Integration by parts gives this necessary
+lower limit on the speed budget for **any** common path. For the example,
+795 nm over at most 0.551 s requires at least 1.44283 µm/s. Therefore
+the 0.2 µm/s sensitivity case above is incompatible under these assumptions.
+Its formal interval is still returned and cannot support a sign decision.
+
+At nominal timing try the common path vt + at²/2. Require both endpoint
+speeds on the full time range and acceleration inside the supplied bounds.
+Subtract integrated motion from each reading. Intersect the two remaining
+near offset intervals. In the (v,a) plane include all four lines where
+near interval endpoints coincide, along with speed and acceleration
+boundaries. The angle extrema for this family occur at intersections
+because on each resulting polygon both endpoint objectives are affine.
+Assign differential bias to the near channel. Reconstruct each reading as
+near_m + near_bias_m or far_m, plus the shutter average and local_m.
+Witness parameters are displayed in floating point. The angle enclosures
+round outward from rational calculations on the supplied numbers.
+
+With the original 2 µm/s the two examples give −1.47295 and +0.09813 µrad.
+Both signs fit all three readings. This is an inner family, leaving the
+original outer bounds unchanged. A single witnessed sign does not exclude
+the other. An empty quadratic family alone gives unresolved.
+
+两次近端观测共用一个恒定位移和零偏时可启用 fit_motion，时变局部位移
+须计入 local_error_m。近端读数差绝对值扣去两次局部误差预算，除以
+两近窗归一累计质量差绝对值的积分加两次时偏界。分部积分表明任何
+共同轨迹的速度上限都不能低于该值。例中 795 纳米除以 0.551 秒，至少
+需 1.44283 微米每秒。上文 0.2 微米每秒灵敏度假设与此条件下的读数
+不相容，保留的形式区间不能据以判断符号。
+
+在标称时间试取共同运动 vt + at²/2，核对全时域两端速度和加速度。
+扣除各窗积分后对两近端区间取交。在速度、加速度平面内除约束边界外
+还取近端区间端点相等的四条直线。各分区内角度上下端点都是仿射函数，
+可在交点取极值。偏差计入近端；用近端位移加偏差或远端位移，再加平均
+运动及局部误差即可复原读数。参数显示为浮点，角度按输入数值有理计算后
+向外舍入。原 2 微米每秒下，两见证约为 −1.47295 和 +0.09813 微弧度，
+正负均可解释全部三次读数。只找到单一符号不能排除另一符号，二次轨迹
+族为空也不能单独判定不相容。原外界保留。
