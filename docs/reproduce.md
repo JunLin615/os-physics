@@ -758,3 +758,27 @@ and the assumed noise model only.
 与数组顺序。关系改变或未决均返回 1。#814 的合成对照刻意保留四项敏感的零值
 比较，换依赖后四项均变。满秩布局排序未变，全通道的泄漏和噪声最低，分散布置
 比端部布置泄漏低但噪声高。限于所返模态与指定噪声，不改变原归档检查结果。
+
+### Four zero tests / 四项零值对照
+
+Run `python -m benchmarks.replay_zero ../records/tank_scale.json`.
+The two rotations use uniform full triangles and linear displacements.
+Integrating centered barycentric products reduces each fit to three
+equally weighted vertices. Rational arithmetic on the returned binary
+inputs gives zero for the yz gauge z rotation and side patch x rotation.
+In the four-point survey, centered x and y are orthogonal and both
+annihilate the common reference. Each slope variance is 1/36 × 10⁻¹²
+and their covariance vanishes. Arrays give numerical and reference
+values in that order. These controls use the checkout fixtures.
+
+The tank uses the archived input. Exact summation of its **returned**
+energy terms at index 14 still gives −1.27 × 10⁻¹³ and +4.41 × 10⁻¹³ J
+in the two environments above. This locates a difference upstream of
+the final ledger sum. It does not bound time integration or fit errors.
+
+两项转角使用仓库算例的整片均匀线性三角形。形心化后面积矩等价于三顶点
+等权求解，用输入浮点值的精确有理数表示得到两个零。四点测量的两列中心化
+坐标正交，共模偏移被抵消，故斜率协方差也为零。数组依次为数值解与对照。
+水箱用归档输入。第 14 号区间返回的能量项即使精确相加，换环境后仍从
+−1.27 × 10⁻¹³ 变到 +4.41 × 10⁻¹³ J。差异在最后求和前已存在，不能由此
+推断时间积分或拟合误差上界。
