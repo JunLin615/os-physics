@@ -4496,3 +4496,31 @@ weak values lie inside the earlier enclosures. Some projected P2
 readings still fall outside. Neither comparison bounds the local peak.
 P2 用 6×2×2。独立 12×4×4 张量 Q2 在理想网格可表示三种权，
 低角虚功值均落在先前外界内，部分 P2 投影值仍在界外。未定点峰。
+
+### Can two taper lengths be distinguished? / 能否分辨两种衰减长度？
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_contrast`.
+For the same nominal hot rod keep one primal displacement and stress
+correction. Subtract the two virtual lifts and their corresponding
+equilibrated corrections, first scaling each by the reference effective
+area (2.5 mm squared divided by nine) over its own effective area.
+Integrate the signed lift on the original 6×4×4 grid and divide the
+enclosed force by the reference area. This spends the primal error
+once. All three pairs have strictly ordered weighted stresses.
+
+同一标称热杆沿用一个原位移场及平衡应力修正。按参考有效面积
+（2.5 mm 平方除九）与各自有效面积之比缩放两组虚位移及配套平衡
+修正，再相减。在原 6×4×4 格积分，所得力区间除以参考面积，原问题
+误差只计一次。三对加权应力均可定序。
+
+| first minus second, mm / 前减后 | MPa |
+|---|---|
+| 2.5×2.5 − 2.5×5 | [−6.666,−0.066] |
+| 2.5×2.5 − 5×5 | [−11.054,−2.459] |
+| 2.5×5 − 5×5 | [−5.142,−1.639] |
+
+The first two individual stress intervals overlap, so independent
+subtraction would not determine the first sign. The result assumes
+one symmetric load and interface. It does not imply monotonicity at
+all intermediate sizes. 前两种单独区间重叠，独立相减不能判断首组
+符号。只对同一对称载荷和界面成立，未证中间所有尺寸单调。
