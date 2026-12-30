@@ -245,3 +245,73 @@ controls cannot establish compatibility of the full predictions.
 对应半径从 +2.344 变为 −17.839 µK，读数对分别换为 3−0 和 1−2。
 两处正值均依赖同时改变假设和网格的读数对。放宽后的结果无法证明
 完整预测相容。
+
+### Can one grid fit both hypotheses? / 同一网格能容纳两个假设吗？
+
+Use the earlier `panel_contact_clock` files, one grid per line of output.
+沿用前文的标定输入，输出每行一张网格。
+
+```sh
+python -Werror -m benchmarks.panel_single_grid --both "$d"/{a,ma,b,z256,wb,z512}.json > "$d/single.jsonl"
+```
+
+Refit each grid independently, using that grid throughout both calibration
+and the 100 mW direct pulse. The two contact hypotheses share one exact
+solid/bead/rejected split. Each has a fixed offset within ±500 µK,
+compatible with a common offset check of radius 150 µK. It also has one
+pair of gains in the recorded polygon. Keep the selected jumps at 9 and
+8 ms, lags at 3.01 and 3.09 ms, and cutoffs at 50.009 and 49.991 ms.
+Assume zero spill, no additional timing shifts and one exponential per
+lag. With `--both` use identical parameters and readings for Euler and
+parabolic inversions of each model. The two methods share each transfer
+function.
+
+每张网格独立拟合，同一网格贯穿标定与 100 mW 直接脉冲。两接触假设
+共用精确的固体、珠体和拒收分流。各自偏置固定，限 ±500 µK，且须同时
+符合半径 150 µK 的共同偏置检查。各用一对符合原限制的增益。跳变固定
+在 9、8 ms，滞后时间常数为 3.01、3.09 ms，关断在 50.009、49.991 ms。
+转移功率和额外时钟偏差为零，采用单指数滞后。`--both` 要求同一模型的
+两种时间反演共用参数与读数，两种方法共用传递函数。
+
+Minimize a single extra radius in K on **both** the four calibration
+readings and all chosen pulse readings. The former stay centered on the
+original synthetic observations. Each pulse center is free and must lie
+within the adjusted radius of every prediction. This is equivalent to
+bounding all ordered pair differences by twice that radius. Independently
+fit the three times (10, 55 and 100 ms), the eight retained times and
+all ten times. No specified 20 or 60 ms value enters the last fit.
+For a nonpositive optimum, `readings` contains the midpoint of the
+extreme predictions and every prediction in `models` order. Fractions
+and errors are rational for the floating-point columns. The optimizer
+suggests a basis in µK to separate near ties. The code verifies the
+original primal and dual in K. A missing verified optimum stays unresolved.
+
+同时对四个标定读数和所选脉冲读数最小化同一个附加半径，单位 K。
+标定中心仍是原合成观测，每个脉冲中心可自由选择，须离每个预测不超过
+调整后的半径。等价地，所有有序对差值须不超过两倍半径。分别拟合
+10、55、100 ms，八个保留时刻以及十个时刻。末项也未指定 20、60 ms 的
+观测值。最优值非正时，`readings` 给出最小和最大预测的中点以及按
+`models` 排列的所有预测。分流和误差按浮点列值作有理数复核。
+为区分接近的约束，优化器以 µK 建议基，再以 K 核实原问题及对偶。
+未核实的最优值仍未决。
+
+Synthetic optima in µK, using both inversions. The triple and retained
+fits have the same optimum on each grid. Their witnesses use independently
+fitted parameters across grids. On the 64 × 32 grid, for example, the
+retained fit gives common rises of about 0.217434, 0.555848 and 0.167636 K
+at the three times. The full fit excludes a common record only at these
+fixed schedules and assumptions. No continuum error bound follows.
+
+下表列出合成双反演的最优值（µK）。每张网格的三时刻和八时刻最优值相同。
+各网格之间独立拟合参数。例如 64 × 32 模态的八时刻解在三个时刻的
+共同温升约 0.217434、0.555848 和 0.167636 K。十时刻排除共同读数
+仅限上述固定时序和假设，不能据此推断连续体误差界。
+
+| grid 网格 | wire cells 导线单元 | triple, retained 三、八时刻 | full 十时刻 |
+| --- | --- | ---: | ---: |
+| modal 64 × 32 | distributed 分布式 | −0.899 | +9.197 |
+| modal 80 × 40 | distributed 分布式 | −1.359 | +8.756 |
+| Q2 16 × 40 × 16 | 256 | −0.912 | +9.188 |
+| Q2 16 × 40 × 24 | 256 | −0.843 | +9.239 |
+| Q2 16 × 40 × 16 | 512 | −0.929 | +9.172 |
+| Q2 16 × 40 × 24 | 512 | −0.859 | +9.223 |
