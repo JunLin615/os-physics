@@ -17,3 +17,19 @@ def case(leak=0):
 
 if __name__ == "__main__":
     print(json.dumps([solve(case(k))["mode_references"] for k in (0, 2**-15)], allow_nan=False))
+
+
+def partial(*, coupled=False):
+    h = 2**-15
+    data = case(0 if coupled else h)
+    spec = data["mode_references"]["difference"]
+    spec["windows_s"] = [[.125, .625], [.375, .875]]
+    if coupled:
+        spec["terms"] = [dict(weights=[1, 0], rates_per_s=[1, 2]),
+                         dict(weights=[0, 1], rates_per_s=[2, 1])]
+        for s in data["segments"]:
+            K = s["conductance_W_K"]
+            K[0][0] += h
+            K[1][1] += h
+            K[0][1] = K[1][0] = -h
+    return data

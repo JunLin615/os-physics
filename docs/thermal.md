@@ -1325,3 +1325,42 @@ for leak in (0, 2**-15):
     print(solve(data)["mode_references"]["difference"][-1]["window_J_s"])
 PY
 ```
+
+### Different trial rates on the same temperature / 同一温场下的不同试算率
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror - <<'PY'
+from benchmarks.pulse_projection import partial, solve
+for coupled in (False, True):
+    print(solve(partial(coupled=coupled))["mode_references"]["difference"][-1]["window_J_s"])
+PY
+```
+
+For windows_s, grouped_upper keeps the budget above. adjoint_upper
+propagates signed gains backwards from each prefix through all switches.
+The multiplier of each residual row at time t is its remaining weighted
+exposure to a unit perturbation there. Between window edges this multiplier
+is affine in exp(k t), or linear in t at zero rate. On 16 panels per
+segment split again at the gate edges, enclose it by its endpoint ranges.
+Take the inverse capacity norm of the sum of midpoint-weighted residual
+rows, add individual norm bounds times multiplier radii and multiply by
+the panel duration and temperature norm bound. Use the smaller of the
+two budgets. This bounds the projection error for the specified matrices.
+
+For the two synthetic examples above the residual radius falls from
+19.887 to 7.643 and from 125.557 to 15.529 µJ s respectively (rounded).
+The second example adds a 2⁻¹⁵ W/K link in both segments and sums both
+node energies. It also exposed a rational intersection endpoint in
+end_J that prevented JSON output. Intersections now round outwards.
+
+使用 windows_s 时，grouped_upper 保存上节预算。adjoint_upper 从每个
+累计窗末反向传播有符号增益，求各残差行在任意时刻受单位扰动时对后续
+曝光的贡献。窗边界之间该乘子是 exp(k t) 的仿射函数，零衰减率时为
+时间线性函数。每段 16 等分后再按窗边界切开，用端点区间包住乘子。
+各残差行乘区间中点后相加，取逆热容范数，再加各行范数乘相应半径，
+乘格宽与温度范数上界。两种预算取小，只约束指定矩阵下的投影误差。
+
+上述两组合成算例残差半径分别由 19.887 降至 7.643、125.557 降至
+15.529 µJ s（四舍五入）。第二组两段均加 2⁻¹⁵ W/K 节点间热导并
+求两节点能量和。这一输入还暴露了 end_J 交集有理端点无法输出 JSON
+的问题，现已对交集向外舍入。
