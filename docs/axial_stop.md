@@ -1457,3 +1457,61 @@ does not settle the sign or bound errors in the instrumentation.
 前缀。左杆两窗均力相减，共用 ±0.25 秒时偏，范围约为 [−2.5064,12.2717]
 牛，上界约在 +0.18985 秒达到。上游未计浮点误差。合成结果未能确定符号，
 也不包含仪器误差。
+
+### Simultaneous reversal / 同时换浴
+
+```sh
+python -m benchmarks.axial_reversal --delay-s 0
+python -m benchmarks.axial_reversal --delay-s 0.00005
+```
+
+A separate continuum control uses three identical 320 K baths switching
+to 290 K at 6 s plus delay_s. Set **each gap by definition** to the
+detached 6 s expansion (about 2669.814 nm). The printed interval charges
+the modal tail only. Entering rounded gap numbers in a different solver
+does not reproduce the exact tangency. Positive Robin series weights
+give strictly increasing detached mean and tip temperatures. An early
+switch precludes contact, zero delay gives three simultaneous isolated
+zeros with a corner in the closure curve and no impulse. After switching
+the detached field stays above 290 K and its mean decreases.
+
+For positive delay d up to 100 µs use the regular branch above. The equal
+force vector solves the full head balance with compliance 1/K + 7.5 nm/N
+per rod. Uniqueness preserves symmetry. Put X = 400 times the change in
+transformed mean U since onset, in nm. While X is positive the force
+lies between X divided by this compliance and X divided by the compliance
+reduced by 400 β 321. This follows by bounding the exponential secant.
+At X ≤ 0 the force is zero. X' is 400/20000 times transformed inward flux.
+
+Over 3d bootstrap F ≤ 1 N. Compare U with continued detached heating.
+The face kernel integral bounds the whole field response because every
+cosine mode is maximal at the source in absolute value. Bound the image
+tail by a geometric sum. For a lower estimate subtract the maximum
+cooling flux and the removed detached flux. For an upper estimate the
+difference satisfies a dissipative Robin condition with excess forcing
+at most 100 F × 20 W/m². Use the two detached tip endpoints and these
+corrections to bound both flux signs. Thus X increases until the switch,
+then decreases to zero. Check that the peak force stays below the assumed
+cap and release occurs before 3d. Integrate the two triangular bounds
+for impulse. At release the whole field still exceeds 290 K, ruling out
+reentry. All results exclude roundoff and material uncertainty. This
+symmetric control leaves the asymmetric trajectory unchanged.
+
+另设三杆同浴 320 K，在 6 秒加 delay_s 时同换到 290 K。各间隙以自由
+加热 6 秒的解析伸长定义，约 2669.814 纳米。输出只计级数尾项，舍入
+间隙不保证复现擦触。正系数级数给出严格递增的自由均温和端温。提前
+则不接触，准时则三杆同时出现孤立折点零值，无冲量。换浴后自由温场
+高于 290 K，均温下降。
+
+延后 d 在 100 微秒以内时，等力解满足完整横梁平衡，每杆有效柔度
+1/K + 7.5 纳米每牛，由正则支路唯一性保持对称。令 X 为变换均温自
+进入以来增量乘 400，单位纳米。X 非正则力为零，否则按指数割线界，
+力介于 X 除以该柔度和 X 除以扣去 400 β 321 后的柔度之间。X 的导数
+为变换向内热流密度乘 400/20000。
+
+在 3d 内先设每杆力至多 1 牛。与继续自由加热比较，端面核各余弦项
+绝对值控制全域，镜像尾项按等比和估计。下界扣最大冷却及被移除的
+自由热流，上界利用差场耗散边界，仅需加入至多 100 F × 20 瓦每平方米
+的额外热流。结合自由端温两端值，换浴前后 X 分别严格增减。检查峰力
+小于假设且 3d 前已释放，再积分上下三角形求冲量界。释放时全域仍高于
+290 K，此后无再进入。未认证舍入与材料误差，未替代非对称原工况。
