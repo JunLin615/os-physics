@@ -1045,3 +1045,31 @@ different model.
 比瞬时峰值低 5.44 nrad。仅延长第二窗至 2 ms 后为 45.849144 µrad。
 区间只针对插值及给定系数余量，不含时间推进、空间及其余舍入误差。
 短曝光端点相减可能损失精度。尚未模拟随时钟速率改变的曝光时长。
+
+### Time allowance for all exposure centers / 全部曝光中心的时间余量
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 1 2; do
+  python -m benchmarks.base_shutter --divisions "$n" --widths-s .00025 .002 --time-guard-rad 1e-14
+done
+```
+
+Adding a time guard enables a full-window comparison against the
+integrated modal matrix exponential. On each translated step the
+eighth derivative of a gate mean equals the endpoint difference of
+seventh derivatives of the filtered signal divided by the duration.
+Use twice the largest seventh derivative bound over all ramps divided
+by that duration. This permits different endpoint ramps. At a drive
+corner apply one-sided derivatives on each adjacent panel. Compare at
+eight Chebyshev nodes per panel and include the interpolation remainder.
+For the 4×2×2 example the gate centers span 33 and 30 panels, and the
+combined time allowance is about 2.0002e−14 rad. The assumed guards
+dominate. This leaves modal input errors and mesh uncertainty open.
+
+设置时间余量后，用全模态矩阵指数的积分核对全部可行曝光中心。每段
+窗均值的八阶导数等于滤波信号两端的七阶导数之差除以窗宽。取所有
+激励段七阶导数界的最大值，乘二再除窗宽，可覆盖两个端点处于不同
+激励段的情形。转折处按两侧分段取单侧导数。每段比较八个切比雪夫
+节点并加入余项。4×2×2 的两个中心区间各有 33 和 30 段，合计时间
+余量约 2.0002e−14 rad，主要来自给定假设。未界定模态输入及网格误差。

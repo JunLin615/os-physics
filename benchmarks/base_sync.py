@@ -30,15 +30,21 @@ def filtered_modes(structure, times, drive, samples, mass_per_s, weights, tau_s,
     return _propagate(square, projection, force, times, samples, mass_per_s, tau_s, return_eighth)
 
 
-def _propagate(square, projection, force, times, samples, mass_per_s, tau_s, return_eighth):
+def _propagate(square, projection, force, times, samples, mass_per_s, tau_s, return_eighth, *,
+               integrate=False):
     # States q, q', filtered q, generalized force and force rate.
-    operator = np.zeros((len(square), 5, 5))
+    # The optional last state integrates filtered displacement.
+    size = 6 if integrate else 5
+    output = 5 if integrate else 2
+    operator = np.zeros((len(square), size, size))
+    if integrate:
+        operator[:, 5, 2] = 1.
     operator[:, 0, 1] = operator[:, 1, 3] = operator[:, 3, 4] = 1.
     operator[:, 1, 0] = -square
     operator[:, 1, 1] = -mass_per_s
     operator[:, 2, 0] = 1/tau_s
     operator[:, 2, 2] = -1/tau_s
-    state = np.zeros((len(square), 5))
+    state = np.zeros((len(square), size))
     grid, inverse = np.unique(samples, return_inverse=True)
     result = np.zeros_like(grid)
     bounds = []
@@ -49,14 +55,15 @@ def _propagate(square, projection, force, times, samples, mass_per_s, tau_s, ret
             # Affine drive vanishes after two differentiations. The eighth
             # derivative then obeys a homogeneous oscillator on this ramp.
             high = state
-            for _ in range(8):
+            # The eighth derivative of the integral is the seventh of the lag.
+            for _ in range(7 if integrate else 8):
                 high = np.einsum("ijk,ik->ij", operator, high)
             energy = np.hypot(high[:, 0], high[:, 1]/np.sqrt(square))
             # Stable first-order lag stays in the hull of its initial
-            # value and the input. Apply this also to its eighth derivative.
+            # value and the input. Apply this also to its derivatives.
             bounds.append(abs(projection) @ np.maximum(energy, abs(high[:, 2])))
         for index in np.flatnonzero((grid > start) & (grid <= end)):
-            row = expm(operator*(grid[index]-start))[:, 2]
+            row = expm(operator*(grid[index]-start))[:, output]
             result[index] = projection @ np.sum(row*state, axis=1)
         state = np.einsum("ijk,ik->ij", expm(operator*(end-start)), state)
     if return_eighth:
