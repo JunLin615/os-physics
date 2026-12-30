@@ -1434,3 +1434,46 @@ and require another argument.
 波形平移到各重心。每个通道相对时间核是同率指数加常数，零率时为
 仿射函数。共用波形先按居中和两端分别求和再排序，独立波形先排序
 再求和。各通道极值未必同时实现，不能直接推广到热容或浴速率不同的情形。
+
+### Different cooling rates / 两节点散热速率不同
+
+From a checkout of the fixed Photonics revision in ../photo67 run
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+rev=1b30b437632fa0c22aa44cb77374e494916ee816
+test "$(git -C ../photo67 rev-parse HEAD)" = "$rev" &&
+python -c 'import json,sys;print(json.dumps(dict(json.load(sys.stdin),summary=False)))' < studies/beam.json |
+  node ../photo67/os_photonics/cli.cjs |
+  python -m benchmarks.beam_events "JunLin615/os-photonics@$rev" --bounded |
+  python -Werror -m benchmarks.beam_asymmetric
+```
+
+Use os_physics.pulse_pair.asymmetric_pair for two cold nodes with
+capacities c,d in J/K, bath rates p,q (bath conductance divided by
+capacity), link h in W/K and nonnegative heating. Write S=cT₁+dT₂,
+D=T₁−T₂ for stored energy and rise difference. Then
+
+    D′ + kD = P₁/c − P₂/d + (q−p)S/(c+d)
+    k = (pd+qc)/(c+d) + h(1/c+1/d).
+
+The signed input uses the scalar schedules above. To bound the last term,
+positivity brackets storage after a unit impulse by exponentials with
+rates max(p,q) and min(p,q). Convolving either with rate k at age u gives
+u times the mean of exp(−ru) over rates between k and that bath rate.
+This mean decreases with age. Use each support's age endpoints for the
+mean factor and the known centroid for u. The correction keeps its sign
+and vanishes at equal bath rates. The resulting interval may be loose.
+
+保留合成光束的焦耳数、重心与时窗，另取两节点热容 2、4 mJ/K，
+互导 2 mW/K，初温升零。p、q 是各自对浴热导除热容。上式温差
+方程中，有符号输入沿用标量极值。热输入非负，单位脉冲储能夹在
+最大与最小浴速率的指数之间。与速率 k 的指数卷积得脉冲年龄 u
+乘两速率间 exp(−ru) 的均值。后者随年龄递减，可用时窗端点约束，
+u 本身取已知平均年龄。修正项保留符号，同速率时为零，端界未必可达。
+
+| Bath mW/K / 对浴热导 | Shared waveform D at 1 s, mK / 共用波形末温差 |
+|---|---|
+| 4, 8 | [−35.968,−30.111] |
+| 4, 4 | [−53.442,−36.313] |
+| 4, 12 | [−32.251,−13.157] |
