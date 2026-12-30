@@ -31,7 +31,10 @@ def system(n, bias, slope):
 
 
 def study(n, bias, slope):
-    data = system(n, bias, slope)
+    return equilibrium(system(n, bias, slope), n, bias, slope, 2)
+
+
+def equilibrium(data, n, bias, slope, width):
     A, f, B, gaps, springs = (data[key] for key in
         ("stiffness_N_m", "load_N", "normals", "gaps_m", "springs_N_m"))
     state, = _solve(A, [f])
@@ -54,15 +57,16 @@ def study(n, bias, slope):
         return report
     reactions = []
     for side, s in enumerate((1, -1)):
-        trace = [state[:2], state[2:]]
+        trace = [state[i:i+width] for i in range(0, len(state), width)]
         means, _, _ = face(W, K, n, trace, nx=s, ny=0, free_m=-gaps[0])
         flat = tuple(x for row in means for x in row)
         if flat != result["solution_penetration_m"][side*n*n:(side+1)*n*n]:
             raise ArithmeticError("independent face integration differs")
         reactions.append(dict(loaded=sum(x > 0 for x in flat), tangent=sum(x == 0 for x in flat),
                               force_N=springs[0]*sum(max(0, x) for x in flat)))
-    base = sum(_dot(row, state) for row in A)
-    defect = sum(f)-base-reactions[0]["force_N"]+reactions[1]["force_N"]
+    constant = (0, 1, width, width+1)
+    base = sum(_dot(A[i], state) for i in constant)
+    defect = sum(f[i] for i in constant)-base-reactions[0]["force_N"]+reactions[1]["force_N"]
     if defect:
         raise ArithmeticError("axial equilibrium failed")
     return dict(report, verified=True, solution_m=state, reactions=reactions, base_N=base,
