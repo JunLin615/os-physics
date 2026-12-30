@@ -4716,3 +4716,29 @@ floating evaluation, other work errors, changed pairing and feedback.
 每格汇总移除热量上界，对每个后续读数按上述公式取源节点最坏增益，
 乘该格热量一次再跨格相加。四列顺序同上。限非负归一分配及存储映射，
 不改原功，不包括浮点评估、其他功误差、配对变化或反馈。
+
+### Which deposited pieces exceed capacity? / 哪些沉积片超过容量？
+
+Append --capacity-audit to the segment-pulse rebalancing commands.
+Inspect baseline/capacity_audit and each history entry's capacity_audit.
+The records array retains the material point, face nodes, normalized
+time interval, work, chord and split energies for each positive piece.
+source_bin counts heat bins across the path from zero, before any
+contact subdivision. allocation_bin counts finer allocation bins
+within a leg. piece is only the local enumeration within a replay.
+Match geometry and time explicitly before comparing different paths.
+A change of pairing or partition may prevent a match.
+
+For an already saved motion use
+`python -Werror -m benchmarks.shoe_segment_capacity ../motion59.json --bins 4 --allocation 2 --strip-order 6 --details`.
+The two rounding checks ask whether full-span capacity is still exceeded
+after allowing a single rounding of piece work or of both cumulative
+endpoints. Neither covers earlier arithmetic. Records can be large.
+
+给分片脉冲重平衡命令增加 --capacity-audit，在初始及每轮结果的
+capacity_audit 下查 records。逐正功片保存材料点、面节点、相对时段、
+功、原弦输入与两体热量。source_bin 是全路径接触细分前从零开始的热格
+编号，allocation_bin 是段内细分编号。piece 只在本次重放内编号。
+跨路径须另按几何与时间配对，重新配对或分片改变时可能无法对应。
+已有运动可用上文 --details 命令。两项舍入检查仅分别允许单次功或两端
+累计值各舍入一次，不包括更早运算误差。逐片记录可能较大。

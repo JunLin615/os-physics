@@ -51,7 +51,8 @@ def excess_box(work, heat, chord):
     return math.floor(scaled(root+1)), math.ceil(scaled(root))
 
 
-def summarize(pieces):
+def summarize(pieces, *, details=False):
+    records = []
     cells = {}
     total_low = total_high = 0
     after_work = after_cumulative = 0
@@ -69,6 +70,7 @@ def summarize(pieces):
                                          full_over=full, count=0, work_J=0., original_excess_J=0.))
         row["count"] += 1
         heat = plate+piece["shoe_J"]
+        once = twice = False
         if full:
             once, twice = rounding(work, chord)
             after_work += int(once)
@@ -76,24 +78,32 @@ def summarize(pieces):
             lower, upper = excess_box(work, Fraction(plate)+Fraction(piece["shoe_J"]), chord)
             total_low += lower
             total_high += upper
+        if details:
+            records.append(dict(piece=len(records),source_bin=index,allocation_bin=piece["bin"],
+                                fraction=piece["fraction"],shoe_yz_m=piece["shoe_yz_m"],
+                                nodes=piece["nodes"],shoe_J=piece["shoe_J"],platen_J=plate,
+                                work_J_m2=work,chord=chord,original=flag,
+                                active_over=active,full_over=full,
+                                over_after_work_rounding=once,over_after_cumulative_rounding=twice))
         row["work_J"] += heat
         excess = heat*moment["excess_fraction"] if moment else 0.
         row["original_excess_J"] += excess
         if "example" not in row or excess > row["example"]["excess_J"]:
             row["example"] = dict(index=index, work_J_m2=work, chord=chord, excess_J=excess)
     from os_physics.monitor_bracket import _round
-    return dict(pieces=len(pieces), groups=list(cells.values()),
+    extra = dict(records=records) if details else {}
+    return dict(**extra,pieces=len(pieces), groups=list(cells.values()),
                 over_after_work_rounding=after_work, over_after_cumulative_rounding=after_cumulative,
                 excess_full_J=[_round(Fraction(total_low, 1 << 180), -1),
                                _round(Fraction(total_high, 1 << 180))],
                 total_J=math.fsum(r["work_J"] for r in cells.values()))
 
 
-def study(rows, bins=8, allocation=2, strip_order=6):
+def study(rows, bins=8, allocation=2, strip_order=6, details=False):
     capture = {}
     compare({"path": rows}, bins=bins, allocation=allocation, strip_order=strip_order,
             cuts_m=(1e-5, 2e-5, 3e-5), plate_capture=capture, work_moments=True, chord_inputs=True)
-    return summarize(capture["path"])
+    return summarize(capture["path"],details=details)
 
 
 if __name__ == "__main__":
@@ -102,6 +112,7 @@ if __name__ == "__main__":
     parser.add_argument("--bins", type=int, default=8)
     parser.add_argument("--allocation", type=int, default=2)
     parser.add_argument("--strip-order", type=int, default=6)
+    parser.add_argument("--details",action="store_true")
     args = vars(parser.parse_args())
     with open(args.pop("path")) as file:
         print(json.dumps(study(json.load(file), **args), allow_nan=False))

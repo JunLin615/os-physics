@@ -38,3 +38,22 @@ class Capacity(unittest.TestCase):
         self.assertLessEqual(lo, 1 << 124)
         self.assertGreaterEqual(hi, 1 << 124)
         self.assertLessEqual(hi-lo, 1 << 18)
+
+    def test_piece_evidence(self):
+        from benchmarks.shoe_partner_rebalance import weighted_snapshots, study as rebalance
+        settings = dict(depth=(2,2),plane=1,plate_plane=1,bins=2,
+                        allocation=2,strip_order=1,cuts_m=())
+        rows = motion(.002,"reset")
+        old = weighted_snapshots(rows,settings,segment_pulses=True)[-1]
+        new = weighted_snapshots(rows,settings,segment_pulses=True,capacity_audit=True)[-1]
+        report = new.pop("capacity_audit")
+        self.assertEqual(old,new)
+        records = report["records"]
+        self.assertEqual([r["piece"] for r in records],list(range(old["pieces"])))
+        self.assertEqual(sum(r["original"]=="over" for r in records),old["over_capacity"])
+        for key in ("over_after_work_rounding","over_after_cumulative_rounding"):
+            self.assertEqual(sum(r[key] for r in records),report[key])
+        for row in records:
+            self.assertEqual(row["full_over"],exceeds(row["work_J_m2"],row["chord"],active=False))
+        with self.assertRaisesRegex(ValueError,"segment pulses"):
+            rebalance([],capacity_audit=True)
