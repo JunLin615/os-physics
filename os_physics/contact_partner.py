@@ -38,7 +38,34 @@ def locate(reference_yz_m, faces, current_yz_m, points_yz_m):
     return shape, owner
 
 
-def normal(reference_yz_m, shoe_faces, shoe_xyz_m, platen_faces, platen_xyz_m, kn_Pa_m):
+def _loaded_offset(delta, pressure, area, limit, depth):
+    """Bound active area and load beyond a material offset on one triangle."""
+    squared = (delta*delta).sum(axis=1)
+    if squared.max() <= limit*limit:
+        return np.zeros((2, 2))
+    full = np.array([area, area*pressure.mean()])
+    # A separating line tangent to the disk suffices to accept a patch.
+    # Equality on an edge of a nonconstant affine map has zero area.
+    axis = delta.mean(axis=0)
+    norm = np.linalg.norm(axis)
+    if norm and (delta @ axis).min() > limit*norm:
+        return np.column_stack((full, full))
+    if not depth:
+        return np.column_stack((np.zeros(2), full))
+    # Split the largest offset variation, including rank-one maps.
+    length = ((delta-np.roll(delta, -1, axis=0))**2).sum(axis=1)
+    i = int(length.argmax())
+    j = (i+1) % 3
+    total = np.zeros((2, 2))
+    for k in (i, j):
+        d, p = delta.copy(), pressure.copy()
+        d[k], p[k] = (delta[i]+delta[j])/2, (pressure[i]+pressure[j])/2
+        total += _loaded_offset(d, p, area/2, limit, depth-1)
+    return total
+
+
+def normal(reference_yz_m, shoe_faces, shoe_xyz_m, platen_faces, platen_xyz_m, kn_Pa_m,
+           *, platen_reference_yz_m=None, pair_limit_m=None, pair_depth=12):
     """Clip common projected P1 triangles and positive x penetration.
 
     Supply current coordinates with clearance already included. Pressure is
@@ -54,6 +81,16 @@ def normal(reference_yz_m, shoe_faces, shoe_xyz_m, platen_faces, platen_xyz_m, k
     x = overlap._array(reference_yz_m, (len(a), 2), "reference_yz_m")
     if not 0. < kn_Pa_m < np.inf:
         raise ValueError("positive finite normal stiffness required")
+    if (platen_reference_yz_m is None) != (pair_limit_m is None):
+        raise ValueError("supply platen reference coordinates and a pair limit together")
+    if pair_limit_m is not None:
+        if (type(pair_depth) is not int or not 0 <= pair_depth <= 24
+                or type(pair_limit_m) not in (float, int) or not 0 < pair_limit_m < np.inf):
+            raise ValueError("positive finite pair limit and integer depth 0 to 24 required")
+        y = overlap._array(platen_reference_yz_m, (len(b), 2), "platen_reference_yz_m")
+        overlap._surface(y, fb, 1)
+        over = np.zeros((2, 2))
+        peak = 0.
     _, _, ref = overlap._surface(x, fa, 1)
     left, inv_l, area = overlap._surface(a[:, 1:], fa, 1)
     right, inv_r, _ = overlap._surface(b[:, 1:], fb, 1)
@@ -73,12 +110,21 @@ def normal(reference_yz_m, shoe_faces, shoe_xyz_m, platen_faces, platen_xyz_m, k
                 active += patch
                 # Consistent P1 triangle mass times the three pressures.
                 values = np.maximum(0., part @ p)
+                if pair_limit_m is not None and patch > 0:
+                    delta = part @ (N @ x[fa[i]]-M @ y[fb[j]])
+                    peak = max(peak, float(np.linalg.norm(delta, axis=1).max()))
+                    over += _loaded_offset(delta, values, patch, pair_limit_m, pair_depth)
                 loads = patch/12*(values.sum()+values)
                 force_a[fa[i]] += loads @ (part @ N)
                 force_b[fb[j]] += loads @ (part @ M)
-    return dict(reference_m2=float(ref.sum()), uncovered_m2=float(np.maximum(0., ref-covered).sum()),
+    result = dict(reference_m2=float(ref.sum()), uncovered_m2=float(np.maximum(0., ref-covered).sum()),
                 active_m2=float(active), compression_N=float(force_a.sum()),
                 shoe_N=force_a.tolist(), platen_N=force_b.tolist())
+    if pair_limit_m is not None:
+        result["loaded_offset"] = dict(limit_m=pair_limit_m, depth=pair_depth,
+                                       supremum_m=peak if active else None,
+                                       above_m2=over[0].tolist(), above_N=over[1].tolist())
+    return result
 
 
 def _partition(platen_xyz_m, faces, point_xyz_m, duration_s):
