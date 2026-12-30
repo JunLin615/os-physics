@@ -3355,3 +3355,28 @@ original moving boxes alone are inconclusive.
 With the elastic prefix removed at four allocations, the revised
 0–66.99 nN range is still inconclusive.
 每格四次分配剔除粘着前段后为 0–66.99 nN，仍未决。
+
+### Replacing the allocation rule / 改变热源分配规则
+
+```sh
+python -Werror -m benchmarks.shoe_partner_rebalance /tmp/live53.json --weighted --allocation 4 --passes 3 --save /tmp/weighted53.json
+```
+
+Start from the previous --save file. For each positive allocation
+piece, evaluate the refined basis at the candidates enumerated for the
+work-moment envelope. Use the arithmetic mean of these basis vectors
+(including repeats). At refined creases keep the wider candidate set.
+This selects one point in the convex hull used for ranging the load.
+It need not be the true work-weighted deposit. Preserve the shoe source
+and each thermal bin's total. Report the largest bin defect in joules
+and half the sum of absolute changes in platen deposits across all bins.
+Repeat the mechanical solve and recompute both forward and reverse heat
+from the altered allocation. A new discrete fixed point would still
+require a separate check against the full allocation uncertainty.
+
+用先前 --save 文件起算。在每个正功片段的功重心包络候选点上取细网格
+基函数向量，按枚举列表（含重复点）求算术平均。跨细网格折线处仍用
+较宽候选集。这样选取的分配位于估计热载范围时使用的凸包内，未必是
+真实做功加权分配。靴体热源与各热格总热量不变，报告最大格内热差
+及各格平板节点热量改变量绝对值之和的一半，单位 J。重新求力学平衡，
+正反算均用新分配。即使得到新离散不动点，也须另查分配不确定性。

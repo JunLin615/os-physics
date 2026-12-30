@@ -6,12 +6,47 @@ import numpy as np
 
 from .shoe_partner_feedback import _motion, _fixed_residuals
 from .shoe_partner_moments import moments
-from .shoe_partner_return import snapshots
+from .shoe_partner_return import snapshots, forward
+from .shoe_partner_face import piece_basis, study as faces
+from .shoe_partner_depth import spectral
+
+
+def assign(pieces, plane, bins):
+    """One feasible nodal allocation in each work-weighted convex hull."""
+    result = np.zeros((bins, (plane+1)**2))
+    for index, work, piece in pieces:
+        nodes, weights = piece_basis(piece, plane, weighted=True)
+        # Average the candidate basis vectors, not the chart locations.
+        # This remains feasible when a crease crosses the box.
+        np.add.at(result[index], nodes.ravel(), work*weights.ravel()/len(nodes))
+    return result
+
+
+def weighted_snapshots(rows, settings):
+    thermal, pieces = {}, {}
+    case = faces({"path": rows}, thermal_capture=thermal, piece_capture=pieces,
+                 work_moments=True, **settings)["cases"]["path"]
+    bank = thermal["path"]
+    bank.pop("history")
+    q = bank["source"]
+    plate = assign(pieces["path"], settings["plate_plane"], len(q))
+    m = plate.shape[1]
+    delta = plate-q[:, -m:]
+    summary = dict(work_J=case["work_J"], reallocation_J=float(abs(delta).sum()/2),
+                   bin_defect_J=float(abs(delta.sum(axis=1)).max()))
+    q[:, -m:] = plate
+    gain = spectral(bank["C"], bank["K"], bank["ids"], bank["contact"], bank["dt"], plate_size=m)
+    summary["refined_J"] = float((gain*q).sum())
+    T, metric, out, residual = forward(**bank)
+    stride = len(q)//(len(rows)-1)
+    return T[::stride], metric, out, residual, bank["ns"], None, summary
 
 
 def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
           bins=4, allocation=1, strip_order=6, cuts_m=(1e-5, 2e-5, 3e-5),
-          passes=1, tolerance_N=1e-10, tolerance_K=1e-10, capture=None):
+          passes=1, tolerance_N=1e-10, tolerance_K=1e-10, capture=None, weighted=False):
+    if type(weighted) is not bool:
+        raise ValueError("weighted must be boolean")
     if (type(passes) is not int or passes < 1 or not 0 < tolerance_N < np.inf
             or not 0 < tolerance_K < np.inf):
         raise ValueError("positive pass count and positive finite tolerances required")
@@ -27,9 +62,11 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
     plate = moments(depth[1], plate_plane, False)[0]
 
     def heat(path):
-        T, metric, out, residual, n, _, case = snapshots(path, settings)
+        solve = weighted_snapshots if weighted else snapshots
+        T, metric, out, residual, n, _, case = solve(path, settings)
         means = np.column_stack([T[:, :n] @ shoe.T, T[:, n:] @ plate.T])
         return T, means, dict(work_J=case["work_J"], out_J=out, residual_J=residual,
+                              **{k: case[k] for k in ("reallocation_J", "bin_defect_J") if k in case},
                               storage_error_J=float(T[-1] @ metric.sum(axis=0)-case["work_J"]),
                               reverse_difference_J=out-case["refined_J"])
 
@@ -60,7 +97,7 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
         rows, T, means = live, new, updated
         if balanced:
             break
-    return dict(inputs=settings, reentry=rule, tolerance_K=tolerance_K, tolerance_N=tolerance_N,
+    return dict(inputs=settings, weighted=weighted, reentry=rule, tolerance_K=tolerance_K, tolerance_N=tolerance_N,
                 baseline=baseline, history=history, converged=balanced)
 
 
@@ -76,11 +113,14 @@ if __name__ == "__main__":
     parser.add_argument("--passes", type=int, default=1)
     parser.add_argument("--allocation", type=int, default=1)
     parser.add_argument("--lumped", dest="consistent", action="store_false")
+    parser.add_argument("--weighted", action="store_true")
     parser.add_argument("--save", help="new path for the final mechanical history")
     args = vars(parser.parse_args())
     path = args.pop("save")
     with open(args.pop("paths"), encoding="utf-8") as stream:
-        rows = json.load(stream)[args.pop("path")]
+        data = json.load(stream)
+        name = args.pop("path")
+        rows = data if isinstance(data, list) and name == "corrected" else data[name]
     capture = [] if path else None
     result = study(rows, capture=capture, **args)
     if path:
