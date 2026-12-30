@@ -12,13 +12,16 @@ class FinMaterial(unittest.TestCase):
         rod = dict(length_m=.1, axial_W_m_K=.003, side_W_m_K=2.,
                    capacity_J_m_K=3., probes=[probe])
         for e in (0., .0001, .0002):
-            z, nominal, edge, rest = material_box(rod, .5, e, 6)
+            z, nominal, edge, rest, shifts, tail = material_box(rod, .5, e, 6, return_hull=True)
             s = 1j*np.pi
             for h, c in product((-1, -.4, 0., .25, 1), repeat=2):
                 # Integrate the rod equation. The bead samples its whole mean.
                 loss = .2*(1+h*e)+.3*s*(1+c*e)
                 exact = .4/((.4+loss)*(.6+.1*s)-.16)
                 self.assertLess(abs(exact-z[0]), edge[0]+rest[0])
+                weights = [np.prod((1+np.array(sign)*[.2, c, h])/2)
+                           for sign in product((-1, 1), repeat=3)]
+                self.assertLess(abs(exact/z[0]-1-shifts[0]@weights), tail[0])
             if not e:
                 self.assertEqual(edge[0], nominal[0])
                 self.assertEqual(rest[0], 0.)
@@ -41,3 +44,35 @@ class FinMaterial(unittest.TestCase):
         for row in result["controls"]:
             self.assertEqual(len(row["target_uK"]), 12)
             self.assertTrue(.005 < max(row["fit_uK"]) < .02)
+
+    def test_shared_corner_weights(self):
+        # All channels see the same interpolated perturbation. Keeping
+        # that column order matters even when component radii agree.
+        import json
+        from pathlib import Path
+        from benchmarks.fin_clock_domain import Filter, relax
+        from benchmarks.fin_clock_residual import integrate
+
+        runs = json.loads((Path(__file__).parents[1]/"examples/fin_channels.json").read_text())["runs"]
+        centre = np.array([.12, 20., 0.])
+        half = np.zeros(3)
+        filters, data, hulls = [], [], []
+        for i, run in enumerate(runs):
+            channels = [Filter(run, i, j, (2.+1j)*(1+j), integrator=integrate) for j in (1, 0)]
+            filters.append(channels)
+            vertices = np.outer([.01j, -.01j], [-1]*4+[1]*4)
+            hulls.append((vertices, np.zeros(2)))
+            values = [ch.evaluate(centre, half)[0]*(1+.6*v[-1]) for ch, v in zip(channels, vertices)]
+            data.append(np.concatenate(values).real*1e-6)
+        self.assertLess(relax(filters, data, centre, half, 0., hulls=hulls)[0], 1e-6)
+        hulls[1] = -vertices, np.zeros(2)
+        self.assertGreater(relax(filters, data, centre, half, 0., hulls=hulls)[0], 1.)
+
+    def test_shared_material_search(self):
+        result = compare(relative=1e-5, coherent=True)
+        box = result["generated"]
+        self.assertGreater(result["trial_upper_uK"], 1.)
+        self.assertEqual(box["pending"], 0)
+        self.assertGreater(box["smallest_excluded_lp_uK"], box["limit_uK"])
+        volume = sum(np.prod(leaf["half_width"]) for leaf in box["leaves"])
+        self.assertAlmostEqual(volume, np.prod(box["half_width"]))

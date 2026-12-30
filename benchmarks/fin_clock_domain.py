@@ -39,13 +39,15 @@ class Filter:
         self.edges = [start, *knots, max(windows[-1][1]+2, knots[-1]+1)]
         if not np.isfinite(port_error) or port_error < 0:
             raise ValueError("use a nonnegative port error")
+        self.filter_error = 0.
         self.scale_bound = abs(self.scale)+500*port_error
         self.radius = 500*port_error*max(gain)
         if integrator is not None:
             self.pieces, residual = integrator(self.s, self.edges, gain, tau, state)
             if not np.isfinite(residual) or residual < 0:
                 raise ValueError("use a nonnegative filter residual")
-            self.radius += abs(self.scale)*residual
+            self.filter_error = abs(self.scale)*residual
+            self.radius += self.filter_error
             return
         self.pieces = []
         for a, b in zip(self.edges, self.edges[1:]):
@@ -56,7 +58,7 @@ class Filter:
             state = sol.y[:, -1]
             self.pieces.append(sol.sol)
 
-    def evaluate(self, centre, half):
+    def evaluate(self, centre, half, *, nominal=False):
         """Complex means, derivatives, and bounds on variation and Taylor error."""
         delay, ppm, h = centre
         dd, dp, dh = half
@@ -94,22 +96,25 @@ class Filter:
         error = (.5*d*(abs(self.s)+2/w)*dh**2 + 4*d*dh*clock/w
                  + 2*self.speed*clock**2/w)
         factor = self.scale*np.exp(self.s*h)
-        if self.radius:
+        radius = self.filter_error if nominal else self.radius
+        scale = abs(self.scale) if nominal else self.scale_bound
+        if radius:
             # The same complex error bounds both ends and the average.
             # Clock derivative uses the two endpoint-minus-mean terms.
-            extra = self.radius*(1+dh*(abs(self.s)+2/w)+4*clock/w)
-            return (factor*z, factor*jac, self.scale_bound*change+self.radius,
-                    self.scale_bound*error+extra)
+            extra = radius*(1+dh*(abs(self.s)+2/w)+4*clock/w)
+            return (factor*z, factor*jac, scale*change+radius,
+                    scale*error+extra)
         return factor*z, factor*jac, abs(factor)*change, abs(factor)*error
 
 
-def relax(filters, data, centre, half, limit, *, tangent_only=False):
+def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None):
     """Necessary joint linear fit for any solution within the requested limit."""
+    count = 19 if hulls is not None else 11
     system = []
     slack = []
     for i, (pair, readings) in enumerate(zip(filters, data)):
         z, jac, change, error = map(np.concatenate, zip(*(
-            ch.evaluate(centre, half) for ch in pair)))
+            ch.evaluate(centre, half, nominal=hulls is not None) for ch in pair)))
         span = np.repeat([1., 0.], [ch.windows.shape[1] for ch in pair])
         design = np.column_stack([z.real, -z.imag, span, 1-span])
         delta = readings*1e6-z.real
@@ -118,21 +123,43 @@ def relax(filters, data, centre, half, limit, *, tangent_only=False):
         projected = design[:, :2].copy()
         for group in (0, 1):
             projected[span == group] -= projected[span == group].mean(axis=0)
-        norm = np.linalg.norm(change)
+        if hulls is not None:
+            # Relative port changes at the same eight material vertices.
+            # Keep each column shared across all windows and both runs.
+            vertices, residual = map(np.asarray, hulls[i])
+            if (vertices.shape != (2, 8) or residual.shape != (2,)
+                    or not np.all(np.isfinite(vertices)) or not np.all(np.isfinite(residual))
+                    or np.iscomplexobj(residual) or np.any(residual < 0)):
+                raise ValueError("supply eight relative corner shifts and a radius per port")
+            widths = [ch.windows.shape[1] for ch in pair]
+            shifts = np.repeat(vertices, widths, axis=0)
+            tail = np.repeat(residual, widths)
+            eta = np.max(abs(shifts), axis=1)+tail
+            norm = np.linalg.norm(change+eta*(abs(z)+change))
+        else:
+            norm = np.linalg.norm(change)
         divisor = np.linalg.svd(projected, compute_uv=False)[-1]-norm
         if divisor <= 0:
             raise ArithmeticError("box too large to constrain drive")
         radius = (np.linalg.norm(abs(delta)+limit)+norm)/divisor
-        rows = np.zeros((len(z), 11))
+        rows = np.zeros((len(z), count))
         rows[:, i*4:i*4+4] = design
-        rows[:, 8:] = jac.real
+        rows[:, 8:11] = jac.real
+        if hulls is not None:
+            rows[:, 11:] = (z[:, None]*shifts).real
+            # For true drive D, port change u and nominal window z+d,
+            # D*u*(z+d) = u*z + (D-1)*u*z + D*u*d. Only the first
+            # term enters the matrix, up to the hull residual.
+            error = error+(tail+radius*eta)*abs(z)+(1+radius)*eta*change
         system.extend([rows, -rows])
         allowance = 0. if tangent_only else error+radius*change
         slack.extend([allowance+delta, allowance-delta])
     matrix = np.vstack(system)
-    opt = linprog([0.]*11+[1.], np.column_stack([matrix, -np.ones(len(matrix))]),
+    equality = {} if hulls is None else dict(A_eq=[[0.]*11+[1.]*8+[0.]], b_eq=[1.])
+    opt = linprog([0.]*count+[1.], np.column_stack([matrix, -np.ones(len(matrix))]),
                   np.concatenate(slack),
-                  bounds=[(None, None)]*8+[(-t, t) for t in half]+[(0, None)])
+                  bounds=[(None, None)]*8+[(-t, t) for t in half]
+                  + [(0., 1.)]*(count-11)+[(0, None)], **equality)
     if not opt.success:
         raise ArithmeticError(opt.message)
     return opt.fun, centre+opt.x[8:11]
@@ -170,7 +197,7 @@ def compare(n=4800, m=800, clocks=((.11, 0), (.13, 40)), limit=1., budget=512):
     return dict(rod_cells=n, lead_cells=m, clocks=clocks, **search(filters, data, limit, budget))
 
 
-def search(filters, data, limit, budget):
+def search(filters, data, limit, budget, *, hulls=None):
     """Check the prescribed two-run clock domain for supplied channel responses."""
     centre = np.array([.12, 20., 0.])
     half = np.array([.02, 20., .5])
@@ -184,7 +211,7 @@ def search(filters, data, limit, budget):
     while stack and visited < budget and best["residual_uK"] > limit:
         c, r = stack.pop()
         visited += 1
-        lower, point = relax(filters, data, c, r, limit)
+        lower, point = relax(filters, data, c, r, limit, hulls=hulls)
         if lower > limit+1e-6:
             excluded.append(dict(centre=c.tolist(), half_width=r.tolist(), lp_uK=lower))
             continue

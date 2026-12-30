@@ -15,17 +15,19 @@ from os_physics import solve
 FIELDS = ("axial_W_m_K", "capacity_J_m_K", "side_W_m_K")
 
 
-def material_box(rod, frequency, relative, degree=12):
+def material_box(rod, frequency, relative, degree=12, *, return_hull=False):
     """Hold geometry and probes fixed, enclose independent rod coefficients."""
     if not np.isfinite(relative) or not 0 <= relative < 1:
         raise ValueError("relative radius must be in [0,1)")
     centre, nominal = ports(rod, frequency, degree)
-    corners = []
+    corners, shifts, errors = [], [], []
     if relative:
         for signs in product((-1, 1), repeat=len(FIELDS)):
             changed = {k: rod[k]*(1+relative*s) for k, s in zip(FIELDS, signs)}
             z, error = ports(dict(rod, **changed), frequency, degree)
             corners.append(abs(z-centre)+error)
+            shifts.append(z-centre)
+            errors.append(error)
     edge = np.max(corners, axis=0) if corners else nominal
 
     # In the nominal K + omega*M norm, the inverse costs at most
@@ -38,11 +40,19 @@ def material_box(rod, frequency, relative, degree=12):
     traces = np.array([np.sqrt(1/p["contact_W_K"]+1/(h*np.diff(p["span_m"])[0]))
                        for p in rod["probes"]])
     rest = left*traces*(np.sqrt(2)/(1-relative))**3*len(FIELDS)*relative**2
+    if return_hull:
+        if not np.all(centre):
+            raise ValueError("material hull requires nonzero nominal ports")
+        vertices = np.array(shifts).T/centre[:, None] if shifts else np.zeros((len(centre), 8))
+        residual = (np.max(errors, axis=0) if errors else nominal)+rest
+        return centre, nominal, edge, rest, vertices, residual/abs(centre)
     return centre, nominal, edge, rest
 
 
-def compare(relative=1e-7, budget=128):
+def compare(relative=1e-7, budget=128, *, coherent=False):
     """Keep the generated targets nominal, vary material on the fitted side."""
+    if type(coherent) is not bool:
+        raise ValueError("coherent must be boolean")
     if type(budget) is not int or budget < 0:
         raise ValueError("use a nonnegative integer box budget")
     model = json.loads((Path(__file__).parents[1]/"examples/fin_channels.json").read_text())
@@ -52,12 +62,15 @@ def compare(relative=1e-7, budget=128):
     response = solve(dict(rod, kind="fin_impedance", frequency_Hz=frequencies))
     ref = (np.array(response["real_K_W"])+1j*np.array(response["imag_K_W"]))[:, 2:, 0]
     clocks = ((.11, 0.), (.13, 40.))
-    controls, filters, data = [], [], []
+    controls, filters, data, hulls = [], [], [], []
     for i, (run, clock) in enumerate(zip(runs, clocks, strict=True)):
         f = frequencies[i]
         readings = target(run, i, ref[i], *clock)
         data.append(readings)
-        z, nominal, edge, rest = material_box(rod, f, relative)
+        box = material_box(rod, f, relative, return_hull=coherent)
+        z, nominal, edge, rest = box[:4]
+        if coherent:
+            hulls.append((box[4][[1, 0]], box[5][[1, 0]]))
 
         def pair(radius):
             return [Filter(run, i, j, z[j], integrator=integrate, port_error=radius[j])
@@ -79,8 +92,8 @@ def compare(relative=1e-7, budget=128):
     allowance = max(max(row["target_uK"]) for row in controls)
     # With exact targets any 1 uK fit must fit generated data within
     # 1+allowance. For a trial in the other direction add the same budget.
-    result = search(filters, data, 1.+allowance, budget)
-    return dict(relative=relative, fields=FIELDS, clocks=clocks, controls=controls,
+    result = search(filters, data, 1.+allowance, budget, hulls=hulls or None)
+    return dict(coherent=coherent, relative=relative, fields=FIELDS, clocks=clocks, controls=controls,
                 target_allowance_uK=allowance, generated=result,
                 trial_upper_uK=result["best"]["residual_uK"]+allowance)
 
