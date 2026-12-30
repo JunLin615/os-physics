@@ -3443,3 +3443,48 @@ acceleration_m_s2 和 speed_m_s。
 合成 4–11 ms 窗两端各收缩 0.1 ms，变化 +51.36 nm（线性 +52.02，
 余量 3.50 nm）；两端同延迟 0.1 ms，变化 −153.83 nm（线性 −151.67，
 余量 10.49 nm）。
+
+### Missing shutter sensitivity / 开闭窗灵敏度的遗漏项
+
+In the previous command set `d["count"]=2` and
+`p["truncation_bound"]=True` before printing. Keep window_bounds
+enabled. Each candidate also reports truncation.window_bounds. The
+opening and closing derivative errors are each bounded by
+each_endpoint_m_s for the corresponding window. To compare the full
+model's **change** with the reduced linear prediction, add
+each_endpoint_m_s × (|u|+|v|) to the Taylor allowance and include
+both acceleration bounds in A. Alternatively add only the omitted
+speed bound times (|u|+|v|)/2 to the retained Taylor allowance.
+For an absolute prediction starting at the reduced nominal mean, also
+include the nominal bound_m. All comparisons use the same discrete
+mesh, initial indication, lag and projection.
+
+For discarded oscillator q with modal force F, differentiate its ODE.
+The new oscillator q′ has initial value 0, initial derivative F(0)
+and drive F′. Hence T=|F(0)|+Σ|ΔF| bounds both |q″| and ω|q′|.
+Intersect with the impulse estimates, then use the original equation
+to bound displacement. Each gate derivative is bounded by half the
+speed or twice the displacement divided by width. Sum with absolute
+projection weights. The omitted indication starts at zero and positive
+unit-gain filtering preserves the motion bounds.
+
+In the 4–11 ms window the two retained modes alone predict −0.044 nm
+to first order for the inward edge shifts above. The full three-mode
+change is +51.36 nm. The omitted speed allowance of 1000 nm prevents
+a sign decision.
+
+在上一个命令打印前设 `d["count"]=2`、`p["truncation_bound"]=True`，
+保留 window_bounds。各候选另报 truncation.window_bounds，其中
+each_endpoint_m_s 按窗约束开、闭两导数各自误差。对比全模态**变化量**
+与降阶线性预测时，泰勒余量中 A 取两项加速度界之和，再加
+each_endpoint_m_s × (|u|+|v|)。也可只在保留模态泰勒余量上加遗漏
+速度界乘 (|u|+|v|)/2。从降阶标称值预测绝对读数时还须加原窗 bound_m。
+固定同一离散网格、示值初态、滞后及投影。
+
+遗漏振子 q 的模态力为 F。方程求导后 q′ 初值零，初导数 F(0)，激励 F′。
+故 T=|F(0)|+Σ|ΔF| 同时约束 |q″|、ω|q′|。与冲量界取小，再按原方程
+界定位移。各窗端导数可用速度界的一半或两倍位移界除窗宽约束，按投影
+绝对值累加。遗漏示值初态为零，单位增益正滤波保持这些界。
+
+4–11 ms 窗两端各向内移动 0.1 ms，前两阶一阶预测 −0.044 nm，
+三阶完整变化 +51.36 nm。遗漏速度余量达 1000 nm，无法据降阶结果定符号。
