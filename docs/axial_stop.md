@@ -1106,3 +1106,44 @@ comparison. All results retain the regularity and arithmetic assumptions.
 7 秒。另用 2 毫开作传播假设半径，7 秒时 E 约 1.4463 毫开，
 原余隙下界 −0.428 纳米。逐支路仅剩中杆受力，右间隙范围
 [1.3528,2.6474] 纳米。设计比较仍取 0.5 纳米，正则与运算假设同前。
+
+### Installed joint snapshot / 安装版联合快照
+
+```sh
+os-physics examples/axial_snapshot.json --fields branch,compression_N,clearance_m,sets
+```
+
+Use the crosshead, rod and local spring parameters of axial_bank_cycle.
+For each vertex supply the absolute rod means of U=T exp(−βF) in K
+and unloaded gaps in m in offset order. Here β=α/(volumetric capacity
+times rod area), with compression F positive. All coordinates use
+**one** convex combination of vertices. Add an independent Euclidean
+ball of radius mean_error_K to the mean vector. Derive the transformed
+means from a compatible thermal calculation. A raw thermometer reading
+cannot be substituted directly. The source should explain this evidence.
+
+The branch check uses the smallest gaps, maximum transformed means
+plus the error radius and the supplied true mean ceiling. It applies
+the preceding contraction argument to mean temperatures only. A failed
+check returns resolved_branch=false without force ranges. Otherwise the
+static corner method above takes 3^n combinations across n rods (sum
+over all sets), limited by corner_limit, default 6561. Each surviving
+set gives outer bounds and the top-level intervals enclose their union.
+The synthetic two-vertex case gives 0.2494 to 0.6730 nm right clearance,
+rounded out. Permitting independent combinations of the same gaps and
+mean vectors leaves contact possible in the enclosure. No arithmetic
+error, temperature reconstruction or thermal history is certified.
+
+沿用 axial_bank_cycle 的横梁、杆和接触弹簧参数。各顶点按偏心距顺序
+给出绝对变换温度 U=T exp(−βF) 的杆均值（开）和无载间隙（米），
+β 为热膨胀系数除以体积热容与杆截面积之积，正 F 表示受压。所有
+坐标使用同一组顶点凸组合权重，另给均温向量叠加半径 mean_error_K
+的欧氏误差球。变换均温须来自相容热计算，应在 source 说明依据，
+不能直接代入温度计读数。
+
+由最小间隙、各变换均温上界加误差半径和真实均温上限作收缩检验，
+只覆盖均温静力问题。失败时报 resolved_branch=false，不输出力范围。
+通过后 n 杆共查 3 的 n 次方组角点，corner_limit 默认 6561。
+外层区间覆盖所有保留组合。合成两顶点例右间隙约 0.2494 至 0.6730
+纳米；允许同样的温度和间隙独立组合后，包络内无法排除接触。
+不保证温度重建、热历史或浮点精度。

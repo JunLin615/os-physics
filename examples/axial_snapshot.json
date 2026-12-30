@@ -1,0 +1,50 @@
+{
+  "kind": "axial_snapshot",
+  "source": "Synthetic correlated gap and transformed mean survey",
+  "offset_m": [
+    -0.01,
+    0,
+    0.01
+  ],
+  "area_m2": [
+    0.0001,
+    0.0001,
+    0.0001
+  ],
+  "support_N_m": 400000000.0,
+  "torsion_Nm_rad": 10000,
+  "length_m": 0.02,
+  "E_Pa": 70000000000.0,
+  "alpha_per_K": 2e-05,
+  "capacity_J_m3K": 1000000.0,
+  "stiffness_N_m3": 5000000000000.0,
+  "initial_K": 300,
+  "mean_error_K": 0.0005,
+  "branch_ceiling_K": 321,
+  "vertices": [
+    {
+      "mean_U_K": [
+        304.2,
+        305.57,
+        305.18
+      ],
+      "gap_m": [
+        1.992e-06,
+        1.992e-06,
+        1.992e-06
+      ]
+    },
+    {
+      "mean_U_K": [
+        304.24,
+        305.61,
+        305.22
+      ],
+      "gap_m": [
+        2.008e-06,
+        2.008e-06,
+        2.008e-06
+      ]
+    }
+  ]
+}
