@@ -2258,3 +2258,76 @@ point or mechanical feedback error is included. This integrated bound
 does not establish local positivity.
 三档中仅 128 项在只计 y 向截断时排除零。未计时间、几何、浮点及
 力学反馈误差。累计读数的界不能证明局部非负。
+
+### A continuous check on the sign / 连续时空核对符号
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_continuous test_partner_cosine test_partner_tail test_partner_normal
+for n in 64 256 1024; do
+    python -Werror -m benchmarks.shoe_partner_continuous --panels "$n"
+done
+```
+
+Keep the synthetic uniform translation above, equal diffusivities D,
+half-space shoe and thin sheet. Use reflecting edges throughout the
+continuous y interval. For a unit surface impulse on either body write
+Kᵢ for the map taking a future weight to its integral over later overlap
+against the surface heat kernel times h. In the shoe frame the observation
+interval is [u,L], on the sheet [0,L−u], where u=d−vt. Both maps are
+positive. Over remaining time a their summed gain is at most
+
+    g(a) = h (2√(a/(π k Cᵥ)) + a/1000),    g(1 ms) ≈ 0.122838.
+
+An exchange removes heat from the shoe and adds it to the sheet. The
+weight W of one joule exchanged, including its effect on future exchange,
+therefore satisfies W = 1 − (Kₛ + Kₚ)W at the two coincident points.
+This contraction preserves [0,1]. Hence W ≥ 1−g(a). Apply K once to
+that lower bound to bound W from above. For any exchange location and
+lag r the retained fraction on either surface is at least
+
+    ½ [erf((L−d)/√(4Dr)) + erf(vr/√(4Dr))].
+
+Indeed, unfold the insulated edge to [u,2L−u] on the shoe or
+[−(L−u),L−u] on the sheet. The two distances to those endpoints are at
+least L−d and vr in either order. Integrate this lower fraction over
+complete lag panels with weight 1−g(1 ms) to obtain the upper W used here.
+
+The extra deposited strip has offset from the moving edge between Y
+and 2Y, with Y the yield displacement. Its shoe coordinate is at most d.
+At lag r its distances to the unfolded endpoints are at least Y+vr and
+2(L−d)+vt where t is the observation time. For an upper fraction discard
+at least the free Gaussian mass in [0,u]. On the sheet the nearer endpoint
+is at least L−u−2Y away when positive. Bound these Gaussian probabilities
+over each source-time and √r rectangle. Integrate the ramp and constant
+input separately, using exact normal kernel masses. Rectangles crossing
+the end contribute zero to the lower integral and their full upper weight
+to the upper integral. Integrate KₛW against shoe deposition and subtract
+KₚW against sheet deposition. This uses no time collocation or cosine cut.
+
+| Panels per axis 每轴分段 | Lower 下界 nJ | Upper 上界 nJ |
+|---:|---:|---:|
+| 64 | 44.208 | 49.445 |
+| 256 | 45.868 | 47.799 |
+| 1024 | 46.317 | 47.355 |
+
+For the default 2 mm stroke and share 0.8723134332533325, the previous
+128-mode, 512-bin value 45.0008 nJ is low by about 1.32–2.36 nJ including
+both discretizations. The sign survives. The inequalities assume real
+arithmetic. Floating evaluation lacks directed rounding. This comparison
+does not separate temporal and spatial effects or cover rocking motion.
+
+同一合成匀速平移、半空间垫块与薄板，横向绝热。K 表示单位面脉冲在未来
+重叠区按换热系数和给定权重的响应积分。换热在垫块扣热、在平板加热，
+故累计换热权重满足 W = 1 − (Kₛ + Kₚ)W。该映射保持 [0,1] 且收缩，
+余时 a 内 W 至少为 1−g(a)。对任一换热点，滞后 r 时把绝热边展开一次，
+至区间两端的距离分别至少为 L−d 和 vr。由上式高斯质量下界乘
+1−g(1 ms)，仅计完整滞后格即可限制 W 上界。
+
+新增热带至移动边缘相距 Y 至 2Y。垫块展开后两端距离至少 Y+vr 和
+2(L−d)+vt，另扣自由高斯落入 [0,u] 的质量来约束保留率上界。平板用
+L−u−2Y 的正部作距离下界。按源时刻和滞后平方根分格，解析积分起滑
+斜坡、恒定热源及法向核，跨终点格下界不计、上界全计。两侧分别积分
+KₛW 与 KₚW 后相减。默认行程与分热份额下，原 128 模态 512 段低估约
+1.32 至 2.36 nJ，方向保留。此差额含两种离散影响，未分项；按实数
+推导，浮点计算未作外向舍入，不外推至摇摆路径。
