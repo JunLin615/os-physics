@@ -3923,3 +3923,43 @@ apply to pure stress work only.
 
 三阶每毫秒两步，三窗选中 200、100、20 每秒。z 半径缩至 2.678、
 14.777、34.1815 µm，末窗仍跨 −6.14 至 +62.22 µm。此处只用纯应力余功。
+
+### Weighted body-force residual / 体力余功加权
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_exact_residual --average --airy 2 --coupled --mass-order 2
+python -Werror -m benchmarks.base_probe_exact_residual --average --airy 2 --coupled
+```
+
+The isotropic calculation now compares shifted bounds too. When part of
+the residual is a body force, keep the factor (1+200000/x) in the squared
+norm. At each shift σ test the cubic
+
+    G k a b (b+k a+k²) − 20000 x(x+200000)(k+a)
+
+for nonnegativity for all x≥0. Require a positive leading coefficient
+A and nonnegative constant D. With B,C the quadratic and linear
+coefficients and Δ=B²−3AC, an interior minimum needs testing only
+when Δ>0 and −B+√Δ>0. Its sign equals that of
+2B³−9ABC+27A²D−2Δ^(3/2). Check the sign before squaring the comparison
+to use rational arithmetic throughout. At σ=0 this recovers 5000/s.
+
+With --mass-order 2, the best listed shifts are 200 and 75 per second.
+Their squared gain bounds are 71 and 225 per second. The respective
+radii are 9.410 and 196.003 µm. Both signs remain unresolved.
+
+各向同性算例也加入加权比较。余功含体力时，平方积分保留
+(1+200000/x) 因子。对每一档 σ，要求上方三次式在非负半轴上非负。
+首项系数 A 为正，常数项 D 非负。二次和一次系数为 B、C，依上式检查
+内部极小值，先判断符号再平方，全程用有理数。σ=0 时恢复 5000 每秒。
+--mass-order 2 的两窗分别选中 200、75 每秒，平方积分界为 71、225
+每秒，半径为 9.410、196.003 µm，仍均不能定号。
+
+Without body-force sharing the two radii are 10.165 and 134.184 µm.
+The mixed calculation tightens only the first window. The pure stress
+calculation still uses the simpler quadratic bound with x/b≤1, so these
+differences include changes in both work and gain estimation.
+
+不分给体力时两窗半径为 10.165 和 134.184 µm。混合算例仅首窗变窄。
+纯应力计算沿用 x/b≤1 的二次式简化，差异同时包含余功及增益估计变化。
