@@ -14,6 +14,7 @@ from .panel_fraction_readout import CHANNELS, constraints
 from .panel_followup import direct_rise
 from .panel_heater_spill import bead_compliance, spill_cost
 from .panel_many import dot, optimize
+from .panel_sample_design import indispensable
 
 
 @lru_cache(maxsize=128)
@@ -279,7 +280,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
           calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None,
           causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.,
-          direct_decay=False, spill_fraction=0.):
+          direct_decay=False, spill_fraction=0., sample_design=False):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -329,6 +330,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
         raise ValueError("nonnegative finite clock drift requires causal costs")
     if not 0 <= spill_fraction <= 1 or (spill_fraction and not causal):
         raise ValueError("spill fraction in [0,1] requires causal costs")
+    if sample_design and (fraction_allowance is None or not causal):
+        raise ValueError("sample design requires fixed split radius and causal costs")
     if direct_decay and not causal:
         raise ValueError("direct decay requires causal costs")
     if log_time and not shared_clock:
@@ -534,6 +537,9 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                 minimum_outer_radius=_range([boundary[-1]]),
                                 exact_radius=str(boundary[-1]),
                                 below_boundary=F(fraction_allowance) < boundary[-1])
+                        if sample_design:
+                            local["sample_design"] = indispensable(
+                                relaxed, split_rows, p["times_s"], fraction_allowance)
                     result["neighborhood"]["causal"] = local
         if fraction_allowance is not None:
             if "minimum_pulse_radius_K" not in result:
@@ -561,6 +567,8 @@ if __name__ == "__main__":
                    help="also bound calibration changes by static energy and relative time")
     p.add_argument("--shared-clock", action="store_true",
                    help="also propagate the follow-up clock radius through calibration")
+    p.add_argument("--sample-design", action="store_true",
+                   help="check whether indispensable pulse samples suffice for separation")
     p.add_argument("--spill-fraction", type=float, default=0.,
                    help="fraction of direct heater power possibly delivered to the contact patch")
     p.add_argument("--direct-decay", action="store_true",
@@ -613,5 +621,5 @@ if __name__ == "__main__":
                                    causal=args.causal, clock_rate=args.clock_rate,
                                    shared_clock=args.shared_clock, log_time=args.log_time,
                                    clock_drift=args.clock_drift, direct_decay=args.direct_decay,
-                                   spill_fraction=args.spill_fraction),
+                                   spill_fraction=args.spill_fraction, sample_design=args.sample_design),
                              allow_nan=False))
