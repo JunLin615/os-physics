@@ -18,6 +18,8 @@ class ConfluentTime(unittest.TestCase):
             actual = ramp(ctx, ctx.mpf(4), ctx.mpf(c), ctx.one/lag)
             self.assertLess(abs(actual(ctx.one)-ctx.expm(system)[3, 5]), ctx.mpf("1e-45"))
             self.assertEqual(actual(-1), 0.)
+            step = ramp(ctx, ctx.mpf(4), ctx.mpf(c), ctx.one/lag, step=True)
+            self.assertLess(abs(step(ctx.one)-ctx.expm(system)[3, 4]), ctx.mpf("1e-45"))
 
     def test_witness(self):
         row = study(1, offsets=(0., .07), digits=30, per_ms=10)

@@ -11,8 +11,8 @@ from .base_probe_ritz_clock import histories, ticks
 from .base_sync import _propagate
 
 
-def ramp(ctx, square, decay, tau):
-    """Integrated filtered unit ramp, allowing coincident oscillator and lag poles."""
+def ramp(ctx, square, decay, tau, *, step=False):
+    """Integrated filtered unit ramp or step, allowing coincident oscillator and lag poles."""
     if square <= 0 or decay < 0 or tau <= 0:
         raise ValueError("require positive square and lag, nonnegative decay")
     disc = decay**2-4*square
@@ -23,7 +23,7 @@ def ramp(ctx, square, decay, tau):
         roots = [lag, -decay-lag]
     else:
         roots = [fast, fast if disc == 0 else square/fast]
-    poles = [ctx.zero]*3+[lag]+roots
+    poles = [ctx.zero]*(2 if step else 3)+[lag]+roots
     terms = []
     for pole in dict.fromkeys(poles):
         # Remove all copies of this pole, then expand each remaining
@@ -51,18 +51,21 @@ def ramp(ctx, square, decay, tau):
     return evaluate
 
 
-def reference(square, projection, force, times, tau, samples, digits):
+def reference(square, projection, force, times, tau, samples, digits, *, decay=None):
     ctx = mp.clone()
     ctx.dps = digits
-    if np.any(force[0]):
-        raise ValueError("zero initial drive required")
     knots = list(map(ctx.mpf, times))
     lags = [[ctx.mpf(x)-k for k in knots[:-1]] for x in samples]
     unique = set(t for row in lags for t in row)
     areas = [ctx.zero]*len(samples)
-    for lam, weight, f in zip(square, projection, force.T, strict=True):
+    for j, (lam, weight, f) in enumerate(zip(square, projection, force.T, strict=True)):
         s = ctx.mpf(lam)
-        response = ramp(ctx, s, 20+ctx.mpf(".0001")*s, ctx.mpf(tau))
+        damping = 20+ctx.mpf(".0001")*s if decay is None else ctx.mpf(decay[j])
+        response = ramp(ctx, s, damping, ctx.mpf(tau))
+        if f[0]:
+            step = ramp(ctx, s, damping, ctx.mpf(tau), step=True)
+            for i, row in enumerate(lags):
+                areas[i] += ctx.mpf(weight)*ctx.mpf(f[0])*step(row[0])
         values = {t: response(t) for t in unique}
         slopes = [(ctx.mpf(b)-ctx.mpf(a))/(end-start) for a, b, start, end in
                   zip(f[:-1], f[1:], knots[:-1], knots[1:], strict=True)]

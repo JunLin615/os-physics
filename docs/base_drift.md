@@ -3607,3 +3607,62 @@ remainder_m。将修正加到 predicted_m 一次，精确运算下同网格全�
 合成 288 阶保留 172 阶，首窗 z 向全模态减保留值 −0.035984 nm，
 修正 −0.035552 nm，余量 0.067126 nm。原余量 8.342654 nm。
 未界定连续体或设备误差。
+
+### Filtered tail on a held-out mesh / 新网格留出与滤后尾项
+
+[Protocol before computation · 计算前登记](https://github.com/JunLin615/os-physics/issues/94#issuecomment-8213881794)
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_gate_holdout
+python -Werror -m benchmarks.base_probe_gate_holdout --digits 80
+for n in reduced full; do
+  python -m benchmarks.base_probe_gate_holdout --emit "$n" | os-physics --analysis base_history - --fields count,relative_probes
+done
+```
+
+For a lagged tail_correction, use lag_correction_m and lag_remainder_m
+as an alternative pair, never adding both corrections. For one free term
+q starting at c<b, let r=−(q′+dq)/ω², s=−(q+dr)/ω². Then r′=q, s′=r,
+and the energy estimate gives |s|≤S=B hypot(1−(d/ω)²,d/ω)/ω².
+For a gate [a,b] the lag weights q(t) by
+K(t)=exp(−max(a−t,0)/τ) [1−exp(−(b−max(t,a))/τ)] up to b.
+Integrating twice by parts keeps −K(c)r(c)+K′(c+)s(c) as a signed
+area correction. Bound the closing term by S/τ, plus S/τ at the
+opening slope jump only if c<a. Integrating |K″| over the smooth
+pieces adds at most S(2K(a)−K(c))/τ before opening (c<a), or
+SK(c)/τ otherwise. Per knot and mode, keep this pair only if the
+radius improves. Include the signed projection and divide by width.
+
+For a synthetic P1 mesh (5,3,2) retain 120 of 180 modes. Use the
+nonzero initial drive and −65 nm sensor initialization in the protocol.
+The independently evaluated time response uses step and ramp pole
+residues with the same binary64 modal data. Its maximum discrepancy
+was 1.28×10⁻²⁰ m or less at 60 and 80 digits. The last two windows end
+at the next binary64 time. The following table uses pm.
+
+| Window / 窗 ms | Full minus retained / 差 | Affine radius / 原余量 | Lag radius / 新余量 | Full minus lag corrected / 修正后残差 |
+|---|---:|---:|---:|---:|
+| 0–4 | 5.676 | 326.667 | 17.583 | −0.0367 |
+| 2–8 | 1.752 | 393.668 | 32.099 | +0.0918 |
+| 8–25 | 1.802 | 144.618 | 18.062 | −0.0106 |
+| 4–next | 0.990 | 3414.696 | 3414.696 | +1.6201 |
+| 20–next | 0.283 | 4286.731 | 4286.731 | −0.0088 |
+
+Both pairs cover all five differences. The second residual grows in
+magnitude despite a smaller radius. Neither pair resolves any sign.
+This holdout is consumed. The time check does not bound spatial or
+floating-point error.
+
+有滞后时另返 lag_correction_m 和 lag_remainder_m，两组修正任选一组，
+不可叠加。自由项 q 起于 c<b。取上式两次原函数 r、s，能量界给出 |s|≤S。
+对滞后窗核 K 分部积分两次，保留起点有符号面积项 −K(c)r(c)+K′(c+)s(c)。
+闭窗项上界 S/τ，若 c<a 再计开窗斜率跳变 S/τ。各光滑段 |K″| 积分的
+贡献上界在 c<a 时为 S(2K(a)−K(c))/τ，其余为 SK(c)/τ。逐节点逐模态
+仅在余量变小时采用，按投影组合并除以窗宽。
+
+合成 P1 网格 (5,3,2)，180 阶保留 120 阶，按预登记使用非零初始激励和
+−65 nm 示值初值。固定双精度模态数据，独立阶跃、斜坡留数法在 60 与
+80 位下最大差均不超过 1.28×10⁻²⁰ m。表中单位 pm，末两窗截止于下一
+双精度时刻。两组均覆盖五窗，第二窗虽缩小余量，实际残差绝对值反而
+增大。均不能定符号。留出已使用，时域核查未界定空间或舍入误差。
