@@ -2440,3 +2440,27 @@ fixed-tangent samples, with no guarantee between frequencies or meshes.
 +47.46 变到 −637.92 nm/N，交互差模 713.08 nm/N，10 kHz 仅 0.173。
 细格 20 kHz 损耗线性化遗漏 287.26 nm/N。可复核两次直接求解和模态误差。
 限合成固定切线样点，不外推至频带或连续域。
+
+### Retry a coupled step on a local heat miss / 节点换热越界后重新耦合
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m benchmarks.fixture_live --density 2700 --steps 2 --plane 1 --layers 1 --mechanical-layers 1 --duration-s 6e-6 --heat-depth 7 --cut-order 12 --heat-space-order 4 --front-depth 3 --max-front-depth 6 --local-heat
+```
+
+With a maximum front depth, check total and each nodal exchange before
+committing a converged trial. On a miss, increase front subdivision by
+one, rebuild the moving Robin operator and solve again from the last
+accepted state. The trial only supplies a predictor. Each step starts at
+the requested initial depth. See front_checks for rejected trials.
+Depth exhaustion, inverted bounds or iteration failure leave the step
+unresolved. Both capacity models above retry 3 → 4 twice. In the
+single-step control in test_fixture_retry the total is inside at depth
+2 while node 21 is outside. A pass indicates consistency with the
+interpolated path intervals. Loose intervals can miss errors.
+
+设置最大前沿深度后，每次收敛试算提交前核对总量和各节点换热量。越界则
+前沿细分加一级，重建移动 Robin 算子，从上次已接受状态重新耦合。试算值
+仅供预测。每步从指定初始深度开始，front_checks 保留拒绝记录。深度耗尽、
+区间倒置或迭代失败均为未决。上例两种热容各两步均从 3 加到 4。
+test_fixture_retry 单步对照在深度 2 总量入界，但 21 号节点越界。
+仅核对插值轨迹区间的一致性，区间过宽仍可能漏检。
