@@ -20,6 +20,8 @@ def _samples(rows, yz, fronts, level):
         rule = Traction(yz, np.array(rows[0]["local_faces"]), fronts, level, rows[0]["mu"], 1e12)
         records = [row["partner"] for row in rows]
         for record in records:
+            if "resident" in record:
+                raise ValueError("thermal replay requires the same mechanical quadrature")
             if (not np.array_equal(record.get("shoe_shape"), rule.N)
                     or not np.array_equal(record.get("area_m2"), rule.weight)):
                 raise ValueError("thermal points must match moving mechanical samples")

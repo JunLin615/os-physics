@@ -498,3 +498,40 @@ unit square tests the extra unloading travel analytically.
 覆盖段各八等分，末剪应力均近 (−353121,−535) Pa，重入后单位面积功
 却分别为 4.34182、4.20208 J/m²。两种假设均未计释放与重新贴合热，
 无实测依据。平移单位正方形提供额外卸载行程的解析对照。
+
+## Rebalance shear on the common footprint · 共同覆盖区剪力重平衡
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_partner_resident
+python -Werror -m unittest test_partner_resident
+```
+
+On a clipped-partner stroke set resident_level to zero or higher. At
+each equilibrium iteration rebuild the common footprint of the current
+trial geometry with all previous saved states. Clip by current pressure.
+Replay the shear law at each new material sample. Use the shoe and
+current partner shapes to distribute equal and opposite shear. Pressure
+is linear on each patch so the degree-two rule integrates its resultant
+exactly for that discrete chart. The remaining area retains normal load
+with zero shear as an explicit sensitivity case. Read omitted_cap_N
+for the local Coulomb budget left out of this force evaluation.
+
+在裁切配对的 stroke 设置非负 resident_level。每轮平衡以试探几何与全部
+前序保存状态重建共同覆盖区，按当前正压裁切。在新材料积分点逐一回放
+剪切律，两侧反向力分别按垫块与当前配对形函数分配。每片压力为线性，
+二次规则精确积分该离散图上的压紧合力。其余面积保留正压、剪力取零
+作为显式敏感性工况。omitted_cap_N 给出该次力计算未计入的库仑额度。
+
+With 348 points on return the compression is 38.99759 N and y force
+−7.73795 N. The resultant margin is 0.06155863 N, of which 0.06155846 N
+corresponds to omitted history. Neither this margin nor the 87-point
+comparison certifies accuracy. The original 12 points remain diagnostic.
+Replaying their heat as if they were the new force rule is rejected.
+Interior exits between covered saves and the response to actual reentry
+shear remain unresolved.
+
+回程 348 点得压紧力 38.99759 N、y 力 −7.73795 N。合量余量
+0.06155863 N，其中 0.06155846 N 对应缺失历史。余量及 87 点对照均
+不足以确认精度。原 12 点仅供诊断，拒绝将原采样热量当作新规则结果。
+两覆盖保存点间的移出以及实际重入剪力反馈仍未决。

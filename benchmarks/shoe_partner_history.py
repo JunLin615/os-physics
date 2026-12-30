@@ -80,11 +80,11 @@ def audit(rows, level=0):
                 original_margin_N=rows[-1]["cap_margin_N"])
 
 
-def crossing():
+def crossing(resident_level=None):
     return stroke([0., 20e-6, 0.], entry=True, ramp=True, level=0,
                   force_fronts=[[-.001, .999, -1.001, -.001]], sample_normal=True,
                   platen=dict(E_Pa=7e9), rock_rad=[-2e-5, 2e-5, -2e-5],
-                  lifts_m=[-.5e-6]*3, repartner=True, clip_partner=True)
+                  lifts_m=[-.5e-6]*3, repartner=True, clip_partner=True, resident_level=resident_level)
 
 
 if __name__ == "__main__":

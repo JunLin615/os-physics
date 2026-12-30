@@ -37,6 +37,13 @@ class Traction:
         self.k = stiffness
         self.old = None
 
+    @classmethod
+    def from_samples(cls, N, weight, mu, stiffness):
+        """Use an internal quadrature rule already clipped to active contact."""
+        law = cls.__new__(cls)
+        law.N, law.weight, law.mu, law.k, law.old = N, weight, mu, stiffness, None
+        return law
+
     def evaluate(self, pressure, trial, *, commit=False):
         p = self.N @ pressure
         t = self.N @ trial
