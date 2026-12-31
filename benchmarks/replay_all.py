@@ -26,6 +26,8 @@ def fixtures(generate):
     models.update(
         return_ports=(study("return_ports"), "combined/collected_W/0", "W"),
         etalon=(study("etalon"), "absorbed_W", "W"),
+        parallel_cycle=(study("parallel_cycle"), "steps/0/port_in_m3/0", "m3"),
+        stage_cycles=(study("stage_cycles"), "last/motion/samples/1/pose_m_rad/0/0", "m"),
         line_cycle=(study("line_cycle"), "steps/0/liquid_m3", "m3"),
         partition_history=(study("partition_history"), "totals/after_J", "J"),
         follower_wear=(study("follower_wear"), "history/0/cuts/shoe/removed_m3", "m3"),

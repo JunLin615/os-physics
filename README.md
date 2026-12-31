@@ -3309,3 +3309,26 @@ whole accepted thermal steps.
 温度、试算温度、时间和迭代序号。保持环境和版本不变。示例第一页
 未接受时间步，再迭代两次完成，吸收约 20.358 µJ。原收敛门槛和步内
 迭代上限跨页有效。分段库仍以整步提交。
+
+### Replay parallel cooling and stage cycles / 并联冷却与周期台体回放
+
+```sh
+os-physics --run-example analysis/parallel_cycle --fields steps/0/port_in_m3/0
+os-physics --run-example analysis/stage_cycles --fields last/motion/samples/1/pose_m_rad/0/0
+```
+
+Both synthetic cases support project.record and project.replay. See
+[parallel cooling](docs/parallel_cycle.md) for the compiled common solid
+and full-pipe manifold assumptions. The [stage](docs/stage_stack.md)
+analysis keeps each comparison and the last trajectory. For an unresolved
+run, pass checkpoint with a larger total max_cycles. This carries the
+previous phase samples, event sequence, controller queue and passing
+streak across calls. Use stage_cycles.stream with save=True to obtain
+the same checkpoint at any unconfirmed cycle. Keep the case, runtime
+and criteria fixed. A physical restart alone begins a fresh streak.
+
+两个合成例均支持项目记录与复算。并联例用已编译的共固体与满管集管。
+台体分析保留各周期对照与末周期完整轨迹。未确认时将 checkpoint 传回，
+增大全程上限 max_cycles，工况、环境和判据不变。与单独使用物理
+restart 不同，断点延续同相位样点、事件、控制器队列及连续通过次数。
+stream 设 save=True 可在任一尚未确认周期保留断点。

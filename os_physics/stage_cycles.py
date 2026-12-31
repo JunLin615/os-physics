@@ -1,5 +1,7 @@
 """Compare repeated full stage trajectories at matching command phases."""
 from copy import deepcopy
+import hashlib
+import json
 
 import numpy as np
 
@@ -40,7 +42,7 @@ def _maximum(a, b):
 
 
 def stream(job, *, limits, max_cycles, confirmations, event_tolerance_s,
-           queue_tolerance_N=None, restart=None):
+           queue_tolerance_N=None, restart=None, checkpoint=None, save=False):
     """Yield each solved cycle and sampled repeatability audit until confirmed or exhausted."""
     from . import solve
 
@@ -78,7 +80,23 @@ def stream(job, *, limits, max_cycles, confirmations, event_tolerance_s,
 
     origin = times[0] if restart is None else restart["boundary"]["time_s"]
     previous, streak = None, 0
-    for cycle in range(1,max_cycles+1):
+    first = 1
+    if save or checkpoint is not None:
+        def digest(value):
+            raw = json.dumps(value,sort_keys=True,allow_nan=False,separators=(",",":"))
+            return hashlib.sha256(raw.encode()).hexdigest()
+        key = digest([job,limits,confirmations,event_tol,queue_tolerance_N])
+        if checkpoint is not None:
+            state = checkpoint["state"]
+            if (restart is not None or key!=state["request"] or digest(state)!=checkpoint["digest"]
+                    or state["streak"]>=confirmations or state["cycle"]>=max_cycles):
+                raise ValueError("check cycle checkpoint, criteria and remaining cycles")
+            first,origin = state["cycle"]+1,state["origin"]
+            restart,streak = state["restart"],state["streak"]
+            previous = ({k:np.asarray(v) for k,v in state["fields"].items()},
+                        [(name,tuple(event)) for name,event in state["events"]],
+                        np.asarray(state["phase"]),np.asarray(state["queue"]) if sampled else None)
+    for cycle in range(first,max_cycles+1):
         start = origin+(cycle-1)*period
         motion["times_s"] = (start+(times-times[0])).tolist()
         motion["times_s"][-1] = float(origin+cycle*period)
@@ -111,6 +129,24 @@ def stream(job, *, limits, max_cycles, confirmations, event_tolerance_s,
             streak = streak+1 if passed else 0
         previous = fields, sequence, phase, queue
         confirmed = streak >= confirmations
-        yield dict(cycle=cycle, comparison=check, consecutive=streak, confirmed=confirmed, result=result)
+        record = dict(cycle=cycle, comparison=check, consecutive=streak, confirmed=confirmed, result=result)
+        if save and not confirmed:
+            state = dict(request=key,restart=deepcopy(restart),origin=float(origin),streak=streak,
+                         cycle=cycle,fields={k:v.tolist() for k,v in fields.items()},
+                         events=sequence,phase=phase.tolist(),queue=queue.tolist() if sampled else None)
+            record["checkpoint"] = dict(state=state,digest=digest(state))
+        yield record
         if confirmed:
             break
+
+
+def solve(job, *, limits, max_cycles, confirmations, event_tolerance_s,
+          queue_tolerance_N=None, checkpoint=None):
+    """Keep the last full cycle, compact earlier comparisons and a continuation if unresolved."""
+    comparisons = []
+    for row in stream(job,limits=limits,max_cycles=max_cycles,confirmations=confirmations,
+                      event_tolerance_s=event_tolerance_s,queue_tolerance_N=queue_tolerance_N,
+                      checkpoint=checkpoint,save=True):
+        comparisons.append({k:row[k] for k in ("cycle","comparison","consecutive","confirmed")})
+    return dict(comparisons=comparisons,confirmed=row["confirmed"],last=row["result"],
+                checkpoint=row.get("checkpoint"))
