@@ -2402,3 +2402,35 @@ hot first reflection to two modes and recombines their complex amplitudes.
 停止返回光学面。此时下游绑定会失败，单算脉冲查看诊断。合成固定光束
 20 微秒内读数约 (−5.0124, 8.9674) 微弧度，每面漏光 20 纳焦。
 限小角度和采样信号线性插值。另例将热态入口首反射分到两端口后相干合束。
+
+### Change exposure windows after a long pulse / 长脉冲存档后改曝光窗
+
+```python
+import json
+from os_physics import examples, project, segment_store
+job = examples.load("workflow/hot_readout")
+mount = project.run(job["inputs"]["mount"], "import_contact")
+segment_store.create("tagged.db", mount["pulse"], analysis="solid_pulse",
+                     source="synthetic", revision="local")
+segment_store.advance("tagged.db", revision="local")
+camera = job["steps"][-1]["case"]
+with open("camera.json", "x") as out:
+    json.dump(camera, out)
+print(segment_store.expose("tagged.db", camera, near="optic", far="reference")["exposures"])
+```
+
+Edit exposures in camera.json and run
+`python -m os_physics.segment_store expose tagged.db camera.json --near optic --far reference`.
+Use unbound ray_monitor inputs with a spot and optional target_rad and
+limit_rad in criteria. Name an optional opaque surface with --opaque.
+Read and check the prefix through the last shutter. Recompute both rigid
+and full signals only in overlapping intervals. Integrate piecewise linear
+photocurrent, first moments and power independently per plane. Summation
+order differs from the in-memory path. Memory scales with one segment and
+window count. A displacement projection in an intersected segment, a
+branch violation in the prefix or missing coverage prevents exposure.
+
+改 camera.json 中的曝光窗，近远面可异步，可另指定遮光面。用未绑定的光斑
+输入，criteria 可给目标和限值。逐段校验至最后关窗，只对交叠段重追全场和
+刚体信号。分别积分电流、一阶矩和功率，分段线性，求和顺序与整段法不同。
+内存随单段和窗数增长。交叠段有位移投影跳变、此前分支失效或时间不足时报错。
