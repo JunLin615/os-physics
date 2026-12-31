@@ -122,14 +122,20 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
     if slug_state is not None:
         for i in dry:
             rates[i] += network["bypass"][i]
-    ports = {i: network["same_port"][i] for i in dry if network.get("same_port")
-             and network["same_port"][i] is not None}
+    from ._manifold_jets import Lanes
+    ports = {i:a for i,a in enumerate(network.get("same_port", []))
+             if a and (i in dry or "lane_fraction" in a)}
+    lanes = Lanes(ports, taps, tanks)
+    shared = {i:a for i,a in ports.items() if "lane_fraction" not in a}
 
     def vent_rates(q):
         if not ports:
             return rates
         result = rates.copy()
-        for i,port in ports.items():
+        for i in dry:
+            if i not in ports:
+                continue
+            port = ports[i]
             fraction = min(max(0., -B[i]@q)/port["seal_flow_m3_s"], 1.)
             result[i] -= fraction*network["bypass"][i]
         return result
@@ -155,20 +161,33 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
 
     def flow(y, p, diagnostic=False):
         drive = drive_head(y,p)
+        if lanes.items:
+            drive += lanes.offset(B@y[:n])
         active = G.copy()
         while True:
             mobility_matrix = rates_for(active)
             q = mobility_matrix@drive
+            if lanes.items:
+                q = lanes.solve(q, mobility_matrix)
             # A shared dry nozzle spends rho*v²/2 on the incoming jet.
             # With two exposed tanks the through legs are already closed,
             # so the two scalar corrections are independent.
             drops = np.zeros(2)
-            for i,port in ports.items():
+            for i,port in shared.items():
                 free = -B[i]@q
                 if free > 0.:
                     response = mobility_matrix@B[i]
                     coeff = .5*port["density_kg_m3"]/port["area_m2"]**2
                     rate = 2*free/(1+np.sqrt(1+4*coeff*(B[i]@response)*free))
+                    if lanes.items:
+                        # Nonlinear velocity heads on the opposite wet port
+                        # change this shared nozzle's incremental response.
+                        root = brentq(lambda d: d-coeff*max(0., -B[i]@lanes.solve(
+                            mobility_matrix@drive+response*d,mobility_matrix))**2,
+                            0.,coeff*free**2*(1+1e-12))
+                        q = lanes.solve(mobility_matrix@drive+response*root,mobility_matrix)
+                        drops[i] = root
+                        continue
                     drops[i] = coeff*rate**2
                     q += response*drops[i]
             if count:
@@ -330,12 +349,16 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
         for node, weight in zip(nodes, weights):
             t = lo+half*(1+node)
             q = velocity(t)
-            for i,port in ports.items():
+            for i,port in shared.items():
                 rate = max(0., -B[i]@q)
                 speed = rate/port["area_m2"]
                 momentum = half*weight*port["density_kg_m3"]*rate*speed
                 jet_impulse[i] += momentum
                 jet_heat[i] += .5*momentum*speed
+            if lanes.items:
+                sample = sol.sol(t)
+                _, pressure, temperature, _ = state(sample)
+                lanes.accumulate(half*weight,q,B@sample[:n],pressure,temperature)
             if ports:
                 vent_time += half*weight*vent_rates(q)[:2]
             if count:
@@ -346,6 +369,10 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
             losses[base:] += half*weight*drag*q[base:]**2
             common += half*weight*.5*header*(B@q)**2
     audit.update(header_J=common.tolist(), evaluations=sol.nfev)
+    if lanes.items:
+        jet_heat += lanes.heat
+        jet_impulse += lanes.impact
+        audit.update(lanes.report())
     if ports:
         audit.update(same_port_returns=list(ports),jet_heat_J=jet_heat.tolist(),
                      jet_impulse_N_s=jet_impulse.tolist(),
@@ -405,7 +432,7 @@ def potential(tank):
     return tank["hydro_Pa_m"]*moment
 
 
-def refill(tank, out, new, feed, flux, dt, cv, work, return_layer, stratify):
+def refill(tank, out, new, feed, flux, dt, cv, work, return_layer, stratify, plume=None):
     """Withdraw from the lower layer then deposit all returns at the top."""
     v = tank["liquid_m3"]
     old = potential(tank)
@@ -413,7 +440,7 @@ def refill(tank, out, new, feed, flux, dt, cv, work, return_layer, stratify):
     if "lower_m3" in tank:
         if out:
             stratify(tank, v-out, out, out*feed, 0., cv)
-        mixing = return_layer(tank, new, min(0., v-out-new), flux-out*feed, dt, cv, stratify)
+        mixing = return_layer(tank, new, min(0., v-out-new), flux-out*feed, dt, cv, stratify, plume)
     else:
         tank.update(liquid_m3=new, temperature_K=(v*tank["temperature_K"]-flux)/new)
     # Return the difference between frozen hydrostatic work and actual

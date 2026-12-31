@@ -3333,6 +3333,42 @@ and criteria fixed. A physical restart alone begins a fresh streak.
 restart 不同，断点延续同相位样点、事件、控制器队列及连续通过次数。
 stream 设 save=True 可在任一尚未确认周期保留断点。
 
+### Shared wet pickup and plunging return / 同口双向交换和落水射流
+
+Extend a same_port entry below with lane_fraction (positive area shares
+per branch summing to one), mix_area_m2 (total downstream plume area at
+least the nozzle area), air_ratio (nonnegative limiting air/liquid volume
+ratio) and gas_R_J_kgK (specific gas constant). Example from an installed
+environment with tests on PYTHONPATH, outside the source tree:
+
+~~~sh
+python -c 'from test_manifold_lanes import lanes; import json; print(json.dumps(lanes()))' > lane.json
+python -m os_physics.parallel_cycle lane.json > out.json
+python -m unittest test_manifold_lanes
+~~~
+
+Each lane spends its own velocity head in either direction. Wet flows
+can oppose each other. Withdrawal losses leave the system. A primed
+downcomer recovers lift until exposure. When dry, pump against the lift
+h to the immerse_m3 level and return at v² = (Q/A)² + 2gh. The fall
+share 2gh/v² multiplies air_ratio. Gas captured at tank conditions
+separates immediately without net transfer. At impact momentum flux F,
+a uniform plume occupying its share S of mix_area_m2 can carry mass
+flow √(ρSF). After subtracting jet and gas mass rates, positive excess
+entrains liquid. With overturn_m3_s this replaces jet_entrainment in
+the two-layer exchange. Inspect gas_network for gross lane flows,
+fall_work_J (already in jet_heat_J), launch and impact impulses,
+air_recirculated_kg and plume_exchange_m3. Synthetic, quasi-steady,
+with calibrated spreading and air uptake. No bubble residence or waves.
+
+在下节同口配置中增设各支路正面积份额 lane_fraction（和为一）、总扩散
+面积 mix_area_m2（至少等于口面积）、夹气极限体积比 air_ratio 和气体
+比气体常数 gas_R_J_kgK。湿润时分道双向耗散，抽吸损失外排。露口后
+克服至再浸液位的升程，落差功在回热内只计一次，按落差占冲击动能
+份额夹气并立即脱气。按冲量流和扩散截面扣除气液质量流量后求卷吸，
+配合有限翻混时取代 jet_entrainment。气泡滞留和波动未建模，须标定。
+合成对流例 1 ms 同口抽出约 3.975 µL、回入 3.606 µL。
+
 ### Return through an exposed pickup / 露口后的同口回液
 
 In manifold.slugs set same_port to two entries, each null (separate

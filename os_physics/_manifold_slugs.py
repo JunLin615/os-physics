@@ -60,10 +60,8 @@ def initial(config, columns, capacities):
                 dry=[], bypass=list(bypass), exposure_taps=list(taps))
     if "same_port" in config:
         ports = config["same_port"]
-        if len(ports) != 2 or any(a is not None and (
-                set(a) != {"area_m2", "density_kg_m3", "seal_flow_m3_s"}
-                or not all(0 < x < inf for x in a.values())) for a in ports):
-            raise ValueError("give two same_port nozzles or null with positive area, density and sealing flow")
+        from ._manifold_jets import validate
+        validate(ports, len(columns))
         network["same_port"] = ports
     if "motion" in config:
         from ._manifold_inertia import configure
