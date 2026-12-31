@@ -1,0 +1,578 @@
+{
+  "kind": "mesh_contact",
+  "mount": {
+    "frame": "bench",
+    "bodies": {
+      "hot": {
+        "mesh": {
+          "nodes_m": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.01,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.01,
+              0.0
+            ],
+            [
+              0.01,
+              0.01,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.01
+            ],
+            [
+              0.01,
+              0.0,
+              0.01
+            ],
+            [
+              0.0,
+              0.01,
+              0.01
+            ],
+            [
+              0.01,
+              0.01,
+              0.01
+            ]
+          ],
+          "tetrahedra": [
+            [
+              0,
+              2,
+              6,
+              7
+            ],
+            [
+              0,
+              6,
+              4,
+              7
+            ],
+            [
+              0,
+              4,
+              5,
+              7
+            ],
+            [
+              0,
+              5,
+              1,
+              7
+            ],
+            [
+              0,
+              1,
+              3,
+              7
+            ],
+            [
+              0,
+              3,
+              2,
+              7
+            ]
+          ],
+          "cell_regions": [
+            "pad",
+            "pad",
+            "pad",
+            "pad",
+            "pad",
+            "pad"
+          ],
+          "faces": {
+            "mount": [
+              [
+                6,
+                2,
+                0
+              ],
+              [
+                4,
+                6,
+                0
+              ]
+            ],
+            "joint": [
+              [
+                1,
+                3,
+                7
+              ],
+              [
+                1,
+                7,
+                5
+              ]
+            ]
+          },
+          "frame": "bench"
+        },
+        "fixed_axes": {
+          "mount": [
+            1
+          ]
+        },
+        "foundations": {
+          "mount": {
+            "stiffness_N_m3": 100000000000.0
+          }
+        }
+      },
+      "cold": {
+        "mesh": {
+          "nodes_m": [
+            [
+              0.02,
+              0.01,
+              0.0
+            ],
+            [
+              0.01,
+              0.01,
+              0.0
+            ],
+            [
+              0.02,
+              0.0,
+              0.0
+            ],
+            [
+              0.01,
+              0.0,
+              0.0
+            ],
+            [
+              0.02,
+              0.01,
+              0.01
+            ],
+            [
+              0.01,
+              0.01,
+              0.01
+            ],
+            [
+              0.02,
+              0.0,
+              0.01
+            ],
+            [
+              0.01,
+              0.0,
+              0.01
+            ]
+          ],
+          "tetrahedra": [
+            [
+              0,
+              2,
+              6,
+              7
+            ],
+            [
+              0,
+              6,
+              4,
+              7
+            ],
+            [
+              0,
+              4,
+              5,
+              7
+            ],
+            [
+              0,
+              5,
+              1,
+              7
+            ],
+            [
+              0,
+              1,
+              3,
+              7
+            ],
+            [
+              0,
+              3,
+              2,
+              7
+            ]
+          ],
+          "cell_regions": [
+            "pad",
+            "pad",
+            "pad",
+            "pad",
+            "pad",
+            "pad"
+          ],
+          "faces": {
+            "mount": [
+              [
+                6,
+                2,
+                0
+              ],
+              [
+                4,
+                6,
+                0
+              ]
+            ],
+            "joint": [
+              [
+                1,
+                3,
+                7
+              ],
+              [
+                1,
+                7,
+                5
+              ]
+            ]
+          },
+          "frame": "bench"
+        },
+        "fixed_axes": {
+          "mount": [
+            1
+          ]
+        },
+        "foundations": {
+          "mount": {
+            "stiffness_N_m3": 100000000000.0
+          }
+        }
+      }
+    },
+    "materials": {
+      "pad": {
+        "E_Pa": 1000000000.0,
+        "nu": 0,
+        "rho_kg_m3": 2700,
+        "alpha_per_K": 2e-05
+      }
+    },
+    "pairs": [
+      {
+        "a": [
+          "hot",
+          "joint"
+        ],
+        "b": [
+          "cold",
+          "joint"
+        ],
+        "kn_Pa_m": 100000000000.0,
+        "kt_Pa_m": 10000000000.0,
+        "preload_Pa": 0,
+        "mu": 0.3,
+        "slope_W_KN": 0.01,
+        "background_W_m2K": 100
+      }
+    ],
+    "thermal": {
+      "conductivity_W_mK": {
+        "pad": 10
+      },
+      "reference_K": 300,
+      "times_s": [
+        0,
+        0.001
+      ],
+      "capacity_J_m3K": {
+        "pad": 1000000.0
+      },
+      "initial_K": {
+        "hot": 310,
+        "cold": 300
+      }
+    },
+    "stages": [
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 2
+          }
+        ]
+      }
+    ],
+    "ties": [
+      {
+        "a": [
+          "hot",
+          "mount"
+        ],
+        "b": [
+          "cold",
+          "mount"
+        ],
+        "stiffness_N_m": 10000000.0,
+        "alpha_per_K": 1e-05,
+        "conductance_W_K": 0.02
+      }
+    ],
+    "observations": {
+      "optic": {
+        "face": [
+          "hot",
+          "joint"
+        ],
+        "datum": [
+          "cold",
+          "mount"
+        ]
+      },
+      "reference": {
+        "face": [
+          "cold",
+          "mount"
+        ],
+        "datum": [
+          "hot",
+          "joint"
+        ]
+      }
+    },
+    "baths": [
+      {
+        "face": [
+          "cold",
+          "mount"
+        ],
+        "temperature_K": 295,
+        "conductance_W_m2K": 2000
+      }
+    ]
+  },
+  "stage": 0,
+  "segments": [
+    {
+      "dt_s": 2e-06,
+      "base_m_s2": [
+        0.0,
+        0.0,
+        100.0
+      ],
+      "loads": [
+        {
+          "face": [
+            "hot",
+            "joint"
+          ],
+          "force_N": [
+            0,
+            0.0,
+            0
+          ]
+        }
+      ],
+      "heaters": [
+        {
+          "face": [
+            "hot",
+            "mount"
+          ],
+          "power_W": 2
+        }
+      ]
+    },
+    {
+      "dt_s": 2e-06,
+      "base_m_s2": [
+        0.0,
+        0.0,
+        100.0
+      ],
+      "loads": [
+        {
+          "face": [
+            "hot",
+            "joint"
+          ],
+          "force_N": [
+            -200,
+            0.0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "dt_s": 2e-06,
+      "base_m_s2": [
+        0.0,
+        0.0,
+        100.0
+      ],
+      "loads": [
+        {
+          "face": [
+            "hot",
+            "joint"
+          ],
+          "force_N": [
+            -200,
+            0.0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "dt_s": 2e-06,
+      "base_m_s2": [
+        0.0,
+        0.0,
+        100.0
+      ],
+      "loads": [
+        {
+          "face": [
+            "hot",
+            "joint"
+          ],
+          "force_N": [
+            200,
+            0.0,
+            180
+          ]
+        }
+      ]
+    },
+    {
+      "dt_s": 2e-06,
+      "base_m_s2": [
+        0.0,
+        0.0,
+        100.0
+      ],
+      "loads": [
+        {
+          "face": [
+            "hot",
+            "joint"
+          ],
+          "force_N": [
+            200,
+            0.0,
+            180
+          ]
+        }
+      ]
+    },
+    {
+      "dt_s": 2e-06,
+      "base_m_s2": [
+        0.0,
+        0.0,
+        100.0
+      ],
+      "loads": [
+        {
+          "face": [
+            "hot",
+            "joint"
+          ],
+          "force_N": [
+            0,
+            0.0,
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "detector": {
+    "source": "Synthetic passive beam fixed in the initial frame",
+    "origin_m": [
+      -0.01,
+      0.003,
+      0.007
+    ],
+    "direction": [
+      1,
+      0,
+      0
+    ],
+    "axes": [
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "baseline_m": 0.01,
+    "near": "optic",
+    "far": "reference",
+    "spot": {
+      "offsets_m": [
+        [
+          -0.004,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0.004,
+          0
+        ]
+      ],
+      "power_W": [
+        0.001,
+        0.002,
+        0.001
+      ],
+      "near": {
+        "responsivity_A_W": 0.4
+      },
+      "far": {
+        "responsivity_A_W": 0.5,
+        "minimum_A": 0.0014
+      }
+    },
+    "exposures": [
+      {
+        "near_s": [
+          0,
+          1.1e-05
+        ],
+        "far_s": [
+          0,
+          1.1e-05
+        ]
+      }
+    ]
+  }
+}
