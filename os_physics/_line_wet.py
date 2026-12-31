@@ -4,7 +4,7 @@ from math import expm1
 import numpy as np
 
 
-def exchange(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, filled, clock):
+def exchange(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, filled, clock, solid, state, command):
     """Integrate parcels including their travel before spilling and after entering."""
     n = len(segments)
     bounds = np.cumsum([0.]+[s["volume_m3"] for s in segments])
@@ -60,8 +60,12 @@ def exchange(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, f
                     parcels[i].append((float(hi-lo),mean))
                 else:
                     ports[1-i if full else i] -= (hi-lo)*mean
-    solution = np.linalg.solve(np.diag(capacities)+heat[:,:n],
-                               np.multiply(capacities,walls)-heat[:,-1])
+    lhs = np.diag(capacities)+heat[:,:n]
+    rhs = np.multiply(capacities,walls)-heat[:,-1]
+    if solid is None:
+        solution = np.linalg.solve(lhs,rhs)
+    else:
+        solution = _couple(solid,state,command,dt,lhs,rhs)
     if not np.all(np.isfinite(solution)&(solution>0)):
         raise ValueError("unresolved wet walls")
     walls[:] = solution.tolist()
@@ -70,3 +74,31 @@ def exchange(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, f
     if filled:
         liquid = [liquid[0]+liquid[1][::-1],[]]
     return liquid,(ports@coeff).tolist(),(heat@coeff).tolist(),exposure.tolist()
+
+
+def _couple(graph, state, command, dt, liner, rhs):
+    from scipy.sparse import block_diag, diags, coo_matrix
+    from scipy.sparse.linalg import spsolve
+
+    old = np.asarray(state["temperature_K"])
+    cap = np.asarray(graph["capacity_J_K"])
+    power = np.asarray(graph["power_W"][command])
+    if (old.ndim!=1 or cap.shape!=old.shape or power.shape!=old.shape
+            or not np.all((cap>0)&(old>0))):
+        raise ValueError("check solid heat capacities, temperatures and loads")
+    matrix = block_diag((diags(cap),liner),format="csr")
+    i,j,g = np.asarray(graph["links"]).T
+    if (np.any(g<=0) or np.any(i!=i.astype(int)) or np.any(j!=j.astype(int))):
+        raise ValueError("check solid node indices and conductances")
+    laplace = coo_matrix((np.r_[g,g,-g,-g],(np.r_[i,j,i,j],np.r_[i,j,j,i])),
+                         shape=matrix.shape).tocsr()
+    result = spsolve(matrix+dt*laplace,np.r_[cap*old+dt*power,rhs])
+    if not np.all(np.isfinite(result)&(result>0)):
+        raise ValueError("unresolved solid temperature")
+    new = result[:len(old)]
+    stored = float(cap@(new-old))
+    source = float(power.sum()*dt)
+    transfer = (-dt*(laplace@result)[len(old):]).tolist()
+    state.update(temperature_K=new.tolist(),stored_J=stored,input_J=source,
+                 to_liner_J=transfer,imbalance_J=source-stored-sum(transfer))
+    return result[len(old):]
