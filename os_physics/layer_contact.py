@@ -226,10 +226,19 @@ def _carry(case, names, travel, previous, charts, project_shear, entry, trace_no
         if previous and project_shear:
             from ._seat_transfer import project
             shear = np.asarray(row["shear_Pa"]).reshape(-1, 3)[mask, :2]
+            destination = donor_xy
+            if turns:
+                # Compare moments at the new world coordinates of the upper
+                # material, transporting the traction in the lower frame.
+                triangles = u1 + (triangles-u0) @ upper_spin
+                shear = shear @ lower_spin
+                destination = xy
             projected, audit["projection"] = project(
-                triangles, shear, points[ids, :2]-upper, weights[ids])
+                triangles, shear, destination, weights[ids])
+            if turns:
+                audit["projection"]["coordinates"] = "current_world_xy"
             anchors[ids, :2] += projected/case["patches"][j]["kt_Pa_m"]
-            anchors[ids[keep], :2] -= upper-lower
+            anchors[ids[keep], :2] -= delta[keep]
         else:
             anchors[ids[keep], :2] = values[keep]-delta[keep]
         if previous and trace_normal:
@@ -371,8 +380,8 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
     if travel_substeps is not None and travel_m is None:
         raise ValueError("travel_substeps requires travel_m")
     if yaw_rad is not None:
-        if travel_m is None or project_shear or initial_charts is not None:
-            raise ValueError("yaw_rad requires travel_m without projection or initial charts")
+        if travel_m is None or initial_charts is not None:
+            raise ValueError("yaw_rad requires travel_m without initial charts")
         if len(yaw_rad) != len(travel_m):
             raise ValueError("give one yaw_rad map per stage")
     if travel_m is None:

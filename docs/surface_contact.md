@@ -5771,8 +5771,12 @@ use the common frame. The first pose seats the assembly. Subsequent poses
 pull upper samples back to their original sites, carrying tangent springs
 with the lower layer frame. Each sample slips along its own relative
 chord. Use carry_friction, trace_entry, trace_normal and trace_exit to
-include entry, separation and departure heat. Initial charts and
-project_shear are unavailable with yaw.
+include entry, separation and departure heat. Initial charts are unavailable
+with yaw. As an alternative to entry tracking, set project_shear=True
+to preserve both first moments on the retained region. With yaw maps,
+the projection report uses current_world_xy for the new positions of
+upper material and the co-rotated shear before applying the new stroke
+and Coulomb return. Without yaw maps the original donor coordinates apply.
 
 With yaw maps, travel_substeps divides each interval uniformly in center
 translation and angle. There are no automatic edge cuts. Refine for
@@ -5784,7 +5788,11 @@ use the rotated mesh, with the original small-strain solid assumptions.
 中心沿 +z 转动，角度为不折返的绝对弧度，省略取零。孔壁和面名随网格动，
 约束轴、力和弹性位移仍按公共坐标给定。首姿态就位，此后反查上层材料点，
 切向弹簧随下层转动，逐点按相对弦向滑移。可同时开启进入、法向和退出追踪，
-暂不接初始图表和剪力投影。给出转角表时 travel_substeps 均分位移和角度，
+暂不接初始图表。也可放弃进出追踪，改开 project_shear 保留共域剪力
+及两轴一阶矩。给出转角表时按上层材料新位置和随下层转动后的剪力在当前
+世界坐标中统计投影，再加载本步行程并作摩擦圆返回。无转角表仍按原来源坐标
+统计。test_rotating_shear_moments 验算共同转 90° 后负 y 剪力 8 N，
+两轴一阶矩 −0.16、−0.168 N·m，新增滑功为零。给出转角表时 travel_substeps 均分位移和角度，
 无自动切边。弧长、换向和短暂接触需细分，一步整圈会漏算行程。末态力和
 导热按转后网格求解，沿用小应变假设。合成 test_shared_turn_and_relative_chord
 核对同心共转零功和相对转角 0.2 rad 的逐点弦长功，test_partial_turn 核对
