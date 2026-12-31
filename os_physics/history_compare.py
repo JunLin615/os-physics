@@ -216,7 +216,31 @@ def _add(total, x):
     return total+x
 
 
-def _segments(rows, sample, info, start, gates, kind, offset, masks, gap, reset, state):
+def _window(conditions, previous, current):
+    """Intersect linear threshold crossings with the normalized interval."""
+    lo,hi = 0.,1.
+    for rule,a,b in zip(conditions,previous,current):
+        if rule.get("hold")=="end":
+            a = b
+        if a is None or b is None:
+            return None
+        for key,sign in (("min",1),("max",-1)):
+            if key not in rule:
+                continue
+            u,v = sign*(a-rule[key]),sign*(b-rule[key])
+            if min(u,v)>=0:
+                continue
+            if max(u,v)<0:
+                return ()
+            fraction = _number(u/_number(u-v))
+            if u<0:
+                lo = max(lo,fraction)
+            else:
+                hi = min(hi,fraction)
+    return (lo,hi) if hi>lo else ()
+
+
+def _segments(rows, sample, info, start, gates, kind, offset, masks, gap, reset, state, conditions):
     last = state.get("last",None if start is None else _number(start)+offset)
     prev = _vector(state.get("prev"))
     for row in rows:
@@ -224,6 +248,9 @@ def _segments(rows, sample, info, start, gates, kind, offset, masks, gap, reset,
         t = _number(_number(row["time_s"])+offset)
         if last is not None and t <= last:
             raise ValueError("expected increasing clock")
+        previous = state.get("conditions",[None]*len(conditions))
+        values = [_lookup(row,r["path"]) for r in conditions]
+        state["conditions"] = [None if y is None else _number(y) for y in values]
         flags = [_lookup(row,path) for path in masks]
         if any(type(flag) is not bool for flag in flags):
             raise ValueError("expected boolean mask")
@@ -254,13 +281,29 @@ def _segments(rows, sample, info, start, gates, kind, offset, masks, gap, reset,
                 else:
                     rate = (y if kind == "interval" else y-prev)/dt
                     piece = last,t,rate,rate
-                for g in gates:
-                    lo,hi = max(last,g["start_s"]),min(t,g["end_s"])
-                    if hi > lo:
-                        g["gap"] |= lo != g["cursor"]
-                        g["cursor"] = hi
-                        g["covered_s"] += hi-lo
-                        g["integral"] = _add(g["integral"], _integral(piece, lo, hi))
+                if conditions:
+                    limits = _window(conditions,previous,values)
+                    if limits is None:
+                        info["condition_missing_s"] += dt
+                        piece = None
+                    elif not limits:
+                        info["outside_s"] += dt
+                        piece = None
+                    else:
+                        f,h = limits
+                        lo,hi = last+dt*f,t if h==1 else last+dt*h
+                        info["outside_s"] += (lo-last)+(t-hi)
+                        piece = (lo,hi,_value(piece,lo),_value(piece,hi)) if hi>lo else None
+                if piece is None:
+                    info["excluded"] += 1
+                else:
+                    for g in gates:
+                        lo,hi = max(piece[0],g["start_s"]),min(piece[1],g["end_s"])
+                        if hi > lo:
+                            g["gap"] |= lo != g["cursor"]
+                            g["cursor"] = hi
+                            g["covered_s"] += hi-lo
+                            g["integral"] = _add(g["integral"], _integral(piece, lo, hi))
         last,prev = t,y
         state.update(last=t,prev=y)
         yield piece
@@ -269,7 +312,15 @@ def _segments(rows, sample, info, start, gates, kind, offset, masks, gap, reset,
 def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_m=None,
            location=None, offset_s=0., mask=None, max_gap_s=None, reset=None,
            body=None, mids=None, edges=None, through_index=None, from_restart=False,
-           expected_journal=None):
+           expected_journal=None, conditions=()):
+    for r in conditions:
+        if (not isinstance(r,dict) or set(r)-{"path","min","max","hold"} or
+                not isinstance(r.get("path"),str) or not r["path"] or
+                r.get("hold","linear") not in ("linear","end") or
+                not {"min","max"}.intersection(r) or
+                (_number(r["min"]) if "min" in r else -math.inf)>
+                (_number(r["max"]) if "max" in r else math.inf)):
+            raise ValueError("give a condition path and ordered finite bounds")
     masks = [] if mask is None else mask if isinstance(mask,list) else [mask]
     if any(not isinstance(k,str) or not k for k in masks):
         raise ValueError("give mask paths")
@@ -340,10 +391,12 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
         initial = sample(initial_row)
         state["prev"] = initial.tolist()
         info.update(restart_value=initial.tolist(),restart_s=start+offset_s)
+    if conditions:
+        info.update(conditions=list(conditions),outside_s=0.,condition_missing_s=0.)
     info.update(samples=0,missing=0,excluded=0,resets=0,reset=reset)
     info = state.setdefault("info",info)
     return _segments(rows,sample,info,start,gates,kind,_number(offset_s),masks,max_gap_s,
-                     reset,state),info
+                     reset,state,conditions),info
 
 
 def _chain(stack,gates,state,side):

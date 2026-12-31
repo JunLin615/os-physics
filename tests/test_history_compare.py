@@ -182,3 +182,25 @@ class Histories(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"replaced"):
             hc.branch_probe(old,new,1,body="shoe",field=field,point_m=[.0075,.005,.015],
                             site="inside",edit=edit)
+
+    def test_joint_energy_window(self):
+        rows = [(0,10,True),(1,20,True),(2,30,True),(3,60,True)]
+        a = self.sensor("ramp",rows,"J",kind="cumulative")
+        lines = a["path"].read_text().splitlines()
+        for i in range(4):
+            lines[i+1] = json.dumps(dict(json.loads(lines[i+1]),temperature=300+2*i,
+                                          enable=int(i<3),pressure=10-i))
+        a["path"].write_text("\n".join(lines))
+        b = self.sensor("interval",[(i/4,2.5,True) for i in range(13)],"J",kind="interval")
+        a.update(conditions=[dict(path="temperature",min=301),dict(path="pressure",min=8.25),
+                             dict(path="enable",hold="end",min=1)])
+        r = self.resumed(dict(left=a,right=b,gates=[[[.5,1.75],[1,2.25]],[[0,3],[0,3]]]))
+        self.assertEqual(r["left_integral"],[12.5])
+        self.assertEqual(r["compared_s"],1.25)
+        self.assertEqual(r["left"]["outside_s"],1.75)
+        self.assertEqual(r["gates"][0]["difference"],[0.])
+        self.assertIsNone(r["gates"][1]["difference"])
+        a["conditions"].pop(1)
+        self.assertEqual(hc.compare(a,b)["left_integral"],[15])
+        with self.assertRaisesRegex(ValueError,"condition"):
+            hc.compare(dict(a,conditions=[dict(path="temperature",min=301,max=300)]),b)
