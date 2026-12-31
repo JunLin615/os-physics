@@ -1,0 +1,471 @@
+{
+  "source": "Synthetic current monitor with repeated noisy labels and independent meter errors",
+  "model": {
+    "kind": "ray_monitor",
+    "source": "Synthetic weighted spot through two triangular sensors",
+    "frame": "bench",
+    "origin_m": [
+      -0.1,
+      0,
+      0
+    ],
+    "direction": [
+      1,
+      0,
+      0
+    ],
+    "axes": [
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "baseline_m": 0.1,
+    "spot": {
+      "offsets_m": [
+        [
+          -0.004,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0.004,
+          0
+        ]
+      ],
+      "power_W": [
+        0.001,
+        0.002,
+        0.001
+      ],
+      "near": {
+        "responsivity_A_W": 0.4
+      },
+      "far": {
+        "responsivity_A_W": 0.5,
+        "minimum_A": 0.0014
+      }
+    },
+    "exposures": [
+      {
+        "near_s": [
+          0,
+          2
+        ],
+        "far_s": [
+          0,
+          2
+        ]
+      },
+      {
+        "near_s": [
+          1,
+          2
+        ],
+        "far_s": [
+          1.5,
+          2.5
+        ]
+      }
+    ],
+    "criteria": {
+      "limit_rad": 0.005,
+      "dwell_s": 1
+    },
+    "nodes_m": [
+      [
+        0,
+        -0.01,
+        -0.01
+      ],
+      [
+        0,
+        0.01,
+        -0.01
+      ],
+      [
+        0,
+        0,
+        0.01
+      ],
+      [
+        0.1,
+        -0.01,
+        -0.01
+      ],
+      [
+        0.1,
+        0.01,
+        -0.01
+      ],
+      [
+        0.1,
+        0,
+        0.01
+      ]
+    ],
+    "near": [
+      [
+        0,
+        1,
+        2
+      ]
+    ],
+    "far": [
+      [
+        3,
+        4,
+        5
+      ]
+    ],
+    "snapshots": [
+      {
+        "index": 0,
+        "time_s": 0,
+        "structure": {
+          "frame": "bench",
+          "displacement_m": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        }
+      },
+      {
+        "index": 1,
+        "time_s": 1,
+        "structure": {
+          "frame": "bench",
+          "displacement_m": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0.002,
+              0
+            ],
+            [
+              0,
+              0.002,
+              0
+            ],
+            [
+              0,
+              0.002,
+              0
+            ]
+          ]
+        }
+      },
+      {
+        "index": 2,
+        "time_s": 2,
+        "structure": {
+          "frame": "bench",
+          "displacement_m": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        }
+      },
+      {
+        "index": 3,
+        "time_s": 3,
+        "structure": {
+          "frame": "bench",
+          "displacement_m": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  "parameters": {
+    "spot/far/minimum_A": "A",
+    "spot/far/responsivity_A_W": "A/W"
+  },
+  "readings": {
+    "samples/1/far/current_A": "A"
+  },
+  "samples": [
+    {
+      "probability": 0.2,
+      "values": {
+        "spot/far/minimum_A": 0.0014,
+        "spot/far/responsivity_A_W": 0.51
+      }
+    },
+    {
+      "probability": 0.3,
+      "values": {
+        "spot/far/minimum_A": 0.0016,
+        "spot/far/responsivity_A_W": 0.5
+      }
+    },
+    {
+      "probability": 0.5,
+      "values": {
+        "spot/far/minimum_A": 0.0019,
+        "spot/far/responsivity_A_W": 0.49
+      }
+    }
+  ],
+  "signals": {
+    "samples/1": {
+      "value": "reading_rad",
+      "unit": "rad",
+      "gate": {
+        "name": "trigger",
+        "enable_probability": 0.75
+      }
+    },
+    "samples/2": {
+      "value": "reading_rad",
+      "unit": "rad",
+      "gate": {
+        "name": "trigger",
+        "enable_probability": 0.75
+      }
+    },
+    "exposures/0": {
+      "value": "reading_rad",
+      "unit": "rad",
+      "holdout": "detected",
+      "gate": {
+        "name": "trigger",
+        "enable_probability": 0.75
+      }
+    }
+  },
+  "selection": {
+    "target": "samples/1/far/current_A",
+    "channels": {
+      "meter": {
+        "path": "samples/1/far/current_A",
+        "sigma": 3e-05
+      }
+    },
+    "count": 1,
+    "rounds": [
+      {
+        "meter": 0.0015
+      },
+      {
+        "meter": 0.00153
+      }
+    ]
+  },
+  "signal_rounds": [
+    {
+      "samples/1": "lost",
+      "samples/2": "lost"
+    },
+    {
+      "samples/1": "detected"
+    }
+  ],
+  "label_controls": {
+    "samples/1": {
+      "source": "Synthetic known negatives and positives with verified trigger",
+      "coverage": 0.95,
+      "false_positive": {
+        "prior": [
+          1,
+          1
+        ],
+        "train": [
+          1,
+          17
+        ],
+        "holdout": [
+          0,
+          10
+        ]
+      },
+      "false_negative": {
+        "prior": [
+          1,
+          1
+        ],
+        "train": [
+          3,
+          15
+        ],
+        "holdout": [
+          8,
+          2
+        ]
+      }
+    },
+    "samples/2": {
+      "source": "Synthetic known negatives and positives with verified trigger",
+      "coverage": 0.95,
+      "false_positive": {
+        "prior": [
+          1,
+          1
+        ],
+        "train": [
+          1,
+          17
+        ],
+        "holdout": [
+          0,
+          10
+        ]
+      },
+      "false_negative": {
+        "prior": [
+          1,
+          1
+        ],
+        "train": [
+          3,
+          15
+        ],
+        "holdout": [
+          8,
+          2
+        ]
+      }
+    },
+    "exposures/0": {
+      "source": "Synthetic known negatives and positives with verified trigger",
+      "coverage": 0.95,
+      "false_positive": {
+        "prior": [
+          1,
+          1
+        ],
+        "train": [
+          1,
+          17
+        ],
+        "holdout": [
+          0,
+          10
+        ]
+      },
+      "false_negative": {
+        "prior": [
+          1,
+          1
+        ],
+        "train": [
+          3,
+          15
+        ],
+        "holdout": [
+          8,
+          2
+        ]
+      }
+    }
+  }
+}

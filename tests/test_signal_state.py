@@ -95,3 +95,29 @@ class SignalState(unittest.TestCase):
         specs["a"]["gate"]["enable_probability"] = 0
         self.assertEqual(likelihood(specs, rows, [dict(a="detected")])[0], -math.inf)
         self.assertEqual(likelihood(specs, rows, [dict(a="missing")])[0], 0.)
+
+    def test_verified_controls(self):
+        job = examples.load("analysis/signal_controls")
+        report = ensemble.solve(**job)
+        self.assertEqual(report["signals"], examples.solve("analysis/signal_gate")["signals"])
+        row = report["label_calibration"]["samples/1"]
+        self.assertEqual(row["false_positive"]["posterior"], [2,18])
+        self.assertAlmostEqual(row["false_negative"]["holdout"]["brier"], .52)
+        self.assertFalse(row["false_negative"]["holdout"]["covered"])
+        self.assertNotIn("false_positive", job["signals"]["samples/1"])
+        job["label_controls"]["samples/1"]["false_positive"]["holdout"] = [9,1]
+        self.assertEqual(ensemble.solve(**job)["signals"], report["signals"])
+        job["signals"]["samples/1"]["false_positive"] = .5
+        with self.assertRaisesRegex(ValueError, "fixed rates"):
+            ensemble.solve(**job)
+
+    def test_uniform_predictive(self):
+        import math
+        spec = dict(prior=[1,1], train=[0,1], holdout=[2,0])
+        controls = dict(a=dict(source="synthetic", coverage=.9, false_positive=spec, false_negative=spec))
+        result = ensemble.calibrate_labels(dict(a={}), controls)["calibration"]["a"]
+        # Integral of p² against 2(1-p) from 0 to 1.
+        self.assertAlmostEqual(result["false_positive"]["holdout"]["log_probability"], math.log(1/6))
+        spec["train"] = [1,-1]
+        with self.assertRaisesRegex(ValueError, "counts"):
+            ensemble.calibrate_labels(dict(a={}), controls)

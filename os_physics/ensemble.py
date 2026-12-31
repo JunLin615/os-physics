@@ -25,13 +25,16 @@ def _number(value):
 
 
 def solve(*, source, model, parameters, readings, samples, contact_events=None, comparison=None,
-          analysis=None, selection=None, signals=None, signal_rounds=None):
+          analysis=None, selection=None, signals=None, signal_rounds=None, label_controls=None):
     """Evaluate complete, weighted joint samples. Preserve all cross moments."""
     from .project import run
     if analysis == "ensemble" or (analysis is not None and contact_events is not None):
         raise ValueError("use a non-ensemble analysis without model contact_events")
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the source of probabilities and input values")
+    if label_controls is not None:
+        fit = calibrate_labels(signals, label_controls)
+        signals = fit["signals"]
     columns = _columns(parameters, "parameter") + _columns(readings, "reading")
     if not isinstance(samples, list) or not samples:
         raise ValueError("provide joint samples")
@@ -88,6 +91,8 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
     output = dict(source=source, columns=columns, samples=rows, probabilities=probabilities.tolist(),
                   mean=(reference+shift).tolist(), std=np.sqrt(covariance.diagonal()).tolist(),
                   covariance=covariance.tolist())
+    if label_controls is not None:
+        output["label_calibration"] = fit["calibration"]
     labels = None
     if signal_rounds is not None:
         from ._signal_state import likelihood
@@ -185,3 +190,56 @@ def _paired(a, b, weights, target, limit, tie, unit):
                 exceed_a=probability(da>limit), exceed_b=probability(db>limit),
                 newly_exceeds=probability((db>limit) & (da<=limit)),
                 recovered=probability((da>limit) & (db<=limit)))
+
+
+def calibrate_labels(signals, controls):
+    """Fit conditional error rates from independently verified enabled controls."""
+    from scipy.stats import beta, betabinom
+
+    if not isinstance(controls, dict) or not controls or not isinstance(signals, dict):
+        raise ValueError("provide signals and independent label controls")
+    fitted = deepcopy(signals)
+    audit = {}
+    for channel, settings in controls.items():
+        if (channel not in fitted or not isinstance(settings, dict)
+                or set(settings) != {"source", "coverage", "false_positive", "false_negative"}
+                or not isinstance(settings["source"], str) or not settings["source"].strip()):
+            raise ValueError("give source, coverage and both error controls per known signal")
+        coverage = _number(settings["coverage"])
+        if not 0 < coverage < 1:
+            raise ValueError("choose coverage within (0,1)")
+        row = audit[channel] = dict(source=settings["source"], coverage=coverage)
+        for name in ("false_positive", "false_negative"):
+            if name in fitted[channel]:
+                raise ValueError("remove fixed rates before fitting error controls")
+            spec = settings[name]
+            if (not isinstance(spec, dict) or set(spec)-{"holdout"} != {"prior", "train"}
+                    or not isinstance(spec["prior"], list) or len(spec["prior"]) != 2):
+                raise ValueError("provide beta prior [error, correct], train and optional holdout")
+            a, b = map(_number, spec["prior"])
+            if min(a,b) <= 0:
+                raise ValueError("require positive beta shapes")
+
+            def counts(key):
+                values = spec[key]
+                if (not isinstance(values, list) or len(values) != 2
+                        or any(type(i) is not int or i < 0 for i in values) or sum(values) == 0):
+                    raise ValueError("use nonempty counts [errors, correct]")
+                return values
+
+            errors, correct = counts("train")
+            a += errors
+            b += correct
+            p = fitted[channel][name] = a/(a+b)
+            result = row[name] = dict(prior=spec["prior"], train=spec["train"], posterior=[a,b],
+                                      mean=p, interval=list(map(float, beta.interval(coverage, a, b))))
+            if "holdout" in spec:
+                bad, good = counts("holdout")
+                n = bad+good
+                distribution = betabinom(n, a, b)
+                low, high = map(int, distribution.interval(coverage))
+                result["holdout"] = dict(counts=spec["holdout"], error_interval=[low,high],
+                                         covered=low <= bad <= high,
+                                         log_probability=float(distribution.logpmf(bad)),
+                                         brier=(bad*(1-p)**2+good*p**2)/n)
+    return dict(signals=fitted, calibration=audit)
