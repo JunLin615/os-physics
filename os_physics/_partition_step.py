@@ -1,0 +1,109 @@
+"""One-way thermal and quasistatic updates between conforming partition edits."""
+from itertools import combinations
+
+import numpy as np
+from scipy.sparse import diags
+
+from . import _sparse, solid
+from .overlap import _array
+from .partition_edit import _split, _flatten
+from ._remap import _cells
+
+
+def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
+            material,fixed,source,substeps=1,cell_power_W=None,loads_N=None):
+    """Independent thermal traces and a common displacement at bonded nodes."""
+    if (type(substeps)!=int or substeps<1 or not isinstance(source,str) or not source.strip()
+            or not 0<duration<np.inf):
+        raise ValueError("give a source and positive interval and substeps")
+    groups = _split(mesh,capacity)
+    initial = _flatten(fields,groups)
+    cells,x,V = _cells(mesh)
+    labels = list(zip(mesh["cell_bodies"],mesh["cell_regions"]))
+    widths = [len(g["nodes"]) for g in groups.values()]
+    n = sum(widths)
+    trace = np.empty_like(cells)
+    temperature = np.empty(n)
+    slices = {}
+    offset = 0
+    for key,part in groups.items():
+        m = len(part["nodes"])
+        sl = slices[key] = slice(offset,offset+m)
+        if initial[key]["nodes"]!=part["nodes"]:
+            raise ValueError("match material node IDs")
+        temperature[sl] = _array(initial[key]["temperature_K"],(m,),"temperature_K")
+        trace[part["cells"]] = offset+np.asarray(part["tetrahedra"])
+        offset += m
+    k = np.array([conductivity_W_mK[name] for _,name in labels],float)
+    cap = np.array([capacity[name] for _,name in labels],float)
+    if (k.shape!=V.shape or cap.shape!=V.shape or not np.isfinite([k,cap]).all()
+            or min(k)<=0 or min(cap)<=0 or min(temperature)<=0):
+        raise ValueError("use positive conductivities, capacities and temperatures")
+    tail = np.linalg.inv(x[:,1:]-x[:,:1]).transpose(0,2,1)
+    grad = np.concatenate((-tail.sum(axis=1,keepdims=True),tail),axis=1)
+    L = _sparse.matrix(trace,(V*k)[:,None,None]*(grad @ grad.transpose(0,2,1)),n)
+    power = np.zeros_like(V) if cell_power_W is None else _array(cell_power_W,V.shape,"cell powers")
+    C,F = [np.bincount(trace.ravel(),np.repeat(v/4,4),minlength=n) for v in (cap*V,power)]
+    laws = {}
+    for law in interfaces:
+        pair = frozenset(tuple(side) for side in law["sides"])
+        h = law["W_m2K"]
+        if (set(law)!={"sides","W_m2K"} or len(law["sides"])!=2 or len(pair)!=2 or
+                pair in laws or not pair<=groups.keys() or not 0<=h<np.inf):
+            raise ValueError("give unique interface pairs and nonnegative conductance")
+        laws[pair] = h
+    owners,faces,blocks,ids = {},[],[],[]
+    used = set()
+    xyz = np.asarray(mesh["nodes_m"],float)
+    lookup = [dict(zip(nodes,dofs)) for nodes,dofs in zip(cells,trace)]
+    for j,cell in enumerate(cells):
+        for face in combinations(sorted(cell),3):
+            i = owners.setdefault(face,j)
+            if labels[i]==labels[j]:
+                continue
+            pair = frozenset([labels[i],labels[j]])
+            if pair not in laws:
+                raise ValueError("declare every interface, including insulated pairs")
+            used.add(pair)
+            a,b,c = xyz[list(face)]
+            area = np.linalg.norm(np.cross(b-a,c-a))/2
+            left,right = ([lookup[q][node] for node in face] for q in (i,j))
+            G = laws[pair]*area/12*(np.eye(3)+1.)
+            blocks.append(np.block([[G,-G],[-G,G]]))
+            ids.append(left+right)
+            faces.append(dict(nodes=list(map(int,face)),cells=[i,j],area_m2=float(area),
+                              sides=[list(labels[i]),list(labels[j])],left_to_right_J=0.))
+    if used!=laws.keys():
+        raise ValueError("declared interface no longer present")
+    if faces:
+        L += _sparse.matrix(ids,blocks,n)
+    dt = duration/substeps
+    step = _sparse.factor(diags(C)+dt*L,"check thermal conditioning")
+    old = temperature.copy()
+    exchange = np.zeros(n)
+    for _ in range(substeps):
+        temperature = step(C*temperature+dt*F)
+        if not np.isfinite(temperature).all() or min(temperature)<=0:
+            raise ValueError("invalid updated temperature")
+        for face,local,block in zip(faces,ids,blocks):
+            energy = dt*(block @ temperature[local])
+            exchange[local] += energy
+            face["left_to_right_J"] += float(energy[:3].sum())
+    names = sorted(set(mesh["cell_regions"]))
+    mechanics = solid.solve(nodes_m=mesh["nodes_m"],tetrahedra=mesh["tetrahedra"],
+        frame=mesh["frame"],fixed=fixed,loads_N=loads_N,materials=[material[m] for m in names],
+        material_ids=[names.index(m) for _,m in labels],
+        cell_mean_K=(temperature[trace].mean(axis=1)-datum).tolist())
+    u = np.asarray(mechanics["displacement_m"])
+    result,budgets = {},{}
+    stored = C*(temperature-old)
+    for (body,name),sl in slices.items():
+        nodes = groups[body,name]["nodes"]
+        result.setdefault(body,{})[name] = dict(nodes=nodes,temperature_K=temperature[sl].tolist(),
+                                                displacement_m=u[nodes].tolist())
+        change,load,out = (float(a[sl].sum()) for a in (stored,duration*F,exchange))
+        budgets.setdefault(body,{})[name] = dict(stored_J=change,input_J=load,net_out_J=out,
+                                                  imbalance_J=change-load+out)
+    return dict(fields=result,materials=budgets,interfaces=faces,structure=mechanics,
+                duration_s=duration,substeps=substeps,source=source,input_J=float(duration*power.sum()),
+                imbalance_J=float(stored.sum()-duration*power.sum()))

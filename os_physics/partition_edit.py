@@ -127,10 +127,18 @@ def sequence(*, reference, fields, capacity_J_m3K, reference_K, edits,
     history = []
     for step in edits:
         t = _number(step["time_s"])
-        if (set(step)-{"time_s","rebuilt","fill","solved"} or
+        if (set(step)-{"time_s","rebuilt","fill","solved","advance"} or
                 history and t<=history[-1]["time_s"]):
             raise ValueError("use ordered partition edit times and known keys")
         state = step.get("solved")
+        interval = None
+        if "advance" in step:
+            from ._partition_step import advance
+            if not history or state is not None:
+                raise ValueError("choose advance or solved between edits")
+            interval = advance(reference,fields,capacity_J_m3K,reference_K,
+                               t-history[-1]["time_s"],**step["advance"])
+            state = dict(fields=interval["fields"],source=interval["source"])
         if state is not None:
             if (not history or set(state)!={"fields","source"} or
                     not isinstance(state["source"],str) or not state["source"].strip()):
@@ -142,6 +150,8 @@ def sequence(*, reference, fields, capacity_J_m3K, reference_K, edits,
         change = result["totals"]["before_J"]-history[-1]["totals"]["after_J"] if history else 0.
         history.append(dict(result,time_s=t,intervening_J=change,
                             intervening_source=state["source"] if state is not None else None))
+        if interval is not None:
+            history[-1]["interval"] = interval
         reference,fields = step["rebuilt"],result["fields"]
     totals = {k:fsum(row["totals"][k] for row in history)
               for k in ("removed_J","added_J","removed_m3","added_m3")}

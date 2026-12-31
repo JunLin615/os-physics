@@ -76,3 +76,49 @@ class Partition(unittest.TestCase):
         case["edits"][1]["time_s"] = 1
         with self.assertRaisesRegex(ValueError,"ordered"):
             project.run(case,"partition_history")
+
+    def test_internal_step(self):
+        from os_physics import examples, project
+        case = examples.load("analysis/partition_history")
+        step = dict(source="synthetic",substeps=4,conductivity_W_mK=dict(A=1,B=3),
+            interfaces=[dict(sides=[["bar","A"],["bar","B"]],W_m2K=2)],
+            material={m:dict(E_Pa=1e8,nu=.25,alpha_per_K=1e-5) for m in "AB"},
+            cell_power_W=[1,0],fixed=[0,1,2,4,5,8])
+        case["edits"][1]["advance"] = step
+        r = project.run(case,"partition_history")
+        self.assertAlmostEqual(r["totals"]["intervening_J"],1.)
+        interval = r["history"][1]["interval"]
+        transfer = interval["interfaces"][0]["left_to_right_J"]
+        self.assertLess(transfer,0)
+        for key,energy in (("A",1-transfer),("B",transfer)):
+            self.assertAlmostEqual(interval["materials"]["bar"][key]["stored_J"],energy)
+        # Direct linear polynomial fit for the four shape gradients and
+        # independent 3-midpoint surface integration, dense thermal solve.
+        mesh = case["edits"][0]["rebuilt"]
+        x = np.asarray(mesh["nodes_m"])
+        y = np.concatenate([r["history"][0]["fields"]["bar"][k]["temperature_K"] for k in "AB"])
+        K = np.zeros((8,8))
+        for i,k in enumerate((1,3)):
+            block = slice(4*i,4*i+4)
+            A = np.column_stack([np.ones(4),x[i:i+4]])
+            G = np.linalg.solve(A,np.eye(4))[1:]
+            K[block,block] = k*abs(np.linalg.det(A))/6*(G.T@G)
+        for w in .5*(1.-np.eye(3)):
+            a = np.r_[0,w,-w,0]
+            K += 2*np.sqrt(1+2*.75**2)/6*np.outer(a,a)
+        C = np.diag([.75]*4+[.5]*4)
+        for _ in range(4):
+            y = np.linalg.solve(4*C+K,4*C@y+([.25]*4+[0]*4))
+        np.testing.assert_allclose(y,np.concatenate([interval["fields"]["bar"][k]["temperature_K"]
+                                                       for k in "AB"]),rtol=1e-13)
+        # Equal free dilation, including on the common nodes.
+        for entry in case["fields"]["bar"].values():
+            entry["temperature_K"] = [310]*4
+        for entry in case["edits"][0]["fill"]["bar"].values():
+            entry["temperature_K"] = 310
+        step["cell_power_W"] = [0,0]
+        interval = project.run(case,"partition_history")["history"][1]["interval"]
+        np.testing.assert_allclose(interval["structure"]["displacement_m"],1e-4*x,atol=1e-15)
+        step["interfaces"] = []
+        with self.assertRaisesRegex(ValueError,"every interface"):
+            project.run(case,"partition_history")
