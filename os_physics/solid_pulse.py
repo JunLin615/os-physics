@@ -352,6 +352,7 @@ def solve(
     sparse_modes=None,
     stops=(),
     equilibrium=False,
+    base_impulse=False,
 ):
     """Advance nonempty segments. Restart with unchanged model and a new drive list."""
     if set(structure) - {"nodes_m", "tetrahedra", "materials", "material_ids", "fixed", "frame"}:
@@ -408,7 +409,7 @@ def solve(
             raise ValueError("restart requires matching model, intact state and no initial")
     else:
         state = {} if initial is None else initial
-        if set(state) - {"relative_m", "velocity_m_s"}:
+        if set(state) - {"relative_m", "velocity_m_s", "base_velocity_m_rad_s"}:
             raise ValueError("give relative initial position and velocity")
     time = state.get("time_s", 0.0)
     T0 = _array(thermal["initial_K"], (n,), "initial_K")
@@ -419,6 +420,9 @@ def solve(
         _array(state.get(k, np.zeros_like(x)), x.shape, k).ravel().copy()
         for k in ("relative_m", "velocity_m_s", "shift_m", "speed_m_s")
     ]
+    if "base_velocity_m_rad_s" in state:
+        twist = _array(state["base_velocity_m_rad_s"], (6,), "base_velocity_m_rad_s")
+        speed = (twist[:3]+np.cross(twist[3:], r)).ravel()
     if faces:
         if active:
             contact.axial = Axial(contact, supports, T0, reference)
@@ -459,6 +463,7 @@ def solve(
             raise ValueError("need at least one free DOF")
         grid = np.ix_(free, free)
         K, M, C, R, H, capacity, fields, dissipation, mass = model
+        v_entry = v
         incoming = fields(u, v)
         before = incoming["energy_J"] + (contact.energy(u) if contact else 0.)
         if preload is not None and invalid_s is None and not incoming["branch"]["within"]:
@@ -525,6 +530,14 @@ def solve(
             mid = np.zeros_like(u)
             mid[free] = _linear(system[grid], demand[free])
         u, v = u + dt * mid, 2 * mid - v
+        if base_impulse:
+            # All restraints and foundations ride on the same base. Include
+            # switches, distributed inertia and the applied nodal impulses.
+            applied = np.asarray(segment.get("loads_N", np.zeros_like(x)), float)
+            dp = (M @ (v-v_entry+dt*base)).reshape(x.shape)
+            reaction = dt*applied - dp
+            result["on_base_N_s"] = reaction.sum(axis=0).tolist()
+            result["on_base_Nm_s"] = np.cross(r,reaction).sum(axis=0).tolist()
         shift += dt * speed + 0.5 * dt**2 * base
         speed += dt * base
         start_s = time

@@ -170,7 +170,7 @@ def _disk_balance(block, rhs, limits, group, fixed):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"variation", "spectrum", "perturbation", "restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"wrench_N_Nm", "variation", "spectrum", "perturbation", "restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -1029,6 +1029,11 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 break
         else:
             raise ValueError("deflected_overlap seating unresolved, supply motion.initial")
+
+    # Held applied load starts after static seating. Like travel it may change
+    # at a restart boundary. Both the dynamics and effective work use F.
+    if "wrench_N_Nm" in motion:
+        F = F + _numbers(motion["wrench_N_Nm"], (n, 6), "wrench_N_Nm").ravel()
 
     tangent = None
     if "variation" in motion:
