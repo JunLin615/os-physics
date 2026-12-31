@@ -75,6 +75,22 @@ def _effective(x, patches, directions, law, front):
     return states
 
 
+def _depth_turns(path,patches,directions,common,visible):
+    """Relative depth extrema of target vertices on the reference normal."""
+    # For parallel translating layers these are turns of their depth
+    # difference. For rotating faces they only suggest additional probes.
+    turns = set()
+    for i,j,k in {state[:3] for state in common}:
+        faces = patches[i]["other"]
+        for other in visible.get((i,j),set())-{k}:
+            difference = path[:,faces[k],None,:]-path[:,None,faces[other],:]
+            a,c,b = difference @ directions[i]
+            left,right = c-a,b-c
+            take = ((left<0)&(right>0)) | ((left>0)&(right<0))
+            turns.update((left[take]/(left[take]-right[take])).tolist())
+    return turns
+
+
 def audit(mount, steps, event_s, budget):
     """Return pair intervals and the first hidden opposite-state witness."""
     patches = mount["preload"]["patches"]
@@ -98,6 +114,7 @@ def audit(mount, steps, event_s, budget):
             return set(zip(g["patch"],g["source"],g["target"],g["multiplicity"],
                            [p>0 for p in step[face]["pressure_Pa"]]))
         before, after = partners("entry_stops"), partners("stops")
+        visible = {}
         probes = set(np.linspace(0.,1.,min(16,budget)+1).tolist()[1:-1])
         for i, patch in enumerate(patches):
             for j, left in enumerate(patch["faces"]):
@@ -107,11 +124,19 @@ def audit(mount, steps, event_s, budget):
                     for lo,hi,status in spans:
                         report.append(dict(pair=list(key), start_s=t+dt*lo,
                                            end_s=t+dt*hi, status=status))
+                        if front and status != "apart":
+                            visible.setdefault((i,j),set()).add(k)
                         if status != "unknown" and dt*(hi-lo) > event_s:
                             probes.add((lo+hi)/2)
         # Pure projected overlap can persist behind a closer layer.
         # Require an actual change of selected, loaded partner state.
-        for u in sorted(probes):
+        def witnesses():
+            yield from sorted(probes)
+            if front:
+                turns = _depth_turns(path,patches,directions,before & after,visible)
+                yield from sorted(turns-probes)
+
+        for u in witnesses():
             if min(u,1-u)*dt <= event_s:
                 continue
             point = (1-u)**2*path[0]+2*u*(1-u)*control+u*u*end
