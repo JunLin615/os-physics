@@ -1,0 +1,15 @@
+{
+  "name":"detector",
+  "case":{
+    "kind":"ray_monitor", "source":"Synthetic two passive sensing faces on a heated coupon",
+    "frame":"bench", "origin_m":[0.001,0.001,-0.01], "direction":[0,0,1],
+    "axes":[[1,0,0],[0,1,0]], "baseline_m":0.008,
+    "near":null, "far":null, "nodes_m":null, "snapshots":null
+  },
+  "bind":{
+    "nodes_m":"steps/mesh/fields/case/nodes_m",
+    "near":"steps/mesh/fields/faces/clamp",
+    "far":"steps/mesh/fields/faces/loaded face",
+    "snapshots":"steps/coupon/fields/fields/snapshots"
+  }
+}

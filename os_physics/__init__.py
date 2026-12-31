@@ -31,6 +31,7 @@ _MODELS += ("pair_memory",)
 _MODELS += ("slip_work",)
 _MODELS += ("axial_touch",)
 _MODELS += ("force_gates",)
+_MODELS += ("ray_monitor",)
 
 
 def capabilities():

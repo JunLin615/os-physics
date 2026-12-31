@@ -191,3 +191,45 @@ sensitivity without establishing convergence or a physical error bound.
 表列全送实体时的微弧度，内侧联合变化与三项变化之和方向相反。两种分热下
 内外侧绝对值采样范围为 0.233–0.545 和 1.443–1.667 微弧度，排序保持。
 宽度网格和接触律均未变，交互项只度量敏感性，不能证明收敛或给出误差界。
+
+## Fixed ray on moving triangles / 固定光线与运动三角面
+
+```sh
+os-physics --run-example ray_monitor --fields samples/1
+os-physics --run-example workflow/scan_monitor --fields steps/detector/fields/samples/3/reading_rad
+os-physics --run-example workflow/vibration_monitor --fields steps/detector/fields/samples/8/reading_rad
+```
+
+In ray_monitor provide an origin, unit direction and two transverse
+orthonormal calibration axes, all in the mesh frame. The forward ray
+meets both passive triangular detectors in the reference configuration.
+Use absolute nodal displacement snapshots in that frame, or base_response
+from base_history with all nodes in mesh order. In the latter case
+the beam stays fixed to the translating base. For an inertially fixed
+beam supply snapshots including base displacement instead.
+
+Each hit uses the closest forward intersection on that patch, on either
+side. Inspect candidates for ties or folds. The barycentric weights on
+the moving triangle identify material coordinates on the reference
+triangle. Project these onto the axes and subtract the reference reading.
+For each axis the apparent angle is atan2(far shift minus near shift,
+calibrated baseline_m). A miss or parallel patch yields null angles.
+A reversed or coincident pair violates the detector ordering. No pixel
+response, refraction, occlusion, quadratic faces or time interpolation.
+
+The scan uses the coupon base and sloped face as passive sensing patches
+with projected calibration, independently of the heating rays. Its final
+angles are about −0.160 µrad each. The vibrating fixture gives 0.800 µrad
+on the second axis at 16 ms. Both are synthetic sample readings.
+
+ray_monitor 在网格坐标系定义射线起点、单位方向和两根横向正交单位标定轴。
+near、far 为零起始三角形索引。提供同系总位移快照，或按网格顺序保留
+全部节点的 base_history 输出作为 base_response，后者光线随基座平移。
+惯性系固定光线需用包含基座位移的快照。参考时两面均须命中。
+
+每面取正向最近交点，双面有效，检查 candidates 识别多解。按变形后重心
+坐标找原面材料点，投影并扣除初始读数。各轴取远减近的读数变化与标定
+基线的 atan2。漏检或平行给空值，远近次序错误时报错。无像素响应、折射、
+遮挡、二次曲面或时间插值。试件两面作为被动测区，探测光线与加热光束
+独立，末次两轴约 −0.160 µrad。振动例 16 ms 第二轴约 0.800 µrad。
+均为合成采样读数。
