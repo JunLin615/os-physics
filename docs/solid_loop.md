@@ -164,3 +164,46 @@ No volume is removed by this diagnostic. Duplicate sheets still conduct.
 重叠时，按散度定理分格积分有符号体积，x 最快。法向取朝外，另查自交、
 嵌套、翻面。条件不足返回空值。测试四面体跨三格，体积比 19:7:1。
 仅审计，未扣除实体热容或导热，重叠仍累加。
+
+### Remove an internal channel volume / 扣除内置流道
+
+```python
+import json
+from os_physics import solid_loop
+case = solid_loop.example()
+del case["bodies"]["plate"]
+case["bodies"]["base"]["grid"]["generation_W_m3"] = 1e6
+p = [[.002,.001,.001],[.026,.001,.001],[.002,.007,.001],[.002,.001,.007]]
+faces = [(0,2,1),(0,1,3),(0,3,2),(1,2,3)]
+case.update(interfaces=[], heaters=[], audit_m=1e-14, subtract_jackets=True,
+    jackets=[dict(body="base", node=0, h_W_m2K=100,
+                  vertices_m=[p[i] for i in f]) for f in faces])
+with open("cut.json","w") as file:
+    json.dump(case,file)
+print(solid_loop.solve(**case)["jacket_audit"])
+```
+
+Run `os-physics --analysis solid_loop cut.json --fields jacket_audit,totals`.
+With subtract_jackets enabled, provide one outward convex closed triangular
+shell per cut body strictly inside its box. Keep facets off coincident
+internal grid planes. No fully removed cells or internal faces, embedded
+heaters on the cut body or automatic sizing of coolant mass. Check shell
+quality and choose audit_m small relative to all features. The tolerance
+also applies to convex support planes. Verify thin cuts independently.
+
+Storage (including tabulated mass) and volumetric generation scale with
+solid_fraction. Sum signed triangle projections along each column to find
+blocked face area. Scale internal conductance including contact by the
+remaining area fraction reported with body-local indices. The synthetic
+case removes 144 mm³, leaving 92% and 98.875% conducting area and 5.712 J
+input over two seconds. Each cut cell still mixes to one temperature.
+Center distances and the supplied effective film coefficient stay fixed.
+Check grid sensitivity, especially near thin webs and split cells.
+
+每个切除体内用一组外法向凸闭壳三角片，严格在盒内，避免与内部网格面共面。
+audit_m 同时用于凸性检查，须远小于细部。不得整格或整面挖空，切除体不接
+内置片热源，冷却剂质量由调用者指定。按剩余体积分数缩减热容、表格材料质量
+与体发热。逐列累加有向投影面积，按剩余面比例缩减导热，含接触热阻路径。
+节点编号为体内局部编号。合成例扣除 144 立方毫米，导热面积余 92% 和
+98.875%，两秒输入 5.712 J。每格仍均温，中心距和有效膜系数不变。
+薄壁或分裂格须另查加密与几何误差。
