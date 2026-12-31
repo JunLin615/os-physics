@@ -78,7 +78,7 @@ def _environment():
 def _methods():
     from . import instrument, hydraulic, quadratic_heat, lens_cooling, curved_contact, aperture_waves
     from .study import compare, frontier
-    from .holdout import specimen_motion
+    from .holdout import specimen_motion, freeze_motion, score_motion
     from .metrology import raw_motion
     from .workflow import solve as workflow
     from . import solid_gauges, solid_loop
@@ -107,6 +107,7 @@ def _methods():
             "layer_cooling":hydraulic.couple,
             "quadratic_heat":quadratic_heat.solve,
             "raw_motion": raw_motion, "specimen_motion": specimen_motion,
+            "freeze_motion":freeze_motion, "score_motion":score_motion,
             "stop_patch": stop_patch.solve, "stop_bath": stop_bath.solve, "variants": compare, "frontier": frontier, "sparse_history": base_response.sparse_history, "sparse_sweep": base_response.sparse_sweep,
                "stop_starts": stop_starts.compare,
                "probe_intervals": probe_coverage.intervals, "tank_scale": tank_scale.solve,

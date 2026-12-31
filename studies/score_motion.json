@@ -1,0 +1,81 @@
+{
+  "record": {
+    "format": "os-physics/motion-plan-1",
+    "frame": "bench",
+    "axis": "+z",
+    "datum": "cold external reference",
+    "protocol": "Use supplied independent cold datum, channel wall. Report specimen-balanced RMSE and zero baseline on all paired samples.",
+    "revision": "synthetic-demo",
+    "max_gap_s": 2,
+    "planned": {
+      "c1": {
+        "specimen": "c",
+        "source": "synthetic-other"
+      }
+    },
+    "training_sha256": "faf55d8e343ae6dc4ba2dac16b520efd7af040e22be1e6d8599ef2ec5120a527",
+    "training_pairs": 6,
+    "training_sources": [
+      "synthetic"
+    ],
+    "training_specimens": [
+      "a",
+      "b"
+    ],
+    "training_runs": [
+      "a1",
+      "a2",
+      "b1"
+    ],
+    "channels": [
+      "wall"
+    ],
+    "coefficient_m_K": [
+      -2.3333333333333336e-06
+    ],
+    "singular_values_K": [
+      2.73861278752583
+    ]
+  },
+  "sha256": "5fa3e8d2c6e14c7953d59fa9fe0923423373750c2be4cdd0c8fbbad9c0408b41",
+  "evaluation": {
+    "c1": {
+      "specimen": "c",
+      "source": "synthetic-other",
+      "temperatures": {
+        "wall": {
+          "times_s": [
+            -1,
+            1,
+            3
+          ],
+          "offset_s": 1,
+          "values_K": [
+            300,
+            302,
+            304
+          ],
+          "datum_K": 300
+        }
+      },
+      "motion_m": [
+        [
+          1,
+          -1e-06
+        ],
+        [
+          2,
+          -2e-06
+        ],
+        [
+          3,
+          null
+        ],
+        [
+          5,
+          0
+        ]
+      ]
+    }
+  }
+}

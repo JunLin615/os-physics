@@ -5,6 +5,7 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "freeze_motion": "freeze_motion", "score_motion": "score_motion",
     "follower_contact": "follower_contact", "coherent_return": "coherent_return",
     "rebuild_p1": "rebuild_p1", "hot_modes": "hot_modes", "sealed_loop": "thermal_loop",
     "aperture_waves": "aperture_waves",
