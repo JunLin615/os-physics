@@ -257,3 +257,21 @@ class SignalState(unittest.TestCase):
         info = ensemble.solve(**job)["signals"]
         self.assertAlmostEqual(info["probabilities"][0]/info["probabilities"][1],
                                .2*.8/(.3*.1))
+
+    def test_gate_mixture(self):
+        job = examples.load("analysis/signal_controls")
+        job["signal_rounds"][0] = {}
+        job["history_truth"] = [{"samples/1":[True,True]} for _ in job["samples"]]
+        args = dict(source="synthetic", train=[[False,True,False]],
+                    candidates=[dict(probability=.5, enable_probability=p, persistence=0.)
+                                for p in (.25,.75)], future_truth=[[True] for _ in job["samples"]])
+        r = ensemble.gate_deadline(job, "samples/1", 1, 1, holdout=["lost"], **args)
+        # Equal direct-control likelihoods. A historical detection updates both
+        # gate odds and sensitivity, independently of the numeric meter.
+        self.assertAlmostEqual(r["candidates"][1]["posterior"], .75)
+        self.assertAlmostEqual(r["by_deadline"], (.25**2+.75**2)*17/21)
+        self.assertAlmostEqual(r["between_gate_std"], (.25*.75)**.5*.5*17/21)
+        self.assertAlmostEqual(r["holdout"]["brier"], r["by_deadline"]**2)
+        self.assertEqual(r["first_probability"], ensemble.gate_deadline(
+            job, "samples/1", 1, 1, holdout=["detected"], **args)["first_probability"])
+        self.assertNotIn("gate_persistence", job)

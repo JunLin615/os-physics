@@ -287,6 +287,8 @@ def _condition(observed, names, predictions, sigma, shared, prior, *, given=0, l
         if not np.any(np.isfinite(scores)):
             raise ValueError("incompatible joint detection evidence")
         evidence["joint_signals"] = True
+        # Common Gaussian normalization cancels across trigger hypotheses.
+        evidence["log_joint_kernel"] = float(logsumexp(scores+np.log(prior)))
     weights = np.exp(scores-np.max(scores))*prior
     weights /= weights.sum()
     return dict(used=[names[i] for i in sorted(ids)], **evidence, missing=[s for s in names if observed.get(s) is None],
