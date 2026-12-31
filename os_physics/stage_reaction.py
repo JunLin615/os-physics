@@ -42,6 +42,32 @@ def _ledger(stage, pulse, wrench, i, axes):
                 input_J=total("input_J"), thermal_residual_J=total("thermal_residual_J"))
 
 
+def _trial(stage, name, mount, load, path, previous, i, a, b, w):
+    """One held-wrench evaluation from fixed entry states."""
+    motion = stage["motion"]
+    times = motion["times_s"]
+    n = len(stage["stages"])
+    pair = [a,b]
+    m = dict(motion,times_s=pair,velocity_m_s=path(pair,1).tolist())
+    if previous:
+        m.pop("initial",None)
+        m["restart"] = previous
+    if "pad_brakes" in motion:
+        m["pad_brakes"] = {
+            k:dict(law,command=np.interp(pair,times,law["command"]).tolist())
+            for k,law in motion["pad_brakes"].items()}
+    job = dict(stage,travel_m=path(pair).tolist(),motion=m)
+    held = np.zeros((n,6))
+    held[i] = w
+    m["wrench_N_Nm"] = held.tolist()
+    response = solve(job)
+    case = stage_base._drive(job,name,mount,[load],response)
+    pulse = solid_pulse.solve(**dict(case,base_impulse=True))
+    impulse = np.sum([s["on_base_N_s"]+s["on_base_Nm_s"]
+                      for s in pulse["steps"]],axis=0)
+    return w-impulse/(b-a), response["motion"], pulse
+
+
 def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
             tolerance_N=1e-8, tolerance_Nm=1e-10, max_calls=60, max_exchange_s=None,
             budget=None, checkpoint=None):
@@ -59,7 +85,6 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
     if times[0] != 0 or not all(0 < x < np.inf for x in (event_s,tolerance_N,tolerance_Nm)):
         raise ValueError("start at zero and give positive finite coupling tolerances")
     path = CubicHermiteSpline(times, stage["travel_m"], motion["velocity_m_s"])
-    n = len(stage["stages"])
     i = [s["name"] for s in stage["stages"]].index(name)
     if loads is None:
         loads = [{} for _ in times[1:]]
@@ -105,30 +130,14 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
 
             def exchange(b):
                 nonlocal calls
-                pair = [a,b]
-                m = dict(motion,times_s=pair,velocity_m_s=path(pair,1).tolist())
-                if previous:
-                    m.pop("initial",None)
-                    m["restart"] = previous
-                if "pad_brakes" in motion:
-                    m["pad_brakes"] = {
-                        k:dict(law,command=np.interp(pair,times,law["command"]).tolist())
-                        for k,law in motion["pad_brakes"].items()}
-                job = dict(stage,travel_m=path(pair).tolist(),motion=m)
                 trial = {"calls":0}
 
                 def residual(w):
                     trial["calls"] += 1
-                    held = np.zeros((n,6))
-                    held[i] = w
-                    m["wrench_N_Nm"] = held.tolist()
-                    response = solve(job)
-                    case = stage_base._drive(job,name,mount,[load],response)
-                    pulse = solid_pulse.solve(**dict(case,base_impulse=True))
-                    impulse = np.sum([s["on_base_N_s"]+s["on_base_Nm_s"]
-                                      for s in pulse["steps"]],axis=0)
-                    trial.update(stage=response["motion"],pulse=pulse)
-                    return (w-impulse/(b-a))/scale
+                    mismatch, trajectory, pulse = _trial(
+                        stage,name,mount,load,path,previous,i,a,b,w)
+                    trial.update(stage=trajectory,pulse=pulse)
+                    return mismatch/scale
 
                 # Relative finite differences vanish on nearly balanced axes.
                 def jacobian(w):
