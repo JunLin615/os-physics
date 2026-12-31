@@ -3476,3 +3476,28 @@ apart from Jacobian construction and the final check.
 本入口不接外部重启、内嵌读出和单向变分。合成核对见
 tests/test_stage_reaction.py，1 kg 台体带 1 kg 实体，初速 0.1 mm/s，
 与双倍质量的解析阻尼振子比较。单向 stage_base 也可带初速。
+
+### Predict another specimen / 跨试件预测
+
+Run `python -m os_physics.experiment_posterior job.json` or use
+`experiment_posterior.predict(**job)`. The experiments dictionary maps
+each run name to its archive_monitor refinement report. A scenario has
+an id, positive probability and choices mapping every run to [level,
+zero-based draw]. This explicit normalized joint prior replaces all
+marginal weights. Pair physical inputs by provenance, even if their order
+differs. Supply a source description.
+
+Each observation specifies experiment, design, window index and delta_rad
+[u,v]. Targets use the same selection without data. noise_rad2 orders
+the observed pairs consecutively and includes measurement correlations.
+Optional factors_rad on each selection maps a latent name to two coefficients
+in radians. Reuse names for shared discrepancy, e.g. {"model":[1e-7,0],
+"part1":[0,2e-7]}. Change part1 to part2 for a new independent specimen.
+Each name denotes one independent standard normal. The same discrepancy
+law applies to every scenario. No fitting of hyperparameters is implied.
+
+各实验可用不同时间窗和试件。预测均值与全协方差含相依离散抽样及
+条件模型差异，不含未来读出噪声。component_means_rad 按情景输入顺序，
+within_rad2 为各分量共同协方差。archive_only 仅重加权原始档案的风险
+及沉降判定，未将连续差异重新施加到门槛。合成解析输入和跨试件协方差
+见 tests/test_experiment_posterior.py。#94、#78 原误差保留，未作实测验证。
