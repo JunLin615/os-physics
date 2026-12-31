@@ -4234,3 +4234,41 @@ reintegration.transitions 给出步端变化及机械钟区间，events 仍为�
 合成例接受 51 步，摩擦生热约 17.24 nJ。步宽只限制已发现的切换，
 步内短暂滑动仍可能漏检。摩擦功仍用末端剪力，进入开离的最后子步为零，
 需同时细化 times_s 和 event_step_s 检查。
+
+### Solid initial stress / 实体初应力
+
+```python
+from os_physics import examples
+from os_physics.project import run
+job = examples.load("analysis/mount_modes")
+job["vibration"]["geometric_stiffness"] = True
+v = run(job, "import_contact")["vibration"]
+print(v["stability"], v.get("frequency_Hz"))
+```
+
+This option adds V grad(Ni)ᵀ σ grad(Nj) times the identity to each solid
+node pair in the incremental modal, harmonic and pulse operators. Freeze
+the selected stage's P1 stress (Pa, tension positive) on reference volumes.
+Contact normals, tie directions and foundation axes remain fixed. No
+follower load, tie rotation stiffness, updated stress tangent or postbuckling.
+The synthetic lowest frequency changes from 5501.97 to 5500.60 Hz.
+
+With count, inspect stability.status on the initial branch. A nonsmooth
+branch is blocked. A minimum mass-normalized eigenvalue below minus
+resolution_s2 indicates unstable. Within ±resolution_s2 it is unresolved.
+Both suppress modal and harmonic results. The scale is free dimension
+times machine epsilon times spectral radius, a numerical heuristic only.
+The weakest mass-normalized direction uses node order. Without count,
+a smooth branch reports not_requested. Transients run independently,
+so stable does not certify later states or accuracy of the model.
+
+实体各节点对在模态、谐响应和脉冲增量算子中加入上述几何刚度。
+采用所选预紧步的 P1 初应力（Pa，拉正），参考体积，脉冲内冻结。
+接触法向、拉杆方向与地基轴固定，未含随动力、拉杆转向刚度、
+应力切线更新与屈曲后响应。合成首频由 5501.97 降至 5500.60 Hz。
+
+给 count 后查看初始分支 stability.status。非光滑处分支为 blocked。
+最小质量归一特征值低于负分辨尺度报 unstable，在正负尺度内报
+unresolved，两者不返回模态和谐响应。尺度为自由度数乘机器精度和
+谱半径，仅作数值提示。最弱方向按节点排列。未给 count 时光滑分支
+为 not_requested。瞬态独立计算，stable 不保证后续状态或模型精度。

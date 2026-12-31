@@ -7,7 +7,22 @@ from . import _sparse, solid, solid_modes, surface_contact
 from ._axial_ties import Ties
 
 
-def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=None, transient=None):
+def _initial_stress(x, cells, stress):
+    """P1 initial-stress tangent, with frozen physical shear stresses."""
+    xyz = x[np.asarray(cells)]
+    edges = xyz[:, 1:] - xyz[:, :1]
+    gradients = np.linalg.inv(edges).transpose(0, 2, 1)
+    gradients = np.concatenate((-gradients.sum(axis=1, keepdims=True), gradients), axis=1)
+    sigma = np.asarray(stress)[:, [[0, 3, 5], [3, 1, 4], [5, 4, 2]]]
+    volume = np.abs(np.linalg.det(edges))/6
+    blocks = volume[:, None, None]*(gradients @ sigma @ gradients.transpose(0, 2, 1))
+    return kron(_sparse.matrix(cells, blocks, len(x)), eye(3), format="csr")
+
+
+def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=None,
+          transient=None, geometric_stiffness=False):
+    if type(geometric_stiffness) is not bool:
+        raise ValueError("use boolean geometric_stiffness")
     history = result["history"]
     if type(stage) is not int or not 0 <= stage < len(history):
         raise ValueError("choose a zero-based vibration stage in the equilibrium history")
@@ -19,6 +34,8 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
     for m in materials:
         solid._expansion(m)
     K, M, mass = solid_modes._assemble(x, cells, materials, s["material_ids"])
+    if geometric_stiffness:
+        K += _initial_stress(x, cells, row["structure"]["stress_Pa"])
     free = np.setdiff1d(np.arange(x.size), s["fixed"]).astype(int)
     if (not len(free) or (count is None and (transient is None or harmonic is not None))
             or (count is not None and (type(count) is not int or not 1 <= count <= len(free)))):
@@ -48,6 +65,9 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                   closed=closed.tolist(), sticking=(friction & ~limiting).tolist(),
                   friction_margin_Pa=margin.tolist(), tie_extension_m=extension.tolist(),
                   linearizable=not any(blocked.values()))
+    if geometric_stiffness:
+        report.update(geometric_stiffness=True,
+                      stability=dict(status="blocked" if not report["linearizable"] else "not_requested"))
     B = kron(G, eye(3), format="csr")
     if transient is not None:
         from ._mount_transient import integrate
@@ -62,7 +82,7 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
         report["transient"] = integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal,
                                          params, links, extension, row, coupling, **pulse)
         recover(s, materials, row["structure"], report["transient"])
-        report.update(equilibrium_time_s=row.get("time_s"), geometric_stiffness=False)
+        report.update(equilibrium_time_s=row.get("time_s"), geometric_stiffness=geometric_stiffness)
         report["events"] = locate(report["transient"], B, normal, links)
         report["sampled"] = _summary(report["transient"])
         if pulse.get("event_step_s") is not None:
@@ -110,6 +130,19 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
     if ties:
         K += links.B.T @ diags(links.k*(extension > 0)) @ links.B
     w2, modes = eigh(K[free][:, free].toarray(), M[free][:, free].toarray())
+    if geometric_stiffness:
+        # Compare to a backward-error scale of the mass-normalized spectrum.
+        scale = len(w2)*np.finfo(float).eps*np.max(abs(w2))
+        status = "unstable" if w2[0] < -scale else "unresolved" if w2[0] <= scale else "stable"
+        weakest = np.zeros(x.size)
+        weakest[free] = modes[:, 0]
+        report["stability"] = dict(
+            status=status, minimum_omega2_s2=float(w2[0]), resolution_s2=float(scale),
+            negative_modes=int(np.sum(w2 < -scale)),
+            near_zero_modes=int(np.sum(abs(w2) <= scale)),
+            mass_normalized_direction=weakest.reshape(-1, 3).tolist())
+        if status != "stable":
+            return report
     if w2[0] <= 0:
         raise ValueError("check support stiffness and constraints for nonpositive vibration modes")
     solid_modes._check_count(count, w2)
