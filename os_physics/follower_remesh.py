@@ -112,6 +112,9 @@ def _dormant_site(anchor, original, revised, missing_ok=False):
     uv = np.einsum("ij,ijk->ik",delta,mesh["dual"])
     shape = np.column_stack([1-uv.sum(axis=1),uv])
     candidates = np.flatnonzero((gaps <= 1e-10) & (shape.min(axis=1) >= -1e-10))
+    if "material" in mesh:
+        label = original[name]["material"][anchor["face"]]
+        candidates = candidates[np.asarray(mesh["material"])[candidates]==label]
     if missing_ok:
         normal = original[name]["n"][anchor["face"]]
         candidates = candidates[mesh["n"][candidates] @ normal > 1-1e-10]
@@ -192,6 +195,10 @@ def _mixed(source, old, new, memory, original, revised, before, after, search, t
         for i,area in row.items():
             anchor = prior[i]
             if i not in sites or anchor["target"] != target:
+                continue
+            if (s["target"] is not None and "material" in revised[target] and
+                    original[target]["material"][anchor["face"]] !=
+                    revised[target]["material"][s["target_face"]]):
                 continue
             if donor is None or area > row[donor]:
                 donor = i

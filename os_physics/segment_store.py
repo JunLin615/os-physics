@@ -131,6 +131,8 @@ def _edit(case):
     del result["lineage"]
     result["restart"] = dict(reference=case["edits"][0]["rebuilt"],fields=row["fields"],
                              previous=dict(time_s=row["time_s"],totals=row["totals"]))
+    if "skin_history" in row:
+        result["restart"]["previous"]["skin_history"] = row["skin_history"]
     return result
 
 
