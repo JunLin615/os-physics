@@ -70,11 +70,24 @@ def _trajectory(case, ends, count, fields):
     result = stage_reaction.coupled(**case)
     rows = []
     events = []
+    previous_branch = None
+    if result["pulse"].get("invalid_since_s") is not None:
+        raise ValueError("preload branch changed, cannot form a frozen cycle response")
     for index, interval in enumerate(result["intervals"]):
         if "impulse" in interval:
             active = tuple(np.flatnonzero(interval["impulse"].get("contact_N_s", ())).tolist())
+            if "indices" in interval["impulse"]:
+                active = tuple(interval["impulse"]["indices"][j] for j in active)
             events.append((("impulse", active),interval["start_s"]))
         stage = interval["stage"]
+        sample = stage["samples"][0]
+        brakes = {"legacy": sample["brake"]} if "brake" in sample else sample.get("brakes", {})
+        if brakes:
+            branch = tuple((k, bool(b["sticking"]), int(np.sign(b["slip_m_s"])) if not b["sticking"] else 0)
+                           for k,b in sorted(brakes.items()))
+            if index == 0 or branch != previous_branch:
+                events.append((("brake_branch",branch),interval["start_s"]))
+            previous_branch = branch
         identity, times = _events(stage)
         events.extend(zip(identity, times.tolist()))
         steps = result["pulse"]["steps"][2*index:2*index+2]
@@ -104,7 +117,7 @@ def _implicit(cases, intervals, ends, fields, delta, grids=None):
     """Differentiate the reaction and optional thermal residuals locally."""
     paths = []
     for case in cases:
-        if any("impact" in row for row in case.get("loads") or ()):
+        if case.get("auto_impact") is not None or any("impact" in row for row in case.get("loads") or ()):
             case["stage"] = stage_reaction._stage_jump.powered(case["stage"])
         stage = case["stage"]
         motion = stage["motion"]
@@ -134,7 +147,17 @@ def _implicit(cases, intervals, ends, fields, delta, grids=None):
         for j, case in enumerate(cases):
             load = case["loads"][len(response)] if case.get("loads") is not None else {}
             entries.append(stage_reaction._entry(case["stage"], mounts[j], previous[j],
-                                                  i, len(response), load, aligned[j]["start_s"]))
+                                                  i, len(response), load, aligned[j]["start_s"],
+                                                  case.get("auto_impact"), paths[j](aligned[j]["start_s"],1)))
+
+        def impulse_branch(entry):
+            jump = entry[-1]
+            if jump is None:
+                return None
+            return (jump.get("indices"), np.flatnonzero(jump.get("contact_N_s", ())).tolist())
+
+        if any(impulse_branch(entry) != impulse_branch(entries[1]) for entry in entries):
+            break
 
         def trial(j, force, *, accept=False):
             nonlocal switched
@@ -179,7 +202,7 @@ def _implicit(cases, intervals, ends, fields, delta, grids=None):
             item["to_mount_W"] = float(dw[6])
         if entries[1][-1] is not None:
             item["impulse"] = {k:((np.asarray(entries[2][-1][k])-entries[0][-1][k])/(2*delta)).tolist()
-                               for k in entries[1][-1]}
+                               for k in entries[1][-1] if k != "indices"}
         directions.append(item)
         if values:
             response.append(dict(intervals=directions,
