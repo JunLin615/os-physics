@@ -11,7 +11,7 @@ class Track:
     def __init__(self, spec, labels, pairs, shares):
         _spec(spec, {"axes", "shape", "size_m", "centre_m", "sigma_m", "fraction",
                      "initial_K", "capacity_J_m3K", "conductivity_W_mK"},
-              {"friction_factor", "to_stage_W_m2K", "elastic"}, "brake track")
+              {"friction_factor", "to_stage_W_m2K", "elastic", "field_K"}, "brake track")
         axes = spec["axes"]
         if not isinstance(axes, dict) or not 1 <= len(axes) <= 2 or axes.keys() - set(labels):
             raise ValueError("map brake names to local track axes")
@@ -38,6 +38,12 @@ class Track:
         self.start = _numbers(spec["centre_m"], (2,), "track centre_m")
         self.sigma = _numbers(spec["sigma_m"], (2,), "track sigma_m")
         self.initial = float(_numbers(spec["initial_K"], (), "track initial_K"))
+        # Stored heat is relative to the starting field. Thermal strain
+        # retains the scalar stress-free reference even for a hot restart.
+        self.field = (_numbers(spec["field_K"], self.shape, "track field_K")
+                      if "field_K" in spec else self.initial)
+        if np.min(self.field) <= 0:
+            raise ValueError("give positive track field_K")
         link = float(_numbers(spec.get("to_stage_W_m2K", 0.), (), "to_stage_W_m2K"))
         capacity = float(_numbers(spec["capacity_J_m3K"], (), "track capacity_J_m3K"))
         if min(*extent, *self.sigma, self.initial, capacity) <= 0 or link < 0:
@@ -142,7 +148,7 @@ class Track:
         if covered <= 0:
             raise ValueError("unresolved track footprint")
         weights /= covered
-        T = self.initial + state[3:self.energy_end].reshape(self.shape)/self.capacity
+        T = self.field + state[3:self.energy_end].reshape(self.shape)/self.capacity
         if np.min(T) <= 0:
             raise ValueError("invalid brake track temperature")
         extra = {}

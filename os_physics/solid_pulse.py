@@ -427,6 +427,8 @@ def solve(
         allowed = {"relative_m", "velocity_m_s", "base_velocity_m_rad_s", "temperature_K"}
         if faces and not contact.search:
             allowed.add("shear_tangent_Pa")
+        if active and contact.ties.cores:
+            allowed.add("tie_core_K")
         if set(state) - allowed:
             raise ValueError("give relative initial position and velocity")
     time = state.get("time_s", 0.0)
@@ -447,6 +449,15 @@ def solve(
             contact.axial = Axial(contact, supports, T0, reference)
             if restart is not None and contact.ties.cores:
                 contact.ties.commit(state["tie_cores"])
+            elif "tie_core_K" in state:
+                # Initialize dynamic temperatures only after fixing the preload bias.
+                cores = contact.axial.cores()
+                values = _array(state["tie_core_K"], (len(cores),), "tie_core_K")
+                if np.min(values) <= 0:
+                    raise ValueError("give positive tie_core_K")
+                for item, value in zip(cores, values):
+                    item["core_K"] = float(value)
+                contact.ties.commit(cores)
             contact.axial.update(T, reference)
             if contact.search:
                 contact.search.map(contact, u)
