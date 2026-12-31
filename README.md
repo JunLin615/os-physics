@@ -3151,7 +3151,10 @@ shape_contribution_rad reconstructs the full angle when all three exist.
 end_pose includes the base, relative datum fit and residuals. Mean shear
 and anchors use linear interpolation in mount axes. Split slip energy at
 constant rate per contact step. Check step refinement at slip transitions.
-Keep files static. Memory includes each window's sampled fields. Missing
+Keep files static. Set keep_knots to false to omit the per-window clock
+list. The streaming integrator holds adjacent field states, one interval's
+trace cache, accumulated signals, contact vectors and final face poses
+per window. Overlapping windows use their own shutter edges. Missing
 time, a base jump inside a window or a miss leaves its angle unavailable.
 
 Compare two-axis drift from reference_index, or omit it to use an absolute
@@ -3169,7 +3172,8 @@ or continuum error bounds.
 重力、惯性及接触。另核实测点身份、来源和模型版本。电流及一阶矩线性
 积分，基座、安装刚体增量和残余面形贡献可逐轴相加。切簧锚点和剪应力
 在安装系线性求均，滑功按步内匀速率分摊，须查切换步长。静止库只读，
-内存随窗内采样场增长。缺测、窗内基座突跳或漏光使该窗读数未决。
+按相邻场逐段积分，重叠窗独立截取。各窗保留信号、接触向量及末端面位姿，
+keep_knots 设为 false 可仅存采样数，省去随时间增长的时刻表。缺测、窗内基座突跳或漏光使该窗读数未决。
 
 合成例首窗作零位，接杆与直装在低热导下最大漂移为 8.783 与 8.066 µrad，
 高热导下为 6.181 与 4.177 µrad。按示例 6 µrad 门槛与假设权重，任一窗
