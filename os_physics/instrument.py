@@ -242,8 +242,9 @@ def couple(case, surfaces, observations, *, packet, pick, observation, source, f
             if path is not None:
                 integrated.update(path=path, charge_C=sum(r["charge_C"] for r in records))
                 if scene is not None:
-                    integrated.update(scene=scene, blocked_J=sum(float(dt[r["index"]])*r["blocked_W"]
-                                                                 for r in records))
+                    integrated["scene"] = scene
+                    for key in ("blocked", "transmitted"):
+                        integrated[key+"_J"] = sum(float(dt[r["index"]])*r[key+"_W"] for r in records)
                 for key in ("incident", "missed", "mirror_absorbed", "detected", "balance_error"):
                     integrated[key+"_J"] = sum(float(dt[r["index"]])*r[key+"_W"] for r in records)
             return result, dict(source=source, registration=registration, backend=backend, **integrated,

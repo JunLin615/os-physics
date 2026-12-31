@@ -126,3 +126,55 @@ class InstrumentScene(unittest.TestCase):
             instrument.trace_path(*args, scene=dict(stops=[], max_hits=1))
         with self.assertRaisesRegex(ValueError, "distinct"):
             instrument.trace_path(*args, scene=dict(stops=["optic"], max_hits=8))
+
+
+class InstrumentCoating(unittest.TestCase):
+    def test_table_coupled(self):
+        fields = examples.solve("workflow/instrument_coating")["steps"]["mount"]["fields"]
+        audit = fields["case"]["metadata"]["instrument"]
+        for row in audit["stages"]:
+            hits = row["hops"][0]["hits"]
+            self.assertGreater(hits[1]["temperature_K"], hits[0]["temperature_K"])
+            for hit, power in zip(hits, [.8, .2, .4], strict=True):
+                self.assertAlmostEqual(hit["absorbed_W"], power*(.25+.005*(hit["temperature_K"]-300)))
+            self.assertAlmostEqual(row["detected_W"], .5+.8*hits[0]["reflected_W"])
+        self.assertAlmostEqual(audit["applied_J"], 5.7)
+        self.assertLessEqual(audit["residuals_W"][-1], 1e-9)
+
+    def setUp(self):
+        self.face = dict(frame="bench", points_m=[[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                         triangles=[[0, 1, 2]], history=[dict(temperature_K=[300, 340, 320],
+                         displacement_m=[[0, 0, 0], [1, 0, 0], [0, 0, 0]])])
+        self.hit = dict(triangle=0, point_m=[.5, .5, 0])
+        self.law = dict(model="photonics", source="synthetic", temperature_K=[290, 340],
+                        reference_K=300, wavelength_nm=600, polarization="s", substrate_n=1.5,
+                        layers=[dict(n=2, k=.1, dn_per_K=.0001, dk_per_K=.001,
+                                     thickness_nm=80, alpha_per_K=1e-5)])
+
+    def test_deformed_triangle_and_exit(self):
+        from unittest.mock import patch
+        from os_physics import _instrument_film as film
+
+        def synthetic(request):
+            point = request["rays"][0]["point_m"]
+            heat = dict(frame="bench", points_m=[point], power_W=[.2], total_W=.2)
+            band = dict(incident_W=1, absorbed_W=.2, reflected_W=.3, transmitted_W=.5, uncovered_W=0)
+            return dict(input=request, result=dict(heat=heat, bands=dict(incident=band),
+                                                   balance_error_W=0, centroid_m=point))
+        with patch.object(film, "_calculate", synthetic):
+            film.coat(self.face, 0, self.hit, [.6, 0, -.8], 1, self.law)
+        self.assertAlmostEqual(self.hit["temperature_K"], 320)
+        self.assertAlmostEqual(self.hit["angle_deg"], 36.869897646)
+        layer = self.hit["calculation"]["input"]["stack"]["layers"][0]
+        self.assertAlmostEqual(layer["n"][0], 2.002)
+        self.assertAlmostEqual(layer["n"][1], .12)
+        self.assertAlmostEqual(layer["thickness_nm"], 80.016)
+        self.assertEqual(self.hit["transmitted_W"], .5)
+        self.assertEqual(self.hit["reflected_W"], .3)
+
+    def test_bounds(self):
+        from os_physics._instrument_film import coat
+        with self.assertRaisesRegex(ValueError, "front-facing"):
+            coat(self.face, 0, self.hit, [0, 0, 1], 1, self.law)
+        with self.assertRaisesRegex(ValueError, "temperature range"):
+            coat(self.face, 0, self.hit, [0, 0, -1], 1, dict(self.law, temperature_K=[290, 310]))

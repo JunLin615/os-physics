@@ -509,3 +509,48 @@ In 3 s the detector absorbs 2.94 J (1.47 C), stops 1.17 J and mirrors
 hops 按交点序号 depth（从零起）和面分组。漏光离开，遮挡功率回热。
 合成例中第 2 号光束直达探测器，1、3 号分别反射一、二次后被挡。
 3 秒探测吸收 2.94 J（1.47 C），挡片 1.17 J，镜面 1.59 J，加电热共储热 9.70 J。
+
+### Hot film response / 热态膜系响应
+
+```sh
+os-physics --run-example workflow/instrument_coating --fields steps/mount/fields/case/metadata/instrument
+```
+
+In a scene, coatings keyed by mirror observation override the corresponding
+scalar absorptance for powered hits. Use outward winding and front incidence.
+The table model linearly interpolates opaque absorptance at the hit's P1
+temperature on the deformed triangle, without extrapolation. This synthetic
+example gives 1.43905 C after seven solves. To recalculate a film with
+[OS Photonics](https://github.com/JunLin615/os-photonics/tree/f03c4839b6824a9e2558e4ecded0681f9ab74d12)
+available on the Python path and Node installed, run the following.
+
+```python
+from os_physics import examples, import_contact
+job = examples.load("workflow/instrument_coating")["inputs"]["assembly"]
+job["instrument"]["scene"]["coatings"]["optic"] = dict(
+    model="photonics", source="Synthetic single film", temperature_K=[290,320],
+    reference_K=300, wavelength_nm=600, polarization="s", substrate_n=1.5,
+    layers=[dict(n=2, k=.1, dn_per_K=.0001, dk_per_K=.001,
+                 thickness_nm=80, alpha_per_K=1e-5)])
+audit = import_contact.solve(**job)["case"]["metadata"]["instrument"]
+print(audit["transmitted_J"], audit["applied_J"], audit["charge_C"])
+```
+
+The local incidence angle and linear layer laws for n, k and fractional
+thickness change are evaluated on each retrace. Each hit keeps the beam
+calculation with its stack, ray, film samples and power ledger. Choose the
+same wavelength throughout and a prescribed local polarization per coated
+mirror. Polarization evolution is omitted. Reflected power continues,
+film absorption heats the face and transmission exits the modeled system.
+At the linked Photonics revision this synthetic run took five solves.
+Of 5.7 J incident, 2.714199 J exited through the film and 2.985801 J
+heated the assembly. Charge was 0.970069 C. No measurements.
+
+scene.coatings 按镜面观测名覆盖原标量吸收率，用外向绕序，限正面入射。
+table 在热态交点取 P1 温度，分段线性插值不透明面吸收率，禁止外推。
+合成安装例七轮得到 1.43905 C。上列 Python 需可导入链接版本的
+OS Photonics 和 Node。每次重新追迹按热态三角面计算局部角度，
+按温差线性更新 n、k 和厚度相对变化，逐点保留膜系、入射、响应与功率账。
+全程选相同波长，各镜指定局部偏振，不传播偏振态。反射继续追迹，
+膜吸收回热，透射离开系统。合成联算五轮，5.7 J 中透射 2.714199 J，
+回热 2.985801 J，电荷 0.970069 C，无实测。
