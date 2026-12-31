@@ -5245,3 +5245,40 @@ These depend on the time grid. Check refinement for design use.
 合成绝热装配先以 2 W 加热 1 秒，再以 1 W 加热 2 秒，最后停热 7 秒。分段
 储热 2、2、0 J，步末紧固件张力 23.264、22.176、22.956 N。数值随时步变化，
 设计时需检查加密。
+
+### Tracking a tagged face · 逐步跟踪标记面
+
+```sh
+os-physics --run-example analysis/tie_pulse --fields observations/optic
+```
+
+Add optional named observations to import_contact. The supplied fixture
+uses `"observations":{"optic":{"face":["hot","joint"],"datum":["cold","mount"]}}`.
+Each output contains frame, reference points_m, outward triangles indexed
+locally into points_m, corresponding global nodes and a history with
+zero-based index and optional time_s at interval end. The first step
+gives approximately 1.8611 µm relative translation in x. The observed
+joint is a synthetic readout surface.
+
+For each step, fit proper rigid transforms to both labelled groups over
+reference area. A degree-two rule integrates the covariance and squared
+residual of the linear triangles. Apply a transform as R x + t. Reconstruct
+the observed deformed surface from points_m plus residual_m by applying
+either the top-level transform alone or relative followed by datum. Do
+not add displacement_m again. The full displacement and optional temperature_K
+follow the same local vertex order. rms_m is area RMS vector residual.
+A large datum RMS means the reference itself deforms appreciably. A
+face transform describes only the selected patch. Check area and centroid
+after remeshing. The mechanics remains small-motion.
+
+import_contact 可按上例设置 observations。输出含公共 frame、参考点 points_m、
+按这些点的局部序号排列的朝外 triangles、对应全局节点 nodes，以及逐步 history。
+index 从零开始，瞬态 time_s 为段末时刻。合成例以接触面为读数面，首步相对
+x 平移约 1.8611 µm。
+
+两个面组分别按参考面积拟合刚体变换，二次精确积分求线性三角形的协方差与
+残差平方。变换为 R x + t。将 points_m 加 residual_m 后，仅用本步顶层变换，
+或先用 relative 再用 datum，即得变形面。不可再叠加 displacement_m。完整位移
+与可选温度 temperature_K 均按局部顶点排列。rms_m 为矢量残差的面积均方根。
+若基准残差大，基准本身形变显著。位姿只针对所选面组，改网格后请核对面积与
+形心。力学求解仍限小位移。

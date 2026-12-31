@@ -191,15 +191,19 @@ def _fit(points_m, displacement_m):
     xc = x - center
     shift = d.mean(axis=0)
     yc = xc + (d - shift)
-    u, s, vt = np.linalg.svd(yc.T @ xc)
+    r = _rotation(yc.T @ xc)
+    t = shift + (np.eye(3) - r) @ center
+    residual = yc @ r - xc
+    return r, t, residual
+
+
+def _rotation(covariance):
+    u, s, vt = np.linalg.svd(covariance)
     if s[1] <= 1e-12 * s[0]:
         raise _InsufficientSpan("use three or more well-separated noncollinear correspondences")
     if np.linalg.det(u @ vt) < 0:
         u[:, -1] *= -1
-    r = u @ vt
-    t = shift + (np.eye(3) - r) @ center
-    residual = yc @ r - xc
-    return r, t, residual
+    return u @ vt
 
 
 def _transform(rotation, translation):
