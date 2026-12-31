@@ -55,7 +55,7 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
     if fields is None and any("channels" in law for law in laws):
         raise ValueError("use jones_xyz or coherency_xyz for polarized channels")
     ids = list(range(len(bundle["power_W"])))
-    branches = [("", start_n) for _ in ids]
+    branches = [("", start_n, 0.) for _ in ids]
     if any(type(law.get("reenter", False)) is not bool for law in laws):
         raise ValueError("use boolean reenter")
     hops, missed, signals, exits = [], [], [], []
@@ -80,7 +80,7 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
         groups = {}
         outgoing = []
         for i, choices in enumerate(options):
-            route, medium = branches[i]
+            route, medium, opl = branches[i]
             watts = rays["power_W"][i]
             choices.sort(key=lambda item: item[0])
             if bulk is not None:
@@ -102,7 +102,9 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
             if bulk is not None:
                 alpha = absorption.get(name, 1.)
                 hit.update(absorbed_W=watts*alpha, reflected_W=watts*(1-alpha))
-            hit.update(ray=ids[i], route=route, incident_n=medium, incident_W=watts)
+            leg = float(np.linalg.norm(np.subtract(hit["point_m"], launches[i])))
+            hit.update(ray=ids[i], route=route, incident_n=medium, incident_W=watts,
+                       optical_path_m=opl+medium*leg)
             if fields is not None:
                 hit[state] = fields[i]
                 hit["incident_direction"] = rays["directions"][i]
@@ -144,7 +146,7 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
         ids = [h["ray"] for h, *_ in outgoing]
         if fields is not None:
             fields = [list(h[k+"_"+state]) for h, k, *_ in outgoing]
-        branches = [(route, n) for _, _, route, n in outgoing]
+        branches = [(route, n, h["optical_path_m"]) for h, _, route, n in outgoing]
         directions = np.array([h[k+"_direction"] for h, k, *_ in outgoing])
         launches = [h["point_m"] for h, *_ in outgoing]
         origins = np.array(launches) + tolerance_m*directions
