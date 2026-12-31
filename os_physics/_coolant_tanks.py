@@ -10,6 +10,7 @@ class Tanks:
                 or transport is None or len(transport) != len(pipes)
                 or jacket is None or any(s is None for s in transport)):
             raise ValueError("give one tank per zero-compliance junction and transport on every pipe")
+        self.phases = None
         self.mean = initial_mean
         self.pipes = pipes
         self.nodes = jacket["nodes"]
@@ -29,7 +30,6 @@ class Tanks:
                 or any(self._fluid(p, s) != (self.rho, cp, self.gamma, self.R)
                        for p, s in zip(pipes, transport))):
             raise ValueError("use the same carrier and gas throughout the loop")
-        self.check_gas()
 
     @staticmethod
     def _fluid(pipe, spec):
@@ -44,6 +44,8 @@ class Tanks:
         return (self.capacity-self.volume)/(self.gamma*self.pressure)
 
     def reference(self, i, temp):
+        if self.phases is not None:
+            return self.phases.reference(i, temp)
         return dict(pressure_Pa=float(np.mean(self.pressure[self.pipes[i]["ends"]])),
                     gas_K=float(np.mean(np.asarray(temp)[self.nodes[i]])))
 
@@ -109,7 +111,8 @@ class Tanks:
             fsum(r["inlet_kg"])-fsum(r["outlet_kg"]) for r in records)
         self.volume, self.mass, self.pressure = new_volume, mass, pressure
         self.temp = energy/(self.heat*self.volume)
-        self.check_gas()
+        if self.phases is None:
+            self.check_gas()
         result = dict(liquid_m3=new_volume.tolist(), liquid_K=self.temp.tolist(),
                     suspended_kg=mass.tolist(), gas_Pa=pressure.tolist(),
                     compliance_m3_Pa=self.compliance().tolist(), separated_kg=separated.tolist(),

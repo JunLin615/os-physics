@@ -25,16 +25,23 @@ def _vector(values, n):
 
 
 def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jacket=None,
-            transport=None, tanks=None, initial_mean_m3_s=None, continuous_mean=None):
+            transport=None, tanks=None, initial_mean_m3_s=None, continuous_mean=None, phases=None):
     """Stream each implicit midpoint step. Pressures are perturbations in Pa."""
     n = len(junction_m3_Pa)
     if initial_mean_m3_s is not None:
         if tanks is None:
             raise ValueError("initial mean flow requires tanks")
         initial_mean_m3_s = _vector(initial_mean_m3_s, len(pipes))
+    if phases is not None and tanks is None:
+        raise ValueError("phase transport requires tanks")
     if tanks is not None:
         from ._coolant_tanks import Tanks
         tanks = Tanks(tanks, junction_m3_Pa, pipes, transport, jacket, initial_mean_m3_s)
+        if phases is not None:
+            from ._coolant_phases import Phases
+            tanks.phases = Phases(tanks, jacket, **phases)
+        else:
+            tanks.check_gas()
         junction_m3_Pa = tanks.compliance()
         pipes = [dict(pipe, mixture=dict(pipe["mixture"], **tanks.reference(i, jacket["initial_K"])))
                  for i, pipe in enumerate(pipes)]
@@ -132,7 +139,10 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jac
                 offset = block*window
             if tanks is not None:
                 feeds = tanks.prepare(cmd["streams"], window, jacket, solution)
-                transport.prepare(feeds, jacket, window)
+                if tanks.phases is None:
+                    transport.prepare(feeds, jacket, window)
+                else:
+                    transport.jobs = tanks.phases.prepare(transport.lines, feeds, jacket, window)
             steps = ceil(window/max_step_s)
             dt = window/steps
             # Solve increments. Opposite off-diagonal blocks cancel in the
@@ -182,12 +192,12 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jac
 
 
 def solve(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jacket=None,
-          transport=None, tanks=None, initial_mean_m3_s=None, continuous_mean=None):
+          transport=None, tanks=None, initial_mean_m3_s=None, continuous_mean=None, phases=None):
     """Collect JSON-compatible acoustic and optional mean-flow histories."""
     return dict(history=list(history(junction_m3_Pa=junction_m3_Pa, pipes=pipes, commands=commands,
                                      max_step_s=max_step_s, initial_Pa=initial_Pa, jacket=jacket,
                                      transport=transport, tanks=tanks, initial_mean_m3_s=initial_mean_m3_s,
-                                     continuous_mean=continuous_mean)))
+                                     continuous_mean=continuous_mean, phases=phases)))
 
 
 if __name__ == "__main__":
