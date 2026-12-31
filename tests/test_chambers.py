@@ -86,3 +86,56 @@ class Chambers(unittest.TestCase):
             end = lens_cooling.stream_loop(d+"/state",self.job,resume=True,**args)
             self.assertEqual(end["temperature_K"],whole["temperature_K"])
             self.assertEqual(end["totals"],whole["totals"])
+
+    def test_gas_fixed_volumes(self):
+        # Stop both liquid branches. At fixed equal volume V the pressure
+        # difference falls by a factor 1/(1+2 gamma k dt/V) per BE step.
+        s = self.job["cooling"]["sealed"]
+        s.update(gamma=1.4)
+        self.tanks["cold"]["ports_m"]["low"] = .15
+        self.tanks["warm"].update(gas_K=337,gas_Pa=116000.)
+        inv = 100/300
+        for i,row in enumerate(lens_cooling.thermal_loop(**self.job)["steps"],1):
+            r = row["cooling"]["sealed"]
+            a,b = r["tanks"].values()
+            delta = 16000/1.28**i
+            self.assertAlmostEqual(a["gas_Pa"],108000-delta/2)
+            self.assertAlmostEqual(b["gas_Pa"],108000+delta/2)
+            self.assertAlmostEqual(r["gas_transfer_enthalpy_J"][0],-.00035*delta)
+            inv += .0001*delta/b["gas_K"]
+            self.assertAlmostEqual(a["gas_nR_J_K"],inv)
+            self.assertAlmostEqual(b["gas_nR_J_K"],100/300+116/337-inv)
+
+    def test_gas_isentropic(self):
+        s = self.job["cooling"]["sealed"]
+        s.update(gamma=1.4,gas_links=[])
+        for row in lens_cooling.thermal_loop(**self.job)["steps"]:
+            for t in row["cooling"]["sealed"]["tanks"].values():
+                ratio = .1/(.2-t["level_m"])
+                self.assertAlmostEqual(t["gas_Pa"],1.e5*ratio**1.4)
+                self.assertAlmostEqual(t["gas_K"],300*ratio**.4)
+                self.assertAlmostEqual(t["gas_work_in_J"],t["gas_stored_J"])
+
+    def test_gas_heat_and_restart(self):
+        s = self.job["cooling"]["sealed"]
+        s.update(gamma=1.4)
+        self.tanks["warm"].update(gas_K=320,gas_liquid_W_K=.1,gas_bath_K=295,gas_bath_W_K=.5)
+        whole = lens_cooling.thermal_loop(**self.job)
+        json.dumps(whole,allow_nan=False)
+        for step in whole["steps"]:
+            a,b = step["cooling"]["sealed"]["tanks"].values()
+            self.assertAlmostEqual(a["gas_nR_J_K"]+b["gas_nR_J_K"],100/300+100/320)
+            self.assertAlmostEqual(b["gas_to_liquid_J"],.1*(b["gas_K"]-b["layers_K"][-1]))
+            self.assertAlmostEqual(b["gas_bath_in_J"],.5*(295-b["gas_K"]))
+            self.assertAlmostEqual(step["thermal"]["intervals"][0]["stored_J"] +
+                sum(t["stored_J"]+t["gas_stored_J"]-t["gas_work_in_J"] for t in (a,b)),
+                10+b["gas_bath_in_J"])
+        with TemporaryDirectory() as d:
+            args = dict(revision="test",source="synthetic",frame="bench")
+            lens_cooling.stream_loop(d+"/state",self.job,budget=1,**args)
+            end = lens_cooling.stream_loop(d+"/state",self.job,resume=True,**args)
+            self.assertEqual(end["temperature_K"],whole["temperature_K"])
+            self.assertEqual(end["totals"],whole["totals"])
+        del s["gamma"]
+        with self.assertRaises(ValueError):
+            lens_cooling.thermal_loop(**self.job)

@@ -1,13 +1,14 @@
-"""Reversible layered liquid receivers with isothermal headspaces."""
+"""Reversible layered liquid receivers with isothermal or calorically perfect headspaces."""
 import numpy as np
 from scipy.optimize import least_squares
 
 
-def _layer_step(old, volume, dt, feeds, capacity, conductance):
+def _layer_step(old, volume, dt, feeds, capacity, conductance, top_heat=0.):
     """Moving equal-volume layers. Positive internal flux points upward."""
     count = len(old)
     rate = np.zeros(count)
     rhs = old*volume/count
+    rhs[-1] += top_heat/capacity
     matrix = np.eye(count)*(volume/count)
     for layer, q, feed in feeds:
         rate[layer] += q
@@ -28,7 +29,7 @@ def _layer_step(old, volume, dt, feeds, capacity, conductance):
     stored = capacity*(volume*np.mean(temp-old)+change*temp.mean())
     advected = dt*capacity*sum(q*(v if q>0 else temp[l]) for l,q,v in feeds)
     return temp,dict(layers_K=temp.tolist(), upward_m3_s=vertical.tolist(),
-                     stored_J=stored, advected_J=advected, imbalance_J=stored-advected)
+                     stored_J=stored, advected_J=advected, imbalance_J=stored-advected-top_heat)
 
 
 def step(advance, trial, power, offset, circuit, spec, previous, time_s):
@@ -111,23 +112,42 @@ def step(advance, trial, power, offset, circuit, spec, previous, time_s):
 
 
 def _step(advance, trial, power, offset, circuit, previous, time_s, *,
-          tanks, density_kg_m3, gravity_m_s2, gas_K, gas_links=(), valves=None):
+          tanks, density_kg_m3, gravity_m_s2, gas_K, gas_links=(), valves=None, gamma=None):
     def positive(*values):
         if any(type(x) not in (int,float,np.float64) or not 0 < x < np.inf for x in values):
             raise ValueError("positive finite chamber data required")
 
     positive(density_kg_m3, gravity_m_s2, gas_K)
+    thermal = gamma is not None
+    optional = {"mix_W_K"}
+    if thermal:
+        positive(gamma)
+        if gamma <= 1:
+            raise ValueError("gas gamma must exceed one")
+        optional.update(("gas_K", "gas_liquid_W_K", "gas_bath_K", "gas_bath_W_K"))
     if not tanks or any(not isinstance(k,str) or not k for k in tanks):
         raise ValueError("name each tank")
     dt = trial["times_s"][1]
     cv = circuit["heat_capacity_J_m3K"]
     hydro = density_kg_m3*gravity_m_s2
     owners, wet, layer, starts = {}, {}, {}, []
+    initial, contact, bath, loss = [], [], [], []
     for i,(name,tank) in enumerate(tanks.items()):
-        if set(tank)-{"mix_W_K"} != {"base_m","roof_m","area_m2","level_m",
+        if set(tank)-optional != {"base_m","roof_m","area_m2","level_m",
                                       "gas_Pa","layers_K","ports_m"}:
             raise ValueError("specify tank geometry, pressure, layers and ports")
         state = previous["tanks"][name] if previous else tank
+        if thermal:
+            initial.append(state.get("gas_K",gas_K))
+            positive(initial[-1])
+            if ("gas_bath_K" in tank) != ("gas_bath_W_K" in tank):
+                raise ValueError("give both gas bath temperature and conductance")
+            bath.append(tank.get("gas_bath_K",gas_K))
+            positive(bath[-1])
+            for field, values in (("gas_liquid_W_K",contact),("gas_bath_W_K",loss)):
+                if field in tank:
+                    positive(tank[field])
+                values.append(tank.get(field,0.))
         h, p = state["level_m"],state["gas_Pa"]
         t = state["layers_K"]
         positive(h,p,tank["area_m2"],tank["roof_m"],*t)
@@ -145,6 +165,9 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
     old = [r[-1] for r in starts]
     total = area*roof
     gas0 = p0*area*(roof-h0)
+    if thermal:
+        initial = np.array(initial)
+        inventory = gas0/initial  # nR, J/K
     ends,shut = [[] for _ in tanks],[]
     for j,b in enumerate(circuit["branches"]):
         for side in ("a","b"):
@@ -167,7 +190,7 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
         raise ValueError("use absolute reservoir pressures at the common datum")
 
     def evaluate(x):
-        h,p = np.split(x,2)
+        h,p,*extra = np.split(x,3 if thermal else 2)
         head = p+hydro*(h+base)
         ports = dict(circuit["ports"])
         for i,row in enumerate(ends):
@@ -181,39 +204,82 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
                 node = circuit["branches"][j]["nodes"][-1 if at_b else 0]
                 feeds[i].append((layer[port],q,heat["temperature_K"][node]))
         delta = dt*np.array([sum(q for _,q,_ in row) for row in feeds])
-        target = gas0.copy()
+        target = inventory.copy() if thermal else gas0.copy()
+        if thermal:
+            temp = extra[0]
+            enthalpy = []
+            gain = np.zeros_like(gas0)
         transfers = []
         for a,b,k in gas:
             pv = dt*k*(p[a]-p[b])
-            target[a] -= pv
-            target[b] += pv
+            amount = pv
+            if thermal:
+                amount /= temp[a if pv >= 0 else b]
+                carried = pv*gamma/(gamma-1)
+                gain[a] -= carried
+                gain[b] += carried
+                enthalpy.append(carried)
+            target[a] -= amount
+            target[b] += amount
             transfers.append(pv)
-        errors = np.r_[(area*(h-h0)-delta)/total,(p*area*(roof-h)-target)/gas0]
-        return errors,heat,fluid,feeds,transfers
+        volume = (area*(h-h0)-delta)/total
+        final = p*area*(roof-h)
+        ledgers = [{} for _ in tanks]
+        if thermal:
+            # First compress the original mass adiabatically, then mix
+            # and exchange heat at the new volume by backward Euler.
+            work = gas0*np.expm1((gamma-1)*np.log((roof-h0)/(roof-h)))/(gamma-1)
+            stored = (final-gas0)/(gamma-1)
+            external = dt*loss_array*(bath-temp)
+            to_liquid = dt*contact_array*(temp-[row[-1] for row in guess])
+            balance = stored-work-gain-external+to_liquid
+            mass_error = final/temp-target
+            errors = np.r_[volume, mass_error/inventory, balance/gas0]
+            for i,row in enumerate(ledgers):
+                row.update(gas_K=temp[i], gas_nR_J_K=final[i]/temp[i],
+                           gas_capacity_J_K=final[i]/temp[i]/(gamma-1),
+                           gas_inventory_error_J_K=mass_error[i], gas_work_in_J=work[i],
+                           gas_stored_J=stored[i], gas_enthalpy_in_J=gain[i],
+                           gas_bath_in_J=external[i], gas_to_liquid_J=to_liquid[i],
+                           gas_imbalance_J=balance[i])
+            fluid["sealed"] = dict(gamma=gamma,gas_transfer_enthalpy_J=enthalpy)
+        else:
+            errors = np.r_[volume,(final-target)/gas0]
+            for row,error in zip(ledgers,errors[len(tanks):]*gas0):
+                row["gas_error_J"] = error
+            fluid["sealed"] = dict(gas_K=gas_K)
+        return errors,heat,fluid,feeds,transfers,ledgers
 
-    x = np.r_[h0,p0]
+    x = np.r_[h0,p0,initial]
+    scale = np.r_[roof,p0,initial]
+    upper = np.r_[roof,np.full(len(x)-len(roof),np.inf)]
+    if thermal:
+        loss_array,contact_array = np.array(loss),np.array(contact)
     guess = old
     for iteration in range(1,circuit.get("max_iterations",50)+1):
-        fit = least_squares(lambda x: evaluate(x)[0], x, bounds=(0,np.r_[roof,p0*np.inf]),
-                            x_scale=np.r_[roof,p0],gtol=1e-14,ftol=1e-14,xtol=1e-14)
+        fit = least_squares(lambda x: evaluate(x)[0], x, bounds=(0,upper),
+                            x_scale=scale,gtol=1e-14,ftol=1e-14,xtol=1e-14)
         x = fit.x
-        h,p = np.split(x,2)
-        errors,heat,fluid,feeds,transfers = evaluate(x)
+        h,p,*extra = np.split(x,3 if thermal else 2)
+        errors,heat,fluid,feeds,transfers,ledgers = evaluate(x)
         if max(abs(errors))>1e-11 or np.any(h<=0) or np.any(h>=roof) or np.any(p<=0):
             raise ValueError("chamber inventory unresolved, refine the clock")
         updated,results = [],{}
         residual = 0.
         for i,(name,tank) in enumerate(tanks.items()):
-            temp,row = _layer_step(old[i],area[i]*h0[i],dt,feeds[i],cv,tank.get("mix_W_K",0.))
+            temp,row = _layer_step(old[i],area[i]*h0[i],dt,feeds[i],cv,
+                                   tank.get("mix_W_K",0.),ledgers[i].get("gas_to_liquid_J",0.))
+            if thermal and (not np.isfinite(temp).all() or np.any(temp<=0)):
+                raise ValueError("layer exchange unresolved, refine the clock")
             residual = max(residual,max(abs(temp-guess[i])))
             updated.append(temp)
             supply = cv*dt*sum(min(q,0)*(temp[l]-guess[i][l]) for l,q,_ in feeds[i])
-            results[name] = dict(row, level_m=h[i], gas_Pa=p[i], gas_PV_J=p[i]*area[i]*(roof[i]-h[i]),
+            results[name] = dict(row, **ledgers[i], level_m=h[i], gas_Pa=p[i], gas_PV_J=p[i]*area[i]*(roof[i]-h[i]),
                 head_Pa=p[i]+hydro*(base[i]+h[i]), volume_error_m3=errors[i]*total[i],
-                gas_error_J=errors[i+len(tanks)]*gas0[i], supply_error_J=supply,
+                supply_error_J=supply,
                 static_Pa={k:p[i]+hydro*max(h[i]-z,0.) for k,z in tank["ports_m"].items()})
         if residual <= circuit["tolerance_K"]:
-            fluid["sealed"] = dict(time_s=time_s,tanks=results,gas_K=gas_K,
+            fluid["sealed"].update(time_s=time_s,tanks=results,
                 gas_transfer_PV_J=transfers,wet=wet,isolated_branches=shut,
                 port_layers=layer,iterations=iteration,residual_K=residual)
             return heat,fluid
