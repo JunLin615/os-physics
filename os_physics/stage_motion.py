@@ -280,7 +280,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     directions, projection, slopes = [], [], []
     for key in labels:
         brake = brakes[key]
-        _spec(brake, {"stage", "point_m", "static_N", "kinetic_N"}, {"direction", "half_capacity_J"}, "brake")
+        _spec(brake, {"stage", "point_m", "static_N", "kinetic_N"}, {"direction", "half_capacity_J", "thermal_fade"}, "brake")
         if brake["stage"] not in names or "axis" not in stages[names.index(brake["stage"])]:
             raise ValueError("brake needs a named stage with a travel axis")
         b = names.index(brake["stage"])
@@ -656,6 +656,19 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 assigned.update(track.indices)
                 tracks[key] = track
 
+    thermal_fade = []
+    for device in devices:
+        laws = [brakes[labels[h]].get("thermal_fade") for h in device]
+        if any(law != laws[0] for law in laws):
+            raise ValueError("paired brakes need identical thermal_fade")
+        if laws[0] is not None:
+            law = laws[0]
+            _spec(law, {"zone", "reference_K", "half_rise_K"}, set(), "thermal_fade")
+            datum, half = _numbers([law["reference_K"], law["half_rise_K"]], (2,), "thermal_fade")
+            if law["zone"] not in zones or min(datum,half) <= 0:
+                raise ValueError("thermal_fade requires a known brake zone and positive temperatures")
+            thermal_fade.append((device, list(zones).index(law["zone"]), datum, half))
+
     ports, port_data = {}, {}
     for track in tracks.values():
         if track.elastic is not None and track.elastic.approach is not None:
@@ -931,6 +944,12 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     factor = track.contact(state[track.section])[3]
                 limits[track.indices] *= factor
                 kinetic[track.indices] *= factor
+            for device, node, datum, half in thermal_fade:
+                cap, temp, *_ = zone_properties[node]
+                local = temp + state[zone_start+node]/cap
+                factor = 1/(1 + max(0., local-datum)/half)
+                limits[device] *= factor
+                kinetic[device] *= factor
             for device, scale in fading:
                 dissipated = sum(state[-2-brake_count+h] for h in device)
                 factor = 1/(1 + max(0., dissipated)/scale)
@@ -982,6 +1001,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         servo_start += 1
     motor_start = servo_start+len(servos)
     motor_end = motor_start+len(motors)
+    zone_properties = list(zones.values())
     zone_start = motor_end+len(windings)
     end = zone_start+len(zones)
     for track in tracks.values():
@@ -1020,13 +1040,21 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         if sampled and lag and "commands_N" in init:
             optional.add("held_N")
         if powered:
-            optional.update({"stored_J", "winding_J"})
+            optional.update({"stored_J", "winding_J", "zone_J"})
         _spec(init, set(fields), optional, "initial")
         if "stored_J" in init:
             state[storage] = float(_numbers(init["stored_J"], (), "stored_J"))
             if initial + state[storage]/capacity <= 0:
                 raise ValueError("nonpositive initial stage temperature")
             state[servo_start-1] = state[storage]
+        if "zone_J" in init:
+            _spec(init["zone_J"], set(zones), set(), "zone_J")
+            for node, (key, (cap, temp, *_)) in enumerate(zones.items()):
+                energy = float(_numbers(init["zone_J"][key], (), "zone_J"))
+                if temp + energy/cap <= 0:
+                    raise ValueError("nonpositive initial brake zone temperature")
+                state[zone_start+node] = energy
+                state[servo_start-1] += energy
         if "winding_J" in init:
             _spec(init["winding_J"], set(windings), set(), "winding_J")
             for name, (node, cap, _) in windings.items():
@@ -1360,7 +1388,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             row["servos"] = control
             row["servo_work_J"] = sum(item["work_J"] for item in control.values())
         if brake_count:
-            for device, scale in fading:
+            for device, *_ in [*fading, *thermal_fade]:
                 for h in device:
                     item = info[labels[h]]
                     item.update(static_N=float(item["_limit"]),

@@ -18,6 +18,8 @@ def _field(path):
         key, *tail = path[len(prefix):].split("/")
         if key == "stored_J" and not tail:
             return "stage/stored_J"
+        if key == "zone_J" and len(tail) == 1:
+            return f"stage/brake_zones/{tail[0]}/stored_J"
         if key == "winding_J" and len(tail) == 1:
             return f"stage/servos/{tail[0]}/winding_stored_J"
         if (len(tail) == {"commands_N":2, "held_N":1}.get(key)
@@ -41,7 +43,7 @@ def _coordinates(job, units):
     brakes = [motion.get("brake", {}), *motion.get("brakes", {}).values(),
               *motion.get("pad_brakes", {}).values()]
     if (any("half_capacity_J" in b for b in brakes)
-            or {"brake_zones", "brake_tracks"} & motion.get("thermal", {}).keys()
+            or "brake_tracks" in motion.get("thermal", {})
             or isinstance(mount.get("stops"), (dict,str))
             or any("fixed" in load for load in job.get("loads") or ())):
         raise ValueError("full coordinates require fixed restraints and no extra brake or face memory")
@@ -80,6 +82,9 @@ def _coordinates(job, units):
         motion.setdefault("power_W", 0.)
         initial.setdefault("stored_J", 0.)
         include(prefix+"stored_J", "stored_J")
+        for key in sorted(motion["thermal"].get("brake_zones", {})):
+            initial.setdefault("zone_J", {}).setdefault(key, 0.)
+            include(prefix+"zone_J/"+key, "zone_J")
         for key, servo in motion.get("servos", {}).items():
             if "winding" in servo.get("motor", {}):
                 initial.setdefault("winding_J", {}).setdefault(key, 0.)
