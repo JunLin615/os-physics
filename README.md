@@ -2305,3 +2305,67 @@ Original double bounds still apply. Large overlaps can still cost quadratic time
 输入含键序、分析及来源必须一致，加载区和约束实际位置另核。记录两侧摘要、
 环境、版本、临时库字节数与总耗时。逐块校验，空间索引不可用或包围盒失真
 时回退扫描，仍按双精度边界复查。最坏耗时仍可为二次。
+
+### Release a loaded solid / 热态卸载
+
+```sh
+os-physics --run-example analysis/follower_solid --fields history/1/contact/bodies/shoe/force_N
+os-physics --run-example analysis/solid_pulse --fields steps/1/switch_J,steps/1/damping_J
+os-physics --run-example workflow/release --fields steps/release/fields/steps/0/before_J,steps/release/fields/steps/19/energy_J
+os-physics --run-example analysis/level_network --fields steps/1/cooling/valve_steps
+os-physics --run-example analysis/faceted_jacket --fields surfaces,steps/0/thermal/surface_W
+```
+
+Export workflow/release to edit the [contact solve](docs/follower_solid.md)
+and [pulse](docs/hot_modes.md). In follower_solid, release names one body,
+its density, viscous seconds and subsequent segments. The returned pulse
+input uses the final translated reference coordinates, unchanged elastic
+restraints and nodal temperature and elastic displacement, initially at rest.
+At local zero remove all other bodies, external loads and thermal boundaries.
+This models abrupt removal without impulse or further collisions. The
+support's penalty energy is excluded. A synthetic shoe stores 12.7911 µJ
+before release. In 20 µs viscous heating receives 2.86716 µJ. Check the
+separate parameter work when comparing mechanical energies. Resolve
+motion and dissipation by time and mesh refinement. See also the
+[float valves](docs/return_tanks.md) and [faceted jacket](docs/solid_loop.md).
+
+可导出 workflow/release 修改热态卸载工况。release 指定单体、密度、黏性秒数
+和后续分段。末步平移只进入参考坐标，弹性约束、弹性位移、温度按材料节点保留。
+从静止开始，局部零时刻瞬时撤去其余实体、外载和热边界，无冲量或再碰撞，
+不含接触罚弹簧储能。合成件卸载前储能 12.7911 微焦，20 微秒内阻尼回热
+2.86716 微焦。机械账另计参数变化功，须查步长和网格。末两例分别为密闭
+浮阀越口反流和折面冷却夹套。
+
+### Archive long segmented histories / 分段存档长历程
+
+```sh
+os-physics --example analysis/solid_pulse > pulse.json
+python -m os_physics.segment_store start pulse.db pulse.json --analysis solid_pulse --source synthetic --revision demo --budget 1
+python -m os_physics.segment_store resume pulse.db --revision demo
+python -m os_physics.segment_store sample pulse.db 1 --field steps/0/temperature_K
+python -m os_physics.segment_store replay pulse.db --revision demo
+```
+
+Use a fresh local file with one writer. For follower_solid use history/0
+instead of steps/0. To limit input memory too, remove segments (contact
+uses steps) from the JSON and give --schedule segments.jsonl, one object
+per line. In Python pass an iterable as schedule to segment_store.create,
+then advance with revision. Keep the source checkout fixed to that revision.
+The environment check includes numerical libraries and thread requests.
+Each invocation verifies the full plan and committed prefix. Each new
+result and restart state commit together. A solver error leaves the
+segment pending. Use a new journal to change inputs. Replay compares
+the committed prefix exactly, including full fields. Its complete flag
+refers to that prefix. Memory includes model, solver, SQLite cache and
+a constant number of segments. Disk grows with history. elapsed_s covers
+verification and stepping, excluding initial import of the schedule.
+--time-budget-s is soft, checked between segments. archived_solve_s
+counts successful archived calls including result normalization.
+
+新库单写。接触用 history/0。长输入可移除 segments（接触为 steps），
+用 --schedule 传逐行 JSON 对象，或给 create 传迭代器。源码版本由调用者
+保证，另核环境。每次续算扫描校验计划与已提交前缀，结果和重启状态同时
+提交，失败项仍待算，改输入另起库。回放严格比对已提交部分，complete
+仅指该部分。内存含模型、求解器、页缓存和常数段数据，磁盘随时长增长。
+时间软限在段间检查，实耗含校验及推进，不含初次导入。累计求解时间仅含
+已存调用及结果规范化。
