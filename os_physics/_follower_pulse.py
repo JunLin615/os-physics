@@ -7,7 +7,8 @@ from .overlap import TRIANGLE_RULE
 
 
 def export(parts, bodies, pairs, row, step, frame, *, rho_kg_m3, segments,
-           viscous_s=None, observations=None, sparse_modes=None, search=False, reentry=False, current_area=False):
+           viscous_s=None, observations=None, sparse_modes=None, search=False, hold_fixed=False,
+           capacity_law=None, conductivity_law=None, reentry=False, current_area=False):
     from .follower_solid import _release
     from .import_contact import _step
 
@@ -92,6 +93,25 @@ def export(parts, bodies, pairs, row, step, frame, *, rho_kg_m3, segments,
             result["stops"]["reentry"] = True
         if current_area:
             result["stops"]["current_area"] = True
+    if type(hold_fixed) is not bool:
+        raise ValueError("use boolean hold_fixed")
+    if hold_fixed:
+        held = {}
+        for name, p in parts.items():
+            loads = (step.get("loads") or {}).get(name, {})
+            for group, value in (loads.get("fixed_K") or {}).items():
+                for i in p["data"]["node_sets"][group]:
+                    held[str(i+p["start"])] = value
+        if not held:
+            raise ValueError("hold_fixed requires fixed_K on the last follower step")
+        result["thermal"]["fixed_K"] = held
+    for key, law, slope in (("capacity_law", capacity_law, "slope_J_m3K2"),
+                            ("conductivity_law", conductivity_law, "slope_W_mK2")):
+        if law is not None:
+            keys = (slope, "reference_K", "range_K")
+            if set(law) != set(parts) or any(set(v) != set(keys) for v in law.values()):
+                raise ValueError(f"give {key} per follower body with {keys}")
+            result["thermal"][key] = {k:[law[name][k] for name in parts] for k in keys}
     if observations:
         result["readout"] = dict(observations=observations,
                                  surfaces=[[list(k),v] for k,v in surfaces.items()])
