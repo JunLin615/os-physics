@@ -402,6 +402,13 @@ def _model_key(structure, thermal, links, pivot_m, preload, sparse_modes, stops)
     return _digest([key, stops]) if stops else key
 
 
+def _trace(contact):
+    """Keep interval and endpoint stencils distinct across remeshing."""
+    return dict(nodes=np.asarray(contact.search.columns, int).reshape(-1,6).tolist(),
+                weights=np.asarray(contact.search.weights).reshape(-1,6).tolist(),
+                normal=contact.normal.tolist(), patch=contact.index.tolist())
+
+
 def solve(
     *,
     structure,
@@ -418,6 +425,7 @@ def solve(
     stops=(),
     equilibrium=False,
     base_impulse=False,
+    trace_faces=False,
 ):
     """Advance nonempty segments. Restart with unchanged model and a new drive list."""
     if set(structure) - {"nodes_m", "tetrahedra", "materials", "material_ids", "fixed", "frame", "initial_stress"}:
@@ -450,6 +458,7 @@ def solve(
     sparse = sparse_modes is not None
     key = _model_key(structure, thermal, links, pivot_m, preload, sparse_modes, stops)
     active = isinstance(stops, dict)
+    tracking = active and stops.get("search") == "follower"
     swept = active and stops.get("search") == "swept"
     area_search = swept or (active and stops.get("search") == "area")
     faces = active or stops == "preload_faces"
@@ -457,10 +466,13 @@ def solve(
         from ._pulse_active import Axial, Search
         if (set(stops)-{"preload_faces", "supports", "search", "layers"}
                 or ("layers" in stops and (not area_search or stops["layers"] not in ("share", "front")))
-                or stops.get("preload_faces") is not True or (not area_search and type(stops.get("search", False)) is not bool)):
+                or stops.get("preload_faces") is not True or (not area_search and not tracking and type(stops.get("search", False)) is not bool)):
             raise ValueError("select preload_faces with optional supports and search, layers share/front for area or swept")
-    if preload and "projection" in preload and stops != "preload_faces":
-        raise ValueError("follower projection requires fixed preload_faces")
+    if tracking and (not (preload or {}).get("projection", {}).get("skins") or equilibrium):
+        raise ValueError("follower search requires exported skins and dynamic steps")
+    if preload and "projection" in preload and not tracking and (
+            stops != "preload_faces" or "skins" in preload["projection"]):
+        raise ValueError("use matching preload_faces mode for follower projection")
     if faces:
         contact = _pulse_faces.Faces(preload, structure, x)
         if active:
@@ -469,6 +481,9 @@ def solve(
                 from ._pulse_area import Area, Swept
                 contact.search = (Swept if swept else Area)(
                     contact, preload["patches"], x, stops.get("layers") == "front")
+            elif tracking:
+                from ._follower_pulse import Tracking
+                contact.search = Tracking(contact, preload["projection"], x)
             elif stops.get("search"):
                 contact.search = Search(contact, preload["patches"], x)
         # Keep ties, foundation and bonds. Exclude the entire frozen interface.
@@ -534,6 +549,8 @@ def solve(
                 _,contact.q,_,initial_return,_,_ = contact.trial(u,u,trial)
             else:
                 contact.q = contact.trial(u, np.zeros_like(u), contact.q)[1]
+        elif tracking and restart is None and "shear_tangent_Pa" not in state:
+            contact.q = contact.trial(u, np.zeros_like(u), contact.q)[1]
         elif restart is None and "shear_tangent_Pa" in state:
             tau = _array(state["shear_tangent_Pa"], (len(contact.area),2), "shear_tangent_Pa")
             trial = np.einsum("ijk,ij->ik", shear_basis(contact.normal),tau)
@@ -617,6 +634,10 @@ def solve(
                 detail["changed"] = []
             else:
                 mid, h, friction, numerical, detail = contact.advance(system, demand, free, u, dt)
+            if tracking or (trace_faces and area_search):
+                detail["interval_trace"] = _trace(contact)
+            if tracking:
+                detail["interval_share"] = contact.share.tolist()
             H = _Stops.add(H, contact.G, h)
             if active:
                 axial = contact.axial
@@ -753,7 +774,15 @@ def solve(
                     else:
                         switch_face = np.flatnonzero((np.array(result["entry_stops"]["pressure_Pa"])>0)
                                                       != (contact.depth(u)>0))
+                    if tracking:
+                        detail["endpoint_patch"] = contact.index.tolist()
+                        changed = [i for i,(a,b) in enumerate(zip(
+                            detail["interval_target"], contact.search.target)) if a != b]
+                        detail["partner_changes"] = changed
+                        detail["changed"].extend(changed)
                     detail["changed"] = sorted(set(detail["changed"]).union(switch_face.tolist()))
+            if tracking or (trace_faces and area_search):
+                detail["endpoint_trace"] = _trace(contact)
             final = contact.report(u, contact.q)
             if area_search:
                 final.update(contact.search.source_memory(contact))
