@@ -220,7 +220,10 @@ def stream_loop(directory, case, *, revision, source, frame, resume=False, budge
     return timer.report(**_loop(**case,journal=journal,budget=budget,timer=timer))
 
 
-def _loop(network,cooling,auxiliary_offset,*,frame,journal=None,budget=None,timer=None):
+def _loop(network,cooling,auxiliary_offset,*,frame,journal=None,budget=None,timer=None,
+          advance=None):
+    if advance is None:
+        advance = solve
     if not isinstance(frame,str) or not frame.strip():
         raise ValueError("name the network frame")
     if set(network) & {"grid","coolant_streams","generation_history","grid_probes"}:
@@ -280,7 +283,7 @@ def _loop(network,cooling,auxiliary_offset,*,frame,journal=None,budget=None,time
                               for node,eps,area,sky in net.get("radiation",())]
         if extra is not None:
             trial["extra_power_W"] = [extra[load]]
-        heat,fluid = solve(trial,power,auxiliary_offset,**selected)
+        heat,fluid = advance(trial,power,auxiliary_offset,**selected)
         previous = [q[0] for q in fluid["network"]["flow_m3_s"]]
         state = heat["temperature_K"]
         row = dict(load_index=load,command_index=cmd,thermal=heat,cooling=fluid)

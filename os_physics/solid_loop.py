@@ -1,0 +1,240 @@
+"""Cartesian solid bodies, nonmatching thermal joints and pressure-driven cooling."""
+import numpy as np
+
+from . import lens_cooling, thermal
+
+
+class _Body:
+    def __init__(self, frame, times, start, *, grid, initial_K):
+        if grid.get("frame", frame) != frame or grid.get("faces"):
+            raise ValueError("use a common frame and define surface loads separately")
+        self.power, edges, _, cap, geometry, _, law = thermal._grid(
+            times, **dict(grid, frame=frame))
+        n = len(self.power)
+        self.initial = thermal._vector(initial_K, n, "initial_K")
+        self.start, self.cells = start, slice(start, start+n)
+        self.geometry = geometry
+        self.spacing = np.array(geometry["spacing_m"])
+        self.origin = np.array(geometry["origin_m"])
+        self.shape = np.array(geometry["shape"])
+        self.law = law
+        self.storage = [dict(s, nodes=[i+start for i in s["nodes"]])
+                        for s in getattr(law, "storage", ())]
+        self.capacity = np.zeros(n) if cap is None else cap
+        self.edges = np.array(edges, float).reshape(-1, 3)
+        self.i, self.j = self.edges[:, :2].astype(int).T
+        self.g = self.edges[:, 2]
+        if law is None:
+            self.k = np.broadcast_to(grid["k_W_mK"], (3, n))
+        else:
+            self.low, self.high = np.empty(n), np.empty(n)
+            law.bounds(self.low, self.high)
+            geometry["conductivity"] = law.report
+
+    def update(self, state):
+        temp = state[self.cells]
+        if self.law is not None:
+            if np.any((temp < self.low) | (temp > self.high)):
+                raise ValueError("solid temperature outside conductivity table")
+            self.law.update(temp, self.i, self.j, self.g)
+            self.k = np.array([self.law(temp, axis) for axis in range(3)])
+        return [[int(i)+self.start, int(j)+self.start, float(g)]
+                for i, j, g in zip(self.i, self.j, self.g)]
+
+    def face(self, side):
+        if side not in ("x-", "x+", "y-", "y+", "z-", "z+"):
+            raise ValueError("give a Cartesian face such as z+")
+        axis = "xyz".index(side[0])
+        upper = side[1] == "+"
+        plane = self.origin[axis]+upper*self.spacing[axis]*self.shape[axis]
+        ids = np.arange(len(self.initial)).reshape(self.shape, order="F")
+        cells = np.take(ids, -1 if upper else 0, axis=axis).ravel()
+        ij = np.delete(np.array(np.unravel_index(cells, self.shape, order="F")).T,
+                       axis, axis=1)
+        d = np.delete(self.spacing, axis)
+        origin = np.delete(self.origin, axis)
+        return axis, plane, cells, origin+ij*d, origin+(ij+1)*d
+
+    def half(self, axis, i):
+        return self.spacing[axis]/(2*self.k[axis, i])
+
+
+def _surface(body, side, window=None):
+    axis, _, cells, lo, hi = body.face(side)
+    if window is None:
+        window = [lo.min(axis=0), hi.max(axis=0)]
+    w = np.asarray(window, float)
+    if w.shape != (2, 2) or not np.isfinite(w).all() or np.any(w[1] <= w[0]):
+        raise ValueError("give window_m as two ordered corners")
+    areas = np.prod(np.maximum(0., np.minimum(hi, w[1])-np.maximum(lo, w[0])), axis=1)
+    total = np.prod(w[1]-w[0])
+    if not areas.any() or not np.isclose(areas.sum(), total, atol=0., rtol=1e-12):
+        raise ValueError("surface window must be covered by the solid")
+    return axis, cells[areas > 0], areas[areas > 0], w
+
+
+def solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(),
+          tolerance_K=1e-9, max_iterations=50, relaxation=1.):
+    """Return joint cell and fluid temperatures in one frame on the union clock."""
+    if (not bodies or not 0 < tolerance_K < np.inf or not 0 < relaxation <= 1
+            or type(max_iterations) is not int or max_iterations < 1):
+        raise ValueError("give bodies and positive iteration controls, relaxation <= 1")
+    if set(network) - {"times_s", "initial_K", "capacity_J_K", "power_W", "links"}:
+        raise ValueError("give only fluid times, initial temperatures, capacities, powers and links")
+    times = network["times_s"]
+    solids = {}
+    offset = 0
+    for name, spec in sorted(bodies.items()):
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("name each solid")
+        body = _Body(frame, times, offset, **spec)
+        for other in solids.values():
+            low = np.maximum(other.origin, body.origin)
+            high = np.minimum(other.origin+other.spacing*other.shape,
+                              body.origin+body.spacing*body.shape)
+            if np.all(low < high):
+                raise ValueError("solid interiors must be disjoint")
+        solids[name] = body
+        offset += len(body.initial)
+    m = len(network["initial_K"])
+
+    def fluid(i):
+        if type(i) is not int or not 0 <= i < m:
+            raise ValueError("use local fluid indices")
+        return offset+i
+
+    branches = [dict(b, nodes=[fluid(i) for i in b["nodes"]]) for b in cooling["branches"]]
+    tanks = {k: fluid(i) for k, i in (cooling.get("return_nodes") or {}).items()}
+    circuit = dict(cooling, branches=branches, return_nodes=tanks)
+    links = [[fluid(i), fluid(j), g] for i, j, g in network.get("links", ())]
+    extra = np.zeros((len(times)-1, offset+m))
+    sources, patches, mapping = [], [], []
+
+    def get(face):
+        name, side = face
+        if name not in solids:
+            raise ValueError(f"unknown body {name}")
+        return solids[name], side
+
+    occupied = {}
+
+    def reserve(face, window):
+        zones = occupied.setdefault(tuple(face), [])
+        for lo, hi in zones:
+            if np.all(np.minimum(hi, window[1]) > np.maximum(lo, window[0])):
+                raise ValueError("overlapping jacket or interface coverage")
+        zones.append(window)
+
+    def heater(face, power_W, window_m=None):
+        a, side = get(face)
+        _, cells, areas, _ = _surface(a, side, window_m)
+        watts = thermal._vector(power_W, len(times)-1, "heater power_W")
+        applied = watts[:, None]*(areas/areas.sum())
+        extra[:, a.start+cells] += applied
+        sources.append(dict(face=face, nodes=(a.start+cells).tolist(), area_m2=areas.tolist(),
+                            applied_W=applied.tolist(), error_W=(applied.sum(axis=1)-watts).tolist()))
+
+    def add(a, axis, i, j, area, r, b=None):
+        if not np.isfinite(r) or r < 0 or area <= 0:
+            raise ValueError("give nonnegative area resistance and positive area")
+        patches.append((a, axis, int(i), int(j), float(area), r, b))
+
+    def jacket(face, node, h_W_m2K, window_m=None):
+        if not 0 < h_W_m2K < np.inf:
+            raise ValueError("give positive jacket film coefficient")
+        a, side = get(face)
+        axis, cells, areas, window = _surface(a, side, window_m)
+        reserve(face, window)
+        for i, area in zip(cells, areas):
+            add(a, axis, i, fluid(node), area, 1/h_W_m2K)
+
+    def joint(face_a, face_b, resistance_m2K_W):
+        a, sa = get(face_a)
+        b, sb = get(face_b)
+        axis, plane, cells, lo, hi = a.face(sa)
+        other, level, peers, lower, upper = b.face(sb)
+        if a is b or axis != other or sa == sb or plane != level:
+            raise ValueError("use opposing coincident faces on different bodies")
+        window = [np.maximum(lo.min(axis=0), lower.min(axis=0)),
+                  np.minimum(hi.max(axis=0), upper.max(axis=0))]
+        reserve(face_a, window)
+        reserve(face_b, window)
+        for i, l, h in zip(cells, lo, hi):
+            areas = np.prod(np.maximum(0., np.minimum(h, upper)-np.maximum(l, lower)), axis=1)
+            for k in np.flatnonzero(areas):
+                add(a, axis, i, peers[k], areas[k], resistance_m2K_W, b)
+
+    for entry in heaters:
+        heater(**entry)
+    for kind, build, entries in (("interface", joint, interfaces), ("jacket", jacket, jackets)):
+        for index, entry in enumerate(entries):
+            start = len(patches)
+            build(**entry)
+            if start == len(patches):
+                raise ValueError("no common area for thermal path")
+            mapping.append(dict(kind=kind, index=index, area_m2=sum(x[4] for x in patches[start:]),
+                                patch_range=[start, len(patches)]))
+
+    def vector(key, tail):
+        return np.concatenate([*(getattr(b, key) for b in solids.values()), tail]).tolist()
+
+    case = dict(initial_K=vector("initial", network["initial_K"]),
+                capacity_J_K=vector("capacity", thermal._vector(network["capacity_J_K"], m, "capacity_J_K")),
+                power_W=vector("power", thermal._vector(network.get("power_W", np.zeros(m)), m, "power_W")),
+                extra_power_W=extra.tolist(), times_s=times, path_energy=True,
+                solid_storage=[s for b in solids.values() for s in b.storage])
+
+    def advance(trial, power, auxiliary_offset, **selected):
+        guess = np.array(trial["initial_K"], float)
+        residuals = []
+        for _ in range(max_iterations):
+            edges = links.copy()
+            for body in solids.values():
+                edges.extend(body.update(guess))
+            first = len(edges)
+            for a, axis, i, j, area, r, b in patches:
+                resistance = r+a.half(axis, i)+(0 if b is None else b.half(axis, j))
+                edges.append([a.start+i, j if b is None else b.start+j, float(area/resistance)])
+            heat, flow = lens_cooling.solve(dict(trial, links=edges), power, auxiliary_offset, **selected)
+            actual = np.asarray(heat["temperature_K"])
+            mismatch = float(np.max(abs(actual[:offset]-guess[:offset])))
+            residuals.append(mismatch)
+            if mismatch <= tolerance_K:
+                for body in solids.values():
+                    body.update(actual)
+                rates = heat["link_W"][first:]
+                heat.update(solid_residuals_K=residuals, patch_start=first, patch_W=rates,
+                            surface_W=[sum(rates[slice(*p["patch_range"])]) for p in mapping])
+                return heat, flow
+            guess += relaxation*(actual-guess)
+        raise ValueError(f"solid conductivity iteration unresolved, mismatch {mismatch} K")
+
+    out = lens_cooling._loop(case, circuit, offset, frame=frame, advance=advance)
+    out.update(bodies={k: dict(b.geometry, offset=b.start, temperature_K=out["temperature_K"][b.cells])
+                       for k, b in solids.items()}, auxiliary_offset=offset, heaters=sources,
+               surfaces=mapping, patch_area_m2=[p[4] for p in patches])
+    return out
+
+
+def example():
+    """Synthetic two-material plate on a nonmatching cooled base."""
+    def material(i, k):
+        return dict(nodes=[i], density_kg_m3=2000,
+                    k_W_mK=dict(source="synthetic", csv_text=f"T_K,k_W_mK\n290,{k}\n310,{2*k}"),
+                    cp_J_kgK=dict(source="synthetic", csv_text="T_K,cp_J_kgK\n290,400\n310,600"))
+
+    plate = dict(initial_K=[300]*2, grid=dict(
+        shape=[2, 1, 1], spacing_m=[.015, .01, .01], origin_m=[0, 0, .01],
+        materials={"left": material(0, 5), "right": material(1, 15)}))
+    base = dict(initial_K=[300]*3, grid=dict(
+        shape=[3, 1, 1], spacing_m=[.01]*3, k_W_mK=10, capacity_J_m3K=1e6))
+    return dict(frame="bench", bodies=dict(plate=plate, base=base),
+                network=dict(times_s=[0, 1, 2], initial_K=[300], capacity_J_K=[1]),
+                cooling=dict(ports=dict(inlet=dict(pressure_Pa=[1000, 0], temperature_K=300),
+                                        outlet=dict(pressure_Pa=[0, 1000], temperature_K=299)),
+                             branches=[dict(a="inlet", b="outlet", nodes=[0], resistance_Pa_s_m3=4e9)],
+                             flow_times_s=[0, .5, 2], heat_capacity_J_m3K=4e6,
+                             source="synthetic", tolerance_K=1e-10),
+                heaters=[dict(face=["plate", "z+"], window_m=[[.005, 0], [.02, .01]], power_W=[3, 0])],
+                interfaces=[dict(face_a=["plate", "z-"], face_b=["base", "z+"], resistance_m2K_W=.001)],
+                jackets=[dict(face=["base", "z-"], node=0, h_W_m2K=2000)])

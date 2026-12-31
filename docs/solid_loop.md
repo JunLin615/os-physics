@@ -1,0 +1,72 @@
+# Cooling across nonmatching solid grids / 异网格实体与冷却回路
+
+```python
+from os_physics import solid_loop
+case = solid_loop.example()
+result = solid_loop.solve(**case)
+print(result["bodies"]["plate"]["temperature_K"])
+print(result["steps"][-1]["thermal"]["surface_W"], result["totals"])
+```
+
+The synthetic heater deposits 2 W and 1 W into two cells for one second.
+An independent six-volume residual in tests/test_solid_loop.py checks every
+implicit step including the flow reversal at 0.5 s. At 2 s the two cells
+reach 301.172 and 300.647 K. Heat from plate to base is 0.13752 W and
+from base to liquid 0.17167 W. The intervening base has thermal storage.
+Input 3 J equals stored 2.21430 J plus outward transport 0.78570 J to
+rounding. Check the original imbalance_J and hydraulic junction_residual_W
+separately. No measurements are involved.
+
+* Give named bodies with [thermal grid](thermal.md) and initial_K per
+  cell, x fastest. Use common frame and metres, disjoint interiors, exact
+  coplanarity and opposite outward faces at joints. For variable properties
+  use grid.materials with conductivity and specific heat tables and density
+  for every cell. For constant storage give capacity_J_m3K. Grid contacts
+  and constant generation_W_m3 are available. Omit grid.faces.
+* Supply fluid network initial_K and capacity_J_K, optional power_W and
+  links, and times_s starting at zero. Index fluid nodes locally from zero
+  in network, jackets and [cooling](lens_cavity.md). Output numbering
+  starts with bodies sorted by name, adding each body's offset to its local
+  indices. Add auxiliary_offset to fluid indices. The two clocks, inertia
+  and single-phase mixing rules follow lens_cooling.thermal_loop.
+* A face is [body, side]. Give optional window_m as two ordered corners
+  along the remaining global axes in xyz order. Require full coverage of
+  every window. Prescribed total power_W per load interval distributes
+  by overlap area, with signed error_W equal to applied minus requested.
+  Heaters add. Interfaces use the entire common footprint. Jackets use
+  a whole face or window. Do not overlap jackets or interfaces on a face.
+  All unspecified surface area is insulated.
+* Each patch has conductance equal to area divided by the sum of half-cell
+  resistances per area and resistance_m2K_W or reciprocal h_W_m2K.
+  Conductivity uses cell temperature in the face normal direction. Inspect
+  surfaces in interface then jacket order. Each patch_range is half open
+  in patch_area_m2 and step thermal.patch_W. Positive flow goes from
+  face_a to face_b or solid to fluid. The same internal links in the
+  interval paths ledger start at patch_start. Count the transfer once.
+* The outer relaxed iteration checks maximum unrelaxed solid temperature
+  change against tolerance_K. Each trial repeats the same interval from
+  the previous accepted state. Inspect solid_residuals_K, coolant iteration
+  and mesh and step sensitivity. Invalid table ranges and unresolved
+  iterations raise errors. No curved patches, within-cell spreading,
+  tank level, phase change or restart from an intermediate solid step.
+
+合成例首秒热源按交叠面积分为 2 W 和 1 W，0.5 秒流向反转。
+独立六控制体方程逐步复核，2 秒板温约 301.172 与 300.647 K。
+板到底座传热 0.13752 W，底座到液体 0.17167 W，两者之差来自底座储热。
+3 J 输入中储热 2.21430 J，向外输运 0.78570 J。另查原始热账差与混合点残差。
+无实测数据。
+
+各体共用坐标系，单位米，内部不相交。按热网格给初温，x 序号最快。
+可用温变多材料表及密度，或常体积热容，保留网格内热阻和常体热源。
+不填 grid.faces。流体按局部零基编号给初温、热容、可选功率和连接，
+热钟从零起，水力输入沿用 thermal_loop。结果各体按名称排序加 offset，
+流体加 auxiliary_offset。面由体名与外法向指定。矩形窗口沿剩余全局轴按
+xyz 顺序给两个角，须完全覆盖。加热器逐段给总功率，可叠加。接触面须
+严格共面反向，取全部公共区域，夹套取窗口或整面，传热面不得重复占用。
+
+每片热导为面积除以两侧半格面热阻与接触面热阻之和。夹套侧用膜系数倒数。
+法向导热率按格心温度计算。先界面后夹套，patch_range 为左闭右开，
+正向从 a 到 b 或从实体到液体。热路径账中相同连接从 patch_start 起，
+勿重复计入。每轮均从上个已接受状态重算本步，按松弛前最大实体温差判定。
+检查温度表范围、迭代残差、步长和网格。限平面矩形，不解格内扩散细节、
+液位、相变或实体中途续算。
