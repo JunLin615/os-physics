@@ -162,3 +162,25 @@ ignores torsion within a pad, edge effects and transverse misalignment.
 在上一级，导轨随本级移动。合成例正移 20 mm 时各垫覆盖一半，作用点相对
 垫中心移 −2.5 mm。按覆盖比例缩放全垫刚度与阻尼，脱轨后不再传力，
 约束不足时报错。振动冻结锁定位置。忽略单垫内部抗扭、边缘效应和横向偏移。
+
+## Where does vibration heat go? / 振动耗散热流向哪里？
+
+```sh
+os-physics --run-example workflow/table_heat --fields steps/drive/fields/positions/0/harmonic/0/loss_W,steps/heat/fields/fields/thermal_baths
+```
+
+Set child_fraction per pad to split mean viscous loss into child_W
+and parent_W. axis_loss_W lists the same total by world axis. Each
+frequency is a separate operating point. This synthetic workflow takes
+the 5 Hz case with 100 µm peak floor motion, maps 60% of each pad's loss
+to its own 200 mm square footprint and leaves the rest in the floor.
+The top surface alone rejects 24.238 mW, for a mean rise of 2.525 mK.
+The separate thermal slab is clamped on its negative x face for static
+expansion. Its effective material does not determine the rigid table
+inertia. No update of damping with temperature.
+
+各垫用 child_fraction 将黏性周期平均耗功分到本级和上一级，
+axis_loss_W 为同一总量按全局轴拆分，各频率为独立工况。合成 5 Hz
+地面峰位移 100 微米，各垫 60% 耗功映射至各自 200 毫米方形底面，
+其余传给地面。顶面排出 24.238 mW，平均温升 2.525 mK。
+静态热弹板在 x 负侧夹持，有效材料与刚体惯量独立给定，温度不回改阻尼。
