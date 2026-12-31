@@ -13,6 +13,10 @@ from .stage_cycle_response import _repeat
 
 def assemble(job, cycles=1):
     """Project absolute P1 inertia onto all carriage twists and free relative DOFs."""
+    return _assemble(job, cycles, None)
+
+
+def _assemble(job, cycles, operators):
     case = deepcopy(job)
     _, count = _repeat(case, cycles)
     stage, mount = case["stage"], case["mount"]
@@ -41,8 +45,10 @@ def assemble(job, cycles=1):
 
     x = np.asarray(structure["nodes_m"], float)
     temp = np.asarray(mount.get("initial", {}).get("temperature_K", thermal["initial_K"]))
-    K,M,C,R = solid_pulse._model(structure, mount.get("links", ()), x, temp,
-                                  thermal["reference_K"], None, temp)[:4]
+    if operators is None:
+        operators = solid_pulse._model(structure, mount.get("links", ()), x, temp,
+                                       thermal["reference_K"], None, temp)
+    K,M,C,R = operators[:4]
     free = np.setdiff1d(np.arange(x.size), structure.get("fixed", []))
     B = np.vstack([stage_stack._point(centres, carrier, p) for p in x])
     U = np.column_stack((B, np.eye(x.size)[:,free]))
