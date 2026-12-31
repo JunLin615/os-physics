@@ -124,3 +124,50 @@ failure before refinement.
 可选细分将受影响四面体按重心一分为四，线性插温，保持表面网格，按
 layer_node_ids 查新层号索引。无法补救已翻转单元。合成 test_worn_restart
 中总退移 0.294 µm，压力降至 41.2 kPa，重平衡新增约 1.55 µJ。
+
+### Refine the contact faces and change loads / 接触面细分与变载续算
+
+```python
+from os_physics import examples, layer_contact
+job = examples.load("analysis/layer_contact")
+steps = job["stages"]
+job.update(holes=[], shape=[1,1], carry_friction=True, travel_m=[{},{}],
+           wear_m3_J=dict(upper=1e-9, lower=2e-9), stages=steps[:2])
+job["thermal"]["times_s"] = [0.,1.,2.]
+stage = layer_contact.solve(**job)["stages"][-1]
+out = layer_contact.worn_path(stage, times_s=[0.,1.,2.], stages=steps[2:])
+for s in out["stages"]:
+    print(s["summary"][0]["seats"][1]["force_N"], s["result"]["history"][0]["imbalance_J"])
+```
+
+Use a timed wear stage with wear_bindings saved by solve. Supply complete
+replacement moves, loads and heaters per interval from local time zero.
+Each contact triangle and its incident tetrahedron split into three about
+the face centroid. Original node IDs and baseline nodal powers persist.
+New nodes interpolate the projected P1 temperature and prior elastic motion.
+Rebuild restraints, guides, face loads and heaters by name. Update any
+face_weights for the new node list. metadata.restart_adjustment_J measures
+the change in projected heat on restoring fixed temperatures, including
+roundoff. Inspect friction_history per seat for projected shear force and
+first moments on retained overlap before equilibrium. material_work_J starts
+at zero here. Cumulative seat work retains the old total.
+
+Optional travel_m gives one absolute xy offset map per interval **relative
+to the saved placement**. Unlisted layers return to that placement. Hold yaw
+fixed. reentry_rate_per_s reuses sampled history starting at the supplied
+stage only. Refine the input clock to resolve crossings. Endpoint friction,
+fixed recession throughout, constant heat capacities, fixture temperatures
+only for baths, no cavities or coolant streams. This subdivision leaves
+original edges intact and does not establish mesh convergence.
+
+给定时磨损步，需含新版本保存的 wear_bindings。时钟从零起，逐步重给
+规定位移、力和加热。接触三角形及相邻四面体按面重心一分为三，保留旧节点
+编号和基础节点功率。插值投影后温场及旧弹性位移，按面名重建约束、导向与
+载荷，自定面权重须更新。恢复定温后与投影热量的差值含舍入误差，见
+metadata.restart_adjustment_J。逐座查重平衡前保留区剪力合力与一阶矩。
+材料功只累计续算增量，座账延续旧累计功。可给相对存档位置的逐步绝对
+平移，未列层回存档位置，保持原转角。重入回查始于存档步。端点模型须
+自行细化时钟，续算内不再退移，限常热容和夹具定温，不接腔体或冷却流。
+原边未细分，不能据此认定网格收敛。上例为合成弹性导向，移开后上座
+法向力为零，压回约 69.47 N。test_wear_path 另核对双侧不同剖分的
+−32 N 剪力、反向滑功以及离场再入后从 −24 N 衰减到 −12 N。
