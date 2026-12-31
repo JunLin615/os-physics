@@ -116,7 +116,15 @@ def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
 
 def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1., path_optic=None,
              gradient=False, quadratic=False, reflections=False, dispersion=None, return_plane_z_m=None,
-             return_orders=1, transmission_plane_z_m=None, external_mirror=False):
+             return_orders=1, transmission_plane_z_m=None, external_mirror=False,
+             mirror_bounces=1, mirror_radius_m=None, max_visits=4096):
+    if (type(mirror_bounces) is not int or mirror_bounces < 1
+            or type(max_visits) is not int or max_visits < 1
+            or (mirror_radius_m is not None and (type(mirror_radius_m) not in (float, int)
+                                                 or not 0 < mirror_radius_m < np.inf))
+            or (not external_mirror and (mirror_bounces != 1 or mirror_radius_m is not None
+                                         or max_visits != 4096))):
+        raise ValueError("external_mirror needs positive mirror_bounces, max_visits and optional mirror_radius_m")
     if type(external_mirror) is not bool or (external_mirror and transmission_plane_z_m is None):
         raise ValueError("external_mirror needs a transmission plane and a boolean")
     if (type(return_orders) is not int or return_orders < 1
@@ -362,43 +370,59 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 result["transmission"] = _response(operator, launch)
             results.append(result)
         if external_mirror and reverse is None:
-            # One ideal conducting plane. All forward orders are launched
-            # independently, with no assumption of mutually parallel beams.
-            paths = []
             flip = np.diag([1., 1., -1.])
             for launch, result in zip(rays, results):
-                result["reentries"] = []
-                for j, beam in enumerate(result.get("transmissions", [])):
-                    if beam["status"] == "transmitted":
-                        paths.append((launch, result, j, beam))
-            if paths:
-                points = np.array([beam["point_m"] for _, _, _, beam in paths])
-                reflected = np.array([beam["direction"] for _, _, _, beam in paths]) @ flip
-                backward = trace(nodes, displaced, (points, reflected))
-                for (launch, result, j, beam), direction, back in zip(paths, reflected, backward):
-                    mirror = -flip @ (np.asarray(beam["real"])+1j*np.asarray(beam["imag"]))
-                    visit = dict(transmission_index=j, direction=direction.tolist(),
-                                 point_m=beam["point_m"], optical_path_m=beam["optical_path_m"],
-                                 status=back["status"], hits=back["hits"], **_response(mirror, launch))
-                    if "path" in back:
-                        visit["path"] = back["path"]
-                    # Convert plane operators and optical lengths back to the
-                    # original launch. Local interface hits retain their basis.
-                    for key, target in (("transmissions","upstream"), ("returns","downstream")):
-                        visit[target] = back.get(key, [])
-                        for record in visit[target]:
-                            if "real" in record:
-                                field = np.asarray(record["real"])+1j*np.asarray(record["imag"])
-                                record.update(_response(field @ mirror, launch))
-                                record["optical_path_m"] += beam["optical_path_m"]
-                    result["reentries"].append(visit)
+                visits = result["reentries"] = []
+
+                def enqueue(records, status, prefix):
+                    for j, beam in enumerate(records):
+                        if beam["status"] != status:
+                            continue
+                        if mirror_radius_m is not None and np.linalg.norm(beam["point_m"][:2]) > mirror_radius_m:
+                            beam["mirror_action"] = "escaped"
+                        elif len(prefix) >= mirror_bounces:
+                            beam["mirror_action"] = "truncated"
+                        else:
+                            if len(paths)+scheduled >= max_visits:
+                                raise ValueError("mirror tree exceeds max_visits per launch")
+                            beam["mirror_action"] = "reflected"
+                            paths.append((prefix+[j], beam))
+
+                paths = []
+                scheduled = 0
+                enqueue(result.get("transmissions", []), "transmitted", [])
+                while paths:
+                    generation, paths = paths, []
+                    scheduled += len(generation)
+                    points = np.array([beam["point_m"] for _, beam in generation])
+                    reflected = np.array([beam["direction"] for _, beam in generation]) @ flip
+                    backward = trace(nodes, displaced, (points, reflected))
+                    for (orders, beam), direction, back in zip(generation, reflected, backward):
+                        mirror = -flip @ (np.asarray(beam["real"])+1j*np.asarray(beam["imag"]))
+                        visit = dict(transmission_index=orders[0], orders=orders, direction=direction.tolist(),
+                                     point_m=beam["point_m"], optical_path_m=beam["optical_path_m"],
+                                     status=back["status"], hits=back["hits"], **_response(mirror, launch))
+                        if "path" in back:
+                            visit["path"] = back["path"]
+                        # Plane operators and OPL refer to the original launch.
+                        # Local interface hits retain their basis.
+                        for key, target in (("transmissions","upstream"), ("returns","downstream")):
+                            visit[target] = back.get(key, [])
+                            for record in visit[target]:
+                                if "real" in record:
+                                    field = np.asarray(record["real"])+1j*np.asarray(record["imag"])
+                                    record.update(_response(field @ mirror, launch))
+                                    record["optical_path_m"] += beam["optical_path_m"]
+                        visits.append(visit)
+                        enqueue(visit["downstream"], "returned", orders)
         return results
 
     report = dict(source=source, frame=case["frame"], index=index, ambient_index=ambient_index,
                 origins_m=origins.tolist(), directions=rays.tolist(), facets=len(faces),
                 reference=trace(x), displaced=trace(x+d, True))
     if external_mirror:
-        report["external_mirror"] = True
+        report.update(external_mirror=True, mirror_bounces=mirror_bounces,
+                      mirror_radius_m=mirror_radius_m, max_visits=max_visits)
     if path_optic is not None:
         report["wavelength_m"] = path_optic["wavelength_m"]
     if dispersion is not None:
@@ -419,5 +443,6 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 index=row["index"], ambient_index=row["ambient_index"], path_optic=dict(path_optic, **law),
                 gradient=gradient, quadratic=quadratic, reflections=reflections,
                 return_plane_z_m=return_plane_z_m, return_orders=return_orders,
-                transmission_plane_z_m=transmission_plane_z_m, external_mirror=external_mirror))
+                transmission_plane_z_m=transmission_plane_z_m, external_mirror=external_mirror,
+                mirror_bounces=mirror_bounces, mirror_radius_m=mirror_radius_m, max_visits=max_visits))
     return report
