@@ -86,7 +86,7 @@ def _hit(nodes, reference, faces, origin, direction, axes, deviation=None):
 
 
 def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
-          near, far, snapshots=None, base_response=None, criteria=None, spot=None, exposures=None):
+          near, far, opaque=None, snapshots=None, base_response=None, criteria=None, spot=None, exposures=None):
     """Project calibrated material coordinates onto two common readout axes."""
     if not all(isinstance(s, str) and s.strip() for s in (frame, source)):
         raise ValueError("name the frame and source")
@@ -99,20 +99,31 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
         raise ValueError("axes and direction must be orthonormal")
     if nodes_m is None:
         if snapshots is not None or base_response is not None:
-            raise ValueError("supply only near and far observations for separate meshes")
-        return _observations(near, far, frame=frame, source=source, origin_m=origin.tolist(),
+            raise ValueError("supply only face observations for separate meshes")
+        return _observations(near, far, opaque=opaque, frame=frame, source=source, origin_m=origin.tolist(),
                              criteria=criteria, spot=spot, exposures=exposures,
                              direction=ray.tolist(), axes=axes.tolist(), baseline_m=baseline_m)
     reference = _xyz(nodes_m, "nodes_m")
     patches = [_faces(f, len(reference)) for f in (near, far)]
 
+    if opaque is not None:
+        patches.append(_faces(opaque, len(reference)))
+
     def pair(state, start):
         nodes, deviations = state
-        left, right = [_hit(nodes, reference, f, start, ray, axes, dev)
-                       for f, dev in zip(patches, deviations)]
+        intersections = [_hit(nodes, reference, f, start, ray, axes, dev)
+                         for f, dev in zip(patches, deviations)]
+        left, right = intersections[:2]
         ok = left["status"] == right["status"] == "hit"
         if ok and left["distance_m"] >= right["distance_m"]:
             raise ValueError("place the far patch downstream of the near patch")
+        if opaque is not None:
+            blocker = intersections[2]
+            for hit in (left, right):
+                if (hit["status"] == blocker["status"] == "hit"
+                        and blocker["distance_m"] <= hit["distance_m"]):
+                    hit.update(status="blocked", blocker=blocker)
+                    ok = False
         return dict(near=left, far=right, detected=ok)
 
     if spot is None:
@@ -121,7 +132,7 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
     else:
         measure = _bundle(pair, origin, axes, patches, **spot)
 
-    zero = measure((reference, (None, None)))
+    zero = measure((reference, [None]*len(patches)))
     if not zero["detected"]:
         raise ValueError("require valid readings on both reference detectors")
     if base_response is not None:
@@ -151,14 +162,14 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
         d = _xyz(fields["displacement_m"], "displacement_m")
         if d.shape != reference.shape:
             raise ValueError("match snapshot and mesh node counts")
-        deviations = (None, None)
+        deviations = [None]*len(patches)
         if "mid_edges" in fields:
             faces = np.vstack(patches)
             ids = np.repeat(faces, 3, axis=0)
             midweights = np.tile([[.5,.5,0], [0,.5,.5], [.5,0,.5]], (len(faces),1))
             corrections = _edge_correction(faces, ids, midweights, d, fields["mid_edges"],
                                            fields["mid_displacement_m"]).reshape(-1,3,3)
-            deviations = np.split(corrections, [len(patches[0])])
+            deviations = np.split(corrections, np.cumsum([len(f) for f in patches[:-1]]))
         row = measure((reference+d, deviations))
         for key in ("near", "far"):
             hit = row[key]
@@ -217,7 +228,11 @@ def _bundle(pair, origin, axes, patches, *, offsets_m, power_W, near, far):
             signal = float(current.sum())
             status = ("miss" if not mask.any() else
                       "weak" if signal == 0 or signal < minimum_A else "hit")
-            return dict(status=status, rays=hits, partial=bool(mask.any() and not mask.all()),
+            extra = {}
+            if len(patches) > 2:
+                blocked = np.array([h["status"] == "blocked" for h in hits])
+                extra["blocked_W"] = float(power[blocked].sum())
+            return dict(status=status, rays=hits, **extra, partial=bool(mask.any() and not mask.all()),
                         incident_W=float(power.sum()), captured_W=float(power[mask].sum()),
                         missed_W=float(power[~mask].sum()), current_A=signal, minimum_A=minimum_A,
                         optical_uv_m=np.average(uv[mask], axis=0, weights=power[mask]).tolist()
@@ -254,14 +269,15 @@ def _expose(samples, reference, baseline, windows):
         for row in rows:
             r = row[key]
             moment = r["current_A"] * np.asarray(r["uv_m"] or [0., 0.])
-            data.append([r["captured_W"], r["missed_W"], r["current_A"], *moment])
+            data.append([r["captured_W"], r["missed_W"], r["current_A"], *moment, r.get("blocked_W", 0.)])
         values = np.array([np.interp(knots, times, col) for col in np.array(data).T])
-        captured, lost, charge, u, v = (values[:, :-1]+values[:, 1:]) @ (np.diff(knots)/2)
+        captured, lost, charge, u, v, blocked = (values[:, :-1]+values[:, 1:]) @ (np.diff(knots)/2)
         mean = charge/(end-start)
         threshold = reference[key]["minimum_A"]
         status = "miss" if captured == 0 else "weak" if charge == 0 or mean < threshold else "hit"
         uv = np.array([u,v])/charge if charge else None
-        return dict(interval_s=bounds.tolist(), captured_J=float(captured), missed_J=float(lost),
+        extra = dict(blocked_J=float(blocked)) if "blocked_W" in reference[key] else {}
+        return dict(interval_s=bounds.tolist(), **extra, captured_J=float(captured), missed_J=float(lost),
                     charge_C=float(charge), mean_A=float(mean), minimum_A=threshold, status=status,
                     uv_m=uv.tolist() if charge else None,
                     shift_m=(uv-reference[key]["uv_m"]).tolist() if status == "hit" else None)
@@ -277,23 +293,33 @@ def _expose(samples, reference, baseline, windows):
     return [expose(**window) for window in windows]
 
 
-def _observations(near, far, **calibration):
+def _observations(near, far, opaque=None, **calibration):
     """Combine local face histories, keeping physical and rigid-only readings separate."""
     frame = calibration["frame"]
-    if any(not isinstance(face, dict) or face["frame"] != frame for face in (near, far)):
-        raise ValueError("provide near and far observations in the detector frame")
-    a, b = (_xyz(face["points_m"], "points_m") for face in (near, far))
-    geometry = dict(nodes_m=np.vstack([a, b]), near=_faces(near["triangles"], len(a)),
-                    far=_faces(far["triangles"], len(b)).astype(int)+len(a))
-    if len(near["history"]) != len(far["history"]):
-        raise ValueError("align near and far observation histories")
+    faces = dict(near=near, far=far)
+    if opaque is not None:
+        faces["opaque"] = opaque
+    geometry = {}
+    meshes = []
+    offset = 0
+    for name, face in faces.items():
+        if not isinstance(face, dict) or face["frame"] != frame:
+            raise ValueError("provide face observations in the detector frame")
+        points = _xyz(face["points_m"], "points_m")
+        meshes.append(points)
+        geometry[name] = _faces(face["triangles"], len(points)).astype(int)+offset
+        offset += len(points)
+        if len(near["history"]) != len(face["history"]):
+            raise ValueError("align near, far and opaque observation histories")
+    geometry["nodes_m"] = np.vstack(meshes)
     actual, fitted = [], []
-    for left, right in zip(near["history"], far["history"]):
-        if (left["index"] != right["index"] or left.get("time_s") != right.get("time_s")
-                or left.get("time_s") is None):
-            raise ValueError("match observation indices and time_s")
+    for rows in zip(*(face["history"] for face in faces.values())):
+        left = rows[0]
         motions, rigid = [], []
-        for points, row in ((a, left), (b, right)):
+        for points, row in zip(meshes, rows):
+            if (left["index"] != row["index"] or left.get("time_s") != row.get("time_s")
+                    or left.get("time_s") is None):
+                raise ValueError("match observation indices and time_s")
             displacement = _xyz(row["displacement_m"], "displacement_m")
             if points.shape != displacement.shape:
                 raise ValueError("match each observation to its own nodes")

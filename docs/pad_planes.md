@@ -433,3 +433,35 @@ outside these two windows, loads and discretization is implied.
 合成限值 16 µrad，两侧地基刚度减半使两窗较大误差从 17.43 降到
 14.47 µrad，但应力峰从 0.894 增至 0.929 MPa。改为缩短量 8 µm 时
 误差约 17.42 µrad，张力仍会降至零。不能外推至其他时窗、载荷或剖分。
+
+## Moving opaque faces / 移动遮挡面
+
+```sh
+os-physics --run-example blade_monitor --fields samples/1/far/rays/2,exposures/0
+```
+
+In ray_monitor, optional opaque uses the same format as near and far.
+Supply triangle indices on the moving mesh or a third observation with
+matching frame, indices and times. Both reference detectors must still
+give valid readings. An otherwise valid hit becomes blocked when the
+nearest opaque intersection lies on the segment from the ray origin to
+that detector, including the endpoints. Its original intersection is
+retained alongside blocker. Neither passive detector blocks the other.
+
+For a spot, blocked_W and blocked_J are subsets of missed_W and missed_J
+on each plane. Do not add losses across planes. In the synthetic example
+the blade at 1 s blocks the +4 mm ray on the far plane only. At 2 s it
+blocks the center ray and the far signal falls below threshold. Over
+0–2 s the sampled linear signal gives 6 mJ captured and 2 mJ blocked
+there, with 3 mC and about −6.667 mrad. Increase sampling near blade
+crossings. The model does not resolve substep edges, grazing rays,
+diffraction, reflected light or heat deposited in the blade.
+
+ray_monitor 的 opaque 与近远面同格式，给随动网格三角形或同参考系、
+同序号和同时间的第三组观测。两面参考态须可读。若从光线起点到原
+交点的闭线段有遮挡，状态改为 blocked，保留原交点及最近 blocker。
+被动两面不互挡。每面 blocked_W 与 blocked_J 已含在相应漏失量中，
+勿跨面累加。合成例 1 秒只挡远面正 4 毫米光线，2 秒挡中心光线导致
+远面低于门限。前两秒线性插值远面收集 6 mJ、遮挡 2 mJ、电荷 3 mC，
+首轴约 −6.667 mrad。遮挡切换附近宜加密采样，未解步内扫边、掠射、
+衍射、反射及挡片发热。
