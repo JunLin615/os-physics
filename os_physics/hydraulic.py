@@ -243,8 +243,10 @@ def _align(layer, ports, branches, flow_times_s):
             or not np.isfinite(stage).all() or np.any(np.diff(stage)<=0)):
         raise ValueError("give increasing flow_times_s spanning the thermal run from zero")
     if layer.get("travel_m") is not None:
+        sites = layer.get("residence_sites_m")
+        history = layer_contact.residence(layer, sites) if sites is not None else None
         path = layer_contact._coolant_path(layer, layer["travel_m"], layer.get("travel_substeps"),
-                                           layer.get("yaw_rad"), layer.get("yaw_scans"), clock)
+                                           layer.get("yaw_rad"), layer.get("yaw_scans"), clock, history)
         times = [0.] + [row[-1] for row in path]
         layer = dict(layer, coolant_times_s=times)
     else:

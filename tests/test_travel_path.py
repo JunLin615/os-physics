@@ -233,3 +233,64 @@ class TravelPath(unittest.TestCase):
         np.testing.assert_allclose(seat["projection"]["error_first_Nm"], 0., atol=1e-13)
         np.testing.assert_allclose(seat["projection"]["error_N"], 0., atol=1e-12)
         self.assertAlmostEqual(out["stages"][-1]["result"]["history"][0]["imbalance_J"], 0.)
+
+    def test_hole_round_trip(self):
+        job = crossing()
+        job.update(stages=[{}, {}, {}],
+                   travel_m=[{"cap":[x,0.]} for x in (-.02,.02,-.02)])
+        job["thermal"]["times_s"] = [0.,1.,5.,9.]
+        job["footprints"]["pad"] = dict(shape=[8,4], holes=[
+            [[.125,.25],[.25,.75]], [[.625,.25],[.75,.75]]])
+        sites = {"cap":[[.02,.02],[.02,.01]]}
+        first, rim = layer_contact.residence(job, sites)["cap"]
+        np.testing.assert_allclose(first["intervals_s"],
+                                   [[0.,1.5],[2.,3.5],[4.,6.],[6.5,8.],[8.5,9.]])
+        self.assertEqual(first["reentries"], 4)
+        self.assertAlmostEqual(first["total_s"], 7.)
+        self.assertAlmostEqual(first["longest_s"], 2.)
+        self.assertAlmostEqual(first["current_s"], .5)
+        self.assertEqual(rim["intervals_s"], [[0.,9.]])
+        with self.assertRaisesRegex(ValueError, "upper solid"):
+            layer_contact.residence(job, {"pad":[[.007,.02]]})
+
+    def test_full_turn_visits(self):
+        job = crossing()
+        job.update(travel_m=[{},{}], yaw_rad=[{},dict(cap=2*np.pi)], yaw_scans=64)
+        job["footprints"]["pad"] = dict(shape=[4,4], holes=[[[.25,.25],[.75,.75]]])
+        site = {"cap":[[.032,.02]]}
+        row, = layer_contact.residence(job, site)["cap"]
+        self.assertEqual(row["reentries"], 4)
+        f = np.arccos(5/6)*2/np.pi
+        self.assertAlmostEqual(row["total_s"], 1+8*f)
+        self.assertAlmostEqual(row["current_s"], f)
+
+    def test_site_clock(self):
+        job = crossing()
+        job.update(residence_sites_m={"cap":[[.025,.02]]}, trace_entry=True, trace_exit=True)
+        out = layer_contact.solve(**job)
+        row, = out["residence"]["cap"]
+        np.testing.assert_allclose(row["intervals_s"], [[2.375, 3.375]])
+        times = [s["time_s"] for s in out["summary"]]
+        for t in (2.375, 3.375):
+            self.assertIn(t, times)
+        for step in out["stages"]:
+            self.assertAlmostEqual(step["result"]["history"][0]["imbalance_J"], 0.)
+
+    def test_site_and_pump_clock(self):
+        from os_physics import hydraulic
+        job = crossing()
+        job["footprints"]["base"] = dict(shape=[3,3], holes=[[[1/3,1/3],[2/3,2/3]]])
+        job.update(residence_sites_m={"cap":[[.025,.02]]})
+        ports = dict(a=dict(pressure_Pa=0., temperature_K=300.),
+                     b=dict(pressure_Pa=0., temperature_K=300.))
+        branch = dict(a="a", b="b", pump=dict(head_Pa=[100., 0.], curve_Pa_s2_m6=0.),
+                      segments=[dict(face=["base", 0, "all"], h_W_m2K=10.,
+                                     capacity_J_K=1., initial_K=300.)])
+        law = dict(temperature_K=[290., 310.], seed_K=300., resistance_Pa_s_m3=[1e9,1e9])
+        out = hydraulic.couple(job, ports, [branch], 2e6, [law], tolerance_K=.01,
+                               flow_times_s=[0., 2.8, 5.])
+        self.assertEqual(out["times_s"][1:], [r["time_s"] for r in out["layer"]["summary"]])
+        for t in (2.375, 2.8, 3.375):
+            self.assertIn(t, out["times_s"])
+        np.testing.assert_allclose(out["hydraulic"]["flow_m3_s"][0],
+                                   [1e-7 if t<=2.8 else 0. for t in out["times_s"][1:]])
