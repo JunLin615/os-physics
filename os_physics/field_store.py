@@ -243,6 +243,7 @@ def audit(directory, *, start=0, stop=None):
     index = _interfaces(x, model["tetrahedra"], patches, True, model["frame"])[0]
     rigid = np.array([p.get("other") is None for p in patches])
     contact = np.zeros(len(patches))
+    cavity = [np.zeros(len(c["faces"])) for c in thermal.get("cavities", [])]
     links = {key: np.zeros(len(case.get(key, []))) for key in ("ties", "joints")}
 
     def row(i):
@@ -261,6 +262,8 @@ def audit(directory, *, start=0, stop=None):
         fixed += dt*sum(step["sink_W"])
         baths += dt*sum(step.get("bath_out_W", []))
         contact += dt*np.bincount(index, weights=step["heat_out_W"], minlength=len(patches))
+        for wall, watts in zip(cavity, step.get("cavity_out_W", []), strict=True):
+            wall += dt*np.asarray(watts)
         stored += step["stored_J"]
         for key, values in links.items():
             for j, link in enumerate(step["structure"].get(key, [])):
@@ -283,6 +286,7 @@ def audit(directory, *, start=0, stop=None):
                 rigid=rigid.tolist(), rejected_J=rejected, enthalpy_change_J=change,
                 tie_storage_J=tie_change, tie_a_to_b_J=links["ties"].tolist(),
                 joint_a_to_b_J=links["joints"].tolist(),
+                **(dict(cavity_out_J=[v.tolist() for v in cavity]) if cavity else {}),
                 summed_storage_J=stored, imbalance_J=source+deposited-rejected-change)
 
 

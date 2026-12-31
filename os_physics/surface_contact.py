@@ -275,7 +275,7 @@ def _front_exchange(patches, index, area, signed, params):
 
 def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_K,
              times_s=None, initial_K=None, capacity_J_m3K=None, *, links=None, baths=(), bonds=(),
-             conductivity_law=None, capacity_law=None):
+             conductivity_law=None, capacity_law=None, cavities=()):
     k = _conductivity.field(conductivity_W_mK, len(structure["materials"]))
     _conductivity.positive(k)
     if not 0 < reference_K < np.inf or "delta_K" in structure:
@@ -296,6 +296,11 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
     for jump, area, _, h, _ in bonds:
         H = H + jump.T @ diags(area*h) @ jump
     T, free = assembly._boundary(len(x), fixed_K)
+    closed = []
+    if cavities:
+        exterior = assembly._patch_reader(x, cells)
+        closed = [_radiation.cavity(x, exterior, structure["frame"], **spec)
+                  for spec in cavities]
     # Integrate the Robin law with the consistent P1 surface mass.
     reservoirs = []
     if baths:
@@ -340,13 +345,14 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         storage = cap if dt is None else cap/dt
         temp = T.copy() if dt is None else previous.copy()
         iterations = 0
-        if dt is None and law:
+        if dt is None and (law or closed):
             temp[free] = reference_K
+        if dt is None and law:
             law.initialize(temp, free)
-        if free.any() and (law or capacity):
+        if free.any() and (law or capacity or closed):
             applied = q + supply_W + G.T @ (supply-prior_flow)
             iterations = _radiation.advance([], A, temp, free, applied, 0, storage,
-                                             law=law, capacity=capacity, dt=dt)
+                                             law=law, capacity=capacity, dt=dt, cavities=closed)
         elif free.any():
             direct = _sparse.factor(A[free][:, free] + diags(storage[free]), "check thermal paths to baths or fixed_K")
             temp[free] += direct((q + supply_W + G.T @ (supply-prior_flow) - A @ temp)[free])
@@ -362,6 +368,11 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         if law:
             law.check(temp)
             sink -= law.correction(temp, False) @ temp
+        transfers = []
+        for wall in closed:
+            load, outward, _ = wall.evaluate(temp, False)
+            sink -= load
+            transfers.append(outward.tolist())
         rejection = flow[baths > 0].sum() + sink[~free].sum()
         if reservoirs:
             losses = [float((R @ (temp-t)).sum()) for R, t in reservoirs]
@@ -369,7 +380,9 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         net = rejection + rate.sum() - q.sum()
         energy = {} if dt is None else dict(input_J=float(dt*q.sum()), rejected_J=float(dt*rejection),
                                             stored_J=float(dt*rate.sum()), imbalance_J=float(-dt*net))
-        if law or capacity:
+        if closed:
+            energy["cavity_out_W"] = transfers
+        if law or capacity or closed:
             energy["thermal_newton_iterations"] = iterations
         if law or k.ndim > 1:
             flux = np.einsum("ijk,ik->ij", operators, temp[cells])
@@ -751,6 +764,14 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
     history = []
     timing = {}
     if thermal is not None:
+        if thermal.get("cavities"):
+            covered = {tuple(sorted(face)) for p in patches for key in ("faces", "other")
+                       for face in (p.get(key) or [])}
+            covered.update(tuple(sorted(face)) for j in joints for key in ("a", "b")
+                           for face in j[key])
+            if any(tuple(sorted(face)) in covered
+                   for spec in thermal["cavities"] for face in spec["faces"]):
+                raise ValueError("keep cavity walls separate from contact and joint faces")
         balance, temperature, cap = _thermal(structure, x, bonds=bonds, links=links if ties else None, **thermal)
         if thermal.get("times_s") is not None:
             times = _array(thermal["times_s"], (len(steps)+1,), "times_s")
