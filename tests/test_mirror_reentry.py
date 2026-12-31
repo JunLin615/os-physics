@@ -210,3 +210,36 @@ class Reentry(unittest.TestCase):
         self.assertEqual(out["incident"]["paths"], 0)
         self.assertEqual(out["escaped"]["paths"], 3)
         self.assertAlmostEqual(out["escaped"]["power_W"], .96**2*(1+.04**2+.04**4))
+
+    def test_external_spot(self):
+        case = plate()
+        case["refraction"].update(mirror_absorptance=1.)
+        mirror = examples.load("solid")
+        mirror.pop("delta_K")
+        mirror.update(frame="cell", fixed=[0,1,4,9,10,11],
+                      nodes_m=[[0,0,.01],[.005,0,.01],[0,.005,.01],[0,0,.02]])
+        spot = dict(x_edges_m=[.001,.002,.003,.005], y_edges_m=[.001,.0015], z_m=-.001,
+                    directions=[0,0,1], jones_xyz=[[1,0],[0,0],[0,0]], source="synthetic",
+                    frame="cell", wavelength_m=500e-9, irradiance_W_m2=[[1e6,0,5e5]],
+                    subdivisions=2)
+        out = instrument.spot_feedback(
+            case, spot=spot, mirror=mirror, triangles=[[0,1,2]], reference_K=300.,
+            network=dict(links=[[i,3,.05] for i in range(3)], fixed_K={3:300.}), tolerance_W=1e-10)
+        data = out["spot"]
+        # Last pixel straddles x+y=5 mm. Half the subpixel centers miss.
+        t = .96**2*(1+.04**2+.04**4)
+        np.testing.assert_allclose(data["pixel_W"], [[.5,0,.5]])
+        np.testing.assert_allclose(data["absorbed_W"], [[.5*t,0,.25*t]])
+        np.testing.assert_allclose(data["escaped_W"], [[0,0,.25*t]])
+        self.assertAlmostEqual(sum(out["thermal"]["sink_W"]), .75*t)
+        np.testing.assert_allclose(sum(np.array(data[k+"_W"]) for k in
+                                       ("absorbed","escaped","upstream","truncated","residual")),
+                                   data["pixel_W"])
+        spot.pop("irradiance_W_m2")
+        spot["pixel_W"] = data["pixel_W"]
+        sampled = instrument.lens_spot(case, **spot)
+        self.assertEqual(len(sampled["launches"]), 8)
+        self.assertEqual(sampled["pixels_yx"], data["pixels_yx"])
+        self.assertEqual(case["refraction"]["origins_m"], [[.002,.001,-.001]])
+        with self.assertRaisesRegex(ValueError, "frame"):
+            instrument.lens_spot(case, **dict(spot, frame="other"))
