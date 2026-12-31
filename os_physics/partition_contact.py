@@ -6,6 +6,7 @@ from scipy import sparse
 
 from . import _partition_skin, _sparse, follower_contact, follower_solid, solid
 from .overlap import _array
+from ._partition_spin import frames, world, local, matrix
 
 
 def registration(mesh, *, fixed, skins, loads_N=None, cell_power_W=None):
@@ -63,6 +64,7 @@ def _patches(mesh, skins, lookup, cells, x):
 
 def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, *, skins, pairs, expected, translations_m=None,
+         rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
          split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
          max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     actual = registration(mesh, fixed=fixed, skins=skins, loads_N=loads_N,
@@ -77,10 +79,23 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     if type(carry) is not bool:
         raise ValueError("use boolean carry")
     if carry and skin_history is not None:
-        if start_m is not None or start_velocity_m_s is not None:
+        if any(value is not None for value in (start_m,start_velocity_m_s,start_rotations,
+                                                 previous_rotations,rotation_dt_s)):
             raise ValueError("continued skin already defines start placement and velocity")
         start_m = skin_history["translations_m"]
         start_velocity_m_s = skin_history["base_velocity_m_s"]
+        start_rotations = skin_history.get("rotations",{} if rotations is not None else None)
+        previous_rotations = skin_history.get("previous_rotations")
+        rotation_dt_s = skin_history.get("rotation_dt_s")
+    spin = rotations is not None or start_rotations is not None
+    if rotations is None:
+        rotations = [start_rotations or {}]*count
+    if len(rotations)!=count:
+        raise ValueError("one set of rotations per substep")
+    if previous_rotations is not None or rotation_dt_s is not None:
+        if (previous_rotations is None or not spin or rotation_dt_s is None
+                or not 0<rotation_dt_s<np.inf):
+            raise ValueError("supply previous rotations and positive rotation interval")
     if translations_m is None:
         translations_m = [start_m or {}]*count
     if len(translations_m) != count:
@@ -130,19 +145,31 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     prior = _partition_skin.translate(mesh,poses)
     speed = start_velocity_m_s or {}
     base_velocity = _partition_skin.translate(mesh,speed)
+    orientation = rotations[0] if start_rotations is None else start_rotations
+    basis = frames(mesh,orientation) if spin else None
     transfer = {}
     if carry and skin_history is not None:
         if not dynamic:
             U = _partition_skin.bonded(groups,fields,x,fixed)
-        incoming = _partition_skin.snapshot(rows,labels,ids,x,x+prior+U,pairs,poses,speed,None)
+        position = world(basis,x+U)+prior if spin else x+prior+U
+        incoming = _partition_skin.snapshot(rows,labels,ids,x,position,pairs,poses,speed,None)
         state,transfer = _partition_skin.carry(skin_history,incoming)
     def strain():
         return [B @ U.ravel()[dofs]-a*(T[t].mean()-datum)-e
                 for (dofs,B,D,_,_),a,t,e in zip(records,alpha,trace,eigenstrain)]
 
+    if dynamic and spin:
+        previous_basis = frames(mesh,previous_rotations) if previous_rotations is not None else basis
+        absolute = (base_velocity+world(previous_basis,velocity)
+                    +world(basis-previous_basis,x+U)/(rotation_dt_s or dt))
     start_time = state["time_s"]
     for k, command in enumerate(translations_m):
         offset = _partition_skin.translate(mesh,command)
+        if spin:
+            old_orientation,orientation = orientation,rotations[k]
+            old_basis,basis = basis,frames(mesh,orientation)
+            for name in parts:
+                parts[name]["R"] = matrix(orientation,name)
         placed = x+offset
         speed = {name:((np.asarray(command.get(name,[0.]*3))-poses.get(name,[0.]*3))/dt).tolist()
                  for name in sorted(set(mesh["cell_bodies"]))}
@@ -153,12 +180,19 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         rhs = f
         if dynamic:
             last = U.copy()
-            rhs = f+inertia_K @ (last+dt*(velocity+base_velocity-new_base)).ravel()
+            if spin:
+                incoming = absolute
+                sweep = world(basis-old_basis,x+last)/dt+new_base
+                predictor = last+dt*local(basis,incoming-sweep)
+            else:
+                incoming = velocity+base_velocity
+                predictor = last+dt*(incoming-new_base)
+            rhs = f+inertia_K @ predictor.ravel()
         if law:
             previous_strain = strain()
             rhs = rhs+law.preload(records,x.size)
         for iteration in range(1, max_iterations+1):
-            current = placed+U
+            current = world(basis,x+U)+offset if spin else placed+U
             corners = current[cells]
             if np.any(signed*np.linalg.det(corners[:,1:]-corners[:,:1]) <= 0):
                 raise ValueError("inverted cell during follower iteration")
@@ -170,6 +204,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             contact, _ = follower_contact._step(surfaces, search, {}, friction=(state,dt,trial),split=split)
             power = sum(s["power"] for s in surfaces.values())
             force = P.T @ sum(s["forces"] for s in surfaces.values()).ravel()
+            if spin:
+                force = local(basis,force.reshape(-1,3)).ravel()
             R = K @ U.ravel()-H @ (T-datum)-rhs-force
             Q = C*(T-old)/dt+L @ T-F-power
             if law:
@@ -188,8 +224,6 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         else:
             raise ValueError(f"unresolved partition contact after {iteration} searches: {err} N, {flux} W")
         state = dict(trial,time_s=start_time+(k+1)*dt)
-        if dynamic:
-            incoming = velocity+base_velocity
         base_velocity = new_base
         if law:
             stress = [row["stress_Pa"] for row in response]
@@ -199,12 +233,16 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         R[free] = 0.
         structure = dict(displacement_m=U.tolist(), current_m=current.tolist(),
                          stress_Pa=np.asarray(stress).tolist(), reaction_N=R.reshape(-1,3).tolist())
+        if spin:
+            structure.update(rotations=orientation,previous_rotations=old_orientation,rotation_dt_s=dt,
+                             base_displacement_m=(world(basis,x)+offset-x).tolist(),
+                             world_reaction_N=world(basis,R.reshape(-1,3)).tolist())
         if dynamic:
             velocity = (U-last)/dt
-            absolute = velocity+new_base
+            absolute = sweep+world(basis,velocity) if spin else velocity+new_base
             def kinetic(speed):
                 return float(.5*np.sum(speed*(mass @ speed)))
-            dx = dt*absolute.ravel()
+            dx = dt*(local(basis,absolute) if spin else absolute).ravel()
             du = (U-last).ravel()
             work = dict(applied_J=float(applied @ dx),constraint_J=float(R @ dx),
                         contact_J=float(force @ dx),
@@ -212,8 +250,12 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                             for sigma,(dofs,B,_,_,vol) in zip(stress,records))),
                         kinetic_change_J=kinetic(absolute)-kinetic(incoming),
                         backward_euler_J=kinetic(absolute-incoming))
+            if spin:
+                swept = local(basis,world(basis-old_basis,x+last)).ravel()
+                work["rotation_J"] = float(sum(vol*(sigma @ (B @ swept[dofs]))
+                    for sigma,(dofs,B,_,_,vol) in zip(stress,records)))
             work["imbalance_J"] = (work["applied_J"]+work["constraint_J"]+work["contact_J"]
-                -work["internal_J"]-work["kinetic_change_J"]-work["backward_euler_J"])
+                -work["internal_J"]-work["kinetic_change_J"]-work["backward_euler_J"]-work.get("rotation_J",0.))
             structure.update(work=work,velocity_m_s=velocity.tolist(),absolute_velocity_m_s=absolute.tolist(),
                              kinetic_J=kinetic(absolute),
                              momentum_Ns=(mass @ absolute).sum(axis=0).tolist())
@@ -229,4 +271,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         if carry and k==count-1:
             record["skin_history"] = _partition_skin.snapshot(
                 rows,labels,ids,x,current,pairs,poses,speed,state)
+            if spin:
+                record["skin_history"].update(rotations=orientation,previous_rotations=old_orientation,
+                                              rotation_dt_s=dt)
         yield T.copy(), dt*power, structure, record

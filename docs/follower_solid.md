@@ -826,3 +826,43 @@ constitutive ledger uses mechanical strain. See tests/test_partition_energy.py.
 动态步 structure/work 以末步外载、约束与接触力乘绝对位移，减总应变应力功、
 动能增量和后向欧拉速度增量能得到余差。约束功含基座运动，接触功需与摩擦热
 分开，内功含热应变功，本构账另用机械应变。
+
+### Rotating bases / 转动基座
+
+In advance.follower give rotations as one mapping of body names to proper
+3×3 local-to-world matrices per substep. Each map is absolute. Omitted
+bodies use identity. Supply start_rotations={} to start at identity
+(default first pose). Without a rotation schedule the start pose is held.
+The origin is the rotation center. For a pivot p include p−Rp in the
+translations_m command. Bodies sharing nodes must agree on both commands.
+
+Position is R(x+u)+t. Strain, stress, applied loads, fixed axes,
+displacement_m, velocity_m_s and reaction_N use the material frame.
+current_m, world_reaction_N and absolute_velocity_m_s are world values.
+base_displacement_m is Rx+t−x, also used when replaying partition archives.
+Small material strains remain required. Contact uses current geometry.
+
+The dynamic update differences absolute position and then absolute
+velocity, so acceleration includes changes of orientation and deformation.
+Supply previous_rotations and rotation_dt_s for a moving start, otherwise
+initial angular motion is zero. carry saves the two orientations and dt
+for the next interval. An energy audit on an edit can use the same
+rotations (single final map), previous_rotations and rotation_dt_s
+reported by structure. The incoming absolute velocity for point x is
+the base translation speed plus Rprev times the local velocity plus
+(R−Rprev)(x+u)/dt. The end-force work on this rotational chord is
+reported separately as work.rotation_J for internal nodal forces.
+It is a discrete frame term and is not converted to heat. Refine the
+time step to assess angular resolution. See tests/test_partition_spin.py.
+
+在 advance.follower 中给 rotations，每个子步一张体名到三阶正交正向矩阵的表，
+从随体系转至全局。每步绝对指定，缺省体取单位阵。start_rotations={} 从单位阵
+起步，默认从首姿起步，不给转动表则保持起姿。绕点 p 时平移指令加 p−Rp。
+共节点体指令应相同。位置 R(x+u)+t。材料小应变、应力、载荷、约束轴、
+位移、相对速度及反力用随体系，current_m、world_reaction_N 及绝对速度用
+全局系。档案重放使用基座位移 Rx+t−x。接触用当前构形。
+绝对位置和速度连续差分。给 previous_rotations 及 rotation_dt_s 指定初始转动，
+缺省初始转速为零。carry 保存两帧姿态及时距。改形 energy 可给 structure 中
+相同三项，rotations 只取末帧表。初始绝对速度等于基座平移速度加前帧旋转的
+局部速度再加 (R−Rprev)(x+u)/dt。内节点力对转动弦位移的离散功单列于
+work.rotation_J，不转为热源。需加密步长核对角分辨率。

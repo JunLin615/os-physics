@@ -64,7 +64,8 @@ def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
         names = {m for _,m in old.keys() | new.keys()}
         bodies = {b for b,_ in old.keys() | new.keys()}
         if (not names<=energy["material"].keys()
-                or set(energy.get("base_velocity_m_s") or {})-bodies
+                or any(set(energy.get(k) or {})-bodies for k in
+                       ("base_velocity_m_s","rotations","previous_rotations"))
                 or set(energy.get("relaxation_laws") or {})-names):
             raise ValueError("check energy material and body names")
     reports, output, lineage = {}, {}, {}

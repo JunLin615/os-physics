@@ -69,7 +69,10 @@ def partition(path, frame, offset, gap, *, index, faces, observations):
                 raise ValueError("thermal trace mismatch")
             t = prev["previous"]["time_s"]+s["elapsed_s"]+offset
             u = np.asarray(s["structure"]["current_m"])[nodes]-xyz
-            base = u-np.asarray(s["structure"]["displacement_m"])[nodes]
+            if "base_displacement_m" in s["structure"]:
+                base = np.asarray(s["structure"]["base_displacement_m"])[nodes]
+            else:
+                base = u-np.asarray(s["structure"]["displacement_m"])[nodes]
             fields = dict(u=u,base=base,temperature_K=np.asarray(s["temperature_K"]))
             if previous is not None and (gap is None or t-last<=gap):
                 yield last,t,previous,fields,s["contact"]["slip_work_J"]
