@@ -79,7 +79,7 @@ def _methods():
     from .study import compare
     from . import solid_gauges
     from . import angle_stability
-    from . import import_loads, panel_partition, panel_jump
+    from . import gmsh, import_loads, panel_partition, panel_jump
     from .polynomial_exposure import temperature_duration
     from . import thermal_slopes
     from . import stop_bath, stop_patch, stop_starts
@@ -107,6 +107,7 @@ def _methods():
                "exchanger": exchanger.solve,
                "calorimetry": calorimetry.solve,
                "import_contact": import_contact.solve,
+               "import_solid": gmsh.import_solid,
                "import_loads": import_loads.solve,
                "panel_partition": panel_partition.solve,
                "panel_jump": panel_jump.solve,

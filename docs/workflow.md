@@ -76,3 +76,48 @@ bind 左侧为已有目标路径，可预留 null，右侧为共享输入或早�
 
 [Read the adjacent volume stresses · 读取测点相邻单元的体平均应力](transfer.md#adjacent-cell-stresses-at-surface-probes--表面测点的相邻单元应力)
 with `--fields steps/surface/fields/cell_samples`.
+
+## From a tagged mesh to load and vibration cases / 同一网格的受力与振动工况
+
+```sh
+os-physics --analysis import_solid studies/import_solid.json --fields case/metadata/patches,case/fixed,node_sets,unlabelled_faces
+python -c 'import json; from pathlib import Path; print(json.dumps(dict(source="synthetic",inputs=dict(part=json.loads(Path("studies/import_solid.json").read_text())),steps=[dict(name="mesh",analysis="import_solid",case="inputs/part"),dict(name="static",case="steps/mesh/fields/case"),dict(name="vibration",case="steps/mesh/fields/unloaded")])))' | os-physics --workflow - --fields steps/static/fields/reaction_N,steps/vibration/fields/frequency_Hz
+```
+
+The first command resolves the tags without solving. The second solves
+both cases. In Python use the same input or replace mesh.text with
+local ASCII MSH 2.2 text. Revise the expected patch geometry when the
+design changes intentionally.
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+from os_physics.gmsh import import_solid
+
+job = json.loads(Path("studies/import_solid.json").read_text())
+job["mesh"]["text"] = Path("examples/coupon.msh").read_text()
+cases = import_solid(**job)
+print(solve(cases["case"])["reaction_N"])
+print(solve(cases["unloaded"])["frequency_Hz"])
+```
+
+Name each volume material. Use fixed_axes by face group (0, 1, 2 in
+target axes), pressure_Pa positive inward or one traction_Pa xyz vector
+in target axes per loaded group. Gravity is also in target axes.
+Check original node and cell tags in metadata. The rotated synthetic
+coupon has mass 2500 × 0.01³/6 kg. Under 100 kPa the reactions sum
+to [−5, 5, 5] N. Optional free_modes returns an **unloaded** linear
+solid_modes case with fixed axes only. It excludes pressure, gravity,
+prestress and contact effects. For quadratic statics or named roller
+and stop supports omit free_modes. Import checks do not establish
+structural stability. Run the resulting case to verify constraints.
+
+第一条只解析标签，第二条同时计算受力和卸载振动工况。mesh.text 可替换为
+本地 ASCII MSH 2.2 文本。按体组给材料，按面组给目标系固定轴 0、1、2。
+每个受载面组使用向内为正的均匀压力或目标系三分量面力，重力也用目标系。
+检查 metadata 的原始节点、单元编号与预期测区。设计有意改变时同步更新
+预期几何。旋转试件质量为 2500 × 0.01³/6 kg，100 kPa 下总反力为
+[−5, 5, 5] N。free_modes 只为线性单元、固定轴生成卸载振型工况，
+不含预应力、重力、压力与接触效应。二次静力、导向或限位支承需省略
+free_modes。导入成功后仍需求解以检验约束。
