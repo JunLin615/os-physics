@@ -288,3 +288,48 @@ class Curved(unittest.TestCase):
                                    b["displacement_m"], atol=1e-15, rtol=0.)
         np.testing.assert_allclose(np.cross(x, b["reaction_N"]).sum(axis=0), 0., atol=1e-9)
         np.testing.assert_allclose(b["contact_couple_N_m"], 0., atol=1e-13)
+
+    def test_friction_cycle(self):
+        from os_physics import curved_contact
+        model = self.split()
+        out = curved_contact.solve(**model)
+        left = np.r_[np.arange(5), 10+np.flatnonzero(np.array(out["mid_edges"])[:, 0] < 5)]
+        steps = []
+        for motion, pressure in zip((.5, 2., -1., -1., -1.), (2000., 2000., 2000., 0., 2000.)):
+            u = np.zeros_like(out["nodes_m"])
+            u[left, 2] = motion*1e-6
+            steps.append(dict(fixed_m=u.ravel(), preload_Pa=pressure))
+        model.update(mu=.5, kt_Pa_m=1e9, heat_fraction_a=.3, steps=steps,
+                     times_s=np.arange(6), baths=[], common_point=True)
+        history = curved_contact.solve(**model)["history"]
+        x = np.asarray(out["nodes_m"])
+        _, _, expand = curved_contact._geometry(model["nodes_m"], model["tetrahedra"])
+        mass = curved_contact._bulk(x, expand(model["tetrahedra"]), model["materials"],
+                                    model["material_ids"], 5)[4]
+        old = np.full(len(x), 300.)
+        for row, shear, heat in zip(history, (500., 1000., -1000., 0., 0.), (0., .001, .001, 0., 0.)):
+            self.assertAlmostEqual(row["force_on_a_N"][2], -shear)
+            self.assertAlmostEqual(row["friction_W"], heat)
+            self.assertAlmostEqual(row["friction_a_W"], heat*.3)
+            stored = mass @ np.subtract(row["temperature_K"], old)
+            self.assertAlmostEqual(stored[left].sum()+row["contact_W"], heat*.3)
+            old = row["temperature_K"]
+            self.assertAlmostEqual(row["storage_W"], heat)
+            self.assertAlmostEqual(row["contacts"][1]["friction_W"], 0.)
+            self.assertAlmostEqual(row["imbalance_W"], 0.)
+        with self.assertRaisesRegex(ValueError, "friction"):
+            curved_contact.solve(**dict(model, kt_Pa_m=0.))
+
+    def test_free_sliding_equilibrium(self):
+        from os_physics import curved_contact
+        model = self.case()
+        fixed = np.asarray(model["fixed"])
+        support = np.where((fixed//3 < 5) & (fixed%3 == 2), 5e-6, 0.)
+        model.update(mu=.2, kt_Pa_m=1e6, common_point=True,
+                     steps=[dict(preload_Pa=2., fixed_m=support), dict(preload_Pa=2.)])
+        out = curved_contact.solve(**model)
+        for row in out["history"]:
+            self.assertGreater(row["friction_W"], 0.)
+            np.testing.assert_allclose(np.cross(out["nodes_m"], row["reaction_N"]).sum(axis=0),
+                                       0., atol=1e-8)
+            self.assertAlmostEqual(row["storage_W"], row["friction_W"])

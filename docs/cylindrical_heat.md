@@ -165,7 +165,7 @@ positive part of preload plus stiffness times outward relative approach
 minus stiffness times gap. Apply opposing nodal forces by transpose and
 the same sampled pressure to the conductance law. Solve static equilibrium
 to tolerance_N and repeat the backward Euler step until all nodal changes
-from the mechanical trial meet tolerance_K. No friction or remapping.
+from the mechanical trial meet tolerance_K. Friction defaults to zero. No remapping.
 Volume quadrature uses volume_order Gauss points per axis (≥5). Positive
 Jacobian checks at vertices and quadrature sites cannot certify the interior.
 
@@ -182,7 +182,7 @@ fixed 按每点 xyz 零基自由度固定为零。常物性见 Curved.case。各
 三分量力、各单元或统一体热源、统一间隙与预压，缺省为零。外表面绝热。
 按展开交叠三角逐级四分，每子片三点取预压加刚度乘相对法向趋近量减间隙
 对应的压力，截去负值，同点回传两体载荷与热导。先按力残差判平衡，再按
-全部节点温差判反馈。后退欧拉，每次从上一接受场重算。无摩擦、固定配对。
+全部节点温差判反馈。后退欧拉，每次从上一接受场重算。默认无摩擦、固定配对。
 体积分每轴至少五点，仅检查顶点和积分点雅可比行列式。展开配准不保证
 两侧多项式位置相同。检查最大采样错距及由此产生的净接触力偶，另需加密
 周向网格。粗例半径 2 m 时错距 16.2 mm，传热结果仅说明耦合流程。
@@ -240,3 +240,30 @@ pressure by at most 0.044834 Pa before correction and about 1.2e−13 Pa after.
 默认 False 复现旧结果。仅适用小转角与固定配准，薄单元尤其要核对网格敏感性。
 合成例预压 2 Pa，支承共同平移并转动 (1, −2, 3) µrad，带符号压力最大变化
 从 0.044834 Pa 降至约 1.2e−13 Pa。
+
+## Sliding heat / 滑动回热
+
+`curved_contact.solve(**job, common_point=True, mu=.5, kt_Pa_m=1e9, heat_fraction_a=.3)`
+sets the first interface. Set these options independently on additional
+contacts. For positive mu give positive tangential stiffness. The trial
+shear on B adds stiffness times the tangential A-minus-B motion since
+the last accepted step, starting from zero displacement and shear.
+Project onto the disk of radius mu times compressive pressure. Only the
+plastic increment slip_m generates heat at the end traction. A gets
+heat_fraction_a (default half), B gets the rest. Check input_W +
+friction_W against storage_W + sum(bath_W). force_on_a_N includes
+shear. Opening resets the spring without converting its stored energy
+to heat. Fixed pairs, small slip and endpoint states only. Split intervals
+at contact changes and reversals. Check time resolution.
+
+上述选项仅设置首区，各追加区独立给定。摩擦系数为正时需正切向刚度。
+从零位移和零剪力开始，B 侧试剪应力以上一接受步为基准，叠加刚度乘 A 相对
+B 的切向位移增量，再投影至半径为摩擦系数乘压应力的圆盘。仅塑性滑距
+slip_m 按步末摩擦力回热，A 分得 heat_fraction_a（默认一半），其余给 B。
+核对体热源加摩擦热与储热加各浴散热，A 合力含剪力。开离清空弹簧，不把
+残余弹性能计入热。仅适用固定配对、小滑移、步末状态，应在开闭和换向处
+分步并检验时间分辨率。
+
+Synthetic test_friction_cycle / 合成测试：1 m², 2 kPa, axial positions
+0.5 → 2 → −1 µm give B shear 500 → 1000 → −1000 Pa and heat 0 → 1 → 1 mJ.
+Opening then closing in place resets shear. 轴向往返后原位开闭，剪力归零。
