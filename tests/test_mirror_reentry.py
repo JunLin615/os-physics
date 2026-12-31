@@ -308,3 +308,45 @@ class JointTransient(unittest.TestCase):
                 instrument.mirror_transient(self.case, times_s=[0.,1.], **self.options, **data)
         with self.assertRaisesRegex(ValueError, "unresolved"):
             instrument.mirror_transient(self.case, times_s=[0.,1.], max_iterations=1, **self.options)
+
+    def test_opposed_complex_waves(self):
+        # Analytic pair of circular states on tilted axes. One pixel
+        # has net backflow, another is a standing wave, one is dark.
+        from scipy.constants import mu_0, c
+        d = np.array([.6,0,.8])
+        amplitude = np.sqrt(mu_0*c/1.e-6)
+        e = amplitude*np.array([.8,1j,-.6])
+        h = amplitude*np.array([-1j*.8,1.,1j*.6])/(mu_0*c)
+        a = np.array([[1.,.5j],[0.,1.]])[...,None]
+        b = np.array([[0.,1.],[0.,1j]])[...,None]
+
+        def pairs(x):
+            return np.stack((x.real,x.imag), axis=-1).tolist()
+
+        data = dict(x_edges_m=[0,.001,.002], y_edges_m=[0,.001,.002], z_m=-.001,
+                    directions=d, electric_V_m=pairs((a+b)*e), magnetic_A_m=pairs((a-b)*h),
+                    source="synthetic", frame="cell", wavelength_m=500e-9)
+        sample = instrument.lens_field(self.case, **data)
+        np.testing.assert_allclose(sample["pixel_W"], [[.8,.2],[0.,.8]])
+        np.testing.assert_allclose(sample["reverse_pixel_W"], [[0.,.8],[0.,.8]], atol=1e-15)
+        np.testing.assert_allclose(sample["net_pixel_W"], [[.8,-.6],[0.,0.]], atol=1e-15)
+        self.assertLess(sample["closure_W"], 1e-14)
+        self.assertAlmostEqual(sample["net_W"], .2)
+        state = sample["launches"][1]["jones_xyz"]
+        np.testing.assert_allclose(state, pairs(1j*e/np.linalg.norm(e)), atol=1e-15)
+        data["directions"] = [0.,0.,1.]
+        with self.assertRaisesRegex(ValueError, "transverse"):
+            instrument.lens_field(self.case, **data)
+
+    def test_field_to_transient(self):
+        from scipy.constants import mu_0, c
+        z = mu_0*c
+        a = np.sqrt(2*z/1e-6)
+        sample = instrument.lens_field(self.case, x_edges_m=[.0015,.0025],
+            y_edges_m=[.0005,.0015], z_m=-.001, directions=[0,0,1],
+            electric_V_m=[[[[a,0],[0,0],[0,0]]]], magnetic_A_m=[[[[0,0],[a/z,0],[0,0]]]],
+            source="synthetic", frame="cell", wavelength_m=500e-9)
+        options = dict(self.options, launches=sample["launches"])
+        row, = instrument.mirror_transient(sample["lens"], times_s=[0.,1.], **options)["steps"]
+        self.assertAlmostEqual(sample["launch_W"], 1.)
+        self.assertAlmostEqual(row["absorbed_J"], .348667434, places=8)

@@ -886,6 +886,57 @@ def lens_spot(lens, *, x_edges_m, y_edges_m, z_m, directions, jones_xyz, source,
                 pixels_yx=pixels, pixel_W=watts.tolist(), launch_W=float(watts.sum()))
 
 
+def lens_field(lens, *, x_edges_m, y_edges_m, z_m, directions, electric_V_m,
+               magnetic_A_m, source, frame, wavelength_m, subdivisions=1):
+    """Split peak phasors into local counterpropagating waves and launch +z only."""
+    from scipy.constants import mu_0, c
+
+    x, y = np.asarray(x_edges_m, float), np.asarray(y_edges_m, float)
+    if any(a.ndim != 1 or len(a) < 2 for a in (x,y)):
+        raise ValueError("give xy pixel edges")
+    area = np.outer(np.diff(y), np.diff(x))
+    shape = area.shape+(3,)
+    d = np.asarray(directions, float)
+    if d.shape not in ((3,), shape) or not np.isfinite(d).all() or np.any(d[...,2] <= 0):
+        raise ValueError("give one +z direction or one per y,x pixel")
+    d = np.broadcast_to(d, shape)
+    d = d/np.linalg.norm(d, axis=-1, keepdims=True)
+    index = lens["refraction"].get("ambient_index", 1.)
+    if type(index) not in (int,float) or not 0 < index < np.inf:
+        raise ValueError("give a positive ambient_index")
+    impedance = mu_0*c/index
+
+    def vector(raw):
+        a = np.asarray(raw, float)
+        if a.shape != shape+(2,) or not np.isfinite(a).all():
+            raise ValueError("give finite y,x,xyz,real/imaginary peak phasors")
+        field = a[...,0]+1j*a[...,1]
+        if np.any(abs((field*d).sum(axis=-1)) > 1e-10*np.linalg.norm(field, axis=-1)):
+            raise ValueError("both phasors must be transverse to the local axis")
+        return field
+
+    e, h = vector(electric_V_m), vector(magnetic_A_m)
+    difference = impedance*np.cross(h,d)
+    forward = (e+difference)/2
+    reverse = (e-difference)/2
+    scale = area*d[...,2]/(2*impedance)
+    norm = np.linalg.norm(forward, axis=-1)
+    watts = scale*norm**2
+    states = forward/np.where(norm > 0, norm, 1.)[...,None]
+    sampled = lens_spot(lens, x_edges_m=x, y_edges_m=y, z_m=z_m, directions=d,
+                        jones_xyz=np.stack((states.real, states.imag), axis=-1),
+                        source=source, frame=frame, wavelength_m=wavelength_m,
+                        pixel_W=watts, subdivisions=subdivisions)
+    backward = scale*np.linalg.norm(reverse, axis=-1)**2
+    flux = .5*np.cross(e, h.conj()).real
+    net = flux[...,2]*area
+    sampled.update(reverse_pixel_W=backward.tolist(), reverse_W=float(backward.sum()),
+                   poynting_xyz_W_m2=flux.tolist(), net_pixel_W=net.tolist(),
+                   net_W=float(net.sum()), impedance_ohm=impedance,
+                   closure_W=float(np.abs(net-watts+backward).sum()))
+    return sampled
+
+
 def spot_feedback(lens, *, spot, **feedback):
     """Retrace a sampled spot and resolve the final cavity budget by launch pixel."""
     sampled = lens_spot(lens, **spot)
