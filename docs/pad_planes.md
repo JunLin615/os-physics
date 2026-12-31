@@ -215,7 +215,7 @@ triangle. Project these onto the axes and subtract the reference reading.
 For each axis the apparent angle is atan2(far shift minus near shift,
 calibrated baseline_m). A miss or parallel patch yields null angles.
 A reversed or coincident pair violates the detector ordering. No pixel
-response, refraction, occlusion or time interpolation.
+response, refraction, occlusion or motion interpolation.
 
 The scan uses the coupon base and sloped face as passive sensing patches
 with projected calibration, independently of the heating rays. Its final
@@ -230,7 +230,7 @@ near、far 为零起始三角形索引。提供同系总位移快照，或按网
 每面取正向最近交点，双面有效，检查 candidates 识别多解。按变形后重心
 坐标找原面材料点，投影并扣除初始读数。各轴取远减近的读数变化与标定
 基线的 atan2。漏检或平行给空值，远近次序错误时报错。无像素响应、折射、
-遮挡或时间插值。试件两面作为被动测区，探测光线与加热光束
+遮挡或位移时间插值。试件两面作为被动测区，探测光线与加热光束
 独立，末次两轴约 −0.160 µrad。振动例 16 ms 第二轴约 0.800 µrad。
 均为合成采样读数。
 
@@ -373,3 +373,34 @@ residual_m。弦面平行光线、无法保证收缩或 256 步未收敛时显�
 需加密或调整视角。不支持单面折叠，跨面多解检查 candidates。
 合成远面位移为 (200,100,0) µm 乘以 1−(z/0.01 m)²。顶点静止，
 z=0 处光线行进 0.2002 m，第一轴为 −atan(0.001) rad。
+
+### Integrating clipped spots / 截光与曝光积分
+
+```sh
+os-physics --run-example spot_monitor --fields exposures,summary
+```
+
+With a spot, supply exposures as pairs of independent rectangular shutters
+near_s and far_s inside the recorded times. For each detector interpolate
+captured and missed power, photocurrent and current times material position
+linearly between records. Integrate these signals at all knots and both
+shutter endpoints. A weak signal contributes charge and a complete miss
+contributes zero current moment. Divide the integrated moment by charge
+before subtracting the reference centroid. Apply minimum_A to the exposure
+mean current. Both channels must register for a reading. Tagged observations
+also expose the rigid-only comparison. summary still describes instantaneous
+samples. This interpolation cannot locate unrecorded clipping events.
+
+In the synthetic 0–2 s window the far plane misses 1 mJ and collects
+3.5 mC. Weighting −2/3 mm by 1.5 mC and zero by 2 mC gives −2/7 mm.
+The first angle is −atan(1/350) rad. For the delayed 1.5–2.5 s far
+shutter the missed energy falls to 0.125 mJ under linear interpolation.
+
+有限光斑可加 exposures，各项 near_s 和 far_s 分别给两面矩形曝光起止时刻，
+须在记录范围内。对接收和漏失功率、电流、电流乘材料坐标逐项在记录间
+线性插值，按窗端和内部节点积分。弱信号仍贡献电荷，完全漏检时电流矩为零。
+积分矩除以电荷再减参考重心，以平均电流判定 minimum_A，两面都有效才给
+角度。异体观测面另给刚体读数。summary 仍统计瞬时样本，插值无法确定
+未记录的截光事件。合成例远面 0 至 2 秒漏失 1 mJ，收集 3.5 mC，
+按 1.5 和 2 mC 加权 −2/3 和 0 mm 得 −2/7 mm，第一轴为 −atan(1/350) rad。
+远面改为 1.5 至 2.5 秒后插值漏失 0.125 mJ。
