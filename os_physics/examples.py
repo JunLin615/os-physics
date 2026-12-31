@@ -5,6 +5,7 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "partition_history": "partition_history", "follower_wear": "follower_wear",
     "cad_reshape": "cad_reshape", "follower_remesh": "follower_remesh",
     "event_pulse": "event_pulse",
     "hot_etalon": "hot_etalon", "hot_backing": "hot_etalon",

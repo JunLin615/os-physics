@@ -252,3 +252,21 @@ class Histories(unittest.TestCase):
             if x==.002:
                 self.assertIsNone(r["left"]["jumps"][0]["after"])
                 self.assertEqual(r["left"]["missing"],4)
+
+    def test_partition_lifetimes(self):
+        from test_partition_edit import job
+        from os_physics import partition_edit
+        j = job()
+        r = partition_edit.solve(**j)
+        back = partition_edit.solve(**dict(j,reference=j["rebuilt"],rebuilt=j["reference"],
+                                           fields=r["fields"]))
+        events = [dict(r,time_s=1),dict(back,time_s=2)]
+        b = hc.material_history(events,point="b")
+        self.assertEqual(b["generations"],2)
+        self.assertEqual([e["before_id"] for e in b["events"]],[1,None])
+        self.assertEqual([e["after_id"] for e in b["events"]],[None,2])
+        self.assertEqual([e["jump"] for e in b["events"]],[None,None])
+        c = hc.material_history(events,point="c")
+        self.assertAlmostEqual(c["events"][0]["jump"]["temperature_K"],0)
+        with self.assertRaisesRegex(ValueError,"intervening"):
+            hc.material_history([events[0],dict(r,time_s=2)],point="b")

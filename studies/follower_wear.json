@@ -1,0 +1,200 @@
+{
+  "geometry": {
+    "frame": "bench",
+    "bodies": {
+      "left": {
+        "mesh": {
+          "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n7\n3 1 \"solid\"\n2 2 \"x-\"\n2 3 \"x+\"\n2 4 \"y-\"\n2 5 \"y+\"\n2 6 \"z-\"\n2 7 \"z+\"\n$EndPhysicalNames\n$Nodes\n8\n1 0.0 0.0 0.0\n2 0.01 0.0 0.0\n3 0.0 0.01 0.0\n4 0.01 0.01 0.0\n5 0.0 0.0 0.01\n6 0.01 0.0 0.01\n7 0.0 0.01 0.01\n8 0.01 0.01 0.01\n$EndNodes\n$Elements\n18\n1 2 1 2 7 3 1\n2 2 1 2 5 7 1\n3 2 1 3 2 4 8\n4 2 1 3 2 8 6\n5 2 1 4 6 5 1\n6 2 1 4 2 6 1\n7 2 1 5 3 7 8\n8 2 1 5 3 8 4\n9 2 1 6 4 2 1\n10 2 1 6 3 4 1\n11 2 1 7 5 6 8\n12 2 1 7 5 8 7\n13 4 1 1 1 3 7 8\n14 4 1 1 1 7 5 8\n15 4 1 1 1 5 6 8\n16 4 1 1 1 6 2 8\n17 4 1 1 1 2 4 8\n18 4 1 1 1 4 3 8\n$EndElements",
+          "length_m": 1.0,
+          "frame": "bench"
+        }
+      },
+      "right": {
+        "mesh": {
+          "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n7\n3 1 \"solid\"\n2 2 \"x-\"\n2 3 \"x+\"\n2 4 \"y-\"\n2 5 \"y+\"\n2 6 \"z-\"\n2 7 \"z+\"\n$EndPhysicalNames\n$Nodes\n8\n1 0.02 0.0 0.0\n2 0.03 0.0 0.0\n3 0.02 0.01 0.0\n4 0.03 0.01 0.0\n5 0.02 0.0 0.01\n6 0.03 0.0 0.01\n7 0.02 0.01 0.01\n8 0.03 0.01 0.01\n$EndNodes\n$Elements\n18\n1 2 1 2 7 3 1\n2 2 1 2 5 7 1\n3 2 1 3 2 4 8\n4 2 1 3 2 8 6\n5 2 1 4 6 5 1\n6 2 1 4 2 6 1\n7 2 1 5 3 7 8\n8 2 1 5 3 8 4\n9 2 1 6 4 2 1\n10 2 1 6 3 4 1\n11 2 1 7 5 6 8\n12 2 1 7 5 8 7\n13 4 1 1 1 3 7 8\n14 4 1 1 1 7 5 8\n15 4 1 1 1 5 6 8\n16 4 1 1 1 6 2 8\n17 4 1 1 1 2 4 8\n18 4 1 1 1 4 3 8\n$EndElements",
+          "length_m": 1.0,
+          "frame": "bench"
+        }
+      },
+      "shoe": {
+        "mesh": {
+          "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n7\n3 1 \"solid\"\n2 2 \"x-\"\n2 3 \"x+\"\n2 4 \"y-\"\n2 5 \"y+\"\n2 6 \"z-\"\n2 7 \"z+\"\n$EndPhysicalNames\n$Nodes\n8\n1 0.0 0.0 0.01\n2 0.01 0.0 0.01\n3 0.0 0.01 0.01\n4 0.01 0.01 0.01\n5 0.0 0.0 0.02\n6 0.01 0.0 0.02\n7 0.0 0.01 0.02\n8 0.01 0.01 0.02\n$EndNodes\n$Elements\n18\n1 2 1 2 7 3 1\n2 2 1 2 5 7 1\n3 2 1 3 2 4 8\n4 2 1 3 2 8 6\n5 2 1 4 6 5 1\n6 2 1 4 2 6 1\n7 2 1 5 3 7 8\n8 2 1 5 3 8 4\n9 2 1 6 4 2 1\n10 2 1 6 3 4 1\n11 2 1 7 5 6 8\n12 2 1 7 5 8 7\n13 4 1 1 1 3 7 8\n14 4 1 1 1 7 5 8\n15 4 1 1 1 5 6 8\n16 4 1 1 1 6 2 8\n17 4 1 1 1 2 4 8\n18 4 1 1 1 4 3 8\n$EndElements",
+          "length_m": 1.0,
+          "frame": "bench"
+        }
+      }
+    }
+  },
+  "bodies": {
+    "left": {
+      "skin": [
+        "z+"
+      ],
+      "fixed_axes": {
+        "z-": [
+          0,
+          1,
+          2
+        ],
+        "z+": [
+          0,
+          1,
+          2
+        ]
+      },
+      "material": {
+        "E_Pa": 1000000000.0,
+        "nu": 0.0,
+        "alpha_per_K": 0.0
+      },
+      "initial_K": 300.0,
+      "reference_K": 300.0,
+      "conductivity_W_mK": 10.0,
+      "capacity_J_m3K": 1000000.0
+    },
+    "right": {
+      "skin": [
+        "z+"
+      ],
+      "fixed_axes": {
+        "z-": [
+          0,
+          1,
+          2
+        ],
+        "z+": [
+          0,
+          1,
+          2
+        ]
+      },
+      "material": {
+        "E_Pa": 1000000000.0,
+        "nu": 0.0,
+        "alpha_per_K": 0.0
+      },
+      "initial_K": 300.0,
+      "reference_K": 300.0,
+      "conductivity_W_mK": 10.0,
+      "capacity_J_m3K": 1000000.0
+    },
+    "shoe": {
+      "skin": [
+        "z-"
+      ],
+      "fixed_axes": {
+        "z-": [
+          0,
+          1,
+          2
+        ],
+        "z+": [
+          0,
+          1,
+          2
+        ]
+      },
+      "material": {
+        "E_Pa": 1000000000.0,
+        "nu": 0.0,
+        "alpha_per_K": 0.0
+      },
+      "initial_K": 300.0,
+      "reference_K": 300.0,
+      "conductivity_W_mK": 10.0,
+      "capacity_J_m3K": 1000000.0
+    }
+  },
+  "pairs": [
+    {
+      "source": "shoe",
+      "target": "left",
+      "kn_Pa_m": 100000000000.0,
+      "search_m": 0.0002,
+      "h_W_m2K": 500.0,
+      "slope_W_KN": 0.001,
+      "friction": {
+        "kt_Pa_m": 10000000000.0,
+        "mu": 0.2,
+        "heat_to_source": 0.3,
+        "reentry_rate_per_s": 0.5
+      }
+    },
+    {
+      "source": "shoe",
+      "target": "right",
+      "kn_Pa_m": 100000000000.0,
+      "search_m": 0.0002,
+      "h_W_m2K": 500.0,
+      "slope_W_KN": 0.001,
+      "friction": {
+        "kt_Pa_m": 10000000000.0,
+        "mu": 0.2,
+        "heat_to_source": 0.3,
+        "reentry_rate_per_s": 0.5
+      }
+    }
+  ],
+  "materials": {
+    "shoe": "pad",
+    "left": "rail",
+    "right": "insert"
+  },
+  "reference_K": 300.0,
+  "coupons": {
+    "pad": {
+      "rail": {
+        "source": "synthetic coupon A",
+        "slip_J": 2.0,
+        "removed_m3": 2e-06
+      },
+      "insert": {
+        "source": "synthetic coupon B",
+        "slip_J": 2.0,
+        "removed_m3": 1e-06
+      }
+    }
+  },
+  "batches": [
+    [
+      {
+        "dt_s": 1.0,
+        "loads": {
+          "shoe": {
+            "translation_m": [
+              0,
+              0,
+              -3e-06
+            ]
+          }
+        }
+      },
+      {
+        "dt_s": 1.0,
+        "loads": {
+          "shoe": {
+            "translation_m": [
+              1e-05,
+              0,
+              -3e-06
+            ]
+          }
+        }
+      }
+    ],
+    [
+      {
+        "dt_s": 1.0,
+        "loads": {
+          "shoe": {
+            "translation_m": [
+              1e-05,
+              0,
+              -3e-06
+            ]
+          }
+        }
+      }
+    ]
+  ]
+}
