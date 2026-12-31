@@ -33,6 +33,26 @@ def _pieces(tri,n,t,m,axis,plane,tol,origin):
             yield weight,weight,_shape(target,inverse,clip)
 
 
+def _prism(tri,n,target,m,center):
+    """Integrate signed swept volume without subtracting large cone volumes."""
+    # Reconstruct the donor patch from the receiver and its three rays.
+    # Side faces are planar. Interpolating corresponding vertices gives
+    # the same oriented boundary even when retreat changes sign.
+    ray = target-center
+    depth = ray @ n
+    if np.min(depth)<=0:
+        raise ValueError("unresolved gauge prism horizon")
+    delta = (((tri[0]-target) @ n)/depth)[:,None]*ray
+    normal = np.cross(target[1]-target[0],target[2]-target[0])
+    orientation = np.sign(normal @ m)
+    # Linear in triangle coordinates and quadratic in travel.
+    value = 0.
+    for t in (.5-.5/np.sqrt(3.),.5+.5/np.sqrt(3.)):
+        a,b,c = target+t*delta
+        value += orientation*np.cross(b-a,c-a) @ delta.mean(axis=0)/4
+    return float(value)
+
+
 def track(reference,rebuilt,fields,gauges,step,previous):
     """Intersect each retained fragment once with the next exposed skin."""
     if not isinstance(gauges,dict) or not gauges:
@@ -105,6 +125,11 @@ def track(reference,rebuilt,fields,gauges,step,previous):
                     if center is not None:
                         volume = (donor*((tri[0]-center) @ n)-weight*((t[0]-center) @ m))/3
                         account["swept_m3"] = account.get("swept_m3",0.)+float(volume)
+                        if atlas:
+                            check = _prism(tri,n,shape @ t,m,center)
+                            account["prism_m3"] = account.get("prism_m3",0.)+check
+                            key = "sum_abs_volume_difference_m3"
+                            account[key] = account.get(key,0.)+abs(check-float(volume))
                     covered += donor
                     mapped += weight
             if covered>area*(1+1e-8):

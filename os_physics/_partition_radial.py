@@ -222,7 +222,7 @@ def _exchange(atlas,tables,routes):
     atlas["exchange"] = routes
 
 
-def _remesh(left,old,new,request):
+def _remesh(left,old,new,request,cut_mesh=None):
     """Route old kernels to independently numbered receiver triangles."""
     from .overlap import _array
 
@@ -238,6 +238,24 @@ def _remesh(left,old,new,request):
         if "centers_m" in request:
             raise ValueError("name donor groups with centers")
         tags,_,supplied = _partition(left,old,[],[])
+        if cut_mesh is not None:
+            # For a fan cut, the old opposite node is the actual centre
+            # of the material rays. A Chebyshev centre can instead send
+            # points past an acute corner onto the back of a neighbour.
+            tips = {}
+            for k,row,f in zip(tags,left,old,strict=True):
+                tip, = set(cut_mesh["tetrahedra"][f[0]])-set(row)
+                tips.setdefault(k,set()).add(tip)
+            for k,ids in tips.items():
+                if len(ids)==1:
+                    i, = ids
+                    center = np.asarray(cut_mesh["nodes_m"][i])
+                    faces = [f for key,f in zip(tags,old) if key==k]
+                    try:
+                        validate([f[2] for f in faces],[f[3] for f in faces],center)
+                    except ValueError:
+                        continue
+                    supplied[k] = center
     sources = {}
     for key,f in zip(tags,old,strict=True):
         sources.setdefault(key,[]).append(f)
@@ -309,11 +327,14 @@ def resolve(reference,rebuilt,name,request,retreat):
         return [exterior[tuple(sorted(t))] for t in rows]
     labels(before,left)
     if remesh:
-        if "max_travel_m" not in request or retreat is not None:
-            raise ValueError("use remesh for explicit rebuilds with max_travel_m")
+        if "max_travel_m" not in request:
+            raise ValueError("give max_travel_m for radial remesh")
         if len({tuple(sorted(t)) for t in right})!=len(right):
             raise ValueError("give distinct receiver triangles")
-        return _remesh(left,records(reference,left),records(rebuilt,right),request)
+        worn = retreat and any(name in [cut["patch"],*cut["aliases"]]
+                               for cut in retreat["cuts"].values())
+        return _remesh(left,records(reference,left),records(rebuilt,right),request,
+                       reference if worn else None)
     auto = "partition" in request
     if auto and (request["partition"]!="auto" or set(request)&{"before","after","centers_m"}):
         raise ValueError("use partition auto without manual groups or centers")
