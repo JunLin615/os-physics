@@ -899,3 +899,23 @@ Use posts.periodic_risk() to edit the ensemble directly.
 要求到第四轮末连续两对符合。背景热导从 50 增至 200 W/(m² K)，合成超期
 概率由 100% 降至 20%。剩下一组远面漏光 66 mJ，超过 65 mJ 限值。
 所有路径每轮仍未达到独立静态恢复目标。权重为假设，未计网格误差。
+
+### Bolt inertia / 螺栓惯量
+
+```python
+from os_physics import examples, import_contact
+job = examples.load("analysis/mount_supports")
+job["ties"][0]["mass_kg"] = .006
+job["vibration"]["transient"]["heat"]["damping_fraction"] = .7
+v = import_contact.solve(**job)["vibration"]
+print(v["mass_kg"], sum(r["heat"]["tie_damping_J"] for r in v["transient"][1:]))
+```
+
+Optional tie mass_kg defaults to zero. Lump half on each bearing by area,
+including slack stages. Gravity, modal, harmonic and transient solves use
+the same nodal masses. Returned mass damping heat includes tie_damping_J
+at the bearing nodes. No internal bending modes or independent spin.
+
+可选质量默认零，两端各半按面积集中于节点，松弛时仍随端部运动。
+重力、模态、谐响应和瞬态共用同一分配。质量阻尼回热已含端面螺栓项，
+不另加到芯部。未解析杆件内部弯曲振型与独立自转。

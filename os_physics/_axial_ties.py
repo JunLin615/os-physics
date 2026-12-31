@@ -33,15 +33,21 @@ class Ties:
         self.axis = []
         self.thermal = {}
         self.cores = {}
+        self.mass = np.zeros(len(x))
         self.capacity = np.zeros(len(x))
         rows, cols, values = [], [], []
         for i, tie in enumerate(ties):
-            if set(tie)-{"alpha_per_K", "conductance_W_K", "capacity_J_K", "core_initial_K"} != {"a", "b", "stiffness_N_m"}:
+            if set(tie)-{"mass_kg", "alpha_per_K", "conductance_W_K", "capacity_J_K", "core_initial_K"} != {"a", "b", "stiffness_N_m"}:
                 raise ValueError("tie requires a, b and stiffness_N_m")
             k = tie["stiffness_N_m"]
             if type(k) not in (int,float) or not 0 < k < np.inf:
                 raise ValueError("positive finite tie stiffness_N_m required")
             left, right = bearing(tie["a"]), bearing(tie["b"])
+            mass = tie.get("mass_kg", 0.)
+            if type(mass) not in (int, float) or not 0 <= mass < np.inf:
+                raise ValueError("use finite nonnegative tie mass_kg")
+            for ids, weights, _ in (left, right):
+                np.add.at(self.mass, ids, .5*mass*weights)
             delta = right[2]-left[2]
             length = np.linalg.norm(delta)
             if set(left[0]) & set(right[0]) or not 0 < length < np.inf:

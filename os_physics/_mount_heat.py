@@ -38,6 +38,7 @@ class PulseHeat:
         self.initial = np.asarray(row["temperature_K"])
         self.previous = self.initial
         self.core_initial = {s["tie"]: s["core_K"] for s in row.get("tie_cores", [])}
+        self.tie_mass = links.mass
         links.commit(row.get("tie_cores", []))
         self.extra = np.asarray(case["steps"][stage].get("extra_power_W", np.zeros(len(x))))
         self.beams = {}
@@ -143,6 +144,11 @@ class PulseHeat:
                            dashpot_nodal_J=nodal.tolist())
         if self.damping is not None:
             heating = _drag_distribution(velocity, self.cells, self.mass, dt*drag*self.damping)
+            if self.tie_mass.any():
+                speed2 = np.sum(velocity.reshape(-1, 3)**2, axis=1)
+                bearing = dt*drag*self.damping*self.tie_mass*speed2
+                heating += bearing
+                details["tie_damping_J"] = float(bearing.sum())
             source += heating/dt
             details.update(damping_J=float(heating.sum()), damping_nodal_J=heating.tolist())
         projections = {}
