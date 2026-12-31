@@ -215,7 +215,7 @@ triangle. Project these onto the axes and subtract the reference reading.
 For each axis the apparent angle is atan2(far shift minus near shift,
 calibrated baseline_m). A miss or parallel patch yields null angles.
 A reversed or coincident pair violates the detector ordering. No pixel
-response, refraction, occlusion, quadratic faces or time interpolation.
+response, refraction, occlusion or time interpolation.
 
 The scan uses the coupon base and sloped face as passive sensing patches
 with projected calibration, independently of the heating rays. Its final
@@ -230,7 +230,7 @@ near、far 为零起始三角形索引。提供同系总位移快照，或按网
 每面取正向最近交点，双面有效，检查 candidates 识别多解。按变形后重心
 坐标找原面材料点，投影并扣除初始读数。各轴取远减近的读数变化与标定
 基线的 atan2。漏检或平行给空值，远近次序错误时报错。无像素响应、折射、
-遮挡、二次曲面或时间插值。试件两面作为被动测区，探测光线与加热光束
+遮挡或时间插值。试件两面作为被动测区，探测光线与加热光束
 独立，末次两轴约 −0.160 µrad。振动例 16 ms 第二轴约 0.800 µrad。
 均为合成采样读数。
 
@@ -333,3 +333,43 @@ partial_indices 独立记录部分截光。适用位移快照、基座相对运�
 材料坐标 −2 和 +2 mm 处各收 2 和 1 mW，第一轴读数 atan(−1/150) rad。
 将门限升到 1.6 mA 后该样本不参与峰值。按 5 mrad 限值、1 秒驻留，
 两种设置都自第 2 秒恢复。
+
+### Quadratic detector motion / 二次面运动
+
+```sh
+os-physics --run-example curved_monitor --fields samples/0/far,samples/0/reading_rad
+```
+
+For snapshots on one mesh supply structure.mid_edges and mid_displacement_m
+together, as in the quadratic solid output. Reference edges are straight.
+All detector edges need a midpoint displacement. Supply the original
+vertex triangles even with a spot. At barycentric coordinates w, each
+edge ij adds 4 wᵢ wⱼ times its midpoint deviation from linear displacement.
+The material point uses the original triangle at those same coordinates.
+
+The solver expresses the ray intersection in chord coordinates and
+iterates the quadratic correction projected onto the unit triangle.
+The maximum vertex Frobenius norm of the transverse correction Jacobian
+bounds its norm throughout the triangle. Below one the projected map
+contracts. An exterior solution fails the unprojected barycentric check.
+Inspect the selected hit's contraction_bound, batch iterations and physical
+residual_m. An edge-on chord, insufficient contraction or failure to
+converge in 256 steps raises an error. Refine or reconsider the detector
+view. This excludes folds within a face. Check candidates across faces.
+
+In the synthetic example the far plane moves by (200,100,0) µm times
+1−(z/0.01 m)². At z=0 the ray thus travels 0.2002 m and reads
+−atan(0.001) rad on the first axis, even though the vertices stay fixed.
+
+同网格快照在 structure 中成对提供实体输出 mid_edges 和 mid_displacement_m，
+须覆盖探测面的全部边。初始边为直线，仍按顶点给三角形，支持有限光斑。
+每边中点位移减线性插值，乘两端重心坐标乘积的四倍后叠加到线性位移。
+用求得的重心坐标回查初始材料点。
+
+在弦面坐标中将二次修正迭代投影到单位三角形，横向修正雅可比矩阵的
+顶点最大 Frobenius 范数包络面内范数，小于 1 保证收缩。以未投影的重心
+坐标排除面外解。检查命中面的 contraction_bound、批次迭代数及物理残差
+residual_m。弦面平行光线、无法保证收缩或 256 步未收敛时显式报错，
+需加密或调整视角。不支持单面折叠，跨面多解检查 candidates。
+合成远面位移为 (200,100,0) µm 乘以 1−(z/0.01 m)²。顶点静止，
+z=0 处光线行进 0.2002 m，第一轴为 −atan(0.001) rad。

@@ -1,7 +1,7 @@
 """Fixed-ray readout of two passive, triangulated detector footprints."""
 import numpy as np
 
-from .transfer import _xyz
+from .transfer import _edge_correction, _xyz
 
 
 def _faces(indices, count):
@@ -12,7 +12,41 @@ def _faces(indices, count):
     return faces
 
 
-def _hit(nodes, reference, faces, origin, direction, axes):
+def _quadratic(matrices, affine, deviation):
+    """Solve in face coordinates with Euclidean projection onto the unit triangle."""
+    # With (s,t) the last two barycentrics, edge terms are
+    # 4[(1-s-t)s, st, t(1-s-t)]. Solve for s,t and forward distance together.
+    coefficients = np.linalg.solve(matrices, 4*deviation.transpose(0, 2, 1))
+    derivatives = np.array([[[1,0],[0,0],[0,1]],
+                            [[-1,-1],[0,1],[0,0]],
+                            [[0,0],[1,0],[-1,-1]]])
+    # The Jacobian is affine, so the maximum vertex norm bounds it everywhere.
+    bound = np.maximum.reduce([np.linalg.norm(coefficients[:, :2] @ jac, axis=(1,2))
+                               for jac in derivatives])
+    if np.any(bound >= 1):
+        raise ValueError("quadratic face projection cannot guarantee a unique hit, refine the mesh")
+
+    def project(values):
+        xy = np.maximum(values, 0)
+        edge = xy.sum(axis=1) > 1
+        u = np.clip((1+values[edge,0]-values[edge,1])/2, 0, 1)
+        xy[edge,0], xy[edge,1] = u, 1-u
+        return xy
+
+    xy = project(affine[:, :2])
+    for iteration in range(1, 257):
+        s, t = xy.T
+        products = np.column_stack([(1-s-t)*s, s*t, t*(1-s-t)])
+        solution = affine - np.einsum("ijk,ik->ij", coefficients, products)
+        updated = project(solution[:, :2])
+        if np.all(np.linalg.norm(updated-xy, axis=1) <= 1e-14*(1-bound)):
+            # An exterior fixed point fails the unprojected barycentric check in _hit.
+            return solution, bound, iteration
+        xy = updated
+    raise ValueError("quadratic face intersection did not converge, refine the mesh")
+
+
+def _hit(nodes, reference, faces, origin, direction, axes, deviation=None):
     a, b, c = nodes[faces].transpose(1, 0, 2)
     u, v = b-a, c-a
     normal = np.cross(u, v)
@@ -21,11 +55,16 @@ def _hit(nodes, reference, faces, origin, direction, axes):
         raise ValueError("degenerate detector triangle")
     dot = normal @ direction
     ids = np.flatnonzero(abs(dot) > 1e-12*area)
+    if deviation is not None and len(ids) != len(faces):
+        raise ValueError("quadratic detector projection needs transverse faces")
     if not len(ids):
         return dict(status="parallel")
     # Columns are triangle edges and the negative unit ray direction.
     matrices = np.stack([u[ids], v[ids], -np.broadcast_to(direction, u[ids].shape)], axis=2)
-    s, t, distance = np.linalg.solve(matrices, (origin-a[ids])[..., None])[..., 0].T
+    solution = np.linalg.solve(matrices, (origin-a[ids])[..., None])[..., 0]
+    if deviation is not None:
+        solution, bound, iteration = _quadratic(matrices, solution, deviation)
+    s, t, distance = solution.T
     weights = np.column_stack([1-s-t, s, t])
     valid = (distance >= 0) & np.all(weights >= -1e-12, axis=1)
     if not valid.any():
@@ -34,7 +73,13 @@ def _hit(nodes, reference, faces, origin, direction, axes):
     chosen = candidates[np.argmin(distance[candidates])]
     face = ids[chosen]
     material = weights[chosen] @ reference[faces[face]]
-    return dict(status="hit", triangle=int(face), candidates=ids[candidates].tolist(),
+    extra = {}
+    if deviation is not None:
+        w = weights[chosen]
+        curved = w @ nodes[faces[face]] + (4*w*np.roll(w, -1)) @ deviation[face]
+        extra = dict(iterations=iteration, contraction_bound=float(bound[face]),
+                     residual_m=float(np.linalg.norm(curved-origin-distance[chosen]*direction)))
+    return dict(status="hit", **extra, triangle=int(face), candidates=ids[candidates].tolist(),
                 weights=weights[chosen].tolist(), distance_m=float(distance[chosen]),
                 point_m=(origin+distance[chosen]*direction).tolist(),
                 material_point_m=material.tolist(), uv_m=(axes @ material).tolist())
@@ -61,8 +106,10 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
     reference = _xyz(nodes_m, "nodes_m")
     patches = [_faces(f, len(reference)) for f in (near, far)]
 
-    def pair(nodes, start):
-        left, right = [_hit(nodes, reference, f, start, ray, axes) for f in patches]
+    def pair(state, start):
+        nodes, deviations = state
+        left, right = [_hit(nodes, reference, f, start, ray, axes, dev)
+                       for f, dev in zip(patches, deviations)]
         ok = left["status"] == right["status"] == "hit"
         if ok and left["distance_m"] >= right["distance_m"]:
             raise ValueError("place the far patch downstream of the near patch")
@@ -74,7 +121,7 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
     else:
         measure = _bundle(pair, origin, axes, patches, **spot)
 
-    zero = measure(reference)
+    zero = measure((reference, (None, None)))
     if not zero["detected"]:
         raise ValueError("require valid readings on both reference detectors")
     if base_response is not None:
@@ -99,12 +146,20 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
                 or not np.isfinite(time)):
             raise ValueError("give distinct snapshot indices and finite times")
         seen.add(i)
-        if fields["frame"] != frame or "mid_edges" in fields:
-            raise ValueError("use linear detector triangles and snapshots in the same frame")
+        if fields["frame"] != frame or ("mid_edges" in fields) != ("mid_displacement_m" in fields):
+            raise ValueError("use the same frame and linear fields or both mid_edges and mid_displacement_m")
         d = _xyz(fields["displacement_m"], "displacement_m")
         if d.shape != reference.shape:
             raise ValueError("match snapshot and mesh node counts")
-        row = measure(reference+d)
+        deviations = (None, None)
+        if "mid_edges" in fields:
+            faces = np.vstack(patches)
+            ids = np.repeat(faces, 3, axis=0)
+            midweights = np.tile([[.5,.5,0], [0,.5,.5], [.5,0,.5]], (len(faces),1))
+            corrections = _edge_correction(faces, ids, midweights, d, fields["mid_edges"],
+                                           fields["mid_displacement_m"]).reshape(-1,3,3)
+            deviations = np.split(corrections, [len(patches[0])])
+        row = measure((reference+d, deviations))
         for key in ("near", "far"):
             hit = row[key]
             if hit["status"] == "hit":
