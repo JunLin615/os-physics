@@ -151,7 +151,7 @@ def _export(kernel, owners, groups, folder, frame, names):
     return dict(bodies=output,patches=labels)
 
 
-def prepare(step, *, frame, bodies, size_mm, axis="z", cuts_mm=(), ports=None):
+def prepare(step, *, frame, bodies, size_mm, axis="z", cuts_mm=(), ports=None, min_size_mm=None):
     """Use the exact solid signatures of cad.prepare(step), in the STEP frame."""
     import gmsh as kernel
 
@@ -159,6 +159,8 @@ def prepare(step, *, frame, bodies, size_mm, axis="z", cuts_mm=(), ports=None):
     if (axis not in ("x","y","z") or cuts.ndim!=1 or not np.isfinite(cuts).all()
             or np.any(np.diff(cuts)<=0) or not 0 < size_mm < np.inf):
         raise ValueError("give a Cartesian axis, increasing cuts and positive mesh size in mm")
+    if min_size_mm is not None and not 0 < min_size_mm <= size_mm:
+        raise ValueError("require 0 < min_size_mm <= size_mm")
     data = Path(step).read_bytes()
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp)/"input.step"
@@ -192,9 +194,13 @@ def prepare(step, *, frame, bodies, size_mm, axis="z", cuts_mm=(), ports=None):
             owners,groups = _fragment(kernel,volumes,"xyz".index(axis),cuts)
             groups = _bind(kernel.model,groups,ordered,{} if ports is None else ports)
             kernel.option.setNumber("Mesh.MeshSizeMax",size_mm)
+            if min_size_mm is not None:
+                kernel.option.setNumber("Mesh.MeshSizeMin",min_size_mm)
             kernel.option.setNumber("Mesh.MshFileVersion",2.2)
             kernel.model.mesh.generate(3)
             out = _export(kernel,owners,groups,temp,frame,ordered)
+            if min_size_mm is not None:
+                out["min_size_mm"] = min_size_mm
         finally:
             kernel.finalize()
     return dict(frame=frame,step_sha256=hashlib.sha256(data).hexdigest(),gmsh=kernel.__version__,
@@ -293,3 +299,123 @@ def audit(before, after, *, bindings, distance_m, min_cosine):
                       reverse=_coverage(new,old,distance_m,min_cosine))
     return dict(frame=before["frame"], step_sha256=[g["step_sha256"] for g in (before, after)],
                 distance_m=distance_m, min_cosine=min_cosine, bindings=result)
+
+
+def bonded(geometry, *, regions, interfaces, ports):
+    """Build a single conforming P1 domain by identifying declared interface nodes."""
+    patches = geometry["patches"]
+    shared = {k for k, p in patches.items() if len(p["bodies"]) == 2}
+    if set(interfaces) != shared or len(interfaces) != len(shared):
+        raise ValueError("declare every shared face exactly once as perfectly bonded")
+    if (not ports or set(ports)-set(geometry["ports"] or {}) or shared.intersection(ports)
+            or len(set(ports)) != len(ports)):
+        raise ValueError("select distinct named exterior ports")
+    if (regions.keys() != geometry["bodies"].keys()
+            or any(not isinstance(k,str) or not k.strip() for k in regions.values())):
+        raise ValueError("assign a material name to each STEP body")
+    nodes, cells, materials, owners = [], [], [], []
+    local, meshes, faces = {}, {}, {}
+    for body in sorted(regions):
+        mesh = meshes[body] = gmsh.read(**geometry["bodies"][body]["mesh"])
+        if mesh["frame"] != geometry["frame"] or set(mesh["cell_regions"]) != {body}:
+            raise ValueError("inconsistent STEP body or frame")
+        local[body] = np.arange(len(mesh["nodes_m"])) + len(nodes)
+        nodes.extend(mesh["nodes_m"])
+
+    parent = list(range(len(nodes)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for key in interfaces:
+        patch = patches[key]
+        a, b = patch["bodies"]
+        pairs = patch["node_pairs"]
+        for side, body in enumerate((a,b)):
+            indices = sorted(pair[side] for pair in pairs)
+            if indices != sorted(meshes[body]["node_sets"][key]):
+                raise ValueError("incomplete shared node pairing")
+        for i, j in pairs:
+            p, q = int(local[a][i]), int(local[b][j])
+            if nodes[p] != nodes[q]:
+                raise ValueError("inconsistent shared node coordinates")
+            parent[root(q)] = root(p)
+    # Preserve stable body and vertex order regardless of interface iteration order.
+    merged, lookup = [], {}
+    for i, point in enumerate(nodes):
+        if root(i) not in lookup:
+            lookup[root(i)] = len(merged)
+            merged.append(point)
+    if len({tuple(x) for x in merged}) != len(merged):
+        raise ValueError("coincident nodes outside declared bonds")
+    for body, mesh in meshes.items():
+        ids = np.array([lookup[root(i)] for i in local[body]])
+        local[body] = ids.tolist()
+        block = ids[mesh["tetrahedra"]].tolist()
+        cells.extend(block)
+        materials.extend([regions[body]]*len(block))
+        owners.extend([body]*len(block))
+    for key in ports:
+        body, = patches[key]["bodies"]
+        faces[key] = np.array(local[body])[meshes[body]["faces"][key]].tolist()
+    return dict(frame=geometry["frame"], nodes_m=merged, tetrahedra=cells,
+                cell_regions=materials, faces=faces, cell_bodies=owners, body_nodes=local,
+                step_sha256=geometry["step_sha256"], regions=dict(regions),
+                port_bodies={k:patches[k]["bodies"][0] for k in ports})
+
+
+def transfer(reference, rebuilt, *, temperature_K, displacement_m, capacity_J_m3K,
+             reference_K, coverage_rtol=1e-8):
+    """Rebuild a bonded STEP assembly while preserving body-specific volume checks."""
+    from . import rebuild_p1
+    if (reference["regions"] != rebuilt["regions"]
+            or reference["port_bodies"] != rebuilt["port_bodies"]):
+        raise ValueError("retain named materials and exterior port owners")
+    # Separate even two solids made from the same material during intersection.
+    capacity = {k:capacity_J_m3K[m] for k,m in reference["regions"].items()}
+    def labelled(mesh):
+        return dict(mesh, cell_regions=mesh["cell_bodies"])
+    result = rebuild_p1.solve(reference=labelled(reference), rebuilt=labelled(rebuilt),
+                              temperature_K=temperature_K, displacement_m=displacement_m,
+                              capacity_J_m3K=capacity, reference_K=reference_K,
+                              coverage_rtol=coverage_rtol)
+    result["step_sha256"] = [m["step_sha256"] for m in (reference,rebuilt)]
+    result["bodies"] = {}
+    for body, nodes in rebuilt["body_nodes"].items():
+        ids = np.flatnonzero(np.array(rebuilt["cell_bodies"]) == body)
+        result["bodies"][body] = dict(
+            material=rebuilt["regions"][body],
+            initial_K=np.asarray(result["initial_K"])[nodes].tolist(),
+            displacement_m=np.asarray(result["displacement_m"])[nodes].tolist(),
+            intersection_J=float(np.asarray(result["intersection_J"])[ids].sum()),
+            assembled_J=float(np.asarray(result["assembled_J"])[ids].sum()))
+    return result
+
+
+def solid_input(mesh, *, materials, fixed_axes, temperature_K, reference_K, forces_N=None):
+    """Resolve a bonded mesh, uniform port totals and nodal temperatures for solid.solve."""
+    from .overlap import _array
+    if set(mesh["cell_regions"]) != set(materials) or not 0 < reference_K < np.inf:
+        raise ValueError("supply every named material and a positive reference_K")
+    n = len(mesh["nodes_m"])
+    values = _array(temperature_K, (n,), "nodal temperature_K")
+    if np.any(values <= 0):
+        raise ValueError("require positive nodal temperatures")
+    fixed = set()
+    for key, axes in fixed_axes.items():
+        if not axes or any(type(k) is not int or k not in range(3) for k in axes):
+            raise ValueError("specify fixed axes from 0,1,2")
+        fixed.update(3*int(i)+k for i in np.unique(mesh["faces"][key]) for k in axes)
+    loads = np.zeros((n,3))
+    for key, force in (forces_N or {}).items():
+        trace = _trace(mesh,key)
+        weights = np.repeat(trace["area"]/(3*trace["area"].sum()), 3)
+        np.add.at(loads,trace["ids"].ravel(),weights[:, None]*_array(force,(3,),"force_N"))
+    ids = {k:i for i,k in enumerate(sorted(materials))}
+    return dict(frame=mesh["frame"], nodes_m=mesh["nodes_m"], tetrahedra=mesh["tetrahedra"],
+                materials=[materials[k] for k in ids], fixed=sorted(fixed),
+                material_ids=[ids[k] for k in mesh["cell_regions"]],
+                loads_N=loads.tolist(), delta_K=(values-reference_K).tolist())
