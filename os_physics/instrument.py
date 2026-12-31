@@ -1267,3 +1267,31 @@ def solid_stop(stage, port, *, nodes_m, faces, absorptance, origin_m, frame,
     return dict(source=stage["source"],frame=frame,port=port,incident_W=total,paths=paths,
                 absorbed_W=heat.tolist(),escaped_W=float(escaped),unresolved_W=float(unresolved),
                 balance_error_W=float(total-escaped-unresolved-heat.sum()),fluxes=fluxes)
+
+
+def normal_absorber(stage, port, absorptance, *, nodes_m, faces, origin_m, exposure_s):
+    """Terminate a pre-mask angular port on a planar absorber using signed normal flux."""
+    audits = stage["angular_audit"]
+    if (type(port) is not int or not 0 <= port < len(audits)
+            or type(exposure_s) not in (int, float) or not 0 < exposure_s < np.inf):
+        raise ValueError("choose an angular port and positive exposure_s")
+    audit = audits[port]
+    pixels = np.asarray(audit["normal_pixel_W"], float)
+    alpha = np.broadcast_to(np.asarray(absorptance, float), pixels.shape)
+    if (pixels.ndim != 2 or not pixels.size or not np.isfinite(pixels).all()
+            or not np.isfinite(alpha).all() or alpha.min() < 0 or alpha.max() > 1):
+        raise ValueError("require a finite flux map and absorptance between zero and one")
+    absorbed = pixels*alpha
+    if np.any(absorbed < 0):
+        raise ValueError("local backflow on absorber, cannot assign passive heat")
+    fluxes = absorber_flux(dict(pitch_m=stage["pitch_m"], absorbed_pixel_W=[absorbed]), 0,
+                           nodes_m=nodes_m, faces=faces, origin_m=origin_m)
+    full = audit["flux_xyz_W"][2]
+    outside = audit["outside_normal_W"]
+    watts = float(absorbed.sum())
+    rest = float((pixels-absorbed).sum())
+    return dict(source=stage["source"], port=port, exposure_s=exposure_s, fluxes=fluxes,
+                absorbed_pixel_W=absorbed.tolist(), absorbed_W=watts,
+                normal_J=full*exposure_s, outside_J=outside*exposure_s,
+                absorbed_J=watts*exposure_s, remaining_J=rest*exposure_s,
+                imbalance_J=float((full-outside-watts-rest)*exposure_s))

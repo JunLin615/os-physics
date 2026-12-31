@@ -70,3 +70,44 @@ sampled_peak_W 为裁剪窗采样峰，下标从零起，先 y 后 x。连续峰
 系数范数求和、平方后除以补零点数，得到可能偏宽的 continuous_upper_W。
 均沿用像素包络归一，不能直接解释为辐照度。补零两倍、零距离、横移
 半像素时，八项在采样之间同相达 1 W，最大采样值约 0.411 W。
+
+## Signed screen flux / 屏面有符号通量
+
+Follow the Node and padded diffraction commands in [transfer](transfer.md)
+to obtain row. Use a separate terminal screen for each incoming port
+before masks and mixing. Do not add this budget to the envelope heat.
+Reconstruct the impedance-scaled magnetic envelope per forward bin
+as direction cross projected electric envelope. Inverse transform both
+and take the real z component of E cross conjugate H in the existing
+power normalization. Sum over incoherent channels. normal_pixel_W
+retains local backflow. normal_absorber rejects negative absorbed power
+at any pixel. Use scalar or y,x absorptance. Check full single coverage
+and the signed flux outside the crop. No feedback from the termination.
+
+```python
+from os_physics import mesh, quadratic_heat
+block = mesh.solve([5,1,1], [2.5e-6,1e-8,1e-7], "bench")
+for port in (0,1):
+    screen = instrument.normal_absorber(row, port, .25, exposure_s=1e-12,
+        nodes_m=block["nodes_m"], faces=block["faces"]["z-"], origin_m=[0,0])
+    heat = quadratic_heat.solve(block["nodes_m"], block["tetrahedra"],
+        [0]*30, [1.], 300., initial_K=300., times_s=[0.,1e-12],
+        capacity_J_m3K=[2e6], fluxes=screen["fluxes"])
+    print(screen["absorbed_J"], heat["history"][0]["storage_W"]*1e-12)
+```
+
+Read-only OS Photonics 6966675077d6f40962834f53c248c364f0eb85b3,
+synthetic TM launch. Full normal flux 0.371565 and 0.087535 W.
+The single y pixel represents a chosen 10 nm strip. At constant power
+over 1 ps the two insulated thermal meshes store 73.486 and 9.147 fJ.
+This is a numerical energy check. The guide-to-free-space launch and
+local absorption are approximations. No ultrafast material response.
+
+按 transfer 的 Node 与补零示例得到 row。混合和掩膜前按端口单独终止，
+勿与原包络吸热叠加。各正向频点按传播方向叉乘投影电场得阻抗归一磁场，
+两场逆变换后取电场叉乘共轭磁场的 z 分量实部，再加非相干分量。保留
+局部回流，若吸收为负拒绝映射。给统一或逐像素吸收率，核对单次完整覆盖
+与裁剪外有符号通量。只读跨仓合成 TM 模式，单行代表指定 10 nm 宽条带。
+两端口全窗法向通量 0.371565、0.087535 W，恒功率 1 ps 分别储热
+73.486、9.147 fJ。仅核算能量，导波出射与屏面吸收为近似，不含反馈或
+超快材料响应。
