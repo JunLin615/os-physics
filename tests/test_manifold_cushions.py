@@ -82,3 +82,39 @@ class Cushions(unittest.TestCase):
         cfg["gas_bypass"] = True
         with self.assertRaisesRegex(ValueError,"sealed cushions"):
             parallel_cycle.solve(**job)
+
+
+def returns():
+    job = cushions()
+    cfg = job["manifold"]
+    cfg["cushions"].update(return_checks=True)
+    for i,a in enumerate(cfg["reservoirs"]):
+        a.update(expose_m3=1e-5-(i+1)*5e-9,immerse_m3=1e-5-2e-9)
+    cfg["commands"] = [dict(duration_s=.02,pump_Pa=[8000,8000]),
+                       dict(duration_s=.58,pump_Pa=[0,0])]
+    return job
+
+
+class ReturnChecks(unittest.TestCase):
+    def test_independent_trip_and_reset(self):
+        job = returns()
+        with TemporaryDirectory() as d:
+            args = dict(source="synthetic",revision="checks")
+            first = parallel_cycle.stream(d+"/r",job,**args,budget=2)
+            self.assertTrue(first["pickup_exposed"])
+            tail = parallel_cycle.stream(d+"/r",job,**args,resume=True)
+        self.assertTrue(tail["complete"])
+        rows = first["steps"] + tail["steps"]
+        self.assertEqual([r["gas_network"]["switched_pickups"] for r in rows[:3]],[[1],[0],[0]])
+        self.assertEqual(rows[2]["gas_network"]["isolated_pickups"],[0,1])
+        self.assertAlmostEqual(rows[2]["port_in_m3"][0],-3e-9,17)
+        self.assertEqual(rows[2]["branches"][1]["port_in_m3"],[0.,0.])
+        self.assertTrue(any(r["gas_network"]["isolated_pickups"] == [1] and
+                            r["gas_network"]["switched_pickups"] == [1] for r in rows))
+        for row in rows:
+            isolated = row["gas_network"]["isolated_pickups"]
+            for i in isolated:
+                self.assertEqual(row["withdrawn_m3"][i],0.)
+                self.assertEqual(row["pressure_budget"][i]["pump_work_J"],0.)
+            self.assertAlmostEqual(row["mechanical_error_J"],0.,10)
+            self.assertAlmostEqual(row["system_error_J"],0.,8)
