@@ -16,6 +16,7 @@ _ANALYSES = {
     "import_contact": "import_contact",
     "tie_preload": "import_contact",
     "tie_pulse": "import_contact",
+    "mount_supports": "import_contact",
     "mount_modes": "import_contact",
     "calorimetry": "calorimetry", "exchanger": "exchanger", "area_history": "area_history",
     "patch_array": "patch_array", "patch_motion": "patch_motion", "patch_strain": "patch_strain",
@@ -46,6 +47,7 @@ def _entries():
     yield "workflow/post_mount", studies/"post_mount.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
+    yield "workflow/sensor_selection", studies/"sensor_selection.json", "workflow", None
     yield "workflow/scan_design", studies/"scan_design.json", "workflow", None
     yield "workflow/pulse_design", studies/"pulse_design.json", "workflow", None
     yield "workflow/pulse_monitor", studies/"pulse_monitor.json", "workflow", None
@@ -98,6 +100,9 @@ def _lookup(name):
                         comparison["metrics"][f"{sensor}_{time}s_K"] = (
                             f"steps/mount/fields/observations/{sensor}/history/{i}/area_mean_K")
                 data = job
+            if key == "workflow/sensor_selection":
+                data = dict(source=data["case"]["source"], inputs=dict(design=load("workflow/contact_scan")),
+                            steps=[data])
             if key == "workflow/assembly_audit":
                 reference = load("workflow/pulse_monitor")["inputs"]["assembly"]
                 rebuilt = load("workflow/pulse_monitor")["inputs"]["assembly"]

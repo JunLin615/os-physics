@@ -2307,3 +2307,44 @@ gains need not be monotone. This does not include timing error.
 T1−T2 均值之差，前者减后者。允许交叠，相同窗差恒为零。对不等速率，
 先在模态速率区间内分别包住两窗增益，作差后再对热源时间不确定性
 积分。增益之差未必单调。未计时钟误差。
+
+### Split at heat and cooling switches / 按热源与冷却切换自动分步
+
+```sh
+os-physics --run-example thermal-switches --fields times_s,history_K,switches/indices,switches/total,iterations,factorizations
+```
+
+For a transient grid, set top-level `split_at_switches: true` to insert
+every interior knot from generation_history, absorption, external_flux
+and cooling before integrating. Each face's h_W_m2K, ambient_K,
+surroundings_K and prescribed temperature_K may independently use
+`{"source":"Synthetic fan","times_s":[0,3,6],"law":"hold","values":[0,20]}`
+(example for h). Cover the entire solve, with one value per interval.
+Temperatures must be positive. Zero h turns off convection. The default
+remains unsplit and accepts no independent cooling clocks. Existing
+interval arrays, including extra_power_W and stream inputs, still use
+the requested clock. Linear heat logs still supply substep means.
+
+Top-level times_s, histories, probes and all interval fields use the
+expanded clock. Select original saves with switches.indices. Inspect
+switches.intervals and switches.total for signed J sums, including
+per-path sums with path_energy. Count the steps, iterations and LU
+factorizations before refining. Memory for saved temperatures grows as
+cells times saves, with additional link histories for path_energy.
+Independent knots do not control integration error between switches.
+The synthetic 100 J pulse heats the center to 301 K. From 3 s, the
+half-cell and film each add 0.05 K/W. Each one-second backward Euler
+update gives (10 T + ambient)/11. At 6 s, 29.677 J remains stored.
+
+瞬态规则网格顶层设 split_at_switches 为 true，在体热源、吸收图、外部热流图
+及各冷却时钟的内部分点取并集后积分。每面换热系数、气温、辐射环境温度、
+指定面温可各给一组上述 hold 数据。每段一个值，覆盖求解全程，温度为正，
+换热系数为零表示停风。默认不分步，不接受独立冷却时钟。原按时段输入的
+功率、流道等数组仍用原时钟，线性热源用子步均值。
+
+输出时间、历程、探头和各段结果用细分时钟。按 switches.indices 提取原时刻，
+switches.intervals 与 total 给原分段及总热账，启用 path_energy 可查各路径。
+查看步数、迭代和分解次数。存储温度随格数和保存点数之积增长，路径另占空间。
+切换间的积分误差需另查。合成脉冲 100 J 使格心升至 301 K，3 秒后半格和
+膜热阻各为 0.05 K/W，后向欧拉每秒更新为（10 倍前温加气温）除以 11，
+6 秒末仍储存约 29.677 J。

@@ -87,6 +87,9 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK=None, materials=None, generation
             bc = faces.pop(letter + side, {})
             if not bc:
                 continue
+            if any(isinstance(bc.get(key), dict) for key in
+                   ("temperature_K", "ambient_K", "surroundings_K", "h_W_m2K")):
+                raise ValueError("face cooling clocks require split_at_switches=True")
             if (law and set(bc) != {"flux_W_m2"}) or mapped.intersection(bc):
                 from ._surface_cooling import SurfaceCooling
                 ids = plane.ravel()
@@ -102,10 +105,10 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK=None, materials=None, generation
                 elif set(bc) == {"temperature_K"}:
                     baths.append([int(i), 1 / half_r[i], bc["temperature_K"]])
                 elif set(bc) == {"h_W_m2K", "ambient_K"}:
-                    h = bc["h_W_m2K"]
-                    if not np.isfinite(h) or h <= 0:
-                        raise ValueError("h_W_m2K must be positive")
-                    baths.append([int(i), 1 / (half_r[i] + 1 / (area * h)), bc["ambient_K"]])
+                    h = np.asarray(bc["h_W_m2K"], float)
+                    if not np.isfinite(h).all() or np.any(h < 0) or (times is None and not h.any()):
+                        raise ValueError("h_W_m2K must be nonnegative and positive at steady state")
+                    baths.append([int(i), area*h/(1+half_r[i]*area*h), bc["ambient_K"]])
                 else:
                     raise ValueError("choose face flux_W_m2, temperature_K or h_W_m2K with ambient_K")
     if interfaces:
@@ -210,8 +213,19 @@ def _enclosure(*, nodes, emissivity, source, area_m2=None, view_factors=None, ge
 
 def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
           times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler",
-          path_energy=False, coolant_streams=(), grid_probes=None, solid_storage=(), generation_history=None):
+          path_energy=False, coolant_streams=(), grid_probes=None, solid_storage=(), generation_history=None,
+          split_at_switches=False):
     """Steady balance, backward Euler or linear exponential propagation."""
+    if type(split_at_switches) is not bool:
+        raise ValueError("split_at_switches must be boolean")
+    if split_at_switches:
+        from ._thermal_switches import Switches
+        switches = Switches(times_s, grid, generation_history)
+        grid, times_s = switches.grid, switches.times
+        extra_power_W = switches.repeat(extra_power_W)
+        convection = [(i, switches.repeat(h), switches.repeat(t)) for i, h, t in convection]
+        radiation = [(i, e, a, switches.repeat(t)) for i, e, a, t in radiation]
+        coolant_streams = [switches.stream(row) for row in coolant_streams]
     if type(path_energy) is not bool or (path_energy and times_s is None):
         raise ValueError("path_energy must be boolean and needs a transient network when enabled")
     if integrator not in ("backward_euler", "exponential", "sparse_exponential"):
@@ -811,6 +825,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                   environment_W=loss.tolist(), residual_W=peak, iterations=counts)
     if transient:
         result.update(integrator=integrator, times_s=times.tolist(), history_K=history, intervals=energy)
+    if split_at_switches:
+        result["switches"] = switches.summary(result)
     if generation_history is not None:
         result["generation_history"] = source_reports
     if mixers:
