@@ -11,7 +11,7 @@ class Track:
     def __init__(self, spec, labels, pairs, shares):
         _spec(spec, {"axes", "shape", "size_m", "centre_m", "sigma_m", "fraction",
                      "initial_K", "capacity_J_m3K", "conductivity_W_mK"},
-              {"friction_factor", "to_stage_W_m2K", "elastic", "field_K"}, "brake track")
+              {"friction_factor", "to_stage_W_m2K", "elastic", "field_K", "plastic_m"}, "brake track")
         axes = spec["axes"]
         if not isinstance(axes, dict) or not 1 <= len(axes) <= 2 or axes.keys() - set(labels):
             raise ValueError("map brake names to local track axes")
@@ -64,7 +64,11 @@ class Track:
         # Signed slip offsets (2), net heat to stage (1), then cell energies.
         self.width = self.energy_end = 3 + int(np.prod(self.shape))
         self.plastic = self.elastic is not None and self.elastic.plastic
+        if "plastic_m" in spec and not self.plastic:
+            raise ValueError("plastic_m requires a plastic track")
         if self.plastic:
+            shape = (*self.shape[:2], 2)
+            self.initial_plastic = _numbers(spec.get("plastic_m", np.zeros(shape)), shape, "plastic_m")
             count = int(np.prod(self.shape[:2]))
             self.anchor = slice(self.width,self.width+2*count)
             self.heating = slice(self.width+2*count,self.width+3*count)

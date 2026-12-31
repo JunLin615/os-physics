@@ -11,15 +11,23 @@ from .stage_cycle_response import _trajectory, _case
 
 
 def _field(path):
+    if path == "stage/motion/brake/prior_work_J":
+        return "stage/brake/cumulative_work_J"
+    parts = path.split("/")
+    if parts[:3] == ["stage","motion","brakes"] and len(parts)==5 and parts[4]=="prior_work_J":
+        return f"stage/brakes/{parts[3]}/cumulative_work_J"
+    if (parts[:3] == ["stage","motion","pad_brakes"] and len(parts)==6
+            and parts[4]=="prior_work_J" and parts[5].isdecimal()):
+        return f"stage/pad_brakes/{parts[3]}/cumulative_work_J/{parts[5]}"
     prefix = "mount/initial/tie_core_K/"
     if path.startswith(prefix) and path[len(prefix):].isdecimal():
         return f"solid/tie_cores/{path[len(prefix):]}/core_K"
     prefix = "stage/motion/thermal/brake_tracks/"
     if path.startswith(prefix):
         name, key, *indices = path[len(prefix):].split("/")
-        if (len(indices) == {"field_K":3, "centre_m":1}.get(key)
+        if (len(indices) == {"field_K":3, "centre_m":1, "plastic_m":3}.get(key)
                 and all(i.isdecimal() for i in indices)):
-            output = "temperature_K" if key == "field_K" else key
+            output = {"field_K":"temperature_K", "plastic_m":"elastic/plastic_m"}.get(key,key)
             return f"stage/brake_tracks/{name}/{output}/" + "/".join(indices)
     prefix = "mount/initial/shear_tangent_Pa/"
     if path.startswith(prefix):
@@ -55,12 +63,7 @@ def _coordinates(job, units):
     """Enumerate dynamic coordinates for a fixed-restraint, fixed-pair mount."""
     stage, mount = job["stage"], job["mount"]
     motion = stage["motion"]
-    brakes = [motion.get("brake", {}), *motion.get("brakes", {}).values(),
-              *motion.get("pad_brakes", {}).values()]
-    if (any("half_capacity_J" in b for b in brakes)
-            or any("plastic" in track.get("elastic", {}) for track in
-                   motion.get("thermal", {}).get("brake_tracks", {}).values())
-            or (isinstance(mount.get("stops"), dict) and mount["stops"].get("search"))
+    if ((isinstance(mount.get("stops"), dict) and mount["stops"].get("search"))
             or any("fixed" in load for load in job.get("loads") or ())):
         raise ValueError("full coordinates require fixed restraints and no extra brake or face memory")
     initial = motion["initial"]
@@ -76,6 +79,21 @@ def _coordinates(job, units):
             raise ValueError(f"missing full scale for {group}")
         scales[path] = units[group]
 
+    # The first axis stores one shared history per paired brake.
+    second = {(p["disk"] if isinstance(p, dict) else p)[1]
+              for p in motion.get("brake_pairs", [])}
+    for name, law in motion.get("brakes", {}).items():
+        if "half_capacity_J" in law and name not in second:
+            law.setdefault("prior_work_J", 0.)
+            include(f"stage/motion/brakes/{name}/prior_work_J", "prior_work_J")
+    if "half_capacity_J" in motion.get("brake", {}):
+        motion["brake"].setdefault("prior_work_J", 0.)
+        include("stage/motion/brake/prior_work_J", "prior_work_J")
+    for name, law in motion.get("pad_brakes", {}).items():
+        if "half_capacity_J" in law:
+            law.setdefault("prior_work_J", [0.]*len(law["pads"]))
+            for j in range(len(law["pads"])):
+                include(f"stage/motion/pad_brakes/{name}/prior_work_J/{j}", "prior_work_J")
     prefix = "stage/motion/initial/"
     for i in range(len(stage["stages"])):
         for axis in range(6):
@@ -121,6 +139,11 @@ def _coordinates(job, units):
             base = f"stage/motion/thermal/brake_tracks/{name}/"
             if "field_K" not in track:
                 track["field_K"] = np.full(track["shape"], track["initial_K"]).tolist()
+            if "plastic" in track.get("elastic", {}):
+                shape = (*track["shape"][:2], 2)
+                track.setdefault("plastic_m", np.zeros(shape).tolist())
+                for i,j,k in np.ndindex(*shape):
+                    include(base+f"plastic_m/{i}/{j}/{k}", "plastic_m")
             for axis in range(2):
                 include(base+f"centre_m/{axis}", "track_centre_m")
             for i,j,k in np.ndindex(*track["shape"]):
