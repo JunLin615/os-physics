@@ -95,6 +95,9 @@ class Tank:
                     or temp[0] <= 0 or np.any(rho <= 0)):
                 raise ValueError("give positive density on increasing positive temperature_K")
             self.table = temp, rho
+        self.expose = data.pop("expose_layers", False)
+        if type(self.expose) is not bool or (self.expose and (self.area is None or "layers" not in data)):
+            raise ValueError("give boolean expose_layers for tank layers with area_m2")
         self.buoyancy = data.pop("buoyancy", False)
         if type(self.buoyancy) is not bool or (self.buoyancy and "layers" not in data):
             raise ValueError("give boolean buoyancy for bottom-to-top tank layers")
@@ -166,7 +169,49 @@ class Tank:
         rim = (self.limit-self.capacity[:-1].sum())/self.cv
         return fixed + weight[-1]*free, dt*weight[-1], fixed + weight[-1]*rim
 
+    def _moving_surface(self, previous, capacity, dt, rate, draw, enthalpy, j):
+        # Fixed layer boundaries below the initial top layer. The highest
+        # occupied cell holds the free surface, even across multi-cell jumps.
+        fill, drain = self.flow[j]*self.cv, self.drain[j]*self.cv
+        total = capacity.sum()+dt*((fill-drain)+(rate-draw))
+        if total <= 0.:
+            raise ValueError(f"tank exhausted at step {j}, reduce net withdrawal")
+        spill = max(0., total-self.limit)*(1.-self.excess_fraction(dt))
+        bounds = np.minimum(np.cumsum(self.capacity), total-spill)
+        bounds[-1] = total-spill
+        new = np.diff(np.r_[0., bounds])
+        last = np.flatnonzero(new > 0.)[-1]
+        wet = slice(None, last+1)
+        # Ports above the free surface follow it. Remap newly exposed
+        # contents into that cell before the implicit solve. The swept
+        # volume crossing old interfaces still enters the volume ledger.
+        diag = new[wet]/dt+self.ua[wet]
+        diag[min(last, self.draw)] += draw
+        diag[min(last, self.bleed)] += drain
+        diag[last] += spill/dt
+        rhs = capacity[wet]/dt*previous[wet]+self.ua[wet]*self.bath[wet]
+        rhs[last] += capacity[last+1:] @ previous[last+1:]/dt
+        rhs[min(last, self.feed)] += enthalpy
+        rhs[min(last, self.fill)] += fill*self.source[j]
+        balance = (capacity-new)/dt
+        for index, power in ((self.feed, rate), (self.draw, -draw),
+                             (self.fill, fill), (self.bleed, -drain)):
+            balance[min(index, last)] += power
+        balance[last] -= spill/dt
+        flux = np.cumsum(balance)[:-1]
+        flux[last:] = -np.cumsum(capacity[:last:-1])[::-1]/dt
+        forward = self.axial[:last]+np.maximum(flux[:last], 0.)
+        backward = self.axial[:last]+np.maximum(-flux[:last], 0.)
+        t, convection = _stratified(diag, forward, backward, rhs,
+                                     self.density if self.buoyancy else None)
+        # Extend the surface iterate for moving draws and pressure. This
+        # cancels the extrapolated dry column in column() at convergence.
+        dry = len(new)-len(t)
+        return np.pad(t, (0, dry), mode="edge"), flux, new, np.pad(convection, (0, dry)), spill
+
     def _step(self, previous, capacity, dt, rate, draw, enthalpy, j):
+        if self.expose:
+            return self._moving_surface(previous, capacity, dt, rate, draw, enthalpy, j)
         # Only the top volume varies. Below it, signed flux through each
         # interface equals all inputs minus withdrawals in the cells below.
         fill = self.flow[j]*self.cv
@@ -215,7 +260,7 @@ class Tank:
             # Use the accepted iterate, including any fixed-point mismatch.
             t = self.state[j]
             storage = capacity*(t-old) + (new-capacity)*t
-            cooling = dt*self.ua*(t-self.bath)
+            cooling = dt*self.ua*(t-self.bath)*(new > 0.)
             gain = dt*fsum(w*(temp-t[self.draw]) for w, temp in returning.values())
             gain += dt*(rate-draw)*t[self.draw]
             spill_heat = spill*t[-1]
@@ -244,6 +289,11 @@ class Tank:
                 if self.gravity is not None:
                     record.update(hydrostatic_Pa=float(self.gravity*(rho @ volumes)/self.area),
                                   supply_rate_W_K=float(draw))
+            if self.expose:
+                record["surface_layer"] = int(np.flatnonzero(new > 0.)[-1])
+                for key in ("layer_K", "density_kg_m3"):
+                    if key in record:
+                        record[key] = [x if v else None for x, v in zip(record[key], new)]
             if self.elevation is not None:
                 record.update(elevation_head_Pa=float(self.lift),
                               surface_m=float(self.elevation+record["level_m"]))

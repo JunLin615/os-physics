@@ -176,7 +176,7 @@ Give constant horizontal `area_m2` to enable independent nonnegative
 `makeup.bleed_m3_s` on the same clock as makeup (default equal flow).
 Use liquid capacities only, with initial volume C/cv. The last layer stores
 all net inflow, including in a single mixed tank. Read `layer_m3`,
-`level_m` from the bottom and `bleed_m3` each step. The model rejects
+`level_m` from the bottom and `bleed_m3` each step. By default the model rejects
 top layer exhaustion. By default overflow and pressure head feedback are off.
 Bath conductance stays constant. Circulating branches still balance at the node.
 Using 0 K as energy reference, storage is Δ(cv V T) and makeup gain is
@@ -185,7 +185,7 @@ cv (V_in T_in − V_bleed T_bleed), in J.
 给定恒定水平截面积 `area_m2` 后可独立指定非负排量 `makeup.bleed_m3_s`，
 与补液共用时钟，默认等量。各层热容只含液体，初始体积为 C/cv，顶层承担全部
 净流入，单层混合箱也适用。每步读各层体积 `layer_m3`、距底液位 `level_m`
-及排出量 `bleed_m3`。顶层排空时报错。溢流和液位压头反馈默认关闭，冷浴热导不变，
+及排出量 `bleed_m3`。默认顶层排空时报错。溢流和液位压头反馈默认关闭，冷浴热导不变，
 节点循环支路仍流量平衡。以 0 K 为参考，储热为 Δ(cv V T)，补排净输入
 为 cv (补液量 × 补液温度 − 排液量 × 排液温度)，单位均为 J。
 
@@ -310,3 +310,41 @@ For one-second steps half the excess remains here. The first flow is
 部分。初末液位均可高于溢流口。口位应在顶层。此线性模型不限制上方
 余高，不计背压。本例一步一秒，超量留下一半，首步流量为
 127.5 / 1.15e9 m³/s，次步反向后停止溢流。
+
+## Crossing layer boundaries / 液位跨层与复浸
+
+Opt in with `expose_layers=True` in a layered tank with `area_m2`.
+Continue the first example with the pump off. Only 2.5 mm of liquid
+remains after the first step. Refill restores all three layers.
+
+带截面积的分层箱设 `expose_layers=True` 后可跨层排液和补液。接首例并停泵。
+首步液深降至 2.5 mm，补液后恢复三层。
+
+```python
+branches[0]["pump"]["head_Pa"] = 0.
+store = dict(area_m2=1e-4, expose_layers=True,
+             layers=[dict(initial_K=t, capacity_J_K=1.) for t in (290., 300., 310.)],
+             makeup=dict(flow_m3_s=[0., 0., 1.25e-6, 0.], inlet_layer=2,
+                         temperature_K=304., bleed_m3_s=[1.25e-6, 0., 0., 0.]))
+run = hydraulic.couple(job, {"tank": {"pressure_Pa": 0.}}, branches,
+                       2e6, laws, return_tanks={"tank": store}, tolerance_K=1e-9)
+for row in run["return_tanks"]["tank"]:
+    print(row["surface_layer"], row["layer_K"], row["imbalance_J"])
+```
+
+Layer boundaries stay fixed. Each step routes ports above the liquid to the
+last wet layer (`surface_layer`, zero based). This assumes floating pickups.
+Mix the full contents of newly dry cells into that layer before evaluating
+withdrawals. Dry temperatures and densities are null, their bath and axial
+conductances vanish, and `interface_m3_s` includes volume swept downward.
+Rewetting fills from the specified inflows with no residual heat in dry
+cells. The example gives [300, null, null] K then [302, 304, 304] K on refill.
+Use smaller intervals to resolve crossing times. Empty tanks and air
+entrainment remain unsupported.
+
+层间边界固定。高于液面的端口随液面移至最高有液层（`surface_layer`，从零
+计），假定浮动取液。新露出层的全部余液先混入该层再计算排液。干层温度、
+密度为 null，停用其冷浴和轴向热导，`interface_m3_s` 含向下转移的液量。
+复浸时干层无余热，按实际流入补液。本例露层后为 [300, null, null] K，
+回填后为 [302, 304, 304] K。缩短时间步可细查跨层时刻。暂不支持整箱
+排空和吸入空气。
