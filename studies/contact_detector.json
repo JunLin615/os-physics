@@ -1,0 +1,12 @@
+{
+  "name":"detector",
+  "case":{
+    "kind":"ray_monitor", "source":"Synthetic paired targets on thermally expanding clamped pads",
+    "frame":"bench", "origin_m":[-0.01,0.003,0.007], "direction":[1,0,0],
+    "axes":[[0,1,0],[0,0,1]], "baseline_m":0.01, "near":null, "far":null
+  },
+  "bind":{
+    "near":"steps/mount/fields/observations/optic",
+    "far":"steps/mount/fields/observations/reference"
+  }
+}

@@ -233,3 +233,26 @@ near、far 为零起始三角形索引。提供同系总位移快照，或按网
 遮挡、二次曲面或时间插值。试件两面作为被动测区，探测光线与加热光束
 独立，末次两轴约 −0.160 µrad。振动例 16 ms 第二轴约 0.800 µrad。
 均为合成采样读数。
+
+### Separate tagged bodies / 异体标记面
+
+```sh
+os-physics --run-example workflow/contact_monitor --fields steps/detector/fields/samples/1
+```
+
+Omit nodes_m and bind near and far to two import_contact observations
+in the same frame with matching indices and time_s. Their local point and
+triangle numbering may differ. The first pass uses total displacement
+once. A second pass uses only each absolute area-fit transform. The
+difference in angles is shape_contribution_rad, null when either reading
+is missing. No assumed additivity of displacements after projection.
+The synthetic tie_pulse variant gives the pad a thermal expansion coefficient
+of 20 ppm/K and measures the hot joint and cold mount as passive targets.
+At 3 s the first channel reads about −9.27 µrad, including about −9.34 µrad
+from shape. These are virtual targets without obscuration.
+
+省略 nodes_m，将 near 和 far 绑定到两个 import_contact 观测面，须同坐标系、
+同序号和时刻。各面独立编号。总位移只施加一次，另以各面绝对面积拟合位姿
+求刚体读数。总读数减刚体读数得 shape_contribution_rad，任一漏检时为空。
+合成例在 tie_pulse 中给垫块增加 20 ppm/K 热膨胀系数，观测热侧接触面与冷侧
+支承面，忽略遮挡。3 s 第一通道约 −9.27 µrad，其中形变项约 −9.34 µrad。
