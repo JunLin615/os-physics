@@ -122,6 +122,7 @@ def _exchange(columns,segments,walls,wall_capacity,h,cv,dt):
                     if 0<=j<len(segments):
                         left = segments[j]["volume_m3"]
     updated = [[],[]]
+    right = []
     for j,(seg,parts) in enumerate(zip(segments,cells)):
         # Eliminate each parcel from the backward Euler wall equation.
         vol = seg["volume_m3"]
@@ -131,14 +132,18 @@ def _exchange(columns,segments,walls,wall_capacity,h,cv,dt):
         old = walls[j]
         walls[j] += fraction*cv*fsum(v*(t-old) for _,v,t in parts)/(
             wall_capacity[j]+fraction*cv*fill)
+        right.append([])
         for i,v,t in parts:
-            updated[i].append((v,t+fraction*(walls[j]-t)))
+            # Both columns were binned port first. Reverse only station
+            # order on the right, never the plugs within one station.
+            target = right[-1] if i else updated[0]
+            target.append((v,t+fraction*(walls[j]-t)))
         mean = fsum(v*t for _,v,t in parts)/fill if fill else None
         area.append(dict(node=seg["node"],wet_m3=fill,capacity_J_K=fill*cv,
                          liquid_K=mean+fraction*(walls[j]-mean) if fill else None,
                          wet_m2=fill/vol*seg["wall_m2"],wall_K=walls[j],
                          wall_to_liquid_J=wall_capacity[j]*(old-walls[j])))
-    updated[1].reverse()
+    updated[1] = [plug for group in reversed(right) for plug in group]
     return updated,area
 
 
