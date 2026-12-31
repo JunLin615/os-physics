@@ -4,9 +4,9 @@ import numpy as np
 from . import gmsh, solve as model
 
 
-def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None,
-          beams=None, vibration=None, retrace=None, gravity_m_s2=None, baths=(), relaxation=None,
-          joints=(), instrument=None, contact_state=None):
+def _assemble(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(),
+              beams=None, gravity_m_s2=None, baths=(), relaxation=None,
+              joints=(), contact_state=None):
     """Build a replayable staged contact case from named boundary groups."""
     if not isinstance(bodies, dict) or len(bodies) < 2 or not materials or not pairs:
         raise ValueError("provide bodies, named materials and contact pairs")
@@ -160,6 +160,7 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
         case["steps"] = [volumes(i, **stage) for i, stage in enumerate(stages)]
     case["metadata"].update(pairs=[dict(a=p["a"], b=p["b"]) for p in pairs],
                             fixed_axes={name:b["fixed_axes"] for name,b in bodies.items()})
+    background = None
     if beams is not None:
         if (thermal is None or not isinstance(beams, dict) or not beams
                 or any(not isinstance(k, str) or not k.strip() or "/" in k for k in beams)):
@@ -167,6 +168,32 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
         background = [step.get("extra_power_W", [0.]*len(nodes)) for step in case["steps"]]
         case["metadata"]["beams"] = {
             name: _beam(case, surfaces, **job) for name, job in beams.items()}
+    return case, surfaces, restraints, background
+
+
+def compile_case(*, observations=None, vibration=None, retrace=None, instrument=None, **job):
+    """Resolve named inputs for a prescribed contact path, without solving it."""
+    if any(v is not None for v in (vibration, retrace, instrument)):
+        raise ValueError("use solve for vibration, retrace or instrument coupling")
+    case, surfaces, _, _ = _assemble(**job)
+    if observations is not None:
+        from ._tag_pose import observe
+        observe(np.asarray(case["structure"]["nodes_m"]), surfaces,
+                dict(frame=case["structure"]["frame"], history=[]), observations)
+        case["metadata"]["observations"] = observations
+    return case
+
+
+def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None,
+          beams=None, vibration=None, retrace=None, gravity_m_s2=None, baths=(), relaxation=None,
+          joints=(), instrument=None, contact_state=None):
+    """Solve the named assembly and evaluate requested downstream analyses."""
+    case, surfaces, restraints, background = _assemble(
+        frame, bodies, materials, pairs, thermal, stages, ties, beams, gravity_m_s2,
+        baths, relaxation, joints, contact_state)
+    xyz = np.asarray(case["structure"]["nodes_m"])
+    reports = case["metadata"]["bodies"]
+    springs = case.get("foundations")
     if instrument is not None:
         if retrace is not None:
             raise ValueError("choose either registered instrument or beam retrace")

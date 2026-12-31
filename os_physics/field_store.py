@@ -94,7 +94,8 @@ def _read_step(path, case_hash):
     return project.loads((path/"row.json").read_text(encoding="utf8"))
 
 
-def stream(directory, case, *, source, revision, stop=None, resume=False, replay_from=None):
+def stream(directory, case, *, source, revision, stop=None, resume=False, replay_from=None,
+           analysis=None):
     """Commit transient surface contact after each accepted step, or replay a range.
 
     stop excludes the indexed step. With replay_from, verify through stop
@@ -104,6 +105,11 @@ def stream(directory, case, *, source, revision, stop=None, resume=False, replay
     from .surface_contact import _advance
 
     root = Path(directory)
+    if analysis == "import_contact":
+        from .import_contact import compile_case
+        case = compile_case(**case)
+    elif analysis is not None:
+        raise ValueError("stream accepts only import_contact or a direct case")
     case = project.loads(json.dumps(case, allow_nan=False))
     if (case.get("kind") != "surface_contact" or not (case.get("thermal") or {}).get("times_s")
             or case.get("rail") is not None or case.get("checkpoint") is not None):
@@ -156,6 +162,54 @@ def stream(directory, case, *, source, revision, stop=None, resume=False, replay
     out = _advance(**args, start=start, stop=end, restart=restart, accept=accept)
     out.pop("history")
     return dict(start=start, stop=end, replay=replay, geometry=out)
+
+
+def observe(directory, *, start=0, stop=None, observations=None):
+    """Fit named faces from selected committed displacement and temperature maps."""
+    from ._tag_pose import observe as fit
+
+    root = Path(directory)
+    record = root/"case.json"
+    case_hash = _digest(record)
+    spec = project.loads(record.read_text(encoding="utf8"))
+    case = spec["case"]
+    metadata = case.get("metadata", {})
+    if spec["format"] != "os-physics/contact-stream-1" or "bodies" not in metadata:
+        raise ValueError("expected an imported contact stream")
+    if observations is None:
+        observations = metadata.get("observations")
+    surfaces = {(body, group): np.asarray(tris)+report["node_offset"]
+                for body, report in metadata["bodies"].items()
+                for group, tris in report["faces"].items()}
+    model = case["structure"]
+    xyz = np.asarray(model["nodes_m"])
+    times = case["thermal"]["times_s"]
+    end = sum(1 for _ in root.glob("step-*")) if stop is None else stop
+    if type(start) is not int or type(end) is not int or not 0 <= start < end < len(times):
+        raise ValueError("choose a nonempty interval of committed steps")
+    output = {}
+    for i in range(start, end):
+        path = root/f"step-{i:09d}"
+        if not path.is_dir():
+            raise ValueError(f"step {i} not committed")
+        hashes = project.loads((path/"checks.json").read_text(encoding="utf8"))
+        if hashes["case"] != case_hash or hashes["step"] != path.name:
+            raise ValueError("step does not belong to this case or clock")
+        def check(name):
+            if _digest(path/name) != hashes["files"][name]:
+                raise ValueError(f"field checksum mismatch in {path.name}")
+        check("manifest.json")
+        fields = catalog(path)["fields"]
+        for name in ("temperature", "displacement"):
+            check(fields[name]["file"])
+        row = dict(time_s=float(times[i+1]), temperature_K=array(path, "temperature"),
+                   structure=dict(displacement_m=array(path, "displacement")))
+        result = fit(xyz, surfaces, dict(frame=model["frame"], history=[row]), observations)
+        for name, obs in result.items():
+            sample = obs["history"].pop()
+            sample["index"] = i
+            output.setdefault(name, obs)["history"].append(sample)
+    return output
 
 
 def audit(directory, *, start=0, stop=None):
@@ -240,13 +294,16 @@ def main():
     select.add_argument("--field")
     select.add_argument("--stream", type=Path, help="JSON case, source, revision and stream options")
     select.add_argument("--audit", action="store_true")
-    parser.add_argument("--stop", type=int, help="exclusive step for --audit")
+    select.add_argument("--observe", action="store_true")
+    parser.add_argument("--stop", type=int, help="exclusive step for --audit or --observe")
     select.add_argument("--resume", action="store_true")
     select.add_argument("--replay-from", type=int)
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--count", type=int, default=1)
     args = parser.parse_args()
-    if args.audit:
+    if args.observe:
+        output = observe(args.directory, start=args.start, stop=args.stop)
+    elif args.audit:
         output = audit(args.directory, start=args.start, stop=args.stop)
     elif args.resume or args.replay_from is not None:
         spec = project.loads((args.directory/"case.json").read_text(encoding="utf8"))
