@@ -4734,3 +4734,37 @@ supports 沿 axis 将面均速相对基座阻尼，按 heat_fraction 面积分�
 正值分段线性表 {K, values}，禁止外推。质量取全节点算术均温，面阻尼
 取面积均温，双面等权，接触取局部两侧均温。合成 5 kHz 首段 0.1 s
 回热约 0.6552 µJ。nodal_W 含全部回热，mass_heat_W 已含 tie_heat_W。
+
+### Resume a contact pulse / 接触脉冲断点续算
+
+```python
+import json
+from os_physics import examples, import_contact
+job = examples.load("analysis/mount_supports")
+pulse = job["vibration"]["transient"]
+pulse["stop_s"] = 7e-6
+first = import_contact.solve(**job)["vibration"]
+del pulse["stop_s"]
+pulse["resume"] = json.loads(json.dumps(first["checkpoint"]))
+last = import_contact.solve(**job)["vibration"]
+samples = first["transient"] + last["transient"][1:]
+```
+
+Keep the entire drive and original clock. Choose an interior time on the
+union of input grids, including support and heater knots. Set a later
+stop_s for another segment. Equilibrium and operators are rebuilt, earlier
+dynamic increments skipped. The checkpoint carries the accepted relative
+motion, acceleration, friction anchors, temperature and core states,
+and restoring force offset for updated geometric stiffness. A digest
+checks the compiled case, stage, drive settings and saved state for changes.
+Use the same solver and numerical environment. Each segment includes
+both endpoints. Sum segment energy ledgers, drop the duplicate boundary
+sample and offset local event indices when joining. The first resumed
+sample carries no preceding interval heat or changes.
+
+保留完整驱动和原时钟，在输入、支点和加热等联合时间网格的内部节点
+设置 stop_s。续算时可设更晚的断点。重建预紧和算子，跳过已完成动力步。
+保存相对运动、加速度、摩擦锚点、温场、杆芯状态及更新几何刚度的内力
+补偿，校验编译工况、阶段、驱动和状态摘要。使用相同求解器与数值环境。
+各段含两端，能量按段相加，拼接去掉重复端点，事件下标按段平移。
+续段首样不重复计入上段末步热账和状态切换。

@@ -84,6 +84,12 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
         from ._mount_transient import integrate
         from ._mount_events import locate
         pulse = dict(transient)
+        stop = pulse.pop("stop_s", None)
+        resume = pulse.pop("resume", None)
+        checkpoint = None
+        if stop is not None or resume is not None:
+            from ._mount_transient import PulseCheckpoint
+            checkpoint = PulseCheckpoint(case, stage, pulse, geometric_stiffness, stop, resume)
         coupling = None
         if "heat" in pulse:
             from ._mount_heat import PulseHeat
@@ -103,7 +109,10 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                 return K + _initial_stress(x, cells, increment-sample.get("_thermal_correction", 0.))
         report["thermal_feedback"] = coupling is not None
         report["transient"] = integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal,
-                                         params, links, extension, row, coupling, update, **pulse)
+                                         params, links, extension, row, coupling, update,
+                                         checkpoint=checkpoint, **pulse)
+        if checkpoint is not None and checkpoint.saved is not None:
+            report["checkpoint"] = checkpoint.saved
         recover(s, materials, row["structure"], report["transient"])
         if bonds:
             initial = np.ravel(row["structure"]["displacement_m"])
