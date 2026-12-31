@@ -94,3 +94,20 @@ class Storage(unittest.TestCase):
         self.assertEqual(run("screen","--fields","frontier"),{"frontier":["good"]})
         self.assertAlmostEqual(run("recover","5","--revision","v","--fields",
                                    "fields/temperature_K/0")["fields/temperature_K/0"],306)
+
+    def test_paired_reversal(self):
+        # First branch has lower thermal resistance, but a warmer bath.
+        self.spec["designs"].update(warm={"links/0/2":6,"fixed_K/2":300.5})
+        self.spec["metrics"]["conductance"] = dict(path="inputs/links/0/2",unit="W/K",goal="max")
+        store.advance(self.path,**self.spec)
+        report = store.paired(self.path,"good")["designs"]
+        row = report["warm"]["T"]
+        self.assertTrue(row["reversal"])
+        self.assertAlmostEqual(row["minimum"]["gain"],-1/3)
+        self.assertAlmostEqual(row["maximum"]["gain"],.5)
+        self.assertEqual(row["minimum"]["indices"],[0,12])
+        self.assertEqual(row["maximum"]["indices"],[5,17])
+        self.assertEqual(report["warm"]["conductance"]["better"],6)
+        self.assertEqual(report["bad"]["T"]["missing"],6)
+        self.assertFalse(report["bad"]["T"]["complete"])
+        self.assertIsNone(report["bad"]["T"]["minimum"])
