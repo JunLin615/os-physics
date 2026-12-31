@@ -2687,3 +2687,54 @@ closure. These flags cannot detect unseen events between samples.
 锚点，再按 after 续算。仅限同伴体、共面全受压摩擦源面。对照随动库
 时包含步内行程，end 按步末保持，首个样本之前不计。可排除末端出现
 换伴、换面或开闭的区间，无法发现采样间漏检的切换。
+
+### Compare vector probes and energy meters / 向量测点与累计量对照
+
+```sh
+os-physics --example thermal-switches > heat.json
+python -m os_physics.thermal_stream heat heat.json --frame local --source synthetic --revision demo --budget 1
+python -m os_physics.thermal_stream heat heat.json --frame local --source synthetic --revision demo --resume
+cat > meter.jsonl <<'DATA'
+{"source":"synthetic","revision":"demo","frame":"local","fields":{"meter":{"unit":"J","kind":"cumulative","site":"heater"}}}
+{"time_s":0,"meter":7,"ok":true}
+{"time_s":1,"meter":7,"ok":true}
+{"time_s":1.25,"meter":32,"ok":true}
+{"time_s":2,"meter":107,"ok":true}
+{"time_s":6,"meter":107,"ok":true}
+DATA
+cat > check.json <<'DATA'
+{"left":{"path":"heat","site":"heater","field":"interval/input_J","unit":"J","kind":"interval"},
+ "right":{"path":"meter.jsonl","site":"heater","field":"meter","unit":"J","kind":"cumulative","mask":"ok"},
+ "gates":[[[0,1.375],[0,1.375]],[[1.375,6],[1.375,6]]]}
+DATA
+python -m os_physics.history_compare check.json
+```
+
+Use history_compare.compare(**job) on static journal prefixes or JSONL.
+Each side adds offset_s to its seconds. Declare the same site, axes, unit
+and reference frame after independent registration. Labels cannot prove
+identity. Use mask for a boolean validity path. Null components invalidate
+the vector. Point samples interpolate linearly. For segment_store solid
+pulses try field temperature_K with point_m [0.25,0.25,0.25] and location
+nodes on analysis/solid_pulse, or stress_Pa with cells. Use reference P1
+tetrahedra, continuous nodal values and unique cell interiors. Stress uses
+the stored component order and Euclidean norm. No tensor weighting.
+Check whether preload is included. Missing endpoints, projection jumps
+and intervals longer than max_gap_s interrupt interpolation.
+
+Interval amounts belong to the preceding interval. JSONL can specify
+start_s in the header for the first amount. Cumulative readings use signed
+increments. Compare constant rates per source interval on common valid
+time. RMS and peak are in unit/s for amounts. Each gate pair independently
+compares right minus left means for points or totals for amounts, even
+on disjoint clocks. A partial gate reports its integral but no value.
+Memory includes model, one stored segment per side and gate summaries.
+Reads verify archived results, not plan replay. Keep writers stopped.
+
+合成热网在 1 至 2 秒输入 100 J。累计表从 7 J 起读，按区间常速率重分段，
+在 1.375 秒切分得 37.5 和 62.5 J，公共时段功率差 RMS 为零。累计量按
+有符号增量处理，区间量只需步末有效。左右分别指定加到时刻的偏移及独立
+闸门，点值按线性插值求窗均值，能量求窗总量，右减左。缺测窗只列已覆盖
+积分，不补齐。点值首样以前不插值。可比较固体脉冲库的参考坐标一次节点
+温度、单元应力或直接指定向量路径。应力用存储分量欧氏范数，须另核预载、
+轴向、单位和测点身份。停止写入再核已存前缀，检查结果校验和，计划另回放。
