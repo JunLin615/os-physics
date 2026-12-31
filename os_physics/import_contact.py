@@ -5,7 +5,7 @@ from . import gmsh, solve as model
 
 
 def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None,
-          beams=None):
+          beams=None, vibration=None):
     """Build a replayable staged contact case from named boundary groups."""
     if not isinstance(bodies, dict) or len(bodies) < 2 or not materials or not pairs:
         raise ValueError("provide bodies, named materials and contact pairs")
@@ -124,6 +124,9 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
     if observations is not None:
         from ._tag_pose import observe
         output["observations"] = observe(xyz, surfaces, result, observations)
+    if vibration is not None:
+        from . import _mount_modes
+        output["vibration"] = _mount_modes.solve(case, result, **vibration)
     return output
 
 
