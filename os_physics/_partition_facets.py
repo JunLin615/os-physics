@@ -36,6 +36,31 @@ def components(rows):
     return [str(i) for i in connected_components(graph,directed=False)[1]]
 
 
+def direction(before,after):
+    """Prefer the original area mean, then seek a common open hemisphere."""
+    from scipy.optimize import linprog
+
+    before = np.asarray(before)
+    normal = np.vstack((before/np.linalg.norm(before,axis=1)[:,None],after))
+    axis = before.sum(axis=0)
+    length = np.linalg.norm(axis)
+    if length and np.min(normal @ (axis/length))>1e-8:
+        return (axis/length).tolist(),"mean"
+    # Maximize the least outward dot product with a box bound on the
+    # direction. Positive margin certifies feasibility, not injectivity.
+    n = len(normal)
+    result = linprog([0.,0.,0.,-1.],A_ub=np.column_stack((-normal,np.ones(n))),
+                     b_ub=np.zeros(n),bounds=[(-1.,1.)]*3+[(0.,None)])
+    if not result.success or result.x[3]<=0:
+        raise ValueError("no resolved common outward wear direction")
+    # Remove any arbitrary LP bound along a common tangent.
+    span = np.linalg.lstsq(normal,normal @ result.x[:3],rcond=None)[0]
+    axis = span/np.linalg.norm(span)
+    if not np.min(normal @ axis)>1e-8:
+        raise ValueError("unresolved grazing wear direction")
+    return axis.tolist(),"hemisphere"
+
+
 def follow(reference,rebuilt,surfaces,retreat,old,new):
     supports,roots = lineage(reference,retreat["cuts"])
     caps = {c["patch"] for c in retreat["cuts"].values()}
@@ -81,14 +106,15 @@ def follow(reference,rebuilt,surfaces,retreat,old,new):
         report = dict(pair=pair,triangles=children,area_m2=sum(areas),facet_m2=areas,
                       materials=labels,parent_cells=cells,incident_faces=parents)
         if name in caps:
-            axes = {}
-            for key in sorted(set(tags)):
-                direction = np.sum([n for n,t in zip(normals,tags) if t==key],axis=0)
-                length = np.linalg.norm(direction)
-                if not length:
-                    raise ValueError(f"ambiguous wear direction on {name}")
-                axes[key] = (direction/length).tolist()
-            report["columns"] = dict(before=tags,after=groups,axes=axes,patch=name)
+            axes,methods = {},{}
+            before,after = {},{}
+            for key,vector in zip(tags,normals):
+                before.setdefault(key,[]).append(vector)
+            for key,tri in zip(groups,children):
+                after.setdefault(key,[]).append(new[tuple(sorted(tri))][3])
+            for key in sorted(before):
+                axes[key],methods[key] = direction(before[key],after[key])
+            report["columns"] = dict(before=tags,after=groups,axes=axes,patch=name,methods=methods)
         reports[name] = report
     return reports
 
