@@ -489,3 +489,29 @@ holdout 只计二元 Brier 分数。两方案共用基准条件权重，按配�
 统计恢复和新增丢失。数值矩与 selection 的权重独立，不含标签噪声。
 合成例远端电流 1.5 mA，确认一次未检出后，留出曝光检出概率从
 50% 降至 37.5%，实际给定检出标签时分数 0.390625。
+
+### Repeated noisy detection labels / 多轮噪声检出标签
+
+`os-physics --run-example analysis/signal_joint --fields selection/conditioning,signals/channels`
+
+Set false_positive and false_negative on each signal (both default zero).
+A label can be wrong even when a physical detection has no ambiguity.
+For joint inference supply signal_rounds alongside selection.rounds, one
+dictionary per round, keyed by signal paths. Omitted or missing labels
+have unit likelihood. Keep holdouts separate and omit observed. Assume
+independent label errors over paths and rounds given the physical draw,
+also independent of the meter errors. Do not reuse a label derived from
+the same noisy current as independent evidence. Calibration correlations
+and censoring still apply to the numeric channels. Joint weights feed
+conditioning, paired conditional effects and signal predictions.
+evidence_probability and its log describe the labels alone. Without
+signal_rounds the numeric and discrete updates stay separate.
+
+按通道给误报率和漏报率，默认均为零。两轮合成读数为 1.50 和 1.53 mA，
+标准差 0.03 mA，独立标签先报缺光再报检出。以同一物理抽样为条件，
+标签误差跨通道、轮次及相对数值仪表独立，不能重复使用同一噪声电流
+生成的标签。signal_rounds 与 selection.rounds 逐轮对齐，省略或 missing
+不计入，留出项不得参与更新。联合权重约 49.16%、41.48%、9.36%。
+留出曝光物理检出率 90.64%，计入误报 10%、漏报 20% 后报告率 73.45%，
+按报告率算 Brier 约 0.07049。证据概率仅指标签，未指定 signal_rounds
+时两种更新独立。

@@ -7,7 +7,7 @@ from scipy.special import log_ndtr, logsumexp, ndtri_exp, roots_legendre
 from .ensemble import _number
 
 
-def select(spec, readings, draws, probabilities):
+def select(spec, readings, draws, probabilities, *, labels=None):
     optional = {"observed", "detection", "persistent", "rounds", "correlation"}
     if not isinstance(spec, dict) or set(spec)-optional != {"target", "channels", "count"}:
         raise ValueError("selection needs target, channels and count")
@@ -63,7 +63,7 @@ def select(spec, readings, draws, probabilities):
                 prior_std=float(np.linalg.norm(y)), channel_units=units,
                 centers=dict(zip(names, mean[indices].tolist())), ranked=results)
     if "rounds" in spec:
-        result["conditioning"] = _rounds(spec, names, readings, draws, probabilities)
+        result["conditioning"] = _rounds(spec, names, readings, draws, probabilities, labels=labels)
     if "observed" in spec:
         result["conditioning"] = _condition(spec["observed"], names, draws[:, indices],
                                              sigma, shared, probabilities)
@@ -99,7 +99,7 @@ def _channels(channels, readings, draws):
     return names, indices, sigma, shared, units
 
 
-def _rounds(spec, names, readings, baseline, prior, future=None):
+def _rounds(spec, names, readings, baseline, prior, future=None, *, labels=None):
     """One physical draw across clocks. Each calibration follows its own stationary AR(1)."""
     rows = spec["rounds"]
     if (not isinstance(rows, list) or not rows or
@@ -131,7 +131,7 @@ def _rounds(spec, names, readings, baseline, prior, future=None):
                                              for i, block in enumerate(blocks)])
     channels = [(i, k) for i in range(len(blocks)) for k in names]
     result = _condition(observed, channels, np.hstack(predictions), sigma*len(blocks),
-                        effects, prior, given=given)
+                        effects, prior, given=given, labels=labels)
     if prior is not None:
         result.update(round_count=len(rows), correlation=lag)
         for key in ("used", "missing"):
@@ -232,7 +232,7 @@ def _joint_tail(bounds, factor, rules, given):
     return min(0., estimates[-1]), abs(estimates[1]-estimates[0])
 
 
-def _condition(observed, names, predictions, sigma, shared, prior, *, given=0):
+def _condition(observed, names, predictions, sigma, shared, prior, *, given=0, labels=None):
     """Integrate Gaussian calibration sources separately for every physical draw."""
     if not isinstance(observed, dict) or set(observed)-set(names):
         raise ValueError("give observed values by channel, null or absent for missing")
@@ -282,6 +282,11 @@ def _condition(observed, names, predictions, sigma, shared, prior, *, given=0):
         raise ValueError("check observation and noise scales")
     if prior is None:
         return evidence
+    if labels is not None:
+        scores = scores+labels
+        if not np.any(np.isfinite(scores)):
+            raise ValueError("incompatible joint detection evidence")
+        evidence["joint_signals"] = True
     weights = np.exp(scores-np.max(scores))*prior
     weights /= weights.sum()
     return dict(used=[names[i] for i in sorted(ids)], **evidence, missing=[s for s in names if observed.get(s) is None],
