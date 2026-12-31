@@ -311,3 +311,91 @@ Check processed_commands against commands even after exact prefix replay.
 扫描号、待算终点栈与已用试算次数，到指令末游标置空。试算超限续算
 仍生效，已存前缀可读。仅当前求解、栈与少量记录常驻内存。严格回放
 只核已存前缀，须另查已完成指令数。采样偏差仍见 #2664。
+
+### Cut or replace a loaded body / 受载体切补与替换
+
+```python
+from copy import deepcopy
+import json
+from os_physics import examples, follower_remesh, follower_solid
+job = examples.load("analysis/follower_slip")
+steps = job.pop("steps")
+names = job["bodies"]
+for body in names.values():
+    body["fixed_axes"] = {"z-":[0,1,2], "z+":[0,1,2]}
+for pair in job["pairs"]:
+    pair["friction"]["wear_m3_J"] = 1e-9
+rebuilt = deepcopy(job["geometry"])
+rebuilt["bodies"]["shoe"]["mesh"]["placement"] = dict(
+    axes=[[1,0,0],[0,1,0],[0,0,1]], origin_m=[.005,0,0], local_frame="block")
+edit = dict(bodies=names, pairs=job["pairs"], reference_K=300.,
+            old_material=dict.fromkeys(names,"A"), new_material=dict.fromkeys(names,"A"),
+            added_K=dict.fromkeys(names,302.), added_displacement_m=dict.fromkeys(names,[0.]*3))
+state = follower_solid.solve(**job, steps=steps[:2], track_motion=True)["restart"]
+request = dict(**job, restart=state, rebuilt=rebuilt, mixed=True, edit=edit)
+with open("edit.json","x") as out:
+    json.dump(request,out)
+r = follower_remesh.remesh(**request)
+print(r["transfer"]["shoe"]["added_J"], r["traction"]["shoe"]["wear"])
+print(follower_solid.solve(**r["job"],steps=[steps[1]])["restart"]["cumulative_slip_J"])
+```
+
+Run `python -m os_physics.follower_remesh edit.json` for all fields. Alternatively
+use `follower_remesh.from_archive("travel.db",1,rebuilt=rebuilt,edit=edit)` with
+the accepted-step journal above. This verifies the header and selected row
+only. It branches at the recorded time and pose. Supply a new schedule. The old
+command cursor is provenance only. Recheck loads, restraints and orientation.
+
+Keep the same reference frame. Provide complete replacement body and pair
+tables, a common heat datum and fill fields per rebuilt body. Supply
+added_poses keyed by newly named bodies only, with translation_m and rotation
+as in loads. Existing names keep their poses. One constant material per body.
+Changing properties requires a new ID. Changing ID or body name replaces all
+material. cad_shared.reshape uses same-body tetrahedral intersections, lumped
+heat and optional consistent P1 projection of displacement with constant fill.
+The latter may overshoot across jumps. Inspect restraint_max_change_m after
+enforcing zero axes. The next step restores equilibrium.
+
+Reference median regions intersect on co-oriented facet pairs within
+1e−10 m plane distance and 1e−10 normal dot defect. New or incompatible area
+contributes zero extension in the full receiving region. Inspect sites for
+its reference, overlapping and spring-carrying areas. Changing a friction
+law, losing either material or cutting away a target anchor resets that share.
+In traction, retained and lost split **old** shear forces and moments by
+donor fractions, including dormant transfers of formerly active springs.
+combined includes normal force for matching partner projections. Compare
+after separately. Spring energies use current area including dormant sites.
+Subtract discarded_J and relaxation_J from spring_before_J and add signed
+projection_change_J (averaging, clipping and area changes) for spring_after_J.
+None of these terms heats the bodies.
+
+Set friction.wear_m3_J on any pair to store per-source
+`[[body,face,quadrature],[slip_J,wear_m3]]` in restart.wear. Wear volume
+is work times that pair's coefficient (zero when omitted), independent of
+the heat split. It does not move the mesh. Transfers use donor area fractions
+even after partner changes. unlocated_slip_J includes earlier removals and
+untracked work in older archives. No missing history is inferred.
+
+按上例执行模块或从 travel.db 的第 1 号接受步分支。只核表头和所选记录，
+沿用绝对时间和位姿。原指令游标仅供追溯，重新给定后续步骤，复核载荷、
+支承和面向。完整重给体表、配对、热量参考温度和逐体补料温度与位移。
+新增名称须另给 added_poses，沿用 loads 位姿格式。同名体保持原位姿。
+每体一种常物性材料，换物性须换编号，改名或换材视为整体替换。
+同体四面体交集采用集总热投影和一致质量矩阵 P1 位移投影，跳变处可能
+超调，核查约束清零修正量，下一步重平衡。
+
+同向共面参考面片按中线区相交，面距和法向点积偏差容差分别为 1e−10 m
+和 1e−10。新生和不兼容部分按零伸长计入整个接收区，逐点列面积、交叠
+和携带面积。摩擦律变更、任一材料更换或锚点被切除时重置对应份额。
+保留和丢失按旧样点占比拆分剪力和绕原点力矩，含转入休眠的旧受压弹簧，
+combined 另计匹配伴体法向力。变形面积上的旧弹簧能减丢弃、松弛，再加
+平均、裁剪及面积变化带来的有符号改变量，得到新能量。换网不发热。
+任一配对给磨损系数即按源面样点记录累计滑功和磨损体积，磨损为滑功乘
+该对系数，缺省零，不改变间隙。换伴体仍按材料面积迁移，往期已切除或
+未记录位置的功单列。
+
+Synthetic check / 合成核对。半幅切补各 0.5 mL，补入 1 J。24 µJ 滑功与
+24 pL 磨损各半去留。旧剪力对应保留材料 −3 N，重新搜索为 −2.75 N，
+绕 z 力矩 0.015 对 0.0129167 N·m。The half-width cut adds 1 J and retains
+12 µJ of sliding history and 12 pL of wear. New shear differs from the uniform
+half-area reference because contact is still sampled once per region (#2682).

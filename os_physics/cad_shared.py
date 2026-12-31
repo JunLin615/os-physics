@@ -422,9 +422,10 @@ def solid_input(mesh, *, materials, fixed_axes, temperature_K, reference_K, forc
 
 
 def reshape(reference, rebuilt, *, temperature_K, capacity_J_m3K, reference_K,
-            added_K, coverage_rtol=1e-8):
+            added_K, coverage_rtol=1e-8, displacement_m=None, added_displacement_m=None):
     """Account for thermal material removal and addition between two bonded meshes."""
     from .cad_reshape import reshape as project
     return project(reference, rebuilt, temperature_K=temperature_K,
                    capacity_J_m3K=capacity_J_m3K, reference_K=reference_K,
-                   added_K=added_K, coverage_rtol=coverage_rtol)
+                   added_K=added_K, coverage_rtol=coverage_rtol, displacement_m=displacement_m,
+                   added_displacement_m=added_displacement_m)

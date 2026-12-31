@@ -41,7 +41,7 @@ def _weights(left, right):
 
 
 def reshape(reference, rebuilt, *, temperature_K, capacity_J_m3K, reference_K,
-            added_K, coverage_rtol=1e-8):
+            added_K, coverage_rtol=1e-8, displacement_m=None, added_displacement_m=None):
     """Keep same-body, same-material intersections and supply explicit fill temperatures."""
     frame = reference["frame"]
     if (not isinstance(frame, str) or not frame.strip() or frame != rebuilt["frame"]
@@ -61,6 +61,15 @@ def reshape(reference, rebuilt, *, temperature_K, capacity_J_m3K, reference_K,
     used = np.zeros(src.shape)
     received = np.zeros(dst.shape)
     heat = np.zeros(dst.shape)
+    if (displacement_m is None) != (added_displacement_m is None):
+        raise ValueError("give both source and fill displacements")
+    if displacement_m is not None:
+        from .overlap import _array
+        u = _array(displacement_m, (len(t), 3), "displacement_m")
+        if set(added_displacement_m) != set(new):
+            raise ValueError("give displacement for each rebuilt body")
+        fill_u = _array([added_displacement_m[k] for k in new], (len(new), 3), "fill")
+        rhs = np.zeros((*dst.shape, 3))
     for j, tet in enumerate(right):
         key = new[j]
         if reference["regions"].get(key) != rebuilt["regions"][key]:
@@ -71,6 +80,8 @@ def reshape(reference, rebuilt, *, temperature_K, capacity_J_m3K, reference_K,
             weights = _weights(left[i], tet)
             if weights is None:
                 continue
+            if displacement_m is not None:
+                rhs[j] += weights @ u[src[i]]
             used[i] += weights.sum(axis=0)
             received[j] += weights.sum(axis=1)
             heat[j] += old_c[i]*(weights @ dT[i])
@@ -110,7 +121,17 @@ def reshape(reference, rebuilt, *, temperature_K, capacity_J_m3K, reference_K,
         raise ValueError("thermal edit failed energy check")
     bodies = {k:summary(np.asarray(old)==k, np.asarray(new)==k)
               for k in sorted(set(old) | set(new))}
-    return dict(frame=frame, reference_K=reference_K, added_K=added_K,
+    fields = {}
+    if displacement_m is not None:
+        # Consistent P1 mass reproduces affine fields on a complete overlap.
+        from . import _sparse
+        rhs += fill[:, :, None]*fill_u[:, None, :]
+        load = np.zeros((len(initial), 3))
+        np.add.at(load, dst, rhs)
+        mass = _sparse.matrix(dst, new_v[:, None, None]*(1+np.eye(4))/20, len(initial))
+        solve = _sparse.factor(mass, "singular displacement projection")
+        fields["displacement_m"] = np.column_stack([solve(b) for b in load.T]).tolist()
+    return dict(**fields, frame=frame, reference_K=reference_K, added_K=added_K,
                 step_sha256=[m["step_sha256"] for m in (reference, rebuilt)],
                 initial_K=initial.tolist(), initial_delta_K=delta.tolist(),
                 projected_J=float(capacity @ delta), bodies=bodies,
