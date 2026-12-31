@@ -13,7 +13,7 @@ def _finite(x, label):
 
 
 def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
-          max_iterations, relaxation=1., laminate=None):
+          max_iterations, relaxation=1., laminate=None, spatial=None):
     """Recompute layer absorption at each trial temperature from the same incident packet."""
     if (not steps or not coupling or len(coupling)!=len(optics["layers"])
             or _finite(reference_K,"reference_K")<=0 or _finite(tolerance_K,"tolerance_K")<=0
@@ -29,7 +29,22 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
     if background.shape!=T.shape:
         raise ValueError("give one background power per node")
     ids = []
+    if spatial is not None:
+        if laminate is not None or set(spatial)-{"rear_m"}:
+            raise ValueError("use spatial rear_m without the uniform laminate")
+        shape = np.asarray(optics["packet"]["plane"]["ex"]).shape[:2]
+        rear = np.asarray(spatial.get("rear_m",np.zeros(shape)),float)
+        if rear.shape!=shape or not np.isfinite(rear).all():
+            raise ValueError("give one rear displacement per pixel")
+        nominal = sum(layer["thickness_m"] for layer in optics["layers"])
     for link in coupling:
+        if spatial is not None:
+            i = np.asarray(link["nodes"])
+            if (i.shape!=shape or i.dtype.kind not in "iu" or np.any(i<0) or np.any(i>=len(T))
+                    or set(link)-{"nodes","dn_per_K","dk_per_K","alpha_z_per_K"}):
+                raise ValueError("give valid pixel nodes and material slopes")
+            ids.append(i)
+            continue
         i = link["node"]
         if type(i) is not int or not 0<=i<len(T) or set(link)-{"node","dn_per_K","dk_per_K"}:
             raise ValueError("use valid thermal node indices and optical slopes")
@@ -50,14 +65,27 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
         for iteration in range(1,max_iterations+1):
             layers = []
             for layer,link,i in zip(optics["layers"],coupling,ids):
-                delta = float(guess[i]-reference_K)
+                delta = guess[i]-reference_K
+                if spatial is None:
+                    delta = float(delta)
                 layers.append(dict(layer,
                     n=layer["n"]+_finite(link.get("dn_per_K",0),"dn_per_K")*delta,
                     k=layer.get("k",0.)+_finite(link.get("dk_per_K",0),"dk_per_K")*delta))
-            wave = etalon.solve(**dict(optics,layers=layers))
+                if spatial is not None:
+                    alpha = _finite(link.get("alpha_z_per_K",0),"alpha_z_per_K")
+                    layers[-1]["thickness_m"] = layer["thickness_m"]*(1.+alpha*delta)
+                    layers[-1] = {k:np.asarray(v).tolist() for k,v in layers[-1].items()}
+            if spatial is None:
+                wave = etalon.solve(**dict(optics,layers=layers))
+            else:
+                wave = etalon._solve(**dict(optics,layers=layers),rear_m=rear,nominal_m=nominal)
             heat = [scale*layer["absorbed_W"] for layer in wave["layers"]]
             power = background.copy()
-            np.add.at(power,ids,heat)
+            if spatial is None:
+                np.add.at(power,ids,heat)
+            else:
+                for nodes,response in zip(ids,wave["layers"]):
+                    np.add.at(power,nodes,scale*np.asarray(response["pixel_W"]))
             result = thermal.solve(**dict(network,initial_K=T.tolist(),times_s=[0.,dt],
                                             power_W=power.tolist()))
             updated = np.array(result["temperature_K"])
@@ -77,6 +105,10 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                    mismatch_K=error,iterations=iteration,layer_W=heat,layers=layers,
                    reflection=wave["reflection"],transmission=wave["transmission"],
                    thermal=result,**powers)
+        if spatial is not None:
+            row["front_m"] = (rear-(sum(np.asarray(a["thickness_m"]) for a in layers)-nominal)).tolist()
+            row["rear_m"] = rear.tolist()
+            row["optical_node_W"] = (power-background).tolist()
         if laminate is not None:
             data = [dict(m,thickness_m=a["thickness_m"],delta_K=float(T[i]-reference_K))
                     for a,m,i in zip(layers,laminate["layers"],ids)]

@@ -794,3 +794,52 @@ especially for oblique and evanescent fields.
 衍射、楔角和热反馈，不与原镜片光线热账累加。跨仓 hot_return 另将此
 模型的反射场传播 5 µm，补零 2/4/8 收集 2.931/2.991/2.868 µW，
 仍有明显敏感性，见 #2619。此为合成软件联调，非实测。
+
+### Spatial coherent heating / 横向相干自热
+
+```sh
+python - <<'PY'
+import json
+from os_physics import examples
+j = examples.load("analysis/hot_etalon")
+j.pop("laminate")
+j["spatial"] = {"rear_m":[[0.,125e-9]]}
+for i,c in enumerate(j["coupling"]):
+    c.pop("node")
+    c.update(nodes=[[i,i+1]],alpha_z_per_K=1e-5)
+j["network"] = dict(initial_K=[300]*4,capacity_J_K=[1e-5]*4,
+                    links=[[0,1,.001],[1,2,.001],[2,3,.001]])
+with open("pixels.json","x") as f:
+    json.dump(j,f)
+PY
+os-physics --analysis hot_etalon pixels.json --fields steps/2/front_m,steps/2/optical_node_W,steps/2/reflection
+```
+
+hot_etalon.solve accepts spatial={} for a fixed rear or a prescribed rear_m
+grid in +z. Each layer maps incoming pixels [y][x] to zero-based thermal
+nodes. Multiple deposits add. Use network links laterally and through depth.
+Assign effective capacities and conductances independently. Local thickness
+is nominal times (1 + alpha_z_per_K times temperature rise). The front moves
+by rear displacement minus total thickness change. Coefficients use input
+pixel order and the original external planes. Reflection includes the
+round trip to the displaced front. Transmission subtracts the external
+medium phase of the thickness change. Reverse requests already flip y and
+Ey. Responses use the last converged trial and original illumination even
+during cooling. Use split_return on final_unit_response.reflected.
+
+Only independent normal columns, no lateral diffraction inside the stack,
+ray steering or coupled plate bending. Use small slopes and verify sampling
+separately. The quarter-wave offset above is a phase control. A uniform
+laminate cannot be specified together with spatial. The optional hot_return
+benchmark uses synthetic inputs and actual Photonics 496f81a62983a23bbc161b34411afaea915c73f7
+and Optics b5dcfee35b8551d1bc087110bab065b6b0ce49fe. At 20 ms the 8×8 grid
+absorbed 1.482725 µJ. The two arms propagate 5 and 5.25 µm. Bright output
+2.818, 2.855 and 2.741 µW at padding 2, 4 and 8 remains unresolved (#2619).
+
+横向模式按入射网格逐层指定节点，吸热累加，可横向连通并沿深度分层。
+自定有效热容和热导。沿 +z 给定背面位移，缺省为零，前面位移等于背面
+位移减总厚度增量。局部厚度按温差线性伸长，反射加前面位移往返相位，
+透射扣除厚度变化所占外界介质相位。复系数按原入射次序，返回请求已
+翻转 y 和 Ey。关光时末次响应仍按原光包。正入射独立柱，忽略层内横向
+衍射、转向及整体弯曲，不能同时用均温层板。示例四分之一波长位移仅核
+相位。跨仓合成双臂补零仍未收敛，须另核采样与小斜率假设。
