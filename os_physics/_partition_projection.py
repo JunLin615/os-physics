@@ -1,0 +1,163 @@
+"""Material-site contact histories for prescribed, piecewise linear translation."""
+from fractions import Fraction
+from itertools import combinations
+from math import fsum
+
+import numpy as np
+
+from . import follower_contact as contact
+from .overlap import TRIANGLE_RULE
+
+
+def _line(values):
+    # Order even nearly coincident cuts on the rounded endpoint data.
+    a, b = map(Fraction, values)
+    return a, b-a
+
+
+def _at(line, t):
+    return line[0] + t*line[1]
+
+
+def _candidate(points, triangle, travel, normal, dual, reach):
+    d = points - triangle[0] - travel
+    uv = d @ dual
+    gap = d @ normal
+    # Match the search box and the barycentric allowance of _nearest.
+    checks = np.column_stack((1-uv.sum(axis=1)+1e-12, uv+1e-12,
+                              reach+gap, reach-gap,
+                              d+reach-(triangle-triangle[0]).min(axis=0),
+                              (triangle-triangle[0]).max(axis=0)+reach-d))
+    if (checks.max(axis=0)<0).any():
+        return None
+    lo, hi = Fraction(0), Fraction(1)
+    for values in checks.T:
+        if min(values)<0:
+            a, slope = _line(values)
+            if slope>0:
+                lo = max(lo, -a/slope)
+            else:
+                hi = min(hi, -a/slope)
+    if lo<=hi:
+        return lo, hi, _line(gap)
+
+
+def _cuts(hits):
+    times = {Fraction(0), Fraction(1)}
+    for lo, hi, (a,b) in hits.values():
+        times.update((lo,hi))
+        if b and lo < -a/b < hi:
+            times.add(-a/b)
+    for (lo,hi,(a,b)), (left,right,(c,d)) in combinations(hits.values(),2):
+        if b!=d and max(lo,left) < (c-a)/(b-d) < min(hi,right):
+            times.add((c-a)/(b-d))
+    return sorted(times)
+
+
+def _winner(hits, t):
+    return min(((_at(line,t),key) for key,(lo,hi,line) in hits.items() if lo<=t<=hi),
+               default=(None,None))[1]
+
+
+def _state(hits, partner, t):
+    if partner is None:
+        return dict(partner=None, gap_m=None, state="unprojected")
+    gap = _at(hits[partner][2], t)
+    return dict(partner=list(partner), gap_m=float(gap),
+                state="pressed" if gap<0 else "open" if gap>0 else "touching")
+
+
+def _history(hits, start, end, area, laws):
+    cuts = _cuts(hits)
+    def seconds(t):
+        return float((1-t)*Fraction(start)+t*Fraction(end))
+
+    spans, events = [], []
+    winners = [_winner(hits, (a+b)/2) for a,b in zip(cuts,cuts[1:])]
+    for a,b,key in zip(cuts,cuts[1:],winners):
+        left, right = seconds(a), seconds(b)
+        mid = _state(hits,key,(a+b)/2)
+        dt = float((b-a)*(Fraction(end)-Fraction(start)))
+        force = 0.
+        if mid["state"]=="pressed":
+            force = -area*laws[key[0]]["kn_Pa_m"]*mid["gap_m"]
+        spans.append(dict(interval_s=[left,right], duration_s=dt, partner=mid["partner"],
+                          state=mid["state"], unresolved=left==right,
+                          gap_m=[_state(hits,key,u)["gap_m"] for u in (a,b)],
+                          normal_impulse_Ns=force*dt))
+    for k,t in enumerate(cuts):
+        at = _state(hits,_winner(hits,t),t)
+        before = _state(hits,winners[k-1],t) if k else None
+        after = _state(hits,winners[k],t) if k<len(winners) else None
+        isolated = [list(key) for key,(lo,hi,_) in hits.items() if lo==hi==t]
+        grazing = bool(before and after and at["state"]=="touching"
+                       and spans[k-1]["state"]==spans[k]["state"]=="open")
+        events.append(dict(time_s=seconds(t), before=before, at=at, after=after,
+                           isolated_candidates=isolated, grazing=grazing))
+    return spans, events
+
+
+def audit(args, options, duration, count):
+    from .partition_contact import _patches
+    from ._partition_skin import translate
+    mesh, trace, lookup, capacity = args[:4]
+    initial, fixed, fields = args[6], args[9], args[15]
+    x = np.asarray(mesh["nodes_m"],float)
+    if (len(fixed)!=x.size or options.get("carry") or options.get("split")
+            or any("memory" in v for v in fields.values())
+            or any(options.get(k) is not None for k in ("rotations","start_rotations"))
+            or any(p.get("competition")!="minimum_gap" for p in options["pairs"])):
+        raise ValueError("projection_windows requires fully fixed static translation, "
+                         "minimum_gap, unsplit sites and no carry")
+    cells = np.asarray(mesh["tetrahedra"])
+    rows,_ = _patches(mesh,options["skins"],lookup,cells,x)
+    ids = np.empty(len(capacity),int)
+    ids[trace] = cells
+    search = contact._search(options["skins"],options["pairs"],allow_friction=True)
+    poses = options.get("translations_m")
+    if poses is None or len(poses)!=count:
+        raise ValueError("give translations at each window endpoint")
+    start = options.get("start_m")
+    a = translate(mesh, poses[0] if start is None else start)
+    skins = {k:contact._skin(v,x[ids],initial) for k,v in rows.items()}
+    histories = []
+    previous = {}
+    for index,pose in enumerate(poses):
+        b = translate(mesh,pose)
+        left = index*(duration/count)
+        right = duration if index+1==count else (index+1)*(duration/count)
+        for source,laws in search.items():
+            skin = skins[source]
+            for i,tri in enumerate(skin["tri"]):
+                node = ids[rows[source][i,0]]
+                for q,w in enumerate(TRIANGLE_RULE):
+                    points = w @ tri + np.stack((a[node],b[node]))
+                    hits = {}
+                    for name,law in laws.items():
+                        other = skins[name]
+                        for j,n in enumerate(other["n"]):
+                            if n @ skin["n"][i]>=0:
+                                continue
+                            target = ids[rows[name][j,0]]
+                            hit = _candidate(points,other["tri"][j],np.stack((a[target],b[target])),
+                                             n,other["dual"][j],law["search_m"])
+                            if hit is not None:
+                                hits[name,j] = hit
+                    area = float(skin["area"][i]/3)
+                    spans,events = _history(hits,left,right,area,laws)
+                    site = source,i,q
+                    if site in previous:
+                        prior = previous[site]
+                        tail,head = prior["events"][-1],events[0]
+                        tail["after"] = head["after"]
+                        head["before"] = tail["before"]
+                        tail["grazing"] = head["grazing"] = (
+                            head["at"]["state"]=="touching"
+                            and prior["spans"][-1]["state"]==spans[0]["state"]=="open")
+                    previous[site] = dict(site=list(site), knot=index, area_m2=area,
+                                          spans=spans, events=events)
+                    histories.append(previous[site])
+        a = b
+    spans = [s for row in histories for s in row["spans"]]
+    return dict(histories=histories, unresolved=any(s["unresolved"] for s in spans),
+                normal_impulse_Ns=fsum(s["normal_impulse_Ns"] for s in spans))
