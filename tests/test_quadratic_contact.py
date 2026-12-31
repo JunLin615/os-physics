@@ -109,3 +109,27 @@ class QuadraticContact(unittest.TestCase):
                 self.assertAlmostEqual(audit["enthalpy_change_J"], audit["summed_storage_J"])
                 self.assertAlmostEqual(audit["slip_work_J"], sum(
                     sum(r["slip_work_J"]) for r in result["contact"]["history"][i:]))
+
+    def test_split_partner(self):
+        self.solid["nodes_m"].append([.5,0,0])
+        self.solid.update(tetrahedra=[[0,1,2,3],[4,6,8,7],[8,6,5,7]],
+                          material_ids=[0]*3, fixed=list(range(27)))
+        self.thermal.update(generation_W_m3=[10,0,0])
+        self.patch.update(nonmatching=True, faces=[[0,2,1]], other=[[4,8,6],[8,5,6]], interior_level=1)
+        out = solve(self.job)
+        row = out["history"][0]
+        self.assertAlmostEqual(row["imbalance_J"], 0.)
+        self.assertAlmostEqual(out["overlap"]["0"]["area_m2"], .5)
+        report = row["resultants"][0]["transfer"]
+        np.testing.assert_allclose(report["a"]["force_N"], [0,0,2])
+        np.testing.assert_allclose(report["a"]["moment_Nm"], [2/3,-2/3,0], atol=1e-12)
+        for key in ("balance_N", "balance_Nm"):
+            np.testing.assert_allclose(report[key], 0, atol=1e-12)
+        # The quadratic trace must reproduce the same polynomial on either side.
+        from os_physics._quadratic_contact import interfaces
+        edges = [tuple(e) for e in out["mid_edges"]]
+        x = np.array(self.solid["nodes_m"], float)
+        *_, pos, _, a, b = interfaces(x, self.solid["tetrahedra"], edges, [self.patch], "bench")
+        coords = np.vstack((x, x[np.asarray(edges)].mean(axis=1)))
+        for side in (a,b):
+            np.testing.assert_allclose(side @ coords**2, pos**2, atol=1e-14)

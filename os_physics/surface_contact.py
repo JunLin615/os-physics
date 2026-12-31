@@ -856,6 +856,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         raise ValueError("zero overlap requires endpoint contact without clipping or pair audit")
     if np.any(params[7]) and (clip_heat or rail is not None):
         raise ValueError("gap_film requires endpoint heat with fixed pairs")
+    trace_x = np.vstack((x, x[np.asarray(edges)].mean(axis=1))) if quadratic and reports else x
     B = kron(G, eye(3), format="csr")
     ids = np.arange(B.shape[0]).reshape(-1, 3)
     if clip_normal:
@@ -1244,7 +1245,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             total["mean_relative_m"] = np.average(relative_m[select], axis=0,
                                                    weights=area[select]).tolist() if select.any() else None
             if str(i) in reports:
-                total["transfer"] = _transfer(x, G[select], nodal[select], reports[str(i)])
+                total["transfer"] = _transfer(trace_x, G[select], nodal[select], reports[str(i)])
             total.update(shear_elastic_J=float(elastic[index == i].sum()),
                          slip_work_J=float(increments[i]), cumulative_slip_work_J=float(cumulative[i]))
         history.append(dict(slip_m=slip.tolist(), slip_work_J=work.tolist(), structure=fields,

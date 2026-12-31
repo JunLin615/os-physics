@@ -1,4 +1,4 @@
-"""Consistent P2 operators for moving, matched or rigid thermal supports."""
+"""Consistent P2 operators for moving, planar paired or rigid thermal supports."""
 from itertools import combinations
 
 import numpy as np
@@ -13,36 +13,61 @@ def interfaces(x, cells, edges, patches, frame):
     from .surface_contact import _interfaces
     # Reuse exterior, orientation, partner and material checks at the vertices.
     plain = [{k:v for k,v in p.items() if k != "interior_level"} for p in patches]
-    if any(p.get("nonmatching") for p in plain):
-        raise ValueError("P2 requires matched or rigid contact")
-    _, areas, normals, params, baths, *_ = _interfaces(x, cells, plain, True, frame)
+    from .overlap import TRIANGLE_RULE
+    owner, areas, normals, params, baths, jump, _, reports = _interfaces(x, cells, plain, True, frame)
+    inverse = np.linalg.inv(TRIANGLE_RULE)
     mids = {e:i for i,e in enumerate(edges,len(x))}
     pos, weights, vertex, index = [], [], [], []
     entries = [([],[],[]), ([],[],[])]
-    start = 0
+
+    def pieces(i, patch):
+        # A P1 overlap stores three linear traces per clipped triangle.
+        # Recover barycentrics on both parent faces before evaluating P2.
+        starts = np.flatnonzero(owner == i)[::3]
+        if not patch.get("nonmatching"):
+            for j, start in enumerate(starts):
+                sides = [(patch["faces"][j], np.eye(3))]
+                if patch.get("other") is not None:
+                    sides.append((patch["other"][j], np.eye(3)))
+                yield start, sides
+            return
+        report = reports[str(i)]
+        first = set(report["a"]["nodes"])
+        for key, name in (("a", "faces"), ("b", "other")):
+            edge_ids = {mids[tuple(sorted(e))] for face in patch[name] for e in combinations(face, 2)}
+            report[key]["nodes"].extend(sorted(edge_ids))
+        for start in starts:
+            block = jump[start:start+3]
+            sides = []
+            for side, sign in ((True, 1), (False, -1)):
+                nodes = sorted({n for n in block.indices if (n in first) == side})
+                if len(nodes) != 3:
+                    raise ValueError("unresolved overlap triangle for P2")
+                sides.append((nodes, sign*inverse @ block[:, nodes].toarray()))
+            yield start, sides
+
     for i,p in enumerate(patches):
         depth = p.get("interior_level", 0)
         if type(depth) is not int or not 0 <= depth <= 5:
             raise ValueError("P2 interior_level must be an integer in [0,5]")
-        for j,face in enumerate(p["faces"]):
-            for l,w in _integration(depth):
-                shape = [*(l*(2*l-1)), *(4*a*b for a,b in combinations(l,2))]
-                for name,(rows,cols,data) in zip(("faces","other"),entries):
-                    if p.get(name) is not None:
-                        ids = p[name][j]
-                        rows.extend([len(pos)]*6)
-                        cols.extend(ids)
-                        cols.extend(mids[tuple(sorted(e))] for e in combinations(ids,2))
-                        data.extend(shape)
-                pos.append(l @ x[face])
+        for start, sides in pieces(i, p):
+            for local, w in _integration(depth):
+                for (ids, corners), (rows, cols, data) in zip(sides, entries):
+                    l = local @ corners
+                    shape = [*(l*(2*l-1)), *(4*a*b for a,b in combinations(l,2))]
+                    rows.extend([len(pos)]*6)
+                    cols.extend(ids)
+                    cols.extend(mids[tuple(sorted(e))] for e in combinations(ids,2))
+                    data.extend(shape)
+                face, corners = sides[0]
+                pos.append(local @ corners @ x[face])
                 index.append(i)
                 vertex.append(start)
                 weights.append(w*3*areas[start])
-            start += 3
     a,b = [coo_matrix((data,(rows,cols)), shape=(len(pos),len(x)+len(edges))).tocsr()
            for rows,cols,data in entries]
-    return (np.array(index), np.array(weights), normals[vertex], params[:,vertex], baths[vertex],
-            a-b, np.array(pos), {}, a, b)
+    return (np.array(index, int), np.array(weights), normals[vertex], params[:,vertex], baths[vertex],
+            a-b, np.array(pos).reshape(-1, 3), reports, a, b)
 
 
 def expansion(structure, records, size):
