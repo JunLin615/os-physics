@@ -178,3 +178,29 @@ class InstrumentCoating(unittest.TestCase):
             coat(self.face, 0, self.hit, [0, 0, 1], 1, self.law)
         with self.assertRaisesRegex(ValueError, "temperature range"):
             coat(self.face, 0, self.hit, [0, 0, -1], 1, dict(self.law, temperature_K=[290, 310]))
+
+
+class InstrumentCheckpoint(unittest.TestCase):
+    def test_resume(self):
+        import json
+        from os_physics import import_contact
+        job = examples.load("analysis/instrument_heat")
+        state = instrument.advance(job, 1)
+        self.assertEqual(state["status"], "paused")
+        checkpoint = json.loads(json.dumps(state["checkpoint"], allow_nan=False))
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            instrument.advance(job, 2, dict(checkpoint, residuals_W=[]))
+        changed = deepcopy(job)
+        changed["instrument"]["schedule"][0]["power_W"][0] += .1
+        with self.assertRaisesRegex(ValueError, "mismatched"):
+            instrument.advance(changed, 2, checkpoint)
+        result = instrument.advance(job, 10, checkpoint)
+        self.assertEqual(result["status"], "converged")
+        self.assertEqual(result["fields"], import_contact.solve(**job))
+
+    def test_exhaustion(self):
+        job = examples.load("analysis/instrument_heat")
+        job["instrument"]["max_iterations"] = 2
+        state = instrument.advance(job, 1)
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            instrument.advance(job, 1, state["checkpoint"])

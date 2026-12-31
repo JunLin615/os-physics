@@ -554,3 +554,34 @@ OS Photonics 和 Node。每次重新追迹按热态三角面计算局部角度�
 全程选相同波长，各镜指定局部偏振，不传播偏振态。反射继续追迹，
 膜吸收回热，透射离开系统。合成联算五轮，5.7 J 中透射 2.714199 J，
 回热 2.985801 J，电荷 0.970069 C，无实测。
+
+### Resume optical iterations / 光热迭代断点
+
+```python
+import json
+from os_physics import examples, instrument
+job = examples.load("workflow/instrument_coating")["inputs"]["assembly"]
+part = instrument.advance(job, 3)
+while part["status"] == "paused":
+    saved = json.dumps(part["checkpoint"], allow_nan=False)
+    part = instrument.advance(job, 4, json.loads(saved))
+print(part["fields"]["case"]["metadata"]["instrument"]["residuals_W"])
+```
+
+Supply the same JSON import_contact job and software environment on
+resume. Save the checkpoint between calls. Each call runs at most the
+specified additional full contact histories. The checksum covers the
+next interval-by-node watt array and residual history and binds them to
+the job and compiled case. It does not check software versions. Only
+converged calls return fields. The original total max_iterations still
+applies and unresolved exhaustion raises an error. This resumes between
+optical updates, with full thermal history rebuilt for each solve.
+The synthetic 3+4 run matched every uninterrupted output field in one
+environment, ending at 2.68e−10 W.
+
+断点在光热外迭代之间。每次最多增加指定次数的整段接触历程求解，
+每轮从初场重算。保存 checkpoint，恢复时使用相同的 JSON 装配输入
+和软件环境。校验涵盖下轮各段节点功率和残差历史，绑定原输入与编译
+工况，不查软件版本。只在收敛后返回场。仍受原 max_iterations 总限
+约束，耗尽未收敛即报错。同环境合成例分 3+4 轮与连续计算全部字段
+相等，末差 2.68e−10 W。

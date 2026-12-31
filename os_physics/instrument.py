@@ -1,5 +1,7 @@
 """Register planar Mech faces and solve for heating by fixed laboratory rays."""
 from importlib.metadata import version
+import hashlib
+import json
 
 import numpy as np
 
@@ -191,8 +193,55 @@ def trace_path(observations, observation, index, bundle, path, *, scene=None, ba
                 balance_error_W=incident-missed-absorbed-detected)
 
 
+class _Paused(Exception):
+    """A completed outer iteration is available for later continuation."""
+
+
+def _digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False,
+                                     separators=(",", ":")).encode()).hexdigest()
+
+
+class _Progress:
+    def __init__(self, job, iterations, checkpoint):
+        self.job = job
+        self.iterations = iterations
+        self.checkpoint = checkpoint
+
+    def start(self, case, baseline):
+        # Include compiled node order even when reordered JSON keys compare equal.
+        self.key = _digest([self.job, case])
+        if self.checkpoint is None:
+            return [], np.zeros_like(baseline)
+        state = dict(self.checkpoint)
+        checksum = state.pop("checksum", None)
+        if (checksum != _digest(state) or state.get("schema") != "instrument/1"
+                or state.get("input") != self.key):
+            raise ValueError("damaged or mismatched instrument checkpoint")
+        return list(state["residuals_W"]), np.array(state["next_power_W"], float)
+
+    def pause(self, residuals, target):
+        state = dict(schema="instrument/1", input=self.key,
+                     residuals_W=residuals, next_power_W=target.tolist())
+        raise _Paused(dict(state, checksum=_digest(state)))
+
+
+def advance(job, iterations, checkpoint=None):
+    """Run up to iterations more full contact solves from a JSON import_contact job."""
+    from . import import_contact
+    if type(iterations) is not int or iterations < 1 or not isinstance(job.get("instrument"), dict):
+        raise ValueError("give an instrument job and positive integer iterations")
+    progress = _Progress(job, iterations, checkpoint)
+    try:
+        fields = import_contact.solve(**dict(job, instrument=dict(job["instrument"], _progress=progress)))
+    except _Paused as pause:
+        return dict(status="paused", checkpoint=pause.args[0])
+    return dict(status="converged", fields=fields)
+
+
 def couple(case, surfaces, observations, *, packet, pick, observation, source, frame,
-           schedule, tolerance_W, max_iterations=20, tolerance_m=1e-9, backend="physics", path=None, scene=None):
+           schedule, tolerance_W, max_iterations=20, tolerance_m=1e-9, backend="physics", path=None, scene=None,
+           _progress=None):
     """Re-solve the complete contact path from the same initial state after each update."""
     if (frame != case["structure"]["frame"] or not isinstance(source, str) or not source.strip()
             or observation not in (observations or {}) or "times_s" not in case.get("thermal", {})
@@ -208,14 +257,19 @@ def couple(case, surfaces, observations, *, packet, pick, observation, source, f
     applied = np.zeros_like(baseline)
     dt = np.diff(case["thermal"]["times_s"])
     residuals = []
-    for iteration in range(max_iterations):
+    if _progress is not None:
+        if not isinstance(_progress, _Progress):
+            raise ValueError("use instrument.advance for checkpoints")
+        residuals, applied = _progress.start(case, baseline)
+    start = len(residuals)
+    for iteration in range(start, max_iterations):
         for step, power in zip(case["steps"], baseline+applied):
             step["extra_power_W"] = power.tolist()
         result = model(case)
         fields = observe(xyz, surfaces, result, observations if path is not None
                          else {observation: observations[observation]})
         optic = fields[observation]
-        if iteration == 0:
+        if iteration == start:
             registration = register(packet, pick, optic, tolerance_m)
         target = np.zeros_like(applied)
         records = []
@@ -251,5 +305,8 @@ def couple(case, surfaces, observations, *, packet, pick, observation, source, f
                                 optics_version=version("os-optics") if backend == "optics" else None,
                                 stages=records, residuals_W=residuals, tolerance_W=tolerance_W,
                                 applied_J=sum(r["applied_J"] for r in records))
+        if (_progress is not None and len(residuals)-start == _progress.iterations
+                and len(residuals) < max_iterations):
+            _progress.pause(residuals, target)
         applied = target
     raise ValueError(f"instrument coupling unresolved after {max_iterations} solves: {residuals[-1]} W")
