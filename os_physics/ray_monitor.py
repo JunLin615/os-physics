@@ -40,7 +40,7 @@ def _hit(nodes, reference, faces, origin, direction, axes):
                 material_point_m=material.tolist(), uv_m=(axes @ material).tolist())
 
 
-def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m,
+def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
           near, far, snapshots=None, base_response=None):
     """Project calibrated material coordinates onto two common readout axes."""
     if not all(isinstance(s, str) and s.strip() for s in (frame, source)):
@@ -52,6 +52,11 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m,
     if len(axes) != 2 or not np.allclose(np.vstack([axes, ray]) @ np.vstack([axes, ray]).T,
                                          np.eye(3), atol=1e-10, rtol=0):
         raise ValueError("axes and direction must be orthonormal")
+    if nodes_m is None:
+        if snapshots is not None or base_response is not None:
+            raise ValueError("supply only near and far observations for separate meshes")
+        return _observations(near, far, frame=frame, source=source, origin_m=origin.tolist(),
+                             direction=ray.tolist(), axes=axes.tolist(), baseline_m=baseline_m)
     reference = _xyz(nodes_m, "nodes_m")
     patches = [_faces(f, len(reference)) for f in (near, far)]
 
@@ -105,3 +110,44 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m,
     return dict(frame=frame, source=source, base_relative=base_response is not None,
                 baseline_m=baseline_m, axes=axes.tolist(),
                 direction=ray.tolist(), origin_m=origin.tolist(), reference=zero, samples=rows)
+
+
+def _observations(near, far, **calibration):
+    """Combine local face histories, keeping physical and rigid-only readings separate."""
+    frame = calibration["frame"]
+    if any(not isinstance(face, dict) or face["frame"] != frame for face in (near, far)):
+        raise ValueError("provide near and far observations in the detector frame")
+    a, b = (_xyz(face["points_m"], "points_m") for face in (near, far))
+    geometry = dict(nodes_m=np.vstack([a, b]), near=_faces(near["triangles"], len(a)),
+                    far=_faces(far["triangles"], len(b)).astype(int)+len(a))
+    if len(near["history"]) != len(far["history"]):
+        raise ValueError("align near and far observation histories")
+    actual, fitted = [], []
+    for left, right in zip(near["history"], far["history"]):
+        if (left["index"] != right["index"] or left.get("time_s") != right.get("time_s")
+                or left.get("time_s") is None):
+            raise ValueError("match observation indices and time_s")
+        motions, rigid = [], []
+        for points, row in ((a, left), (b, right)):
+            displacement = _xyz(row["displacement_m"], "displacement_m")
+            if points.shape != displacement.shape:
+                raise ValueError("match each observation to its own nodes")
+            rotation = np.asarray(row["rotation"], float)
+            shift = np.asarray(row["translation_m"], float)
+            if (rotation.shape != (3,3) or shift.shape != (3,)
+                    or not np.isfinite(rotation).all() or np.linalg.det(rotation) <= 0
+                    or not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-10, rtol=0)):
+                raise ValueError("supply a proper rotation and translation per observation")
+            rigid.append(points @ (rotation-np.eye(3)).T + shift)
+            motions.append(displacement)
+        for records, values in ((actual, motions), (fitted, rigid)):
+            records.append(dict(index=left["index"], time_s=left["time_s"],
+                                structure=dict(frame=frame, displacement_m=np.vstack(values))))
+    output = solve(**calibration, **geometry, snapshots=actual)
+    comparison = solve(**calibration, **geometry, snapshots=fitted)
+    for row, fit in zip(output["samples"], comparison["samples"]):
+        row["rigid_reading_rad"] = fit["reading_rad"]
+        row["shape_contribution_rad"] = None
+        if row["detected"] and fit["detected"]:
+            row["shape_contribution_rad"] = (np.array(row["reading_rad"])-fit["reading_rad"]).tolist()
+    return output

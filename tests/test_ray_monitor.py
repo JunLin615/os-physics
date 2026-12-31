@@ -59,3 +59,31 @@ class RayMonitor(unittest.TestCase):
                 self.last()
             self.state.pop(key)
             self.state["frame"] = "bench"
+
+    def test_separate_meshes(self):
+        case = self.case
+        nodes = case.pop("nodes_m")
+        states = case.pop("snapshots")
+        for name, start in (("near", 0), ("far", 3)):
+            history = []
+            for snap in states:
+                d = snap["structure"]["displacement_m"][start:start+3]
+                history.append(dict(index=snap["index"], time_s=snap["time_s"],
+                                    displacement_m=d, rotation=np.eye(3).tolist(),
+                                    translation_m=d[0]))
+            case[name] = dict(frame="bench", points_m=nodes[start:start+3],
+                              triangles=[[0,1,2]], history=history)
+        row = self.last()
+        np.testing.assert_allclose(row["rigid_reading_rad"], np.arctan([-1e-4,2e-4]))
+        np.testing.assert_allclose(row["shape_contribution_rad"], 0, atol=1e-15)
+        case["far"]["history"][0]["time_s"] = 1
+        with self.assertRaisesRegex(ValueError, "time_s"):
+            self.last()
+
+    def test_contact_monitor(self):
+        rows = examples.solve("workflow/contact_monitor")["steps"]["detector"]["fields"]["samples"]
+        self.assertEqual([r["time_s"] for r in rows], [1,3,10])
+        row = rows[1]
+        self.assertGreater(abs(row["shape_contribution_rad"][0]), 8e-6)
+        np.testing.assert_allclose(np.array(row["shape_contribution_rad"])+row["rigid_reading_rad"],
+                                   row["reading_rad"])

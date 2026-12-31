@@ -42,6 +42,7 @@ def _entries():
     yield "workflow/assembly", studies/"assembly_workflow.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
+    yield "workflow/contact_monitor", studies/"contact_detector.json", "workflow", None
     yield "workflow/scan_monitor", studies/"scan_detector.json", "workflow", None
     yield "workflow/vibration_monitor", studies/"dynamic_detector.json", "workflow", None
     yield "workflow/scan", studies/"scan.json", "workflow", None
@@ -65,6 +66,12 @@ def _lookup(name):
     for key, path, mode, analysis in _entries():
         if key == name:
             data = loads(path.read_text(encoding="utf8"))
+            if key == "workflow/contact_monitor":
+                assembly = load("analysis/tie_pulse")
+                assembly["materials"]["pad"]["alpha_per_K"] = 2e-5
+                assembly["observations"]["reference"] = dict(face=["cold", "mount"], datum=["hot", "joint"])
+                data = dict(source=data["case"]["source"], inputs=dict(assembly=assembly), steps=[
+                    dict(name="mount", analysis="import_contact", case="inputs/assembly"), data])
             if key == "workflow/scan_monitor":
                 job = load("workflow/scan")
                 job["steps"].append(data)
