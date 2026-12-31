@@ -28,7 +28,10 @@ def properties(pipe, *, cell_kg, pressure_Pa, gas_K, gas_R_J_kgK, gamma):
     volume = _volume(pipe)
     m = _mass(cell_kg, pipe["cells"])
     gas_K = np.asarray(gas_K, float)
-    if not (0 < pressure_Pa < np.inf and gas_K.shape in ((), (len(m),))
+    pressure_Pa = np.asarray(pressure_Pa, float)
+    if not (pressure_Pa.shape in ((), (len(m),))
+            and np.all((0 < pressure_Pa) & np.isfinite(pressure_Pa))
+            and gas_K.shape in ((), (len(m),))
             and np.all((0 < gas_K) & np.isfinite(gas_K))
             and 0 < gas_R_J_kgK < np.inf and 1 < gamma < np.inf):
         raise ValueError("invalid gas reference state")
