@@ -688,3 +688,39 @@ speed_bound_m 按单位试步比例计，turn 为可分辨的速率极小点。
 11.056、28.945 ms 左右进出，窄角擦边在 11.617、13.384 ms 左右进出，
 原弦线规则在相同比例 1 均漏检。事件已检出不保证滑功收敛，
 转向四档滑功仍有上列偏差，保留 #2683。
+
+### Follow the rotating projection / 跟踪转动投影面
+
+In the preceding event example set `sweep_curve="bisector"` alongside
+`sweep_fraction`. Keep the same quadratic trial. This option follows the
+instantaneous bisector of the two face normals. For each opposite vertex
+and edge, form the scalar triple products p and q of the edge, vertex
+offset and each unnormalized normal A and B. Projected incidence requires
+p²|B|² − q²|A|² = 0. The polynomials have degree at most 24. Interpolate
+in a Chebyshev basis, split on candidate real roots and check all six
+oriented edges at interval midpoints. Include individual triple roots
+for parallel faces. Squaring can introduce extra cuts, so join adjacent
+overlap intervals. See `sweep_trials` before event bisection. Continued
+commands retain the projection option.
+
+Run `python -m unittest test_pulse_bisector` with tests on PYTHONPATH.
+For two parallel unit triangles with slope s = 0.2 (2x² − 1), x from
+−1 to 1 and horizontal offset 1.01 m, projection gives overlap for
+1+s² > 1.01. Four roots separate three windows. A second case with one
+turning face uses the half-angle formula independently. These are
+kinematic checks. The full synthetic reversal still brackets two events.
+The root computation is floating point and can miss nearly coincident
+or poorly scaled roots. Require nondegenerate, mildly deformed patches
+with consistent normal orientation throughout the trial. Overlap alone
+cannot establish normal closure. Refine steps and check heat and work
+independently. Earlier discrepancies including #2683 remain open.
+
+上例改用 `sweep_curve="bisector"` 并保留行程比例。二次轨迹上按两面
+当前法向角平分面投影。对每个边和对侧顶点，用两面未归一化法向各取
+一次混合积，消去归一化分母后得至多 24 次多项式。切比雪夫插值求根，
+平行面另取各混合积的根。按候选根分段，在中点核对六条有向边，合并
+相邻重叠窗。续算保留此选项。上列合成几何检验中，平行面出现四个根及
+三个窗口，单面转动另用半角公式核验。完整转向例仍捕获两次事件。
+浮点求根可能错过近重根或尺度相差悬殊的根。限全程法向定向一致、
+轻微形变且不退化的面片。投影交叠不能保证法向闭合，须分别细化步长并
+核对热量和功，保留 #2683。

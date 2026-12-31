@@ -283,7 +283,7 @@ def _positive_windows(p, control, q):
     return [(max(0., x), min(1., y)) for x,y in spans if y >= 0. and x <= 1.]
 
 
-def curve_candidates(patches, start, end, endpoint_step, fraction, resolution):
+def curve_candidates(patches, start, end, endpoint_step, fraction, resolution, moving=False):
     """Projected quadratic bounds matching both endpoint velocities of a midpoint step."""
     control = end-.5*endpoint_step
     candidates, limit = [], 1.
@@ -297,16 +297,20 @@ def curve_candidates(patches, start, end, endpoint_step, fraction, resolution):
                 axes = np.cross(n, np.vstack(edges))
                 delta = np.array([(x[left,None]-x[right]).reshape(-1,3)
                                   for x in (start, control, end)])
-                # Nonnegative Bernstein weights let us move the maximum
-                # over vertex pairs inside the sum for an upper bound.
-                spans = [(0., 1.)]
-                for axis in np.vstack((axes,-axes)):
-                    support = (delta @ axis).max(axis=1)
-                    windows = _positive_windows(*support)
-                    spans = [(max(x,u), min(y,v)) for x,y in spans for u,v in windows
-                             if max(x,u) <= min(y,v)]
-                    if not spans:
-                        break
+                if moving:
+                    from ._pulse_bisector import windows
+                    spans = windows(*(x[[left,right]] for x in (start,control,end)))
+                else:
+                    # Nonnegative Bernstein weights let us move the maximum
+                    # over vertex pairs inside the sum for an upper bound.
+                    spans = [(0., 1.)]
+                    for axis in np.vstack((axes,-axes)):
+                        support = (delta @ axis).max(axis=1)
+                        windows = _positive_windows(*support)
+                        spans = [(max(x,u), min(y,v)) for x,y in spans for u,v in windows
+                                 if max(x,u) <= min(y,v)]
+                        if not spans:
+                            break
                 if not spans:
                     continue
                 altitude = min(np.linalg.norm(np.cross(e[0],e[1]))/

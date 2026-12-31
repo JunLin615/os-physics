@@ -760,8 +760,9 @@ def to_event(*, segment, tolerance_s, **case):
     segment = dict(segment)
     fraction = None
     curved = "sweep_curve" in segment
-    if curved and (segment.pop("sweep_curve") != "quadratic" or "sweep_fraction" not in segment):
-        raise ValueError("use quadratic sweep_curve with sweep_fraction")
+    curve = segment.pop("sweep_curve", None)
+    if curved and (curve not in ("quadratic", "bisector") or "sweep_fraction" not in segment):
+        raise ValueError("use quadratic or bisector sweep_curve with sweep_fraction")
     if "sweep_fraction" in segment:
         from ._pulse_area import chord_candidates
         fraction = _number(segment.pop("sweep_fraction"), "sweep_fraction", True)
@@ -782,7 +783,8 @@ def to_event(*, segment, tolerance_s, **case):
         if curved:
             from ._pulse_area import curve_candidates
             candidates, limit = curve_candidates(case["preload"]["patches"], start, end,
-                                                  right*np.asarray(row["velocity_m_s"]), fraction, tolerance/right)
+                                                  right*np.asarray(row["velocity_m_s"]), fraction, tolerance/right,
+                                                  moving=curve == "bisector")
         else:
             candidates, limit = chord_candidates(case["preload"]["patches"], start, end, fraction)
         trials.append(dict(dt_s=right,candidates=candidates))
@@ -796,7 +798,7 @@ def to_event(*, segment, tolerance_s, **case):
         if fraction is not None:
             segment["sweep_fraction"] = fraction
             if curved:
-                segment["sweep_curve"] = "quadratic"
+                segment["sweep_curve"] = curve
             result["steps"][0]["stops"]["sweep_trials"] = trials
         return dict(result=result, remaining=dict(segment, dt_s=remaining) if remaining else None,
                     bracket_s=bracket, **(dict(advanced_s=right) if fraction is not None else {}))
