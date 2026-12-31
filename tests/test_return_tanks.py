@@ -55,6 +55,54 @@ class ReturnTank(unittest.TestCase):
             self.assertAlmostEqual(record["supply_K"], expected)
             old = expected
 
+    def test_two_tanks_reverse_and_global_energy(self):
+        self.specs["split"] = dict(initial_K=295., capacity_J_K=.75)
+        for branch in self.branches[1:]:
+            branch.update(a="tank", b="split",
+                          pump=dict(head_Pa=[0., 0., 200., 0.], curve_Pa_s2_m6=0.))
+        out = self.run_loop()
+        history = out["return_tanks"]
+        previous = [301., 295.]
+        for j, row in enumerate(out["layer"]["result"]["history"]):
+            streams = row["coolant_streams"]
+            records = [history[n][j] for n in ("tank", "split")]
+            feeds = [[], []] if j == 1 else ([[0], [1, 2]] if j == 2 else [[1, 2], [0]])
+            for k, (r, indices) in enumerate(zip(records, feeds)):
+                self.assertEqual(r["return_branches"], indices)
+                self.assertAlmostEqual(r["imbalance_J"], 0.)
+                if indices:
+                    a, b, c = [stream["outlet_K"] for stream in streams]
+                    mixed = a if indices == [0] else (b + 2*c)/3
+                    self.assertAlmostEqual(r["return_K"], mixed)
+                    for i in indices:
+                        self.assertAlmostEqual(streams[i]["inlet_K"], records[1-k]["supply_K"])
+                else:
+                    self.assertIsNone(r["return_K"])
+            hot, cold = [r["supply_K"] for r in records]
+            storage = 2*(hot-previous[0]) + .75*(cold-previous[1])
+            self.assertAlmostEqual(storage + .2*(hot-291.), sum(s["heat_out_W"] for s in streams))
+            previous = [hot, cold]
+        # Moving only the gauge leaves the two physical tanks unchanged.
+        self.ports = {"split": {"pressure_Pa": 500.}}
+        again = self.run_loop()["return_tanks"]
+        for node, rows in history.items():
+            for before, after in zip(rows, again[node]):
+                self.assertAlmostEqual(before["supply_K"], after["supply_K"])
+
+    def test_storage_away_from_gauge(self):
+        self.specs["split"] = self.specs.pop("tank")
+        out = self.run_loop()
+        a, b, c = out["layer"]["result"]["history"][0]["coolant_streams"]
+        self.assertAlmostEqual(a["inlet_K"], (b["outlet_K"]+2*c["outlet_K"])/3)
+        self.assertAlmostEqual(b["inlet_K"], out["return_tanks"]["split"][0]["supply_K"])
+        self.ports["tank"]["temperature_K"] = 300.
+        with self.assertRaisesRegex(ValueError, "closed gauge"):
+            self.run_loop()
+        self.ports["tank"].pop("temperature_K")
+        self.specs["typo"] = self.specs.pop("split")
+        with self.assertRaisesRegex(ValueError, "closed gauge"):
+            self.run_loop()
+
     def test_variable_resistance_and_substeps(self):
         self.job.update(carry_friction=True, travel_substeps=2,
                         travel_m=[{"cap": [x, 0.]} for x in (0., .001, .002, .001)])
