@@ -1150,6 +1150,8 @@ test_solid_stop 合成两平行面间发出 3 W，逸出 1 W，首面吸热 0.5 
 
 ### Padded vector diffraction / 补零矢量衍射
 
+[Angular sampling and energy / 角谱采样与能量](angular_audit.md)
+
 In the Node example above, use this stage with finite=True.
 
 ```python
