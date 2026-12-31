@@ -88,6 +88,8 @@ def receive(root, rows, packet, source, spec, station, poses, waves, wavelength,
         fields = ["input_W"]
         if "thermal_split" in model:
             fields.extend(["temperature_K","mid_edges","mid_temperature_K"])
+            if "matched_bulk" in spec:
+                fields.append("structural_mean_K")
         return key,db.restore(root,dict(selection=manifest["selection"],
             max_vertex_error_m=manifest["max_vertex_error_m"],
             thermal={k:manifest["thermal"][k] for k in fields}))
@@ -226,6 +228,10 @@ def receive(root, rows, packet, source, spec, station, poses, waves, wavelength,
         report["solution_key"] = solution_key
         report["solution"] = dict(selection=solution["selection"],
                                   max_vertex_error_m=solution["max_vertex_error_m"])
+    if "matched_bulk" in spec:
+        from . import relay_bulk
+        report["matched_bulk"] = relay_bulk.index(spec["matched_bulk"],mesh,
+                                                 solution["thermal"]["structural_mean_K"],thermal["reference_K"])
     if depth:
         report["rear_chart"] = dict(origin_m=charts[1][0].tolist(),u=axes[0].tolist(),
             v=(-axes[1]).tolist(),reverse_rows=True,depth_m=depth)

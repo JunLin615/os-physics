@@ -20,9 +20,9 @@ def _hash(path):
 
 def kernel():
     from os_photonics import aperture_path, finite_aperture
-    from . import thermal_relay, relay_receiver, pupil_heat
+    from . import thermal_relay, relay_receiver, relay_bulk, pupil_heat
     return _digest([_hash(Path(path)) for path in (
-        __file__, thermal_relay.__file__, relay_receiver.__file__, pupil_heat.__file__, aperture_path.__file__, finite_aperture.__file__)])
+        __file__, thermal_relay.__file__, relay_bulk.__file__, relay_receiver.__file__, pupil_heat.__file__, aperture_path.__file__, finite_aperture.__file__)])
 
 
 def _dtype(components):
