@@ -75,3 +75,24 @@ class Continuation(TestCase):
             self.assertEqual(result["continuation"]["completed_cycles"],5)
             self.assertEqual(result, bench.journal(root+"/run",resume=True,**kw))
             self.assertEqual(result, bench.solve(**job))
+
+    def test_rolling(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import posts, field_store
+        job = dict(posts.periodic(),cycles=3,max_extra_cycles=0)
+        with TemporaryDirectory() as root:
+            path = root+"/run"
+            report = bench.journal(path,source="synthetic",revision="v1",**job)
+            with patch.object(field_store,"_read_step",wraps=field_store._read_step) as read:
+                recent = bench.rolling(path,2)
+                self.assertEqual(read.call_count,2*(len(job["assembly"]["stages"])-1))
+            for row,full in zip(recent["rows"],report["repetition"]["rows"][1:],strict=True):
+                for key in ("cycle","end_s","input_J","slip_work_J"):
+                    self.assertEqual(row[key],full[key])
+            self.assertGreater(recent["statistics"]["sampled_core_peak_K"]["mean"],0)
+            self.assertEqual(bench.rolling(path,1,through=2)["rows"],recent["rows"][:1])
+            with open(path+"/step-000000001/row.json","a") as f:
+                f.write(" ")
+            self.assertEqual(bench.rolling(path,2),recent)
+            with self.assertRaisesRegex(ValueError,"checksum"):
+                bench.rolling(path,3)

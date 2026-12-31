@@ -153,6 +153,72 @@ def journal(directory, *, revision, source, resume=False, **job):
     return result
 
 
+def rolling(directory, window, *, through=None):
+    """Read a moving window of complete nominal cycles from a bench journal."""
+    from pathlib import Path
+    from . import field_store as store, project
+
+    root = Path(directory)
+    record = root/"case.json"
+    spec = project.loads(record.read_text(encoding="utf8"))
+    if spec["format"] != "os-physics/journal-1" or spec["case"].get("analysis") != "bench":
+        raise ValueError("give a bench journal")
+    key = store._digest(record)
+    job = spec["case"]["job"]
+    seat = job.get("seating_steps",1)
+    clock = job["assembly"]["thermal"]["times_s"]
+    offsets = [t-clock[seat] for t in clock[seat+1:]]
+    width = len(offsets)
+    nominal = job.get("cycles",1)
+    def path(index):
+        return root/f"step-{index:09d}"
+
+    if through is None:
+        # Committed steps form a prefix under the single writer.
+        lo, hi = 0, nominal
+        while lo<hi:
+            mid = (lo+hi+1)//2
+            if path(seat+width*mid-1).is_dir():
+                lo = mid
+            else:
+                hi = mid-1
+        through = lo
+    if (type(window) is not int or type(through) is not int or
+            not 1 <= window <= through <= nominal):
+        raise ValueError("select a complete window within nominal cycles")
+    rows = []
+    first = through-window+1
+    base = clock[seat]
+    for cycle in range(1,through+1):
+        if cycle >= first:
+            work = energy = peak = 0.
+            core = None
+            for j,offset in enumerate(offsets):
+                step = path(seat+(cycle-1)*width+j)
+                if not step.is_dir():
+                    raise ValueError("missing step in selected cycles")
+                row = store._read_step(step,key)
+                expected = clock[seat+1+j] if cycle==1 else base+offset
+                if row["time_s"] != expected:
+                    raise ValueError("bench clock changed")
+                work += sum(row["slip_work_J"])
+                energy += row["input_J"]
+                peak = max(peak,max(row["temperature_K"]))
+                for tie in row.get("tie_cores",[]):
+                    core = max(core or 0.,tie["core_K"])
+            rows.append(dict(cycle=cycle,end_s=row["time_s"],input_J=energy,slip_work_J=work,
+                             sampled_peak_K=peak,sampled_core_peak_K=core))
+        base = clock[-1] if cycle==1 else base+offsets[-1]
+    stats = {}
+    for name in ("input_J","slip_work_J","sampled_peak_K","sampled_core_peak_K"):
+        values = [r[name] for r in rows if r[name] is not None]
+        if values:
+            stats[name] = dict(mean=float(np.mean(values)), maximum=max(values),
+                               population_std=float(np.std(values)))
+    return dict(rows=rows, statistics=stats, source=spec["source"], revision=spec["revision"],
+                frame=spec["frame"], nominal_cycles=nominal)
+
+
 def _record(case, log, history):
     """Recover the requested range and advance only its unfinished suffix."""
     args = {k:v for k,v in case.items() if k not in ("kind","metadata")}
