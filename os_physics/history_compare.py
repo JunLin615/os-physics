@@ -64,7 +64,8 @@ def _lines(stream, cursor):
         yield project.loads(line.decode("utf8"))
 
 
-def _source(stack, path, cursor):
+def _source(stack, path, cursor, through_index):
+    restart = None
     path = Path(path)
     if path.is_dir():
         record = path/"case.json"
@@ -98,6 +99,11 @@ def _source(stack, path, cursor):
         count,last = db.execute("SELECT count(*),max(i) FROM results").fetchone()
         if count and last != count-1:
             raise ValueError("missing pulse results")
+        if through_index is not None:
+            if (type(through_index)!=int or not 0<=through_index<count
+                    or spec["analysis"]!="follower_stream"):
+                raise ValueError("select a committed follower_stream index")
+            count = through_index+1
         rows = _steps(db, spec, key, cursor, count)
         base = spec["base"]
         model = base.get("model", base)
@@ -108,14 +114,17 @@ def _source(stack, path, cursor):
                 raise ValueError("hot_etalon comparison needs a registered backing frame")
         frame = model["frame"]
         analysis = spec["analysis"]
-        state = base.get("restart") or {}
+        restart = base.get("restart")
+        state = restart or {}
         start = state.get("state", state).get("time_s", 0.)
+    if through_index is not None and analysis!="follower_stream":
+        raise ValueError("through_index needs a follower_stream journal")
     stamp = [str(path.resolve()),path.stat().st_mtime_ns,count,key]
     if cursor.setdefault("stamp",stamp) != stamp:
         raise ValueError("journal changed since checkpoint")
     info = dict(source=spec["source"], revision=spec["revision"], frame=frame,
                 analysis=analysis, journal_sha256=key)
-    return rows, model, start, info, spec.get("fields", {})
+    return rows, model, start, info, spec.get("fields", {}), restart
 
 
 def _lookup(row, path):
@@ -223,6 +232,8 @@ def _segments(rows, sample, info, start, gates, kind, offset, masks, gap, reset,
         info["missing"] += int(y is None)
         info.setdefault("first_s", t if last is None else last)
         info["last_s"] = t
+        if "through_index" in info:
+            info["branch_value"] = None if y is None else y.tolist()
         if y is not None and info.setdefault("components",len(y)) != len(y):
             raise ValueError("variable probe dimension")
         if reset:
@@ -257,7 +268,8 @@ def _segments(rows, sample, info, start, gates, kind, offset, masks, gap, reset,
 
 def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_m=None,
            location=None, offset_s=0., mask=None, max_gap_s=None, reset=None,
-           body=None, mids=None, edges=None):
+           body=None, mids=None, edges=None, through_index=None, from_restart=False,
+           expected_journal=None):
     masks = [] if mask is None else mask if isinstance(mask,list) else [mask]
     if any(not isinstance(k,str) or not k for k in masks):
         raise ValueError("give mask paths")
@@ -268,7 +280,14 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
         raise ValueError("check kind, field, unit and site")
     if max_gap_s is not None and _number(max_gap_s) <= 0:
         raise ValueError("positive max_gap_s required")
-    rows, model, start, info, fields = _source(stack, path, state)
+    rows, model, start, info, fields, restart = _source(stack, path, state, through_index)
+    if expected_journal is not None and info["journal_sha256"]!=expected_journal:
+        raise ValueError("different branch journal")
+    if through_index is not None:
+        info["through_index"] = through_index
+    if from_restart and (not restart or body is None or kind!="point" or mask is not None or
+                         field not in ("temperature_K","displacement_m","current_m") or location!="nodes"):
+        raise ValueError("restart needs an unmasked follower nodal point")
     units = dict(temperature_K="K", relative_m="m", inertial_m="m", stress_Pa="Pa",
                  total_stress_Pa="Pa", velocity_m_s="m/s", support_N="N")
     units.update(displacement_m="m",current_m="m")
@@ -289,7 +308,19 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
         from . import gmsh
         if info["analysis"] not in ("follower_stream","follower_solid") or point_m is None:
             raise ValueError("use body for follower material probes")
-        model = gmsh.read(**model["bodies"][body]["mesh"])
+        meshes = model["bodies"]
+        model = gmsh.read(**meshes[body]["mesh"])
+        if from_restart and "info" not in state:
+            offset = sum(len(gmsh.read(**meshes[k]["mesh"])["nodes_m"]) for k in meshes if k<body)
+            ids = slice(offset,offset+len(model["nodes_m"]))
+            if field=="current_m":
+                pose = restart["poses"][body]
+                u = np.asarray(restart["displacement_m"][ids])
+                values = ((model["nodes_m"]+u) @ np.asarray(pose["rotation"]).T
+                          + pose["translation_m"]).tolist()
+            else:
+                values = restart[field][ids]
+            initial_row = dict(bodies={body:{field:values}})
         info["body"] = body
         field = "bodies/"+body+"/"+field
     if info["analysis"] == "hot_etalon" and point_m is not None:
@@ -305,6 +336,10 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
             if location=="p2" and edges is None:
                 edges = "structure/mid_edges"
     sample = _probe(model, field, point_m, location, info, mids, edges)
+    if from_restart and "info" not in state:
+        initial = sample(initial_row)
+        state["prev"] = initial.tolist()
+        info.update(restart_value=initial.tolist(),restart_s=start+offset_s)
     info.update(samples=0,missing=0,excluded=0,resets=0,reset=reset)
     info = state.setdefault("info",info)
     return _segments(rows,sample,info,start,gates,kind,_number(offset_s),masks,max_gap_s,
@@ -320,7 +355,8 @@ def _chain(stack,gates,state,side):
     base = {k:v for k,v in side.items() if k!="parts"}
     sources = []
     for i,part in enumerate(parts):
-        if set(part)-{"path","body","offset_s","field","location","mids","edges"}:
+        if set(part)-{"path","body","offset_s","field","location","mids","edges","through_index",
+                      "from_restart","expected_journal"}:
             raise ValueError("keep probe identity across edits")
         sources.append(_trace(stack,gates,state.setdefault(str(i),{}),**dict(base,**part)))
     frame = sources[0][1]["frame"]
@@ -344,6 +380,12 @@ def _chain(stack,gates,state,side):
                 raise ValueError("variable probe dimension across edits")
         for key in ("samples","missing","excluded","resets"):
             summary[key] = sum(info[key] for _,info in sources)
+        summary["jumps"] = []
+        for (_,a),(_,b) in zip(sources,sources[1:]):
+            if "restart_s" in b and "branch_value" in a and a["last_s"]==b["restart_s"]:
+                u,v = a["branch_value"],b["restart_value"]
+                summary["jumps"].append(dict(time_s=b["restart_s"],before=u,after=v,
+                    difference=None if u is None else (np.asarray(v)-u).tolist()))
     return sequence(),summary
 
 
@@ -442,6 +484,29 @@ def compare(left, right, *, gates=(), budget=None, checkpoint=None):
         report = dict(complete=True,left=a,right=b,gates=pairs,signal="point" if point else "rate",**result)
         json.dumps(report,allow_nan=False)
         return report
+
+
+def branch_probe(before, after, index, *, body, point_m, field, site, edit=None):
+    """Recompute a tracked transfer and bind both sides of a surviving material probe."""
+    from . import follower_remesh
+    if field not in ("temperature_K","displacement_m","current_m"):
+        raise ValueError("choose a nodal temperature, displacement or placed coordinate")
+    with segment_store._open(after) as db:
+        spec,key = segment_store._header(db)
+    base = spec["base"]
+    if spec["analysis"]!="follower_stream" or not base.get("restart"):
+        raise ValueError("expected a restarted follower_stream")
+    if edit is not None and (body not in edit["old_material"] or
+                             edit["old_material"][body]!=edit["new_material"].get(body)):
+        raise ValueError("material was removed or replaced")
+    result = follower_remesh.from_archive(before,index,rebuilt=base["geometry"],edit=edit)
+    if _hash(result["job"])!=_hash(base):
+        raise ValueError("restart differs from the reconstructed branch")
+    return dict(parts=[dict(path=str(before),through_index=index,
+                            expected_journal=result["archive"]["journal_sha256"]),
+                       dict(path=str(after),from_restart=True,expected_journal=key)],
+                body=body,point_m=point_m,field=field,site=site,location="nodes",
+                unit="K" if field=="temperature_K" else "m")
 
 
 def batch(jobs, *, budget, checkpoint=None):

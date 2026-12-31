@@ -152,3 +152,33 @@ class Histories(unittest.TestCase):
         self.assertEqual(self.resumed(dict(left=a,right=a))["compared_s"],1)
         with self.assertRaisesRegex(ValueError,"ambiguous"):
             hc.compare(dict(a,point_m=[.25,.25,0]),a)
+
+    def test_branch(self):
+        from test_follower_edit import setup
+        from os_physics import follower_remesh
+        job,steps,rebuilt,edit = setup()
+        rebuilt["bodies"]["shoe"]["mesh"]["placement"] = dict(
+            axes=[[1,0,0],[0,1,0],[0,0,1]],origin_m=[.005,0,0],local_frame="block")
+        old,new = self.root/"old.db",self.root/"new.db"
+        kw = dict(source="synthetic",analysis="follower_stream",revision="test")
+        segment_store.create(old,dict(job,steps=steps[:3]),**kw)
+        segment_store.advance(old,revision="test")
+        branch = follower_remesh.from_archive(old,1,rebuilt=rebuilt,edit=edit)
+        segment_store.create(new,dict(branch["job"],steps=[steps[1]]),**kw)
+        segment_store.advance(new,revision="test")
+        for field in ("current_m","temperature_K","displacement_m"):
+            a = hc.branch_probe(old,new,1,body="shoe",field=field,point_m=[.0075,.005,.015],
+                                site="inside",edit=edit)
+            report = self.resumed(dict(left=a,right=a))
+            self.assertEqual(report["compared_s"],2)
+            self.assertEqual(report["left"]["parts"][1]["restart_s"],2)
+            self.assertEqual(report["left"]["samples"],3)
+            jump, = report["left"]["jumps"]
+            self.assertEqual(jump["time_s"],2)
+            if field=="current_m":
+                self.assertLess(max(map(abs,jump["difference"])),1e-14)
+            self.assertEqual(report["rms"],0.)
+        edit["new_material"]["shoe"] = "Cu"
+        with self.assertRaisesRegex(ValueError,"replaced"):
+            hc.branch_probe(old,new,1,body="shoe",field=field,point_m=[.0075,.005,.015],
+                            site="inside",edit=edit)
