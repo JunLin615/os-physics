@@ -91,7 +91,8 @@ def _tangents(samples, parts, skins, search, n):
         law = search[a][b]
         nodes.append(np.r_[skins[a]["rows"][s["face"]]+parts[a]["start"],
                            skins[b]["rows"][j]+parts[b]["start"]])
-        weights.append(np.r_[TRIANGLE_RULE[s["quadrature"]%3], -np.array(s["target_shape"])])
+        shape = s.get("source_shape",TRIANGLE_RULE[s["quadrature"]%3])
+        weights.append(np.r_[shape, -np.array(s["target_shape"])])
         def direction(d):
             return np.repeat([d @ parts[a]["R"], d @ parts[b]["R"]], 3, axis=0)
         directions.append(direction(skins[b]["n"][j]))

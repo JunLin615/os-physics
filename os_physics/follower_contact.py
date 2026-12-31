@@ -66,14 +66,24 @@ def _lanes(options):
     return [(1.,options)]
 
 
-def _step(skins, search, previous, *, friction=None):
+def _step(skins, search, previous, *, friction=None, split=False):
+    if type(split) is not bool or split and any(
+            law.get("competition")!="minimum_gap" or "friction" in law
+            for options in search.values() for law in options.values()):
+        raise ValueError("split requires frictionless minimum_gap pairs")
     samples, active = [], {}
     for source, options in search.items():
         left = skins[source]
         for lane,(fraction,subset) in enumerate(_lanes(options)):
             for i, tri in enumerate(left["tri"]):
-                area = float(left["area"][i]*fraction/3)
-                for q,w in enumerate(TRIANGLE_RULE):
+                if split:
+                    from ._contact_envelope import quadrature
+                    rule = quadrature(tri,left["n"][i],skins,subset)
+                else:
+                    rule = ((w,1/3) for w in TRIANGLE_RULE)
+                for q,(w,weight) in enumerate(rule):
+                    area = float(left["area"][i]*fraction*weight if split
+                                 else left["area"][i]*fraction/3)
                     q += 3*lane
                     point = w @ tri
                     hit = _nearest(point,left["n"][i],skins,subset)
@@ -83,6 +93,8 @@ def _step(skins, search, previous, *, friction=None):
                     sample = dict(source=source,face=i,quadrature=q,area_m2=area,
                                   point_m=point.tolist(),target=partner,candidates=0,
                                   changed_body=key in previous and previous[key] != partner)
+                    if split:
+                        sample.update(source_shape=w.tolist(),changed_body=None)
                     if "area_fraction" in next(iter(subset.values())):
                         sample.update(area_fraction=fraction, assigned_target=next(iter(subset)),
                                       local_quadrature=q%3)
@@ -130,7 +142,7 @@ def _step(skins, search, previous, *, friction=None):
                 closed_m2=sum(s["area_m2"] for s in samples if s.get("gap_m",np.inf)<=0)),active
 
 
-def solve(*, frame, bodies, pairs, steps):
+def solve(*, frame, bodies, pairs, steps, split=False):
     """Recompute closest admissible orthogonal projections at each supplied configuration."""
     if (not isinstance(frame,str) or not frame.strip() or not bodies or not pairs or not steps
             or any(not isinstance(k,str) or not k.strip() for k in bodies)):
@@ -146,7 +158,7 @@ def solve(*, frame, bodies, pairs, steps):
         if counts is not None and lengths != counts:
             raise ValueError("keep nodal identities across steps")
         counts = lengths
-        result, previous = _step(skins,search,previous)
+        result, previous = _step(skins,search,previous,split=split)
         history.append(result)
     return dict(frame=frame,history=history)
 
