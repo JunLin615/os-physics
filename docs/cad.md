@@ -672,3 +672,5 @@ registration，实例 ID 不可重复。身份或几何不符则不签发可执�
 需自行核查外部标识来源，不能从 STEP 自动识别编辑历史或证明标识真实。
 载荷数值与历程仍须审核。合成 test_persistent_roles 中顶面 1 W 与 10 kPa
 在改名增高后得峰温 303.75 K、支反力 0.16 N。同名互换 ID 会被拒绝。
+
+[Shared curved STEP bands / 多体共用曲面分带](cad_shared.md)
