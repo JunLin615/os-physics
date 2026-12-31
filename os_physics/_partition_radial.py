@@ -188,10 +188,11 @@ def _exchange(atlas,tables,routes):
     from .overlap import _clip
     if not isinstance(routes,list):
         raise ValueError("list directed radial exchange pairs")
-    targets = {k:[k] for k in atlas["centers_m"]}
+    targets = {k:([k] if k in tables[1] else []) for k in atlas["centers_m"]}
     for pair in routes:
         if (not isinstance(pair,list) or len(pair)!=2
-                or not all(isinstance(k,str) and k in targets for k in pair)
+                or not all(isinstance(k,str) for k in pair)
+                or pair[0] not in targets or pair[1] not in tables[1]
                 or pair[1] in targets[pair[0]]):
             raise ValueError("give distinct directed radial exchange pairs")
         targets[pair[0]].append(pair[1])
@@ -221,6 +222,68 @@ def _exchange(atlas,tables,routes):
     atlas["exchange"] = routes
 
 
+def _remesh(left,old,new,request):
+    """Route old kernels to independently numbered receiver triangles."""
+    from .overlap import _array
+
+    limit = float(_array(request["max_travel_m"],(),"max_travel_m"))
+    if limit<=0:
+        raise ValueError("give positive max_travel_m")
+    if "before" in request:
+        tags = request["before"]
+        supplied = request.get("centers_m",{})
+        if not isinstance(supplied,dict) or set(supplied)-set(tags):
+            raise ValueError("give centers for donor groups")
+    else:
+        if "centers_m" in request:
+            raise ValueError("name donor groups with centers")
+        tags,_,supplied = _partition(left,old,[],[])
+    sources = {}
+    for key,f in zip(tags,old,strict=True):
+        sources.setdefault(key,[]).append(f)
+    prefix = "receiver:"
+    while any(k.startswith(prefix) for k in sources):
+        prefix = "_"+prefix
+    names = [prefix+str(i) for i in range(len(new))]
+    targets = {k:[f] for k,f in zip(names,new,strict=True)}
+    centers,routes,bounds = {},[],[]
+    for k,faces in sources.items():
+        tri,normals = zip(*[(f[2],f[3]) for f in faces])
+        c = (_array(supplied[k],(3,),"radial center") if k in supplied
+             else np.asarray(kernel(tri,normals)))
+        validate(tri,normals,c)
+        centers[k] = c.tolist()
+        for name,(_,tag,t,m,size) in zip(names,new,strict=True):
+            if (t[0]-c) @ m <= 1e-8*np.max(abs(t-c)):
+                continue
+            checks = []
+            for _,label,a,n,area in faces:
+                if tag!=label:
+                    continue
+                for u,v,q in clips(a,t,c):
+                    if max(u,v)<=1e-13*min(area,size):
+                        continue
+                    # For any target point x on this clipped triangle,
+                    # donor = c + r(x)*(x-c). The affine denominator of
+                    # r is positive, so its extremes occur at vertices.
+                    rays = q @ t-c
+                    depth = rays @ n
+                    if min(depth)<=0:
+                        raise ValueError("unresolved remesh horizon")
+                    ratio = ((a[0]-c) @ n)/depth
+                    bound = max(abs(1-ratio))*max(np.linalg.norm(rays,axis=1))
+                    checks.append((n @ m>0 and bound<=limit,float(bound)))
+            if any(ok for ok,_ in checks):
+                if not all(ok for ok,_ in checks):
+                    raise ValueError("ambiguous remesh route, subdivide donor group")
+                routes.append([k,name])
+                bounds.append(max(d for _,d in checks))
+    atlas = dict(before=tags,after=names,centers_m=centers,travel_bounds_m=bounds,
+                 unmatched_after=sorted(set(names)-{dst for _,dst in routes}))
+    _exchange(atlas,[sources,targets],routes)
+    return atlas
+
+
 def resolve(reference,rebuilt,name,request,retreat):
     """Bind a radial atlas to this edit's face order, before any gauge clipping."""
     from .partition_surfaces import _exterior
@@ -228,7 +291,10 @@ def resolve(reference,rebuilt,name,request,retreat):
     from .overlap import _array
 
     left,right = reference["faces"][name],rebuilt["faces"][name]
-    if set(request)-{"before","after","centers_m","partition","exchange"}:
+    remesh = request.get("partition")=="remesh"
+    allowed = {"before","centers_m","partition"}
+    allowed.update({"max_travel_m"} if remesh else {"after","exchange"})
+    if set(request)-allowed:
         raise ValueError("unknown radial atlas setting")
     before = request.get("before",components(left))
     def labels(side,faces):
@@ -236,7 +302,18 @@ def resolve(reference,rebuilt,name,request,retreat):
                 or not all(isinstance(k,str) and k.strip() for k in side)
                 or len({tuple(sorted(t)) for t in faces})!=len(faces)):
             raise ValueError("give one radial group per distinct face")
+    def records(mesh,rows):
+        exterior = _exterior(mesh)
+        if any(tuple(sorted(t)) not in exterior for t in rows):
+            raise ValueError("give exterior remesh faces")
+        return [exterior[tuple(sorted(t))] for t in rows]
     labels(before,left)
+    if remesh:
+        if "max_travel_m" not in request or retreat is not None:
+            raise ValueError("use remesh for explicit rebuilds with max_travel_m")
+        if len({tuple(sorted(t)) for t in right})!=len(right):
+            raise ValueError("give distinct receiver triangles")
+        return _remesh(left,records(reference,left),records(rebuilt,right),request)
     auto = "partition" in request
     if auto and (request["partition"]!="auto" or set(request)&{"before","after","centers_m"}):
         raise ValueError("use partition auto without manual groups or centers")
@@ -258,9 +335,6 @@ def resolve(reference,rebuilt,name,request,retreat):
         parents = [sorted(set.intersection(*(incident.get(roots[k],set()) for k in t)))
                    for t in right]
         if auto:
-            def records(mesh,rows):
-                exterior = _exterior(mesh)
-                return [exterior[tuple(sorted(t))] for t in rows]
             before,after,supplied = _partition(left,records(reference,left),
                                                records(rebuilt,right),parents)
         else:

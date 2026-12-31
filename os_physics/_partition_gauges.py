@@ -81,7 +81,7 @@ def track(reference,rebuilt,fields,gauges,step,previous):
             if atlas:
                 group = lookup[tuple(piece["face"])]
                 center = origin["centers_m"][group]
-                radial_keys = list(targets_by_group[group])
+                radial_keys = list(targets_by_group.get(group,[]))
                 for src,dst in origin.get("exchange",[]):
                     if src==group:
                         radial_keys.extend(targets_by_group[dst])
