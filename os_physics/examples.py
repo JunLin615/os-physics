@@ -5,6 +5,7 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "return_ports": "return_ports",
     "follower_solid": "follower_solid", "solid_pulse": "solid_pulse",
     "faceted_jacket": "solid_loop", "level_network": "thermal_loop",
     "freeze_motion": "freeze_motion", "score_motion": "score_motion",
@@ -92,6 +93,7 @@ def _entries():
     yield "workflow/bench_cycle", studies/"post_mount.json", "workflow", None
     yield "workflow/post_mount", studies/"post_mount.json", "workflow", None
     yield "workflow/table_heat", studies/"table_heat.json", "workflow", None
+    yield "workflow/hot_readout", studies/"mount_heating.json", "workflow", None
     yield "workflow/release", studies/"follower_solid.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
@@ -474,6 +476,21 @@ def _lookup(name):
                     for part in vector:
                         part[2] *= 100
                 data["inputs"]["table"] = table
+            if key == "workflow/hot_readout":
+                data.pop("vibration")
+                data["observations"]["reference"] = dict(face=["cold","mount"],datum=["hot","joint"])
+                data["pulse_export"] = dict(stage=1,materials={"pad":dict(viscous_s=1e-7,
+                    E_Pa=dict(K=[250.,350.],values=[1.5e9,.5e9]))},
+                    segments=[dict(dt_s=2e-6,angular_rad_s2=[0.,0.,1e4 if i<5 else -1e4],
+                                   base_m_s2=[0.,0.,100. if i<5 else -100.]) for i in range(11)])
+                detector = load("workflow/rocking_pulse")["steps"][-1]["case"]
+                detector.update(frame=data["frame"])
+                data = dict(source="Synthetic tagged assembly on a rocking base",inputs=dict(mount=data),
+                    steps=[dict(name="mount",case="inputs/mount",analysis="import_contact"),
+                           dict(name="pulse",case="steps/mount/fields/pulse",analysis="solid_pulse"),
+                           dict(name="detector",case=detector,bind=dict(
+                               near="steps/pulse/fields/inertial_observations/optic",
+                               far="steps/pulse/fields/inertial_observations/reference"))])
             if key == "workflow/release":
                 data["steps"] = data["steps"][:2]
                 data["release"] = dict(body="shoe",rho_kg_m3=2700.,viscous_s=1e-6,
