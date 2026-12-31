@@ -424,3 +424,30 @@ class TravelPath(unittest.TestCase):
         self.assertTrue(row["departure"]["previous_indices"])
         self.assertAlmostEqual(sum(row["departure"]["slip_work_J"]), 0.)
         self.assertAlmostEqual(sum(row["friction_nodal_W"]), 0.)
+
+    def test_worn_state(self):
+        job = crossing()
+        move = dict(moves=[dict(face=["cap", side],translation_m=[1e-5,0,0])
+                           for side in ("z+","z-")])
+        job.update(travel_substeps=None,travel_m=[{}],stages=[move],
+                   wear_m3_J=dict(upper=1e-4,lower=5e-5))
+        job["thermal"]["times_s"] = [0,1]
+        stage, = layer_contact.solve(**job)["stages"]
+        # Prescribe an independent linear temperature field in the accepted geometry.
+        xyz = np.asarray(stage["case"]["structure"]["nodes_m"])
+        stage["result"]["history"][0]["temperature_K"] = (300+1000*xyz[:,2]).tolist()
+        state = layer_contact.worn_state(stage)
+        new = np.asarray(state["nodes_m"])
+        np.testing.assert_allclose(state["initial_K"],300+1000*new[:,2],rtol=0,atol=1e-10)
+        for layer,sign,c,cv in (("cap",1,1e-4,2e6),("pad",-1,5e-5,1e6)):
+            row = state["layers"][layer]
+            depth = c*2e4*(1e-5-2e-7)
+            loss = .0016*depth*cv
+            self.assertAlmostEqual(row["lost_capacity_J_K"],loss,places=12)
+            self.assertAlmostEqual(row["removed_J"],loss*(4.5+sign*500*depth),places=10)
+            self.assertAlmostEqual(row["projection_error_J"],0.,places=10)
+        self.assertEqual(state["layers"]["base"]["removed_m3"],0.)
+        for side,row in stage["material_wear_m3"].items():
+            stage["material_wear_m3"][side] = (np.asarray(row)*1000).tolist()
+        with self.assertRaisesRegex(ValueError,"inverted"):
+            layer_contact.worn_state(stage)
