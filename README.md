@@ -1941,3 +1941,26 @@ Use page or provisional screen to inspect progress before continuing.
 预读头。零秒只建库或核对。到时停止启动新项，已开算项继续提交，整组
 模式会完成已启动的参数点。超时量无上界，查看 elapsed_s 与 overrun_s。
 refine 同时指定次数预算。尚未完成的点可继续计算。
+
+### Edit and replay coupled solves / 编辑与回放耦合求解
+
+```sh
+os-physics --run-example analysis/quadratic_heat --fields history/1/contact_W/0,history/1/storage_W
+os-physics --run-example analysis/layer_cooling --fields return_tanks/tank/1/level_m,pump_interlock
+os-physics --run-example analysis/mirror_transient --fields steps/2/cooling/network/flow_m3_s/0/0
+os-physics --example analysis/mirror_transient > mirror.json
+os-physics --analysis mirror_transient mirror.json --fields steps/0/absorbed_J
+```
+
+Use the name after analysis/ with project.run, record and replay or as the
+analysis argument of a frontier study. The synthetic prism pair stores
+1 W while 0.29919 W crosses the interface at the second step. The
+[vented tank](docs/return_tanks.md) reaches 3.6 mm at 1 s. The
+[optical jacket](docs/lens_cavity.md) reverses to −9.134 µL/s.
+Earlier analysis archives can still replay their existing records.
+The coverage report flags newly added analyses as missing.
+
+用 analysis/ 后的名称选择分析，可编辑导出的输入、留存读数复算或用于批算。
+合成双棱柱第二步储热率 1 W，界面传热 0.29919 W。通气箱首秒液位
+3.6 mm，光热夹套末段反流 9.134 µL/s。旧档可回放，覆盖报告会指出缺少
+新增分析。分别沿用二次元、固定取液回路及镜片直线光路的假设。

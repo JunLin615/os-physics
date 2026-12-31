@@ -24,6 +24,10 @@ def fixtures(generate):
     sweep = study("base_sweep")
     sweep.pop("counts")
     models.update(
+        mirror_transient=(study("mirror_transient"), "steps/2/cooling/network/flow_m3_s/0/0", "m³/s"),
+        layer_cooling=(study("layer_cooling"), "return_tanks/tank/1/level_m", "m"),
+        quadratic_heat=(study("quadratic_heat"), "history/1/contact_W/0", "W"),
+        raw_motion=(study("raw_motion"), "rmse_m", "m"),
         specimen_motion=(study("specimen_motion"), "rmse_m", "m"),
         stop_starts=(generate("shoe_branches", "--emit"), "pairs/0/peak_difference_K", "K"),
         probe_intervals=(generate("probe_intervals"), "runs/0/length_K", "K"),

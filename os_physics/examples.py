@@ -5,6 +5,9 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "mirror_transient": "mirror_transient",
+    "layer_cooling": "layer_cooling",
+    "quadratic_heat": "quadratic_heat",
     "raw_motion": "raw_motion",
     "specimen_motion": "specimen_motion",
     "bracket_frontier": "frontier",

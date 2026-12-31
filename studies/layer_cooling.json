@@ -1,0 +1,356 @@
+{
+  "layer": {
+    "frame": "fixture",
+    "source": "Synthetic guided layers and vented return tank",
+    "size_m": [
+      0.04,
+      0.04
+    ],
+    "shape": [
+      3,
+      3
+    ],
+    "layers": [
+      {
+        "name": "base",
+        "thickness_m": 0.004,
+        "count": 2,
+        "material": "metal"
+      },
+      {
+        "name": "pad",
+        "thickness_m": 0.0005,
+        "count": 1,
+        "material": "pad"
+      },
+      {
+        "name": "cap",
+        "thickness_m": 0.002,
+        "count": 1,
+        "material": "ceramic"
+      }
+    ],
+    "materials": {
+      "metal": {
+        "E_Pa": 70000000000.0,
+        "nu": 0.3,
+        "alpha_per_K": 2.3e-05
+      },
+      "ceramic": {
+        "E_Pa": 200000000000.0,
+        "nu": 0.22,
+        "alpha_per_K": 7e-06
+      },
+      "pad": {
+        "E_Pa": 5000000.0,
+        "nu": 0.35,
+        "alpha_per_K": 0.0001
+      }
+    },
+    "thermal": {
+      "reference_K": 300,
+      "conductivity_W_mK": {
+        "metal": 150,
+        "pad": 1,
+        "ceramic": 25
+      },
+      "capacity_J_m3K": {
+        "metal": 2000000.0,
+        "pad": 1000000.0,
+        "ceramic": 2000000.0
+      },
+      "times_s": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "initial_K": {
+        "base": 300,
+        "pad": 300,
+        "cap": 300
+      }
+    },
+    "holes": [
+      [
+        [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        [
+          0.6666666666666666,
+          0.6666666666666666
+        ]
+      ]
+    ],
+    "interfaces": [
+      {
+        "kn_Pa_m": 200000000000.0,
+        "kt_Pa_m": 100000000000.0,
+        "mu": 0.2,
+        "background_W_m2K": 20,
+        "slope_W_KN": 0.02
+      },
+      {
+        "kn_Pa_m": 200000000000.0,
+        "kt_Pa_m": 100000000000.0,
+        "mu": 0.2,
+        "background_W_m2K": 20,
+        "slope_W_KN": 0.02
+      }
+    ],
+    "fixtures": [
+      {
+        "face": [
+          "base",
+          "z-"
+        ],
+        "fixed_K": 300,
+        "fixed_axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      {
+        "face": [
+          "cap",
+          "z+"
+        ],
+        "fixed_axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      {
+        "face": [
+          "pad",
+          "z-"
+        ],
+        "stiffness_N_m3": 1000000000.0
+      }
+    ],
+    "stages": [
+      {
+        "heaters": [
+          {
+            "face": [
+              "cap",
+              "z+"
+            ],
+            "power_W": 4
+          }
+        ],
+        "moves": [
+          {
+            "face": [
+              "cap",
+              "z+"
+            ],
+            "translation_m": [
+              0.0,
+              0,
+              -3e-06
+            ]
+          }
+        ]
+      },
+      {
+        "heaters": [
+          {
+            "face": [
+              "cap",
+              "z+"
+            ],
+            "power_W": 4
+          }
+        ],
+        "moves": [
+          {
+            "face": [
+              "cap",
+              "z+"
+            ],
+            "translation_m": [
+              9.999999999999999e-06,
+              0,
+              -3e-06
+            ]
+          }
+        ]
+      },
+      {
+        "heaters": [
+          {
+            "face": [
+              "cap",
+              "z+"
+            ],
+            "power_W": 4
+          }
+        ],
+        "moves": [
+          {
+            "face": [
+              "cap",
+              "z+"
+            ],
+            "translation_m": [
+              9.999999999999999e-06,
+              0,
+              8e-06
+            ]
+          }
+        ]
+      },
+      {
+        "heaters": [
+          {
+            "face": [
+              "cap",
+              "z+"
+            ],
+            "power_W": 4
+          }
+        ],
+        "moves": [
+          {
+            "face": [
+              "cap",
+              "z+"
+            ],
+            "translation_m": [
+              1e-05,
+              0,
+              -3e-06
+            ]
+          }
+        ]
+      }
+    ],
+    "friction_heat_to_faces": [
+      0.5,
+      0.5
+    ]
+  },
+  "ports": {
+    "tank": {
+      "pressure_Pa": 0.0
+    }
+  },
+  "branches": [
+    {
+      "a": "tank",
+      "b": "split",
+      "segments": [
+        {
+          "face": [
+            "base",
+            0,
+            "all"
+          ],
+          "h_W_m2K": 800.0,
+          "initial_K": 300.0,
+          "capacity_J_K": 0.4
+        }
+      ],
+      "pump": {
+        "head_Pa": 200.0,
+        "curve_Pa_s2_m6": 0.0
+      }
+    },
+    {
+      "a": "split",
+      "b": "tank",
+      "segments": [
+        {
+          "face": [
+            "cap",
+            0,
+            "all"
+          ],
+          "h_W_m2K": 800.0,
+          "initial_K": 307.0,
+          "capacity_J_K": 0.4
+        }
+      ]
+    },
+    {
+      "a": "split",
+      "b": "tank",
+      "segments": [
+        {
+          "face": [
+            "pad",
+            0,
+            "all"
+          ],
+          "h_W_m2K": 800.0,
+          "initial_K": 297.0,
+          "capacity_J_K": 0.4
+        }
+      ]
+    }
+  ],
+  "heat_capacity_J_m3K": 2000000.0,
+  "laws": [
+    {
+      "seed_K": 300.0,
+      "temperature_K": [
+        280.0,
+        320.0
+      ],
+      "resistance_Pa_s_m3": [
+        1000000000.0,
+        1000000000.0
+      ]
+    },
+    {
+      "seed_K": 300.0,
+      "temperature_K": [
+        280.0,
+        320.0
+      ],
+      "resistance_Pa_s_m3": [
+        3000000000.0,
+        3000000000.0
+      ]
+    },
+    {
+      "seed_K": 300.0,
+      "temperature_K": [
+        280.0,
+        320.0
+      ],
+      "resistance_Pa_s_m3": [
+        1500000000.0,
+        1500000000.0
+      ]
+    }
+  ],
+  "return_tanks": {
+    "tank": {
+      "area_m2": 0.0001,
+      "pickup_m": 0.0025,
+      "layers": [
+        {
+          "initial_K": 299.0,
+          "capacity_J_K": 1.0
+        },
+        {
+          "initial_K": 301.0,
+          "capacity_J_K": 1.0
+        }
+      ],
+      "vented_drain": {
+        "effective_m2": 2e-06,
+        "gravity_m_s2": 8.0,
+        "height_m": 0.0,
+        "roof_m": 0.02
+      }
+    }
+  },
+  "tolerance_K": 1e-09
+}
