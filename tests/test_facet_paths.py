@@ -158,3 +158,23 @@ class Paths(unittest.TestCase):
         second["wave"]["flux_z_W_m2"] = [[1]]
         with self.assertRaisesRegex(ValueError,"disagree"):
             launch()
+
+    def test_joint_budget(self):
+        job = dict(coherent=dict(order=1),feedback=dict(iterations=4))
+        levels = [dict(order=i,max_hits=i+1,ray_budget=100) for i in range(1,5)]
+        def check(limit):
+            return paths.refine(job,levels=levels,truncated_W=.1,change_W=0,
+                                change_m=limit,change_K=0)["refinement"]
+        def response(**data):
+            n = data["coherent"]["order"]
+            return dict(queries=5,solutions={},feedback=dict(converged=True),
+                escaped_W=0,absorbed_W=1,truncated_W=.2 if n==1 else .05,
+                receivers=dict(a=dict(centroid_m=[n,0],incoherent_pixels_W=[[1]])))
+        with patch.object(paths,"solve",response):
+            self.assertFalse(check(.5)["converged"])
+            report = check(1)
+            self.assertTrue(report["converged"])
+            self.assertEqual(len(report["history"]),3)
+            levels[1]["order"] = 1
+            with self.assertRaises(ValueError):
+                check(1)

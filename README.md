@@ -4543,3 +4543,32 @@ properties on each level. Indices and paths must agree across levels.
 自行确认未选属性、测区和材料的对应关系。
 
 [Cut history · 切削](docs/geo121.md) · [Stage memory · 台体历史](docs/dyn121.md) · [Tank transport · 罐间输运](docs/flow121.md)
+
+### Check path budgets and detector drift together / 联查截断与探测漂移
+
+~~~sh
+python benchmarks/relay_probe.py result.json
+python benchmarks/path_budget.py > budget.json
+python -m os_physics.facet_paths budget.json > budget.out
+jq .refinement budget.out
+~~~
+
+The first command compares an independent unit probe on the deformed
+relay using OS Optics and the local intersection routine. For geometric
+paths use facet_paths.refine(job, **options) or the CLI refinement object.
+Each level reruns thermal feedback, increasing Gauss order over all lit
+cells. Require two successive thermally converged levels below the specified
+truncation ceiling. Compare the sum of absolute changes in absorbed, escaped,
+truncated, individual thermal input and incoherent pixel powers. Also bound
+the maximum nodal or centroid shift and maximum vertex or edge temperature
+change. An absent requested centroid precludes acceptance. Inspect
+refinement.converged even if feedback.converged is true. This empirical
+check can miss small shadow boundaries and does not certify discretization
+error. The coherent receiver proxy is excluded.
+
+第一条用前节输出，单位探针只核对变形后交点及方向。后两条为独立
+合成几何算例，每级增加全域积分阶数，命中与查询上限可增不可减。
+连续两级热迭代与路径截断通过后，再检查功率变化总量、位移和斑心
+最大变化及温差。原例三级热迭代均停止，末两级截断 17.73 与
+46.01 nW，位置变化 1.18027 µm 超过 10 nm，联合判据未通过。
+第三级用完 5000 次查询。需独立加密查询预算和遮挡边界。

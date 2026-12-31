@@ -394,7 +394,67 @@ def solve(*,packet,source,stations,wavelength_m,max_hits,ray_budget,clearance_m,
         result["overlay"] = overlay
     return result
 
+def refine(job, *, levels, truncated_W, change_W, change_m, change_K):
+    """Compare re-solved overlays at increasing launch orders and path budgets."""
+    if (not job.get("coherent") or not job.get("feedback") or len(levels)<2 or
+            any(not 0<=x<np.inf for x in (truncated_W,change_W,change_m,change_K))):
+        raise ValueError("need coherent feedback, multiple budgets and finite nonnegative limits")
+    last = (0,0,0)
+    for level in levels:
+        current = tuple(level[k] for k in ("order","max_hits","ray_budget"))
+        if (any(type(x)!=int or x<y for x,y in zip(current,last)) or
+                current[0]<=last[0] or min(current)<1):
+            raise ValueError("increase quadrature order and preserve or raise both path budgets")
+        last = current
+
+    history = []
+    previous = None
+    for level in levels:
+        request = dict(job,coherent=dict(job["coherent"],order=level["order"]),
+                       max_hits=level["max_hits"],ray_budget=level["ray_budget"])
+        result = solve(**request)
+        resolved = result["feedback"]["converged"] and result["truncated_W"]<=truncated_W
+        row = dict(order=level["order"],max_hits=level["max_hits"],ray_budget=level["ray_budget"],
+                   absorbed_W=result["absorbed_W"],truncated_W=result["truncated_W"],
+                   queries=result["queries"],thermal_converged=result["feedback"]["converged"],
+                   eligible=resolved)
+        accepted = False
+        if previous is not None:
+            watts = sum(abs(result[k]-previous[k]) for k in ("absorbed_W","escaped_W","truncated_W"))
+            displacement = temperature = 0.
+            for key,part in result["solutions"].items():
+                old = previous["solutions"][key]
+                watts += abs(part["thermal"]["input_W"]-old["thermal"]["input_W"])
+                displacement = max(displacement,float(np.linalg.norm(np.subtract(
+                    part["solid"]["displacement_m"],old["solid"]["displacement_m"]),axis=1).max()))
+                for name in ("temperature_K","mid_temperature_K"):
+                    temperature = max(temperature,float(abs(np.subtract(
+                        part["thermal"][name],old["thermal"][name])).max()))
+            visible = True
+            for key,plane in result.get("receivers",{}).items():
+                old = previous["receivers"][key]
+                watts += float(abs(np.subtract(plane["incoherent_pixels_W"],
+                                               old["incoherent_pixels_W"])).sum())
+                if plane["centroid_m"] is None or old["centroid_m"] is None:
+                    visible = False
+                else:
+                    displacement = max(displacement,float(np.linalg.norm(np.subtract(
+                        plane["centroid_m"],old["centroid_m"]))))
+            row.update(change_W=watts,change_m=displacement,change_K=temperature,visible=visible)
+            accepted = (history[-1]["eligible"] and resolved and visible and
+                        watts<=change_W and displacement<=change_m and temperature<=change_K)
+        history.append(row)
+        if accepted:
+            break
+        previous = result
+    result["refinement"] = dict(converged=accepted,history=history)
+    return result
+
+
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job",type=Path)
-    print(json.dumps(solve(**project.loads(parser.parse_args().job.read_text())),allow_nan=False))
+    job = project.loads(parser.parse_args().job.read_text())
+    options = job.pop("refinement",None)
+    result = solve(**job) if options is None else refine(job,**options)
+    print(json.dumps(result,allow_nan=False))
