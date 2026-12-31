@@ -1,5 +1,6 @@
 """Piecewise drives and constraints on thermally evolving P1 assemblies."""
 
+from copy import deepcopy
 import hashlib
 import json
 
@@ -375,19 +376,21 @@ def solve(
     if sparse:
         key = _digest([key, sparse_modes])
     active = isinstance(stops, dict)
+    area_search = active and stops.get("search") == "area"
     faces = active or stops == "preload_faces"
     if active:
         from ._pulse_active import Axial, Search
         if (set(stops)-{"preload_faces", "supports", "search"}
-                or stops.get("preload_faces") is not True or type(stops.get("search", False)) is not bool):
+                or stops.get("preload_faces") is not True or (not area_search and type(stops.get("search", False)) is not bool)):
             raise ValueError("select preload_faces with optional supports and search")
     if faces:
         contact = _pulse_faces.Faces(preload, structure, x)
         if active:
-            if any(set(tie) & {"radial", "core_initial_K"} for tie in preload["ties"]):
-                raise ValueError("use axial ties without radial guides or core nodes")
             supports = _Stops(stops.get("supports", []), n)
-            if stops.get("search"):
+            if area_search:
+                from ._pulse_area import Area
+                contact.search = Area(contact, preload["patches"], x)
+            elif stops.get("search"):
                 contact.search = Search(contact, preload["patches"], x)
         # Keep ties, foundation and bonds. Exclude the entire frozen interface.
         preload = dict(preload, _active_axial=active, patches=[], effective_gap_m=[], pressure_Pa=[],
@@ -418,10 +421,21 @@ def solve(
     if faces:
         if active:
             contact.axial = Axial(contact, supports, T0, reference)
+            if restart is not None and contact.ties.cores:
+                contact.ties.commit(state["tie_cores"])
             contact.axial.update(T, reference)
             if contact.search:
                 contact.search.map(contact, u)
-        contact.q = (_array(state["shear_Pa"], contact.q0.shape, "shear_Pa")
+        if area_search:
+            if restart is not None:
+                if len(contact.area):
+                    contact.q = _array(state["shear_Pa"], (len(contact.area),3), "shear_Pa")
+                elif state["shear_Pa"] != []:
+                    raise ValueError("unexpected shear outside area")
+            else:
+                contact.q = contact.trial(u, np.zeros_like(u), contact.q)[1]
+        else:
+            contact.q = (_array(state["shear_Pa"], contact.q0.shape, "shear_Pa")
                      if restart is not None else contact.trial(u, np.zeros_like(u), contact.q0)[1])
     model = _model(structure, links, x, T, reference, preload, T0, sparse)
     steps = []
@@ -477,6 +491,10 @@ def solve(
         demand = M @ v + dt*(force + R - K @ u)/2
         if faces:
             result["entry_stops"] = contact.report(u, contact.q)
+            if area_search:
+                geometry = dict(result["entry_stops"]["geometry"])
+                geometry.pop("entered_m2")
+                result["entry_stops"]["geometry"] = geometry
             mid, h, friction, numerical, detail = contact.advance(system, demand, free, u, dt)
             H = _Stops.add(H, contact.G, h)
             if active:
@@ -504,10 +522,20 @@ def solve(
             loss += friction
         power = _array(segment.get("power_W", np.zeros(n)), (n,), "power_W")
         previous = T
-        T = _linear(
-            (diags if sparse else np.diag)(capacity + dt * conductance) + dt * H,
-            capacity * T + loss + dt * (power + conductance * bath),
-        )
+        heat = (diags if sparse else np.diag)(capacity + dt * conductance) + dt * H
+        supply = capacity * T + loss + dt * (power + conductance * bath)
+        core_heat = 0.
+        if active and contact.ties.cores:
+            # Schur complement of the implicit bearing/core system in W/K.
+            heat, supply = contact.ties.core_operator(dt, csr_matrix(heat/dt), supply/dt)
+            if not sparse:
+                heat = heat.toarray()
+        T = _linear(heat, supply)
+        if active and contact.ties.cores:
+            cores = contact.ties.core_state(T, dt)
+            core_heat = dt*sum(item["storage_W"] for item in cores)
+            contact.ties.commit(cores)
+            result.update(tie_cores=cores, core_stored_J=core_heat)
         if min(T) <= 0 or not np.isfinite(T).all():
             raise ValueError("invalid temperature after heat step")
         model = _model(structure, links, x, T, reference, preload, T0, sparse)
@@ -517,6 +545,7 @@ def solve(
         rhs = force + end_R - end_C @ v - end_K @ u
         parameter = sampled["energy_J"] - fields(u, v)["energy_J"]
         if faces:
+            transferred = (dt*h*(contact.G @ T)).tolist()
             if active:
                 cold = contact.energy(u)
                 axial.update(T, reference)
@@ -527,6 +556,12 @@ def solve(
                 detail["support_transferred_J"] = (dt*support_h*(supports.G @ T)).tolist()
                 changed = np.flatnonzero(initial_active != (axial.depth(u)>0))
                 detail["changed"].extend((len(contact.area)+changed).tolist())
+                if axial.ties.guides:
+                    old_guides = result["entry_stops"]["axial"]["guides"]
+                    new_guides = axial.report(u)["guides"]
+                    first = len(contact.area)+len(initial_active)
+                    detail["changed"].extend(first+j for j, (a,b) in enumerate(zip(old_guides,new_guides))
+                                             if (a["margin_m"]<0) != (b["margin_m"]<0))
                 if contact.search:
                     detail["interval_target"] = contact.search.target
                     contact.search.map(contact, u)
@@ -535,13 +570,25 @@ def solve(
                     detail["state"] = remapped_state.tolist()
                     result["remap_J"] = contact.energy(u)-warm
                     parameter += result["remap_J"]
-                    switch_face = np.flatnonzero((np.array(result["entry_stops"]["pressure_Pa"])>0)
-                                                  != (contact.depth(u)>0))
+                    if area_search:
+                        old = result["entry_stops"]["geometry"]
+                        new = contact.search.geometry
+                        detail["interval_geometry"] = old
+                        def pairs(geometry):
+                            return set(zip(geometry["patch"], geometry["source"], geometry["target"]))
+                        detail["entered_pairs"] = [list(key) for key in sorted(pairs(new)-pairs(old))]
+                        detail["departed_pairs"] = [list(key) for key in sorted(pairs(old)-pairs(new))]
+                        switch_face = np.array([], int)
+                        if detail["entered_pairs"] or detail["departed_pairs"]:
+                            switch_face = np.array([-1])
+                    else:
+                        switch_face = np.flatnonzero((np.array(result["entry_stops"]["pressure_Pa"])>0)
+                                                      != (contact.depth(u)>0))
                     detail["changed"] = sorted(set(detail["changed"]).union(switch_face.tolist()))
             final = contact.report(u, contact.q)
             sampled["energy_J"] += final["energy_J"]
             rhs += contact.reaction(np.asarray(final["pressure_Pa"]), contact.q)
-            result["stops"] = dict(**final, **detail, transferred_J=(dt*h*(contact.G @ T)).tolist())
+            result["stops"] = dict(**final, **detail, transferred_J=transferred)
         elif contact:
             final = contact.report(u)
             sampled["energy_J"] += final["energy_J"]
@@ -554,7 +601,19 @@ def solve(
             static = np.zeros_like(u)
             if faces:
                 static, face_report = contact.equilibrium(end_K, force+end_R, free, u)
-                if contact.search:
+                dynamic_contact = contact
+                if area_search:
+                    for _ in range(40):
+                        contact = deepcopy(dynamic_contact)
+                        contact.search.map(contact, static)
+                        updated, face_report = contact.equilibrium(end_K, force+end_R, free, u)
+                        if np.linalg.norm(updated-static) <= 1e-12*max(1.,np.linalg.norm(static)):
+                            static = updated
+                            break
+                        static = updated
+                    else:
+                        raise ValueError("static area search unresolved, refine load increment")
+                elif contact.search:
                     for _ in range(30):
                         previous_map = contact.G
                         contact.search.map(contact, static)
@@ -584,14 +643,18 @@ def solve(
                                    relative_m=check["relative_m"], velocity_m_s=np.zeros_like(x).tolist(),
                                    shift_m=shift.reshape(x.shape).tolist(), speed_m_s=speed.reshape(x.shape).tolist(),
                                    shear_Pa=face_report["shear_Pa"], invalid_since_s=invalid_s)
+                    if contact.ties.cores:
+                        settled["tie_cores"] = contact.axial.cores()
                     check["restart"] = dict(state=settled, sha256=_digest([key, settled]))
                     check["reset_J"] = check["energy_J"]-sampled["energy_J"]
-                    if contact.search:
+                    if area_search:
+                        contact = dynamic_contact
+                    elif contact.search:
                         contact.search.map(contact, u)
             result["equilibrium"] = check
         acceleration = np.zeros_like(u)
         acceleration[free] = _linear(M[grid], rhs[free])
-        stored = float(capacity @ (T - previous))
+        stored = float(capacity @ (T - previous)+core_heat)
         rejected = float(dt * conductance @ (T - bath))
         result.update(
             **sampled,
@@ -641,6 +704,8 @@ def solve(
     )
     if faces:
         state["shear_Pa"] = contact.q.tolist()
+        if active and contact.ties.cores:
+            state["tie_cores"] = contact.axial.cores()
     output = dict(frame=frame, mass_kg=mass, steps=steps)
     if preload is not None:
         state["invalid_since_s"] = invalid_s
@@ -677,3 +742,27 @@ def to_event(*, segment, tolerance_s, **case):
     remaining = segment["dt_s"]-right
     return dict(result=result, remaining=dict(segment, dt_s=remaining) if remaining else None,
                 bracket_s=[left, right])
+
+
+def settling(result, *, displacement_m, speed_m_s, dwell_s):
+    """Assess the final uninterrupted run of samples near each hot equilibrium."""
+    position = _number(displacement_m, "displacement_m")
+    speed = _number(speed_m_s, "speed_m_s")
+    dwell = _number(dwell_s, "dwell_s", True)
+    since = None
+    samples = []
+    for row in result["steps"]:
+        if "equilibrium" not in row:
+            raise ValueError("request equilibrium=True to compare the actual dynamic history")
+        delta = np.asarray(row["relative_m"])-row["equilibrium"]["relative_m"]
+        peak = float(np.linalg.norm(delta, axis=1).max())
+        velocity = float(np.linalg.norm(row["velocity_m_s"], axis=1).max())
+        within = peak <= position and velocity <= speed and row.get("invalid_since_s") is None
+        time = row["time_s"]
+        if not within:
+            since = None
+        elif since is None:
+            since = time
+        samples.append(dict(time_s=time, peak_m=peak, peak_m_s=velocity, within=within))
+    confirmed = since is not None and samples[-1]["time_s"]-since >= dwell
+    return dict(samples=samples, confirmed=confirmed, since_s=since if confirmed else None)

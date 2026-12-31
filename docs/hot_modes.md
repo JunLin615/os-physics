@@ -467,7 +467,7 @@ the support report. active_fraction and axial_impulse_N_s list ties then
 supports, and changed numbers these after face samples. The same positive
 branches supply both spectra and harmonic tangents, conditional on fixed
 pairing and sticking. Zero extension means slack. The harmonic margins
-omit lateral loss of coverage. No shaft guides or separate tie core nodes.
+omit lateral loss of coverage. For shaft guides and separate tie core nodes see below.
 
 Optional search (default false) projects original first-side samples along
 reference normals onto the closest displaced opposing triangles in each patch.
@@ -489,7 +489,7 @@ reset, with no simulated settling time or dissipation.
 stops.axial 列伸长、张力及支承。active_fraction 与 axial_impulse_N_s 先列
 拉杆再列支承，changed 在原面样点之后按此顺序编号。模态及谐响应共用
 正值分支，零伸长算松弛，假设粘着和配对冻结，谐响应裕量未检查横向
-越界。不含径向导向与独立杆芯温度。
+越界。径向导向与独立杆芯温度见下文。
 
 可选 search 默认关闭。沿参考法向将原第一侧材料点投影到本区当前最近
 对面三角形，步内力热冻结映射，步末重搜求反力并供下步使用。区间
@@ -500,3 +500,70 @@ parameter_work_J 包含热胀变支 axial_parameter_J 和换配对 remap_J，
 #2660、#2655、#2630。静态重衡也迭代配对，可选用其 restart 续算，保留
 基座、时钟与温度，相对速度置零，以 reset_J 单列机械能跳变。此人为重置
 未模拟实际稳定耗时与耗散。
+
+### Refresh both faces / 双侧面域更新
+
+```python
+from os_physics import examples, import_contact, solid_pulse
+import json
+
+m = examples.load("analysis/mount_supports")
+m["ties"][0].update(core_initial_K=305., capacity_J_K=.5, conductance_W_K=.3)
+s = import_contact.solve(**m)
+j = solid_pulse.from_mount(s, 0)
+j.update(stops=dict(preload_faces=True, search="area"),
+         segments=[dict(dt_s=1e-6)], sparse_modes=3)
+with open("area.json", "x") as f:
+    json.dump(j, f)
+```
+
+```sh
+os-physics --analysis solid_pulse area.json --fields steps/0/stops/geometry/projected_m2,steps/0/frequency_Hz,steps/0/tie_cores
+```
+
+The synthetic export carries the **saved** tie core. Object-form stops use
+the existing tie radial clearance law and thermal core even without search.
+Each half has twice the end-to-end conductance. Core storage is part of
+stored_J. A radial secant in squared radius accounts for work through
+clearance. For harmonic guide checks the complex offset norm bounds the
+oscillation. The guide event indices follow supports.
+
+Area search clips every current face pair on its normal bisector and uses
+three interior points per intersection triangle. Supply initially planar,
+overlapping patches, geometric gaps, small rotations and single-valued
+surfaces without folds. No wear offsets. Both material traces, normals and
+projected weights are frozen during each step. Inspect interval_geometry
+for impulses, work and heat and geometry for endpoint pressure and shear.
+entered_m2 measures new first-side material in current projected area.
+The nearest old first-side sample in the patch supplies shear inside old
+coverage, minimally rotated and returned to the friction disk. Newly
+covered material starts without inherited shear. This approximation
+can smear slip fronts. remap_J includes changes in quadrature and storage.
+changed includes −1 for a change of triangle pairs. Subdivide rapidly
+moving contacts. This cannot capture a full crossing between saves.
+The original search=true and #2683 evidence remain available.
+
+Use solid_pulse.settling(result, displacement_m=1e-5, speed_m_s=.001,
+dwell_s=.05) after solving a held drive with equilibrium=True. It checks
+the actual damped trajectory against each current static target, requiring
+the final uninterrupted sample run to meet both nodal norm limits.
+It cannot certify excursions between samples. Keep dynamic restart separate
+from equilibrium.restart. The latter imposes zero velocity instantly.
+
+此合成例继承存档杆芯温度。对象形式的 stops 即使不重搜，也支持原拉杆的
+径向间隙和热芯。每半段热导为总热导两倍，stored_J 含杆芯储热。以径向
+距离平方的割线核对跨间隙功，复幅值范数给谐响应偏移上界，导向事件接在支承后。
+
+面积模式按当前两面法向平分线投影求交，交叠子三角形各用三个内点。
+要求初始平面有交叠、几何间隙、小转角和无折叠单值面，不支持额外磨损偏置。
+每步冻结双侧材料迹、法向及投影面积。冲量、功和热查 interval_geometry，
+步末压力与剪力查 geometry。entered_m2 按当前投影面积计第一侧新入材料。
+旧覆盖内取本区第一侧最近旧样点剪力，经最小转动回投摩擦圆盘。新入区
+不继承剪力。此法可能抹平滑动前沿。remap_J 含换积分与储能差，
+changed 中 −1 表示三角形配对变化。快速滑行须细分，无法检出步内完整穿越。
+原 search=true 与 #2683 证据保留。
+
+持续加载时以 equilibrium=True 求解，再按上例调用 settling，逐点对照真实
+阻尼轨迹与当前静态目标，末段连续采样须同时满足节点位移误差及速度模长
+上限并达到指定时长。不能担保样点间无越界。动力 restart 与瞬时清零速度的
+equilibrium.restart 分开保存。

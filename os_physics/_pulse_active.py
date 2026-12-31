@@ -1,7 +1,7 @@
 """Evolving axial bearings, supplemental unilateral supports and face traces."""
 
 import numpy as np
-from scipy.sparse import csr_matrix, eye, kron, vstack
+from scipy.sparse import csr_matrix, eye, issparse, kron, vstack
 
 
 class Axial:
@@ -10,6 +10,7 @@ class Axial:
     def __init__(self, faces, supports, temperature, reference):
         self.ties, self.supports = faces.ties, supports
         self.tightening = faces.tightening
+        self.origin = faces.offset
         self.offset = self.ties.B @ faces.offset
         self.B = vstack([self.ties.B, supports.B], format="csr")
         self.k = np.r_[self.ties.k, supports.k]
@@ -20,7 +21,8 @@ class Axial:
 
     def update(self, temperature, reference):
         self.ties.set_shortening(self.tightening)
-        self.ties.expand(temperature, reference)
+        core = {i: value-reference for i, (_, _, _, value) in self.ties.cores.items()}
+        self.ties.expand(temperature, reference, core_delta=core)
         self.base = np.r_[self.offset+self.ties.shortening, -self.supports.gap]
 
     def depth(self, u):
@@ -28,20 +30,60 @@ class Axial:
 
     def energy(self, u):
         d = np.maximum(self.depth(u), 0.)
-        return float(.5*self.k @ d**2-self.initial-self.bias @ (self.B @ u))
+        energy = .5*self.k @ d**2-self.initial-self.bias @ (self.B @ u)
+        for g in self.ties.guides.values():
+            energy += (g.report(self.origin+u)["energy_J"]-g.report(self.origin)["energy_J"]
+                       -g.force(self.origin) @ (g.G @ u))
+        return float(energy)
 
     def report(self, u):
         n = len(self.ties.k)
         d = self.depth(u)
-        return dict(extension_m=d[:n].tolist(),
+        extra = {}
+        if self.ties.guides:
+            extra["guides"] = [dict(tie=i, **g.report(self.origin+u))
+                               for i, g in self.ties.guides.items()]
+        if self.ties.cores:
+            extra["cores"] = self.cores()
+        return dict(**extra, extension_m=d[:n].tolist(),
                     tension_N=(self.k[:n]*np.maximum(d[:n], 0.)).tolist(),
                     supports=self.supports.report(u), energy_J=self.energy(u))
 
+    def cores(self):
+        return [dict(tie=i, core_K=float(v)) for i, (_, _, _, v) in self.ties.cores.items()]
+
     def reaction(self, u):
-        return self.B.T @ (self.bias-self.k*np.maximum(self.depth(u), 0.))
+        return (self.B.T @ (self.bias-self.k*np.maximum(self.depth(u), 0.))
+                +self.ties.radial(self.origin)-self.ties.radial(self.origin+u))
 
     def tangent(self, A, u):
+        for g in self.ties.guides.values():
+            matrix = g.tangent(self.origin+u)
+            A = A + (matrix if issparse(A) else matrix.toarray())
         return self.supports.add(A, self.B, self.k*(self.depth(u)>0))
+
+    def guide_interval(self, start, end, A, scale):
+        # Secant in squared radius, times r0+r1. Work is exactly the
+        # difference of the two radial positive-part potentials.
+        force = np.zeros_like(start)
+        for g in self.ties.guides.values():
+            r, s = g.G @ (self.origin+start), g.G @ (self.origin+end)
+            a, b, gap = np.linalg.norm(r), np.linalg.norm(s), g.gap
+            if max(a, b) <= gap:
+                coef = slope = 0.
+            elif min(a, b) >= gap:
+                coef = .5*g.k*(1-2*gap/(a+b))
+                slope = g.k*gap/(a+b)**2
+            else:
+                coef = .5*g.k*(max(a,b)-gap)**2/(abs(b-a)*(a+b))
+                slope = (g.k*max(b-gap, 0.)-2*b*coef)/((b-a)*(a+b))
+            force += g.G.T @ (g.force(self.origin)-coef*(r+s))
+            jac = coef*np.eye(3)
+            if b:
+                jac += slope*np.outer(r+s, s/b)
+            matrix = g.G.T @ csr_matrix(scale*jac) @ g.G
+            A = A + (matrix if issparse(A) else matrix.toarray())
+        return force, A
 
     def interval(self, start, end):
         a, b = self.depth(start), self.depth(end)
