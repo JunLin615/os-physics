@@ -194,3 +194,48 @@ conductance_W_m2K 向 contact.bath_K 热浴散热。镜筒与玻璃对面节点�
 参考和变形时均检查镜筒遮挡。fields 与 contact 历史先玻璃后镜筒，
 顶层 thermal、体积与光程仅玻璃。限小位移固定配对，不含侧套及滚动。
 合成例接触轴力约 2.709、0、2.729 N，开离时经间隙向镜筒传热 0.07295 W。
+
+### Radial sleeve / 径向侧套
+
+```python
+from os_physics import examples, solve
+job = examples.load("lens_seat")
+job["seat"]["sleeve"] = dict(
+    contact=dict(job["seat"]["contact"], gap_m=2e-7, bath_K=299.),
+    moves_m=[[1e-6,0,0], [0,0,0], [-1e-6,0,0]],
+    rotation_rad=[[0,0,0], [0,0,0], [0,0,1e-5]], friction_fraction=.5)
+seat = job["seat"]
+seat["contact"].pop("interior_level")
+seat["sleeve"]["contact"].pop("interior_level")
+seat["barrel"] = dict(height_m=.006, layers=2, conductivity_W_mK=15.,
+    capacity_J_m3K=2e6, initial_K=300., conductance_W_m2K=500.,
+    material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+seat["sleeve"]["shell"] = dict(seat["barrel"], height_m=.002)
+job["refraction"]["origins_m"][2] = [.016,.0001,-.01]
+result = solve(job)
+for row, optical in zip(result["contact"]["history"],result["optical_history"]):
+    sleeve = row["resultants"][1]
+    print(sleeve["force_N"], sleeve["closed_m2"], row["imbalance_J"],
+          optical["refraction"]["displaced"][0]["path"]["optical_path_m"])
+    print([r["status"] for r in optical["refraction"]["displaced"]])
+```
+
+Add seat.sleeve to the separate seat. The second contact patch follows
+the full polygonal rim. Give absolute translations and optional small
+rotation vectors about the frame origin per interval. gap_m is a normal
+law offset on coincident facets. It leaves the mesh and optical outline
+unchanged. Without shell, the rigid thermal support has no optical solid.
+With shell, omit interior_level on this patch and give barrel properties
+using height_m for radial thickness at the vertices. The outer wall
+follows the prescribed motion and exchanges heat with the sleeve bath.
+The elastic shell blocks incident rays (blocked_sleeve). The rear barrel
+is optional. No contact between barrel and sleeve. Check fixed pairs and
+small motions at the corners.
+
+在分离背座上增设覆盖整个多边形外缘的第二接触区，逐段给绝对平移和
+可选绕原点小转角向量。gap_m 表示重合面间的法向接触偏置，网格及遮挡
+轮廓不变。省略 shell 时为无光学实体的刚性热支撑。弹性套取消该区
+interior_level，沿顶点径向挤出 height_m，外壁按指定运动夹持并连接
+侧套热浴，检查入射遮挡。可独立选用弹性背筒，两者之间无接触，限小位移
+固定配对。合成例侧套 x 向力为 2.020、0、−1.993 N，第一条光线光程为
+6.523308、6.523218、6.523106 mm，另两条分别被背筒和侧套遮挡。

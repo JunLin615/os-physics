@@ -51,7 +51,8 @@ def evaluate(case, patches, *, sources, baths, **options):
     return motion, fields
 
 
-def supported(case, patches, thermal, guide, contact, moves_m, friction_fraction, barrel=None):
+def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fraction,
+              barrel=None, sleeve=None):
     """P1 lens in a separate elastic guide, moving rear seat and bath."""
     from . import solve
 
@@ -86,20 +87,40 @@ def supported(case, patches, thermal, guide, contact, moves_m, friction_fraction
                   steps=[dict(support_m=[move]) for move in moves_m],
                   friction_heat_to_faces=[friction_fraction])
     if barrel is not None:
-        _barrel(params, moves_m, **barrel)
+        _extrude(params, 0, **barrel)
+    if sleeve is not None:
+        _sleeve(params, rim, **sleeve)
     resolved = dict(kind="surface_contact", **params, metadata=dict(sources=sources))
     return resolved, solve(resolved)
 
 
-def _barrel(params, moves, *, height_m, layers, material, conductivity_W_mK,
-            capacity_J_m3K, initial_K, conductance_W_m2K):
-    """Extrude the rear band in -z. Pair separate, coincident surface nodes."""
+def _sleeve(params, rim, *, contact, moves_m, friction_fraction, rotation_rad=None, shell=None):
+    """One independently moving support on all polygonal side faces."""
+    if {"faces", "other"} & set(contact) or "bath_K" not in contact:
+        raise ValueError("give sleeve contact with bath_K on the automatic outer rim")
+    count = len(params["steps"])
+    if rotation_rad is None:
+        rotation_rad = [[0., 0., 0.] for _ in range(count)]
+    if np.shape(moves_m) != (count, 3) or np.shape(rotation_rad) != (count, 3):
+        raise ValueError("give one xyz sleeve translation and optional rotation per interval")
+    params["patches"].append(dict(faces=rim.tolist(), **contact))
+    params["friction_heat_to_faces"].append(friction_fraction)
+    for step, move, angle in zip(params["steps"], moves_m, rotation_rad):
+        step["support_m"].append(move)
+        step["rotation_rad"] = [[0., 0., 0.], angle]
+    if shell is not None:
+        _extrude(params, 1, **shell)
+
+
+def _extrude(params, index, *, height_m, layers, material, conductivity_W_mK,
+             capacity_J_m3K, initial_K, conductance_W_m2K):
+    """Extrude the rear band in -z or the rim radially outward, pairing interface nodes."""
     if (type(layers) is not int or layers < 1 or not 0 < height_m < np.inf
             or not 0 < initial_K < np.inf):
-        raise ValueError("give positive barrel height_m, integer layers and initial_K")
-    patch, = params["patches"]
+        raise ValueError("give positive support height_m, integer layers and initial_K")
+    patch = params["patches"][index]
     if "interior_level" in patch:
-        raise ValueError("omit interior_level for a deformable barrel with paired nodes")
+        raise ValueError("omit interior_level for a deformable support with paired nodes")
     solid = params["structure"]
     heat = params["thermal"]
     x = np.asarray(solid["nodes_m"])
@@ -108,8 +129,14 @@ def _barrel(params, moves, *, height_m, layers, material, conductivity_W_mK,
     top = len(x)+faces
     patch["other"] = top.tolist()
     count = len(ids)
-    offsets = np.linspace([0.,0.,0.], [0.,0.,height_m], layers+1)
-    xyz = (x[ids]-offsets[:,None,:]).reshape(-1,3)
+    if index == 1:
+        direction = x[ids].copy()
+        direction[:,2] = 0.
+        direction /= np.linalg.norm(direction, axis=1)[:,None]
+    else:
+        direction = np.array([0.,0.,-1.])
+    offsets = np.linspace(0., height_m, layers+1)[:,None,None]*direction
+    xyz = (x[ids]+offsets).reshape(-1,3)
     cells = []
     # Sorting fixes the same diagonal on every shared prism side.
     for j in range(layers):
@@ -123,14 +150,22 @@ def _barrel(params, moves, *, height_m, layers, material, conductivity_W_mK,
     base = top+layers*count
     fixed = (3*np.unique(base)[:,None]+np.arange(3)).ravel().tolist()
     solid.update(nodes_m=nodes.tolist(), tetrahedra=solid["tetrahedra"]+cells.tolist(),
-                 materials=solid["materials"]+[material], fixed=fixed,
-                 material_ids=solid["material_ids"]+[1]*len(cells))
-    if np.shape(moves) != (len(moves),3):
-        raise ValueError("give one xyz barrel base translation per interval")
-    params["steps"] = [dict(prescribed_m=[[i,move[i%3]] for i in fixed]) for move in moves]
+                 materials=solid["materials"]+[material], fixed=solid["fixed"]+fixed,
+                 material_ids=solid["material_ids"]+[len(solid["materials"])]*len(cells))
+    for step in params["steps"]:
+        move = step["support_m"][index]
+        if np.shape(move) != (3,):
+            raise ValueError("give one xyz support translation per interval")
+        step["support_m"][index] = [0., 0., 0.]
+        angle = [0., 0., 0.]
+        if index == 1:
+            angle = step["rotation_rad"][index]
+            step["rotation_rad"][index] = [0., 0., 0.]
+        motion = move + np.cross(angle, nodes[np.unique(base)])
+        step.setdefault("prescribed_m", []).extend([i, u] for i, u in zip(fixed, motion.ravel().tolist()))
     heat.update(initial_K=list(heat["initial_K"])+[initial_K]*len(xyz),
                 nodal_power_W=heat["nodal_power_W"]+[0.]*len(xyz),
                 conductivity_W_mK=list(heat["conductivity_W_mK"])+[conductivity_W_mK],
                 capacity_J_m3K=list(heat["capacity_J_m3K"])+[capacity_J_m3K],
-                baths=[dict(faces=base.tolist(),temperature_K=patch.pop("bath_K"),
-                            conductance_W_m2K=conductance_W_m2K)])
+                baths=heat.get("baths", [])+[dict(faces=base.tolist(), temperature_K=patch.pop("bath_K"),
+                                                  conductance_W_m2K=conductance_W_m2K)])

@@ -352,3 +352,61 @@ class Lens(unittest.TestCase):
         for row in (first,last):
             self.assertGreater(row["resultants"][0]["force_N"][2],0.)
             self.assertLess(np.mean(row["structure"]["displacement_m"][n:n+24],axis=0)[2],1e-6)
+
+    def test_radial_sleeve(self):
+        job = examples.load("lens_seat")
+        seat = job["seat"]
+        seat["sleeve"] = dict(contact=dict(seat["contact"], gap_m=2e-7, bath_K=299.),
+                              moves_m=[[1e-6,0,0], [0,0,0], [-1e-6,0,0]],
+                              rotation_rad=[[0,0,0], [0,0,0], [0,0,1e-5]], friction_fraction=.5)
+        for elastic in (False, True):
+            if elastic:
+                seat["contact"].pop("interior_level")
+                seat["sleeve"]["contact"].pop("interior_level")
+                seat["barrel"] = dict(height_m=.006, layers=2, conductivity_W_mK=15.,
+                    capacity_J_m3K=2e6, initial_K=300., conductance_W_m2K=500.,
+                    material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+                seat["sleeve"]["shell"] = dict(seat["barrel"], height_m=.002)
+                job["refraction"]["origins_m"][2] = [.016,.0001,-.01]
+            r = solve(job)
+            radius = job["radius_m"]
+            sag = [k*radius**2/(1+np.sqrt(1-(k*radius)**2)) for k in job["curvature_per_m"]]
+            height = job["thickness_m"]+sag[1]-sag[0]
+            weight = 2200*r["volume_m3"]*9.81
+            if elastic:
+                volume = 3*((.017**2-radius**2)*height+(radius**2-.01125**2)*.006)
+                self.assertAlmostEqual(sum(r["fields"]["volume_m3"]),r["volume_m3"]+volume,places=15)
+                weight += 2000*volume*9.81
+            for sign, row, optical in zip((1,0,-1), r["contact"]["history"], r["optical_history"]):
+                sleeve = row["resultants"][1]
+                self.assertAlmostEqual(sleeve["area_m2"], 24*radius*np.sin(np.pi/12)*height)
+                self.assertEqual(np.sign(sleeve["force_N"][0]), sign)
+                self.assertAlmostEqual(row["imbalance_J"], 0.)
+                support = np.sum(row["structure"]["foundation_loads_N"],axis=0)
+                if elastic:
+                    support += np.sum(row["structure"]["reaction_N"],axis=0)
+                    for key in ("reference","displaced"):
+                        self.assertEqual([a["status"] for a in optical["refraction"][key]],
+                                         ["transmitted","blocked_barrel","blocked_sleeve"])
+                else:
+                    support += np.sum(row["force_N"],axis=0)
+                np.testing.assert_allclose(support,[0.,0.,weight],atol=1e-8)
+
+    def test_sleeve_clearance(self):
+        job = examples.load("lens_seat")
+        job.pop("stress_optic")
+        job.pop("refraction")
+        job.update(curvature_per_m=[0,0], gravity_m_s2=[0,0,0])
+        job["material"]["alpha_per_K"] = 0.
+        seat = job["seat"]
+        seat["moves_m"] = [[0,0,-1e-5]]*3
+        seat["sleeve"] = dict(contact=dict(seat["contact"], gap_m=2e-5),
+                              moves_m=[[0,0,0]]*3, friction_fraction=.5)
+        contact = solve(job)["contact"]
+        side = np.asarray(contact["patch_index"]) == 1
+        area = 24*.015*np.sin(np.pi/12)*.005
+        for row in contact["history"]:
+            self.assertAlmostEqual(sum(np.asarray(row["conductance_W_K"])[side]), .005*area/3e-5)
+        seat["sleeve"]["moves_m"] = []
+        with self.assertRaisesRegex(ValueError, "sleeve"):
+            solve(job)
