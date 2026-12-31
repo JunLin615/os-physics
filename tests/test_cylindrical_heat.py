@@ -166,3 +166,63 @@ class Cylinder(unittest.TestCase):
         cold = heat.feedback(**args)["history"][-1]
         self.assertEqual(cold["contact_W"],[0.])
         np.testing.assert_allclose(cold["temperature_K"][:5],301.2)
+
+
+class Curved(unittest.TestCase):
+    def case(self):
+        model = sector()
+        contact, = model.pop("contacts")
+        contact.pop("h_W_m2K")
+        contact.pop("nonmatching")
+        model.pop("conductivity_W_mK")
+        material = dict(E_Pa=1e8, nu=.2, k_W_mK=2., capacity_J_m3K=5., alpha_per_K=1e-6)
+        return dict(model, **contact, materials=[material], frame="bench",
+                    fixed=[i for i in range(42) if i%3 or i//3 in (4, 13)],
+                    times_s=[0, 1, 2], initial_K=300., kn_Pa_m=1e6, slope_W_m2K_Pa=.1,
+                    steps=[dict(generation_W_m3=[3.]*2+[0.]*6)]*2)
+
+    def test_distorted_volume(self):
+        from os_physics import curved_contact
+        from itertools import combinations
+        v = np.vstack((np.zeros(3), np.eye(3)))
+        x = np.vstack((v, v[list(combinations(range(4), 2))].mean(axis=1)))
+        # x = xi + 4a xi eta. det = 1 + 4a eta.
+        x[7, 0] += .2
+        K, _, L, H, M, sources, vol = curved_contact._bulk(
+            x, np.arange(10)[None], self.case()["materials"], [0], 5)
+        self.assertAlmostEqual(vol[0], 1.2/6)
+        self.assertAlmostEqual(M.sum(), 1.)
+        self.assertAlmostEqual(sources.sum(), .2)
+        self.assertAlmostEqual(x[:, 0] @ H @ x[:, 0], .4)
+        np.testing.assert_allclose(K @ (x.ravel()*1e-6), L[0].sum(axis=1), atol=1e-12)
+
+    def test_two_sided(self):
+        from os_physics import curved_contact
+        model = self.case()
+        for level in (0, 1):
+            r = curved_contact.solve(**model, interior_level=level)
+            self.assertAlmostEqual(r["area_m2"], 2.)
+            self.assertGreater(r["trace_mismatch_m"], 0.)
+            left = np.r_[np.arange(5), 14+np.flatnonzero(np.array(r["mid_edges"])[:, 0] < 5)]
+            a, b = r["history"]
+            self.assertGreater(b["contact_W"], a["contact_W"])
+            self.assertGreater(a["contact_W"], 0.)
+            for row in (a, b):
+                self.assertAlmostEqual(row["imbalance_W"], 0.)
+                self.assertAlmostEqual(row["conductance_W_K"], .1*row["pressure_integral_N"])
+                reaction = np.asarray(row["reaction_N"])
+                np.testing.assert_allclose(reaction[left].sum(axis=0),
+                                           -np.array(row["force_on_a_N"]), atol=1e-9)
+                np.testing.assert_allclose(np.cross(r["nodes_m"], reaction).sum(axis=0),
+                                           -np.array(row["contact_couple_N_m"]), atol=1e-9)
+                u = np.array(row["displacement_m"])
+                self.assertGreater(np.linalg.norm(u[5:14]), 0.)
+                self.assertGreater(np.linalg.norm(u[:5]), 0.)
+            if level == 0:
+                count = len(a["signed_Pa"])
+            else:
+                self.assertEqual(len(a["signed_Pa"]), count*4)
+        model["steps"][1] = dict(gap_m=1e-4)
+        self.assertEqual(curved_contact.solve(**model)["history"][1]["contact_W"], 0.)
+        with self.assertRaisesRegex(RuntimeError, "unresolved"):
+            curved_contact.solve(**model, max_iterations=1)
