@@ -408,3 +408,35 @@ at 1 s, then wets a 2.5 m pickup at 1 + ln(2) s.
 事件间按解析解更新体积，含额外热采样点。溢流热量按分步溢出体积与隐式顶层
 温度计算。例如截面 1 m²、初深 1 m、溢流口 2 m、k 为 1/s、补液 1 m³/s，
 液面在第 1 秒到达溢流口，1 + ln(2) 秒后到达 2.5 m 供液口。
+
+### Vented gravity drain / 通气箱重力排液
+
+Reuse the first example's pump, branches and thermal inputs.
+沿用首例的泵、支路和热输入。
+
+```python
+branches[0]["pump"]["head_Pa"] = 200.
+store = dict(area_m2=1e-4, pickup_m=.0025,
+             layers=[dict(initial_K=t, capacity_J_K=1.) for t in (299.,301.)],
+             vented_drain=dict(effective_m2=2e-6, gravity_m_s2=8.,
+                               height_m=0., roof_m=.02))
+run = hydraulic.couple(job, {"tank":{"pressure_Pa":0.}}, branches, 2e6, laws,
+                       return_tanks={"tank":store}, tolerance_K=1e-9)
+for t,row in zip(run["times_s"][1:],run["return_tanks"]["tank"]):
+    print(t,row["level_m"],row["headspace_m3"],row["outlet_end_m3_s"],row["imbalance_J"])
+```
+
+Give discharge coefficient times small opening area as effective_m2.
+Both surfaces see ambient pressure. Above the opening at height_m, flow
+is effective_m2 times sqrt(2 g head). The square root of head falls linearly.
+Layer, pickup and outlet crossings split the solve. Thermal steps use the
+actual drained volume and implicit outlet layer temperature. Fixed pickup
+restrictions apply. No simultaneous makeup or overflow. Constant hydraulic
+density, negligible surface speed and no gas heat or entrainment.
+
+合成例初深 10 mm，液头平方根每秒下降 0.04 m½，1.25 秒触发停泵，
+2.5 秒排空。有效面积为小孔面积乘流量系数。小孔与液面同为环境气压，
+跨层、取液口及排口分步，按分步实际排液量和隐式层温计热。headspace_m3
+为箱顶以下气体体积，vent_in_m3 为本步通气补入量，独立于抽吸缺液 air_m3。
+沿用固定取液口限制，不同时补液或溢流。水力密度恒定，忽略液面速度、
+气体换热与夹气输运。
