@@ -11,7 +11,7 @@ from .stage_stack import _numbers, _spec
 
 class TrackElastic:
     def __init__(self, spec, shape, h):
-        _spec(spec, {"E_Pa", "nu", "alpha_per_K", "normal_N", "shoe_N_m"}, {"approach_m"},
+        _spec(spec, {"E_Pa", "nu", "alpha_per_K", "normal_N", "shoe_N_m"}, {"approach_m", "tangential_N_m"},
               "track elastic")
         E, nu, alpha, self.load, self.spring = _numbers(
             [spec[k] for k in ("E_Pa","nu","alpha_per_K","normal_N","shoe_N_m")],
@@ -20,6 +20,11 @@ class TrackElastic:
             raise ValueError("give positive normal_N and shoe_N_m")
         self.approach = (float(_numbers(spec["approach_m"], (), "approach_m"))
                          if "approach_m" in spec else None)
+        self.tangential = None
+        if "tangential_N_m" in spec:
+            self.tangential = _numbers(spec["tangential_N_m"], (2,), "tangential_N_m")
+            if self.approach is None or min(self.tangential) < 0:
+                raise ValueError("tangential_N_m needs approach_m and nonnegative flexure rates")
         D = solid._constitutive(E, nu, None)
         self.shape = shape[:2]
         self.area = h[0]*h[1]
@@ -57,6 +62,25 @@ class TrackElastic:
             u[free] = inverse(H[j:j+1].toarray().ravel()[free])
             self.compliance[j] = H @ u
             self.thermal[j] = u[dof] @ r
+
+        if self.tangential is not None:
+            # Independent shear backing of the same mesh and elastic law.
+            # Cell-major local x,y traces. No normal/shear cross-compliance.
+            points = (front[:,None,:]-np.array([2,1])[None,:,None]).reshape(-1,4)
+            S = coo_matrix((np.full(points.size,.25), (np.repeat(np.arange(len(points)),4),
+                            points.ravel())), shape=(len(points),n)).tocsr()
+            self.lateral = np.empty((2*count,2*count))
+            for j in range(2*count):
+                u = np.zeros(n)
+                u[free] = inverse(S[j:j+1].toarray().ravel()[free])
+                self.lateral[j] = S @ u
+
+    @staticmethod
+    def condensed(stiffness, compliance, jacobian):
+        root = np.sqrt(stiffness)
+        scaled = root[:,None]*jacobian
+        block = np.eye(len(root))+root[:,None]*compliance*root
+        return root[:,None]*np.linalg.solve(block, scaled)
 
     def solve(self, temperature_rise, footprint, approach_m=None):
         warp = self.thermal @ temperature_rise.ravel()

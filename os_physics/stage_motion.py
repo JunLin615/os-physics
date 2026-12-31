@@ -157,7 +157,7 @@ def _disk_balance(block, rhs, limits, group, fixed):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"spectrum", "restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -946,7 +946,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         end += track.width
         if track.indices[0] in ports:
             track.work = end
-            end += 1
+            end += 1 + int(track.elastic.tangential is not None)
     state = np.zeros(end+2+brake_count)
 
     def zone_rates(y, info, friction):
@@ -1070,6 +1070,26 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                    mechanical_J=float(.5*(dq @ M @ dq + q @ beam @ q)+energy),
                    loss_J=float(np.sum(state[2*size:heat_end])), effective_work_J=float(state[-2]),
                    guide_work_J=float(state[-1]))
+        if "spectrum" in motion:
+            from ._stage_spectrum import solve
+            B, D, *_ = patch(travel[j], speed[j], state)
+            elastic = k*area[:,None]
+            damping = c*area[:,None]
+            elastic[unilateral & (sep>=0),2] = 0.
+            damping[unilateral & ((sep>=0) | (rate[:,2]>=0)),2] = 0.
+            K = beam + np.einsum("aji,aj,ajk->ik", B, elastic, B)
+            C = np.einsum("aji,aj,ajk->ik", B, damping, B)
+            for key, (i, sign, jac, clearance, spring, damper) in walls.items():
+                if contacts[key]["signed_gap_m"] < 0:
+                    K += spring*np.outer(jac,jac)
+                    if sign*speed[j,i]+jac @ dq > 0:
+                        C += damper*np.outer(jac,jac)
+            for track, data in port_data.items():
+                K += track.tangent(data)
+            held = [h for h,key in enumerate(labels) if info[key]["sticking"]]
+            rows = constraints(travel[j],speed[j],B,D)[0][held] if held else None
+            row["spectrum"] = solve(motion["spectrum"], M,K,C,rows,operators)
+            row["spectrum"]["held"] = [labels[h] for h in held]
         if brake_groups:
             row["pad_brakes"] = {}
             for name, (i, members, command) in brake_groups.items():
@@ -1148,6 +1168,13 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                             row["brake_tracks"][key]["elastic"]["work_J"] = float(state[track.work])
                     if ports:
                         row["normal_work_J"] = float(sum(state[track.work] for track in port_data))
+                    if any(track.elastic.tangential is not None for track in port_data):
+                        row["tangential_work_J"] = 0.
+                        for key, track in tracks.items():
+                            if track in port_data and track.elastic.tangential is not None:
+                                work = float(state[track.work+1])
+                                row["brake_tracks"][key]["elastic"]["tangential_work_J"] = work
+                                row["tangential_work_J"] += work
                     auxiliary += sum(r["stored_J"] for r in row["brake_tracks"].values())
                 rejected = {k: float(state[storage+1+i]) for i, k in enumerate(baths)}
                 row.update(bath_out_W=exchange(state), bath_out_J=rejected, stored_J=stored,
@@ -1200,7 +1227,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 for track, (rates, _) in zip(tracks.values(), track_rates):
                     heat.extend(rates)
                     if track in port_data:
-                        heat.append(port_data[track][-1]["elastic"]["work_W"])
+                        face = port_data[track][-1]["elastic"]
+                        heat.append(face["work_W"])
+                        if track.elastic.tangential is not None:
+                            heat.append(face["tangential_work_W"])
             heat.extend(brake_heat)
             return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
 
@@ -1447,7 +1477,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             left = right
         samples.append(sample(j+1))
     def balance(r):
-        return r["mechanical_J"] + r["loss_J"] - r["effective_work_J"] - r["guide_work_J"] - r.get("servo_work_J", 0.) - r.get("normal_work_J", 0.)
+        return r["mechanical_J"] + r["loss_J"] - r["effective_work_J"] - r["guide_work_J"] - r.get("servo_work_J", 0.) - r.get("normal_work_J", 0.) - r.get("tangential_work_J", 0.)
 
     restart = dict(boundary=boundary(-1), state=state.tolist())
     if sampled:
