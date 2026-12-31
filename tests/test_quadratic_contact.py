@@ -133,3 +133,23 @@ class QuadraticContact(unittest.TestCase):
         coords = np.vstack((x, x[np.asarray(edges)].mean(axis=1)))
         for side in (a,b):
             np.testing.assert_allclose(side @ coords**2, pos**2, atol=1e-14)
+
+    def test_independent_barrel(self):
+        job = examples.load("lens_seat")
+        job["shape"] = [2,6,1]
+        job["order"] = job["thermal"]["order"] = 2
+        job["refraction"]["quadratic"] = True
+        job["seat"]["barrel"] = dict(height_m=.006, layers=1, conductivity_W_mK=15.,
+            radial_bands=2, capacity_J_m3K=2e6, initial_K=300., conductance_W_m2K=500.,
+            material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+        with self.assertRaisesRegex(ValueError, "flat"):
+            solve(job)
+        job["curvature_per_m"][0] = 0.
+        result = solve(job)
+        patch = result["case"]["patches"][0]
+        self.assertEqual((len(patch["faces"]),len(patch["other"])),(12,24))
+        area = 3*np.sin(np.pi/3)*(job["radius_m"]**2-job["clear_radius_m"]**2)
+        self.assertAlmostEqual(result["contact"]["overlap"]["0"]["area_m2"],area,14)
+        for row in result["contact"]["history"]:
+            self.assertAlmostEqual(row["imbalance_J"],0.)
+        self.assertEqual(result["refraction"]["displaced"][0]["status"],"transmitted")

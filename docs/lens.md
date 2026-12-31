@@ -506,3 +506,17 @@ is fixed in reference coordinates throughout the run and replay.
 反力核算包含边中点，编号续在全部顶点之后。test_split_partner 一面对两面，
 均压 4 Pa、面积 0.5 m²，合力 2 N，原点力矩为 (2/3,−2/3,0) N·m。
 配对固定于参考面，未做步间重新剖分。
+
+### Independent rear rings / 背筒独立分圈
+
+In the P2 moving seat set the rear curvature to zero and add
+`radial_bands=2` to `seat.barrel`. Keep the polygon sectors, clear
+aperture and rim fixed. The barrel builds its own radial rows and
+triangles. Check `contact.overlap["0"].area_m2` and the resolved faces
+on both sides. Requires a flat rear band without a flange. Fixed
+material pairing throughout the solve.
+
+二阶移动座背面曲率设零，给 seat.barrel 增加 radial_bands=2。
+背筒独立划分径向网格，保留扇区、通光口径和外缘。仅限平背面且无外伸法兰，
+步间配对固定。test_independent_barrel 以玻璃 12 片、背筒 24 片核对
+多边形环面积、逐步热账与透射路径。

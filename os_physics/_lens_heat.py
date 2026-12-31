@@ -191,22 +191,39 @@ def _flange(x, ids, rim, shell):
 
 
 def _extrude(params, index, *, height_m, layers, material, conductivity_W_mK,
-             capacity_J_m3K, initial_K, conductance_W_m2K, extension=None):
+             capacity_J_m3K, initial_K, conductance_W_m2K, extension=None, radial_bands=None):
     """Extrude the rear band in -z or the rim radially outward, pairing interface nodes."""
     if (type(layers) is not int or layers < 1 or not 0 < height_m < np.inf
             or not 0 < initial_K < np.inf):
         raise ValueError("give positive support height_m, integer layers and initial_K")
     patch = params["patches"][index]
-    if "interior_level" in patch:
+    if "interior_level" in patch and radial_bands is None:
         raise ValueError("omit interior_level for a deformable support with paired nodes")
     solid = params["structure"]
     heat = params["thermal"]
     x = np.asarray(solid["nodes_m"])
     ids, inverse = np.unique(np.asarray(patch["faces"]).ravel(), return_inverse=True)
     faces = inverse.reshape(-1,3)
+    points = x[ids]
+    if radial_bands is not None:
+        if (index or extension is not None or solid["order"] != 2 or np.ptp(points[:,2])
+                or type(radial_bands) is not int or radial_bands < 1):
+            raise ValueError("radial_bands needs a flat P2 rear band, positive count and no flange")
+        # Keep both polygon boundaries. Rebuild the intervening rings
+        # independently of glass band count and glass diagonals.
+        radii = np.linalg.norm(points[:,:2], axis=1)
+        rings = []
+        for radius in (min(radii), max(radii)):
+            ring = points[np.isclose(radii, radius, rtol=1e-13, atol=0.)]
+            rings.append(ring[np.argsort(np.arctan2(ring[:,1], ring[:,0]))])
+        nt = len(rings[0])
+        points = np.linspace(*rings, radial_bands+1).reshape(-1,3)
+        a = np.arange(nt*radial_bands)
+        b = a+1-nt*((a+1)%nt == 0)
+        faces = np.vstack((np.column_stack((a,a+nt,b)), np.column_stack((b,a+nt,b+nt))))
+        patch["nonmatching"] = True
     top = len(x)+faces
     patch["other"] = top.tolist()
-    points = x[ids]
     if extension is not None:
         extra, rear, side = _flange(x, ids, *extension)
         top = np.vstack((top, rear))
