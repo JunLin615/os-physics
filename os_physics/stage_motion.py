@@ -34,21 +34,29 @@ def _geometry(stages, axes, pads):
     riding = np.array([i + (stages[i]["pads"][key].get("rides", "child") == "child")
                        for i, key, *_ in pads])
 
-    def evaluate(x, v, region=None):
+    axial = {a: axes[i] @ J[a] for a, i, *_ in rails}
+
+    def evaluate(x, v, region=None, state=None):
         fraction, rate = np.ones(len(pads)), np.zeros(len(pads))
         mid, speed = np.zeros(len(pads)), np.zeros(len(pads))
         for a, i, sign, lo, hi, half in rails:
-            left, right = lo-sign*x[i], hi-sign*x[i]
+            centre, drift = sign*x[i], sign*v[i]
+            if state is not None:
+                size = J.shape[-1]
+                centre += sign*(axial[a] @ state[:size])
+                drift += sign*(axial[a] @ state[size:2*size])
+            left, right = lo-centre, hi-centre
             width = min(half, right) - max(-half, left)
             fraction[a] = max(0., width)/(2*half)
             # During integration use the branch inside this subinterval,
             # including the one-sided derivative at each endpoint.
-            centre = sign*(x if region is None else region)[i]
+            if state is None and region is not None:
+                centre = sign*region[i]
             if centre <= lo-half or centre >= hi+half:
                 mid[a] = half if centre <= lo-half else -half
             else:
-                dl = -sign*v[i] if centre < lo+half else 0.
-                dr = -sign*v[i] if centre > hi-half else 0.
+                dl = -drift if centre < lo+half else 0.
+                dr = -drift if centre > hi-half else 0.
                 mid[a] = max(-half, left) + width/2
                 speed[a] = (dl+dr)/2
                 rate[a] = (dr-dl)/(2*half)
@@ -59,7 +67,7 @@ def _geometry(stages, axes, pads):
     def locations(offsets, mid):
         return home + offsets[riding] + mid[:,None]*axes[index]
 
-    return evaluate, locations, rails
+    return evaluate, locations, rails, axial
 
 
 def _cuts(path, rails):
@@ -84,7 +92,7 @@ def _cuts(path, rails):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake", "brakes", "walls", "thermal", "servos"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -103,7 +111,20 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     pads.sort(key=lambda row: row[:2])  # Stable heat coordinates after JSON key sorting.
     size = len(M)
     inverse = np.linalg.inv(M)
-    geometry, locations, rails = _geometry(stages, axes, pads)
+    geometry, locations, rails, axial_rows = _geometry(stages, axes, pads)
+    feedback = motion.get("deflected_overlap", False)
+    if not isinstance(feedback, bool) or (feedback and not rails):
+        raise ValueError("deflected_overlap requires a boolean and finite rails when enabled")
+
+    def patch(x, v, y, region=None):
+        return geometry(x, v, region, y if feedback else None)
+
+    def margin(a, x, q):
+        i, sign, lo, hi, half = bounds[a]
+        centre = sign*(x[i] + axial_rows[a] @ q)
+        return min(half, hi-centre) - max(-half, lo-centre)
+
+    bounds = {a: values for a, *values in rails}
     k = np.array([row[4] for row in pads])
     c = np.array([row[5] for row in pads])
     keys = [(i, key) for i, key, *_ in pads]
@@ -199,6 +220,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         axial = unit @ pads[a][3]
         # Equal rows also need identical migration to stay collinear.
         track = None if not np.cross(unit, axes[i]).any() else (pad.get("rides", "child"), pad.get("rail"))
+        if feedback and track and a in axial_rows:
+            track += (tuple(axial_rows[a]),)
         h = next((h for h in groups if np.array_equal(rows[h], axial) and migration[h] == track),
                  len(rows))
         if h == len(rows):
@@ -221,7 +244,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         moving_rows = [h for h in groups if migration[h] is not None]
         slopes = np.array(slopes).reshape(brake_count, size)
 
-    def constraints(x, v, B=None, D=None):
+    def constraints(x, v, B=None, D=None, y=None):
         A = home_rows.copy()
         derivative = np.zeros_like(A)
         if brake_count:
@@ -229,7 +252,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             derivative[:brake_count] = slopes*v[indices[:brake_count], None]
         if moving_rows:
             if B is None:
-                B, D, *_ = geometry(x, v)
+                B, D, *_ = patch(x, v, y)
             for h in moving_rows:
                 a = groups[h][0]
                 A[h] = directions[h] @ B[a]
@@ -345,6 +368,52 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             motors[key] = len(motors), constant, resistance, alpha, idle
         servos[key] = i, jac, kp, kd, limit, trim, bias
 
+    sampled = "controller" in motion
+    if sampled:
+        clock = motion["controller"]
+        _spec(clock, {"period_s", "delay_steps"}, set(), "controller")
+        period = float(_numbers(clock["period_s"], (), "period_s"))
+        delay = clock["delay_steps"]
+        if not servos or period <= 0 or type(delay) is not int or delay < 0:
+            raise ValueError("controller needs servos, positive period_s and integer delay_steps >= 0")
+        epoch = float(t[0])
+        tick = 0
+        commands = np.zeros((delay+1, len(servos)))
+
+    def request_force(spec, y):
+        _, jac, kp, kd, _, trim, bias = spec
+        offset = bias*temperature_change(y) if bias else 0.
+        error = trim - jac @ y[:size] - offset
+        return kp*error - kd*(jac @ y[size:2*size]), offset, error
+
+    def latch():
+        nonlocal tick
+        commands[:-1] = commands[1:]
+        commands[-1] = [request_force(spec, state)[0] for spec in servos.values()]
+        tick += 1
+
+    def intervals(path):
+        cuts = dict(_cuts(path, [] if feedback else rails))
+        if not sampled:
+            return sorted(cuts.items()), set()
+        start, end = path.x
+        ticks = set()
+        index = tick
+        previous = start
+        while True:
+            time = epoch + index*period
+            if time <= previous:
+                raise ValueError("controller period_s unresolved or restart clock mismatch")
+            if time > end + 4*np.spacing(abs(end)):
+                break
+            if abs(time-end) <= 4*np.spacing(abs(end)):
+                time = end
+            ticks.add(time)
+            cuts.setdefault(time, [])
+            index += 1
+            previous = time
+        return sorted(cuts.items()), ticks
+
     def temperature_change(y):
         if baths:
             return y[storage]/capacity
@@ -357,14 +426,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     pad_order=[list(key) for key in keys],
                     time_s=float(t[j]), travel_m=travel[j].tolist(), velocity_m_s=speed[j].tolist())
 
-        for option in ("brake", "brakes", "walls", "thermal", "servos"):
+        for option in ("brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller"):
             if option in motion:
                 result[option] = deepcopy(motion[option])
         return result
 
     def evaluate(x, v, state, region=None, mode=None):
         q, dq = state[:size], state[size:2*size]
-        B, D, area, rate, mid = geometry(x, v, region)
+        B, D, area, rate, mid = patch(x, v, state, region)
         deformation = B @ q
         separation = deformation[:, 2]+gap
         deformation[unilateral, 2] = np.minimum(0., separation[unilateral])
@@ -422,16 +491,17 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         # feedback before solving for constrained reactions.
         control = {}
         for a, (key, (i, jac, kp, kd, limit, trim, bias)) in enumerate(servos.items()):
-            offset = bias*temperature_change(state) if bias else 0.
+            instantaneous, offset, error = request_force(servos[key], state)
             displacement, velocity = jac @ q, jac @ dq
-            error = trim-displacement-offset
-            request = kp*error-kd*velocity
+            request = commands[0, a] if sampled else instantaneous
             applied = max(-limit, min(request, limit))
             net += jac*applied
             control[key] = dict(position_m=float(x[i]+displacement), error_m=float(error),
                                 encoder_bias_m=float(offset), force_N=float(applied),
                                 saturated=bool(abs(request) > limit), power_W=float(applied*velocity),
                                 work_J=float(state[servo_start+a]))
+            if sampled:
+                control[key].update(held_request_N=float(request), instantaneous_request_N=float(instantaneous))
             if key in motors:
                 index, constant, resistance, alpha, idle = motors[key]
                 current = applied/constant
@@ -492,7 +562,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     if "restart" in motion:
         saved = motion["restart"]
-        _spec(saved, {"boundary", "state"}, set(), "motion restart")
+        _spec(saved, {"boundary", "state"} | ({"controller"} if sampled else set()), set(), "motion restart")
         if "initial" in motion or saved["boundary"] != boundary(0):
             raise ValueError("motion restart mismatch or conflicting initial state")
         state = _numbers(saved["state"], state.shape, "motion restart state")
@@ -502,18 +572,37 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         _spec(init, set(fields), set(), "initial")
         state[:2*size] = np.stack([_numbers(init[f], (n, 6), f) for f in fields]).ravel()
     else:
-        B, _, area, *_ = geometry(travel[0], speed[0])
-        stiffness = beam + np.einsum("aji,aj,ajk->ik", B, k*area[:, None], B)
-        active = {keys[a]: (B[a, 2], k[a, 2]*area[a], gap[a])
-                  for a in np.flatnonzero(unilateral & (area > 0))}
-        for key, (i, sign, jac, clearance, spring, _) in walls.items():
-            active[key] = (-jac, spring, clearance-sign*travel[0, i])
-            stiffness += spring*np.outer(jac, jac)
-        state[:size] = _seat(stiffness, F, active)[2]
+        # Iterate elastic seating with updated local overlap. A prescribed
+        # initial state bypasses this solve for unsupported configurations.
+        for _iteration in range(80):
+            B, _, area, *_ = patch(travel[0], speed[0], state)
+            stiffness = beam + np.einsum("aji,aj,ajk->ik", B, k*area[:, None], B)
+            active = {keys[a]: (B[a, 2], k[a, 2]*area[a], gap[a])
+                      for a in np.flatnonzero(unilateral & (area > 0))}
+            for key, (i, sign, jac, clearance, spring, _) in walls.items():
+                active[key] = (-jac, spring, clearance-sign*travel[0, i])
+                stiffness += spring*np.outer(jac, jac)
+            seated = _seat(stiffness, F, active)[2]
+            converged = np.allclose(state[:size], seated, atol=1e-14, rtol=1e-10)
+            state[:size] = seated
+            if not feedback or converged:
+                break
+        else:
+            raise ValueError("deflected_overlap seating unresolved, supply motion.initial")
 
-    # An axial projection is independent of lever-arm migration along
-    # that same axis. Audit the deformed overlap without changing loads.
-    axial_rows = {a: axes[i] @ pads[a][3] for a, i, *_ in rails}
+    if sampled:
+        if "restart" in motion:
+            history = saved["controller"]
+            _spec(history, {"epoch_s", "tick", "commands_N"}, set(), "controller restart")
+            epoch = float(_numbers(history["epoch_s"], (), "epoch_s"))
+            tick = history["tick"]
+            if (type(tick) is not int or tick < 1 or epoch+(tick-1)*period > t[0]+4*np.spacing(abs(t[0]))
+                    or epoch+tick*period <= t[0]):
+                raise ValueError("controller restart clock mismatch")
+            commands = _numbers(history["commands_N"], commands.shape, "controller commands_N")
+        else:
+            latch()
+
     rail_events = []
 
     def rail_crossing(a, i, sign, bound, side):
@@ -556,8 +645,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             reactions[names[i]][key] = r
         for a, i, sign, lo, hi, half in rails:
             actual = travel[j, i] + axial_rows[a] @ q
-            centre = sign*actual
-            width = min(half, hi-centre) - max(-half, lo-centre)
+            width = margin(a, travel[j], q)
             reactions[names[i]][keys[a][1]]["rail_audit"] = dict(
                 travel_m=float(actual), overlap_m=float(max(0., width)),
                 fraction=float(max(0., width)/(2*half)), signed_margin_m=float(width))
@@ -634,7 +722,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
         def crossing(a):
             def event(time, y):
-                B = geometry(path(time), path(time, 1))[0]
+                B = patch(path(time), path(time, 1), y)[0]
                 return B[a, 2] @ y[:size] + gap[a]
             return event
 
@@ -646,23 +734,26 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
         channels = np.flatnonzero(unilateral)
         left = t[j]
-        for right, edges in _cuts(path, rails):
+        cuts, ticks = intervals(path)
+        for right, edges in cuts:
             region = path((left+right)/2)
             mode = None
             if labels:
                 info = evaluate(path(left), path(left, 1), state, region)[-1]
                 mode = np.array([item["_mode"] for item in info.values()])
             if groups:
-                # Rail kinks already split the interval. Monitor the last
+                # For nominal overlap the rail kinks split the interval. Monitor the last
                 # loaded pad leaving, or the first pad returning to a line.
                 present = geometry(region, np.zeros(n))[2] > 0
-                active = {h: [a for a in group if present[a]] for h, group in groups.items()}
+                active = {h: [a for a in group if feedback or present[a]] for h, group in groups.items()}
 
             def engagement(h, time, y):
                 if not active[h]:
                     return -1.
-                B = geometry(path(time), path(time, 1))[0]
-                return max(-B[a, 2] @ y[:size] - gap[a] for a in active[h])
+                B = patch(path(time), path(time, 1), y)[0]
+                return max(min(-B[a, 2] @ y[:size] - gap[a],
+                               margin(a, path(time), y[:size]) if feedback and a in bounds else np.inf)
+                           for a in active[h])
 
             def sync_contact(time):
                 # Resolve all simultaneous gap crossings on the outgoing
@@ -675,7 +766,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     if engagement(g, time+dt, trial) <= 0:
                         mode[g] = 2.
                     elif mode[g] == 2:
-                        A, _, nominal = constraints(path(time), path(time, 1))
+                        A, _, nominal = constraints(path(time), path(time, 1), y=state)
                         velocity = nominal[g] + A[g] @ state[size:2*size]
                         mode[g] = np.sign(velocity) if abs(velocity) > 1e-12 else 0.
 
@@ -687,7 +778,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     if mode[h] == 2:
                         return np.nextafter(-engagement(h, time, y), np.inf)
                     if mode[h]:
-                        A, _, nominal = constraints(path(time), path(time, 1))
+                        A, _, nominal = constraints(path(time), path(time, 1), y=y)
                         slip = mode[h]*(nominal[h] + A[h] @ y[size:2*size])
                         return min(slip, engagement(h, time, y)) if h in groups else slip
                     need = evaluate(path(time), path(time, 1), y, region, mode)[-1]
@@ -752,7 +843,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     # A terminal event may hide simultaneous roots. Capture
                     # every moving line at rest with the same slip tolerance
                     # as initialization, then recheck all holding capacities.
-                    A, _, nominal = constraints(path(time), path(time, 1))
+                    A, _, nominal = constraints(path(time), path(time, 1), y=state)
                     slip = nominal + A @ state[size:2*size]
                     mode[(abs(mode) == 1) & (abs(slip) <= 1e-12)] = 0.
                     mode[h] = 0.
@@ -775,6 +866,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                         break
                     i = ratio.argmax()
                     mode[i] = -np.sign(demand[i])
+                if groups and feedback:
+                    present = patch(path(time), path(time, 1), state)[2] > 0
                 for i in np.flatnonzero(before != mode):
                     event = "breakaway" if not before[i] else "reverse" if mode[i] else "stick"
                     entry = dict(time_s=float(time), stage=names[indices[i]], event=event)
@@ -801,13 +894,35 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     events.append(dict(time_s=float(right), stage=names[i], pad=key,
                                        event=kind, inward_speed_m_s=float(speed_in),
                                        signed_gap_m=float(separation[a]) if unilateral[a] else None))
+            if right in ticks:
+                # Force jumps can release a stationary constraint without
+                # a continuous root in either adjacent ODE segment.
+                args = path(right), path(right, 1), state
+                before = evaluate(*args)[-1] if labels else {}
+                latch()
+                if labels:
+                    after = evaluate(*args)[-1]
+                    for h, key in enumerate(labels):
+                        if before[key]["sticking"] and not after[key]["sticking"]:
+                            entry = dict(time_s=float(right), stage=names[indices[h]], event="breakaway")
+                            if h in groups:
+                                for a in groups[h]:
+                                    if crossing(a)(right, state) < 0 and patch(*args)[2][a] > 0:
+                                        events.append(dict(entry, pad=keys[a][1]))
+                            else:
+                                if not single:
+                                    entry["brake"] = key
+                                events.append(entry)
             left = right
         samples.append(sample(j+1))
     def balance(r):
         return r["mechanical_J"] + r["loss_J"] - r["effective_work_J"] - r["guide_work_J"] - r.get("servo_work_J", 0.)
 
+    restart = dict(boundary=boundary(-1), state=state.tolist())
+    if sampled:
+        restart["controller"] = dict(epoch_s=epoch, tick=tick, commands_N=commands.tolist())
     audit = dict(rail_events=sorted(rail_events, key=lambda r: r["time_s"])) if rails else {}
     return dict(frame=frame, order=names, motion=dict(samples=samples, steps=steps, **audit,
                 events=sorted(events, key=lambda r: r["time_s"]),
                 imbalance_J=balance(samples[-1])-balance(samples[0]),
-                restart=dict(boundary=boundary(-1), state=state.tolist())))
+                restart=restart))

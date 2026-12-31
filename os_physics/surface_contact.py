@@ -811,7 +811,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         if (not patches or not steps or thermal["times_s"] is None
                 or "delta_K" in structure or clip_normal or clip_heat or rail is not None
                 or pair_limit_m is not None or ties or joints or contact_state is not None
-                or checkpoint is not None or restart is not None or accept is not None
+                or checkpoint is not None
                 or partitions is not None or any("windows" in s for s in steps)):
             raise ValueError("P2 needs transient thermal steps on fixed material pairs without extensions")
     elif not patches or not steps or structure.get("order", 1) != 1:
@@ -975,6 +975,9 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         opening = np.asarray(restart["effective_gap_m"])
         cumulative = np.array([r["cumulative_slip_work_J"] for r in restart["resultants"]])
         temperature = np.asarray(restart["temperature_K"])
+        if quadratic:
+            u = np.r_[u, np.asarray(restart["structure"]["mid_displacement_m"]).ravel()]
+            temperature = np.r_[temperature, restart["mid_temperature_K"]]
         if ties and links.cores:
             links.commit(restart["tie_cores"])
         if slip_substeps > 1:

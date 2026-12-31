@@ -8,7 +8,7 @@ from .import_contact import _step
 
 class PulseHeat:
     def __init__(self, case, stage, row, x, links, index, area, params, baths, G, surfaces, *,
-                 friction_heat_to_faces, heaters=(), retrace=False,
+                 friction_heat_to_faces, heaters=(), retrace=False, inertial=None,
                  blade_sweeps=None, straps=(), bonds=(), opening_substeps=None, damping_fraction=None,
                  tolerance_K=1e-9, max_coupling=20):
         if "times_s" not in case.get("thermal", {}):
@@ -66,6 +66,15 @@ class PulseHeat:
                 self.extra = self.extra - np.asarray(projection["applied_W"])
             if not self.beams:
                 raise ValueError("pulse retrace requires a retraced illuminated equilibrium stage")
+        self.inertial = None
+        if inertial is not None:
+            if not retrace or not isinstance(inertial, dict) or set(inertial)-{"velocity_m_s", "substeps"}:
+                raise ValueError("inertial requires retrace and optional velocity_m_s and substeps")
+            self.inertial = surface_contact._array(
+                inertial.get("velocity_m_s", [0., 0., 0.]), (3,), "initial base velocity_m_s")
+            self.substeps = inertial.get("substeps", 1)
+            if type(self.substeps) is not int or self.substeps < 1:
+                raise ValueError("give positive integer inertial substeps")
         from ._blade_sweep import sweep_group
         self.sweeps = {}
         for name, spec in (blade_sweeps or {}).items():
@@ -109,13 +118,33 @@ class PulseHeat:
         thermal = _radiation.hold_ports(case["thermal"], stage)
         self.balance = surface_contact._thermal(structure, x, links=links, bonds=bonds, **thermal)[0]
 
-    def grid(self, times):
+    def grid(self, times, drive_times, base):
         if any(clock[-1] > times[-1] for clock, _, _ in self.heaters):
             raise ValueError("heater times_s extend beyond the mechanical pulse")
         clocks = [s.times for s in self.sweeps.values()]
         if any(clock[-1] != times[-1] for clock in clocks):
             raise ValueError("end blade times_s at the final pulse time")
-        return np.unique(np.concatenate([times]+clocks+[clock for clock, _, _ in self.heaters]))
+        grid = np.unique(np.concatenate([times]+clocks+[clock for clock, _, _ in self.heaters]))
+        if self.inertial is not None:
+            # Exact primitives of the same linear acceleration used by the
+            # relative equations. Query by time, independent of trial cuts.
+            self.clock = drive_times
+            self.base = base
+            dt = np.diff(drive_times)[:, None]
+            self.slope = np.diff(base, axis=0)/dt
+            self.speed = self.inertial + np.vstack((np.zeros(3), np.cumsum(
+                dt*(base[:-1]+base[1:])/2, axis=0)))
+            self.position = np.vstack((np.zeros(3), np.cumsum(
+                dt*(self.speed[:-1]+dt*(2*base[:-1]+base[1:])/6), axis=0)))
+            if self.substeps > 1:
+                fine = np.linspace(grid[:-1], grid[1:], self.substeps, endpoint=False)
+                return np.r_[fine.T.ravel(), grid[-1]]
+        return grid
+
+    def translation(self, t):
+        j = max(0, self.clock.searchsorted(t)-1)
+        h = t-self.clock[j]
+        return self.position[j]+h*(self.speed[j]+h*(self.base[j]/2+h*self.slope[j]/6))
 
     def mechanics(self, temperature, links, dt):
         delta = temperature-self.initial
@@ -159,6 +188,10 @@ class PulseHeat:
         if self.beams:
             from ._retrace import blade_power, secondary_power, project
             moved = self.start + displacement.reshape(-1, 3)
+            if self.inertial is not None:
+                shift = self.translation(t)
+                moved += shift
+                details["base_translation_m"] = shift.tolist()
             settings = self.settings
             for name, (faces, calc) in self.beams.items():
                 blade = (settings.get("blades") or {}).get(name)

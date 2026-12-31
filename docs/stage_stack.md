@@ -672,7 +672,7 @@ edge separation when negative. overlap_m and fraction are clipped at zero.
 The separate entry and exit times follow the projected motion inside each
 integration interval, including parent-mounted pads. Choose max_step_s to
 resolve crossings. Grazing and paired crossings in one solver step may be
-missed. Loads and the original events retain nominal overlap. If they
+missed. By default loads and the original events retain nominal overlap. If they
 disagree with the audit, reconsider the guide length or operating range
 before using the nominal force prediction.
 
@@ -681,8 +681,58 @@ before using the nominal force prediction.
 signed_margin_m 正值为搭接长度，负值为分离距离取负，overlap_m 和
 fraction 下限为零。另列子台和父台随动垫在采样间的进入、退出时刻。
 按过边时间尺度选择 max_step_s，擦边和单积分步多次过边可能漏报。
-受力与原 events 仍用名义搭接；若与核对结果有出入，先复核导轨长度和
+默认受力与原 events 仍用名义搭接；若与核对结果有出入，先复核导轨长度和
 使用行程。合成 test_deflected_rail_excursion 中名义静止，挠度振幅
 0.316 µm 超过 0.2 µm 搭接，核对两次过边与正弦解析解。
 The synthetic check compares two crossings with a sinusoidal 0.316 µm
 excursion at rest over a nominal 0.2 µm overlap.
+
+### Load feedback from finite rails / 有限导轨的受力反馈
+
+Set `motion.deflected_overlap = True` with at least one finite rail to
+recompute overlap and patch centres during elastic seating and at each
+dynamic evaluation. The axial displacement and speed at each pad now
+change stiffness, damping, friction capacity and moment arms. Nominal
+body origins still follow the command. Points are in that reference
+geometry. The moving spring field exchanges energy through
+`guide_work_J`, including changing area and centroid migration even
+at zero nominal speed. This is a phenomenological support law without a
+separate edge force or thermal model for discarded spring energy.
+Use `rail_events` for projected entry/exit instead of nominal edge events,
+which are omitted in this mode. Resolve actual crossings with max_step_s.
+If fixed-point seating fails, specify a physically justified motion.initial.
+In test_deflected_seating, 14 N acting against a 10 MN/m guide and
+another 10 MN/m pad with 40% overlap gives 1 µm displacement and
+4 N of resistance from the latter.
+
+有有限导轨时可启用 `motion.deflected_overlap`。初始弹性平衡迭代与
+运动求解均以垫点轴向相对位移和速度更新搭接面积及中心，改变刚度、
+阻尼、摩擦限值和力臂。台体原点仍按指令运动，点坐标以该名义构型
+表示。面积与中心迁移的能量交换归入 `guide_work_J`，即使名义速度为零。
+此经验导向模型未另设边缘力或脱离时储能转热。启用后只在
+`rail_events` 报告实际投影进出，步长要能分辨过边。初始不动点
+未收敛可给出有依据的 motion.initial。合成对照中 14 N 加载，主导轨和
+附加垫各 10 MN/m，附加垫搭接 40%，位移 1 µm，附加垫承担 4 N。
+
+### Sampled control / 采样与时延
+
+Add `job["motion"]["controller"] = dict(period_s=0.0002, delay_steps=2)`
+to run all servos on a common clock independent of the travel knots.
+Without this option feedback remains continuous. At the initial time
+and every positive period, sample the PD request including thermal
+encoder bias. After a nonnegative integer delay in periods, hold that
+request until the next update. Earlier requests are zero. At a tick the
+sample shows the new held_request_N before clipping, force_N after clipping,
+and instantaneous_request_N from the current state. Servo work and motor
+heating use the applied force. Restart preserves the clock and pending
+commands in sorted servo order. In test_delayed_brake_and_restart a
+synthetic 6 N request crosses the 3 N brake limit at 0.4 ms, including
+after a restart at 0.25 ms. Fractional delays and clock jitter are omitted.
+
+上述 controller 为所有伺服指定独立于轨迹节点的共用时钟。默认连续
+反馈。初时及其后每个正周期采集含编码器温漂的 PD 请求，延迟非负
+整数个周期后零阶保持，启动前请求按零处理。采样时刻输出刚更新的
+限幅前请求 held_request_N、实际力 force_N 和按当前状态计算的
+instantaneous_request_N。伺服功与电机发热采用实际力。重启保留
+时钟和按伺服名排序的命令队列。合成算例 6 N 指令在 0.4 ms 超过
+3 N 锁止限值，0.25 ms 重启也一致。未模拟分数周期延迟或时钟抖动。

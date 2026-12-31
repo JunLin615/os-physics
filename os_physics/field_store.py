@@ -633,6 +633,10 @@ def stream(directory, case, *, source, revision, stop=None, resume=False, replay
     fields = dict(temperature=dict(path="temperature_K", unit="K", dtype="float64"),
                   displacement=dict(path="structure/displacement_m", unit="m", dtype="float64"),
                   pressure=dict(path="pressure_Pa", unit="Pa", dtype="float64"))
+    if case["structure"].get("order") == 2:
+        fields.update(mid_temperature=dict(path="mid_temperature_K", unit="K", dtype="float64"),
+                      mid_displacement=dict(path="structure/mid_displacement_m", unit="m", dtype="float64"))
+
     def accept(i, row):
         if replay:
             if row != _read_step(path(i), case_hash):
@@ -729,7 +733,13 @@ def audit(directory, *, start=0, stop=None):
         slope = np.asarray(law["slope_J_m3K2"])[ids, None]
         ref = np.asarray(law["reference_K"])[ids, None]
     patches = case["patches"]
-    index = _interfaces(x, model["tetrahedra"], patches, True, model["frame"])[0]
+    quadratic = model.get("order") == 2
+    if quadratic:
+        from ._quadratic_contact import audit_mesh
+        index, edge_ids, baseline = audit_mesh(x, cells, patches, model["frame"], thermal, volume)
+    else:
+        index = _interfaces(x, model["tetrahedra"], patches, True, model["frame"])[0]
+        baseline = sum(thermal["nodal_power_W"])
     rigid = np.array([p.get("other") is None for p in patches])
     contact = np.zeros(len(patches))
     cavity = [np.zeros(len(c["faces"])) for c in thermal.get("cavities", [])]
@@ -749,7 +759,6 @@ def audit(directory, *, start=0, stop=None):
     coolant = thermal.get("coolant_streams", [])
     out = np.zeros(len(coolant))
     fluid_source = np.zeros(len(coolant))
-    baseline = sum(thermal["nodal_power_W"])
     for i in range(start, end):
         step = row(i)
         dt = times[i+1]-times[i]
@@ -757,7 +766,7 @@ def audit(directory, *, start=0, stop=None):
         deposited += dt*sum(step.get("friction_nodal_W", []))
         outside += dt*step.get("friction_external_W", 0.)
         work += sum(step["slip_work_J"])
-        fixed += dt*sum(step["sink_W"])
+        fixed += dt*sum(step.get("sink_W", []))
         baths += dt*sum(step.get("bath_out_W", []))
         contact += dt*np.bincount(index, weights=step["heat_out_W"], minlength=len(patches))
         for wall, watts in zip(cavity, step.get("cavity_out_W", []), strict=True):
@@ -774,9 +783,18 @@ def audit(directory, *, start=0, stop=None):
             for j, link in enumerate(step["structure"].get(key, [])):
                 values[j] += dt*link.get("heat_a_to_b_W", 0.)
     final = np.asarray(step["temperature_K"])
-    # Integrate the affine vertex law directly over the endpoint change.
-    mean_capacity = capacity[:, None] + slope*((initial[cells]+final[cells])/2-ref)
-    change = float(volume @ (mean_capacity*(final-initial)[cells]).mean(axis=1))
+    if quadratic:
+        initial = np.broadcast_to(initial, final.shape)
+        edges, indices = edge_ids
+        mid = row(start-1)["mid_temperature_K"] if start else initial[edges].mean(axis=1)
+        # P2 tetrahedral means weight vertices by -1/20 and edges by 1/5.
+        delta = np.asarray(step["mid_temperature_K"])-mid
+        avg = delta[indices].sum(axis=1)/5-(final-initial)[cells].sum(axis=1)/20
+        change = float(volume @ (capacity*avg))
+    else:
+        # Integrate the affine vertex law directly over the endpoint change.
+        mean_capacity = capacity[:, None] + slope*((initial[cells]+final[cells])/2-ref)
+        change = float(volume @ (mean_capacity*(final-initial)[cells]).mean(axis=1))
     tie_change = 0.
     if case.get("ties"):
         from ._axial_ties import Ties
