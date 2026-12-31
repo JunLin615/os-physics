@@ -86,7 +86,7 @@ def _methods():
     from . import rebuild_p1, hot_modes, follower_solid, solid_pulse
     from . import follower_contact, photothermal_return
     from . import etalon, hot_etalon, event_pulse, cad_shared, follower_remesh
-    from . import partition_edit, follower_wear
+    from . import partition_edit, follower_wear, line_cycle
     from . import angle_stability
     from .photonics import beam_face, beam_series
     from . import gmsh, import_loads, panel_partition, panel_jump
@@ -99,6 +99,7 @@ def _methods():
                    exchanger, identify, import_contact, modal_design, quality, sliding_study, window_survey)
     return {"return_ports":photothermal_return.return_ports,
             "etalon":etalon.solve,
+            "line_cycle":line_cycle.solve,
             "partition_history":partition_edit.sequence, "follower_wear":follower_wear.solve,
             "cad_reshape":cad_shared.reshape,
             "follower_remesh":follower_remesh.solve,

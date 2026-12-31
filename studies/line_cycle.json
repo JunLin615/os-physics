@@ -1,0 +1,110 @@
+{
+  "segments": [
+    {
+      "node": 0,
+      "cells": [
+        33,
+        32
+      ],
+      "branch": 0,
+      "position": 0,
+      "volume_m3": 1.5000000000000007e-06,
+      "capacity_J_K": 6.000000000000003,
+      "wall_m2": 0.0007000000000000003
+    },
+    {
+      "node": 1,
+      "cells": [
+        31
+      ],
+      "branch": 0,
+      "position": 1,
+      "volume_m3": 1.0000000000000002e-06,
+      "capacity_J_K": 4.000000000000001,
+      "wall_m2": 0.00039999999999999996
+    },
+    {
+      "node": 2,
+      "cells": [
+        36,
+        41
+      ],
+      "branch": 0,
+      "position": 2,
+      "volume_m3": 1.5000000000000007e-06,
+      "capacity_J_K": 6.000000000000003,
+      "wall_m2": 0.0007000000000000001
+    }
+  ],
+  "wall_K": [
+    310,
+    320,
+    290
+  ],
+  "wall_capacity_J_K": [
+    8,
+    3,
+    5
+  ],
+  "h_W_m2K": [
+    500,
+    500,
+    500
+  ],
+  "heat_capacity_J_m3K": 4000000.0,
+  "liquid_m3": [
+    4e-06,
+    0
+  ],
+  "liquid_K": [
+    300,
+    301
+  ],
+  "resistance_Pa_s_m3": [
+    1000000000.0,
+    1000000000.0
+  ],
+  "gas_Pa": 100000,
+  "gas_K": 300,
+  "gamma": 1.4,
+  "commands": [
+    {
+      "duration_s": 2,
+      "purge": false,
+      "head_Pa": [
+        101000,
+        99000
+      ],
+      "ambient_Pa": 100000,
+      "ambient_K": 300
+    },
+    {
+      "duration_s": 2,
+      "purge": false,
+      "head_Pa": [
+        98000,
+        102000
+      ],
+      "ambient_Pa": 100000,
+      "ambient_K": 300
+    }
+  ],
+  "reservoirs": [
+    {
+      "liquid_m3": 1e-05,
+      "capacity_m3": 5e-05,
+      "expose_m3": 9e-06,
+      "immerse_m3": 1e-05,
+      "temperature_K": 308,
+      "wet": true
+    },
+    {
+      "liquid_m3": 1.2e-05,
+      "capacity_m3": 5e-05,
+      "expose_m3": 9e-06,
+      "immerse_m3": 1e-05,
+      "temperature_K": 290,
+      "wet": true
+    }
+  ]
+}

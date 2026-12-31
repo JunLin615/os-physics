@@ -40,7 +40,46 @@ def _fields(path, key, cursor, count):
         yield field_store._read_step(step, key)
 
 
-def _steps(db, spec, key, cursor, count):
+def _contact_rows(db,key,index,row,point):
+    """Insert interior accepted points, keeping the last pre-edit limit exactly once."""
+    steps = row.get("interval",{}).get("contact_steps",[])
+    if not steps:
+        yield row
+        return
+    site = row["lineage"][point]
+    previous = segment_store._saved(db,key,index-1)["result"]["restart"]
+    mesh = previous["reference"]
+    start = previous["previous"]["time_s"]
+    before = site["before"]
+    if before:
+        # Trace blocks follow first occurrence of each label in the cell list.
+        target = site["body"],site["material"]
+        labels = dict.fromkeys(zip(mesh["cell_bodies"],mesh["cell_regions"]))
+        fields = previous["fields"]
+        offset = 0
+        for body,material in labels:
+            ids = fields[body][material]["nodes"]
+            if (body,material)==target:
+                break
+            offset += len(ids)
+        nodes = mesh["tetrahedra"][before["cell"]]
+        local = {node:offset+i for i,node in enumerate(ids)}
+        trace = [local[i] for i in nodes]
+        weights = np.array(before["shape"])
+    for step in steps[:-1]:
+        value = None
+        if before:
+            if [step["trace_nodes"][i] for i in trace]!=nodes:
+                raise ValueError("inconsistent thermal trace")
+            value = dict(temperature_K=float(weights @ np.array(step["temperature_K"])[trace]),
+                         displacement_m=(weights @ np.array(
+                             step["structure"]["displacement_m"])[nodes]).tolist())
+        yield dict(time_s=start+step["elapsed_s"],contact_step=step,
+                   lineage={point:dict(before=value,after=value)})
+    yield dict(row,contact_step=steps[-1])
+
+
+def _steps(db, spec, key, cursor, count, contact_point=None):
     for i in range(cursor.get("index",0),count):
         result = segment_store._saved(db,key,i)["result"]
         results = (piece["result"] for piece in result["steps"][0]["pieces"]) if (
@@ -48,7 +87,10 @@ def _steps(db, spec, key, cursor, count):
         skip = cursor.get("skip",0)
         j = 0
         for item in results:
-            for row in item.get("history", item.get("steps")):
+            rows = item.get("history", item.get("steps"))
+            if contact_point is not None:
+                rows = _contact_rows(db,key,i,rows[0],contact_point)
+            for row in rows:
                 j += 1
                 if j <= skip:
                     continue
@@ -65,7 +107,7 @@ def _lines(stream, cursor):
         yield project.loads(line.decode("utf8"))
 
 
-def _source(stack, path, cursor, through_index):
+def _source(stack, path, cursor, through_index, contact_point=None):
     restart = None
     path = Path(path)
     if path.is_dir():
@@ -105,7 +147,7 @@ def _source(stack, path, cursor, through_index):
                     or spec["analysis"]!="follower_stream"):
                 raise ValueError("select a committed follower_stream index")
             count = through_index+1
-        rows = _steps(db, spec, key, cursor, count)
+        rows = _steps(db, spec, key, cursor, count, contact_point)
         base = spec["base"]
         model = base.get("model", base)
         model = model.get("structure", model.get("geometry"))
@@ -433,7 +475,7 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
            location=None, offset_s=0., mask=None, max_gap_s=None, reset=None,
            body=None, mids=None, edges=None, through_index=None, from_restart=False,
            expected_journal=None, conditions=(), controls=(), audit=False, missing_reason=None,
-           material_point=None, generation=None, audit_indices=None):
+           material_point=None, generation=None, audit_indices=None, contact_samples=False):
     for r in conditions:
         if (not isinstance(r,dict) or set(r)-{"path","min","max","hold"} or
                 not isinstance(r.get("path"),str) or not r["path"] or
@@ -455,7 +497,12 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
     if type(audit) is not bool:
         raise ValueError("audit must be boolean")
     cursor = {} if audit else state
-    rows, model, start, info, fields, restart = _source(stack, path, cursor, through_index)
+    if type(contact_samples)!=bool or (contact_samples and not material_point):
+        raise ValueError("contact samples need a named material point")
+    rows, model, start, info, fields, restart = _source(
+        stack,path,cursor,through_index,material_point if contact_samples else None)
+    if contact_samples:
+        info["contact_samples"] = True
     if audit:
         if state.setdefault("stamp",cursor["stamp"]) != cursor["stamp"]:
             raise ValueError("journal changed since checkpoint")
