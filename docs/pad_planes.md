@@ -465,3 +465,27 @@ ray_monitor 的 opaque 与近远面同格式，给随动网格三角形或同参
 远面低于门限。前两秒线性插值远面收集 6 mJ、遮挡 2 mJ、电荷 3 mC，
 首轴约 −6.667 mrad。遮挡切换附近宜加密采样，未解步内扫边、掠射、
 衍射、反射及挡片发热。
+
+### Detection labels and missing records / 缺光与缺测
+
+`os-physics --run-example analysis/signal_loss --fields signals`
+
+In ensemble, keep finite scalar readings such as current for the usual
+moments. Add signals keyed by result row path. Each row must have boolean
+detected, and a scalar or vector value at the given relative path when
+detected, null otherwise. Specify unit. Use observed detected or lost for
+an exact label, missing or omit it for no evidence. All observed labels
+must match a baseline draw jointly. With no matching mass, incompatible
+leaves posterior probabilities null. A holdout label contributes only a
+binary Brier score. The separate signals probabilities apply to both
+designs. Paired recovery and dropout use the same draws. Numeric moments
+and selection retain their own weights. No noise model for these labels.
+
+ensemble 的普通 readings 保留电流等有限标量，signals 按结果行路径
+指定相对 value 路径和 unit。detected 为真假，检出时给标量或向量，
+未检出时给空值。observed 取 detected 或 lost，按基准方案联合精确
+匹配；missing 或省略表示缺测。无匹配则 incompatible，后验留空。
+holdout 只计二元 Brier 分数。两方案共用基准条件权重，按配对样本
+统计恢复和新增丢失。数值矩与 selection 的权重独立，不含标签噪声。
+合成例远端电流 1.5 mA，确认一次未检出后，留出曝光检出概率从
+50% 降至 37.5%，实际给定检出标签时分数 0.390625。
