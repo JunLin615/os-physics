@@ -83,7 +83,7 @@ def figure(x, faces, motion):
 def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material,
           pad_forces_N, seat, clear_radius_m, seat_bands=1, gravity_m_s2=(0,0,0), order=1, delta_K=None,
           stress_optic=None, thermal=None, pad_stops=(), refraction=None):
-    """Apply axial forces on the outer front band over a bonded rear seat."""
+    """Apply axial forces on the outer front band over a bonded or unilateral rear seat."""
     nr, nt, nz = shape
     if type(nr) is not int or nr < 2 or type(nt) is not int or nt < 4:
         raise ValueError("use at least two radial bands and four angular sectors")
@@ -94,7 +94,13 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
         forces = np.full(nt, float(forces))
     if forces.shape != (nt,) or not np.isfinite(forces).all() or min(forces) < 0:
         raise ValueError("provide nonnegative clamp force per sector")
-    if set(seat) != {"normal_N_m3","tangent_N_m3"} or min(seat.values()) <= 0:
+    separate = "contact" in seat
+    if separate:
+        if order != 1 or thermal is None or delta_K is not None or pad_stops:
+            raise ValueError("rear contact needs a heated P1 lens without front stops or delta_K")
+        if set(seat) != {"guide", "contact", "moves_m", "friction_fraction"}:
+            raise ValueError("give guide, contact, moves_m and friction_fraction")
+    elif set(seat) != {"normal_N_m3","tangent_N_m3"} or min(seat.values()) <= 0:
         raise ValueError("bonded seat needs positive normal and tangent stiffness")
     tractions = []
     for faces, force in zip(patches["front"]["pads"], forces):
@@ -103,8 +109,9 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
         tractions.extend([[face,[0.,0.,-float(force/area)]] for face in faces.tolist()])
     case = dict(frame=frame, nodes_m=x.tolist(), tetrahedra=cells.tolist(),
                 material_ids=[0]*len(cells), materials=[material], fixed=[], order=order,
-                tractions=tractions, gravity_m_s2=gravity_m_s2,
-                foundations=[dict(faces=patches["back"]["pads"].reshape(-1,3).tolist(), **seat)])
+                tractions=tractions, gravity_m_s2=gravity_m_s2)
+    if not separate:
+        case["foundations"] = [dict(faces=patches["back"]["pads"].reshape(-1,3).tolist(), **seat)]
     if pad_stops:
         stops = []
         for spec in pad_stops:
@@ -115,7 +122,15 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
             stops.append(dict(faces=patches["front"]["pads"][sector].tolist(), normal=[0,0,1],
                               **{k:v for k,v in spec.items() if k != "sector"}))
         case["stops"] = stops
-    if thermal is None:
+    if separate:
+        from ._lens_heat import supported
+        resolved, contact = supported(case, patches, thermal, **seat)
+        last = contact["history"][-1]
+        motion = last["structure"]
+        heat = dict(temperature_K=last["temperature_K"], reference_K=thermal["reference_K"],
+                    peak_K=max(last["temperature_K"]), minimum_K=min(last["temperature_K"]))
+        case["delta_K"] = (np.asarray(heat["temperature_K"])-heat["reference_K"]).tolist()
+    elif thermal is None:
         case["delta_K"] = np.broadcast_to(0. if delta_K is None else delta_K, (len(x),)).tolist()
         motion = solid.solve(**case)
     else:
@@ -127,12 +142,30 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
     result = dict(source=source, frame=frame, volume_m3=volume, case=dict(kind="solid",**case),
                 fields=motion, clear_radius_m=clear_radius_m,
                 surfaces={key: figure(x, row["clear"], motion) for key,row in patches.items()})
+    if separate:
+        result.update(case=resolved, contact=contact)
     if thermal is not None:
         result["thermal"] = heat
-    if stress_optic is not None:
-        from ._lens_optic import evaluate
-        result["stress_optic"] = evaluate(case, motion, result["surfaces"], **stress_optic)
-    if refraction is not None:
-        from ._lens_trace import evaluate
-        result["refraction"] = evaluate(case, motion, result["surfaces"], **refraction)
+
+    def optics(output, model, fields):
+        if stress_optic is not None:
+            from ._lens_optic import evaluate
+            output["stress_optic"] = evaluate(model, fields, output["surfaces"], **stress_optic)
+        if refraction is not None:
+            from ._lens_trace import evaluate
+            output["refraction"] = evaluate(model, fields, output["surfaces"], **refraction)
+
+    optics(result, case, motion)
+    if separate:
+        snapshots = []
+        for row in contact["history"][:-1]:
+            fields = row["structure"]
+            report = dict(time_s=row["time_s"], surfaces={
+                key: figure(x, side["clear"], fields) for key, side in patches.items()})
+            delta = np.asarray(row["temperature_K"])-thermal["reference_K"]
+            optics(report, dict(case, delta_K=delta.tolist()), fields)
+            snapshots.append(report)
+        snapshots.append(dict(time_s=last["time_s"], **{
+            key: result[key] for key in ("surfaces","stress_optic","refraction") if key in result}))
+        result["optical_history"] = snapshots
     return result
