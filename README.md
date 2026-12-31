@@ -3422,7 +3422,10 @@ at the **start** of the following stroke. Inspect gas_network for
 column_stop_N_s, column_exchange_loss_J, column_impulse_error_N_s
 (in branch then end order), capture_J including stops, and net support
 impulse positive to the right. Resolve short reversals and thermal steps
-separately. No water hammer, cavitation or transient gas-feed inertia.
+separately. No water hammer, cavitation or transient gas-feed inertia
+within the moving-column solve. See [separate pressure waves and
+tank bubbles](docs/flow118.md) for frozen-state acoustics and gas retention.
+独立小扰动波动与罐内夹气见链接，慢变端柱未双向耦合。
 
 倾斜支路可选 attached。stub_m3 为两端各自的等效入口惯性容积，不增
 换热容积。velocity_m_s 满管给向右一项，否则给双端向内两项。
@@ -3547,6 +3550,8 @@ spring extension before the Coulomb limit. Only matching material and
 surviving partner sites carry springs. Projection change is separate
 from friction heat. This requires single-valued star-shaped patches,
 costs pairwise comparisons and does not model material flow.
+For separate local centers, split panels and opening or closure paths see
+[material histories](docs/geo118.md)。局部多核、分裂面板和开闭路径见链接。
 
 Set an edit's `radial_origins_m={"top":[0.25,0.25,0.125]}` to choose
 the origin for a named automatic retreat patch or gauge. A radial gauge
@@ -3810,13 +3815,14 @@ order. For a nonzero extra_delay_s, give the held vector separately.
 Stored energies are relative to the stage thermal reference initial_K.
 Explicit energy seeds require power_W (defaults to zero for full_scales).
 Use constant restraints, optionally frozen preload and memoryless
-brakes. No fading, brake tracks, auxiliary zones or active face memory.
+brakes. Use zone_J for [local temperature fade](docs/dyn118.md).
+No cumulative wear fade, brake tracks or active face memory in full coordinates.
 For a preloaded solid, mount.initial.temperature_K selects the actual
 initial temperature independently of the preload datum thermal.initial_K.
 
 全态模式 full_scales 按组给尺度。队列取起点采样后状态，从旧至新，
 列按伺服名排序，额外延迟时另给当前保持力。台体和绕组初始储热相对
-初温计。固定约束，可带冻结预紧和无记忆制动。每个方向正负各完整重算一次，
+初温计。固定约束，可带冻结预紧及局部热区制动温衰。每个方向正负各完整重算一次，
 输出从首态到各轮末态的矩阵。仅比较事件顺序相同的轨迹，检查双侧差，
 半径与增益不能证明非周期轨迹的稳定性。22 维合成例另核热桥温差与队列移位。
 
