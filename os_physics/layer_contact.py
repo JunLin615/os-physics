@@ -394,6 +394,26 @@ def _path(job, names, travels, times, subdivisions, yaw=None, scans=None):
         start = end
 
 
+def _coolant_path(job, travel, subdivisions, yaw, scans, clock):
+    """Insert pump switches without changing any existing geometric cuts."""
+    names = [layer["name"] for layer in job["layers"]]
+    times = job["thermal"]["times_s"]
+    if len(times) != len(travel)+1 or len(travel) != len(job["stages"]):
+        raise ValueError("give one travel_m map and one thermal interval per stage")
+    previous = 0.
+    for i, f, pose, t in _path(job, names, travel, times, subdivisions, yaw, scans):
+        for switch in clock[np.searchsorted(clock, previous, "right"):np.searchsorted(clock, t)]:
+            fraction = float((switch-times[i])/(times[i+1]-times[i]))
+            location = pose
+            if i and subdivisions:
+                location = {name: ((1-fraction)*np.asarray(travel[i-1].get(name, [0.,0.]))
+                                   +fraction*np.asarray(travel[i].get(name, [0.,0.]))).tolist()
+                            for name in names}
+            yield i, fraction, location, float(switch)
+        yield i, f, pose, t
+        previous = t
+
+
 def _local_work(step, jump, previous):
     # Scatter each sample's work once to each material surface. No heat split here.
     work = np.asarray(step["result"]["history"][0]["slip_work_J"])
@@ -410,7 +430,7 @@ def _local_work(step, jump, previous):
 
 def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_friction=False,
           initial_charts=None, project_shear=False, trace_entry=False, trace_normal=False,
-          trace_exit=False, yaw_rad=None, yaw_scans=None, **job):
+          trace_exit=False, yaw_rad=None, yaw_scans=None, coolant_times_s=None, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
     if type(carry_friction) is not bool or (carry_friction and travel_m is None):
         raise ValueError("carry_friction requires travel_m and a boolean")
@@ -436,6 +456,14 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             raise ValueError("yaw_rad requires travel_m")
         if len(yaw_rad) != len(travel_m):
             raise ValueError("give one yaw_rad map per stage")
+    if coolant_times_s is not None:
+        if travel_m is None or not job["thermal"].get("coolant_streams"):
+            raise ValueError("coolant_times_s needs travel_m and coolant streams")
+        clock = np.asarray(coolant_times_s, float)
+        times = job["thermal"].get("times_s")
+        if (times is None or clock.ndim != 1 or len(clock)<2 or not np.isfinite(clock).all()
+                or clock[0] != 0 or clock[-1] != times[-1] or np.any(np.diff(clock)<=0)):
+            raise ValueError("give increasing coolant_times_s covering the thermal run")
     if travel_m is None:
         return _solve(build(**job))
     if not carry_friction and (job.get("friction_heat_to_faces") is not None
@@ -456,8 +484,10 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             if (not isinstance(row, dict) or set(row)-set(names)
                     or any(type(v) not in (int, float) or not np.isfinite(v) for v in row.values())):
                 raise ValueError("give finite yaw_rad keyed by layer")
-    for i, fraction, travel, time in _path(job, names, travel_m, times, travel_substeps,
-                                           yaw_rad, yaw_scans):
+    path = _path(job, names, travel_m, times, travel_substeps, yaw_rad, yaw_scans)
+    if coolant_times_s is not None:
+        path = _coolant_path(job, travel_m, travel_substeps, yaw_rad, yaw_scans, clock)
+    for i, fraction, travel, time in path:
         if not isinstance(travel, dict) or (set(base) | set(travel))-set(names):
             raise ValueError("key footprints and travel_m by layer name")
         footprints = {}
@@ -475,7 +505,7 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             for name, (lo, hi) in case["metadata"]["layer_nodes"].items():
                 spec = footprints[name]
                 angle = yaw_rad[i].get(name, 0.)
-                if fraction < 1:
+                if i and travel_substeps and fraction < 1:
                     angle = (1-fraction)*yaw_rad[i-1].get(name, 0.) + fraction*angle
                 spec["yaw"] = angle
                 center = _center(spec)
@@ -484,7 +514,7 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
         if travel_substeps:
             step = case["steps"][0]
             target = dict(step["prescribed_m"])
-            if fraction < 1:
+            if i and fraction < 1:
                 step["prescribed_m"] = [[d, (1-fraction)*previous_moves.get(d, 0.)+
                                          fraction*target.get(d, 0.)]
                                         for d in sorted(previous_moves.keys() | target.keys())]
@@ -496,25 +526,28 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
         if times is not None:
             if case["thermal"].get("coolant_streams"):
                 from ._wall_coolant import interval_streams
-                previous = results[-1]["summary"][0]["coolant_streams"] if i else None
+                previous = results[-1]["summary"][0]["coolant_streams"] if results else None
+                n, index = count, i
+                if coolant_times_s is not None:
+                    n, index = len(clock)-1, np.searchsorted(clock, time)-1
                 case["thermal"]["coolant_streams"] = interval_streams(
-                    case["thermal"]["coolant_streams"], count, i, previous)
+                    case["thermal"]["coolant_streams"], n, index, previous)
             case["thermal"]["times_s"] = [0., time-previous_time]
             previous_time = time
-            if i:
+            if results:
                 case["thermal"]["initial_K"] = results[-1]["result"]["history"][0]["temperature_K"]
         if carry_friction:
-            carry, jump = _carry(case, names, travel, results[-1] if i else None,
+            carry, jump = _carry(case, names, travel, results[-1] if results else None,
                                initial_charts or [None]*len(case["patches"]), project_shear,
                                footprints if trace_entry else None, trace_normal,
                                footprints if yaw_rad is not None else None)
-            if trace_exit and i:
+            if trace_exit and results:
                 _departures(case, results[-1], names, footprints, travel, carry)
         step = _solve(case)
         if carry_friction:
-            _local_work(step, jump, results[-1] if i else None)
+            _local_work(step, jump, results[-1] if results else None)
             step["summary"][0]["friction_history"] = carry
-        if travel_substeps:
+        if travel_substeps or coolant_times_s is not None:
             step["summary"][0].update(input_stage=i, stage_fraction=fraction)
         if times is not None:
             step["summary"][0]["time_s"] = time

@@ -231,8 +231,53 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
                 coolant_streams=streams, **diagnostics)
 
 
+def _align(layer, ports, branches, flow_times_s):
+    """Resample interval commands on the joint pump, stage and travel clock."""
+    from . import layer_contact
+
+    stage = layer["thermal"]["times_s"]
+    clock = np.asarray(flow_times_s, float)
+    if (clock.ndim != 1 or len(clock)<2 or not np.isfinite(clock).all()
+            or clock[0] != 0 or clock[-1] != stage[-1] or np.any(np.diff(clock)<=0)
+            or len(stage) != len(layer["stages"])+1 or stage[0] != 0
+            or not np.isfinite(stage).all() or np.any(np.diff(stage)<=0)):
+        raise ValueError("give increasing flow_times_s spanning the thermal run from zero")
+    if layer.get("travel_m") is not None:
+        path = layer_contact._coolant_path(layer, layer["travel_m"], layer.get("travel_substeps"),
+                                           layer.get("yaw_rad"), layer.get("yaw_scans"), clock)
+        times = [0.] + [row[-1] for row in path]
+        layer = dict(layer, coolant_times_s=times)
+    else:
+        times = np.union1d(stage, clock).tolist()
+        stages = [layer["stages"][i-1] for i in np.searchsorted(stage, times[1:])]
+        layer = dict(layer, stages=stages, thermal=dict(layer["thermal"], times_s=times))
+    command = np.searchsorted(clock, times[1:])-1
+
+    def expand(item, keys):
+        for key in keys:
+            if isinstance(item.get(key), list):
+                if len(item[key]) != len(clock)-1:
+                    raise ValueError(f"give {key} per flow_times_s interval")
+                item[key] = [item[key][i] for i in command]
+
+    ports = {k: dict(p) for k, p in ports.items()}
+    for port in ports.values():
+        expand(port, ("pressure_Pa", "temperature_K"))
+    network = []
+    for branch in branches:
+        branch = dict(branch, segments=[dict(s) for s in branch["segments"]])
+        if "pump" in branch:
+            branch["pump"] = dict(branch["pump"])
+            expand(branch["pump"], ("head_Pa", "drive_efficiency", "idle_loss_W"))
+        for segment in branch["segments"]:
+            expand(segment, ("source_W", "h_W_m2K"))
+        network.append(branch)
+    return layer, ports, network, dict(times_s=times, command_index=command.tolist(),
+                                       stage_index=(np.searchsorted(stage, times[1:])-1).tolist())
+
+
 def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
-           max_iterations=30, relaxation=1., initial_flow_m3_s=None):
+           max_iterations=30, relaxation=1., initial_flow_m3_s=None, flow_times_s=None):
     """Iterate the complete wall history against branch temperature tables."""
     from . import layer_contact
 
@@ -240,7 +285,12 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
             or not 0 < relaxation <= 1 or len(laws) != len(branches)
             or "coolant_streams" in layer["thermal"]):
         raise ValueError("give one law per branch, positive iteration controls and no existing streams")
-    dt = np.diff(layer["thermal"]["times_s"])
+    timing = {}
+    if "coolant_times_s" in layer:
+        raise ValueError("set flow_times_s on couple instead of coolant_times_s")
+    if flow_times_s is not None:
+        layer, ports, branches, timing = _align(layer, ports, branches, flow_times_s)
+    dt = np.diff(timing.get("times_s", layer["thermal"]["times_s"]))
     settings = dict(intervals=len(dt),initial_flow_m3_s=initial_flow_m3_s)
     if any(branch.get("inertance_Pa_s2_m3") for branch in branches):
         settings["dt_s"] = dt.tolist()
@@ -293,7 +343,7 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
         net = solve(ports, network, heat_capacity_J_m3K, **settings)
         job = dict(layer, thermal=dict(layer["thermal"], coolant_streams=net["coolant_streams"]))
         wall = layer_contact.solve(**job)
-        rows = [row for row in wall["summary"] if row.get("stage_fraction", 1.) == 1.]
+        rows = [row for row in wall["summary"] if timing or row.get("stage_fraction", 1.) == 1.]
         measured = []
         for i, (t, r, _, _) in enumerate(tables):
             values = []
@@ -313,7 +363,7 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
                         evaluated_K=[g[0].tolist() for g in guess],
                         outlet_K=[m[0].tolist() for m in measured],
                         evaluated_segments_K=[g[1:].tolist() for g in guess],
-                        segment_resistance_Pa_s_m3=local)
+                        segment_resistance_Pa_s_m3=local, **timing)
         for g, m in zip(guess, measured):
             g += relaxation*(m-g)
     raise ValueError(f"unresolved hydraulic feedback, maximum mismatch {residuals[-1]} K")

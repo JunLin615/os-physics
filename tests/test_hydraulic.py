@@ -302,3 +302,44 @@ class Hydraulic(unittest.TestCase):
             self.assertAlmostEqual(out["outlet_K"][0][j], 290+(x if q < 0 else y))
         for step in out["layer"]["stages"]:
             self.assertAlmostEqual(step["result"]["history"][0]["imbalance_J"], 0.)
+
+    def test_pump_clock(self):
+        ports = dict(left=dict(pressure_Pa=-100., temperature_K=295.),
+                     right=dict(pressure_Pa=0., temperature_K=299.))
+        a = dict(self.branches[0], a="left", pump=dict(
+            head_Pa=[300., 0., 300.], curve_Pa_s2_m6=0., idle_loss_W=[.1, .2, .3]),
+            inertance_Pa_s2_m3=1e8, heat_to_segments=dict(pump=[1.], resistance=[1.]))
+        a.pop("resistance_Pa_s_m3")
+        law = dict(temperature_K=[290., 320.], seed_K=300., resistance_Pa_s_m3=[2e9, 1.4e9])
+        job = examples.load("analysis/layer_contact")
+        job["stages"] = job["stages"][:2]
+        job["thermal"]["times_s"] = [0., 1., 2.]
+        for moving in [False, True]:
+            if moving:
+                job.update(carry_friction=True, travel_substeps=2, travel_m=[{}, {"cap":[.001, 0.]}])
+            out = hydraulic.couple(job, ports, [a], 2e6, [law], tolerance_K=1e-8,
+                                   flow_times_s=[0., .5, 1.25, 2.])
+            self.assertEqual(out["times_s"], [0., .5, 1., 1.25]+([1.5] if moving else [])+[2.])
+            net = out["hydraulic"]
+            wall = out["layer"]
+            rows = ([step["result"]["history"][0] for step in wall["stages"]] if moving
+                    else wall["result"]["history"])
+            old, temperature = 0., 295.
+            for i, row in enumerate(rows):
+                dt = out["times_s"][i+1]-out["times_s"][i]
+                j = out["command_index"][i]
+                cell = row["coolant_streams"][0]["segments"][0]
+                t = cell["outlet_K"]
+                r = 2e9-2e7*(t-290.)
+                q = ([200., -100., 200.][j]+old*1e8/dt)/(r+1e8/dt)
+                self.assertAlmostEqual(q, net["flow_m3_s"][0][i], 15)
+                self.assertAlmostEqual(cell["source_W"], [.1,.2,.3][j]+r*q*q)
+                self.assertAlmostEqual(cell["storage_W"], .4*(t-temperature)/dt)
+                self.assertAlmostEqual(row["imbalance_J"], 0.)
+                old, temperature = q, t
+            self.assertLess(net["flow_m3_s"][0][1], 0.)
+        self.assertEqual(wall["summary"][2]["travel_m"]["cap"], [.00025, 0.])
+        self.assertEqual(a["pump"]["head_Pa"], [300., 0., 300.])
+        with self.assertRaisesRegex(ValueError, "flow_times_s"):
+            hydraulic.couple(job, ports, [a], 2e6, [law], tolerance_K=1e-8,
+                             flow_times_s=[0., 1., 2.])
