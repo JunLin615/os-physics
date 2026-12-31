@@ -1,4 +1,6 @@
 import unittest
+import sqlite3
+from itertools import combinations
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
@@ -10,8 +12,11 @@ class Review(unittest.TestCase):
         x = [[0,0,0],[1,0,0],[0,1,0],[0,0,1]]
         y = [[0,0,0],[.25,.25,.25],[0,1,0],[0,0,2]]
         def mesh(nodes):
-            return mesh_review._mesh(nodes,[[0,1,2,3]],[[a+b,1-c] for a,b,c in nodes])
-        row = mesh_review._sample(mesh(x),mesh(y))
+            db = sqlite3.connect("")
+            self.addCleanup(db.close)
+            mesh_review._build(db,nodes,[[0,1,2,3]],[[a+b,1-c] for a,b,c in nodes],"nodes")
+            return db
+        row = mesh_review._sample(mesh(x),mesh(y),1)
         self.assertEqual(row["unmapped"],[3])
         self.assertEqual(row["peak"]["norm"],0.)
 
@@ -29,3 +34,33 @@ class Review(unittest.TestCase):
             for key in ("on_left","on_right"):
                 self.assertFalse(row[key]["unmapped"])
                 self.assertGreater(row[key]["peak"]["norm"],0)
+
+    def test_quadratic(self):
+        def mesh(h):
+            db = sqlite3.connect("")
+            self.addCleanup(db.close)
+            nodes = [[0,0,0],[h,0,0],[0,h,0],[0,0,h]]
+            edges = list(combinations(range(4),2))[::-1]
+            mids = [((nodes[i][0]+nodes[j][0])/2)**2 for i,j in edges]
+            mesh_review._build(db,nodes,[[0,1,2,3]],[0,h*h,0,0],"p2",edges,mids)
+            return db
+        a,b = mesh(1),mesh(.5)
+        row = mesh_review._sample(a,b,0)
+        self.assertEqual((row["mapped"],row["peak"]["norm"]),(10,0.))
+        row = mesh_review._sample(b,a,1)
+        self.assertEqual((row["unmapped_count"],len(row["unmapped"])),(6,1))
+
+    def test_hole_between_matched_vertices(self):
+        nodes = [[0,0,0],[1,0,0],[0,1,0],[0,0,1],[.25,.25,.25]]
+        def mesh(t,v):
+            db = sqlite3.connect("")
+            self.addCleanup(db.close)
+            mesh_review._build(db,nodes,t,[v]*len(t),"cells")
+            return db
+        cells = [[*t,4] for t in combinations(range(4),3)]
+        a,b = mesh(cells[:-1],2),mesh(cells,5)
+        r = mesh_review._volume(a,b,True)
+        self.assertAlmostEqual(r["target_minus_overlap_m3"],1/24)
+        self.assertAlmostEqual(r["mean_norm"],3)
+        self.assertEqual(r["peak"]["target_minus_source"],[3])
+        self.assertAlmostEqual(mesh_review._volume(b,a,True)["target_minus_overlap_m3"],0)

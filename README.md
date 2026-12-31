@@ -2103,13 +2103,13 @@ Inspect unmapped node indices, maximum Euclidean difference and signed
 target minus interpolated components. The mean weights mapped nodes
 equally. Require conforming, nonoverlapping cells in a shared reference
 frame and common units. Caller verifies these assumptions and that mesh
-edits preserve loads. Both fields must fit in memory. No extrapolation,
+edits preserve loads. See page limits below. No extrapolation,
 continuum bound or guarantee of identical interiors.
 
 沿用支架批算，增加上述两网格，存参考节点、四面体和节点温度三个列表。
 同一设计工况参数在两片按公共坐标双向一次插值。调用者核实坐标、
 单位、载荷和网格相容性。节点均权，给覆盖缺口、峰值位置和有符号差，
-不外推，不证明内部一致或连续误差界。两场同时载入内存。
+不外推，不证明内部一致或连续误差界。分页与缺口上限见下文。
 
 ### Compare cooling and vibration inputs / 对比冷却与振动
 
@@ -2198,3 +2198,35 @@ Both branches then reverse. Check time and coupling convergence (#2612).
 三个独立合成例依次用 rebuild_p1、hot_modes 和 thermal_loop 分析复算。
 固定材料域换网前后约 15 J，降阶模型首频随首个热步下降约 0.0143 Hz，
 密闭回路次秒两支各反流 38.72 mL/s。须核对时间离散及耦合收敛。
+
+### Compare edge and cell fields / 边中点和单元场复核
+
+Repeat the archived bracket mesh example with base.order set to 2.
+In both shards also capture displacement_m, mid_edges, mid_displacement_m
+and stress_Pa under result/fields/structure. Use a fresh pair of files.
+
+```sh
+python -m os_physics.mesh_review left.db right.db --indices 0 1 --field result/fields/structure/displacement_m --location p2 --unit m --frame fixture --volume --block 64
+python -m os_physics.mesh_review left.db right.db --indices 0 1 --field result/fields/structure/stress_Pa --location cells --unit Pa --frame fixture --block 64
+```
+
+Use location="p2" with straight edges and paired edges and mids paths.
+Default nodes interpolates vertex values linearly. P2 adds quadratic
+edge samples indexed by ["edge", row]. For either use volume=True to
+check intersections separately. For cells hold each value constant.
+Mean Euclidean component norm is weighted by intersected volume only.
+Inspect both signed volume deficits and the worst cell fractions.
+Centroid stress omits variation within cells. Numerical intersections
+can miss tiny slivers. No error bound. Temporary SQLite tables scale
+with mesh size. RAM includes study inputs, page cache, read block and
+original capture chunks. Candidate scans can be quadratic. Inspect
+unmapped_count even when the first missing_limit indices (default 1024)
+are enough for display. Keep original files unchanged while reading.
+
+沿用前文支架两片，改二次元并追加存储以上四个列表。默认顶点线性插值，
+p2 加入直边中点。两方向分别取样，另设 volume 核查体积，不能用节点覆盖
+替代体域核查。合成例 575 与 775 点均覆盖，位移峰差 1.836 µm，体积差
+绝对值至多约 1.7e−21 m³。单元中心应力按分片常数近似，六分量欧氏差按
+交叠体积加权平均约 180717 Pa，不表示等效应力。微小交叠可能漏算。
+临时磁盘表随网格增长，内存另含输入、页缓存、读取块与原始分块，
+候选搜索最坏二次耗时。缺口索引默认最多列 1024 项，总数看 unmapped_count。
