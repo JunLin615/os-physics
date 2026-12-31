@@ -105,3 +105,45 @@ python -m os_physics.port_history job.json --budget 100 --previous first.json > 
 一页执行，未建模坏点、相关读噪声和满阱溢出串扰。倾斜角按出射端
 局部旋转矢量给出，按姿态节点保持。有限轴选项将双轴斜率分别取反正切，
 仅限近轴传播。热步不收敛 #2752 及补零差异 #2619 保留。
+
+### Continuous exposure and pixel output / 运动积分与像素输出
+
+On either arm set motion_step_s to split at shutters, thermal and pose
+knots, then use equal midpoint intervals no longer than this step.
+Centres and distances interpolate linearly, rotation follows the shortest
+arc. The final pose holds. With no step, poses remain left held.
+The optional angular table below multiplies photoelectron rates after
+geometric projection. Each ordinate can instead be a pixel matrix
+(row, column). Use increasing angles from zero covering the incidence
+of the nominal port axis. Values from zero to one attenuate QE.
+Check step convergence especially when the propagation band changes.
+No polarization or distribution of incidence angles is modeled.
+
+~~~sh
+python benchmarks/port_history.py > camera.json
+python - <<'PY'
+import json
+j=json.load(open("camera.json"))
+a=j["transmitted"]
+a["poses"][1]["rotation_rad"]=[0,.02,0]
+a.update(motion_step_s=.002,angular=dict(angle_rad=[0,.04],relative_qe=[1,.6]))
+json.dump(j,open("moving.json","w"))
+PY
+python -m os_physics.port_history moving.json --pixels frames.jsonl > summary.json
+~~~
+
+Use a new JSONL path or pass pixel_sink(record) to solve. Each closed
+window emits one record per arm keyed by index, in processing order.
+Check for successful completion before using the prefix. No random
+trials or restart in this mode. The summary omits traces and per-window
+pixel arrays. Thermal steps, scalar gate summaries and final rates remain.
+collected_e caps **mean** signal plus dark at full well and lost_e gives
+the total excess. These diagnostics differ from mean clipped random
+counts. Saturation still invalidates the centroid.
+
+每臂可指定运动最大步长，按姿态、快门和热步切段后取中点，平移和距离
+线性插值，旋转走短弧。角响应沿标称轴按弧度线性插值，可逐像素给定，
+仅衰减量子效率。合成例末窗约 (−0.756,0.367) µrad。满阱按含暗电荷
+的期望值削顶，超出量单列，饱和仍不取质心。新文件逐窗逐臂写出，
+中断时仅为前缀。流式模式不保留轨迹及每窗像素阵列，不支持试验抽样和
+断点。热步与读数摘要仍随历程增长。另核步长与补零误差。

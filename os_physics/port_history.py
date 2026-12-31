@@ -30,7 +30,9 @@ def _read(signal, detector, duration):
     total = float(signal.sum())
     row = dict(signal_e=signal.tolist(),dark_e_per_pixel=dark,
                variance_e2=variance.tolist(),total_e=total,
-               saturated_pixels=int(saturated.sum()))
+               saturated_pixels=int(saturated.sum()),
+               collected_e=np.minimum(signal+dark,well).tolist(),
+               lost_e=float(np.maximum(signal+dark-well,0).sum()))
     if total <= 0 or saturated.any():
         return dict(row,status="saturated" if saturated.any() else "dark")
     xy = np.indices(signal.shape)[::-1].reshape(2,-1).T
@@ -41,7 +43,45 @@ def _read(signal, detector, duration):
     return dict(row,status="ok",centroid_m=centre.tolist(),covariance_m2=cov.tolist())
 
 
-def _arm(spec, gates, saved=None):
+def _pose(spec, i, time):
+    from scipy.spatial.transform import Rotation, Slerp
+
+    poses = spec["poses"]
+    a = poses[i]
+    if i+1==len(poses):
+        return a
+    b = poses[i+1]
+    f = (time-a["time_s"])/(b["time_s"]-a["time_s"])
+    centre = (1-f)*np.asarray(a["center_uv_mm"])+f*np.asarray(b["center_uv_mm"])
+    distance = sum(w*p.get("distance_m",spec["distance_m"]) for w,p in ((1-f,a),(f,b)))
+    rotations = [p.get("rotation_rad",spec.get("rotation_rad",[0.,0.,0.])) for p in (a,b)]
+    rotation = Slerp([0,1],Rotation.from_rotvec(rotations))(f).as_rotvec()
+    return dict(center_uv_mm=centre.tolist(),distance_m=distance,rotation_rad=rotation.tolist())
+
+
+def _response(table, rotation, shape):
+    """Relative QE at the nominal port axis, after geometric projection."""
+    if table is None:
+        return 1.
+    from scipy.spatial.transform import Rotation
+    angle = np.arccos(np.clip(Rotation.from_rotvec(rotation).as_matrix()[2,2],-1,1))
+    x = np.asarray(table["angle_rad"],float)
+    y = np.asarray(table["relative_qe"],float)
+    if (x.ndim!=1 or len(x)<2 or not np.isfinite(x).all() or x[0]!=0 or x[-1]>np.pi/2
+            or np.any(np.diff(x)<=0) or angle>x[-1] or not np.all((y>=0)&(y<=1))
+            or y.shape not in ((len(x),),(len(x),*shape))):
+        raise ValueError("check angular coverage, increasing radians and pixel response")
+    i = np.searchsorted(x,angle).clip(1,len(x)-1)
+    f = (angle-x[i-1])/(x[i]-x[i-1])
+    return (1-f)*y[i-1]+f*y[i]
+
+
+def _arm(spec, gates, saved=None, emit=None):
+    step = spec.get("motion_step_s")
+    if step is not None and not 0<step<math.inf:
+        raise ValueError("give a positive motion step")
+    openings = [g[0] for g in gates]
+    edges = [t for g in gates for t in g]
     detector = spec["detector"]
     tau = spec.get("tau_s",0.)
     if not 0<=tau<math.inf or any(not 0<=detector.get(k,-1)<math.inf for k in
@@ -61,40 +101,55 @@ def _arm(spec, gates, saved=None):
 
     def add(start, stop, request, impedance, factor):
         nonlocal rate
-        cuts = sorted({start,stop,*(t for t in times if start<t<stop),
-                       *(t for gate in gates for t in gate if start<t<stop)})
+        from bisect import bisect_right
+        cuts = sorted({start,stop,*times[bisect_right(times,start):bisect_right(times,stop)],
+                       *edges[bisect_right(edges,start):bisect_right(edges,stop)]})
         last = None
-        for a,b in zip(cuts,cuts[1:]):
-            i = int(np.searchsorted(times,a,side="right"))-1
-            if last!=i:
-                pose = knots[i] if knots else {}
-                det = dict(detector,exposure_s=b-a)
-                if knots:
-                    det["center_uv_mm"] = pose["center_uv_mm"]
-                image = port_cameras.capture(request,impedance,factor,
-                    distance_m=pose.get("distance_m",spec["distance_m"]),
-                    rotation_rad=pose.get("rotation_rad",spec.get("rotation_rad")),
-                    padding=spec["padding"],detector=det)
-                q = image["response"]["quantities"]["signal_electrons"]
-                if q["status"]!="MODELED":
-                    raise ValueError("need modeled signal electrons and QE")
-                source = np.asarray(q["values"])/(b-a)
-                trace.append(dict(time_s=a,pose=i,source_e_s=float(source.sum()),
-                                  pixel_W=image["response"]["totals"]["power_on_pixels_W"],
-                                  emitted_W=image["emitted_W"]))
-                last = i
-            amount,rate = _lag(source,rate,b-a,tau)
-            for j,(left,right) in enumerate(gates):
-                if left<=a and b<=right:
+        for left,right in zip(cuts,cuts[1:]):
+            i = bisect_right(times,left)-1
+            moving = step is not None and 0<=i<len(times)-1
+            parts = math.ceil((right-left)/step) if moving else 1
+            j = bisect_right(openings,left)-1
+            grid = np.linspace(left,right,parts+1)
+            for a,b in zip(grid,grid[1:]):
+                a,b = float(a),float(b)
+                if b<=a:
+                    raise ValueError("motion step below time resolution")
+                if moving or last!=i:
+                    t = (a+b)/2 if moving else a
+                    pose = _pose(spec,i,t) if moving else knots[i] if knots else {}
+                    det = dict(detector,exposure_s=b-a)
+                    if knots:
+                        det["center_uv_mm"] = pose["center_uv_mm"]
+                    rot = pose.get("rotation_rad",spec.get("rotation_rad"))
+                    image = port_cameras.capture(request,impedance,factor,
+                        distance_m=pose.get("distance_m",spec["distance_m"]),
+                        rotation_rad=rot,padding=spec["padding"],detector=det)
+                    q = image["response"]["quantities"]["signal_electrons"]
+                    if q["status"]!="MODELED":
+                        raise ValueError("need modeled signal electrons and QE")
+                    source = np.asarray(q["values"])/(b-a)
+                    source *= _response(spec.get("angular"),[0,0,0] if rot is None else rot,source.shape)
+                    if emit is None:
+                        trace.append(dict(time_s=a,pose=i,source_e_s=float(source.sum()),
+                                          pixel_W=image["response"]["totals"]["power_on_pixels_W"],
+                                          emitted_W=image["emitted_W"]))
+                    last = i
+                amount,rate = _lag(source,rate,b-a,tau)
+                if j>=0 and b<=gates[j][1]:
                     counts[j] = counts[j]+amount
-                    break
+                    if emit is not None and b==gates[j][1]:
+                        row = _read(counts[j],detector,b-gates[j][0])
+                        emit(j,dict(row))
+                        counts[j] = {k:v for k,v in row.items() if k not in
+                                     ("signal_e","variance_e2","collected_e")}
 
     def finish(pending=False):
         if pending:
             return dict(rate=np.asarray(rate).tolist(),trace=trace,
                         counts=[np.asarray(c).tolist() for c in counts])
         return dict(history=trace,final_rate_e_s=rate.tolist(),
-                    exposures=[_read(c,detector,b-a) for c,(a,b) in zip(counts,gates)])
+                    exposures=counts if emit is not None else [_read(c,detector,b-a) for c,(a,b) in zip(counts,gates)])
     return add,finish
 
 
@@ -144,7 +199,9 @@ def _digest(data):
 
 
 def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
-          finite_axes=False, trials=None, budget=None, checkpoint=None):
+          finite_axes=False, trials=None, budget=None, checkpoint=None, pixel_sink=None):
+    if pixel_sink is not None and (budget is not None or trials is not None):
+        raise ValueError("stream pixels in one run without random trials")
     if type(finite_axes)!=bool:
         raise ValueError("finite_axes must be boolean")
     saved = {}
@@ -168,7 +225,11 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
         stop = b
     if not windows_s or stop>sum(s["dt_s"] for s in case["steps"]):
         raise ValueError("shutters must fit the thermal history")
-    arms = {k:_arm(v,windows_s,saved.get("arms",{}).get(k)) for k,v in
+    def writer(name):
+        if pixel_sink is not None:
+            return lambda j,row: pixel_sink(dict(arm=name,index=j,window_s=windows_s[j],pixels=row))
+
+    arms = {k:_arm(v,windows_s,saved.get("arms",{}).get(k),writer(k)) for k,v in
             (("reflected",reflected),("transmitted",transmitted))}
     start = saved.get("time_s",0.)
 
@@ -221,6 +282,7 @@ if __name__=="__main__":
     parser.add_argument("job",type=Path)
     parser.add_argument("--budget",type=int)
     parser.add_argument("--previous",type=Path)
+    parser.add_argument("--pixels",type=Path)
     args = parser.parse_args()
     job = project.loads(args.job.read_text())
     if args.previous:
@@ -230,4 +292,9 @@ if __name__=="__main__":
         job["checkpoint"] = old["checkpoint"]
     if args.budget is not None:
         job["budget"] = args.budget
-    print(json.dumps(solve(**job),allow_nan=False))
+    if args.pixels:
+        with args.pixels.open("x",encoding="utf8") as stream:
+            result = solve(**job,pixel_sink=lambda row: print(json.dumps(row,allow_nan=False),file=stream))
+    else:
+        result = solve(**job)
+    print(json.dumps(result,allow_nan=False))
