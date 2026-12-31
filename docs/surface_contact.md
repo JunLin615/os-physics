@@ -5353,3 +5353,36 @@ heat rejection. Use small networks as cycle closure is dense in stream count.
 泵水力功率 20、80、0、20 µW 与线阻耗散相等，两者均未计入热源。
 逐段阻尼迭代求压力后，热求解同步消去各入口温度。环内净平流带热为零，
 流体仍可储热。稳态排热需另设外部热沉。环路按流道数稠密求解，限小网。
+
+### Axial conduction within branches / 支路内轴向导热
+
+Continue from the pump example. Move the cap segment onto the trunk,
+keeping the pad as the return path. This synthetic case retains fluid
+storage and conducts even during the third interval with the pump off.
+
+沿用泵例。将 cap 流段移入总管，pad 作为回路。合成算例保留流体储热，
+第三段停泵时仍能导热。
+
+```python
+a, b, c = branches
+a.update(axial_W_K=[.2])
+a["segments"].append(dict(c["segments"][0], initial_K=315.))
+net = hydraulic.solve(dict(left=dict(pressure_Pa=500.)), [a, b], 2e6, intervals=4)
+job["thermal"]["coolant_streams"] = net["coolant_streams"]
+for row in layer_contact.solve(**job)["result"]["history"]:
+    cells = row["coolant_streams"][0]["segments"]
+    print([s["axial_out_W"] for s in cells], row["imbalance_J"])
+```
+
+On a hydraulic branch or wall stream give one constant nonnegative W/K
+per adjacent pair, in input order even on reversal. Positive links enable
+a dense implicit solve within that branch, with insulated ends. Across
+junctions only the flow transports heat. Each cell reports net outward
+conduction ∑ Gᵢⱼ(Tᵢ − Tⱼ) as axial_out_W, so wall_out_W equals storage_W
+plus heat_out_W plus axial_out_W. These internal fluxes cancel in each
+branch. Omit links for the original advection and storage model.
+
+水力支路或壁面流道按输入顺序给定每对相邻流段间的恒定非负热导，单位 W/K。
+换向时无需重排。存在正热导时，支路内稠密隐式联立，两端轴向绝热，
+跨节点仅靠流动传热。逐段报告净导出功率 axial_out_W，壁面供热等于
+储热率、净平流带热与净导出功率之和。支路内导热总和为零。省略时沿用原模型。
