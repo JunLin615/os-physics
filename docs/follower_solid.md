@@ -549,3 +549,59 @@ no new heat.
 排序后零基序号的三倍加 `local_quadrature`。每份独立切簧。用 mixed 换网并
 保持伴体和份额。`unlocated_after_J` 包括早先失去定位的功和本次切除区域旧功，
 已含于累计功，不再生热。
+
+## Sliding against a bonded laminate / 粘结分区的外表滑移
+
+From a checkout with the installed package, put tests on PYTHONPATH.
+The synthetic example uses three tetrahedra, two materials in one bar
+and a separate cold seat. It runs through the regular partition_history
+analysis and its CLI.
+
+```python
+from test_partition_contact import case
+from os_physics import project
+job = case()
+step = job["edits"][1]["advance"]
+r = project.run(job, "partition_history")
+i = r["history"][1]["interval"]
+print(i["materials"], i["contact_steps"][-1]["contact"]["slip_work_J"])
+```
+
+On the mesh entering advance, supply follower.skins mapping body to
+one exterior face label, follower.pairs as in follower_solid, and
+optionally translations_m (one absolute body translation map per equal
+substep, metres, omitted bodies stay at zero). Fixed xyz DOFs constrain
+elastic motion relative to that placement. Orientations are inferred
+from owning cells. Before accepting the load case, save
+`partition_contact.registration(mesh, fixed=..., skins=..., loads_N=...,
+cell_power_W=...)` in follower.expected. This checks exact coordinates,
+incident labels, constraint axes, powered cells and skin connectivity.
+Reinspect and regenerate after a changed registration. It cannot
+establish design intent, external CAD identity or load magnitude.
+
+Backward Euler on independent thermal traces includes internal interface
+conduction, contact heat and slip dissipation. A single displacement per
+mesh node enters the current skin search on every equilibrium correction.
+Set max_iterations, relaxation, tolerance_N and tolerance_W inside follower.
+Read trace_nodes to map temperature_K and per-body contact arrays to global
+nodes (repeated at interfaces). contact_J is net inward energy including
+friction. Here 100 Pa over 0.5 m² gives 50 N. At μ=0.2 and 0.2 mm elastic
+travel, 5 mm translation dissipates 0.048 J. Both bodies are restrained
+for this check. The second test releases one normal DOF.
+
+Small elastic strain, quasistatic mechanics, absolute translations,
+endpoint search and one-sided quadrature only. Springs persist between
+substeps of this interval and start empty on each new advance. No
+automatic event localization or across-edit traction history. Check
+step and mesh sensitivity, particularly #2682 and #2664.
+
+安装后把 tests 加到 PYTHONPATH 即可运行。合成三单元例中，杆内两种材料
+共用位移、分开温度，外侧与冷座接触。follower.skins 指定各体一个外表面
+标签，pairs 沿用 follower_solid。各等长子步给绝对平移（米），约束针对
+平移后的弹性位移。核准载荷时保存 registration 到 expected，复核受载、
+受约束及接触位置、相邻材料、加热单元和固定方向。变化后重新核查，
+不能据此证明设计意图或载荷幅值。每次平衡修正都重搜外表，热传导和
+摩擦生热同步更新。trace_nodes 给出热自由度对应节点，界面可重复。
+全约束算例法向力 50 N，滑移发热 0.048 J。第二项检查释放一个法向自由度。
+限小应变准静态及单侧步末积分，切簧仅在本次 advance 内延续，未跨改形，
+无自动开闭定位。另查步长、网格及 #2682、#2664。

@@ -1,0 +1,144 @@
+"""Exterior current-surface contact on thermally split, mechanically bonded tetrahedra."""
+from itertools import combinations
+
+import numpy as np
+from scipy import sparse
+
+from . import _sparse, follower_contact, follower_solid, solid
+from .overlap import _array
+
+
+def registration(mesh, *, fixed, skins, loads_N=None, cell_power_W=None):
+    """Record locations and incident material labels before accepting an indexed load case."""
+    x = np.asarray(mesh["nodes_m"], float)
+    cells = np.asarray(mesh["tetrahedra"])
+    labels = list(zip(mesh["cell_bodies"], mesh["cell_regions"], strict=True))
+    selected = {d//3 for d in fixed}
+    loaded = []
+    if loads_N is not None:
+        loaded = np.flatnonzero(_array(loads_N, x.shape, "loads_N").any(axis=1)).tolist()
+        selected.update(loaded)
+    powered = []
+    if cell_power_W is not None:
+        for i in np.flatnonzero(_array(cell_power_W, (len(cells),), "cell_power_W")):
+            powered.append([int(i), list(labels[i]), cells[i].tolist()])
+            selected.update(cells[i])
+    patches = {}
+    for body, patch in skins.items():
+        faces = mesh["faces"][patch]
+        patches[body] = [patch, np.asarray(faces).tolist()]
+        selected.update(np.ravel(faces))
+    owners = {i:set() for i in selected}
+    for cell, label in zip(cells, labels):
+        for i in cell:
+            if i in owners:
+                owners[i].add(label)
+    return dict(frame=mesh["frame"], fixed=sorted(fixed), loaded=loaded, powered=powered, patches=patches,
+                nodes=[[int(i), x[i].tolist(), list(map(list, sorted(owners[i])))]
+                       for i in sorted(selected)])
+
+
+def _patches(mesh, skins, lookup, cells, x):
+    owners = {}
+    for i, cell in enumerate(cells):
+        for face in combinations(sorted(cell), 3):
+            owners.setdefault(face, []).append(i)
+    rows = {}
+    for body, patch in skins.items():
+        triangles = []
+        for face in mesh["faces"][patch]:
+            i, = owners[tuple(sorted(face))]
+            if mesh["cell_bodies"][i] != body:
+                raise ValueError("exterior skin body mismatch")
+            tip, = set(cells[i])-set(face)
+            a, b, c = x[face]
+            if np.cross(b-a, c-a) @ (x[tip]-a) > 0:
+                face = face[::-1]
+            triangles.append([lookup[i][node] for node in face])
+        rows[body] = np.array(triangles)
+    return rows
+
+
+def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
+         cell_power_W, dt, count, *, skins, pairs, expected, translations_m=None,
+         max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
+    actual = registration(mesh, fixed=fixed, skins=skins, loads_N=loads_N,
+                          cell_power_W=cell_power_W)
+    if actual != expected:
+        raise ValueError("check rebuilt load, support and contact registration")
+    if (not pairs or not 0 < relaxation <= 1 or type(max_iterations) != int or max_iterations < 1
+            or not 0 < tolerance_N < np.inf or not 0 < tolerance_W < np.inf):
+        raise ValueError("give contact pairs and valid iteration controls")
+    if translations_m is None:
+        translations_m = [{}]*count
+    if len(translations_m) != count:
+        raise ValueError("one set of absolute translations per substep")
+    search = follower_contact._search(skins, pairs, allow_friction=True)
+    names = mesh["cell_regions"]
+    cells = np.asarray(mesh["tetrahedra"])
+    x, K, f, free, records, _ = solid._assemble(
+        mesh["nodes_m"], cells, [material[m] for m in names], list(range(len(names))),
+        fixed, mesh["frame"], loads_N=loads_N)
+    if free.size:
+        _sparse.factor(K[free][:, free], "restrain every disconnected part")
+    rows = _patches(mesh, skins, lookup, cells, x)
+    # Duplicate bonded displacements onto thermal traces for skin evaluation.
+    ids = np.empty(len(C), dtype=int)
+    ids[trace] = cells
+    P = sparse.kron(sparse.csr_matrix((np.ones(len(ids)), (np.arange(len(ids)), ids)),
+                                      shape=(len(ids), len(x))), sparse.eye(3), format="csr")
+    alpha = np.array([material[m].get("alpha_per_K", 0.) for m in names])[:,None]*[1,1,1,0,0,0]
+    blocks = [v/4*B.T @ D @ a for (_, B, D, _, v), a in zip(records, alpha)]
+    H = sparse.coo_matrix((np.repeat(blocks, 4),
+        (np.repeat([r[0] for r in records], 4), np.tile(trace,(1,12)).ravel())),
+        shape=(x.size,len(C))).tocsr()
+    parts = {name:dict(R=np.eye(3), start=0) for name in rows}
+    A = L+sparse.diags(C/dt)
+    state = dict(anchors=[], cumulative_slip_J=0., time_s=0.)
+    T = initial.copy()
+    U = np.zeros_like(x)
+    original = x[cells]
+    signed = np.linalg.det(original[:,1:]-original[:,:1])
+    for k, poses in enumerate(translations_m):
+        if set(poses)-set(mesh["cell_bodies"]):
+            raise ValueError("unknown translated body")
+        placed = x.copy()
+        offset = _array([poses.get(name,[0,0,0]) for name in mesh["cell_bodies"]],
+                        (len(cells),3), "translations_m")
+        placed[cells] = x[cells]+offset[:,None]
+        if np.any(placed[cells] != x[cells]+offset[:,None]):
+            raise ValueError("inconsistent translation of bonded nodes")
+        old = T.copy()
+        for iteration in range(1, max_iterations+1):
+            current = placed+U
+            corners = current[cells]
+            if np.any(signed*np.linalg.det(corners[:,1:]-corners[:,:1]) <= 0):
+                raise ValueError("inverted cell during follower iteration")
+            surfaces = {a:follower_contact._skin(tri,current[ids],T) for a,tri in rows.items()}
+            trial = {}
+            contact, _ = follower_contact._step(surfaces, search, {}, friction=(state,dt,trial))
+            power = sum(s["power"] for s in surfaces.values())
+            force = P.T @ sum(s["forces"] for s in surfaces.values()).ravel()
+            R = K @ U.ravel()-H @ (T-datum)-f-force
+            Q = C*(T-old)/dt+L @ T-F-power
+            err = float(np.max(abs(R[free]), initial=0.))
+            flux = float(max(abs(Q)))
+            if err <= tolerance_N and flux <= tolerance_W:
+                break
+            J, G = follower_solid._tangents(contact["samples"],parts,surfaces,search,len(C))
+            dT = _sparse.factor(A+G, "thermal correction")(-Q)
+            dU = follower_solid._correction(K+P.T @ J @ P,H @ dT-R,free)
+            T += relaxation*dT
+            U += relaxation*dU.reshape(-1,3)
+        else:
+            raise ValueError(f"unresolved partition contact after {iteration} searches: {err} N, {flux} W")
+        state = dict(trial,time_s=(k+1)*dt)
+        stress = [D @ (B @ U.ravel()[dofs]-a*(T[t].mean()-datum))
+                  for (dofs,B,D,_,_),a,t in zip(records,alpha,trace)]
+        R[free] = 0.
+        structure = dict(displacement_m=U.tolist(), current_m=current.tolist(),
+                         stress_Pa=np.asarray(stress).tolist(), reaction_N=R.reshape(-1,3).tolist())
+        yield T.copy(), dt*power, structure, dict(
+            elapsed_s=state["time_s"], iterations=iteration, residual_N=err, residual_W=flux,
+            contact=contact, state=state, trace_nodes=ids.tolist(), temperature_K=T.tolist(),
+            structure=structure, registration=actual)
