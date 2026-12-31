@@ -1504,3 +1504,59 @@ steady periodic response.
 周期稳态。运行 `python -m unittest test_stage_harmonics`，合成 770 Hz
 激励连续四周期对照解析解。恒力方向 0.1 N 令配对制动提前 11.111 µs，
 另与完整 ±0.001 N 轨迹核对。
+
+### Coupled support work and restart / 支承功与联合断点
+
+Install this checkout. In an empty directory with the checkout's tests
+directory on PYTHONPATH, run the synthetic two-inertia example.
+
+```sh
+python -c 'import json; from test_stage_reaction import job; print(json.dumps(job(2)))' > job.json
+python -m os_physics.stage_reaction job.json --budget 1 > first.json
+python -m os_physics.stage_reaction job.json --previous first.json > last.json
+python -m unittest test_stage_exchange
+```
+
+Call `stage_reaction.coupled(**job, budget=1, checkpoint=previous["checkpoint"])`
+while incomplete. Each page contains only its own accepted intervals and
+two solid steps per interval. The checkpoint preserves both thermal states,
+the servo queue, the last wrench guess and the clock. Keep the original
+inputs and solver environment unchanged. The digest detects accidental
+edits. Budget counts accepted exchanges, excluding root and event trials.
+
+Supply `max_exchange_s` to bound the length of a held reaction independently
+of the internal stage integrator. A change reported by either solid half-step
+triggers bisection of the entire coupled interval from its saved entry.
+`solid_bracket_s` is the last unchanged and first changed trial **end time**
+in seconds under that bisection. These are numerical witnesses. Nonmonotone
+or unsampled events can be missed. Swept contact's interval-only diagnostics
+do not trigger bisection. Check refinement separately from `event_s`.
+Supports switch at load boundaries. Their velocity reset contributes to the
+held impulse, without an instantaneous collision solve.
+
+Each interval's energy record is in joules. The stage solver already includes
+the held wrench times elastic pose change (`pose_work_J`). Its work on
+prescribed travel is separate. `base_work_J` is work on the solid, using
+entry base speed for the mass projection and midpoint base speed for each
+remaining impulse. `projection_base_work_J` is included in that number.
+`interface_defect_J` sums the three signed works. A held wrench can match
+impulse and still leave a work defect. Inspect it together with the two
+individual residuals. Inertial mount energy change equals base plus nodal
+work, relative switch and parameter work, less dissipation and shear
+discretization, plus the reported mount residual. Solid thermal storage,
+rejection and external input are reported separately. Stage heat remains in
+the motion samples. There is no heat link between the two solvers.
+
+非编辑安装后，在仓外按上例分段运行。每页只计已接受的新区间和每区间
+两次实体子步。未完成时传回联合断点，保持输入和软件环境一致，延续两边
+温场、伺服队列、上次反力和时钟。试算不占区间预算。max_exchange_s
+独立限制反力保持间隔。任一实体半步报告开闭切换时，从入口联合二分重算。
+solid_bracket_s 为未变与已变两次试算的末时刻，单位秒。不能保证连续解
+的根在其中，步内往返和仅报告区间状态的扫面切换仍可漏过。换约束冲量
+按段回送，未解瞬时碰撞。
+
+energy 各项均为焦耳。台体按弹性位姿增量做功，名义行程功另列。实体基座
+功含投影瞬间按入口速度计算的功，其余按各半步中点基座速度计。三者带符号
+之和 interface_defect_J 须另核，即使冲量吻合仍可不为零。实体惯性系能量
+变化应核对基座、节点、相对投影和参数功，扣耗散与剪切离散项。两边热账
+各自延续，未建立台体与实体间热导。

@@ -538,6 +538,21 @@ def solve(
             reaction = dt*applied - dp
             result["on_base_N_s"] = reaction.sum(axis=0).tolist()
             result["on_base_Nm_s"] = np.cross(r,reaction).sum(axis=0).tolist()
+            # Work on the solid in the inertial frame. A velocity reset
+            # transfers momentum at entry speed, before the midpoint hold.
+            projected_impulse = M @ delta[:, 1]
+            mean_speed = speed + .5*dt*base
+            support = speed @ projected_impulse - mean_speed @ (
+                reaction.ravel() + projected_impulse)
+            nodal = dt * applied.ravel() @ (mid + mean_speed)
+            # K(v+s)-K(v) at each endpoint, preserving the existing
+            # relative energy including all springs and stop storage.
+            end_speed = speed + dt*base
+            correction = ((v+.5*end_speed) @ (M @ end_speed)
+                          - (v_entry+.5*speed) @ (M @ speed))
+            result.update(base_work_J=float(support), nodal_work_J=float(nodal),
+                          kinetic_correction_delta_J=float(correction),
+                          projection_base_work_J=float(speed @ projected_impulse))
         shift += dt * speed + 0.5 * dt**2 * base
         speed += dt * base
         start_s = time
