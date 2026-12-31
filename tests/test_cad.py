@@ -165,3 +165,22 @@ class Step(unittest.TestCase):
         self.assertTrue(mapped["complete"])
         self.assertAlmostEqual(mapped["time_s"], .2)
         self.assertEqual(mapped["step_sha256"], out["case"]["metadata"]["cad_instances"]["b"]["step_sha256"])
+
+    def test_local_heater(self):
+        bounds = dict(lower_m=[-.01, -.01, .003], upper_m=[.01, .01, .007])
+        out = cad.solve(self.path, geometry=dict(groups=self.groups, size_mm=2),
+                        source="synthetic", material=dict(E_Pa=1e10, nu=.25, alpha_per_K=1e-5),
+                        fixed_axes=dict(base=[0,1,2]), fixed_K=dict(base=300), reference_K=300,
+                        conductivity_W_mK=100, datum="base", observe=["wall"],
+                        windows=dict(band=dict(group="wall", power_W=3, **bounds)))
+        band = out["case"]["metadata"]["windows"]["band"]
+        projection = out["result"]["additional_projections"]["band"]
+        self.assertAlmostEqual(projection["total_W"], 3)
+        self.assertAlmostEqual(projection["moment_W_m"][2], .015, delta=.0001)
+        self.assertAlmostEqual(band["area_m2"], 2*np.pi*.005*.004, delta=3e-6)
+        self.assertAlmostEqual(out["result"]["balance_W"], 0)
+        points = [[0,0,0],[1,0,0],[0,1,0]]
+        cut = cad.window(points, [[0,1,2]], [0,0,-1], [.25,.25,1])
+        np.testing.assert_allclose(cut["nodal_area_m2"], np.array([.75,.125,.125])/16)
+        with self.assertRaisesRegex(ValueError, "misses"):
+            cad.window(points, [[0,1,2]], [0,0,1], [1,1,2])

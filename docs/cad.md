@@ -162,3 +162,35 @@ checks 0.32 J/K combined capacity and 0.1 J retained after a pulse,
 and maps the joint at 0.2 s onto a synthetic observation.
 完整合成例将同一 STEP 的两个 4 mm 立方体赋不同材料并叠装，
 检查总热容 0.32 J/K、脉冲后储热 0.1 J 和 0.2 秒接触面回传。
+
+## Local surface heaters / 局部曲面加热
+
+For a stationary heater occupying only the part of the sleeve seat
+inside a world-axis box, replace the whole-group power in the steady
+job. Coordinates use the placed frame in metres.
+
+在稳态套筒任务中用定位后坐标系的米制包围盒截取内壁，替换整面热源。
+
+~~~python
+job = json.loads(Path("docs/sleeve.json").read_text())
+job.pop("power_W")
+job["windows"] = dict(strip=dict(group="seat", power_W=2,
+    lower_m=[.010, -.002, .004], upper_m=[.013, .002, .006]))
+heated = cad.solve("sleeve.step", **job)
+print(heated["case"]["metadata"]["windows"]["strip"]["area_m2"])
+~~~
+
+Each named source spreads its specified total power over the intersection.
+Overlaps add. Pulse factors use the source name. Check the actual area
+and centroid before accepting the flux after a geometry change.
+`cad.window(nodes_m, faces, lower_m, upper_m)` clips each triangle in
+reference coordinates and integrates its linear shape functions.
+Use nodal_area_m2 divided by area_m2 for an area-mean thermometer.
+This integrates the supplied facets, including back-facing ones inside
+the box. It does not model projected illumination, shadowing, a moving
+source or the exact analytic CAD surface. Empty intersections fail.
+
+功率按实际交集面积均布，重叠相加，瞬态倍率用源名。几何改变后须复核
+面积与形心。独立接口逐三角形在参考坐标中裁剪并积分线性形函数。
+节点面积除以总面积可用于面平均测温。包括盒内背向面，未计投影、
+遮挡或移动，不代表解析 CAD 曲面。交集为空时报错。

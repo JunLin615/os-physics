@@ -94,6 +94,47 @@ def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
     return dict(mesh=mesh, audit=audit)
 
 
+def window(nodes_m, faces, lower_m, upper_m):
+    """Integrate P1 area weights inside a target-frame box on faceted surfaces."""
+    from ._halfplane import clip
+    from .base_probe_patch import _pieces
+    x = np.asarray(nodes_m, float)
+    ids = np.asarray(faces)
+    lo, hi = np.asarray(lower_m, float), np.asarray(upper_m, float)
+    if (lo.shape != (3,) or hi.shape != (3,) or not np.isfinite([lo, hi]).all()
+            or np.any(lo >= hi)):
+        raise ValueError("require finite increasing window bounds in metres")
+    if (x.ndim != 2 or x.shape[1] != 3 or not np.isfinite(x).all()
+            or ids.ndim != 2 or ids.shape[1] != 3 or ids.dtype.kind not in "iu"
+            or not ids.size or ids.min() < 0 or ids.max() >= len(x)):
+        raise ValueError("provide finite xyz nodes and valid triangles")
+    weights = np.zeros(len(x))
+    areas = []
+    for tri in ids:
+        a, b, c = x[tri]
+        u, v = b-a, c-a
+        jacobian = np.linalg.norm(np.cross(u, v))
+        if jacobian <= 0:
+            raise ValueError("degenerate window triangle")
+        polygon = [(0., 0.), (1., 0.), (0., 1.)]
+        for offset, du, dv in ((a-lo, u, v), (hi-a, -u, -v)):
+            for plane in zip(offset, du, dv):
+                if polygon:
+                    polygon = clip(polygon, *plane)
+        area = 0.
+        for measure, (r, t) in _pieces(polygon):
+            piece = measure*jacobian
+            weights[tri] += piece*np.array([1-r-t, r, t])
+            area += piece
+        areas.append(float(area))
+    total = weights.sum()
+    if not total > 0:
+        raise ValueError("window misses the selected surface")
+    return dict(lower_m=lo.tolist(), upper_m=hi.tolist(), area_m2=float(total),
+                centroid_m=(weights @ x/total).tolist(), face_area_m2=areas,
+                nodal_area_m2=weights.tolist())
+
+
 def _pulse(case, times_s, initial_K, capacity_J_m3K, power_scale=None, snapshot_indices=None):
     sources = case["additional_sources"]
     for name, factors in (power_scale or {}).items():
@@ -129,8 +170,8 @@ def bind(step, packet, *, instance):
 def solve(step, *, geometry, source, material, fixed_axes, fixed_K, reference_K,
           conductivity_W_mK, datum, observe, power_W=None, baths=None,
           pressure_Pa=None, traction_Pa=None, gravity_m_s2=(0, 0, 0),
-          transient=None, binding=None):
-    """Apply whole CAD group loads and return physical P1 face motion."""
+          transient=None, binding=None, windows=None):
+    """Apply CAD group loads and local heaters and return physical P1 face motion."""
     groups = geometry["groups"]
     used = (set(fixed_axes) | set(fixed_K) | set(power_W or {}) | set(baths or {})
             | set(pressure_Pa or {}) | set(traction_Pa or {}) | {datum} | set(observe))
@@ -161,6 +202,20 @@ def solve(step, *, geometry, source, material, fixed_axes, fixed_K, reference_K,
                 observe=imported["node_sets"][datum], additional_sources=sources, report_cost=True,
                 thermal_baths=[dict(faces=faces[name], **bath) for name,bath in (baths or {}).items()],
                 metadata=dict(**metadata, cad=prepared["audit"]))
+    if windows:
+        records = case["metadata"]["windows"] = {}
+        for name, spec in windows.items():
+            if (set(spec) != {"group", "lower_m", "upper_m", "power_W"}
+                    or type(spec["power_W"]) not in (float, int) or not np.isfinite(spec["power_W"])):
+                raise ValueError("provide group, lower_m, upper_m and finite power_W")
+            if name in sources or spec["group"] not in groups:
+                raise ValueError("use a distinct source and bound CAD group for each window")
+            group = spec["group"]
+            row = window(structure["nodes_m"], faces[group], spec["lower_m"], spec["upper_m"])
+            records[name] = dict(row, group=group, power_W=spec["power_W"])
+            loads = np.asarray(row["nodal_area_m2"])*(spec["power_W"]/row["area_m2"])
+            sources[name] = dict(integrated_surface=dict(faces=faces[group], source=source,
+                                                         nodal_power_W=loads.tolist()))
     if binding is not None:
         if binding["step_sha256"] != prepared["audit"]["step_sha256"]:
             raise ValueError("review changed STEP before binding")
