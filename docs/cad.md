@@ -131,3 +131,34 @@ stored against the volume and capacity, then zero net heating.
 默认每个时刻求准静态结构响应，指定快照后按保存顺序从零编号，
 例中第 1 号是 1 秒。温度仍保存全部时刻。不含结构惯性。合成绝热
 圆柱校验体积热容对应的 1 J 储热和后续零净加热。
+
+## Placed solids / 多实体定位
+
+Use Python `cad.assemble(frame="bench", instances=instances, **job)`.
+Supply the same materials, pairs, thermal, stages, observations and
+other options as `import_contact.solve`. Replace bodies with instances.
+Each instance has step (file path), geometry (groups, size_mm, optional
+placement and expected), region (material name distinct from its face
+names), fixed_axes, optional fixed_K, foundations and binding. Reuse a
+file at several poses or mix files. Use a single solid per file.
+Only signature-selected groups enter the contact mesh as named faces.
+Unselected exterior triangles remain on the volume boundary. Inspect
+case.metadata.cad_instances and case.metadata.bodies for both local
+and placed geometry. Check for interference separately. Coincident nodes
+are independent and only explicit pairs link faces. For return_face,
+group is the observation name, index zero is the first completed stage.
+
+Python 多体入口沿用 import_contact.solve 的材料、接触对、热学、
+阶段及观测设置。以 instances 替代 bodies。每个实例给单实体 STEP
+路径 step、含面组及剖分尺寸的 geometry、与面组不重名的材料名
+region、约束 fixed_axes，可选定温、弹性支座及来源绑定。可重复使用
+同一文件，也可混用多份。仅签名匹配的面可按名引用，其余仍为体边界。
+复核本地及定位后坐标，干涉须另查。重合节点不焊接，接触对须显式
+声明。回传时 group 用观测名，编号零代表首个已完成阶段。
+
+See `Step.test_instances` in tests/test_cad.py for a complete synthetic
+job. It stacks two 4 mm cubes from one STEP file with separate materials,
+checks 0.32 J/K combined capacity and 0.1 J retained after a pulse,
+and maps the joint at 0.2 s onto a synthetic observation.
+完整合成例将同一 STEP 的两个 4 mm 立方体赋不同材料并叠装，
+检查总热容 0.32 J/K、脉冲后储热 0.1 J 和 0.2 秒接触面回传。
