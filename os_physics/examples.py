@@ -8,6 +8,7 @@ _ANALYSES = {
     "aperture_waves": "aperture_waves",
     "curved_contact": "curved_contact",
     "solid_loop": "solid_loop",
+    "sealed_tank": "sealed_tank", "return_wave": "return_wave",
     "thermal_loop": "thermal_loop", "wear_study": "wear_study",
     "mirror_transient": "mirror_transient",
     "layer_cooling": "layer_cooling",

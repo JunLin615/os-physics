@@ -82,6 +82,7 @@ def _methods():
     from .metrology import raw_motion
     from .workflow import solve as workflow
     from . import solid_gauges, solid_loop
+    from . import sealed_tank, return_wave
     from . import angle_stability
     from .photonics import beam_face, beam_series
     from . import gmsh, import_loads, panel_partition, panel_jump
@@ -95,6 +96,7 @@ def _methods():
     return {"aperture_waves":aperture_waves.solve,
             "curved_contact":curved_contact.solve,
             "solid_loop":solid_loop.solve,
+            "sealed_tank":sealed_tank.solve, "return_wave":return_wave.solve,
             "thermal_loop":lens_cooling.thermal_loop,
             "wear_study":layer_contact.wear_study,
             "mirror_transient":instrument.mirror_transient,

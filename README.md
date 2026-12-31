@@ -2134,3 +2134,21 @@ replay, frontier and the batch interval budget above with analysis solid_loop.
 按热窗平均，另送两个回路节点单向复算，不再叠加到脉冲。独立双实体
 算例可用 solid_loop 分析做回放、批算和样本内断点。按两钟并集前进，
 首步到 0.5 秒，续算至 2 秒。均为合成输入。
+
+### Inspect sealed pressure and finite return fields / 密闭气压与有限返回场
+
+```sh
+os-physics --run-example analysis/sealed_tank --fields steps/0/gas_Pa,steps/1/flow_m3_s
+os-physics --run-example analysis/return_wave --fields phase_rad,unmapped_yx,request/plane/ey
+```
+
+The [mixed receiver](docs/return_tanks.md) uses absolute pressures.
+Refine its time steps before interpreting the gas temperature (#2608).
+The separate [reflection example](docs/lens_cavity.md) translates a P1
+triangle 62.5 nm along +z. At 500 nm in vacuum the phase changes by π/2.
+One pixel falls outside. The request contains a finite return source for
+optional propagation. Both analyses run without another engine.
+
+密闭混合箱按绝对压力求解，气温有分步误差，须查步长。另例用合成
+正向复场照射平移三角面，四点中一点未覆盖。相移为高度贡献，复反射
+系数另乘。两项均可离线运行，request 可用于另行传播。
