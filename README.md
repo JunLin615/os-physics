@@ -3093,3 +3093,37 @@ contact_samples 按改形前单元及该材料独立热迹插入随动子步，�
 已计入左极限，其他区间仍取端点。只看端点在半秒时漏掉 0.09773 K。
 相同网格投影也可能平滑节点值，本例最大跳变 0.615893 K，外测须核对
 改形时刻的侧别。
+
+### Which wear probes survive? / 磨损后测点是否保留
+
+```python
+from os_physics import examples, segment_store as store, history_compare as hc
+job = examples.load("analysis/follower_wear")
+store.create("wear.db",job,analysis="follower_wear",source="synthetic",revision="demo")
+store.advance("wear.db",revision="demo")
+for z in (.015,.01):
+    probe = dict(path="wear.db",site="pad",unit="K",field="temperature_K",
+                 body="shoe",wear_material="pad",location="nodes",point_m=[.005,.005,z])
+    print(hc.compare(probe,probe)["compared_s"])
+```
+
+In material coordinates the interior point lasts 2 s from the first
+accepted sample. The original surface lasts 1 s. Each batch uses its
+incoming mesh and the updated mesh after cutting. Interpolate temperature
+or elastic displacement to the last pre-cut value, resume from the
+projected value only for retained points. A removed point cannot resume.
+Use a separately registered JSONL trace or a second wear mesh as the other
+side. Registration and material identity remain the caller's responsibility.
+
+自首个接受样本起，材料坐标下内部测点覆盖 2 秒，原表面仅 1 秒。
+逐批使用切前网格与切后重建网格。温度或弹性位移插值到切前，保留点
+从投影值续接，被切点终止。另一侧可用另网格或独立时钟的 JSONL。
+须外核配准和材料身份。
+
+Run `python benchmarks/wear_mesh.py` with the installed package. Rotating
+the shoe and left rail meshes about their centres changes the diagonals.
+Both original faces disappear after 1 s of observations. The largest
+temperature difference across the four probes is 3.2631 µK. This compares
+discretizations with synthetic two-sided coupons. It supplies no accuracy
+bound. 双边合成磨损例绕中心转网格改变对角线，四点最大差 3.2631 µK，
+两原表面都只覆盖 1 秒。该差值不能当作误差界。

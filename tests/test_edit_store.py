@@ -31,6 +31,17 @@ class Edits(unittest.TestCase):
         side = dict(path=self.path,field="ledger/slip_J",site="slide",unit="J",kind="interval")
         self.assertAlmostEqual(hc.compare(side,side)["left_integral"][0],24e-6)
 
+        for depth,seconds in ((.015,2.),(.01,1.)):
+            site = dict(path=self.path,site="pad",unit="K",field="temperature_K",
+                        body="shoe",wear_material="pad",location="nodes",point_m=[.005,.005,depth])
+            report = hc.compare(site,site,budget=1)
+            while not report["complete"]:
+                report = hc.compare(site,site,budget=1,checkpoint=report["checkpoint"])
+            self.assertEqual(report["compared_s"],seconds)
+            self.assertEqual(report["left"]["missing"],int(depth==.01))
+        with self.assertRaisesRegex(ValueError,"material mismatch"):
+            hc.compare(site,dict(site,wear_material="rail"))
+
     def test_material(self):
         name = "partition_history"
         job = examples.load("analysis/"+name)
