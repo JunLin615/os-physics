@@ -183,3 +183,39 @@ class Lens(unittest.TestCase):
         job["refraction"]["path_optic"] = examples.load("lens_path")["refraction"]["path_optic"]
         with self.assertRaisesRegex(ValueError,"linear tetrahedra"):
             solve(job)
+
+    def test_transverse_gradient(self):
+        from os_physics._lens_trace import evaluate
+        job = examples.load("lens_gradient")
+        job.pop("thermal")
+        job.pop("stress_optic")
+        job.update(curvature_per_m=[0,0], pad_stops=[], gravity_m_s2=[0,0,0])
+        spec = job.pop("refraction")
+        x0, g, length, n = .002, 10., .005, 1.5
+        spec.update(origins_m=[[x0,.001,-.001]], directions=[[0,0,1]])
+        spec["path_optic"]["dn_per_K"] = .001
+        result = solve(job)
+        case = result["case"]
+        case["delta_K"] = [g*(x-x0)/.001 for x, y, z in case["nodes_m"]]
+        data = evaluate(case, result["fields"], result["surfaces"], **spec)["displaced"][0]
+        # n cos(theta) = n0 for a transverse linear index ramp.
+        q = g*length/n
+        exit = data["hits"][1]
+        self.assertAlmostEqual(exit["point_m"][0], x0+n/g*(np.cosh(q)-1), places=12)
+        self.assertAlmostEqual(exit["direction"][0], n*np.sinh(q), places=11)
+        self.assertAlmostEqual(data["internal_path_m"], n/g*np.sinh(q), places=12)
+        self.assertAlmostEqual(data["path"]["optical_path_m"],
+                               n*length/2+n*n/(4*g)*np.sinh(2*q), places=12)
+
+    def test_gradient_limit(self):
+        job = examples.load("lens_gradient")
+        job["refraction"]["path_optic"]["dn_per_K"] = 0.
+        def first():
+            return solve(job)["refraction"]["displaced"][0]
+        actual = first()
+        job["refraction"]["gradient"] = False
+        straight = first()
+        for part in ("real", "imag"):
+            np.testing.assert_allclose(actual["transmission"][part], straight["transmission"][part],
+                                       atol=1e-11)
+        self.assertAlmostEqual(actual["path"]["optical_path_m"], straight["path"]["optical_path_m"])

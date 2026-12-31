@@ -76,3 +76,29 @@ Per ray, clipping scans all tetrahedra.
 折射率单独积分标量光程，界面和路径仍用标称折射率，限小扰动。
 合成首束穿过六个单元，几何长度 4.348787 mm，光程 6.523353 mm，
 非偏振透过率约 92.16%。其余两束遮挡和未相交，不输出透射矩阵。
+
+### Rays in a temperature gradient / 温度梯度折射
+
+`os-physics --run-example lens_gradient --fields refraction/displaced/0`
+
+With refraction.gradient true, displaced P1 cells use n = index +
+dn_per_K × delta_K, including both bare interfaces. The reference
+keeps nominal index. Follow momentum p and position x with dx/dt = p,
+dp/dt = n grad n, ds/dt = n. Stop at each facet. Transport the two
+transverse axes without spin about the ray and integrate the stress
+retarder in this basis. Stress changes phase only. The final Fresnel
+operator uses the actual exit direction and local index. The heated
+synthetic path gives indices 1.50003383 and 1.50004613 and optical
+length 6.523356 mm. Inspect segment endpoints and evaluation counts.
+Stress limits are sampled at accepted steps. Interior edge crossings,
+unresolved exits and trajectory budget exhaustion raise errors. Check
+mesh and gradient sensitivity. The stepper can miss tangencies and
+multiple crossings within one step. No reflected branch.
+
+设置 refraction.gradient 为真后，变形一次元内折射率取标称值加
+dn_per_K 乘节点温差插值，两界面用局部值，参考构形仍用标称值。
+逐面追踪动量和弧长，平行搬移横向基，沿途积分应力相位，应力不改变轨迹。
+合成受热例入出射折射率约 1.50003383、1.50004613，光程 6.523356 毫米。
+各段给出终点、方向及方程求值数。应力限值仅检查接受步，内部棱边、
+出口未分辨或超步数预算报错。单步可能遗漏相切或多次穿越，需核对网格和
+梯度敏感性，不追踪反射。横向线性梯度平板解析对照见 test_lens_clamp。
