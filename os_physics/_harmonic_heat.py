@@ -76,14 +76,14 @@ class Losses:
         return self.deposit @ losses
 
 
-def _equilibrate(case, stage, previous, source, dt, friction_heat_to_faces):
+def _equilibrate(case, stage, previous, source, dt, friction_heat_to_faces, slip_rule):
     # Reuse the static solver's material anchors, cumulative work and core
     # restart, with a local one-step clock and the original stage loads.
     inputs = {k: case[k] for k in ("structure", "patches", "ties", "foundations",
                                     "joints", "relaxation") if k in case}
     thermal = dict(_radiation.hold_ports(case["thermal"], stage), times_s=[0., float(dt)])
     held = dict(case["steps"][stage], extra_power_W=source.tolist())
-    return surface_contact._advance(**inputs, thermal=thermal, steps=[held],
+    return surface_contact._advance(**inputs, thermal=thermal, steps=[held], slip_rule=slip_rule,
                                     friction_heat_to_faces=friction_heat_to_faces, restart=previous)["history"][0]
 
 
@@ -98,7 +98,7 @@ def _cycle_motion(sample, frame):
 
 
 def _tracked(case, heat, previous, source, dt, friction_heat_to_faces, applied,
-             sample, cycle_samples, cycle_frame):
+             sample, cycle_samples, cycle_frame, slip_rule):
     """Recompute the same slow step until every beam agrees with the applied map."""
     from ._retrace import project
 
@@ -107,7 +107,7 @@ def _tracked(case, heat, previous, source, dt, friction_heat_to_faces, applied,
     residuals = []
     for _ in range(settings.get("max_iterations", 20)):
         power = heat.extra + source + sum(applied.values())
-        end = _equilibrate(case, heat.stage, previous, power, dt, friction_heat_to_faces)
+        end = _equilibrate(case, heat.stage, previous, power, dt, friction_heat_to_faces, slip_rule)
         moved = np.asarray(end["structure"]["deformed_m"])
         temperature = np.asarray(end["temperature_K"])
         projections = {}
@@ -144,11 +144,14 @@ def _tracked(case, heat, previous, source, dt, friction_heat_to_faces, applied,
 
 def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds, response,
             refresh, *, times_s, mass_fraction=0., rebalance=False, friction_heat_to_faces=None,
-            retrace=False, cycle_samples=None, cycle_frame="base"):
+            retrace=False, cycle_samples=None, cycle_frame="base", slip_rule="endpoint"):
     if type(rebalance) is not bool:
         raise ValueError("use boolean rebalance")
     if friction_heat_to_faces is not None and not rebalance:
         raise ValueError("slow friction_heat_to_faces requires rebalance")
+    if slip_rule not in ("endpoint", "release") or (
+            slip_rule == "release" and friction_heat_to_faces is None):
+        raise ValueError("choose endpoint or release with friction_heat_to_faces")
     if type(retrace) is not bool or (retrace and not rebalance):
         raise ValueError("use boolean retrace with rebalance")
     if cycle_samples is not None and (not retrace or type(cycle_samples) is not int or cycle_samples < 3):
@@ -192,14 +195,14 @@ def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds,
         if rebalance:
             if retrace:
                 end, tracking = _tracked(case, heat, equilibrium, source, dt, friction_heat_to_faces,
-                                         applied, sample, cycle_samples, cycle_frame)
+                                         applied, sample, cycle_samples, cycle_frame, slip_rule)
                 if end is None:
                     return dict(status="unresolved", history=history,
                                 blocked=dict(time_s=float(t), retrace=tracking))
                 equilibrium = end
             else:
                 equilibrium = _equilibrate(case, stage, equilibrium, heat.extra+source, dt,
-                                           friction_heat_to_faces)
+                                           friction_heat_to_faces, slip_rule)
             equilibrium["time_s"] = float(row["time_s"]+t)
             fields = {k: equilibrium[k] for k in (
                 "temperature_K", "input_W", "heat_out_W", "sink_W", "balance_W",
@@ -209,6 +212,9 @@ def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds,
             if retrace:
                 fields["retrace"] = tracking
             if friction_heat_to_faces is not None:
+                if slip_rule == "release":
+                    opened = np.asarray(equilibrium["state"]) == "open"
+                    fields["opening_J"] = float(sum(np.asarray(equilibrium["slip_work_J"])[opened].tolist()))
                 fields.update(friction_J=float(sum(equilibrium["slip_work_J"])),
                               friction_nodal_J=(dt*np.asarray(equilibrium["friction_nodal_W"])).tolist(),
                               friction_external_J=float(dt*equilibrium["friction_external_W"]))

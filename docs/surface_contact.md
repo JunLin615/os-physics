@@ -5017,6 +5017,36 @@ step and fast cyclic microslip.
 friction_J 分为节点 friction_nodal_J 和域外对面 friction_external_J，
 deposited_J 和 nodal_W 仍只统计阻尼。未解析步内开离前滑移及快速循环微滑。
 
+#### Heating up to separation / 慢步开离前回热
+
+```python
+from os_physics import examples, import_contact
+job = examples.load("analysis/mount_drift")
+del job["vibration"]["transient"]
+job["ties"][0]["alpha_per_K"] = 4e-5
+job["materials"]["pad"]["alpha_per_K"] = -2e-5
+job["vibration"]["harmonic"]["heat"].update(
+    times_s=[0,10,20], slip_rule="release", friction_heat_to_faces=[.3])
+heat = import_contact.solve(**job)["vibration"]["harmonic"]["responses"][0]["heat"]
+print([step["opening_J"] for step in heat["history"]])
+```
+
+With rebalance and friction heat enabled, release integrates the shrinking
+Coulomb limit from the committed state until the gap reaches zero along
+an affine relative path. Each thermal trial starts from the same anchors.
+opening_J is included in friction_J. Closed endpoints retain the endpoint
+rule. The synthetic contracting pad opens at all twelve samples, dissipating
+30.24475 nJ, then zero while open. A separate 4096-step radial return
+agrees within 0.1% per point on slip and work. Refine the slow grid for
+nonlinear paths. No fast cyclic slip or impact model.
+
+开启慢步重平衡与摩擦回热后，release 沿相对位移直线段，从已提交状态
+积分收缩的库仑极限至恰好分离。每轮热试算从同一锚点起算。opening_J
+已计入 friction_J，末态仍闭合的点沿用端点规则。合成负膨胀垫片十二点
+全部开离，首段耗散 30.24475 nJ，后续开离段为零。独立用 4096 子步
+径向返回核对逐点滑移和功，差异均在 0.1% 内。非线性路径需加密慢步，
+不含快速循环滑移及冲击。
+
 #### Illumination during harmonic heating / 谐振回热中的光照
 
 ```python

@@ -238,3 +238,34 @@ class MountHarmonic(unittest.TestCase):
         drive["heat"]["cycle_samples"] = 2
         with self.assertRaisesRegex(ValueError, "cycle_samples"):
             import_contact.solve(**job)
+
+    def test_opening_heat_before_release(self):
+        from os_physics._mount_heat import _opening_path
+
+        job = examples.load("analysis/mount_drift")
+        del job["vibration"]["transient"]
+        job["ties"][0]["alpha_per_K"] = 4e-5
+        job["materials"]["pad"]["alpha_per_K"] = -2e-5
+        h = job["vibration"]["harmonic"]["heat"]
+        h.update(times_s=[0, 10, 20], slip_rule="release", friction_heat_to_faces=[.3])
+        data = import_contact.solve(**job)
+        first, second = data["vibration"]["harmonic"]["responses"][0]["heat"]["history"]
+        start = data["result"]["history"][1]
+        end = first["equilibrium"]
+        self.assertEqual(set(start["state"]), {"stick"})
+        self.assertEqual(set(end["state"]), {"open"})
+        # Independent discrete pulse return on shrinking Coulomb disks.
+        law = (None, None, None, None, np.array(end["anchor_m"]), np.array(end["effective_gap_m"]))
+        area = np.asarray(data["result"]["weight_m2"])
+        params = np.tile([[1e11], [1e10], [.3]], (1, len(area)))
+        _, distance, work = _opening_path(start, law, np.array(start["anchor_m"]), area, params, 4096)
+        np.testing.assert_allclose(end["slip_m"], distance, rtol=.001)
+        np.testing.assert_allclose(end["slip_work_J"], work, rtol=.001)
+        loss = first["opening_J"]
+        self.assertGreater(loss, 3e-8)
+        self.assertEqual(first["friction_J"], loss)
+        self.assertAlmostEqual(sum(first["friction_nodal_J"][:8]), .3*loss, places=18)
+        self.assertAlmostEqual(first["stored_J"], 10+first["deposited_J"]+loss, places=11)
+        self.assertEqual(second["opening_J"], 0)
+        self.assertAlmostEqual(second["equilibrium"]["resultants"][0]["cumulative_slip_work_J"],
+                               start["resultants"][0]["cumulative_slip_work_J"]+loss, places=18)

@@ -1086,7 +1086,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             elif slip is None:
                 slip = np.where(law[3] == "slip", np.linalg.norm(law[4]-anchors, axis=1), 0.)
                 work = area*params[2]*law[0]*slip
-                if step_id and slip_rule == "release":
+                if (step_id or restart is not None) and slip_rule == "release":
                     for j in np.flatnonzero((pressure > 0) & (law[0] == 0)):
                         fraction = -opening[j]/(law[5][j]-opening[j])
                         kt = params[1, j]
