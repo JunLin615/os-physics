@@ -772,6 +772,41 @@ def _travel_law(old, residence, relative, anchors, normals, params, area, conver
     return (p, shear, jac, state, updated, opening), slip, work
 
 
+def _departing(structure, patches, nodes_m, sample_m, overlap_m2, displacement_m, anchor_m, shift_m, fraction):
+    """Bind old face pairs once. Departed sites supply heat but no endpoint force."""
+    shape = (len(structure["nodes_m"]), 3)
+    old = _array(nodes_m, shape, "departure nodes_m")
+    laws = [dict(p, overlap_m2=a) for p, a in zip(patches, overlap_m2, strict=True)]
+    index, area, normals, params, _, G, points, _ = _interfaces(
+        old, structure["tetrahedra"], laws, True, structure["frame"])
+    f = _array(fraction, (len(index),), "departure fraction")
+    if points.tolist() != sample_m or np.any((f < 0) | (f > 1)):
+        raise ValueError("departure needs matching samples and fractions in [0,1]")
+    select = f < 1
+    ids = index[select]
+    jump = G[select]
+    start = jump @ _array(displacement_m, shape, "departure displacement_m")
+    anchors = _array(anchor_m, points.shape, "departure anchor_m")[select]
+    shift = _array(shift_m, (len(patches), 3), "departure shift_m")[ids]
+
+    def evaluate(u, share):
+        end = start + f[select, None]*(jump @ u.reshape(shape) + shift - start)
+        _, slip, work = _travel_law(start, np.ones(len(ids)), end, anchors,
+                                    normals[select], params[:, select], area[select], True)
+        upper, lower = jump.maximum(0).T, -jump.minimum(0).T
+        energy = np.bincount(ids, weights=work, minlength=len(patches))
+        heat = None
+        if share is not None:
+            split = np.asarray(share)[ids]
+            heat = upper @ (work*split) + lower @ (work*(1-split))
+        record = dict(previous_indices=np.flatnonzero(select).tolist(), slip_m=slip.tolist(),
+                      slip_work_J=work.tolist(), upper_J=(upper @ work).tolist(),
+                      lower_J=(lower @ work).tolist())
+        return energy, heat, record
+
+    return evaluate
+
+
 def _substeps(previous, relative, anchors, normals, params, area, count):
     """Radial returns along a straight trace with endpoint displacement tangent."""
     nn = normals[:, :, None]*normals[:, None, :]
@@ -960,7 +995,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         at_risk = np.zeros(len(patches))
         if clip_normal:
             first_corner = np.full(len(area), -1)
-    travel = None
+    travel = departing = None
     cumulative = np.zeros(len(patches))
     if contact_state is not None:
         from ._remap import restore
@@ -973,6 +1008,10 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 if len(steps) != 1 or np.any((residence < 0) | (residence > 1)):
                     raise ValueError("travel needs one step and residence fractions in [0,1]")
                 travel = old, residence
+            if "departure" in contact_state:
+                if quadratic or len(steps) != 1 or not all(p.get("nonmatching") for p in patches):
+                    raise ValueError("departure requires one P1 step on nonmatching faces")
+                departing = _departing(structure, patches, **contact_state["departure"])
             # Exact quadrature binding also admits seats with no current area.
             if (contact_state["frame"] != structure["frame"]
                     or contact_state["sample_m"] != positions.tolist()
@@ -1002,9 +1041,10 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         if np.any(u[list(structure["fixed"])]):
             raise ValueError("saved displacement violates fixed constraints")
     if friction_heat_to_faces is not None:
-        share = _array(friction_heat_to_faces, (len(patches),), "friction_heat_to_faces")[index]
+        share = _array(friction_heat_to_faces, (len(patches),), "friction_heat_to_faces")
         if not timing or np.any((share < 0) | (share > 1)):
             raise ValueError("friction_heat_to_faces needs transient times_s and fractions in [0,1]")
+        share = share[index]
         # G = first trace minus second trace. Rigid partners have no thermal DOFs.
         if quadratic:
             # Signed P2 shape values cannot identify the side of the interface.
@@ -1213,11 +1253,15 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                         change = fraction*(kt*(anchors[j]-law[4][j])-shear[j])
                         slip[j], loss = _release(shear[j], change, params[2, j]*pressure[j], kt)
                         work[j] = area[j]*loss
+            if departing is not None:
+                lost, lost_heat, departure = departing(u, friction_heat_to_faces)
             if thermal is None:
                 break
             source = extra
             if friction_heat_to_faces is not None:
                 friction = deposit @ (work/dt)
+                if departing is not None:
+                    friction += lost_heat/dt
                 source = extra + friction
             if "windows" in step:
                 illuminated = {}
@@ -1294,6 +1338,11 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening, normal_weights)
         elastic = area*np.sum(shear**2, axis=1)/(2*params[1])
         increments = np.bincount(index, weights=work, minlength=len(patches))
+        if departing is not None:
+            increments = increments + lost
+            heat["departure"] = departure
+            for total, loss in zip(totals, lost):
+                total["exit_work_J"] = float(loss)
         cumulative += increments
         relative_m = (B @ u).reshape(-1, 3)-motion
         for i, total in enumerate(totals):
