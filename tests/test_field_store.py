@@ -119,3 +119,31 @@ class Store(unittest.TestCase):
             r = field_store.integrate_volume(self.root, "x", "t", "f", "cells", start=1, block_rows=block)
             np.testing.assert_allclose(r["integral"], [4/12,2/12])
             np.testing.assert_allclose(r["first_moment"][0], np.array([4,2])*.375/12)
+
+
+class DirectBlocks(unittest.TestCase):
+    def test_interleaved(self):
+        data = dict(x=np.vstack([np.zeros(3),np.eye(3)]), t=[[0,1,2,3]], q=[0.,12.,0.,0.])
+        fields = {k:dict(path=k, unit=u, dtype="int64" if k=="t" else "float64")
+                  for k,u in zip(data, ["m","index","W/m3"])}
+        specs = {k:dict(v, shape=np.shape(data[k])) for k,v in fields.items()}
+        info = dict(frame="lab", source="synthetic", revision="local")
+        with TemporaryDirectory() as root:
+            a,b = Path(root)/"a", Path(root)/"b"
+            chunks = ((k,i,value[i:i+2]) for i in (0,2)
+                      for k,value in data.items() if i < len(value))
+            self.assertEqual(field_store.write_blocks(a, specs, chunks, **info),
+                             field_store.write(b, data, fields, **info))
+            self.assertTrue(field_store.compare(a,b)["fields_equal"])
+            result = field_store.integrate_volume(a,"x","t","q","nodes")
+            self.assertAlmostEqual(result["integral"], .5)
+
+    def test_bad_stream_has_no_manifest(self):
+        for offset, chunk in [(0,[1]), (1,[1]), (0,[1.,2.]), (0,[1,2,3]), (0,[[1,2]])]:
+            with TemporaryDirectory() as root:
+                d = Path(root)/"field"
+                with self.assertRaises(ValueError):
+                    field_store.write_blocks(d, dict(t=dict(path="t", unit="index",
+                        shape=[2], dtype="int64")), [("t",offset,chunk)],
+                        frame="lab", source="synthetic", revision="local")
+                self.assertFalse((d/"manifest.json").exists())

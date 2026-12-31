@@ -11,6 +11,55 @@ from . import project, study
 _FORMAT = "os-physics/fields-1"
 
 
+def _put(out, chunk, name, start):
+    chunk = np.asarray(chunk)
+    if (type(start) is not int or start < 0 or chunk.ndim != out.ndim
+            or not len(chunk) or start+len(chunk) > len(out)
+            or chunk.shape[1:] != out.shape[1:] or chunk.dtype.kind not in "fiu"
+            or not np.isfinite(chunk).all()
+            or (out.dtype.kind == "i" and (chunk.dtype.kind == "f" or
+                (chunk.dtype.kind == "u" and np.any(chunk > np.iinfo(np.int64).max))))):
+        raise ValueError(f"invalid numeric rows for {name} at {start}")
+    with np.errstate(over="raise"):
+        out[start:start+len(chunk)] = chunk
+    return start+len(chunk)
+
+
+def write_blocks(directory, fields, chunks, *, frame, source, revision):
+    """Consume one pass of interleaved (field, start, rows) from a solver."""
+    if not all(isinstance(v, str) and v.strip() for v in (frame, source, revision)):
+        raise ValueError("name the coordinate frame, source and revision")
+    if not isinstance(fields, dict) or not fields:
+        raise ValueError("give named fields")
+    root = Path(directory)
+    root.mkdir()
+    manifest = dict(format=_FORMAT, frame=frame, source=source, revision=revision, fields={})
+    arrays = {}
+    for i, (name, spec) in enumerate(fields.items()):
+        if (not isinstance(spec, dict) or set(spec) != {"path", "unit", "dtype", "shape"}
+                or not all(isinstance(s, str) and s.strip() for s in (name, spec["path"], spec["unit"]))
+                or spec["dtype"] not in ("float64", "int64")
+                or not isinstance(spec["shape"], (list, tuple)) or not spec["shape"]
+                or any(type(d) is not int or d < 1 for d in spec["shape"])):
+            raise ValueError("give path, unit, float64 or int64 dtype and positive shape per field")
+        filename = f"field-{i}.npy"
+        arrays[name] = np.lib.format.open_memmap(root/filename, mode="w+", dtype=spec["dtype"],
+                                                 shape=tuple(spec["shape"]))
+        manifest["fields"][name] = dict(spec, shape=list(spec["shape"]), file=filename)
+    cursor = dict.fromkeys(fields, 0)
+    for name, start, rows in chunks:
+        if name not in arrays or start != cursor[name]:
+            raise ValueError(f"expected contiguous rows for a declared field, got {name} at {start}")
+        cursor[name] = _put(arrays[name], rows, name, start)
+    for name, array in arrays.items():
+        if cursor[name] != len(array):
+            raise ValueError(f"incomplete {name} at row {cursor[name]}")
+        array.flush()
+    with (root/"manifest.json").open("x", encoding="utf8") as stream:
+        json.dump(manifest, stream, allow_nan=False)
+    return manifest
+
+
 def write(directory, result, fields, *, frame, source, revision, block_rows=65536):
     """Export named rectangular arrays without a second full in-memory copy."""
     if not all(isinstance(v, str) and v.strip() for v in (frame, source, revision)):
@@ -34,12 +83,7 @@ def write(directory, result, fields, *, frame, source, revision, block_rows=6553
             if start == 0:
                 shape = (len(data), *chunk.shape[1:])
                 out = np.lib.format.open_memmap(root/filename, mode="w+", dtype=spec["dtype"], shape=shape)
-            if (chunk.shape[1:] != shape[1:] or chunk.dtype.kind not in "fiu"
-                    or not np.isfinite(chunk).all()
-                    or (spec["dtype"] == "int64" and (chunk.dtype.kind == "f" or
-                        (chunk.dtype.kind == "u" and np.any(chunk > np.iinfo(np.int64).max))))):
-                raise ValueError(f"invalid numeric rows for {name} at {start}")
-            out[start:start+len(chunk)] = chunk
+            _put(out, chunk, name, start)
         out.flush()
         del out
         manifest["fields"][name] = dict(**spec, shape=list(shape), file=filename)
