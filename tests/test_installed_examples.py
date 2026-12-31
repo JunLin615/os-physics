@@ -43,3 +43,15 @@ class InstalledExamples(unittest.TestCase):
             self.assertIn(field, json.loads(output.getvalue()))
         with patch.object(sys, "argv", ["os-physics", "--run-example", "missing"]), redirect_stderr(StringIO()):
             self.assertEqual(main(), 2)
+
+    def test_thermal_mechanical_replay(self):
+        from os_physics import project
+        for sample, path, unit in [
+                ("hot_modes","states/0/frequency_Hz/0","Hz"),
+                ("sealed_loop","steps/0/cooling/sealed/gas_Pa","Pa"),
+                ("rebuild_p1","after_J","J")]:
+            name = "analysis/"+sample
+            row = project.record(examples.load(name),source="synthetic",revision="test",
+                analysis=examples.catalog()[name]["analysis"],
+                readings={path:dict(absolute=0,unit=unit)})
+            self.assertTrue(project.replay(json.loads(json.dumps(row)))["within"])

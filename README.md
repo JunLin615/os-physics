@@ -2179,3 +2179,22 @@ The last interval commits with the summary and may repeat after interruption.
 续算当前项单独计作一次提议，变更策略仍优先接回。计时含前缀重建和
 中间写盘，计至断点，不含离线等待。普通热算保留路径、面温与接触历程，
 分解次数按不中断等效值，末步随摘要提交，中断后可能重算末步。
+
+### Remeshing, warm modes and sealed circulation / 换网、热态模态和密闭循环
+
+```sh
+os-physics --run-example analysis/rebuild_p1 --fields before_J,after_J,displacement_m/6/2
+os-physics --run-example analysis/hot_modes --fields states/0/frequency_Hz,states/1/frequency_Hz
+os-physics --run-example analysis/sealed_loop --fields steps/0/cooling/sealed/gas_Pa,steps/1/cooling/sealed/flow_m3_s
+```
+
+Use rebuild_p1, hot_modes and thermal_loop respectively for project replay.
+The synthetic [two-material remesh](docs/rebuild_p1.md) retains 15 J with
+fixed domains. The [reduced vibration](docs/hot_modes.md) example updates
+the first frequency from 5.03292 to 5.01859 Hz over one thermal step.
+The [sealed loop](docs/return_tanks.md) reaches 110467.94 Pa after one second.
+Both branches then reverse. Check time and coupling convergence (#2612).
+
+三个独立合成例依次用 rebuild_p1、hot_modes 和 thermal_loop 分析复算。
+固定材料域换网前后约 15 J，降阶模型首频随首个热步下降约 0.0143 Hz，
+密闭回路次秒两支各反流 38.72 mL/s。须核对时间离散及耦合收敛。
