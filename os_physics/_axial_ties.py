@@ -32,10 +32,11 @@ class Ties:
         self.k = []
         self.axis = []
         self.thermal = {}
+        self.cores = {}
         self.capacity = np.zeros(len(x))
         rows, cols, values = [], [], []
         for i, tie in enumerate(ties):
-            if set(tie)-{"alpha_per_K", "conductance_W_K", "capacity_J_K"} != {"a", "b", "stiffness_N_m"}:
+            if set(tie)-{"alpha_per_K", "conductance_W_K", "capacity_J_K", "core_initial_K"} != {"a", "b", "stiffness_N_m"}:
                 raise ValueError("tie requires a, b and stiffness_N_m")
             k = tie["stiffness_N_m"]
             if type(k) not in (int,float) or not 0 < k < np.inf:
@@ -53,12 +54,23 @@ class Ties:
                     raise ValueError("tie thermal properties require thermal, finite alpha_per_K "
                                      "and nonnegative conductance_W_K")
                 self.thermal[i] = (left[:2], right[:2], alpha*length, g)
+            if "core_initial_K" in tie:
+                initial = tie["core_initial_K"]
+                if (type(initial) not in (float, int) or not 0 < initial < np.inf
+                        or "capacity_J_K" not in tie or not tie.get("conductance_W_K")):
+                    raise ValueError("core_initial_K needs positive K, capacity and conductance")
             if "capacity_J_K" in tie:
                 cap = tie["capacity_J_K"]
                 if not coupled or type(cap) not in (int, float) or not 0 < cap < np.inf:
                     raise ValueError("use positive finite thermal tie capacity_J_K")
-                for ids, w, _ in (left, right):
-                    np.add.at(self.capacity, ids, .5*cap*w)
+                if "core_initial_K" in tie:
+                    ids = np.r_[left[0], right[0]]
+                    weights = .5*np.r_[left[1], right[1]]
+                    trace = coo_matrix((weights, (np.zeros_like(ids), ids)), shape=(1, len(x))).tocsr()
+                    self.cores[i] = (trace, cap, 4*g, initial)
+                else:
+                    for ids, w, _ in (left, right):
+                        np.add.at(self.capacity, ids, .5*cap*w)
             axis = delta/length
             self.centers.append([left[2].tolist(), right[2].tolist()])
             self.axis.append(axis)
@@ -89,11 +101,41 @@ class Ties:
         op.eliminate_zeros()
         return op.T @ op
 
-    def expand(self, temperature, reference):
+    def core_operator(self, dt, matrix, supply):
+        # Two half rods each conduct 2g. The differential term g is
+        # already in conduction(). Eliminate the common core temperature.
+        for trace, cap, h, previous in self.cores.values():
+            effective = h*cap/(cap+h*dt)
+            matrix = matrix + effective*(trace.T @ trace)
+            supply = supply + trace.T @ np.array([effective*previous])
+        return matrix, supply
+
+    def core_state(self, temperature, dt):
+        states = []
+        for i, (trace, cap, h, previous) in self.cores.items():
+            mean = (trace @ temperature)[0]
+            power = 0. if dt is None else h*cap/(cap+h*dt)*(mean-previous)
+            value = mean if dt is None else previous+power*dt/cap
+            states.append(dict(tie=i, core_K=float(value), storage_W=float(power)))
+        return states
+
+    def commit(self, states):
+        for state in states:
+            i = state["tie"]
+            self.cores[i] = (*self.cores[i][:3], state["core_K"])
+
+    def expand(self, temperature, reference, dt=None, core_delta=None):
         self.expansion = {}
         for i, (a, b, coefficient, _) in self.thermal.items():
             ta, tb = [w @ temperature[ids] for ids, w in (a, b)]
-            length = coefficient*((ta+tb)/2-reference)
+            mean = (ta+tb)/2-reference
+            if i in self.cores:
+                if core_delta is not None:
+                    mean = core_delta[i]
+                elif dt is not None:
+                    _, cap, h, previous = self.cores[i]
+                    mean = (cap*(previous-reference)+h*dt*mean)/(cap+h*dt)
+            length = coefficient*mean
             self.shortening[i] = self.imposed[i]-length
             self.expansion[i] = float(length)
 

@@ -178,7 +178,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 temperature = coupling.previous
             for _ in range(1 if coupling is None else coupling.limit):
                 if coupling is not None:
-                    thermal_force, correction = coupling.mechanics(temperature, links)
+                    thermal_force, correction = coupling.mechanics(temperature, links, dt)
                 for iteration in range(max_iterations+1):
                     error, residual, law, force, a, v = evaluate(unknown)
                     u = unknown if event_step_s is None else predictor+unknown
@@ -260,6 +260,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
             anchors = updated
             if coupling is not None:
                 coupling.previous = target
+                links.commit(ledger.get("tie_cores", []))
         samples.append(sample)
         previous, taut = state, tension > 0
     return samples

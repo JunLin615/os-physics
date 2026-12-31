@@ -37,6 +37,8 @@ class PulseHeat:
         self.area, self.params, self.baths, self.G = area, params, baths, G
         self.initial = np.asarray(row["temperature_K"])
         self.previous = self.initial
+        self.core_initial = {s["tie"]: s["core_K"] for s in row.get("tie_cores", [])}
+        links.commit(row.get("tie_cores", []))
         self.extra = np.asarray(case["steps"][stage].get("extra_power_W", np.zeros(len(x))))
         self.beams = {}
         if type(retrace) is not bool:
@@ -110,9 +112,11 @@ class PulseHeat:
             raise ValueError("end blade times_s at the final pulse time")
         return np.unique(np.concatenate([times]+clocks+[clock for clock, _, _ in self.heaters]))
 
-    def mechanics(self, temperature, links):
+    def mechanics(self, temperature, links, dt):
         delta = temperature-self.initial
-        links.expand(delta, 0.)
+        core_delta = {s["tie"]: s["core_K"]-self.core_initial[s["tie"]]
+                      for s in links.core_state(temperature, dt)}
+        links.expand(delta, 0., core_delta=core_delta)
         force, strain = self.expansion(delta)
         correction = np.einsum("ijk,ik->ij", self.elastic, strain)
         return force, correction

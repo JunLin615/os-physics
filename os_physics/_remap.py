@@ -146,7 +146,7 @@ def transfer(cases, meshes, mode, result, solve_fields, tolerance):
         raise ValueError("transfer requires common capacities and ties without fixed_K")
     bearings = {name: [] for name in old["bodies"]}
     for tie in old.get("ties", []):
-        if "capacity_J_K" in tie:
+        if "capacity_J_K" in tie and "core_initial_K" not in tie:
             cap = tie["capacity_J_K"]
             if type(cap) not in (int, float) or not 0 < cap < np.inf:
                 raise ValueError("use positive finite tie capacity_J_K")
@@ -169,6 +169,8 @@ def transfer(cases, meshes, mode, result, solve_fields, tolerance):
                                     patch_index=data["patch_index"], normal=data["normal"],
                                     anchor_m=last["anchor_m"],
                                     cumulative_J=[p["cumulative_slip_work_J"] for p in last["resultants"]])
+        for state in last.get("tie_cores", []):
+            new["ties"][state["tie"]]["core_initial_K"] = state["core_K"]
         result["previous_end_s"] = last["time_s"]
     ledger = {name: project(meshes["reference"][name], mesh, values[name],
                             thermal["capacity_J_m3K"], thermal["reference_K"], tolerance,

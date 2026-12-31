@@ -277,6 +277,11 @@ def audit(directory, *, start=0, stop=None):
         from ._axial_ties import Ties
         ties = Ties(x, model["tetrahedra"], case["ties"], True)
         tie_change = float(ties.capacity @ (final-initial))
+        if start and ties.cores:
+            ties.commit(row(start-1)["tie_cores"])
+        for state in step.get("tie_cores", []):
+            _, cap, _, previous = ties.cores[state["tie"]]
+            tie_change += cap*(state["core_K"]-previous)
         change += tie_change
     rejected = fixed + baths + float(contact[rigid].sum())
     return dict(start=start, stop=end, interval_s=[times[start], times[end]], source_J=source,
