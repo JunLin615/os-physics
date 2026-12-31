@@ -216,3 +216,39 @@ surface_contact 的 snapshot_index 从零编号，默认末步，例中第 1 号
 接触点云始终用参考坐标，叠加显示请取放大系数零。force_N 和 heat_out_W
 为积分量，按面组直接累加，密度积分才需面积权重。状态 0、1、2 依次表示
 张开、黏着、滑移。点云仅代表求解采样点。
+
+### Replay a VTK exchange / 复算 VTK 交换包
+
+Run outside the checkout after installation, with a new output filename.
+Replace the revision string with your checkout SHA for traceability.
+
+```python
+from os_physics import examples, exchange
+
+exchange.write("scan.zip", examples.load("workflow/contact_scan"),
+    analysis="workflow", step="mount", source="Synthetic beam and mount",
+    revision="local trial", display_scale=100,
+    readings={"steps/mount/fields/result/history/1/input_J":
+              dict(unit="J", absolute=1e-10)})
+report = exchange.check("scan.zip")
+print(report["views"], report["replay"]["readings"], report["within"])
+```
+
+Use `python -m os_physics.exchange scan.zip` to repeat the check.
+With `--create request.json` the JSON object supplies all write arguments
+except path. The ZIP contains exchange.json (format os-physics/exchange-1,
+options and complete project) plus ordinary VTK files. Select a model
+supported by write_vtk or import_contact, directly or as one workflow
+step. By default export the final solid or all contact steps with their
+point clouds. Set indices to a list of saved snapshots or contact steps.
+Views compare bytewise with regeneration from stored JSON. A writer change
+may affect that comparison. The separate solve checks only selected
+scalars against user tolerances. Use trusted inputs that fit in memory.
+
+安装后可在仓外运行，使用新文件名并将 revision 换为实际提交号。
+合成例三步各有实体和接触点云，第二步输入约 0.8 J。包内 exchange.json
+保存选项及完整工程。可选直接模型、import_contact 或流程中的一个步骤。
+默认导出末态实体或全部接触步，indices 可选择已保存快照或接触步。
+按存档字段重建 VTK 后逐字节核对，写入器变化也可能导致差异。
+另行复算仅检查选定标量与指定容差，未验证全部字段的跨环境一致性。
+限可放入内存的可信输入。普通 VTK 阅读器可单独打开解压后的视图。
