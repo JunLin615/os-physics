@@ -5179,3 +5179,41 @@ from the endpoint temperatures, both by stream.
 导入装配按 [体名, 面组] 指定，脉冲沿用预载时段设置，接受步才更新流温。
 层行程按流道和分段序号传递流温。固定配对用 field_store.stream 续算，
 audit 逐流道积分净带走热量，并由首末温度独立计算储热量。
+
+### Beam motion within a harmonic cycle / 单周期内运动扫斑
+
+In the illuminated mount_drift Python example above, insert these lines
+before solving. 上述带光照的 mount_drift 例在求解前插入以下设置。
+
+```python
+job["beams"]["scan"]["placement"]["translation_m"][1] = .005
+drive = job["vibration"]["harmonic"]
+drive.update(drive_Hz=[5], base_m_s2=[0,0,0], base_imag_m_s2=[0,2,0])
+drive["heat"].update(cycle_samples=16, cycle_frame="inertial")
+```
+
+With rebalance and retrace, choose at least three equally spaced phases
+of a positive-frequency drive. At each slow iteration add the real part
+of the starting displacement phasor times exp(i phase) to the trial end
+geometry of all bodies. Rays stay fixed relative to the moving base by
+default (cycle_frame="base"). For "inertial" use absolute displacement,
+including base translation. Each projection has phases with phase_rad,
+nodal_W and hits. Their mean nodal load is target_W. The applied map
+after coupling feeds the thermal balance. With cycle_samples omitted
+the original end-only projection remains.
+
+The synthetic inertial sweep crosses the face diagonal. First-step
+absorption for 8, 16 and 32 phases is 46.95675, 46.95755 and 46.95776 mJ.
+This is a full-cycle mean at every slow step, even for a partial period
+on the thermal clock. Use it when thermal ripple is negligible. Refine
+both clocks, especially near moving screens. Narrow occlusions can be
+missed. Rays still need a receiving face or blade at every sampled phase.
+
+开启 rebalance 和 retrace 后，对正频驱动每周至少等距取三点。段首位移
+相量乘 exp(i 相位) 后取实部，叠加到各体慢步试算末态。光束默认固定在
+基座上，inertial 则按含基座平移的绝对位移追迹。每束 phases 列出弧度、
+节点瓦数和交点，逐节点均值为 target_W，耦合后按 applied_W 回热。
+不设 cycle_samples 时保持原来的段末投影。合成惯性系扫斑跨过三角形
+对角线，8、16、32 相位首段分别吸热 46.95675、46.95755、46.95776 mJ。
+即使慢步不足一周也用整周平均，限温度纹波可忽略。慢步与相位均须
+加密检查，短暂遮挡可能漏采。每个采样相位仍需命中接收面或挡片。
