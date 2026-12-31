@@ -102,3 +102,62 @@ residual_W 从入射扣除含原镜片返回的 upstream、逸出 escaped、下�
 与上游功率分别为 0.349473 和 0.650417 W，相干时为 0.360138 和
 0.640676 W，差额 −0.000814 W。无损镜相干回程仍为 1.001024 W，
 超过 1 W 入射。
+
+## Steady mirror feedback / 镜面稳态反馈
+
+Continue with the synthetic plate above. Remove the circular aperture
+because exterior triangles now define the reflecting patch.
+
+沿用上面的合成平板。用实体外表面三角片限定反射区，去掉圆形口径。
+
+```python
+case["refraction"].pop("mirror_radius_m", None)
+case["refraction"].update(mirror_absorptance=.36, mirror_bounces=2)
+mirror = examples.load("solid")
+mirror.pop("delta_K")
+mirror.update(frame=case["frame"], fixed=[0,1,4,5,9,10,11],
+              nodes_m=[[0,0,.01],[.01,0,.01],[0,.01,.01],[0,0,.02]])
+launch = dict(ray=0, power_W=1., jones_xyz=[[1,0],[0,0],[0,0]])
+out = instrument.mirror_feedback(
+    case, mirror=mirror, triangles=[[0,1,2]], reference_K=300., launches=[launch],
+    network=dict(links=[[i,3,.01] for i in range(3)], fixed_K={3:300.}),
+    tolerance_W=1e-10)
+print(out["history"], sum(out["thermal"]["sink_W"]))
+print(out["refraction"]["displaced"][0]["reentries"][0]["direction"])
+```
+
+Supply a P1 solid in the lens frame, a steady thermal network in the
+same node order and one or more mutually incoherent launches at one
+wavelength. Each launch accepts lens_cavity arguments including coherent
+for coincident paths. A tilted mirror can break that coincidence.
+From zero optical load, solve temperatures and displacements relative
+to reference_K, then retrace every bounce on the moved patch.
+Each mirror_hit records the triangle index, normal and barycentric
+weights used to distribute the absorbed power. Compare applied power_W
+and retraced_W node by node. Their absolute differences sum to mismatch_W.
+Above tolerance_W the default relaxation=1 applies the whole update.
+Reduce it for oscillation. Exceeding max_iterations (default 30) raises
+an unresolved error. The example takes three solves, reaches 324.408 K
+and rejects 0.348667 W to the bath. The peak is mesh dependent for
+point loads. The lens receives no mirror heat.
+
+For direct traces supply refraction.mirror_surface with reference_m and
+displaced_m arrays of triangle coordinates (N × 3 × 3) beyond the assembly.
+The nearest hit sets optical length. Escapes use transmission_plane_z_m.
+Use a single exposed reflecting sheet without self-shadowing or multiple
+mirror-to-mirror reflections. Only selected triangles participate.
+Nonparallel edge ties and reflections outside the upstream hemisphere
+are unsupported.
+
+镜体为镜片坐标系下的一阶实体，稳态热网络按相同节点排序。单波长各入射
+彼此独立，每条可按 lens_cavity 设置相干求和，镜面倾转后可能不再重合。
+从零光热载荷起算，求温度和相对 reference_K 的热变形，逐次在变形面重追。
+mirror_hit 给出面片序号、法向和吸热分配的重心权重。power_W 与 retraced_W
+逐节点绝对差之和为 mismatch_W。超过 tolerance_W 时按 relaxation 更新，
+默认 1，振荡可减小，超出 max_iterations（默认 30）报未决。例中三轮达
+324.408 K，向热浴散热 0.348667 W。点热源峰值依赖网格，不向镜片传热。
+
+也可直接传入 refraction.mirror_surface，其 reference_m 与 displaced_m
+为装配体下游的 N × 3 × 3 三角片坐标。光程按最近交点，逸出用
+transmission_plane_z_m。仅选中面片参与。限无自遮挡、无镜间互反射的
+单层反射面，法向歧义的棱边命中和未指向上游的反射会报错。

@@ -822,6 +822,8 @@ def lens_cavity(refraction, ray, *, jones_xyz, power_W, coherent=False):
                 watts = float(np.vdot(amplitude, amplitude).real)
                 rays.append(dict(point_m=path["point_m"], direction=path["direction"],
                                  power_W=watts, flux_xyz_W=(watts*np.asarray(path["direction"])).tolist()))
+                if "mirror_hit" in path:
+                    rays[-1]["mirror_hit"] = path["mirror_hit"]
         result[name] = dict(paths=len(paths), rays=rays,
                             power_W=sum(r["power_W"] for r in rays),
                             flux_xyz_W=[sum(r["flux_xyz_W"][i] for r in rays) for i in range(3)])
@@ -831,6 +833,61 @@ def lens_cavity(refraction, ray, *, jones_xyz, power_W, coherent=False):
     result["residual_W"] = power_W-result["absorbed_W"]-sum(
         result[p]["power_W"] for p in ("upstream", "escaped", "truncated"))
     return result
+
+
+def mirror_feedback(lens, *, mirror, triangles, network, reference_K, launches,
+                    tolerance_W, max_iterations=30, relaxation=1.):
+    """Iterate steady P1 mirror loads until the retraced nodal L1 error is small."""
+    from collections import Counter
+    from itertools import combinations
+    from . import thermal
+
+    launches = list(launches)
+    if (mirror.get("kind") != "solid" or mirror.get("order", 1) != 1
+            or mirror["frame"] != lens["frame"] or "delta_K" in mirror):
+        raise ValueError("use a P1 solid in the lens frame without delta_K")
+    if (type(max_iterations) is not int or max_iterations < 1 or not launches
+            or type(reference_K) not in (int, float) or not 0 < reference_K < np.inf
+            or type(tolerance_W) not in (int, float) or not 0 < tolerance_W < np.inf
+            or type(relaxation) not in (int, float) or not 0 < relaxation <= 1):
+        raise ValueError("give launches, positive reference_K, tolerance_W, max_iterations and relaxation in (0,1]")
+    if {"times_s", "grid", "power_W"} & network.keys():
+        raise ValueError("give steady nodal network inputs without power_W")
+    optics = lens["refraction"]
+    if {"dispersion", "mirror_surface"} & optics.keys():
+        raise ValueError("feedback sets mirror_surface and requires one wavelength")
+    x = np.asarray(mirror["nodes_m"], float)
+    face = np.asarray(triangles)
+    skin = Counter(tuple(sorted(f)) for cell in mirror["tetrahedra"] for f in combinations(cell, 3))
+    if (face.ndim != 2 or face.shape[1] != 3 or not len(face) or face.dtype.kind not in "iu"
+            or any(skin[tuple(sorted(f))] != 1 for f in face)
+            or len(set(tuple(sorted(f)) for f in face)) != len(face)):
+        raise ValueError("give distinct exterior mirror triangles")
+
+    power = np.zeros(len(x))
+    history = []
+    for _ in range(max_iterations):
+        heat = thermal.solve(power_W=power.tolist(), **network)
+        delta = np.asarray(heat["temperature_K"])-reference_K
+        motion = model(dict(mirror, delta_K=delta.tolist()))
+        displaced = x+motion["displacement_m"]
+        panel = dict(reference_m=x[face].tolist(), displaced_m=displaced[face].tolist())
+        ref = model(dict(lens, refraction=dict(optics, mirror_surface=panel)))["refraction"]
+        budgets = [lens_cavity(ref, **launch) for launch in launches]
+        target = np.zeros_like(power)
+        for budget in budgets:
+            for ray in budget["incident"]["rays"]:
+                hit = ray["mirror_hit"]
+                target[face[hit["triangle"]]] += ray["absorbed_W"]*np.asarray(hit["weights"])
+        error = float(np.linalg.norm(target-power, ord=1))
+        history.append(dict(applied_W=float(power.sum()), absorbed_W=float(target.sum()),
+                            mismatch_W=error, peak_K=max(heat["temperature_K"]),
+                            upstream_W=sum(b["upstream"]["power_W"] for b in budgets)))
+        if error <= tolerance_W:
+            return dict(history=history, power_W=power.tolist(), retraced_W=target.tolist(),
+                        thermal=heat, solid=motion, refraction=ref, budgets=budgets)
+        power += (target-power)*relaxation
+    raise ValueError(f"mirror feedback unresolved after {max_iterations} iterations, mismatch {error} W")
 
 
 def _lens_launch(refraction, ray, jones_xyz, power_W):
