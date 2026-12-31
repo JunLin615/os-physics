@@ -376,9 +376,9 @@ def _step(xyz, restraints, surfaces, moves=(), loads=(), shortening_m=None, heat
                 raise ValueError("conflicting support motions")
     for load in loads:
         key = tuple(load["face"])
-        if set(load) != {"face", "force_N"} or key not in surfaces:
+        if set(load)-{"face_weights"} != {"face", "force_N"} or key not in surfaces:
             raise ValueError("apply force_N to a named face")
-        ids, weights = _weights(xyz, surfaces[key])
+        ids, weights = _distribution(xyz, surfaces[key], load)
         np.add.at(forces, ids, weights[:, None]*_vector(load["force_N"]))
     step = dict(prescribed_m=[[i, v] for i, v in sorted(prescribed.items())],
                 loads_N=forces.tolist())
@@ -389,13 +389,24 @@ def _step(xyz, restraints, surfaces, moves=(), loads=(), shortening_m=None, heat
         for heater in heaters:
             key = tuple(heater["face"])
             value = heater["power_W"]
-            if (set(heater) != {"face", "power_W"} or key not in surfaces
+            if (set(heater)-{"face_weights"} != {"face", "power_W"} or key not in surfaces
                     or type(value) not in (int, float) or not np.isfinite(value)):
                 raise ValueError("apply finite power_W to a named face")
-            ids, weights = _weights(xyz, surfaces[key])
+            ids, weights = _distribution(xyz, surfaces[key], heater)
             np.add.at(power, ids, weights*value)
         step["extra_power_W"] = power.tolist()
     return step
+
+
+def _distribution(xyz, faces, spec):
+    if "face_weights" not in spec:
+        return _weights(xyz,faces)
+    ids = np.unique(faces)
+    weights = np.asarray(spec["face_weights"],float)
+    if (weights.shape != ids.shape or not np.all(np.isfinite(weights))
+            or np.any(weights < 0) or abs(weights.sum()-1)>1e-12):
+        raise ValueError("give nonnegative face_weights summing to one in ascending node order")
+    return ids,weights
 
 
 def _weights(xyz, faces):

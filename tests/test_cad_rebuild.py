@@ -242,3 +242,45 @@ class Rebuild(unittest.TestCase):
         packet["inputs"]["pairs"][0]["mu"] = .4
         with self.assertRaisesRegex(ValueError,"approval"):
             run()
+
+    def test_restore_partition(self):
+        gmsh.initialize([],readConfigFiles=False,interruptible=False)
+        try:
+            gmsh.option.setNumber("General.Terminal",0)
+            occ = gmsh.model.occ
+            box = occ.addBox(0,0,0,4,4,4)
+            strip = occ.addRectangle(0,0,4,1,4)
+            occ.fragment([(3,box)],[(2,strip)])
+            occ.synchronize()
+            gmsh.write(str(self.path))
+        finally:
+            gmsh.finalize()
+        top = sorted([f for f in cad.prepare(self.path)["faces"].values()
+                      if abs(f["center_mm"][2]-4)<1e-8],key=lambda f:f["area_mm2"])
+        self.assertEqual(len(top),2)
+        split = cad.prepare(self.path,size_mm=2,groups=dict(
+            clamp=self.groups()["clamp"],left=[top[0]],right=[top[1]]))
+        self.box(4,4)
+        base = dict(step=self.path,reference=self.old,region="alloy",fixed_axes={"clamp":[0,1,2]})
+        cap = dict(step=self.path,reference=split,region="alloy",fixed_axes={"port":[0,1,2]},
+                   registration=dict(size_mm=1.5,partitions=dict(port=["left","right"]),
+                        placement=dict(local_frame="local",axes=np.eye(3).tolist(),origin_m=[0,0,.004]),
+                        translation_m=dict.fromkeys(["clamp","port"],[0,0,.004])))
+        stage = dict(loads=[dict(face=["b","left"],force_N=[0,0,-1])],
+                     heaters=[dict(face=["b","right"],power_W=2)])
+        packet = cad_rebuild.review_assembly(frame="part",instances=dict(a=base,b=cap),
+            materials=dict(alloy=dict(E_Pa=1e9,nu=0)),
+            pairs=[dict(a=["a","port"],b=["b","clamp"],kn_Pa_m=1e11,kt_Pa_m=1e10,
+                        preload_Pa=1e4,mu=.3,slope_W_KN=.01,background_W_m2K=100)],
+            thermal=dict(conductivity_W_mK=dict(alloy=10),reference_K=300,
+                         times_s=[0,.1],initial_K=dict(a=300,b=300),capacity_J_m3K=dict(alloy=2e6)),
+            stages=[stage])
+        self.assertEqual(stage["loads"][0]["face"],["b","left"])
+        out = cad_rebuild.run_assembly(dict.fromkeys("ab",self.path),packet,approved_sha256=packet["sha256"])
+        nodes = np.asarray(out["case"]["structure"]["nodes_m"])
+        row = out["case"]["steps"][0]
+        np.testing.assert_allclose(np.cross(nodes,row["loads_N"]).sum(axis=0),[-.002,.0005,0],atol=1e-13)
+        np.testing.assert_allclose(np.asarray(row["extra_power_W"]) @ nodes,[.005,.004,.016])
+        fields = out["result"]
+        self.assertAlmostEqual(np.dot(fields["capacity_J_K"],
+                               np.subtract(fields["history"][-1]["temperature_K"],300)),.2)
