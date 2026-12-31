@@ -1051,3 +1051,65 @@ gamma，箱气按总容积扣实时液量作绝热变容，联立自由液面静
 和气体换热。合成两箱各有 40 mL 气体，扬压差 2 kPa，2 秒末原静平衡
 判据失败，仍余 1.49154 Pa。按行程独立积分总阻力除实时压差得到 2 秒，
 保留瞬态核对，另保持至 6 秒按 0.005 Pa 检查平衡。
+
+#### Closed gas bypass and finite tank walls / 密闭气路与有限热容箱壁
+
+With the installed package and checkout tests on PYTHONPATH, run in a fresh
+directory. The command-line equivalent is
+`python -m os_physics.line_cycle bypass.json`.
+
+安装后在新目录运行，PYTHONPATH 加入检出目录下的 tests。上方命令可直接复算。
+
+```python
+import json
+from os_physics import line_cycle
+from test_line_gas import cycle
+job = cycle()
+with open("bypass.json","x") as out:
+    json.dump(job,out)
+for row in line_cycle.solve(**job)["steps"]:
+    print(row["time_s"],row["mode"],row["gas_network"])
+```
+
+Set gas_network=true for **two** closed gas-backed tanks. Use null heads
+and purge=false. Keep the ambient inputs for compatibility, with no
+ambient gas exchange. A dry pickup switches off its pump and hydrostatic
+head. A dedicated bypass connects its headspace directly to a partial
+line's gas volume even if liquid remains in the end leg. The dry liquid
+port closes until full. A full line spills to a dry receiver at its gas
+pressure. Reverse suction admits gas and disconnects the liquid column
+at that end. Two dry ends on a full line hold the liquid stationary.
+A submerged empty leg has a nonreturn seat. No entrained gas, bubble
+motion, liquid inertia, stratification or gas-path pressure loss.
+
+Gas groups mix instantaneously, conserving total nR and internal energy
+U=pV/(gamma−1). Within a stroke integrate dU=−p dV+UA(Twall−T)dt over
+each connected group, redistributing by volume. Optional tank wall_K,
+wall_capacity_J_K and gas_wall_W_K describe an insulated finite wall
+exchanging heat only with that gas. At filling the entire pocket gas
+returns to the exposed headspace. Inspect gas_network arrays in left,
+right, pocket order (wall_in_J has just the two tanks, positive to gas).
+stored_J includes all three gas spaces once. bypass_energy_in_J is the
+line share after deducting line gas work. Check energy_error_J,
+inventory_error_J_K and mechanical_residual_J separately. Liquid-wall
+heat transfer still uses operator splitting. Refine time at fixed commands.
+
+The synthetic left pickup opens at 0.0353954 s, the line refills at
+0.532387 s, the pickup immerses at 0.559600 s and wall heating reverses
+flow at 1.57851 s. See test_line_gas for the mirrored run, fixed-volume
+two-capacity exponential, free mixing and insulated comparison.
+
+双密闭箱设 gas_network=true，两端压头填 null，purge=false，保留环境输入但
+无外部换气。露口停止本端泵与静压项，专用旁通直接连箱气和非满管气腔，
+即使该侧尚有液柱。露口液路关至满管，满管可按箱气压接收溢流，反吸时
+本端引气。满管两端均露则液体静止。浸没侧液柱耗尽后止回。不解夹气、
+气泡、惯性、分层和气路压损。
+
+连通瞬间按总 nR 和内能守恒均混，逐段联立压力功和箱壁换热，按体积分配。
+箱可选 wall_K、wall_capacity_J_K 与 gas_wall_W_K，有限热容壁只与箱气换热。
+满管时气体全回露口箱。gas_network 下三项数组依次为左箱、右箱和管气，
+wall_in_J 只列两箱，以气体吸热为正。stored_J 已包含全部气体，旁通入管净能
+bypass_energy_in_J 已扣气功。分查能量、气量与机械功残差。液壁换热仍分步，
+须保持指令时刻加密时间。合成例 0.0353954 秒左口露出，0.532387 秒满管，
+0.559600 秒再浸没，1.57851 秒箱壁加热引起倒流。另核对镜像、定容双热容
+指数解、自由混合和绝热解。
