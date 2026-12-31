@@ -18,6 +18,57 @@ def _array(values, shape, name):
     return a
 
 
+def render_faces(observations, index, *, source, magnification=1.):
+    """Export P1 observation faces in OS Render millimetres with physical fields alongside."""
+    if (not observations or type(index) is not int or not isinstance(source,str)
+            or not source.strip() or not 0 <= magnification < np.inf):
+        raise ValueError("give observation faces, sample index, source and display scale")
+    objects, fields = [], {}
+    for name, face in observations.items():
+        row = face["history"][index]
+        stamp = (face["frame"], row.get("time_s"))
+        if objects and stamp != common:
+            raise ValueError("align observation frames and times")
+        common = stamp
+        n = len(face["points_m"])
+        xyz = _array(face["points_m"],(n,3),"points_m")
+        u = _array(row["displacement_m"],(n,3),"displacement_m")
+        tri = np.asarray(face["triangles"])
+        if (tri.ndim!=2 or tri.shape[1]!=3 or tri.dtype.kind not in "iu" or not len(tri)
+                or tri.min()<0 or tri.max()>=n):
+            raise ValueError("provide face triangles")
+        objects.append(dict(id=name,vertices=((xyz+magnification*u)*1000).tolist(),
+                            triangles=tri.tolist()))
+        fields[name] = dict(points_m=xyz.tolist(),displacement_m=u.tolist())
+        if "temperature_K" in row:
+            fields[name]["temperature_K"] = _array(row["temperature_K"],(n,),"temperature_K").tolist()
+    return dict(scene=dict(objects=objects), fields=fields, source=source,
+                frame=common[0], time_s=common[1], magnification=magnification)
+
+
+def render_hit(packet, hit):
+    """Sample the original physical fields at a native OS Render query hit."""
+    name = hit["id"]
+    item = next((o for o in packet["scene"]["objects"] if o["id"]==name),None)
+    i = hit["triangle"]
+    if item is None or type(i) is not int or not 0 <= i < len(item["triangles"]):
+        raise ValueError("unknown observation triangle")
+    ids = item["triangles"][i]
+    w = _array(hit["weights"],(3,),"weights")
+    displayed = w @ np.asarray(item["vertices"])[ids]
+    if (w.min() < -1e-9 or abs(w.sum()-1)>1e-9 or not np.allclose(displayed,
+            _array(hit["mesh_point_mm"],(3,),"mesh_point_mm"),rtol=1e-10,atol=1e-9)):
+        raise ValueError("hit does not match displayed triangle")
+    state = packet["fields"][name]
+    u = w @ np.asarray(state["displacement_m"])[ids]
+    point = w @ np.asarray(state["points_m"])[ids]
+    result = dict(id=name, frame=packet["frame"], source=packet["source"], time_s=packet["time_s"],
+                  reference_m=point.tolist(), displacement_m=u.tolist(), deformed_m=(point+u).tolist())
+    if "temperature_K" in state:
+        result["temperature_K"] = float(w @ np.asarray(state["temperature_K"])[ids])
+    return result
+
+
 def _quadratic_cells(cells, n, edges):
     # vtkQuadraticTetra local edge order differs from solver enumeration.
     order = ((0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3))

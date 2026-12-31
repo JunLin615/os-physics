@@ -771,3 +771,38 @@ Failure can mean either infeasibility or an unresolved dual iteration.
 归一化。每次投影最多 60 次对偶迭代，未决不自动降为仅保总量。
 test_disk_moments 用两种交叉剖分对照稠密解，合成 1、3 W/m³ 阶跃保持
 1/3 W 及三轴矩，另一路零输入保持零。1、4 阶跃拒绝，另由稠密法判不可行。
+
+### OS Render observation picking / 原生选面读数
+
+Use the optional OS Render Python environment for this example (tested
+read-only at 393e3ab with Pillow, trimesh, manifold3d and NumPy). From
+a Physics installation expose its checkout on PYTHONPATH. Load only
+the scene into Render. Retain the matching packet to query physical data.
+
+```python
+from os_physics import examples,export
+import os_render
+import numpy as np
+mount = examples.solve("analysis/recovery_pulse")["mount"]
+packet = export.render_faces(mount["observations"],-1,source="synthetic",magnification=100)
+s = os_render.Session()
+s.request(dict(op="load",scene=packet["scene"]))
+obj = packet["scene"]["objects"][0]
+a,b,c = np.array(obj["vertices"])[obj["triangles"][0]]
+normal = np.cross(b-a,c-a)
+normal /= np.linalg.norm(normal)
+ray = dict(origin=((a+b+c)/3+normal*.01).tolist(),direction=(-normal).tolist())
+hit = s.request(dict(op="query",rays=[ray]))["results"][0]["hits"][0]
+print(export.render_hit(packet,hit))
+```
+
+Supply synchronized P1 observations in one frame. Coordinates convert m
+to mm after applying total displacement once. No extra pose transform.
+Triangle weights sample the original physical fields. Select an unambiguous
+hit and keep the same scene revision, since coincident surfaces or identical
+geometry cannot identify a stale field. Check visibility at physical scale.
+
+可选只读 Render 联测。向同一场景送入同框同时刻的一阶观测面，总位移只加一次，
+不再叠刚体位姿。显示坐标转毫米，返回按重心权重插值的物理量。保留同一版数据，
+重合面与同形异场不能仅靠位置区分，放大后可见性可能改变。合成台架 721 秒，
+显示放大 100 倍时命中 optic，原始 x 位移 0.778537 µm，温度 300.015219 K。
