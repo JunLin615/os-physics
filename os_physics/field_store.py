@@ -158,6 +158,80 @@ def stream(directory, case, *, source, revision, stop=None, resume=False, replay
     return dict(start=start, stop=end, replay=replay, geometry=out)
 
 
+def audit(directory, *, start=0, stop=None):
+    """Check an accepted interval from endpoint enthalpy and external powers."""
+    from .surface_contact import _interfaces
+
+    root = Path(directory)
+    record = root/"case.json"
+    file_hash = _digest(record)
+    spec = project.loads(record.read_text(encoding="utf8"))
+    if spec["format"] != "os-physics/contact-stream-1":
+        raise ValueError("expected a thermal contact stream")
+    case = spec["case"]
+    model, thermal = case["structure"], case["thermal"]
+    times = thermal["times_s"]
+    completed = len(list(root.glob("step-*")))
+    end = completed if stop is None else stop
+    if type(start) is not int or type(end) is not int or not 0 <= start < end <= completed:
+        raise ValueError("choose a nonempty accepted interval")
+    x = np.asarray(model["nodes_m"])
+    cells = np.asarray(model["tetrahedra"])
+    ids = model["material_ids"]
+    volume = np.abs(np.linalg.det(x[cells[:, 1:]]-x[cells[:, :1]]))/6
+    capacity = np.asarray(thermal["capacity_J_m3K"])[ids]
+    slope = ref = 0.
+    if thermal.get("capacity_law") is not None:
+        law = thermal["capacity_law"]
+        slope = np.asarray(law["slope_J_m3K2"])[ids, None]
+        ref = np.asarray(law["reference_K"])[ids, None]
+    patches = case["patches"]
+    index = _interfaces(x, model["tetrahedra"], patches, True, model["frame"])[0]
+    rigid = np.array([p.get("other") is None for p in patches])
+    contact = np.zeros(len(patches))
+    links = {key: np.zeros(len(case.get(key, []))) for key in ("ties", "joints")}
+
+    def row(i):
+        return _read_step(root/f"step-{i:09d}", file_hash)
+
+    initial = np.asarray(row(start-1)["temperature_K"] if start else thermal["initial_K"])
+    source = deposited = outside = work = fixed = baths = stored = 0.
+    baseline = sum(thermal["nodal_power_W"])
+    for i in range(start, end):
+        step = row(i)
+        dt = times[i+1]-times[i]
+        source += dt*(baseline + sum(case["steps"][i].get("extra_power_W", [])))
+        deposited += dt*sum(step.get("friction_nodal_W", []))
+        outside += dt*step.get("friction_external_W", 0.)
+        work += sum(step["slip_work_J"])
+        fixed += dt*sum(step["sink_W"])
+        baths += dt*sum(step.get("bath_out_W", []))
+        contact += dt*np.bincount(index, weights=step["heat_out_W"], minlength=len(patches))
+        stored += step["stored_J"]
+        for key, values in links.items():
+            for j, link in enumerate(step["structure"].get(key, [])):
+                values[j] += dt*link.get("heat_a_to_b_W", 0.)
+    final = np.asarray(step["temperature_K"])
+    # Integrate the affine vertex law directly over the endpoint change.
+    mean_capacity = capacity[:, None] + slope*((initial[cells]+final[cells])/2-ref)
+    change = float(volume @ (mean_capacity*(final-initial)[cells]).mean(axis=1))
+    tie_change = 0.
+    if case.get("ties"):
+        from ._axial_ties import Ties
+        ties = Ties(x, model["tetrahedra"], case["ties"], True)
+        tie_change = float(ties.capacity @ (final-initial))
+        change += tie_change
+    rejected = fixed + baths + float(contact[rigid].sum())
+    return dict(start=start, stop=end, interval_s=[times[start], times[end]], source_J=source,
+                friction_deposited_J=deposited, friction_external_J=outside, slip_work_J=work,
+                friction_enabled=case.get("friction_heat_to_faces") is not None,
+                fixed_out_J=fixed, bath_out_J=baths, contact_out_J=contact.tolist(),
+                rigid=rigid.tolist(), rejected_J=rejected, enthalpy_change_J=change,
+                tie_storage_J=tie_change, tie_a_to_b_J=links["ties"].tolist(),
+                joint_a_to_b_J=links["joints"].tolist(),
+                summed_storage_J=stored, imbalance_J=source+deposited-rejected-change)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -165,12 +239,16 @@ def main():
     select.add_argument("--create", type=Path, help="JSON case, optional analysis and write options")
     select.add_argument("--field")
     select.add_argument("--stream", type=Path, help="JSON case, source, revision and stream options")
+    select.add_argument("--audit", action="store_true")
+    parser.add_argument("--stop", type=int, help="exclusive step for --audit")
     select.add_argument("--resume", action="store_true")
     select.add_argument("--replay-from", type=int)
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--count", type=int, default=1)
     args = parser.parse_args()
-    if args.resume or args.replay_from is not None:
+    if args.audit:
+        output = audit(args.directory, start=args.start, stop=args.stop)
+    elif args.resume or args.replay_from is not None:
         spec = project.loads((args.directory/"case.json").read_text(encoding="utf8"))
         output = stream(args.directory, spec["case"], revision=spec["revision"], source=spec["source"],
                         resume=args.resume, replay_from=args.replay_from)
