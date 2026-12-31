@@ -143,3 +143,61 @@ class OpenCavity(TestCase):
         job["cavities"][0]["group_escape_fractions"] = [[.5,.5]]*4
         with self.assertRaisesRegex(ValueError, "port_directions"):
             import_contact.solve(**job)
+
+    def test_refined_port_schedule(self):
+        model = case(5)
+        wall = model["cavities"][0]
+        wall.update(faces=model["triangles"], emissivity=.6, subdivisions=2,
+                    port_directions=[[0,0,-1], [0,0,1]], allow_dark_ports=True,
+                    surroundings_K=[[500, 270], [600, 400]])
+        model.update(times_s=[0, 2, 5], capacity_J_m3K=[1e5], power_scale=[1, 1],
+                     initial_K=[300]*64+[350]*8)
+        model["fixed_K"].update({str(i): 350. for i in range(64, 72)})
+        result = solve(model)
+        for step, dt, bath in zip(result["intervals"], (2, 3), (270, 400)):
+            expected = dt*.6*.05**2*SIGMA*(350**4-bath**4)
+            self.assertAlmostEqual(step["cavity_surroundings_J"]["0"], expected)
+            self.assertAlmostEqual(step["imbalance_J"], 0.)
+        report = result["cavities"][0]
+        self.assertEqual(report["surroundings_K"], [600, 400])
+        self.assertEqual(report["geometry"]["unsampled_ports"], [0])
+        self.assertEqual(report["port_net_W"][0], 0.)
+        for invalid in ([[300, 400]], [[300, 400], [350, -1]]):
+            wall["surroundings_K"] = invalid
+            with self.assertRaisesRegex(ValueError, "surroundings_K"):
+                solve(model)
+
+    def test_fully_hidden_sky(self):
+        model = case(6)
+        reference = solve(model)
+        wall = model["cavities"][0]
+        wall.update(port_directions=[[0,0,1], [0,0,-1]], allow_dark_ports=True,
+                    surroundings_K=[400, 270])
+        result = solve(model)
+        np.testing.assert_allclose(result["temperature_K"], reference["temperature_K"], atol=1e-9, rtol=0)
+        report = result["cavities"][0]
+        self.assertEqual(report["geometry"]["unsampled_ports"], [0, 1])
+        self.assertEqual(report["port_net_W"], [0., 0.])
+        self.assertAlmostEqual(report["surroundings_out_W"], 0.)
+
+    def test_dark_sky_restart(self):
+        from os_physics import import_contact
+        job = examples.load("analysis/cavity_sky")
+        # Only the +x wall is missing. The -x hemisphere is invisible.
+        job["cavities"][0].update(surroundings_K=[[370, 270], [250, 370]],
+                                   port_directions=[[-1,0,0], [1,0,0]], allow_dark_ports=True)
+        result = import_contact.solve(**job)["cavities"][0]
+        flows = np.array(result["port_net_W"])
+        np.testing.assert_array_equal(flows[:, 0], 0.)
+        self.assertGreater(flows[0, 1], 0.)
+        self.assertLess(flows[1, 1], 0.)
+        opts = dict(analysis="import_contact", revision="trial", source="synthetic")
+        with TemporaryDirectory() as directory:
+            path = Path(directory)/"run"
+            field_store.stream(path, job, stop=1, **opts)
+            field_store.stream(path, job, resume=True, **opts)
+            audit = field_store.audit(path)
+        net = np.array(audit["cavity_pairs_J"]["0"])
+        np.testing.assert_allclose(net, np.einsum("i,ijk->jk", [2, 3], result["net_to_W"]))
+        np.testing.assert_array_equal(net[-2], 0.)
+        self.assertAlmostEqual(audit["imbalance_J"], 0.)

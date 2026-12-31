@@ -310,7 +310,7 @@ def audit(directory, *, start=0, stop=None):
     for i, spec in enumerate(thermal.get("cavities", [])):
         if "group_sizes" in spec:
             ports = spec.get("surroundings_K")
-            count = len(spec["group_sizes"])+(0 if ports is None else np.size(ports))
+            count = len(spec["group_sizes"])+(0 if ports is None else np.atleast_1d(ports).shape[-1])
             pairs[str(i)] = np.zeros((count, count))
     links = {key: np.zeros(len(case.get(key, []))) for key in ("ties", "joints")}
 
