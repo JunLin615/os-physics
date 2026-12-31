@@ -27,6 +27,8 @@ def solve(*, model, segments, max_step_s, tolerance_s, max_substeps,
                   for key in ("drive_J","switch_J","parameter_work_J","damping_J",
                               "input_J","stored_J","rejected_J","thermal_residual_J",
                               "mechanical_residual_J")}
+        if "sweep_fraction" in command:
+            ledger["slip_J"] = math.fsum(p["result"]["steps"][0]["slip_J"] for p in pieces)
         rows.append(dict(time_s=end,events=events,event_count=len(events),pieces=pieces,
                          subdivisions=count,**ledger))
     return dict(frame=model["structure"]["frame"],steps=rows,restart=restart)
@@ -64,7 +66,7 @@ def advance_piece(*, model, command, max_step_s, tolerance_s, max_substeps,
         lo,hi = step["bracket_s"]
         event = dict(piece=i,changed=row["stops"]["changed"],
                      start_s=start,bracket_s=[start+lo,start+hi])
-    piece = dict(subdivision=j,dt_s=left if remaining is None else step["bracket_s"][1],
+    piece = dict(subdivision=j,dt_s=step.get("advanced_s", left if event is None else step["bracket_s"][1]),
                  result=result,remaining=remaining)
     if remaining is None:
         cursor = None if j+1==count else [j+1,i+1,duration/count]

@@ -64,3 +64,49 @@ class SweptPulse(unittest.TestCase):
         event = solid_pulse.to_event(**job,segment=segment,tolerance_s=1e-6)
         self.assertTrue(event["remaining"])
         self.assertIn("open",event["result"]["steps"][0]["stops"]["state"])
+
+
+def fast_pass(fraction=.25):
+    job = swept(0,0.)
+    job["structure"]["fixed"] = [i for i in range(24) if i>=9 or i%3]
+    job["preload"]["displacement_m"] = [[-1.2,0.,0.]]*4+[[0.]*3]*4
+    job["structure"]["materials"][0]["E_Pa"] = 1.
+    segments = job.pop("segments")
+    segments[0]["sweep_fraction"] = fraction
+    return dict(model=job,segments=segments,
+                initial=dict(velocity_m_s=[[200.,0.,0.]]*3+[[0.]*3]*5),
+                max_step_s=.04,tolerance_s=1e-6,max_substeps=200)
+
+
+class SweepTravel(unittest.TestCase):
+    def test_early_pass(self):
+        from os_physics import event_pulse
+        job = fast_pass()
+        row = event_pulse.solve(**job)["steps"][0]
+        self.assertAlmostEqual(row["time_s"], .04)
+        self.assertEqual(row["event_count"],2)
+        for event, exact in zip(row["events"], [.001,.011]):
+            self.assertLess(abs(event["bracket_s"][1]-exact),1e-6)
+        # Reference at constant speed: integral of .5*(1-|x|)^2
+        # on [-1,1] times 12 Pa. Finite spring and slight deceleration.
+        self.assertAlmostEqual(row["slip_J"],4.,delta=.02)
+        self.assertAlmostEqual(sum(p["dt_s"] for p in row["pieces"]),.04)
+        first = row["pieces"][0]["result"]["steps"][0]
+        self.assertEqual(first["stops"]["sweep_trials"][0]["candidates"][0]["pair"],[0,0,0])
+        for p in row["pieces"]:
+            r = p["result"]["steps"][0]
+            s = r["stops"]
+            nodal = np.asarray(s["trace_impulse_N_s"])
+            np.testing.assert_allclose(nodal.sum(axis=0),0.,atol=1e-15)
+            np.testing.assert_allclose(s["trace_moment_N_m_s"],0.,atol=1e-13)
+            self.assertAlmostEqual(nodal[:3,2].sum(),sum(s["normal_impulse_N_s"]))
+        del job["segments"][0]["sweep_fraction"]
+        self.assertEqual(event_pulse.solve(**job)["steps"][0]["event_count"],0)
+
+    def test_controls(self):
+        from os_physics import event_pulse
+        for fraction in [0.,-1.,2.,True]:
+            with self.assertRaisesRegex(ValueError,"sweep_fraction"):
+                event_pulse.solve(**fast_pass(fraction))
+        with self.assertRaisesRegex(ValueError,"max_substeps"):
+            event_pulse.solve(**dict(fast_pass(),max_substeps=1))

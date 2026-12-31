@@ -215,3 +215,44 @@ class Swept(Area):
                 return trial, result
             guess = updated
         raise ValueError("swept contact midpoint unresolved, reduce dt_s")
+
+
+def chord_candidates(patches, start, end, fraction):
+    """Bound travel on projected swept pairs over a linear trial chord."""
+    candidates, limit = [], 1.
+    for i, patch in enumerate(patches):
+        for j, left in enumerate(patch["faces"]):
+            for k, right in enumerate(patch["other"]):
+                a, b = start[left], start[right]
+                c, d = end[left], end[right]
+                # The six projected edge normals are separating axes at
+                # entry. Extrema of each vertex difference are bounded by
+                # the endpoint extrema. Interpolate those bounds in time.
+                na, nb = _normal(a), _normal(b)
+                n = _unit(na+nb if na @ nb >= 0 else na-nb)
+                edges = [np.roll(face, -1, axis=0)-face for face in (a,b)]
+                axes = np.cross(n, np.vstack(edges))
+                first = (a[:,None]-b).reshape(-1,3)
+                last = (c[:,None]-d).reshape(-1,3)
+                lo, hi = 0., 1.
+                for axis in np.vstack((axes,-axes)):
+                    p = np.max(first @ axis)
+                    q = np.max(last @ axis)
+                    if max(p,q) < 0:
+                        hi = -1.
+                        break
+                    if p < 0:
+                        lo = max(lo,p/(p-q))
+                    if q < 0:
+                        hi = min(hi,p/(p-q))
+                if hi <= lo:
+                    continue
+                altitude = min(np.linalg.norm(np.cross(e[0],e[1]))/
+                               np.linalg.norm(e,axis=1).max() for e in edges)
+                travel = np.linalg.norm(last-first,axis=1).max()
+                if travel > fraction*altitude:
+                    # Stay outside remote encounters for large free flights.
+                    limit = min(limit,max(.95*lo,fraction*altitude/travel))
+                candidates.append(dict(pair=[i,j,k], window=[float(lo),float(hi)],
+                                       travel_m=float(travel), altitude_m=float(altitude)))
+    return candidates, float(limit)
