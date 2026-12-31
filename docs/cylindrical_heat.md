@@ -1,0 +1,57 @@
+# P2 thermal contact on a cylinder / 圆柱面二阶热接触
+
+In `os_physics.quadratic_heat.solve` pass this entry in `contacts`, or
+replace `contacts` in an interval of `loads`. Supply distinct, outward-wound
+boundary triangles for the two bodies. Pressure is prescribed for that
+interval. Use one finite value per global mesh vertex, of which only side
+A (`faces`) is read. Mid-edge temperatures remain independent unknowns.
+
+在 `os_physics.quadratic_heat.solve` 的 `contacts` 中加入下项，或在
+`loads` 中按时间段替换整个接触列表。两个物体各用独立节点、朝外绕序的
+边界三角形。每段给定压力，全网格每顶点填一个有限值，仅使用 A 侧
+（`faces`）。边中点温度独立求解。
+
+```python
+contact = dict(nonmatching=True, faces=inside_faces, other=outside_faces,
+               cylinder=dict(origin_m=[0., 0., 0.], axis=[0., 0., 1.],
+                             radial=[1., 0., 0.], radius_m=2.),
+               h_W_m2K=dict(signed_Pa=pressure, slope_W_m2K_Pa=4.,
+                            background_W_m2K=1.))
+```
+
+Use orthogonal unit vectors for the axis and zero-angle radial direction.
+Contact vertices must lie on the cylinder within `tolerance_m` (default
+1e−10 m). Split at the seam opposite the radial direction. Each triangle
+must span less than half a turn. Intersect triangles in arc length and
+axial distance, using the same barycentric coordinates for the P2 traces.
+Partial coverage requires the expected `overlap_m2` on this developed
+surface. Bulk cells retain affine geometry and chord volumes. Check
+geometric convergence separately. The solver assumes contact registration
+and does not solve for mechanical pressure or gaps.
+
+轴向与零角径向采用正交单位向量，接触顶点须落在圆柱面容差
+`tolerance_m`（默认 1e−10 m）内。在零角反向处切分，单片角宽小于半周。
+按弧长和轴向距离展开相交，以展开后三角形重心坐标计算二阶温度。
+部分覆盖需给出预期展开面积 `overlap_m2`。体单元仍采用仿射几何与弦面
+体积，需另查几何收敛。接触配准与压力由调用方给定，不解机械压力和间隙。
+
+Omit `cylinder` for planar patches. Both geometries support a constant
+positive h or h = background + slope × max(0, signed pressure). Clip the
+linear pressure before integrating P2 products. In `history`, `contact_W`
+is positive from A to B. Read `contact_coverage["0"]` for the first contact.
+`pressure_integral_N` integrates compression as a scalar over the common
+area. Surface normals vary, so this integral differs from a vector resultant.
+
+省去 `cylinder` 可计算平面。两种几何均可用正常数热导或背景热导加斜率
+乘以正压力。先按线性压力裁剪再积分二阶形函数乘积。`history` 中
+`contact_W` 正向为 A 到 B，首对覆盖见 `contact_coverage["0"]`。
+`pressure_integral_N` 为共同区域压应力的标量积分，曲面法向变化时需与
+矢量合力区分。
+
+Run / 复算 `PYTHONPATH=.:tests python -m unittest test_cylindrical_heat`.
+Synthetic two vs six faces, one radian, height 1 m, p = 2z − 1 Pa with z in
+metres. Area 2 m², pressed 1 m², conductance 4 W/K. Tests integrate h z²
+and h z⁴ analytically and check transient transfer against stored heat.
+合成两面对六面，角宽 1 rad，高 1 m，压力随高度线性变化。面积 2 m²，
+受压 1 m²，热导 4 W/K。以解析积分核对二次温差与四次乘积，以接收体
+储热核对瞬态传热。
