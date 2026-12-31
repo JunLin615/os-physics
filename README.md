@@ -3332,3 +3332,33 @@ and criteria fixed. A physical restart alone begins a fresh streak.
 增大全程上限 max_cycles，工况、环境和判据不变。与单独使用物理
 restart 不同，断点延续同相位样点、事件、控制器队列及连续通过次数。
 stream 设 save=True 可在任一尚未确认周期保留断点。
+
+### Keep the mounting surfaces during refinement / 加密时保留安装面
+
+```sh
+python benchmarks/dynamic_mount.py --levels meshes
+python -m os_physics.archive_monitor meshes/study.json > comparison.json
+```
+
+gmsh.refine accepts the same tagged linear ASCII input as gmsh.read.
+It returns fresh text, original element tags keyed by new element tag,
+edge endpoints keyed by midpoint tag, and both sets of surface measures.
+Tags used as JSON keys are decimal strings. All incident tetrahedra
+share edge nodes. Eight children per cell use the shortest central
+octahedron diagonal, four triangles per tagged face retain its groups.
+Update the mesh text and re-solve from named boundary data. Rebuild
+indexed data separately. No transfer of forces, fields or memory by index.
+
+For the synthetic pulse the direct mount's second shutter drift changes
+from 18.982 to 11.636 nrad on spatial refinement and to 11.416 nrad on
+halving the refined time step. Post drift changes from 0.300 to 0.002
+and 0.003 nrad. Neither exceeds the illustrative 6 µrad. The post's
+first component changes sign. See [#94](https://github.com/JunLin615/os-physics/issues/94)
+before drawing conclusions from these coarse meshes.
+
+一次四面体全局加密，每边共用中点，每单元八分，中央八面体取最短对角线，
+标记面四分。返回新文本、子单元到原编号、中点到端点的对应表和前后面量。
+按面组重新施载并从预载重算。索引输入另建，不按编号继承力、场或历史。
+合成脉冲以第一窗为零位，直装第二窗漂移从 18.982 降至 11.636 nrad，
+细网格再减半时间步得 11.416 nrad。接杆依次 0.300、0.002、0.003 nrad，
+首分量变号。示例 6 µrad 判定未变，网格差不能作为误差界。

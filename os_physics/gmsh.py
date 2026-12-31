@@ -65,6 +65,65 @@ def _check(actual, centroid_m, area_m2, tolerance_m, tolerance_m2, outward_area_
     return True
 
 
+def refine(text, frame, length_m, placement=None, expected=None):
+    """Conforming edge bisection on every P1 tetrahedron and tagged triangle.
+
+    Keep physical and elementary tags. Return a fresh MSH text, child to
+    parent element tags and midpoint to endpoint tags. No field transfer.
+    """
+    coarse = read(text,frame,length_m,placement,expected)
+    lines = [s.strip() for s in text.splitlines() if s.strip()]
+    def section(name):
+        return lines[lines.index("$"+name)+2:lines.index("$End"+name)]
+    points = {}
+    for row in section("Nodes"):
+        tag,*xyz = row.split()
+        points[int(tag)] = np.array(xyz,float)
+    edges,parents = {},{}
+    new = max(points)+1
+
+    def mid(i,j):
+        edge = tuple(sorted((i,j)))
+        if edge not in edges:
+            key = new+len(edges)
+            edges[edge] = key
+            points[key] = .5*points[i]+.5*points[j]
+        return edges[edge]
+
+    rows = [list(map(int,r.split())) for r in section("Elements")]
+    start = max(row[0] for row in rows)+1
+    elements = []
+    for parent,kind,n,*data in rows:
+        tags = data[:n]
+        a,b,c,*tail = data[n:]
+        ab,bc,ca = mid(a,b),mid(b,c),mid(c,a)
+        if kind==2:
+            parts = [[a,ab,ca],[b,bc,ab],[c,ca,bc],[ab,bc,ca]]
+        else:
+            d, = tail
+            ad,bd,cd = mid(a,d),mid(b,d),mid(c,d)
+            parts = [[a,ab,ca,ad],[b,ab,bc,bd],[c,ca,bc,cd],[d,ad,bd,cd]]
+            # Split the central octahedron along its shortest opposite pair.
+            axes = [(ab,cd,[ca,ad,bd,bc]),(ca,bd,[ab,ad,cd,bc]),(ad,bc,[ab,ca,cd,bd])]
+            u,v,ring = min(axes,key=lambda p:np.linalg.norm(points[p[0]]-points[p[1]]))
+            parts.extend([u,v,i,j] for i,j in zip(ring,ring[1:]+ring[:1]))
+            for cell in parts:
+                if np.linalg.det([points[i]-points[cell[0]] for i in cell[1:]])<0:
+                    cell[1],cell[2] = cell[2],cell[1]
+        for part in parts:
+            key = start+len(elements)
+            parents[str(key)] = parent
+            elements.append(" ".join(map(str,[key,kind,n,*tags,*part])))
+    vertices = [" ".join([str(i),*(format(v,".17g") for v in p)]) for i,p in points.items()]
+    names = section("PhysicalNames")
+    result = "\n".join(["$MeshFormat","2.2 0 8","$EndMeshFormat","$PhysicalNames",str(len(names)),
+                       *names,"$EndPhysicalNames","$Nodes",str(len(vertices)),*vertices,"$EndNodes",
+                       "$Elements",str(len(elements)),*elements,"$EndElements",""])
+    fine = read(result,frame,length_m,placement,expected)
+    return dict(text=result,parents=parents,midpoints={str(v):list(k) for k,v in edges.items()},
+                before=coarse["patches"],after=fine["patches"])
+
+
 def read(text, frame, length_m, placement=None, expected=None):
     """Return SI geometry, original numbering, regions and outward boundary groups."""
     if not isinstance(frame, str) or not frame.strip() or not 0 < length_m < np.inf:
