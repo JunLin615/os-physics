@@ -1550,3 +1550,46 @@ same two pulse energies. They compare post-heating shutters only.
 用相同事件执行上式。共享波形时，停热第二毫秒平均温差减去首毫秒
 平均温差，浴热导 (4,4) mW/K 得 [86.454, 97.043] µK，(4,12) mW/K
 得 [111.187, 145.801] µK。沿用两束合成输入能量，只比较停热后曝光。
+
+## Beam points on a cooled Cartesian face / 光线点功率到散热面
+
+```sh
+os-physics --run-example workflow/beam --fields steps/beam/fields/mapping,steps/heat/fields/temperature_K
+os-physics --example analysis/beam_face > face.json
+os-physics --analysis beam_face face.json --fields case,mapping,optical
+```
+
+The offline synthetic example bins 0.1 and 0.3 W into two patches on z−.
+To substitute an actual program output, generate beam-result.json with the
+first command at the top of this page, then run
+
+```python
+import json
+from pathlib import Path
+from os_physics import examples, solve
+from os_physics.photonics import beam_face
+
+job = examples.load("analysis/beam_face")
+job["calculation"] = json.loads(Path("beam-result.json").read_text())
+fields = beam_face(**job)
+print(fields["mapping"])
+print(solve(fields["case"])["temperature_K"])
+```
+
+[Photonics dbddfad](https://github.com/JunLin615/os-photonics/tree/dbddfada8c0d31569f14a1f400ef1fc3970abbda)
+with Node 24.22.3 and studies/beam.json gave 0.3848402492 W and cell
+temperatures 302.7022 and 304.9930 K. This is a synthetic coupling check.
+Use one optical calculation in the grid frame on a radiating face without
+existing absorption. In transient runs this single map repeats. The assembly
+beam checks above apply. The plane gap must be within tolerance_m. Tangential
+positions must lie inside the closed rectangle. Internal edges belong to
+the increasing-coordinate cell. Patch indices are zero-based in axes order.
+Powers add within each patch. Check centroid_shift_m (patch centers minus
+input, power weighted, null for zero power). Pixel averaging cannot recover
+subcell peaks. For extended rectangular pixels see [thermal](thermal.md).
+
+离线例为合成数据，分别沉积 0.1 和 0.3 W。可替换 calculation 为上方光学
+程序输出。仅用于同坐标系、尚未给吸收图的辐射面。稳态或全时段固定热源。
+核对功率、离面距离和覆盖范围。内边界归坐标增大侧，外缘纳入末格。
+按 axes 顺序给从零开始的面片索引。同格累加，报告按功率加权的格心
+相对光点的重心偏移。格内平均无法给出亚格温度峰值。
