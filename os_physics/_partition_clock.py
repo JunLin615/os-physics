@@ -102,6 +102,18 @@ def resolve(run,args,options,duration,count):
     cuts = {a+(b-a)*(i/scan):set() for a,b in zip(knots,knots[1:]) for i in range(1,scan)}
     if len(cuts)!=(len(knots)-1)*(scan-1) or cuts.keys() & set(knots):
         raise ValueError("opening scan below time resolution")
+    detect = options.pop("translation_windows",False)
+    if type(detect) is not bool or detect and not (local and close):
+        raise ValueError("translation_windows needs material_roots and resolve_closing")
+    if detect:
+        from ._partition_front import windows
+        for lo,hi in windows(args,options,duration,count):
+            if any(lo+tol<s<hi-tol for s in [*cuts,*knots]):
+                continue
+            t = lo+.5*(hi-lo)
+            if not lo+tol<t<hi-tol or any(abs(t-s)<=tol for s in [*cuts,*knots]):
+                raise ValueError("translation window below opening time resolution")
+            cuts[t] = set()
     roots = {}
 
     def trial(end,directions):
