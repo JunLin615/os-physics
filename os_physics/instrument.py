@@ -703,6 +703,15 @@ def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
 
 def lens_returns(refraction, ray, *, jones_xyz, power_W, spatial_modes=None):
     """Superpose parallel returns at the traced plane with their optical phases."""
+    return _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, False)
+
+
+def lens_transmissions(refraction, ray, *, jones_xyz, power_W, spatial_modes=None):
+    """Superpose parallel direct and multiply transmitted rays at the downstream plane."""
+    return _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, True)
+
+
+def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream):
     from ._instrument_jones import initial
 
     if (type(ray) is not int or not 0 <= ray < len(refraction["displaced"])
@@ -710,17 +719,18 @@ def lens_returns(refraction, ray, *, jones_xyz, power_W, spatial_modes=None):
             or "wavelength_m" not in refraction):
         raise ValueError("give a ray, nonnegative power_W and path_optic")
     data = refraction["displaced"][ray]
-    records = data.get("returns", [])
+    records = data.get("transmissions" if downstream else "returns", [])
+    status = "transmitted" if downstream else "returned"
     if (data["status"] in ("edge_front", "unresolved")
-            or any(r["status"] in ("edge_return", "unresolved") for r in records)):
+            or any(r["status"] in ("edge_return", "unresolved") for r in data.get("returns", [])+records)):
         raise ValueError("unresolved internal return")
-    ids = [i for i,r in enumerate(records) if r["status"] == "returned"]
+    ids = [i for i,r in enumerate(records) if r["status"] == status]
     if not ids:
-        raise ValueError("no ray returned to the plane")
+        raise ValueError("no ray reached the plane")
     paths = [records[i] for i in ids]
     direction = paths[0]["direction"]
     if not np.allclose([r["direction"] for r in paths], direction, atol=1e-10, rtol=0):
-        raise ValueError("align return directions before interference")
+        raise ValueError("align ray directions before interference")
     launch = refraction["directions"][ray]
     raw = np.asarray(initial(dict(directions=[launch], jones_xyz=[jones_xyz]))[0])
     field = (raw[:,0]+1j*raw[:,1])*np.sqrt(power_W)
@@ -733,9 +743,11 @@ def lens_returns(refraction, ray, *, jones_xyz, power_W, spatial_modes=None):
     result = dict(source=refraction["source"], frame=refraction["frame"], ray=ray,
                   return_indices=ids, wavelength_m=wavelength, incident_direction=direction,
                   incoherent_W=incoherent)
+    if downstream:
+        result["transmission_indices"] = result.pop("return_indices")
     if spatial_modes is None:
         if not np.allclose([r["point_m"] for r in paths], paths[0]["point_m"], atol=1e-12, rtol=0):
-            raise ValueError("supply spatial_modes for separated returns")
+            raise ValueError("supply spatial_modes for separated rays")
         total = fields.sum(axis=0)
         gain = np.linalg.norm(total)
         result.update(point_m=paths[0]["point_m"], optical_path_m=float(offsets[0]),
@@ -745,7 +757,7 @@ def lens_returns(refraction, ray, *, jones_xyz, power_W, spatial_modes=None):
         profiles = np.asarray(spatial_modes["profiles"], float)
         result["mode_overlap"] = mode_overlap(**spatial_modes)
         if len(profiles) != len(ids):
-            raise ValueError("give one mode per returned ray")
+            raise ValueError("give one mode per arriving ray")
         modes = (profiles[...,0]+1j*profiles[...,1])*np.sqrt(spatial_modes["area_m2"])
         amplitudes = fields.T @ (modes/np.linalg.norm(modes, axis=1)[:,None])
         c = amplitudes @ amplitudes.conj().T

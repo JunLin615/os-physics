@@ -555,7 +555,7 @@ class Lens(unittest.TestCase):
         case.update(order=1, curvature_per_m=[0.,0.], pad_forces_N=0,
                     gravity_m_s2=[0.,0.,0.], refraction=dict(
                         source="synthetic", index=1.5, reflections=True, return_plane_z_m=-.001,
-                        return_orders=5, origins_m=[[.002,.001,-.001]], directions=[[0,0,1]],
+                        return_orders=5, transmission_plane_z_m=.01, origins_m=[[.002,.001,-.001]], directions=[[0,0,1]],
                         path_optic=dict(wavelength_m=500e-9, coefficient_per_Pa=0.,
                                         max_difference_Pa=1.e6)))
         launch = dict(power_W=1., jones_xyz=[[1,0],[0,0],[0,0]])
@@ -569,6 +569,11 @@ class Lens(unittest.TestCase):
                 self.assertAlmostEqual(row["real"][0][0], .192*.04**i, places=14)
             power = instrument.lens_returns(ref, 0, **launch)
             z = 1 if cycles == 30000 else -1
+            through = instrument.lens_transmissions(ref, 0, **launch)
+            self.assertEqual(through["transmission_indices"], list(range(6)))
+            amplitude = .96*(1-(.04*z)**6)/(1-.04*z)
+            self.assertAlmostEqual(through["incident_W"], amplitude**2, places=13)
+            self.assertAlmostEqual(through["incoherent_W"]+power["incoherent_W"], 1., places=13)
             expected = -.2+.192*z*(1-(.04*z)**5)/(1-.04*z)
             self.assertAlmostEqual(power["incident_W"], expected**2, places=14)
             modes = dict(profiles=np.stack((np.eye(6),np.zeros((6,6))),axis=-1),area_m2=[1.]*6)
