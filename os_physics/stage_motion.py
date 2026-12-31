@@ -1222,6 +1222,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     beam_reads = {names[i]: _beam(stage["beam"], centres, i, np.zeros(3))[1]
                   for i,stage in enumerate(stages) if "beam" in stage}
 
+    beam_cuts = {stage["name"]: beam_reads[stage["name"]] for stage in stages
+                 if stage.get("beam",{}).get("cuts_m")}
+
     def describe(delta, acceleration=None):
         if not np.isfinite(delta).all() or (acceleration is not None and not np.isfinite(acceleration).all()):
             raise ValueError("nonfinite perturbation response")
@@ -1412,7 +1415,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 K += track.tangent(data)
             held = [h for h,key in enumerate(labels) if info[key]["sticking"]]
             rows = constraints(travel[j],speed[j],B,D)[0][held] if held else None
-            row["spectrum"] = solve(motion["spectrum"], M,K,C,rows,operators,centres+offsets[1:])
+            row["spectrum"] = solve(motion["spectrum"], M,K,C,rows,operators,centres+offsets[1:],beam_cuts)
             row["spectrum"]["held"] = [labels[h] for h in held]
         if brake_groups:
             row["pad_brakes"] = {}
