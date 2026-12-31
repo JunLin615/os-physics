@@ -404,14 +404,41 @@ Fields refer to the original launch. Use only returned paths as upstream
 ports. For a barrel or sleeve obstruction, point and power refer to the
 first obstruction. Other statuses include opaque glass boundary, critical
 reflection and propagation away from the plane. These branches refine
-the existing reflection ledger. Never add both. No multiple bounces,
+the existing reflection ledger. Never add both. No
 external glass re-entry, detector aperture or return heating.
 
 回程面在所有发射点或其下方。第零路为入射面反射，第一路在前面内反射一次，
 按原介质模型重算回程后由背面出射。合成热镜光程 20.55520 和 34.06308 mm，
 非偏振份额 4.00059% 和 3.68577%。只用 returned 路径作上游端口，背筒或
-侧套遮挡则记录至首个障碍。回程细分已有反射功率，不重复计能。未模拟多次
-往返、外部再次进入玻璃、探测孔径或回程吸热。
+侧套遮挡则记录至首个障碍。回程细分已有反射功率，不重复计能。未模拟
+外部再次进入玻璃、探测孔径或回程吸热。
+
+### Repeated internal reflections / 多次内反与相干回程
+
+Set `refraction.return_orders=3` with the return plane above. The first
+thermal gradient ray gives optical paths 20.55520, 34.06308, 50.57298
+and 68.65277 mm. Each extra order follows two more internal legs,
+including enabled gradient and stress transport. The path member of a
+return describes its final internal leg. optical_path_m covers the entire
+route. The default is one internal return plus the direct reflection.
+Check truncation by increasing the order. Downstream transmission still
+reports the direct branch only.
+
+For parallel returns on a common mode (e.g. a flat unloaded plate at
+normal incidence) call
+`instrument.lens_returns(ref, 0, power_W=1., jones_xyz=[[1,0],[0,0],[0,0]])`.
+The Jones phase is relative to the first arrived path in list order.
+Separated parallel returns require spatial_modes as in mode_overlap,
+one profile per returned path in plane coordinates, excluding the ray
+phase. Inspect incident_W, incoherent_W and interference_W. Align
+nonparallel rays separately before combining.
+
+设置回程面及 return_orders，逐次追踪玻璃内部往返，默认一次。逐腿处理
+折射率梯度、应力及反射偏振。检查各阶状态和累计光程，增加阶数检查截断。
+下游透射仍只报直达路。同点平行回程按复振幅和光程相干叠加，平行错位需为
+每条到达路径提供共同平面上的复模式，另计光程相位。方向不同须先对准。
+test_coherent_plate 用折射率 1.5 的无载平板，五阶回程与有限几何级数
+核对整波和半波条件，正交模式恢复非相干功率。
 
 ### Quadratic moving seats / 二阶移动镜座
 

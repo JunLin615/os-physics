@@ -115,7 +115,11 @@ def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
 
 
 def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1., path_optic=None,
-             gradient=False, quadratic=False, reflections=False, dispersion=None, return_plane_z_m=None):
+             gradient=False, quadratic=False, reflections=False, dispersion=None, return_plane_z_m=None,
+             return_orders=1):
+    if (type(return_orders) is not int or return_orders < 1
+            or (return_orders != 1 and return_plane_z_m is None)):
+        raise ValueError("give positive return_orders with a return plane")
     if type(reflections) is not bool:
         raise ValueError("reflections must be boolean")
     origins = np.asarray(origins_m, float)
@@ -197,37 +201,51 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                         optical_path_m=float(inside+ambient_index*(entry_length+distance)),
                         **_response(field, launch))
 
-        def ghost(front, reflected, operator, launch, entry_length, forward):
+        def ghosts(front, reflected, operator, launch, entry_length, inside):
             start = np.asarray(front["point_m"])
-            local = index
-            hit = _first(triangles, start, reflected, epsilon) if not medium else None
-            report = {}
-            if medium:
-                hit, reflected, reverse, path, local = medium.follow(front["facet"], start, reflected)
-                report["path"] = path
-                operator = reverse @ operator
-            if hit is None:
-                return dict(status="unresolved")
-            i, ties, point, normal, normals = hit
-            report.update(exit_m=point.tolist(), patch=labels[i])
-            if any(labels[j] != "back" for j in ties):
-                return dict(report, status="blocked_return")
-            if np.max(np.linalg.norm(np.cross(normals, normal), axis=1)) > 1e-9:
-                return dict(report, status="edge_return")
-            if not medium and displaced and path_optic is not None:
-                pair = [dict(front, direction=reflected.tolist()), dict(point_m=point.tolist())]
-                reverse, report["path"] = _path(case, motion, nodes, pair, index, **path_optic)
-                operator = reverse @ operator
-            reverse_length = (report["path"]["optical_path_m"] if "path" in report
-                              else index*np.linalg.norm(point-start))
-            ratio = local/ambient_index
-            outgoing = _bend(reflected, normal, ratio)
-            if outgoing is None:
-                return dict(report, status="critical_or_reflected_return")
-            operator = _fresnel(reflected, outgoing, normal, ratio) @ operator
-            report.update(returned(point, outgoing, operator, launch, entry_length,
-                                   forward+reverse_length))
-            return report
+            facet = front["facet"]
+            for leg in range(2*return_orders-1):
+                # Odd legs reach the front and launch the next internal return.
+                side = "front" if leg % 2 else "back"
+                report = {}
+                local = index
+                if medium:
+                    hit, reflected, transport, path, local = medium.follow(facet, start, reflected)
+                    report["path"] = path
+                    operator = transport @ operator
+                else:
+                    hit = _first(triangles, start, reflected, epsilon)
+                if hit is None:
+                    yield dict(status="unresolved")
+                    return
+                i, ties, point, normal, normals = hit
+                report.update(exit_m=point.tolist(), patch=labels[i])
+                if any(labels[j] != side for j in ties):
+                    yield dict(report, status="blocked_return")
+                    return
+                if np.max(np.linalg.norm(np.cross(normals, normal), axis=1)) > 1e-9:
+                    yield dict(report, status="edge_return")
+                    return
+                if not medium and displaced and path_optic is not None:
+                    pair = [dict(point_m=start, direction=reflected), dict(point_m=point)]
+                    transport, report["path"] = _path(case, motion, nodes, pair, index, **path_optic)
+                    operator = transport @ operator
+                inside += (report["path"]["optical_path_m"] if "path" in report
+                           else index*np.linalg.norm(point-start))
+                ratio = local/ambient_index
+                if side == "back":
+                    outgoing = _bend(reflected, normal, ratio)
+                    if outgoing is None:
+                        report["status"] = "critical_or_reflected_return"
+                    else:
+                        field = _fresnel(reflected, outgoing, normal, ratio) @ operator
+                        report.update(returned(point, outgoing, field, launch, entry_length, inside))
+                    yield report
+                    if leg == 2*return_orders-2:
+                        return
+                reflected, mirror = _reflect(reflected, normal, ratio)
+                operator = mirror @ operator
+                start, facet = point, faces[i]
 
         results = []
         for origin, ray in zip(origins, rays):
@@ -294,7 +312,7 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                         else:
                             forward = (result["path"]["optical_path_m"] if "path" in result else
                                        index*np.linalg.norm(origin-hits[0]["point_m"]))
-                            result["returns"].append(ghost(hits[-1], reflected, operator, launch,
+                            result["returns"].extend(ghosts(hits[-1], reflected, operator, launch,
                                                            entry_length, forward))
                 ray = outgoing
                 if ray is None:
@@ -335,5 +353,5 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 case, motion, surfaces, source=source, origins_m=origins, directions=rays,
                 index=row["index"], ambient_index=row["ambient_index"], path_optic=dict(path_optic, **law),
                 gradient=gradient, quadratic=quadratic, reflections=reflections,
-                return_plane_z_m=return_plane_z_m))
+                return_plane_z_m=return_plane_z_m, return_orders=return_orders))
     return report

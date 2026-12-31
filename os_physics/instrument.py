@@ -685,3 +685,58 @@ def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
             cross_xyz_W=np.stack((cross.real,cross.imag),axis=-1).tolist(),
             balance_error_W=float(watts.sum()-power.sum())))
     return results
+
+
+def lens_returns(refraction, ray, *, jones_xyz, power_W, spatial_modes=None):
+    """Superpose parallel returns at the traced plane with their optical phases."""
+    from ._instrument_jones import initial
+
+    if (type(ray) is not int or not 0 <= ray < len(refraction["displaced"])
+            or type(power_W) not in (int, float) or not 0 <= power_W < np.inf
+            or "wavelength_m" not in refraction):
+        raise ValueError("give a ray, nonnegative power_W and path_optic")
+    data = refraction["displaced"][ray]
+    records = data.get("returns", [])
+    if (data["status"] in ("edge_front", "unresolved")
+            or any(r["status"] in ("edge_return", "unresolved") for r in records)):
+        raise ValueError("unresolved internal return")
+    ids = [i for i,r in enumerate(records) if r["status"] == "returned"]
+    if not ids:
+        raise ValueError("no ray returned to the plane")
+    paths = [records[i] for i in ids]
+    direction = paths[0]["direction"]
+    if not np.allclose([r["direction"] for r in paths], direction, atol=1e-10, rtol=0):
+        raise ValueError("align return directions before interference")
+    launch = refraction["directions"][ray]
+    raw = np.asarray(initial(dict(directions=[launch], jones_xyz=[jones_xyz]))[0])
+    field = (raw[:,0]+1j*raw[:,1])*np.sqrt(power_W)
+    wavelength = refraction["wavelength_m"]
+    offsets = np.array([r["optical_path_m"] for r in paths])
+    phase = 2*np.pi*np.remainder(offsets-offsets[0], wavelength)/wavelength
+    fields = np.array([(np.asarray(r["real"])+1j*np.asarray(r["imag"])) @ field
+                       for r in paths])*np.exp(1j*phase[:,None])
+    incoherent = float(np.linalg.norm(fields)**2)
+    result = dict(source=refraction["source"], frame=refraction["frame"], ray=ray,
+                  return_indices=ids, wavelength_m=wavelength, incident_direction=direction,
+                  incoherent_W=incoherent)
+    if spatial_modes is None:
+        if not np.allclose([r["point_m"] for r in paths], paths[0]["point_m"], atol=1e-12, rtol=0):
+            raise ValueError("supply spatial_modes for separated returns")
+        total = fields.sum(axis=0)
+        gain = np.linalg.norm(total)
+        result.update(point_m=paths[0]["point_m"], optical_path_m=float(offsets[0]),
+                      jones_xyz=(np.column_stack((total.real,total.imag))/gain).tolist() if gain else None)
+        watts = float(gain**2)
+    else:
+        profiles = np.asarray(spatial_modes["profiles"], float)
+        result["mode_overlap"] = mode_overlap(**spatial_modes)
+        if len(profiles) != len(ids):
+            raise ValueError("give one mode per returned ray")
+        modes = (profiles[...,0]+1j*profiles[...,1])*np.sqrt(spatial_modes["area_m2"])
+        amplitudes = fields.T @ (modes/np.linalg.norm(modes, axis=1)[:,None])
+        c = amplitudes @ amplitudes.conj().T
+        watts = float(c.trace().real)
+        result["coherency_xyz"] = None
+        if watts:
+            result["coherency_xyz"] = (np.stack((c.real,c.imag), axis=-1)/watts).tolist()
+    return dict(result, incident_W=watts, interference_W=watts-incoherent)
