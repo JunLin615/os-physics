@@ -104,7 +104,10 @@ def audit(args, options, duration, count):
     initial, fixed, fields = args[6], args[9], args[15]
     x = np.asarray(mesh["nodes_m"],float)
     saved = options.get("skin_history") if options.get("carry") else None
-    if (len(fixed)!=x.size or options.get("split")
+    order = options.get("projection_order")
+    if order is not None and (type(order) is not int or order<2):
+        raise ValueError("projection_order needs a polynomial degree of at least two")
+    if ((len(fixed)!=x.size and "elastic_substeps" not in options) or options.get("split")
             or any("memory" in v for v in fields.values())
             or any(p.get("competition")!="minimum_gap" for p in options["pairs"])):
         raise ValueError("projection_windows requires fully fixed static motion, "
@@ -150,7 +153,7 @@ def audit(args, options, duration, count):
                     area = float(skin["area"][i]/3)
                     if spin:
                         spans,events = history(w @ tri,skin["n"][i],node,receivers,ids,
-                                               a,b,before,after,left,right,area,laws)
+                                               a,b,before,after,left,right,area,laws,order)
                     else:
                         points = w @ tri + np.stack((a[node],b[node]))
                         hits = {}
@@ -260,14 +263,17 @@ def project(site, skins, previous, window):
     a,i,q = site
     b,j = window["partner"]
     left,right = skins[a],skins[b]
-    def shape(x,y):
+    def shape(x,y,dual):
         d = TRIANGLE_RULE[q] @ x[left["rows"][i]] - y[right["rows"][j,0]]
-        uv = d @ right["dual"][j]
+        uv = d @ dual
         v = np.maximum(0.,np.r_[1-uv.sum(),uv])
         return v/v.sum()
-    end = shape(left["x"],right["x"])
+    end = shape(left["x"],right["x"],right["dual"][j])
     # During edit transfer only the incoming end of the last span is needed.
     # Snapshot skins have independent local node numbering.
-    start = end if previous is None else shape(previous,previous)
+    start = end
+    if previous is not None:
+        tri = previous[right["rows"][j]]
+        start = shape(previous,previous,np.linalg.pinv(tri[1:]-tri[0]))
     gap = window.get("mean_gap_m",sum(window["gap_m"])/2)
     return ((gap,b,j,gap,end),1), start.tolist()
