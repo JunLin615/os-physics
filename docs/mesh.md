@@ -156,7 +156,7 @@ frame), fixed_axes by surface and optional fixed_K by surface. Index materials
 by physical volume name across all bodies. Material properties and constraints
 are in the target frame. For pairs, label a and b by [body, surface] and
 supply the [nonmatching contact law](surface_contact.md). Optional steady
-thermal needs reference_K and conductivity_W_mK by material. This initial
+thermal needs reference_K and conductivity_W_mK by material. Without stages the initial
 equilibrium uses the given preloads without extra nodal loads or heating.
 Each body needs independent restraints and a valid heat path if coupled.
 The returned case replays through solve and accepts further steps. In
@@ -172,11 +172,46 @@ or accurate local peak stress from the interface balance.
 各实体在 mesh 内给出 read 所需参数及内嵌网格文本，公共 frame 在顶层给定。
 fixed_axes 与可选 fixed_K 按面组名，材料按体组名，全用目标系。pairs 的 a、b
 各为 [实体名, 面组名]，配合非匹配接触定律。可选稳态 thermal 给参考温度与按
-材料名的导热率。首步仅预载，每个零件均需独立约束，热耦合时须有散热路径。
+材料名的导热率。省略 stages 时首步仅预载，每个零件均需独立约束，热耦合时须有散热路径。
 输出 case 可用 solve 复算并增补后续步。各体局部索引加 metadata.bodies 下的
 node_offset、cell_offset 得全局索引，重合节点不合并。合成例将第二件绕 z 转
 半周再平移，界面对角线交叉，四个裁剪三角形传递 10 N、1 W。移动后需重新核对
 交集，界面平衡不能证明全局无穿透或局部应力精度。
+
+### Staged clamping · 分步夹紧
+
+```sh
+os-physics --example analysis/import_contact > clamp.json
+os-physics --analysis import_contact clamp.json --fields reactions,result/history/0/resultants/0/mean_relative_m
+```
+
+Use `import_contact` as a workflow analysis or edit its optional ordered
+`stages`. Each stage takes absolute `moves` and additive `loads` in the
+shared frame. Omitted inputs reset to zero each step, friction history
+persists. Example stage with a support shift and a total force spread
+as uniform vector traction over a named face group:
+
+```json
+{"moves":[{"face":["cold","mount"],"translation_m":[-0.000003,0,0]}],
+ "loads":[{"face":["hot","joint"],"force_N":[2,0,0]}]}
+```
+
+Move only axes in fixed_axes. Shared DOFs need consistent prescriptions.
+For each stage, reactions sums constrained DOFs once per body, moments
+about the frame origin on undeformed geometry. mean_relative_m averages
+first minus second displacement over the whole paired area including
+open samples. The synthetic example closes 3 µm across two pads and
+one interface, each 10 MN/m, giving 10 N and 1 µm at the interface.
+It then slides and opens. This models displacement-controlled clamping.
+It does not resolve bolt threads or torque.
+
+工作流可调用 import_contact。可选 stages 逐步指定公共系绝对位移 moves 和
+按面组面积均布的合力 loads，步内力可叠加。省略项逐步归零，摩擦历史保留。
+只可移动 fixed_axes 中的方向，共用自由度指定值须一致。reactions 逐步按实体汇总
+约束反力，不重复计数，力矩按原几何相对坐标原点计算。mean_relative_m 是配对
+面积上第一面减第二面的平均位移差，含分离区。合成例两个垫片与一个界面各
+10 MN/m，闭合 3 µm 得到 10 N 和界面相对位移 1 µm，随后滑移和分离。
+此处是位移控制夹紧，未建模螺纹或扭矩。
 
 ### Guided supports after registration · 配准后的具名导向约束
 

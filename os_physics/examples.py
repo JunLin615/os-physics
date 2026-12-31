@@ -10,6 +10,7 @@ _ANALYSES = {
     "angle_shared": "angle_stability", "angle_stability": "angle_stability",
     "calibration": "calibrate", "correlation": "correlate", "quality": "quality",
     "support_noise": "identify", "import_solid": "import_solid", "stop_variants": "variants",
+    "import_contact": "import_contact",
     "calorimetry": "calorimetry", "exchanger": "exchanger", "area_history": "area_history",
     "patch_array": "patch_array", "patch_motion": "patch_motion", "patch_strain": "patch_strain",
     "paired_exposure": "paired_exposure", "coherent_exposure": "coherent_exposure",

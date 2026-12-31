@@ -1,13 +1,16 @@
 """Resolve separately placed MSH bodies without welding coincident nodes."""
+import numpy as np
+
 from . import gmsh, solve as model
 
 
-def solve(frame, bodies, materials, pairs, thermal=None):
-    """Build a replayable one-step contact case from named boundary groups."""
+def solve(frame, bodies, materials, pairs, thermal=None, stages=None):
+    """Build a replayable staged contact case from named boundary groups."""
     if not isinstance(bodies, dict) or len(bodies) < 2 or not materials or not pairs:
         raise ValueError("provide bodies, named materials and contact pairs")
     nodes, cells, labels, fixed, patches = [], [], [], [], []
     reports, surfaces, temperatures = {}, {}, {}
+    restraints = {}
     mid = {name:i for i,name in enumerate(materials)}
 
     def body(name, mesh, fixed_axes, fixed_K=None):
@@ -23,7 +26,9 @@ def solve(frame, bodies, materials, pairs, thermal=None):
         for group, axes in fixed_axes.items():
             if any(type(a) is not int or a not in (0,1,2) for a in axes):
                 raise ValueError("use fixed axes 0, 1, 2 in the target frame")
-            fixed.extend(3*(offset+i)+a for i in data["node_sets"][group] for a in axes)
+            restraints[name, group] = [3*(offset+i)+a for i in data["node_sets"][group]
+                                       for a in axes]
+            fixed.extend(restraints[name, group])
         if fixed_K is not None and thermal is None:
             raise ValueError("fixed_K requires thermal inputs")
         for group, value in (fixed_K or {}).items():
@@ -52,4 +57,59 @@ def solve(frame, bodies, materials, pairs, thermal=None):
         case["thermal"] = dict(conductivity_W_mK=[k[name] for name in materials],
                                fixed_K=temperatures, reference_K=thermal["reference_K"],
                                nodal_power_W=[0.]*len(nodes))
-    return dict(case=case, result=model(case))
+    xyz = np.asarray(nodes)
+    if stages is not None:
+        if not isinstance(stages, list) or not stages:
+            raise ValueError("supply nonempty stages")
+        case["steps"] = [_step(xyz, restraints, surfaces, **stage) for stage in stages]
+    case["metadata"].update(pairs=[dict(a=p["a"], b=p["b"]) for p in pairs],
+                            fixed_axes={name:b["fixed_axes"] for name,b in bodies.items()})
+    result = model(case)
+    support_dofs = {name: sorted({i for (part, _), ids in restraints.items()
+                                  if part == name for i in ids}) for name in bodies}
+    reactions = []
+    for row in result["history"]:
+        support = {}
+        r = np.asarray(row["structure"]["reaction_N"]).ravel()
+        for name, dofs in support_dofs.items():
+            indices, axes = np.divmod(np.asarray(dofs, dtype=int), 3)
+            forces = np.eye(3)[axes]*r[dofs, None]
+            support[name] = dict(force_N=forces.sum(axis=0).tolist(),
+                                 moment_Nm=np.cross(xyz[indices], forces).sum(axis=0).tolist())
+        reactions.append(support)
+    return dict(case=case, result=result, reactions=reactions)
+
+
+def _step(xyz, restraints, surfaces, moves=(), loads=()):
+    prescribed = {}
+    forces = np.zeros_like(xyz)
+    for move in moves:
+        key = tuple(move["face"])
+        if set(move) != {"face", "translation_m"} or key not in restraints:
+            raise ValueError("move a fixed face using translation_m")
+        vector = _vector(move["translation_m"])
+        ids = restraints[key]
+        if any(value and j not in {i % 3 for i in ids} for j, value in enumerate(vector)):
+            raise ValueError("translation_m must use fixed axes")
+        for i in ids:
+            value = vector[i % 3]
+            if prescribed.setdefault(i, value) != value:
+                raise ValueError("conflicting support motions")
+    for load in loads:
+        key = tuple(load["face"])
+        if set(load) != {"face", "force_N"} or key not in surfaces:
+            raise ValueError("apply force_N to a named face")
+        triangles = np.asarray(surfaces[key])
+        a, b, c = xyz[triangles].transpose(1, 0, 2)
+        area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+        share = area[:, None]*_vector(load["force_N"])/(3*area.sum())
+        np.add.at(forces, triangles, share[:, None, :])
+    return dict(prescribed_m=[[i, v] for i, v in sorted(prescribed.items())],
+                loads_N=forces.tolist())
+
+
+def _vector(values):
+    if (len(values) != 3 or any(type(v) not in (int, float) or not np.isfinite(v)
+                                for v in values)):
+        raise ValueError("give finite xyz components")
+    return values
