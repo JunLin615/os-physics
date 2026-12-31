@@ -348,3 +348,44 @@ entrainment remain unsupported.
 复浸时干层无余热，按实际流入补液。本例露层后为 [300, null, null] K，
 回填后为 [302, 304, 304] K。缩短时间步可细查跨层时刻。暂不支持整箱
 排空和吸入空气。
+
+## Fixed pickup and automatic cutoff / 固定取液口与停泵联锁
+
+Use the first example with a constant 200 Pa head command. This separate
+mode inserts layer, pickup and bleed crossings into the coupled time grid.
+It applies to a balanced loop with one gauge, no inertia and no hydrostatic
+or overflow model for this tank. Give heights above the bottom in metres.
+The tank may be mixed or layered. Layer exposure is automatic. Omit
+`supply_layer` and `bleed_layer`. A port on a layer boundary draws from above.
+
+沿用首例，将泵指令设为恒定 200 Pa。此模式将跨层、供液口及排液口事件插入
+耦合时间网格。适用单压力参考点、无惯性的平衡回路，此箱不设静压和溢流。
+高度从箱底起算，单位米。可用混合箱或分层箱，自动处理露层。省略
+`supply_layer` 与 `bleed_layer`。恰在层间边界的端口从上层取液。
+
+```python
+branches[0]["pump"]["head_Pa"] = 200.
+store = dict(area_m2=1e-4, pickup_m=.0075,
+             layers=[dict(initial_K=t, capacity_J_K=1.) for t in (290., 300., 310.)],
+             makeup=dict(flow_m3_s=[0., 0., 2e-6, 0.], bleed_m3_s=[2e-6, 2e-6, 0., 0.],
+                         temperature_K=304., inlet_layer=2, bleed_m=0.))
+run = hydraulic.couple(job, {"tank": {"pressure_Pa": 0.}}, branches,
+                       2e6, laws, return_tanks={"tank": store}, tolerance_K=1e-9)
+for t, stop, row in zip(run["times_s"][1:], run["pump_interlock"], run["return_tanks"]["tank"]):
+    print(t, stop, row["level_m"], row["air_m3"], row["imbalance_J"])
+```
+
+When any fixed pickup is dry through an interval (`pickup_dry`), all pumps
+drop to zero head. Idle losses still apply. The lines stay filled and
+restart immediately on rewetting. The external drain at `bleed_m` (default
+zero) runs independently. At its opening it draws up to the available feed.
+`air_m3` is unmet suction volume at tank conditions, without gas transport
+or gas heat. Empty storage has null temperatures and no bath exchange.
+The synthetic example stops at 0.375 s, empties at 0.75 s and restarts at
+2.375 s. The drain takes 1.5 mL liquid and 2.5 mL air.
+
+任意固定供液口在整段露出（`pickup_dry`）时所有泵压头归零，仍有空转损耗。
+管路保持充液，复浸后立即重启。外排口 `bleed_m`（默认零）独立运行，
+液面停在排口时最多抽取同期补入量。`air_m3` 是箱内条件下未吸到液体的抽吸
+体积，不模拟气体输运与换热。空箱温度为空，停用冷浴。合成例 0.375 秒停泵，
+0.75 秒排空，2.375 秒重启，排口抽液 1.5 mL、吸气 2.5 mL。

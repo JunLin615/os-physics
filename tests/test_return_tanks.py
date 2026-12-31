@@ -410,3 +410,55 @@ class ReturnTank(unittest.TestCase):
             p = sum((2500.-5*t)*v*1.e5 for t, v in zip(row["layer_K"], row["layer_m3"]) if v)
             self.assertAlmostEqual(out["hydraulic"]["pressure_Pa"]["tank"][j], p)
             self.assertAlmostEqual(row["imbalance_J"], 0.)
+
+    def test_fixed_pickup_interlock_empty_refill(self):
+        self.branches[0]["pump"]["head_Pa"] = 200.
+        self.specs["tank"] = dict(
+            area_m2=1e-4, pickup_m=.0075,
+            layers=[dict(initial_K=t, capacity_J_K=1.) for t in (290., 300., 310.)],
+            makeup=dict(flow_m3_s=[0., 0., 2e-6, 0.], bleed_m3_s=[2e-6, 2e-6, 0., 0.],
+                        temperature_K=304., inlet_layer=2))
+        result = self.run_loop()
+        rows = result["return_tanks"]["tank"]
+        json.dumps(rows, allow_nan=False)
+        self.assertEqual(result["times_s"],
+                         [0., .25, .375, .5, .75, 1., 2., 2.25, 2.375, 2.5, 3., 4.])
+        self.assertEqual(result["pump_interlock"], [False]*2+[True]*6+[False]*3)
+        for i, row in enumerate(rows):
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+            self.assertEqual(row["pickup_dry"], result["pump_interlock"][i])
+            self.assertAlmostEqual(result["hydraulic"]["flow_m3_s"][0][i],
+                                   0. if row["pickup_dry"] else 1.e-7, places=18)
+        self.assertEqual(rows[3]["layer_K"], [None]*3)
+        self.assertEqual(rows[6]["layer_K"], [304., None, None])
+        self.assertAlmostEqual(sum(r["air_m3"] for r in rows), 2.5e-6, places=18)
+        self.assertAlmostEqual(sum(r["bleed_m3"] for r in rows), 1.5e-6, places=18)
+
+    def test_raised_bleed_and_partial_air(self):
+        self.specs["tank"] = dict(
+            area_m2=1e-4, pickup_m=.006, initial_K=300., capacity_J_K=2.,
+            makeup=dict(flow_m3_s=[0., 2e-7], bleed_m3_s=1e-6, temperature_K=310., bleed_m=.005))
+        self.branches[0]["pump"]["head_Pa"] = 200.
+        result = self.run_loop(flow_times_s=[0., 1.5, 4.])
+        rows = result["return_tanks"]["tank"]
+        self.assertEqual(result["command_index"], [0, 0, 0, 0, 1, 1, 1])
+        self.assertAlmostEqual(rows[-1]["level_m"], .005)
+        self.assertAlmostEqual(rows[-1]["air_m3"], 8e-7, places=18)
+        self.assertAlmostEqual(rows[-1]["bleed_m3"], 2e-7, places=18)
+        for row in rows:
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+
+    def test_bottom_drain_empty_throughflow(self):
+        from os_physics._return_tank import Tank
+        times = [0., 1., 2.]
+        tank = Tank(dict(area_m2=1., pickup_m=0., initial_K=300., capacity_J_K=1.,
+                         makeup=dict(flow_m3_s=[0., .25], bleed_m3_s=1., temperature_K=290.)),
+                    1., [0, 1], 2)
+        tank.sample(times, tank.events(times))
+        args = ("tank", [], [{"coolant_streams": []}]*2, [1., 1.])
+        _, tank.state = tank.history(*args)
+        rows, _ = tank.history(*args)
+        self.assertEqual(rows[0]["storage_J"], -300.)
+        self.assertEqual(rows[1]["bleed_K"], 290.)
+        self.assertEqual(rows[1]["air_m3"], .75)
+        self.assertEqual(rows[1]["imbalance_J"], 0.)
