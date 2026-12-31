@@ -59,7 +59,7 @@ def compare(base, variants, metrics, *, analysis=None):
     return output
 
 
-def frontier(base, designs, scenarios, metrics, *, analysis=None):
+def frontier(base, designs, scenarios, metrics, *, analysis=None, select=None):
     """Compare feasible designs on worst-case objectives across named scenarios."""
     from .project import run
 
@@ -81,6 +81,12 @@ def frontier(base, designs, scenarios, metrics, *, analysis=None):
             raise ValueError("inverted metric bounds")
     if not directions:
         raise ValueError("give at least one objective")
+    if select is not None:
+        if (not isinstance(select,(tuple,list)) or len(select)!=2 or
+                select[0] not in designs or select[1] not in scenarios):
+            raise ValueError("select a [design, scenario] pair")
+        designs = {select[0]: designs[select[0]]}
+        scenarios = {select[1]: scenarios[select[1]]}
     reports = {}
     for design,edits in designs.items():
         cases = {}
@@ -97,6 +103,9 @@ def frontier(base, designs, scenarios, metrics, *, analysis=None):
                 head,sep,tail = path.rpartition("/")
                 parent = read(case,head) if sep else case
                 parent[_key(parent,tail)] = deepcopy((edits if i<len(edits) else loads)[path])
+            if select is not None:
+                return dict(design=design,scenario=name,inputs=case,analysis=analysis,
+                            fields=run(case,analysis))
             try:
                 result = run(case,analysis)
             except (ValueError,RuntimeError,ArithmeticError) as exc:
