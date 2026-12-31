@@ -805,3 +805,36 @@ kinetic_N，方向与瞬时二维滑速相反。起滑采用 1e−10 m/s 数值�
 水平圆盘可在同一字典内加 normal，按同台所列单边垫当前总正压力与
 reference_N 之比缩放动静容量。制动力集中作用于指定点，热量计入
 brakes，避免在同一接触重复设置摩擦。全部脱开时容量为零，占比为空。
+
+### Distributed guide braking / 多垫分布制动
+
+~~~python
+from os_physics import examples, solve
+job = examples.load("stage_motion")
+for pad in job["stages"][0]["pads"].values():
+    pad["gap_z_m"] = 0.
+job["motion"]["pad_brakes"] = dict(
+    left=dict(stage="X", pads=["0", "1"], mu=.2, transition_m_s=.001,
+              command=[0., .5, 1., 1.]))
+print(solve(job)["motion"]["samples"][-1]["pad_brakes"]["left"])
+~~~
+
+Group distinct unilateral pads on one horizontal stage. Each command in
+[0,1] scales mu linearly between motion times. The friction on each child
+contact is −command × mu × normal load × local slip / max(slip speed,
+transition_m_s). This allows creep near rest. Use separate groups for
+independent commands. Omit sliding and lock on these pads. Each group
+reports the net friction force and moment about the translating stage
+centre_m in bench axes, including yaw_Nm about +z. Group loss sums the
+pad friction already counted in stage heat. Match the endpoint command
+on restart. In the synthetic pure yaw test four pads at 80 mm each carry
+2.5 N. Full braking gives zero resultant and −0.16 N·m at 1 rad/s.
+
+同一水平运动台上的单边垫可分组制动，各组独立。制动指令 command
+与运动时刻一一对应，在 [0,1] 内线性插值，按比例缩放 mu。每垫以局部
+二维滑速的反方向施力，大小为当前正压力乘缩放后的摩擦系数，滑速低于
+transition_m_s 时再按速度比例衰减，允许低速蠕滑。所选垫不得重复，
+也不能另设 sliding 或 lock。按组输出实验台坐标下的摩擦合力、绕随台
+平移的 centre_m 的力矩及其 +z 分量 yaw_Nm。组耗散已随各垫计入热账。
+续算时首个指令须与前段末值相同。合成纯偏航对照中，四垫半径均为
+80 mm，各承载 2.5 N，角速度 1 rad/s 时满制动合力为零、力矩 −0.16 N·m。
