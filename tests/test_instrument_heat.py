@@ -494,3 +494,45 @@ class BulkAbsorption(unittest.TestCase):
         self.assertAlmostEqual(audit["detected_J"]+audit["bulk_absorbed_J"], 1.95, places=6)
         self.assertGreater(audit["bulk_absorbed_J"], .80)
         self.assertAlmostEqual(audit["balance_error_J"], 0.)
+
+
+class ElectricLoss(unittest.TestCase):
+    def test_rotated_absorption_and_heat_centroid(self):
+        from math import exp, sqrt
+        from os_physics._instrument_bulk import Bulk
+        # Material x rotates onto lab y. Lab z path, equal x and y intensities.
+        mesh = dict(reference_nodes_m=[[0,0,0],[1,0,0],[0,1,0],[0,0,1]],
+                    nodes_m=[[0,0,0],[0,1,0],[-1,0,0],[0,0,1]], tetrahedra=[[0,1,2,3]],
+                    cell_bodies=["glass"], frame="lab")
+        law = dict(glass=dict(source="synthetic", electric_loss_per_m=[[2,0,0],[0,0,0],[0,0,0]]))
+        for mixed in (True, False):
+            bulk = Bulk(law, mesh, "lab")
+            field = ([[[.5,0],[0,0],[0,0]], [[0,0],[.5,0],[0,0]], [[0,0]]*3] if mixed else
+                     [[sqrt(.5),0],[0,sqrt(.5)],[0,0]])
+            watts = bulk.propagate([0,0,0], [0,0,1], 1., 2., 0, "", 1e-10, field)
+            self.assertAlmostEqual(watts, 1+exp(-2))
+            self.assertAlmostEqual(bulk.power.sum(), 2-watts)
+            self.assertAlmostEqual(bulk.power[3], .5-1.5*exp(-2))
+            self.assertAlmostEqual(field[1][1][0] if mixed else field[1][1]**2, exp(-2)/watts)
+        mesh["reference_nodes_m"] = None
+        with self.assertRaisesRegex(ValueError, "reference_nodes"):
+            Bulk(law, mesh, "lab")
+
+    def test_mixed_feedback(self):
+        from os_physics import workflow
+        from math import exp
+        job = examples.load("workflow/instrument_tensor")
+        bulk = job["inputs"]["assembly"]["instrument"]["scene"]["bulk"]
+        bulk["hot"] = dict(source="synthetic", electric_loss_per_m=[[0,0,0],[0,0,0],[0,0,100]])
+        fields = workflow.solve(**job)["steps"]["mount"]["fields"]
+        audit = fields["case"]["metadata"]["instrument"]
+        self.assertAlmostEqual(audit["balance_error_J"], 0.)
+        self.assertAlmostEqual(audit["applied_J"], 3.)
+        for stage in audit["stages"]:
+            path = sum(s["length_m"] for s in stage["bulk_segments"] if s["route"] == "T")
+            # Small rotations perturb z slightly.
+            z = .6*exp(-100*path)
+            first, detector = [hop["hits"][0] for hop in stage["hops"][:2]]
+            self.assertAlmostEqual(stage["detected_W"], z+.05, places=6)
+            self.assertAlmostEqual(first["transmitted_coherency_xyz"][2][2][0], .6/.65, places=6)
+            self.assertAlmostEqual(detector["coherency_xyz"][2][2][0], z/(z+.05), places=6)

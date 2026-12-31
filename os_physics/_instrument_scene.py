@@ -87,7 +87,8 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
                 length = (np.linalg.norm(np.subtract(choices[0][2]["point_m"], launches[i]))
                           if choices else np.inf)
                 watts = bulk.propagate(launches[i], rays["directions"][i], length,
-                                       watts, ids[i], route, tolerance_m)
+                                       watts, ids[i], route, tolerance_m,
+                                       None if fields is None else fields[i])
             if not choices:
                 exits.append(dict(ray=ids[i], route=route, power_W=watts, incident_n=medium))
                 missed.append(ids[i])
@@ -142,7 +143,7 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
             break
         ids = [h["ray"] for h, *_ in outgoing]
         if fields is not None:
-            fields = [h[k+"_"+state] for h, k, *_ in outgoing]
+            fields = [list(h[k+"_"+state]) for h, k, *_ in outgoing]
         branches = [(route, n) for _, _, route, n in outgoing]
         directions = np.array([h[k+"_direction"] for h, k, *_ in outgoing])
         launches = [h["point_m"] for h, *_ in outgoing]
