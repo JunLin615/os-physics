@@ -3526,3 +3526,42 @@ for rare events. Runtime scales with scenarios, replicas, windows and factors.
 报告上下概率，空档中断沉降尾段，按各开窗时刻统计满足保持时长的尾段
 起点累计概率。限窗均值，未加入未来读出噪声。抽样标准误不含模型、网格
 和时间误差。合成例见上述测试。
+
+### Read a curved assembly and illuminate a stack / 曲面装配回读与膜堆受光
+
+Run `python benchmarks/curved_return.py` with the optional Mech, Render,
+Photonics and Optics environments. Tested read-only trees in that order:
+
+~~~
+a482689a46515df0b5a889ad36e2306480e90b82
+384662c9032a7df960c348c378fb44886edcee73
+b5bb849debe5db9ded04f0ef9468c77a2711f36a
+b13db29eb43cc641a0f6746c14c2733fd69b2b44
+~~~
+
+instrument.facets builds the reference observation for a native Mech
+selection. Attach history in that node order, using physical SI motion
+and pose. Node IDs denote representative CAD vertices. Verify any FE
+correspondence separately. The registered trace must match the complete
+oriented tessellation, modulo vertex and triangle ordering. Periodic seam
+vertices within 1e-14 m share one value. Use this only on continuous skins.
+The pick projection distance to the smooth CAD surface is separate from
+the vertex registration error. export.render_assembly combines selections
+at one time and frame. Inspect the per-object identities and pass expected
+on reuse. Query by material location even when display scale changes.
+
+export.residual_aperture takes a grid of Render hits on one locally flat
+facet patch, u cross v outward, origin_m at the first sample in reference
+axes. It multiplies the outgoing vacuum field by exp(−4πi h/λ) using only
+the residual height toward the source. Transport pose separately. Normal
+reflection with prescribed polarization and unit amplitude reflectivity,
+no global curvature diffraction, multiple scattering or feedback to CAD.
+The synthetic example uses imposed shear and propagates the second patch
+through Photonics, implicit film heating and an Optics camera.
+
+合成双圆柱同一设计、不同实例路径，周期接缝合并同点，只接连续表皮。
+严格核对同向全分片和位置，光滑面投影距离另列。输入为指定剪切位移。
+局部平面真空正入射，按原材料坐标选点，出射场只加残余高度的往返相位，
+刚体变换另传。显示倍率 1 与 100 的相位一致。第二实例首点残差高度
+282.20 nm，10 ms 末吸收 191.28 µW，移除 682.69 µW，透射阵列收集
+1.091 mW。核对有限网格和限带损失，见 #2619。未作实测。

@@ -1,4 +1,4 @@
-"""Register planar Mech faces and solve for heating by fixed laboratory rays."""
+"""Register planar and tessellated Mech faces and solve for heating by fixed laboratory rays."""
 from importlib.metadata import version
 import hashlib
 import json
@@ -10,6 +10,66 @@ from ._instrument import sample
 from ._tag_pose import observe
 from .ray_monitor import _hit
 from .transfer import _power, _xyz
+
+
+def facets(packet, pick, frame):
+    """Reference P1 trace on an oriented Mech tessellation, welding periodic seams."""
+    from scipy.spatial import cKDTree
+
+    if (pick.get("observation_id")!=packet.get("observation_id") or pick.get("status")!="ok"
+            or packet.get("units")!="mm" or packet.get("coordinates")!="world"
+            or packet.get("winding")!="ccw_outward"):
+        raise ValueError("require a matching world Mech pick")
+    items = [x for x in packet["instances"] if x["id"]==pick["instance"]]
+    if len(items)!=1:
+        raise ValueError("ambiguous or missing instance")
+    item = items[0]
+    face = pick["face"]
+    ids = np.flatnonzero(np.asarray(item["triangle_faces"])==face)
+    if pick["triangle"] not in ids:
+        raise ValueError("pick triangle outside face")
+    tri = np.asarray(item["triangles"])[ids]
+    vertices = np.unique(tri)
+    x = _xyz(item["vertices_mm"],"Mech vertices")[vertices]/1000
+    # Only merge roundoff-level duplicates. Refuse transitive near-neighbour chains.
+    groups = cKDTree(x).query_ball_tree(cKDTree(x),1e-14)
+    roots = np.array([min(g) for g in groups])
+    if any(set(g)!=set(groups[r]) for g,r in zip(groups,roots)):
+        raise ValueError("ambiguous seam")
+    keep,indices = np.unique(roots,return_inverse=True)
+    triangles = indices.ravel()[np.searchsorted(vertices,tri)]
+    if (any(len(set(t))!=3 for t in triangles)
+            or len(np.unique(np.sort(triangles,axis=1),axis=0))!=len(triangles)):
+        raise ValueError("degenerate or repeated facet")
+    return dict(frame=frame,face=[item["id"],face],points_m=x[keep].tolist(),
+                nodes=vertices[keep].tolist(),triangles=triangles.tolist(),
+                cad_facets=dict(observation_id=packet["observation_id"],instance=item["id"],
+                                face=face,triangles=ids.tolist(),merged=len(x)-len(keep)))
+
+
+def _register_facets(packet,pick,observation,tolerance_m):
+    from scipy.spatial import cKDTree
+
+    base = facets(packet,pick,observation["frame"])
+    if observation["cad_facets"]!=base["cad_facets"]:
+        raise ValueError("changed facet provenance")
+    points = _xyz(observation["points_m"],"trace points")
+    dist,idx = cKDTree(base["points_m"]).query(points,k=2)
+    if (len(points)!=len(base["points_m"]) or np.any(dist[:,0]>tolerance_m)
+            or np.any(dist[:,1]<=tolerance_m) or len(set(idx[:,0]))!=len(points)):
+        raise ValueError("need a unique matching node per Mech vertex")
+    def oriented(tri):
+        return sorted(tuple(np.roll(t,-np.argmin(t))) for t in tri)
+    tri = np.asarray(observation["triangles"])
+    if oriented(idx[tri,0])!=oriented(base["triangles"]):
+        raise ValueError("require the complete oriented Mech tessellation")
+    a,b,c = points[tri].transpose(1,0,2)
+    area = np.linalg.norm(np.cross(b-a,c-a),axis=1)/2
+    return dict(observation_id=packet["observation_id"],versions=packet.get("versions"),
+                pick=pick,face=observation["face"],frame=observation["frame"],
+                area_m2=float(area.sum()),max_vertex_error_m=float(dist[:,0].max()),
+                pick_projection_m=pick["distance_mm"]/1000,cad_coverage=1.,p1_coverage=1.,
+                nodes=observation["nodes"],cad_facets=base["cad_facets"])
 
 
 def register(packet, pick, observation, tolerance_m=1e-9):
@@ -28,6 +88,8 @@ def register(packet, pick, observation, tolerance_m=1e-9):
         raise ValueError("pick triangle must belong to the selected face")
     if not selection["render"]:
         raise ValueError("incomplete Mech vertex coverage on the tagged P1 face")
+    if "cad_facets" in observation:
+        return _register_facets(packet,pick,observation,tolerance_m)
     vertices = np.asarray(item["vertices_mm"])[selection["vertex_indices"]]/1000
     triangles = selection["render"]["objects"][0]["triangles"]
     check = overlap.solve(frame, dict(nodes_m=vertices, triangles=triangles),

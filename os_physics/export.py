@@ -134,6 +134,73 @@ def render_quadratic(nodes_m, faces, *, frame, source, solid=None, heat=None,
     return packet
 
 
+def render_assembly(packet, selections, *, source, magnification=1., tolerance_m=1e-9):
+    """Combine concurrent registered observations into a single native scene."""
+    result = None
+    for spec in selections:
+        entry = render_registered(packet,source=source,magnification=magnification,
+                                  tolerance_m=tolerance_m,**spec)
+        if result is None:
+            result = dict(entry,identities={},registration={},fields={},
+                          scene=dict(entry["scene"],objects=[]))
+            del result["identity"]
+        if (result["frame"],result["time_s"])!=(entry["frame"],entry["time_s"]):
+            raise ValueError("match assembly times and frames")
+        obj, = entry["scene"]["objects"]
+        key = obj["id"]
+        if key in result["fields"]:
+            raise ValueError("duplicate assembly face")
+        result["scene"]["objects"].append(obj)
+        result["fields"].update(entry["fields"])
+        result["identities"][key] = entry["identity"]
+        result["registration"][key] = entry["registration"]
+    if result is None:
+        raise ValueError("select assembly faces")
+    return result
+
+
+def residual_aperture(packet, hits, *, plane, origin_m, u, v, tolerance_m=1e-10):
+    """Apply normal-reflection residual phase on a local reference-plane grid."""
+    axes = _array([u,v],(2,3),"aperture axes")
+    if not np.allclose(axes@axes.T,np.eye(2),rtol=0,atol=1e-12):
+        raise ValueError("use orthonormal axes in the undeformed frame")
+    normal = np.cross(*axes)
+    pitch = _array([plane["dx_nm"],plane["dy_nm"]],(2,),"pitch")*1e-9
+    wavelength = plane["wavelength_nm"]*1e-9
+    if plane.get("n",1)!=1 or np.any(pitch<=0) or not 0<wavelength<np.inf or not 0<=tolerance_m<np.inf:
+        raise ValueError("check vacuum wavelength, grid pitch and tolerance")
+    rows,cols = np.shape(plane["ex"])[:2]
+    if np.shape(hits)!=(rows,cols) or not rows or not cols:
+        raise ValueError("one native hit per aperture sample")
+    samples = [render_hit(packet,h) for line in hits for h in line]
+    if len({s["id"] for s in samples})!=1:
+        raise ValueError("keep one registered face per aperture")
+    name = samples[0]["id"]
+    obj = next(o for o in packet["scene"]["objects"] if o["id"]==name)
+    xyz = np.asarray(packet["fields"][name]["points_m"])
+    for i in {h["triangle"] for line in hits for h in line}:
+        a,b,c = xyz[obj["triangles"][i]]
+        axis = np.cross(b-a,c-a)
+        if not np.allclose(axis/np.linalg.norm(axis),normal,rtol=0,atol=1e-10):
+            raise ValueError("align aperture normal with outward reference facets")
+    ij = np.indices((rows,cols))[::-1].reshape(2,-1).T
+    expected = _array(origin_m,(3,),"origin")+ij*pitch@axes
+    error = np.linalg.norm(expected-[s["reference_m"] for s in samples],axis=1)
+    if error.max()>tolerance_m:
+        raise ValueError("aperture grid and reference material points differ")
+    height = (np.asarray([s["residual_m"] for s in samples])@normal).reshape(rows,cols)
+    # Positive height toward the source shortens the vacuum round trip.
+    phase = -4*np.pi*height/wavelength
+    output = dict(plane)
+    for k in ("ex","ey"):
+        parts = _array(plane[k],(rows,cols,2),k)
+        field = (parts[...,0]+1j*parts[...,1])*np.exp(1j*phase)
+        output[k] = np.stack((field.real,field.imag),axis=-1).tolist()
+    return dict(plane=output,identity=samples[0]["identity"],frame=packet["frame"],
+                source=packet["source"],time_s=packet["time_s"],height_m=height.tolist(),
+                phase_rad=phase.tolist(),max_grid_error_m=float(error.max()))
+
+
 def render_hit(packet, hit):
     """Sample the original physical fields at a native OS Render query hit."""
     name = hit["id"]
@@ -160,8 +227,8 @@ def render_hit(packet, hit):
     point = w @ np.asarray(state["points_m"])[ids]
     result = dict(id=name, frame=packet["frame"], source=packet["source"], time_s=packet["time_s"],
                   reference_m=point.tolist(), displacement_m=u.tolist(), deformed_m=(point+u).tolist())
-    if "identity" in packet:
-        identity = packet["identity"]
+    if "identity" in packet or "identities" in packet:
+        identity = packet["identity"] if "identity" in packet else packet["identities"][name]
         if any(key not in hit or hit[key]!=identity[key]
                for key in ("instance","instance_path","design_id","face")):
             raise ValueError("Render hit does not match the registered CAD face")
