@@ -1,4 +1,4 @@
-"""Stirred liquid junctions with independent sealed adiabatic cushions."""
+"""Stirred liquid junctions with independent sealed gas cushions."""
 from math import fsum
 
 import numpy as np
@@ -31,6 +31,12 @@ class Tanks:
                        for p, s in zip(pipes, transport))):
             raise ValueError("use the same carrier and gas throughout the loop")
 
+        self.walls = {}
+        for i, tank in enumerate(tanks):
+            if "wall" in tank:
+                from ._coolant_vessel import Wall
+                self.walls[i] = Wall(tank, self.gamma)
+
     @staticmethod
     def _fluid(pipe, spec):
         mix = pipe["mixture"]
@@ -52,8 +58,10 @@ class Tanks:
     def prepare(self, streams, dt, jacket, solution=None):
         if len(streams) != len(self.pipes):
             raise ValueError("give one tank stream per pipe")
+        self.wall_step = dt
         if solution is not None:
             self.mean, self.audit, streams = solution
+            self.wall_step = self.audit.get("wall_step_s", dt)
         elif self.mean is not None:
             from ._coolant_mean import advance
             self.mean, self.audit, streams = advance(self, streams, dt, self.mean)
@@ -111,6 +119,11 @@ class Tanks:
             fsum(r["inlet_kg"])-fsum(r["outlet_kg"]) for r in records)
         self.volume, self.mass, self.pressure = new_volume, mass, pressure
         self.temp = energy/(self.heat*self.volume)
+        walls = [None]*len(self.volume)
+        for i, wall in self.walls.items():
+            self.temp[i], pressure[i], walls[i] = wall.advance(
+                self.wall_step, self.temp[i], self.heat*self.volume[i],
+                pressure[i], self.capacity[i]-self.volume[i])
         if self.phases is None:
             self.check_gas()
         result = dict(liquid_m3=new_volume.tolist(), liquid_K=self.temp.tolist(),
@@ -121,6 +134,10 @@ class Tanks:
                     work_error_J=fsum(drive)-fsum(work), liquid_change_J=stored,
                     heat_error_J=stored-fsum(map(fsum, heat)),
                     liquid_error_kg=self.rho*fsum(change), junction_gas_error_kg=gas_error)
+        if self.walls:
+            result["walls"] = walls
+            result["wall_to_liquid_J"] = fsum(w["to_liquid_J"] for w in walls if w)
+            result["liquid_change_J"] += result["wall_to_liquid_J"]
         if self.mean is not None:
             result["mean"] = self.audit
             pump = fsum(self.audit["pump_work_J"])
