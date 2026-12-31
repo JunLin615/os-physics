@@ -312,3 +312,18 @@ class Storage(unittest.TestCase):
         self.assertEqual(report["comparison"]["peak"]["absolute"],2)
         self.assertEqual(report["changes"]["T"],dict(unit="K",change=1))
         self.assertEqual(self.path.read_bytes(),before)
+
+    def test_adaptive_range(self):
+        spec = dict(self.spec,designs=dict(a={},b={}),meshes=dict(x={},y={}),
+                    ranges={"power_W/0":[0,8,9]})
+        spec["metrics"]["P"] = dict(path="inputs/power_W/0",unit="W",max=6)
+        store.advance(self.path,interleave=True,budget=0,**spec)
+        r = store.refine(self.path,revision="v1",budget=13)
+        self.assertEqual([p["level"] for p in r["proposals"]],[0,8,4,6])
+        self.assertEqual(r["proposals"][-1]["reason"],"limit_crossing")
+        r = store.refine(self.path,revision="v1",budget=7)
+        self.assertEqual([p["level"] for p in r["proposals"]],[6,7])
+        self.assertEqual(r["proposals"][0]["reason"],"complete_peers")
+        self.assertEqual(store.screen(self.path,provisional=True)["completed"],20)
+        self.assertEqual(store.resume(self.path,revision="v1")["added"],16)
+        self.assertEqual(store.report(self.path)["frontier"],[])
