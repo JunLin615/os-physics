@@ -7,6 +7,7 @@ from .project import loads, run
 _ANALYSES = {
     "beam_face": "beam_face",
     "beam_series": "beam_series",
+    "mount_variants": "variants",
     "base_pulse": "base_history", "nodal_history": "base_history", "base_sweep": "base_sweep",
     "angle_shared": "angle_stability", "angle_stability": "angle_stability",
     "calibration": "calibrate", "correlation": "correlate", "quality": "quality",
@@ -41,6 +42,7 @@ def _entries():
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
     yield "workflow/scan", studies/"scan.json", "workflow", None
+    yield "workflow/mounts", studies/"mount_variants.json", "workflow", None
 
 
 def catalog():
@@ -60,6 +62,8 @@ def _lookup(name):
     for key, path, mode, analysis in _entries():
         if key == name:
             data = loads(path.read_text(encoding="utf8"))
+            if key == "workflow/mounts":
+                data = data["base"]
             if key == "workflow/beam":
                 data = dict(source=data["calculation"]["input"]["source"], inputs=dict(job=data), steps=[
                     dict(name="beam", analysis="beam_face", case="inputs/job"),
