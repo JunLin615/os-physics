@@ -15,6 +15,29 @@ Install locally with Python 3.10+ and `python -m pip install .`. Build metadata 
 
 The synthetic film example solves a free thin laminate with perfect bonding, isotropic equibiaxial plane stress and small slopes. List layers bottom to top along +z. Positive intrinsic_Pa means tensile stress at zero strain, supplied independently from process data. Optional alpha_per_K times delta_K adds free strain. In-plane strain varies linearly through thickness to balance force and moment. Positive sag is edge height above center at radius_m. Edge effects, large deflections and process prediction are outside this model.
 
+## Run from an installed environment / 安装后直接调用
+
+No checkout is needed for these offline commands. The example IDs
+select synthetic inputs. Export a copy before editing.
+以下离线命令无需检出仓库，示例为合成输入。可导出副本自行修改。
+
+```sh
+os-physics --list-examples
+os-physics --run-example thermal --fields temperature_K
+os-physics --run-example analysis/nodal_history --fields cell_stress/sampled_peak_Pa
+os-physics --run-example workflow/coupon --fields steps/vibration/fields/frequency_Hz
+os-physics --run-example workflow/assembly --fields steps/surface/fields/uncovered_indices
+os-physics --example workflow/assembly > my-assembly.json
+os-physics --workflow my-assembly.json --fields steps/half/fields/balance_W
+```
+
+In Python use `from os_physics import examples`, then `examples.catalog()`,
+`examples.load("thermal")` or `examples.solve("thermal")`. For an exported
+analysis, use the catalog's analysis value after `--analysis`. Each workflow
+retains every step's resolved inputs and fields. Use a new filename for
+the redirected output. Python 接口可列出、复制或运行输入。导出后按目录中的
+mode 选择模型、分析或流程；分析名见 analysis 字段。重定向请使用新路径。
+
 ## Development
 
 Read [AGENTS.md](AGENTS.md) for the standing developer authorization. Dot and its assigned agents may choose their checks, review their work and merge their own focused PRs into `main` when Git permits. External contributions receive maintainer review. Formal releases require separate authorization.

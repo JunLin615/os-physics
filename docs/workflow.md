@@ -81,7 +81,7 @@ with `--fields steps/surface/fields/cell_samples`.
 
 ```sh
 os-physics --analysis import_solid studies/import_solid.json --fields case/metadata/patches,case/fixed,node_sets,unlabelled_faces
-python -c 'import json; from pathlib import Path; print(json.dumps(dict(source="synthetic",inputs=dict(part=json.loads(Path("studies/import_solid.json").read_text())),steps=[dict(name="mesh",analysis="import_solid",case="inputs/part"),dict(name="static",case="steps/mesh/fields/case"),dict(name="vibration",case="steps/mesh/fields/unloaded")])))' | os-physics --workflow - --fields steps/static/fields/reaction_N,steps/vibration/fields/frequency_Hz
+os-physics --run-example workflow/coupon --fields steps/static/fields/reaction_N,steps/vibration/fields/frequency_Hz
 ```
 
 The first command resolves the tags without solving. The second solves
