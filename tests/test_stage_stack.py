@@ -210,3 +210,26 @@ class Rail(unittest.TestCase):
             p["rail"] = pads["0"]["rail"]
         with self.assertRaisesRegex(ValueError,"underconstrained"):
             solve(job)
+
+
+class DampingHeat(unittest.TestCase):
+    def test_partition_and_rejection(self):
+        result = examples.solve("workflow/table_heat")["steps"]
+        h = result["drive"]["fields"]["positions"][0]["harmonic"][0]
+        slab = result["heat"]["fields"]
+        for key, pad in h["pads"]["table"].items():
+            self.assertAlmostEqual(sum(pad["axis_loss_W"]),pad["loss_W"],places=15)
+            self.assertAlmostEqual(pad["child_W"]+pad["parent_W"],pad["loss_W"],places=15)
+            self.assertAlmostEqual(pad["child_W"],result["heat"]["case"]["thermal"]
+                                   ["additional_sources"][key]["surface_flux"]["power_W"])
+            np.testing.assert_allclose(slab["anchors"][key]["centroid_m"],
+                result["drive"]["case"]["stages"][0]["pads"][key]["point_m"],atol=1e-14)
+        mean = slab["anchors"]["top"]["mean_temperature_K"]
+        self.assertAlmostEqual(mean,300+.6*h["input_W"]/(10*.96),places=9)
+        self.assertAlmostEqual(slab["fields"]["thermal_baths"][0]["heat_W"],.6*h["input_W"],places=9)
+
+    def test_split_range(self):
+        job = examples.load("optical_table")
+        job["stages"][0]["pads"]["SW"]["child_fraction"] = 1.1
+        with self.assertRaisesRegex(ValueError,"child_fraction"):
+            solve(job)

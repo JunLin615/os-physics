@@ -59,6 +59,7 @@ def _entries():
     yield "workflow/bench_risk", studies/"post_mount.json", "workflow", None
     yield "workflow/bench_cycle", studies/"post_mount.json", "workflow", None
     yield "workflow/post_mount", studies/"post_mount.json", "workflow", None
+    yield "workflow/table_heat", studies/"table_heat.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
     yield "workflow/sensor_detection", studies/"sensor_selection.json", "workflow", None
@@ -358,6 +359,16 @@ def _lookup(name):
                 data = dict(source=data["calculation"]["input"]["source"], inputs=dict(job=data), steps=[
                     dict(name="beam", analysis="beam_face", case="inputs/job"),
                     dict(name="heat", case="steps/beam/fields/case")])
+            if key == "workflow/table_heat":
+                table = load("optical_table")
+                for pad in table["stages"][0]["pads"].values():
+                    pad["child_fraction"] = .6
+                drive = table["harmonic"][1]
+                table["harmonic"] = [drive]
+                for vector in drive["floor_m"].values():
+                    for part in vector:
+                        part[2] *= 100
+                data["inputs"]["table"] = table
             if key == "workflow/coupon":
                 data = dict(source=data["source"], inputs=dict(part=data), steps=[
                     dict(name="mesh", analysis="import_solid", case="inputs/part"),

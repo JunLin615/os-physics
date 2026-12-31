@@ -1,0 +1,179 @@
+{
+  "source": "Synthetic 5 Hz table losses to a steady thermoelastic slab",
+  "inputs": {
+    "slab": {
+      "kind": "parts",
+      "frame": "lab",
+      "source": "Synthetic table slab with four isolator footprints",
+      "parts": {
+        "slab": {
+          "origin_m": [
+            -0.6,
+            -0.4,
+            -0.1
+          ],
+          "size_m": [
+            1.2,
+            0.8,
+            0.1
+          ],
+          "shape": [
+            6,
+            4,
+            2
+          ],
+          "material": "core"
+        }
+      },
+      "materials": {
+        "core": {
+          "E_Pa": 30000000000.0,
+          "nu": 0.25,
+          "alpha_per_K": 1e-05
+        }
+      },
+      "bonds": [],
+      "tolerance_m": 1e-10,
+      "anchors": {
+        "datum": {
+          "part": "slab",
+          "face": "x-",
+          "fixed_axes": [
+            0,
+            1,
+            2
+          ]
+        },
+        "top": {
+          "part": "slab",
+          "face": "z+"
+        },
+        "SW": {
+          "part": "slab",
+          "face": "z-",
+          "window_m": [
+            [
+              -0.6,
+              -0.4,
+              -0.1
+            ],
+            [
+              -0.4,
+              -0.2,
+              -0.1
+            ]
+          ]
+        },
+        "SE": {
+          "part": "slab",
+          "face": "z-",
+          "window_m": [
+            [
+              0.4,
+              -0.4,
+              -0.1
+            ],
+            [
+              0.6,
+              -0.2,
+              -0.1
+            ]
+          ]
+        },
+        "NW": {
+          "part": "slab",
+          "face": "z-",
+          "window_m": [
+            [
+              -0.6,
+              0.2,
+              -0.1
+            ],
+            [
+              -0.4,
+              0.4,
+              -0.1
+            ]
+          ]
+        },
+        "NE": {
+          "part": "slab",
+          "face": "z-",
+          "window_m": [
+            [
+              0.4,
+              0.2,
+              -0.1
+            ],
+            [
+              0.6,
+              0.4,
+              -0.1
+            ]
+          ]
+        }
+      },
+      "thermal": {
+        "reference_K": 300,
+        "observe": "top",
+        "fixed_K": {},
+        "conductivity_W_mK": {
+          "core": 10
+        },
+        "absorption": null,
+        "thermal_baths": {
+          "top": {
+            "h_W_m2K": 10,
+            "bath_K": 300
+          }
+        },
+        "additional_sources": {
+          "SW": {
+            "surface_flux": {
+              "anchor": "SW",
+              "power_W": 0,
+              "source": "Synthetic cycle-averaged damping loss on child"
+            }
+          },
+          "SE": {
+            "surface_flux": {
+              "anchor": "SE",
+              "power_W": 0,
+              "source": "Synthetic cycle-averaged damping loss on child"
+            }
+          },
+          "NW": {
+            "surface_flux": {
+              "anchor": "NW",
+              "power_W": 0,
+              "source": "Synthetic cycle-averaged damping loss on child"
+            }
+          },
+          "NE": {
+            "surface_flux": {
+              "anchor": "NE",
+              "power_W": 0,
+              "source": "Synthetic cycle-averaged damping loss on child"
+            }
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "drive",
+      "case": "inputs/table"
+    },
+    {
+      "name": "heat",
+      "case": "inputs/slab",
+      "bind": {
+        "thermal/additional_sources/SW/surface_flux/power_W": "steps/drive/fields/positions/0/harmonic/0/pads/table/SW/child_W",
+        "thermal/additional_sources/SE/surface_flux/power_W": "steps/drive/fields/positions/0/harmonic/0/pads/table/SE/child_W",
+        "thermal/additional_sources/NW/surface_flux/power_W": "steps/drive/fields/positions/0/harmonic/0/pads/table/NW/child_W",
+        "thermal/additional_sources/NE/surface_flux/power_W": "steps/drive/fields/positions/0/harmonic/0/pads/table/NE/child_W"
+      }
+    }
+  ]
+}

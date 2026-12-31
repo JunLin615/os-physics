@@ -36,7 +36,7 @@ def _phasor(value, label):
     return real + 1j*imag
 
 
-def _harmonic(drive, M, K, C, pads, readings, names, centres, offsets):
+def _harmonic(drive, M, K, C, pads, readings, names, centres, offsets, splits):
     _spec(drive, {"frequency_Hz", "floor_m"}, {"forces"}, "harmonic drive")
     f = float(_numbers(drive["frequency_Hz"], (), "frequency_Hz"))
     if f <= 0:
@@ -75,6 +75,11 @@ def _harmonic(drive, M, K, C, pads, readings, names, centres, offsets):
         power = .5*w*w*(c @ abs(d)**2)
         output[names[i]][key] = dict(force_real_N=force.real.tolist(), force_imag_N=force.imag.tolist(),
                                      loss_W=float(power))
+        if (i,key) in splits:
+            share = splits[i,key]
+            output[names[i]][key].update(child_W=float(share*power),
+                                         parent_W=float((1-share)*power),
+                                         axis_loss_W=(.5*w*w*c*abs(d)**2).tolist())
         loss += power
         if i == 0:
             source += .5*np.vdot(force, 1j*w*base[key]).real
@@ -170,6 +175,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
     F = np.zeros(6*n)
     pads = []
     contacts = {}
+    splits = {}
     for i, stage in enumerate(stages):
         _spec(stage, {"name", "centre_m", "mass_kg", "inertia_kg_m2", "pads"},
               {"axis", "loads", "payloads"}, "stage")
@@ -219,11 +225,16 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
         if not isinstance(stage["pads"], dict) or not stage["pads"]:
             raise ValueError("each stage needs named guide pads")
         for name, pad in stage["pads"].items():
-            _spec(pad, {"point_m", "stiffness_N_m"}, {"rides", "damping_Ns_m", "rail"}, "pad")
+            _spec(pad, {"point_m", "stiffness_N_m"}, {"rides", "damping_Ns_m", "rail", "child_fraction"}, "pad")
             rides = pad.get("rides", "child")
             if rides not in ("child", "parent"):
                 raise ValueError("pad rides must be parent or child")
             point = _numbers(pad["point_m"], (3,), "point_m") + offsets[i+(rides == "child")]
+            if "child_fraction" in pad:
+                share = float(_numbers(pad["child_fraction"], (), "child_fraction"))
+                if not 0 <= share <= 1:
+                    raise ValueError("child_fraction must lie in [0,1]")
+                splits[i,name] = share
             fraction = 1.
             if "rail" in pad:
                 if "axis" not in stage:
@@ -292,7 +303,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
                   static=dict(**readings(u), pads=reactions,
                               residual_N_Nm=(K @ u - F).reshape(n, 6).tolist()),
                   natural_Hz=(np.sqrt(frequencies)/(2*np.pi)).tolist(),
-                  harmonic=[_harmonic(d, M, K, C, pads, readings, names, centres, offsets)
+                  harmonic=[_harmonic(d, M, K, C, pads, readings, names, centres, offsets, splits)
                             for d in harmonic])
     if history is not None:
         result["history"] = _history(history, M, K, C, pads, readings, names, centres, travel, frame, F)
