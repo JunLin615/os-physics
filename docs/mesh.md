@@ -5310,3 +5310,27 @@ elements. A shared edge gives the same continuous P1 displacement.
 0.1、0.4、0.5，两次竖向位移均约 −5.95 nm。开启 solve_fields 且核对
 通过后才求解。查看 solved 后再读全场与新减旧位移。另核重力、材料
 和内部几何，暂不含额外支承、动力工况与曲面单元。
+
+## Audit an assembly / 装配关联核对
+
+```sh
+os-physics --run-example workflow/assembly_audit --fields steps/audit/fields/changes,steps/audit/fields/patches
+```
+
+Pass two complete import_contact inputs to remesh as reference and rebuilt.
+For each named planar P1 face on either side, inspect uses by input path
+(including stage and pulse indices), missing tags and bidirectional coverage.
+Declare deliberate edits with intended mapping exact input paths to new
+values. To remove an entry specify the resulting parent object. List order
+matters. Unused declarations, unexpected edits, displaced or missing faces
+and local initial temperatures on reordered coordinates block solve_fields.
+Each successful solve retains both histories. The synthetic case halves one
+foundation stiffness. The check covers registered boundaries only. It cannot
+certify interior material assignments, beam hits or contact convergence.
+
+将两个 import_contact 输入作为 remesh 的 reference 和 rebuilt。按体名与平面标签
+核对两侧覆盖，uses 给出约束、接触、连接耳、光束、观测与各步载荷的输入位置。
+intended 用确切路径和预期新值声明主动变更，删除项请指定变更后的父对象。
+列表按顺序核对。未用声明、意外修改、面域失配、节点坐标改变后仍用逐点初温
+都会阻止可选的两次求解。合成例仅将一侧弹性地基刚度减半。只检查已引用
+的 P1 边界，不验证内部材料分布、光线命中或接触收敛。

@@ -1,0 +1,9 @@
+{
+  "name": "audit", "analysis": "remesh",
+  "case": {
+    "reference": null, "rebuilt": null,
+    "intended": {"bodies/hot/foundations/mount/stiffness_N_m3": 50000000000},
+    "solve_fields": true
+  },
+  "bind": {"reference": "inputs/reference", "rebuilt": "inputs/rebuilt"}
+}

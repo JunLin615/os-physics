@@ -28,14 +28,22 @@ def _settings(case):
     return settings
 
 
-def solve(reference, rebuilt, observations, tolerance_m=1e-10, coverage_tolerance=1e-10,
-          solve_fields=False):
+def solve(reference, rebuilt, observations=None, tolerance_m=1e-10, coverage_tolerance=1e-10,
+          solve_fields=False, intended=None):
     """Audit named supports, loads and bench probes before comparing static motion."""
     for value in (tolerance_m, coverage_tolerance):
         if type(value) not in (float, int) or not np.isfinite(value) or value < 0:
             raise ValueError("use finite nonnegative tolerances")
-    if coverage_tolerance >= 1 or type(solve_fields) is not bool or not isinstance(observations, dict):
+    if coverage_tolerance >= 1 or type(solve_fields) is not bool:
         raise ValueError("give coverage_tolerance < 1, boolean solve_fields and named observations")
+    if "bodies" in reference or "bodies" in rebuilt:
+        from ._assembly_audit import audit
+        if observations is not None:
+            raise ValueError("put assembly observations inside each import_contact case")
+        return audit(reference, rebuilt, tolerance_m, coverage_tolerance, solve_fields,
+                     {} if intended is None else intended)
+    if intended is not None or not isinstance(observations, dict):
+        raise ValueError("give named observations for static solids, intended is assembly-only")
     cases = dict(reference=reference, rebuilt=rebuilt)
     settings = {k: _settings(v) for k, v in cases.items()}
     meshes = {k: gmsh.read(**v["mesh"]) for k, v in cases.items()}
