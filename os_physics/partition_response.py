@@ -150,9 +150,11 @@ def _paths(cases,step):
     rows = []
     for points in zip(*[_path(c,r) for c,r in zip(cases,results)],strict=True):
         (i,r,v),(_,p,a),(_,m,b) = points
-        event = r.get("opening_root",{}).get("sites")
+        def transitions(point):
+            return {k:point[k]["sites"] for k in ("opening_root","closing_root") if k in point}
+        event = transitions(r)
         for other in (p,m):
-            if (other.get("opening_root",{}).get("sites")!=event or
+            if (transitions(other)!=event or
                     (not event and other["elapsed_s"]!=r["elapsed_s"]) or
                     other["trace_nodes"]!=r["trace_nodes"] or
                     any(other["registration"][k]!=r["registration"][k]
@@ -161,6 +163,7 @@ def _paths(cases,step):
         rows.append(dict(edit=i,nominal=v,forward=slope(a,v,step),backward=slope(v,b,step),
                          central=slope(a,b,2*step),
                          same_branch=branch(p["contact"])==branch(r["contact"])==branch(m["contact"]),
+                         closing_roots=[x.get("closing_root") for x in (r,p,m)],
                          opening_roots=[x.get("opening_root") for x in (r,p,m)]))
     if not rows:
         raise ValueError("missing contact steps")
