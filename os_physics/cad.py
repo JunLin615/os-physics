@@ -189,6 +189,44 @@ def window(nodes_m, faces, lower_m, upper_m, *, ray_direction=None, opaque_faces
                 nodal_area_m2=weights.tolist())
 
 
+def swept_window(start_m, end_m, faces, lower_m, upper_m, *, ray_direction,
+                 sweep_intervals, opaque_faces=None):
+    """Mean visible P1 area and moments over straight nodal trajectories."""
+    start, end = np.asarray(start_m, float), np.asarray(end_m, float)
+    if (start.shape != end.shape or start.ndim != 2 or start.shape[1] != 3
+            or not np.isfinite(start).all() or not np.isfinite(end).all()):
+        raise ValueError("provide matching finite xyz nodes in metres")
+    if type(sweep_intervals) is not int or sweep_intervals < 1 or ray_direction is None:
+        raise ValueError("use positive integer sweep_intervals and a ray direction")
+    mean = dict(face_area_m2=np.zeros(len(faces)), nodal_area_m2=np.zeros(len(start)),
+                nodal_projected_area_m2=np.zeros(len(start)))
+    area_moment = np.zeros(3)
+    projected_moment = np.zeros(3)
+    samples = []
+    weight = .5/sweep_intervals
+    for i in range(sweep_intervals):
+        for offset in (-1/np.sqrt(3), 1/np.sqrt(3)):
+            fraction = (2*i+1+offset)*weight
+            nodes = start+fraction*(end-start)
+            row = window(nodes, faces, lower_m, upper_m, ray_direction=ray_direction,
+                         opaque_faces=opaque_faces, allow_dark=True)
+            for key, value in mean.items():
+                value += weight*np.asarray(row[key])
+            # Integrate position at the same time as the material shape weights.
+            area_moment += weight*(row["nodal_area_m2"] @ nodes)
+            projected_moment += weight*(row["nodal_projected_area_m2"] @ nodes)
+            samples.append(dict(fraction=float(fraction), weight=weight,
+                                projected_area_m2=row["projected_area_m2"],
+                                projected_centroid_m=row["projected_centroid_m"]))
+    total = float(mean["nodal_area_m2"].sum())
+    projected = float(mean["nodal_projected_area_m2"].sum())
+    return dict(lower_m=row["lower_m"], upper_m=row["upper_m"], ray_direction=row["ray_direction"],
+                area_m2=total, centroid_m=(area_moment/total).tolist() if total else None,
+                projected_area_m2=projected,
+                projected_centroid_m=(projected_moment/projected).tolist() if projected else None,
+                samples=samples, **{k: v.tolist() for k, v in mean.items()})
+
+
 def _pulse(case, times_s, initial_K, capacity_J_m3K, power_scale=None, snapshot_indices=None):
     sources = case["additional_sources"]
     for name, factors in (power_scale or {}).items():

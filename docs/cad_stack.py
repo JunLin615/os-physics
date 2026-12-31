@@ -17,7 +17,7 @@ def design(gripper):
     return assembly
 
 
-def simulate(step, packet, report, moving=False):
+def simulate(step, packet, report, moving=False, sweep=False):
     parts = {}
     for row in cad.prepare(step)["solids"]:
         solid = row["solid"]
@@ -36,6 +36,8 @@ def simulate(step, packet, report, moving=False):
                     ray_direction=[0,0,-1], irradiance_W_m2=125000)
         stages = [dict(windows=dict(lamp=lamp), moves=[
             dict(face=["cap", "top"], translation_m=[x,0,0])]) for x in (0., 1e-5)]
+        if sweep:
+            stages[1]["windows"]["lamp"] = dict(lamp, sweep_intervals=2)
         observations["receiver"] = dict(face=["base", "top"], datum=["base", "bottom"])
     cycle = cad.assemble(
         frame="world", instances=parts,
@@ -64,8 +66,9 @@ def simulate(step, packet, report, moving=False):
 
 
 if __name__ == "__main__":
-    if len(argv) == 2 and argv[1] != "--moving":
+    if len(argv) == 2 and argv[1] not in ("--moving", "--sweep"):
         print(json.dumps(design(argv[1])))
     else:
         print(json.dumps(simulate("stack.step", json.loads(Path("packet.json").read_text()),
-                                  json.loads(Path("report.json").read_text()), moving="--moving" in argv), allow_nan=False))
+                                  json.loads(Path("report.json").read_text()), moving="--moving" in argv or "--sweep" in argv,
+                                  sweep="--sweep" in argv), allow_nan=False))

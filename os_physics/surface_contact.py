@@ -956,6 +956,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             raise ValueError("shortening_m needs ties")
         if "prescribed_m" in step and (rail is not None or checkpoint is not None):
             raise ValueError("prescribed_m incompatible with rail or checkpoint")
+        if "windows" in step:
+            sweep_start = x+u.reshape(x.shape)
         u[list(fixed)] = 0.
         seen = set()
         for dof, value in step.get("prescribed_m", ()):
@@ -967,14 +969,16 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         if "windows" in step:
             from collections import Counter
             from itertools import combinations
-            from .cad import window
+            from .cad import swept_window, window
             if thermal is None or not isinstance(step["windows"], dict) or not step["windows"]:
                 raise ValueError("windows need named receivers and thermal inputs")
             boundary = Counter(tuple(sorted(f)) for tet in structure["tetrahedra"]
                                for f in combinations(tet, 3))
             opaque = [f for f, count in boundary.items() if count == 1]
             for spec in step["windows"].values():
-                if (set(spec) != {"faces","irradiance_W_m2","lower_m","upper_m","ray_direction"}
+                if "sweep_intervals" in spec and not timing:
+                    raise ValueError("sweep_intervals requires transient heat")
+                if (set(spec)-{"sweep_intervals"} != {"faces","irradiance_W_m2","lower_m","upper_m","ray_direction"}
                         or spec["ray_direction"] is None
                         or type(spec["irradiance_W_m2"]) not in (int, float)
                         or not 0 <= spec["irradiance_W_m2"] < np.inf):
@@ -1114,7 +1118,10 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 for name, spec in step["windows"].items():
                     args = dict(spec)
                     density = args.pop("irradiance_W_m2")
-                    row = window(moved, opaque_faces=opaque, allow_dark=True, **args)
+                    if "sweep_intervals" in args:
+                        row = swept_window(sweep_start, moved, opaque_faces=opaque, **args)
+                    else:
+                        row = window(moved, opaque_faces=opaque, allow_dark=True, **args)
                     watts = density*np.asarray(row["nodal_projected_area_m2"])
                     source = source + watts
                     illuminated[name] = dict(row, power_W=float(watts.sum()), nodal_power_W=watts.tolist())

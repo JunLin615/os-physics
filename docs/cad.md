@@ -292,8 +292,8 @@ tetrahedral boundary, including unlabelled faces on other solids. Only
 the receiver absorbs. Use absorbed irradiance per projected area.
 Overlapping sources add. Inspect result/history/0/windows/lamp for nodal
 watts and projected centroid. A fully hidden or missed receiver returns
-zero and null centroid. No reflections, diffraction or integration across
-motion within the step. Check mesh size, time sampling and convergence
+zero and null centroid. No reflections or diffraction. By default skip
+integration over motion within the step. Check mesh size, time sampling and convergence
 near shadow edges. The all-face search suits small meshes.
 
 热分析每个受光步可按上例设置命名窗口。光线和窗口固定在装配轴系，
@@ -301,7 +301,7 @@ near shadow edges. The all-face search suits small meshes.
 按投影面积吸热，多个源相加。完全遮挡或未命中时功率为零、质心为空。
 两个合成 4 mm 方块上下叠放，上表面 1 W、被挡下块顶面 0 W。上块顶面
 向右移 10 微米，窗口右界取 4 mm 后接收 0.9975 W。全外面检索适合小网格，
-无反射、衍射或步内扫动积分，阴影边缘需核对剖分、时间采样和收敛。
+无反射、衍射，默认不开步内扫动积分，阴影边缘需核对剖分、时间采样和收敛。
 
 ### Return moving jaws / 运动双爪回传
 
@@ -326,3 +326,27 @@ leak under preload. Fixed contact pairing, endpoint illumination only.
 1.971 微瓦、4.98093 毫瓦，储热 0.498290 毫焦，峰温 300.20286 K。
 双面两步均通过 1 纳米投影检查。预紧时初始漏光需复核网格与接触假设。
 固定接触配对，只按步末照明，无实测。
+
+### Integrate an exposure / 步内遮挡积分
+
+After exporting the two jaws, run
+`python "$P/docs/cad_stack.py" --moving --sweep > swept.json`.
+The preload still uses endpoint lighting. For the second transient stage
+the receiving window sets `sweep_intervals=2`. At each thermal iteration
+all nodes move linearly from the previous committed state (initially
+undeformed unless restarted) to trial equilibrium. Two Gauss points
+per equal subinterval integrate the visible nodal areas, with constant
+irradiance over that step. Multiply the mean power_W by duration for
+absorbed energy. The centroid integrates spatial moments along the path,
+so it may lie away from the final surface. Inspect samples for fractions,
+weights and projected areas. Use cad.swept_window directly for two
+sets of matching nodes in metres. Refine intervals and thermal steps
+for short eclipses or curved trajectories. No substep mechanical solve.
+
+在双爪导出后运行上方命令。预紧步沿用末态照明，第二步窗口设置
+sweep_intervals=2。每轮热迭代从上次提交位置（首次默认未变形，续算
+用恢复位置）向试算末态直线插值全部节点。步内辐照度不变，各等分区间
+取两点高斯积分，平均 power_W 乘步长得吸热量。质心由沿途空间矩求得，
+可能不在最终面上。samples 含相对时间、权重和投影面积。也可用两套
+同序米制坐标单独调用 cad.swept_window。短暂遮挡或弯曲路径需加密
+积分和热步，步内不另求力学平衡。
