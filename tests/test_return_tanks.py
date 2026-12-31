@@ -125,3 +125,58 @@ class ReturnTank(unittest.TestCase):
         self.ports["tank"]["temperature_K"] = 300.
         with self.assertRaisesRegex(ValueError, "closed gauge"):
             self.run_loop()
+
+    def test_stopped_makeup_and_command_clock(self):
+        self.branches[0]["pump"]["head_Pa"] = 0.
+        self.specs["tank"] = dict(
+            layers=[dict(initial_K=t, capacity_J_K=1.) for t in (300., 310.)],
+            makeup=dict(flow_m3_s=[5e-7, 0.], temperature_K=[290., 305.]))
+        out = self.run_loop(flow_times_s=[0., 1.5, 4.])
+        self.assertEqual(out["command_index"], [0, 0, 1, 1, 1])
+        rows = out["return_tanks"]["tank"]
+        # cv*q = 1 W/K, implicit serial displacement with zero axial exchange.
+        a, b = 300., 310.
+        for r, dt in zip(rows, [1., .5, 0., 0., 0.]):
+            a = (a + dt*290)/(1+dt)
+            b = (b + dt*a)/(1+dt)
+            self.assertAlmostEqual(r["layer_K"][0], a)
+            self.assertAlmostEqual(r["supply_K"], b)
+            self.assertAlmostEqual(r["makeup_gain_J"], dt*(290-b))
+            self.assertAlmostEqual(r["imbalance_J"], 0.)
+            self.assertEqual(r["bleed_K"], r["supply_K"] if dt else None)
+        self.assertAlmostEqual(sum(r["makeup_m3"] for r in rows), 7.5e-7, places=18)
+
+    def test_layered_reverse_makeup_balance(self):
+        for branch in self.branches[1:]:
+            branch.update(a="tank", b="split",
+                          pump=dict(head_Pa=[0., 0., 200., 0.], curve_Pa_s2_m6=0.))
+        self.specs["split"] = dict(
+            layers=[dict(initial_K=t, capacity_J_K=1.) for t in (295., 300., 305.)],
+            axial_W_K=[.1, .2], makeup=dict(inlet_layer=2, bleed_layer=1,
+                                           flow_m3_s=1.5e-7, temperature_K=290.))
+        self.specs["tank"]["makeup"] = dict(flow_m3_s=5e-8, temperature_K=308.)
+        out = self.run_loop()
+        json.dumps(out["return_tanks"], allow_nan=False)
+        previous = [295., 300., 305.]
+        for i, row in enumerate(out["layer"]["result"]["history"]):
+            a, b = [out["return_tanks"][n][i] for n in ("tank", "split")]
+            rate = 0. if i == 1 else .2
+            x, y, z = b["layer_K"]
+            self.assertAlmostEqual(b["interface_m3_s"][0], rate/2e6, places=18)
+            self.assertAlmostEqual(b["interface_m3_s"][1], (rate-.3)/2e6, places=18)
+            self.assertAlmostEqual(x-previous[0], rate*((b["return_K"] or x)-x)+.1*(y-x))
+            self.assertAlmostEqual(y-previous[1], (rate+.1)*(x-y)+(.5-rate)*(z-y))
+            self.assertAlmostEqual(z-previous[2], .3*(290.-z)+.2*(y-z))
+            self.assertAlmostEqual(b["makeup_gain_J"], .3*(290.-y))
+            self.assertAlmostEqual(a["makeup_gain_J"], .1*(308.-a["supply_K"]))
+            self.assertAlmostEqual(sum(s["heat_out_W"] for s in row["coolant_streams"]),
+                                   sum(r["storage_J"]+r["bath_out_J"]-r["makeup_gain_J"]
+                                       for r in (a, b)))
+            previous = b["layer_K"]
+
+    def test_makeup_inputs(self):
+        for invalid in (dict(flow_m3_s=-1.), dict(flow_m3_s=[0.]),
+                        dict(inlet_layer=True), dict(bleed_layer=1), dict(temperature_K=0.)):
+            self.specs["tank"]["makeup"] = {**dict(flow_m3_s=0., temperature_K=300.), **invalid}
+            with self.assertRaises(ValueError):
+                self.run_loop()

@@ -5,6 +5,7 @@ from math import fsum
 import numpy as np
 from scipy.sparse.csgraph import connected_components
 
+from ._return_tank import Tank
 from ._wall_coolant import _schedule
 
 
@@ -278,7 +279,7 @@ def _align(layer, ports, branches, flow_times_s):
                                        stage_index=(np.searchsorted(stage, times[1:])-1).tolist())
 
 
-def _tanks(specs, ports, branches, count):
+def _tanks(specs, ports, branches, heat_capacity, commands, count):
     if not isinstance(specs, dict):
         raise ValueError("give return_tanks keyed by closed circuit node")
     if not specs:
@@ -301,16 +302,8 @@ def _tanks(specs, ports, branches, count):
     for name, spec in specs.items():
         if name not in closed:
             raise ValueError("connect each tank to a branch node in a closed gauge circuit")
-        if not isinstance(spec, dict) or set(spec) not in (
-                {"capacity_J_K", "initial_K"},
-                {"capacity_J_K", "initial_K", "bath_K", "conductance_W_K"}):
-            raise ValueError("give tank capacity_J_K, initial_K and optional bath_K with conductance_W_K")
-        def scalar(key, default=None):
-            return _schedule(spec.get(key, default), None, key)[0]
-        initial = scalar("initial_K")
-        ua = scalar("conductance_W_K") if "bath_K" in spec else 0.
-        tanks[name] = (scalar("capacity_J_K"), initial, ua, scalar("bath_K", initial),
-                       np.full(count, initial, float))
+        cv = _schedule(heat_capacity, None, "heat_capacity_J_m3K")[0]
+        tanks[name] = Tank(spec, cv, commands, count)
     return tanks
 
 
@@ -320,40 +313,11 @@ def _feed_tanks(tanks, streams):
     for stream in streams:
         for side, node in enumerate(stream["junctions"]):
             if node in tanks:
+                tank = tanks[node]
                 stream["junctions"][side] = None
                 for j, reverse in enumerate(stream["reverse"]):
                     if side == int(reverse):
-                        stream["inlet_K"][j] = float(tanks[node][-1][j])
-
-
-def _tank_history(name, tank, network, rows, steps):
-    capacity, initial, ua, bath, supply = tank
-    records = []
-    old = previous_target = initial
-    for j, (row, dt) in enumerate(zip(rows, steps)):
-        returning = []
-        feeds = []
-        for i, (branch, stream) in enumerate(zip(network, row["coolant_streams"])):
-            downstream = branch["a" if stream.get("reverse") else "b"]
-            if downstream == name and stream["capacity_rate_W_K"]:
-                feeds.append(i)
-                returning.append((stream["capacity_rate_W_K"], stream["outlet_K"]))
-        rate = fsum(w for w, _ in returning)
-        enthalpy = fsum(w*t for w, t in returning)
-        target = (capacity*previous_target + dt*(enthalpy+ua*bath))/(capacity+dt*(rate+ua))
-        # Report the temperature actually used by the wall solve. Any remaining
-        # fixed-point mismatch stays visible in the discrete energy ledger.
-        t = float(supply[j])
-        storage = capacity*(t-old)
-        cooling = dt*ua*(t-bath)
-        gain = dt*fsum(w*(temp-t) for w, temp in returning)
-        records.append(dict(supply_K=t, target_K=float(target), return_branches=feeds,
-                            return_K=enthalpy/rate if rate else None,
-                            capacity_rate_W_K=rate, storage_J=storage,
-                            bath_out_J=float(cooling), return_gain_J=float(gain),
-                            imbalance_J=float(gain-cooling-storage)))
-        old, previous_target = t, target
-    return records
+                        stream["inlet_K"][j] = float(tank.state[j, tank.draw])
 
 
 def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
@@ -361,8 +325,9 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
            return_tanks=None):
     """Iterate the complete wall history against branch temperature tables.
 
-    Optional return_tanks maps closed-circuit node names to well-mixed
-    stores. Several tanks can share one circuit and its single pressure gauge.
+    Optional return_tanks maps closed-circuit node names to mixed or
+    layered stores with optional equal makeup and bleed flows.
+    Several tanks can share one circuit and its single pressure gauge.
     """
     from . import layer_contact
 
@@ -378,7 +343,9 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
     if flow_times_s is not None:
         layer, ports, branches, timing = _align(layer, ports, branches, flow_times_s)
     dt = np.diff(timing.get("times_s", layer["thermal"]["times_s"]))
-    tanks = _tanks({} if return_tanks is None else return_tanks, ports, branches, len(dt))
+    commands = timing.get("command_index", np.arange(len(dt)))
+    tanks = _tanks({} if return_tanks is None else return_tanks, ports, branches,
+                   heat_capacity_J_m3K, commands, len(flow_times_s)-1 if timing else len(dt))
     settings = dict(intervals=len(dt),initial_flow_m3_s=initial_flow_m3_s)
     if any(branch.get("inertance_Pa_s2_m3") for branch in branches):
         settings["dt_s"] = dt.tolist()
@@ -446,11 +413,11 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
             if not np.all((t[0] <= m) & (m <= t[-1])):
                 raise ValueError("branch outlet or segment outside temperature_K table")
             measured.append(m)
-        histories = {name: _tank_history(name, tank, network, rows, dt)
-                     for name, tank in tanks.items()}
+        histories = {}
         updates = list(zip(measured, guess))
-        for name, records in histories.items():
-            updates.append((np.array([r["target_K"] for r in records]), tanks[name][-1]))
+        for name, tank in tanks.items():
+            histories[name], targets = tank.history(name, network, rows, dt)
+            updates.append((targets, tank.state))
         residuals.append(float(max(np.max(abs(m-g)) for m, g in updates)))
         if residuals[-1] <= tolerance_K:
             return dict(hydraulic=net, layer=wall, branches=network, residuals_K=residuals,
