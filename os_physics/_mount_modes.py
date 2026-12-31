@@ -28,7 +28,7 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
         springs = solid._foundation(x, np.asarray(cells), None, case["foundations"], x.size)
         K += springs
     coupled = "thermal" in case
-    _, area, normal, params, _, G, _, _ = surface_contact._interfaces(
+    index, area, normal, params, baths, G, _, _ = surface_contact._interfaces(
         x, cells, case["patches"], coupled, s["frame"])
     kn, kt, mu = params[:3]
     gap = np.asarray(row["effective_gap_m"])
@@ -52,8 +52,15 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
     if transient is not None:
         from ._mount_transient import integrate
         from ._mount_events import locate
+        pulse = dict(transient)
+        coupling = None
+        if "heat" in pulse:
+            from ._mount_heat import PulseHeat
+            coupling = PulseHeat(case, stage, row, x, links, index, area, params,
+                                 baths, G, **pulse.pop("heat"))
+        report["thermal_feedback"] = coupling is not None
         report["transient"] = integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal,
-                                         params, links, extension, row, **transient)
+                                         params, links, extension, row, coupling, **pulse)
         recover(s, materials, row["structure"], report["transient"])
         report.update(equilibrium_time_s=row.get("time_s"), geometric_stiffness=False)
         report["events"] = locate(report["transient"], B, normal, links)
@@ -160,7 +167,7 @@ def recover(structure, materials, initial, samples):
     preload = np.asarray(initial["stress_Pa"])
     for sample in samples:
         incremental, _ = stress._fields(np.asarray(sample["relative_m"]).ravel())
-        total = preload + incremental
+        total = preload + incremental - sample.pop("_thermal_correction", 0.)
         normal = total[:, :3]
         differences = normal-np.roll(normal, 1, axis=1)
         vm = np.hypot.reduce(np.column_stack((differences/np.sqrt(2), total[:, 3:]*np.sqrt(3))), axis=1)

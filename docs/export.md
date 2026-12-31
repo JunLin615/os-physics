@@ -272,13 +272,13 @@ These P1 fields include frozen equilibrium stress plus the incremental
 elastic tensor. Compute von Mises after adding tensors. Pulse VTK includes
 total displacement in the translating base frame, total fixed reactions
 and foundation loads, base-relative velocity, absolute acceleration,
-frozen temperature when available and the paired reference contact cloud.
+temperature when available (updated with transient.heat) and the paired reference contact cloud.
 Mechanical time starts at zero. The VTK metadata preserves the originating
 stage and equilibrium time. Individual transient reaction_N and foundation_N
 in the JSON remain increments. The complete project retains tie histories.
 
 pulse=True 按机械瞬态索引。一次四面体应力按 xx、yy、zz、xy、yz、zx
 排列，先把冻结平衡应力和弹性增量相加再求等效值。VTK 给平移基座系
-总位移、总约束反力与地基力、相对速度、绝对加速度、可用时的冻结温度
+总位移、总约束反力与地基力、相对速度、绝对加速度、可用时的温度（启用 transient.heat 时更新）
 及配套参考接触点云。机械时钟从零起，元数据保留预紧步及平衡时刻。
 JSON 瞬态 reaction_N 和 foundation_N 仍为增量，连接张力见完整工程。
