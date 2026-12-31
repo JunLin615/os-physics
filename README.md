@@ -4792,3 +4792,48 @@ The source and the separate coupled thermal solve still use full arrays.
 不含遮罩弹性变形、回热及边缘衍射。两向共用投影。另用独立入口按行
 输出首片冷态遮挡前的相干入射场，法向功率共 185.611062 mW。每次一行
 和两行结果相同。此处限制接收端单块行数，光源和双向求解仍需完整数组。
+
+### Reuse propagated rows and separate incident stops / 双向场复用与分向遮挡
+
+~~~sh
+python benchmarks/relay_mask.py > mask.json
+python - <<'PY'
+import json
+j = json.load(open("mask.json"))
+s = j["sheets"][0]
+s["directional_masks"] = dict(front=s.pop("masks"))
+json.dump(j, open("directional.json", "w"))
+PY
+python -m os_physics.relay_field directional.json launch --revision v1 --block-rows 1
+python -m os_physics.thermal_relay directional.json --launch launch --field-cache paths --revision v1 --block-rows 1 > hot.json
+python -m os_physics.thermal_relay directional.json > direct.json
+~~~
+
+Use fresh launch and path directories in a trusted local workspace. With
+normal_flux, thermal_relay.solve_cached accepts field_cache with root,
+revision and optional launch and block_rows. The external launch provides
+the cold field. Every new pose, forward hop and reverse hop uses its own
+receiver store keyed by complete grids, source, drives, direction, format
+and revision. Change revision when changing propagation code. Reads verify
+metadata and all five arrays. Regenerate pre-v2 receivers before importing.
+H is stored in the physical chart. normal_W counts power along the chosen
+propagation direction. One writer per cache. Budget disk for every distinct
+hop. Receiver propagation is row blocked. Source planes, assembled waves
+and thermal solutions still reside in memory. Use tile_budget separately.
+
+With follow_pose, directional_masks.front and .back use the same receiving
+chart and clearance convention as masks. Supply projected stops for each
+incident path. Omitted sides are clear. Both loads feed a common thermal
+mesh before evaluating the two reflected phases. Use thermal_rounds zero.
+There is no extra outgoing stop, edge diffraction or backside depth trace.
+
+同一接收坐标下分别指定两路入射遮挡，默认缺省侧全通。两路共同回热，
+分别求相位。此处不反向追踪实体厚度。示例单行缓存与整场直算均 14 轮，
+两片吸收 1.830981 和 0.094145 mW，首片正反向分别挡去 94.265268 和
+0 mW。缓存按源、几何、驱动、方向、格式和版本区分，逐次核对数据。
+更换传播代码须更换版本。限可信本地目录单写者，需预留各次传播的磁盘
+空间，完整源、拼接后的场与热解仍驻内存。
+
+For a standalone edited solid run
+`os-physics --run-example mesh_pulse --fields gauges`.
+改形后的热预紧模态和脉冲见 [mesh project](docs/mesh_project.md)。
