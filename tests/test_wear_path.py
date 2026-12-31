@@ -95,3 +95,33 @@ class WearPath(unittest.TestCase):
         row, = step["result"]["history"]
         self.assertGreater(row["resultants"][1]["slip_work_J"],0.)
         self.assertAlmostEqual(row["stored_J"],row["resultants"][1]["slip_work_J"],places=9)
+
+    def test_material_domain(self):
+        out = layer_contact.worn_path(start(0.), times_s=[0,1,2,3,4],
+            stages=[move(1e-5)]*4, travel_m=[dict(cap=[x,0]) for x in (.01,.08,.01,0)],
+            reentry_rate_per_s=float(np.log(2)/2))
+        rows = [s["friction_history"][1]["domain"] for s in out["summary"]]
+        # Uniform 0.002 J/m². One quarter leaves a second before the rest.
+        # Each second away halves energy, including the step of return.
+        for row, area, away, returned, loss in zip(rows, [400,1600,400,0],
+                [.4,1.4,.1,0], [0,0,.6,.05], [.4,1.4,.7,.05]):
+            self.assertAlmostEqual(row["away_m2"]*1e6, area)
+            self.assertAlmostEqual(row["away_J"]*1e6, away)
+            self.assertAlmostEqual(row["returned_J"]*1e6, returned)
+            self.assertAlmostEqual(row["relaxation_J"]*1e6, loss)
+            self.assertAlmostEqual(row["balance_error_J"], 0., places=18)
+        self.assertAlmostEqual(rows[2]["stored_J"]*1e6, .7)
+        self.assertAlmostEqual(rows[-1]["cumulative_relaxation_J"]*1e6, 2.55)
+        sampled = out["summary"][-1]["friction_history"][1]["reentry_stored_J"]
+        self.assertAlmostEqual(rows[-1]["sampling_error_J"], sampled-5e-8, places=18)
+
+    def test_turning_domain(self):
+        out = layer_contact.worn_path(start(0.), times_s=[0,1,2],
+            stages=[move(1e-5)]*2, yaw_rad=[dict(cap=float(np.pi/4)),{}],
+            reentry_rate_per_s=0.)
+        a,b = [s["friction_history"][1]["domain"] for s in out["summary"]]
+        away = .04**2*(3-2*np.sqrt(2))
+        self.assertAlmostEqual(a["away_m2"], away, places=14)
+        self.assertAlmostEqual(a["away_J"], .002*away, places=16)
+        self.assertAlmostEqual(b["returned_J"], .002*away, places=16)
+        self.assertEqual(b["cumulative_relaxation_J"], 0.)

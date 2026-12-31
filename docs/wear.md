@@ -209,3 +209,41 @@ synthetic half-shear return in test_wear_path retains 0.6 µJ of 2.4 µJ.
 设重入速率后，在相同返回样点按剪应力模平方除以两倍单位面积切向刚度积分。
 重平衡前分别报告衰减前后储能和松弛损失，不计入滑功回热或磨损。
 半衰剪力例由 2.4 µJ 降到 0.6 µJ。仅覆盖已重入样点，未计仍在场外的能量和投影损失。
+
+### Account for shear while away / 离场材料储能
+
+```python
+from os_physics import examples, layer_contact
+job = examples.load("analysis/wear_study")
+job["continuation"]["reentry_rate_per_s"] = 0.5
+r = layer_contact.wear_study(**job)
+print(r["summary"][0]["friction_history"][1]["domain"])
+```
+
+Both layer_contact.solve and worn_path populate domain per seat when
+reentry_rate_per_s is given. Initialize at the first accepted stage or the
+supplied restart stage. Earlier uncovered history is unavailable. Track
+the median cells of previously compressed upper material in its own frame.
+Subtract the current lower footprint, retaining cells over holes. Covered
+but unloaded regions clear memory. away_m2 counts remembered area including
+zero shear. At each endpoint the previous away energy plus newly departing
+energy, both before this interval's decay, equals relaxation_J plus returned_J
+plus away_J up to balance_error_J. Energy decays by exp(−2 rate Δt),
+including the intervals of departure and return. cumulative_relaxation_J
+sums these losses once. covered_J uses the new equilibrium, stored_J adds
+away_J. sampling_error_J is reentry_stored_J minus the integrated returned_J.
+Keep this diagnostic separate from slip heating and wear. The balance
+covers the away ledger only. It excludes force work and projection on
+retained contact. Refine motion and meshes. Thin polygon remnants and
+sampling differences can persist (#2597). Long paths can fragment polygons.
+
+两种入口给定重入速率后逐座输出 domain，始于首个已解步或给定续算步，
+更早的场外历史不可恢复。上体受压中线区随材料移动，扣除当前下体覆盖，
+保留落在孔内的部分。覆盖却卸载即清除旧记忆。away_m2 含零剪力记忆区。
+上一步场外能量与本步离场能量之和，扣除本步松弛损失和衰减后返回能量，
+余下为场外储能，另列数值残差。离开和返回均按整段时间衰减，能量指数为
+剪力的两倍。stored_J 为重平衡覆盖区与场外之和。累计松弛损失仅统计一次，
+不与重入采样账相加，不作滑功回热或磨损。采样差为返回样点储能减区域积分。
+这里只核场外收支，不含保持接触区投影及外力功。长历程可能产生细片，须查
+步长和空间分辨率。上例合成方片转 45°，离场 274.5166 mm²，初储能
+0.549033 µJ，半秒后仍在场外 0.333005 µJ，松弛损失 0.216028 µJ。

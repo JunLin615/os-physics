@@ -144,6 +144,10 @@ def resume(stage, times, stages, travel, rate, tolerance, yaw, refine_edges):
     names = list(layers)
     saved = {n:bindings["footprints"][n].get("yaw",0.) for n in names}
     history = [dict(result=previous, summary=[dict(time_s=0., travel_m={}, yaw_rad=saved)])]
+    if rate is not None:
+        from ._wear_domain import Domain, update
+        domains = [Domain(previous, j, bindings["footprints"][upper], patch["kt_Pa_m"], 0.)
+                   for j, (upper, patch) in enumerate(zip(names[1:], template["patches"]))]
     for i,(loads, shifts) in enumerate(zip(stages,travel)):
         if not isinstance(shifts,dict) or set(shifts)-set(names):
             raise ValueError("key travel_m by layer name")
@@ -185,5 +189,7 @@ def resume(stage, times, stages, travel, rate, tolerance, yaw, refine_edges):
                                    friction_history=report)
         if yaw is not None:
             step["summary"][0]["yaw_rad"] = {n:footprints[n]["yaw"] for n in names}
+        if rate is not None:
+            update(domains, step, names, footprints, rate)
         history.append(step)
     return dict(stages=history[1:],summary=[s["summary"][0] for s in history[1:]])
