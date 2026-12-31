@@ -109,6 +109,8 @@ def _source(stack, path, cursor, through_index):
         base = spec["base"]
         model = base.get("model", base)
         model = model.get("structure", model.get("geometry"))
+        if spec["analysis"] == "partition_history":
+            model = base["reference"]
         if spec["analysis"] == "hot_etalon":
             model = (base.get("spatial") or {}).get("backing",{}).get("structure")
             if model is None:
@@ -118,6 +120,8 @@ def _source(stack, path, cursor, through_index):
         restart = base.get("restart")
         state = restart or {}
         start = state.get("state", state).get("time_s", 0.)
+        if analysis=="partition_history":
+            start = None
     if through_index is not None and analysis!="follower_stream":
         raise ValueError("through_index needs a follower_stream journal")
     stamp = [str(path.resolve()),path.stat().st_mtime_ns,count,key]
@@ -347,7 +351,8 @@ def _gated(stream,gates,schedules,info,state):
             yield from pending()
 
 
-def _segments(rows, sample, info, start, kind, offset, masks, gap, reset, state, conditions):
+def _segments(rows, sample, info, start, kind, offset, masks, gap, reset, state, conditions,
+              material_point=None, generation=None):
     last = state.get("last",None if start is None else _number(start)+offset)
     prev = _vector(state.get("prev"))
     for row in rows:
@@ -361,7 +366,23 @@ def _segments(rows, sample, info, start, kind, offset, masks, gap, reset, state,
         flags = [_lookup(row,path) for path in masks]
         if any(type(flag) is not bool for flag in flags):
             raise ValueError("expected boolean mask")
-        y = sample(row) if all(flags) and not row.get("invalid") else None
+        valid = all(flags) and not row.get("invalid")
+        if material_point is None:
+            y = following = sample(row) if valid else None
+        else:
+            record = row["lineage"][material_point]
+            before,after = record["before"],record["after"]
+            if "present" in state and state["present"] != (before is not None):
+                raise ValueError("missing intervening material edit")
+            count = info.setdefault("generations",int(before is not None))
+            y = sample(before) if valid and before and generation in (None,count) else None
+            count += int(before is None and after is not None)
+            info["generations"] = count
+            state["present"] = after is not None
+            following = sample(after) if valid and after and generation in (None,count) else None
+            if y is not None and following is not None:
+                info["max_edit_jump"] = max(info.get("max_edit_jump",0.),
+                                             float(np.linalg.norm(following-y)))
         info["samples"] += 1
         info["missing"] += int(y is None)
         info.setdefault("first_s", t if last is None else last)
@@ -403,15 +424,16 @@ def _segments(rows, sample, info, start, kind, offset, masks, gap, reset, state,
                         piece = (lo,hi,_value(piece,lo),_value(piece,hi)) if hi>lo else None
                 if piece is None:
                     info["excluded"] += 1
-        last,prev = t,y
-        state.update(last=t,prev=y)
+        last,prev = t,following
+        state.update(last=t,prev=following)
         yield piece
 
 
 def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_m=None,
            location=None, offset_s=0., mask=None, max_gap_s=None, reset=None,
            body=None, mids=None, edges=None, through_index=None, from_restart=False,
-           expected_journal=None, conditions=(), controls=(), audit=False, missing_reason=None):
+           expected_journal=None, conditions=(), controls=(), audit=False, missing_reason=None,
+           material_point=None, generation=None, audit_indices=None):
     for r in conditions:
         if (not isinstance(r,dict) or set(r)-{"path","min","max","hold"} or
                 not isinstance(r.get("path"),str) or not r["path"] or
@@ -438,6 +460,15 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
         if state.setdefault("stamp",cursor["stamp"]) != cursor["stamp"]:
             raise ValueError("journal changed since checkpoint")
         rows = _verified(rows,state,[info,start,fields])
+    if audit_indices is not None:
+        if (not info["journal_sha256"] or Path(path).is_dir() or not audit_indices
+                or not isinstance(audit_indices,list)
+                or any(type(i)!=int or i<0 or i>=cursor["stamp"][2] for i in audit_indices)):
+            raise ValueError("sample committed segment indices")
+        checks = {str(i):_hash(segment_store.sample(path,i)) for i in audit_indices}
+        if state.setdefault("spot",checks)!=checks:
+            raise ValueError("changed sampled segment")
+        info["audit_indices"] = audit_indices
     schedules = _schedules(controls)
     if schedules:
         info.update(controls=controls,control_missing_s=0.,control_outside_s=0.)
@@ -501,6 +532,15 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
                 edges = "structure/mid_edges"
     sample = (lambda row: None) if missing_reason else _probe(
         model, field, point_m, location, info, mids, edges)
+    if generation is not None and (not material_point or type(generation)!=int or generation<1):
+        raise ValueError("give a positive material point generation")
+    if material_point is not None:
+        if (info["analysis"]!="partition_history" or kind!="point" or point_m is not None
+                or field not in ("temperature_K","displacement_m") or body is not None):
+            raise ValueError("use a named partition temperature or displacement probe")
+        with segment_store._open(path) as db:
+            probe = segment_store._header(db)[0]["base"]["points"][material_point]
+        info.update(material_point=material_point,generation=generation,**probe)
     if from_restart and "info" not in state:
         initial = None if missing_reason else sample(initial_row).tolist()
         state["prev"] = initial
@@ -511,7 +551,7 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
     info = state.setdefault("info",info)
 
     stream = _segments(rows,sample,info,start,kind,_number(offset_s),masks,max_gap_s,
-                       reset,state,conditions)
+                       reset,state,conditions,material_point,generation)
     return _gated(stream,gates,schedules,info,state),info
 
 
@@ -641,6 +681,9 @@ def compare(left, right, *, gates=(), budget=None, checkpoint=None):
                 or (a["point_m"] is not None and b["point_m"] is not None and
                     not np.array_equal(a["point_m"], b["point_m"]))):
             raise ValueError("check probe identity, unit, frame and amount semantics")
+        if "material_point" in a and "material_point" in b and any(
+                a[k]!=b[k] for k in ("body","material","generation")):
+            raise ValueError("different material probes")
         result = _common(l,r,state["merge"],budget)
         if result is None:
             state = json.loads(json.dumps(state,allow_nan=False,default=lambda v:v.tolist()))

@@ -10,7 +10,8 @@ from . import project
 from .frontier_store import _Clock, _digest, _dump, _open
 from .study import read
 
-_KEYS = {"hot_etalon": ("steps", "steps"),
+_KEYS = {"partition_history": ("edits","history"), "follower_wear": ("batches","history"),
+         "hot_etalon": ("steps", "steps"),
          "follower_stream": ("steps", "history"),
          "event_stream": ("segments", "steps"), "event_pulse": ("segments", "steps"), "solid_pulse": ("segments", "steps"), "follower_solid": ("steps", "history")}
 
@@ -19,6 +20,8 @@ def create(path, case, *, analysis, source, revision, schedule=None):
     """Archive an iterable of segments once. Pass a static case for external schedules."""
     if analysis not in _KEYS or not all(isinstance(v,str) and v.strip() for v in (source,revision)):
         raise ValueError("give supported analysis, source and revision")
+    if analysis=="partition_history" and {"previous","restart"} & case.keys():
+        raise ValueError("start from reference and fields")
     if analysis=="hot_etalon" and "restart" in case:
         raise ValueError("start hot_etalon with network.initial_K")
     name = _KEYS[analysis][0]
@@ -39,7 +42,10 @@ def create(path, case, *, analysis, source, revision, schedule=None):
         count = 0
         chain = _digest(_dump(spec))
         for item in schedule:
-            if not isinstance(item,dict):
+            if analysis=="follower_wear":
+                if not isinstance(item,list) or not item:
+                    raise ValueError("each wear batch needs a list of steps")
+            elif not isinstance(item,dict):
                 raise ValueError("each segment must be an object")
             raw = _dump(item)
             chain = _digest(chain+raw)
@@ -112,6 +118,32 @@ def _boundary(db,key,n):
     row = _saved(db,key,n-1)
     return row["result"]["restart"],db.execute(
         "SELECT digest FROM results WHERE i=?",(n-1,)).fetchone()[0]
+
+
+def _edit(case):
+    from .partition_edit import _sequence
+    state = case.pop("restart",None)
+    if state:
+        case.update(state)
+    result = _sequence(**case)
+    row = result["history"][0]
+    # The readings belong to this edit. Lifetime numbers require the full stream.
+    del result["lineage"]
+    result["restart"] = dict(reference=case["edits"][0]["rebuilt"],fields=row["fields"],
+                             previous=dict(time_s=row["time_s"],totals=row["totals"]))
+    return result
+
+
+def _wear(case, continued):
+    if continued:
+        case.update(case.pop("restart"))
+    result = project.run(case,"follower_wear")
+    job = result["job"]
+    result["history"][0]["time_s"] = job["restart"]["time_s"]
+    result["restart"] = {k:job[k] for k in ("geometry","bodies","pairs","restart")}
+    for key in ("directions","pending_m3"):
+        result["restart"][key] = result[key]
+    return result
 
 
 def advance(path, *, revision, budget=None, time_budget_s=None, replay=False,
@@ -193,7 +225,11 @@ def advance(path, *, revision, budget=None, time_budget_s=None, replay=False,
                 case["restart"] = restart
             tick = perf_counter()
             try:
-                if name=="hot_etalon":
+                if name=="partition_history":
+                    result = _edit(case)
+                elif name=="follower_wear":
+                    result = _wear(case,i>0)
+                elif name=="hot_etalon":
                     state = case.pop("restart",None)
                     start_s = 0.
                     if state is not None:
