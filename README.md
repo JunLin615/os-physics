@@ -3216,3 +3216,46 @@ between shutters. These are window averages only.
 电流与位移同步从零线性升至 1 A 和 1 µm，得到 2/3 µm。需独立校准配准。
 dwell_s 用有序无交叠窗判断持续达标，返回连续达标尾段最早开窗时刻。
 模拟缺测打断确认，可能达标时允许缺测，两者均不跨空窗。仅判断窗均值。
+
+### Compare inertial archives / 惯性系同窗复核
+
+```sh
+python benchmarks/dynamic_mount.py run
+python -m os_physics.archive_monitor run/study.json
+```
+
+Each design can supply pulse (a solid_pulse, event_pulse or event_stream
+journal path) and named faces. Use the journal clock. Base motion is
+included once. Invalid branches and jumps within a shutter still stop
+the calculation. For incremental work call segment_store.expose with a
+positive budget in committed rows. Pass the returned checkpoint back
+until exposures arrive. Maintain an immutable trusted prefix. The digest
+checks the request, state and boundary, without authenticating older rows.
+
+For a contact path use stage={case, name, offset_s} in place of both base
+channels. Supply a stage_motion case and register the undeformed mesh
+at zero travel. Travel sums through the named carriage, whose elastic pose
+is applied about its centre. This small-angle optical replay omits inertial
+feedback to the mount. For partition_history use path plus partition with
+index, faces (body, material, face triples) and named face/datum observations.
+See tests/test_dynamic_mount.py. One interval uses saved current positions
+and separate material temperatures, from the first saved substep to the
+last before the next edit. Rebind after each edit.
+
+Replace draws with levels mapping ordered mesh or time labels to paired
+draw lists for refinement. Keep the physical inputs and draw order fixed.
+The differences include movement of the reference shutter and risk bounds.
+They do not bound continuum error.
+
+合成接杆与直装各自热预载后施加同一基座加速度。以首窗为零，第二窗
+两轴漂移分别约 (0.294, −0.062)、(−10.062, −16.096) nrad。将
+dynamic_mount.build 的 subdivisions 从 1 改成 2，步长 2 降至 1 µs，
+模长变化约 −0.009 与 +0.088 nrad。levels 依次给同源网格或步长的
+配对抽样，保持顺序和输入。差值计入零位变化，不能当成误差上界。
+
+pulse 指向脉冲或事件库，直接用惯性系面形，拒绝叠加基座。曝光积分可
+按正整数 budget 分批读取已提交行，回传 checkpoint 续算，须信任静止
+前缀。普通接触库可用 stage 指定台体工况、名称及时间偏移，网格配准到
+零行程，累加名义行程并绕台心施加小角位姿，不回算惯性载荷。分材库
+按编辑序号 index 和材料面三元组绑定，按实际位置和独立温度读出，
+只覆盖同一区间已存接触子步，改形后重新绑定。详见上述测试。

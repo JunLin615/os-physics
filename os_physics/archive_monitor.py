@@ -9,6 +9,7 @@ from scipy.spatial.transform import Rotation
 
 from . import history_compare as hc, project, ray_monitor
 from ._tag_pose import observe
+from . import _monitor_sources, segment_store
 
 
 def _base(stack, side, frame, unit):
@@ -78,7 +79,7 @@ def _endpoint(t, sample, xyz, surfaces, observations, labels, detector):
         return ray_monitor._trace_faces(**subset,**detector),subset
 
     (actual,rigid),faces = trace(xyz+fields["u"])
-    (base,_),_ = trace(xyz)
+    (base,_),_ = trace(xyz+fields.get("base",0))
     def signal(row):
         u,v = row["uv_m"] or [0.,0.]
         current = row["current_A"]
@@ -86,8 +87,11 @@ def _endpoint(t, sample, xyz, surfaces, observations, labels, detector):
     signals = np.array([[signal(trace["samples"][0][side]) for side in ("near","far")]
                         for trace in (actual,rigid,base)])
     planes = {k:f["history"][0] for k,f in faces.items()}
-    data = dict(signals=signals,anchor_m=fields["anchor_m"],shear_Pa=fields["shear_Pa"],
+    data = dict(signals=signals,
                 temperature=np.array([r["area_mean_K"] for r in planes.values()]))
+    for key in ("anchor_m","shear_Pa"):
+        if key in fields:
+            data[key] = fields[key]
     return data,planes,actual["reference"]
 
 
@@ -133,7 +137,8 @@ def _read(g,baseline):
                shape_contribution_rad=difference(row,rigid),mount_rigid_rad=difference(rigid,base),
                knot_count=g["count"],planes={})
     for key in ("anchor_m","shear_Pa"):
-        row["mean_"+key] = (totals[key]/duration).tolist()
+        if key in totals:
+            row["mean_"+key] = (totals[key]/duration).tolist()
     for i,(k,r) in enumerate(g["planes"].items()):
         row["planes"][k] = dict(mean_K=float(totals["temperature"][i]/duration),
             peak_rms_m=g["peak"][k],end_pose=dict(r,index=g["count"]-1))
@@ -226,7 +231,7 @@ def _tail(gates,dwell):
     return dict(confirmed_s=first(False),possible_s=first(True),dwell_s=dwell)
 
 
-def expose(path, *, translation, rotation, detector, windows_s, near, far, pivot_m=(0,0,0),
+def expose(path, *, translation=None, rotation=None, stage=None, partition=None, detector, windows_s, near, far, pivot_m=(0,0,0),
            offset_s=0., max_gap_s=None, opaque=None, observed=None, keep_knots=True):
     """Trace at every common knot and shutter edge. Never bridge missing time."""
     frame = detector["frame"]
@@ -239,9 +244,27 @@ def expose(path, *, translation, rotation, detector, windows_s, near, far, pivot
         labels["opaque"] = opaque
     gates = [dict(hc._gate(w), times=[], slip_J=0.) for w in windows_s]
     with ExitStack() as stack:
-        mount, info, xyz, surfaces, observations = _contact(stack,path,frame,hc._number(offset_s),max_gap_s)
-        shift, pos = _base(stack,translation,frame,"m")
-        spin, rot = _base(stack,rotation,frame,"rad")
+        if partition is not None:
+            if stage is not None or translation is not None or rotation is not None or pivot.any():
+                raise ValueError("partition current positions already include base motion")
+            source = _monitor_sources.partition(path,frame,hc._number(offset_s),max_gap_s,**partition)
+            pos = rot = dict(source="included")
+            def zero():
+                yield min(w[0] for w in windows_s),max(w[1] for w in windows_s),np.zeros(3),np.zeros(3)
+            shift,spin = zero(),zero()
+        else:
+            source = _contact(stack,path,frame,hc._number(offset_s),max_gap_s)
+            if stage is None:
+                if translation is None or rotation is None:
+                    raise ValueError("give both base clocks or one moving stage")
+                shift, pos = _base(stack,translation,frame,"m")
+                spin, rot = _base(stack,rotation,frame,"rad")
+            else:
+                if translation is not None or rotation is not None or pivot.any():
+                    raise ValueError("stage supplies both clocks and pivot")
+                shift,spin,pivot,pos = _monitor_sources.stage_clock(frame=frame,**stage)
+                rot = pos
+        mount,info,xyz,surfaces,observations = source
         for a,b,p,q,r in _overlaps([mount,shift,spin]):
             cache = {}
             for g in gates:
@@ -280,6 +303,23 @@ def expose(path, *, translation, rotation, detector, windows_s, near, far, pivot
     return result
 
 
+def _design(spec, detector, windows_s):
+    if "pulse" not in spec:
+        return expose(**spec,windows_s=windows_s,detector=detector)
+    options = dict(spec)
+    path = options.pop("pulse")
+    observed = options.pop("observed",None)
+    if set(options)-{"near","far","opaque"}:
+        raise ValueError("inertial pulse faces already include the base")
+    gates = [dict(near_s=w,far_s=w) for w in windows_s]
+    result = segment_store.expose(path,dict(detector,exposures=gates),**options)
+    for gate,w in zip(result["exposures"],windows_s,strict=True):
+        gate.update(window_s=w,complete=True,covered_s=w[1]-w[0])
+    if observed is not None:
+        result["validation"] = _check(result["exposures"],observed,detector)
+    return result
+
+
 def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference_index=None, dwell_s=None, **settings):
     """Paired discrete risk of exceeding a pointing limit in any common shutter."""
     if reference_index is not None and (target_rad is not None or type(reference_index)!=int
@@ -302,7 +342,7 @@ def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference
             raise ValueError("pair every design with nonnegative weights")
         results = {}
         for name, spec in d["designs"].items():
-            result = expose(**settings, **d["base"], **spec, windows_s=windows_s, detector=detector)
+            result = _design(dict(**settings, **d.get("base",{}), **spec), detector, windows_s)
             origin = (target if reference_index is None else
                       result["exposures"][reference_index]["reading_rad"])
             observed = []
@@ -326,8 +366,40 @@ def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference
                 draws=rows,risk={n:x.tolist() for n,x in risk.items()})
 
 
+def refinement(*, levels, **study):
+    """Propagate paired discretization differences through shutter references and risk."""
+    if len(levels)<2:
+        raise ValueError("provide at least two discretizations")
+    results = {}
+    for name,draws in levels.items():
+        results[name] = compare(**study,draws=draws)
+    pairs = []
+    for coarse,fine in zip(list(results),list(results)[1:]):
+        a,b = results[coarse],results[fine]
+        if a["risk"].keys()!=b["risk"].keys():
+            raise ValueError("match designs")
+        changes = []
+        for left,right in zip(a["draws"],b["draws"],strict=True):
+            if left["probability"]!=right["probability"]:
+                raise ValueError("match draw order and weights")
+            def change(x,y):
+                if "delta_rad" not in x or "delta_rad" not in y:
+                    return None
+                return dict(change_rad=np.subtract(y["delta_rad"],x["delta_rad"]).tolist(),
+                            error_change_rad=y["error_rad"]-x["error_rad"],
+                            changed_decision=x["pass"]!=y["pass"])
+            changes.append({k:[change(x,y) for x,y in zip(left["designs"][k]["exposures"],
+                                                         right["designs"][k]["exposures"],strict=True)]
+                            for k in a["risk"]})
+        pairs.append(dict(coarse=coarse,fine=fine,changes=changes,
+                          risk_change={k:np.subtract(b["risk"][k],a["risk"][k]).tolist()
+                                       for k in a["risk"]}))
+    return dict(results=results,pairs=pairs)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job",type=Path)
-    print(json.dumps(compare(**project.loads(parser.parse_args().job.read_text(encoding="utf8"))),
+    job = project.loads(parser.parse_args().job.read_text(encoding="utf8"))
+    print(json.dumps((refinement if "levels" in job else compare)(**job),
                      allow_nan=False))

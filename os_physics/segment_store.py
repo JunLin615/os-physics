@@ -288,11 +288,11 @@ def advance(path, *, revision, budget=None, time_budget_s=None, replay=False,
                     bytes=Path(path).stat().st_size,journal_sha256=key)
 
 
-def _pulses(db,spec,key):
+def _pulses(db,spec,key,start=0):
     count,last = db.execute("SELECT count(*),max(i) FROM results").fetchone()
     if count and last!=count-1:
         raise ValueError("missing pulse results")
-    for i in range(count):
+    for i in range(start,count):
         result = _saved(db,key,i)["result"]
         if spec["analysis"]=="event_pulse":
             for piece in result["steps"][0]["pieces"]:
@@ -301,7 +301,7 @@ def _pulses(db,spec,key):
             yield i,result
 
 
-def expose(path, detector, *, near, far, opaque=None):
+def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=None):
     """Integrate asynchronous shutters from archived inertial faces, one segment at a time."""
     import numpy as np
     from . import ray_monitor
@@ -339,7 +339,24 @@ def expose(path, detector, *, near, far, opaque=None):
             base = base["model"]
         if not base.get("readout") or spec["analysis"] in ("follower_solid","follower_stream"):
             raise ValueError("use a tagged pulse with inertial observations")
-        for i,result in _pulses(db,spec,key):
+        if budget is not None and (type(budget)!=int or budget<=0):
+            raise ValueError("give a positive journal row budget")
+        signature = _digest(key+json.dumps([detector,labels],sort_keys=True,allow_nan=False))
+        start = 0
+        if checkpoint is not None:
+            state = checkpoint["state"]
+            if (_digest(json.dumps(state,sort_keys=True,allow_nan=False))!=checkpoint["digest"]
+                    or signature!=state["signature"]
+                    or _boundary(db,key,state["start"])[1]!=state["boundary"]):
+                raise ValueError("check exposure checkpoint and journal boundary")
+            start,last,traced = state["start"],state["last"],state["traced"]
+            totals[:] = state["totals"]
+            compensation[:] = state["compensation"]
+        end = start
+        for i,result in _pulses(db,spec,key,start):
+            if budget is not None and i>=start+budget:
+                break
+            end = i+1
             if result["invalid_since_s"] is not None:
                 raise ValueError(f"invalid contact branch in segment {i}")
             faces = {k:result["inertial_observations"][label] for k,label in labels.items()}
@@ -373,6 +390,18 @@ def expose(path, detector, *, near, far, opaque=None):
                             totals[idx] = updated
             if last>=bounds.max():
                 break
+        if budget is not None and (last is None or last<bounds.max()):
+            done = end==spec["count"]
+            if spec["analysis"]=="event_stream" and end:
+                cmd = _saved(db,key,end-1)["result"]["command"]
+                done = cmd["index"]==spec["count"]-1 and cmd["cursor"] is None
+            if done:
+                raise ValueError("exposure beyond completed history")
+            state = dict(signature=signature,start=end,boundary=_boundary(db,key,end)[1],
+                         last=last,traced=traced,totals=totals.tolist(),
+                         compensation=compensation.tolist())
+            digest = _digest(json.dumps(state,sort_keys=True,allow_nan=False))
+            return dict(checkpoint=dict(state=state,digest=digest),traced=traced)
     if last is None or last<bounds.max():
         raise ValueError("exposure beyond committed history")
 
