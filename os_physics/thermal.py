@@ -15,7 +15,7 @@ def _vector(values, n, name):
     return a
 
 
-def _grid(times, /, *, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
+def _grid(times, /, *, shape, spacing_m, k_W_mK=None, materials=None, generation_W_m3=0., faces=None,
           origin_m=(0., 0., 0.), frame="local", capacity_J_m3K=None, contacts=()):
     """Build a Cartesian finite-volume network, indexing x fastest."""
     if len(shape) != 3 or any(type(i) is not int or i < 1 for i in shape):
@@ -34,7 +34,13 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
         return _vector([values] * n if np.isscalar(values) else values, n, name)
 
     law = None
-    if isinstance(k_W_mK, dict):
+    if (materials is None) == (k_W_mK is None):
+        raise ValueError("choose grid materials or k_W_mK")
+    if materials is not None:
+        from ._grid_conductivity import GridMaterials
+        law = GridMaterials(materials, n, volume, times is not None)
+        k = np.ones(n)
+    elif isinstance(k_W_mK, dict):
         from ._grid_conductivity import GridConductivity
         law = GridConductivity(k_W_mK)
         k = np.ones(n)
@@ -232,6 +238,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             if exponential:
                 raise ValueError("mapped faces, radiation or grid conductivity tables require backward_euler for transients")
             series_allowed = False
+        if grid.get("materials") is not None:
+            solid_storage = [*law.storage, *solid_storage]
         if power_W is not None:
             p += _vector(power_W, len(p), "power_W")
         power_W = p
@@ -325,8 +333,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     lower = np.zeros(n)
     upper = np.full(n, np.inf)
     if law:
-        lower.fill(law.t[0])
-        upper.fill(law.t[-1])
+        law.bounds(lower, upper)
     transport_histories = []
     upstream, downstream, transport = [], [], []
     for stream in coolant_streams:
@@ -829,7 +836,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             ri, rj = contact["half_cell_K_W"]
             if law:
                 half = ri
-                ri, rj = half/law(temp[[i, j]])
+                ri, rj = half/law.pair(i, j, temp[[i, j]])
                 contact["half_cell_K_W"] = [float(ri), float(rj)]
             rate = flows[contact["link_index"]]
             contact.update(flow_W=float(rate), jump_K=float(rate*contact["resistance_K_W"]),
@@ -837,9 +844,10 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             if transient:
                 endpoints = np.array([[row[i], row[j]] for row in history[1:]])
                 if law:
-                    ri, rj = (half/law(endpoints)).T
+                    ri, rj = (half/law.pair(i, j, endpoints)).T
                 q = (endpoints[:, 0]-endpoints[:, 1])/(ri+rj+contact["resistance_K_W"])
                 contact.update(interval_end_W=q.tolist(),
+                               interval_end_jump_K=(q*contact["resistance_K_W"]).tolist(),
                                interval_end_face_K=(endpoints+q[:, None]*np.array([-ri, rj]).T).tolist())
         if grid_probes is not None:
             from ._grid_probes import observe

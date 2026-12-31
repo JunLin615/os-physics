@@ -1,0 +1,23 @@
+{
+  "kind": "thermal",
+  "metadata": {"source": "Synthetic two-material thermal contact"},
+  "grid": {
+    "shape": [2, 1, 1], "spacing_m": [0.01, 0.01, 0.01],
+    "materials": {
+      "plate": {
+        "nodes": [0], "density_kg_m3": 2000,
+        "k_W_mK": {"source": "Synthetic plate conductivity", "csv_text": "T_K,k_W_mK\n295,5\n305,15"},
+        "cp_J_kgK": {"source": "Synthetic plate heat capacity", "csv_text": "T_K,cp_J_kgK\n295,250\n305,750"}
+      },
+      "pad": {
+        "nodes": [1], "density_kg_m3": 1000,
+        "k_W_mK": {"source": "Synthetic pad conductivity", "csv_text": "T_K,k_W_mK\n290,10\n310,2"},
+        "cp_J_kgK": {"source": "Synthetic pad heat capacity", "csv_text": "T_K,cp_J_kgK\n298,1040\n310,800"}
+      }
+    },
+    "contacts": [[0, 1, 0.001]],
+    "faces": {"x+": {"temperature_K": 300}}
+  },
+  "initial_K": [300, 300], "times_s": [0, 1, 3, 5],
+  "extra_power_W": [[4, 0], [0, 0], [0, 3]], "path_energy": true
+}

@@ -348,6 +348,41 @@ cold center rise u satisfies u(1+u/10) = 4. The interface drop is 4 K at
 热量在开启路径记账后的 paths.fixed_face_J，均计入环境散热。合成板
 冷端中心温升 u 满足 u(1+u/10) = 4，8 W 时接触温差 4 K，核对离散方程。
 
+### Material partitions / 分区材料
+
+```sh
+os-physics --run-example thermal-materials --fields grid/conductivity,grid/contacts,intervals/2/paths
+```
+
+Choose `grid.materials` in place of `grid.k_W_mK`. Each named region gives
+a nonempty list of cell indices `nodes` (x fastest) and its own `k_W_mK`
+table as above. Cover every cell exactly once. For transients optionally
+supply a constant positive `density_kg_m3` and a `cp_J_kgK` table with
+source, csv_text and columns T_K or T_C and cp_J_kgK. Each cell mass is
+density times volume. The temperature must satisfy both local tables.
+Use zero constant capacity at these cells if supplying capacities for
+others. Material storage precedes explicit solid_storage in sorted name
+order. See grid.conductivity.materials for each storage_index. The same
+cell-center approximation and backward Euler restrictions apply.
+
+In the synthetic example, with rises p and b above 300 K, the integrated
+heat changes from the start are p + 0.05 p² and b − 0.01 b² J respectively.
+Reversing the heater moves the signed interface jump from +1.435 K in
+the first step to −0.870 K in the last. Compare `interval_end_jump_K`
+with the difference of the two reconstructed `interval_end_face_K` values.
+
+用 grid.materials 替代 grid.k_W_mK。具名分区分别给出非空的节点列表
+nodes（x 最快）和上述格式的 k_W_mK 表，全网格无重无漏。瞬态还可
+同时给正的常密度 density_kg_m3 和 cp_J_kgK 表，后者含 source 与
+csv_text，温度列 T_K 或 T_C，比热列 cp_J_kgK。质量取密度乘单元体积。
+中心温度需满足本地两表范围。若另给常热容数组，这些位置填零。
+材料储热组按名称排序，排在显式 solid_storage 之前，索引见
+grid.conductivity.materials 各区 storage_index。格心近似及后向欧拉限制同上。
+
+合成例两区相对 300 K 的温升为 p、b，累计储热分别为 p + 0.05 p²、
+b − 0.01 b² J。换侧加热后界面温跳从首步 +1.435 K 变为末步 −0.870 K。
+可对照 interval_end_jump_K 与 interval_end_face_K 两侧重建面温之差。
+
 ## Tabulated conductivity · 温度相关热导率表
 
 Run `os-physics examples/thermal-bar.json`. The optional bars array describes
