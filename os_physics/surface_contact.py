@@ -649,7 +649,7 @@ def _substeps(previous, relative, anchors, normals, params, area, count):
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
           report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
-          slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=(), joints=()):
+          slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=(), joints=(), contact_state=None):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     return _advance(**locals())
 
@@ -657,7 +657,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
 def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
           report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
-          slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=(), joints=(),
+          slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=(), joints=(), contact_state=None,
           *, start=0, stop=None, restart=None, accept=None):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if type(clip_normal) is not bool or (clip_normal and (rail is not None or slip_rule == "chord")):
@@ -755,6 +755,12 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         if clip_normal:
             first_corner = np.full(len(area), -1)
     cumulative = np.zeros(len(patches))
+    if contact_state is not None:
+        from ._remap import restore
+        if checkpoint is not None or rail is not None or slip_rule != "endpoint" or slip_substeps != 1:
+            raise ValueError("use endpoint fixed pairs for contact_state")
+        anchors, cumulative, timing["contact_transfer"] = restore(
+            contact_state, structure["frame"], positions, index, normals)
     if checkpoint is not None:
         from .contact_history import _checkpoint
         if (len(patches) != 1 or patches[0].get("interior_level") is None

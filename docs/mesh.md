@@ -5367,3 +5367,34 @@ No transfer of spatially varying initial state is implied.
 上例逐阶段增加均匀体力和功率密度，每个单元均分给四顶点，和重力、
 面载荷、光热叠加。10 毫米立方体共受 0.1 牛、0.5 瓦。按零起始阶段
 查看体载荷记录。重新剖分后仍按区域积分，不转移逐点初场。
+
+### Carry local heat and slip / 搬移局部热量与摩擦历史
+
+```python
+from copy import deepcopy
+from os_physics import bench, remesh
+a = bench.example(False)["assembly"]
+a["thermal"]["initial_K"]["hot"] = list(range(300,308))
+b = deepcopy(a)  # replace body meshes here, keep original initial_K as source
+r = remesh.solve(a, b, transfer="continue", solve_fields=True)
+print(r["previous_end_s"], r["transfer"]["hot"]["difference_J"])
+```
+
+For audited import_contact assemblies use transfer="initial" for the
+source initial field or "continue" for its final temperatures and friction
+memory. Keep both input initial_K entries identical. Inspect transferred_case.
+The rebuilt clock starts at zero. Fixed-pair endpoint steps re-equilibrate
+using nearest source anchors per pair, common normals and cumulative work
+per pair. Inspect contact_transfer distances in metres. This does not
+conserve local tractions. Constant volumetric capacities only, no fixed_K
+or extra tie storage. Intersect like-material tetrahedra, integrate affine
+temperature, adjust nodal interpolation to the cell mean and limit to
+source extrema, then average shared nodes by heat capacity. Compare
+intersection_J and assembled_J relative to reference_K. Shared vertices
+redistribute energy locally while conserving the body total.
+
+两案保留相同的原初温输入。通过几何、载荷与支点核对后，initial 搬移初温，
+continue 用原末温和接触历史重启，重建时钟从零计。限常体积热容，无定温
+与拉杆附加热容。按同材料四面体交体积分，修正插值均值并限幅，再按热容
+合并共用节点。体总热量守恒，单元间可再分配。摩擦锚点按同一对内最近样点
+搬移，保留每对累计功，在新网格重平衡，检查距离与力变化，不保证局部牵引守恒。

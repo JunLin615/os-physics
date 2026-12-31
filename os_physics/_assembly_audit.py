@@ -51,7 +51,7 @@ def _changes(a, b, path, intended, output):
         output[path] = dict(reference=a, rebuilt=b, intended=False)
 
 
-def audit(reference, rebuilt, tolerance_m, coverage_tolerance, solve_fields, intended):
+def audit(reference, rebuilt, tolerance_m, coverage_tolerance, solve_fields, intended, transfer=None):
     if not isinstance(intended, dict) or not all(isinstance(p, str) and p for p in intended):
         raise ValueError("give intended as changed paths mapped to new values")
     cases = dict(reference=reference, rebuilt=rebuilt)
@@ -95,10 +95,15 @@ def audit(reference, rebuilt, tolerance_m, coverage_tolerance, solve_fields, int
                for name in sorted(meshes["reference"].keys() | meshes["rebuilt"].keys())}
     geometry = all(r["within"] for body in volumes.values() for r in body.values())
     geometry = geometry and bool(patches) and all(row["within"] for row in patches)
+    if transfer:
+        unmapped = []
     within = geometry and not unmapped and not unused and all(c["intended"] for c in changes.values())
     result = dict(frame=frame, within=within, geometry_within=geometry, regions=volumes, patches=patches,
                   changes=changes, unused_intent=unused, unmapped_initial_K=unmapped,
                   tolerance_m=tolerance_m, coverage_tolerance=coverage_tolerance, solved=False)
-    if within and solve_fields:
+    if within and transfer:
+        from . import _remap
+        _remap.transfer(cases, meshes, transfer, result, solve_fields, coverage_tolerance)
+    elif within and solve_fields:
         result.update(fields={k: import_contact.solve(**v) for k, v in cases.items()}, solved=True)
     return result
