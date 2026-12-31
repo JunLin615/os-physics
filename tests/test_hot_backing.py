@@ -1,0 +1,41 @@
+import unittest
+
+import numpy as np
+
+from os_physics import examples, hot_etalon, etalon
+
+
+def example():
+    return examples.load("analysis/hot_backing")
+
+
+class Backing(unittest.TestCase):
+    def test_bow(self):
+        job = example()
+        row = hot_etalon.solve(**job)["steps"][0]
+        gradient = (row["trial_K"][1]-row["trial_K"][0])/2e-6
+        expected = -1e-5*gradient*((np.array([.25,1.25])*1e-6)**2+(.5e-6)**2)
+        np.testing.assert_allclose(row["rear_m"][0],expected,atol=1e-21)
+        self.assertLess(abs(row["cavity"]["imbalance_W"]),1e-14)
+        self.assertEqual(row["coverage"]["mapped"],2)
+        self.assertAlmostEqual((row["temperature_K"][0]-300)*.001,row["absorbed_W"]*.01,places=14)
+        job["spatial"]["backing"]["translation_m"][0] = -1e-6
+        with self.assertRaisesRegex(ValueError,"unmapped"):
+            hot_etalon.solve(**job)
+
+    def test_plane(self):
+        job = example()
+        job["spatial"].pop("backing")
+        cold = etalon.solve(**job["optics"])
+        r = complex(*cold["reflection"])
+        for z in (0.,125e-9):
+            job["spatial"]["rear_m"] = [[z,z]]
+            row = hot_etalon.solve(**job)["steps"][0]
+            load = r*np.exp(4j*np.pi*z/500e-9)
+            gain = .8/(1-.6*load)
+            self.assertAlmostEqual(row["absorbed_W"],cold["absorbed_W"]*abs(gain)**2,places=14)
+            self.assertAlmostEqual(row["cavity"]["reflected_W"],
+                                   cold["incident_W"]*abs(.8*load*gain-.6)**2,places=14)
+        job["spatial"]["cavity"]["max_rounds"] = 1
+        with self.assertRaisesRegex(ValueError,"unresolved external"):
+            hot_etalon.solve(**job)

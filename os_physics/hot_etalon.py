@@ -28,10 +28,17 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
     background = np.asarray(network.get("power_W",np.zeros_like(T)),float)
     if background.shape!=T.shape:
         raise ValueError("give one background power per node")
+    backing = cavity = None
     ids = []
     if spatial is not None:
-        if laminate is not None or set(spatial)-{"rear_m"}:
+        if laminate is not None or set(spatial)-{"rear_m","backing","cavity"}:
             raise ValueError("use spatial rear_m without the uniform laminate")
+        cavity = spatial.get("cavity")
+        if "backing" in spatial:
+            from ._etalon_backing import trace
+            if "rear_m" in spatial:
+                raise ValueError("choose backing or prescribed rear_m")
+            backing,coverage = trace(optics,**spatial["backing"])
         shape = np.asarray(optics["packet"]["plane"]["ex"]).shape[:2]
         rear = np.asarray(spatial.get("rear_m",np.zeros(shape)),float)
         if rear.shape!=shape or not np.isfinite(rear).all():
@@ -78,7 +85,10 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
             if spatial is None:
                 wave = etalon.solve(**dict(optics,layers=layers))
             else:
-                wave = etalon._solve(**dict(optics,layers=layers),rear_m=rear,nominal_m=nominal)
+                if backing is not None:
+                    rear,elastic = backing(guess-reference_K)
+                wave = etalon._solve(**dict(optics,layers=layers),rear_m=rear,nominal_m=nominal,
+                                     cavity=cavity)
             heat = [scale*layer["absorbed_W"] for layer in wave["layers"]]
             power = background.copy()
             if spatial is None:
@@ -106,6 +116,11 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                    reflection=wave["reflection"],transmission=wave["transmission"],
                    thermal=result,**powers)
         if spatial is not None:
+            if backing is not None:
+                row.update(backing=elastic,coverage=coverage)
+            if cavity is not None:
+                row["cavity"] = {k:(scale*v if k.endswith("_W") else v)
+                                 for k,v in wave["cavity"].items() if k!="reflected_xy_V_m"}
             row["front_m"] = (rear-(sum(np.asarray(a["thickness_m"]) for a in layers)-nominal)).tolist()
             row["rear_m"] = rear.tolist()
             row["optical_node_W"] = (power-background).tolist()

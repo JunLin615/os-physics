@@ -843,3 +843,48 @@ absorbed 1.482725 µJ. The two arms propagate 5 and 5.25 µm. Bright output
 翻转 y 和 Ey。关光时末次响应仍按原光包。正入射独立柱，忽略层内横向
 衍射、转向及整体弯曲，不能同时用均温层板。示例四分之一波长位移仅核
 相位。跨仓合成双臂补零仍未收敛，须另核采样与小斜率假设。
+
+### Elastic backing and external feedback / 弹性背板与外腔反馈
+
+```sh
+os-physics --run-example analysis/hot_backing --fields steps/0/rear_m,steps/0/cavity,steps/0/absorbed_W
+os-physics --example analysis/hot_backing > backing.json
+os-physics --analysis hot_etalon backing.json --fields steps/0/backing/stress_Pa
+```
+
+Use spatial.backing in place of rear_m. Add translation_m to the optical
+coordinates in metres to enter the structure frame, with parallel axes.
+Align the nominal rear of the stack with the selected flat exterior
+triangles. Each solid vertex takes the trial temperature at thermal_nodes
+minus reference_K. The solid solve includes the prescribed constraints
+and loads at every iteration. Sample total +z displacement at reference
+pixel centres with the solid's P1 or P2 shape functions. Do not add pose
+again. Partial coverage stops the solve with missing [y,x] indices.
+The backing supplies mechanics only. Assume index matching beyond the
+stack and account for thermal storage and lateral conduction in network.
+No film traction on the backing, lateral walkoff or large rotations.
+
+Optional spatial.cavity puts a lossless coupler distance_m upstream.
+Use the separated forward field (after forward_m) as illumination at
+that coupler. Stack coordinates still use the original reference plane.
+The external and internal reflection amplitudes are −amplitude and
++amplitude. Both transmissions are positive sqrt(1−amplitude²).
+Iterate complex fields with periodic scalar angular spectrum propagation
+in both directions. Require propagating bins and near-normal incidence.
+Stop on the field update norm divided by the launched norm. Refine
+max_rounds, tolerance, aperture and pitch independently. No padding.
+The ordinary powers refer to the stack, including recirculating incident
+power. cavity reports external incident and reflected power and balance
+after subtracting stack transmission and absorption. Its final unit field
+uses lab x,y components in input pixel order. The usual reverse request
+still describes reflection at the stack. Never add both reflected powers.
+
+合成背板采用二次四面体。光学坐标转米加 translation_m，轴平行，名义
+背面须落在指定外三角面上。逐热迭代按 thermal_nodes 绑定顶点温度，
+取参考像素处总位移 z 分量，不再叠加刚体位姿。未覆盖即列索引报错。
+忽略膜对背板的力、横向走离和大转角，背板光学按匹配介质，热容与热导
+另由热网提供。10 ms 时两点约 −15.593 和 −90.441 pm，可按自由热弯曲
+−α(dT/dz)(x²+y²)/2 核对。外腔用周期标量角谱往返，入射场指定在输入镜，
+内外反射振幅符号相反。15 轮后外部入射 10 mW、反射 2.84321 mW、吸收
+2.03580 mW。膜堆局部与外腔反射勿相加。仅近法向传播频点，未补零，
+此例不解决 #2619，也未做实测。

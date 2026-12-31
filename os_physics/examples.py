@@ -7,7 +7,7 @@ from .project import loads, run
 _ANALYSES = {
     "cad_reshape": "cad_reshape", "follower_remesh": "follower_remesh",
     "event_pulse": "event_pulse",
-    "hot_etalon": "hot_etalon",
+    "hot_etalon": "hot_etalon", "hot_backing": "hot_etalon",
     "etalon": "etalon",
     "follower_slip": "follower_solid", "chamber_loop": "thermal_loop",
     "return_ports": "return_ports",
