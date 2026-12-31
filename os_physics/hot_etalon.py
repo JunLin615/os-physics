@@ -30,6 +30,7 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
         raise ValueError("give one background power per node")
     backing = cavity = None
     ids = []
+    strain_axes = {}
     if spatial is not None:
         if laminate is not None or set(spatial)-{"rear_m","backing","cavity","lateral"}:
             raise ValueError("use spatial rear_m without the uniform laminate")
@@ -50,6 +51,14 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
         nominal = sum(layer["thickness_m"] for layer in optics["layers"])
     for link in coupling:
         if spatial is not None:
+            if "principal_per_strain" in link:
+                law = link["principal_per_strain"]
+                if (backing is None or lateral is None or not isinstance(law,dict)
+                        or set(law)!={"source","coefficient"} or not isinstance(law["source"],str)
+                        or not law["source"].strip() or (lateral.get("principal") is not None and
+                        (len(lateral["principal"])!=len(coupling) or lateral["principal"][len(ids)] is not None))):
+                    raise ValueError("strain axes require a backing, lateral propagation and one sourced law")
+                strain_axes[len(ids)] = law["source"],_finite(law["coefficient"],"principal slope")
             if "dn_per_strain" in link:
                 law = np.asarray(link["dn_per_strain"],float)
                 if backing is None or law.shape!=(3,) or not np.isfinite(law).all():
@@ -59,7 +68,7 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                 raise ValueError("plane stress needs a backing and physical Poisson ratio")
             i = np.asarray(link["nodes"])
             if (i.shape!=shape or i.dtype.kind not in "iu" or np.any(i<0) or np.any(i>=len(T))
-                    or set(link)-{"nodes","dn_per_K","dk_per_K","alpha_z_per_K","dn_per_strain","plane_stress_nu"}):
+                    or set(link)-{"nodes","dn_per_K","dk_per_K","alpha_z_per_K","dn_per_strain","plane_stress_nu","principal_per_strain"}):
                 raise ValueError("give valid pixel nodes and material slopes")
             ids.append(i)
             continue
@@ -108,8 +117,18 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                         if "dn_per_strain" in link:
                             dn = np.asarray(elastic["strain_xy"]) @ link["dn_per_strain"]
                             layer["n"] = (np.asarray(layer["n"])+dn).tolist()
+                propagation = lateral
+                if strain_axes:
+                    laws = list(lateral.get("principal") or [None]*len(layers))
+                    xx,yy,gamma = np.moveaxis(elastic["strain_xy"],-1,0)
+                    angle = .5*np.arctan2(gamma,xx-yy)
+                    for j,(source,slope) in strain_axes.items():
+                        split = slope*np.hypot(xx-yy,gamma)
+                        layers[j]["n"] = (np.asarray(layers[j]["n"])-split/2).tolist()
+                        laws[j] = dict(source=source,axis_rad=angle.tolist(),delta_n=split.tolist())
+                    propagation = dict(lateral,principal=laws)
                 wave = etalon._solve(**dict(optics,layers=layers),rear_m=rear,nominal_m=nominal,
-                                     cavity=cavity,lateral=lateral)
+                                     cavity=cavity,lateral=propagation)
             heat = [scale*layer["absorbed_W"] for layer in wave["layers"]]
             power = background.copy()
             if spatial is None:
@@ -135,6 +154,8 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
         row = dict(time_s=time,temperature_K=T.tolist(),trial_K=guess.tolist(),
                    mismatch_K=error,iterations=iteration,layer_W=heat,layers=layers,
                    thermal=result,**powers)
+        if strain_axes:
+            row["principal"] = laws
         if "reflection" in wave:
             row.update(reflection=wave["reflection"],transmission=wave["transmission"])
         else:

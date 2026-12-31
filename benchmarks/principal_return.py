@@ -10,7 +10,7 @@ def unpack(values):
     return a[...,0]+1j*a[...,1]
 
 
-def main():
+def main(vector_ports=False):
     packet = solve(source="synthetic circular",plane=dict(ex=[[[1,0]]],ey=[[[0,1]]],
         field_unit_v_m=1e7,wavelength_nm=500,dx_nm=1000,dy_nm=1000),
         origin_nm=[0,0],target_origin_nm=[-700,-700],shape=[8,8],
@@ -20,10 +20,10 @@ def main():
                          layers=[dict(n=1.5,thickness_m=5e-6)])
     job["steps"][0]["power_factor"] = 0
     job["coupling"] = [dict(nodes=np.zeros((8,8),int).tolist())]
-    law = dict(source="synthetic",axis_rad=0.,delta_n=0.,slope_xy=[[.16,0],[0,-.16]])
+    law = dict(source="synthetic",axis_rad=0.,delta_n=.05 if vector_ports else 0.,slope_xy=[[.16,0],[0,-.16]])
     for padding in (2,4,8):
         job["spatial"] = dict(lateral=dict(padding=padding,tolerance=1e-13,
-                                           max_rounds=150,slices=2,principal=[law]))
+                                           max_rounds=150,slices=2,vector_ports=vector_ports,principal=[law]))
         response = hot_etalon.solve(**job)["final_unit_response"]
         plane = response["waves"]["forward"]["plane"]
         incident = unpack([plane["ex"],plane["ey"]])
@@ -37,15 +37,19 @@ def main():
                 field = field[:,start:start+8,start:start+8]
             return field
 
-        forward = np.sqrt(.96)*incident
-        reflected = -.2*incident
+        indices = np.array([1.5,1.5+law["delta_n"]])[:,None,None]
+        rho = (indices-1)/(indices+1)
+        tau = np.sqrt(1-rho**2)
+        phase = np.exp(2j*np.pi*(indices-1.5)*10)
+        forward = tau*incident
+        reflected = -rho*incident
         transmitted = np.zeros_like(incident)
         for _ in range(14):
-            exit_field = travel(forward,1)
-            transmitted += np.sqrt(.96)*exit_field
-            back = travel(.2*exit_field,-1)
-            reflected += np.sqrt(.96)*back
-            forward = .2*back
+            exit_field = phase*travel(forward,1)
+            transmitted += tau*exit_field
+            back = phase*travel(rho*exit_field,-1)
+            reflected += tau*back
+            forward = rho*back
         errors = []
         for key,expected in (("reflected",reflected),("transmitted",transmitted)):
             actual = unpack(response[key+"_xy_V_m"])
@@ -56,3 +60,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    main(vector_ports=True)
