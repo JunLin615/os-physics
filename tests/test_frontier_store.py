@@ -155,3 +155,37 @@ class Storage(unittest.TestCase):
             db.execute("UPDATE study SET description=?,digest=?",(raw,store._digest(raw)))
         store.resume(self.path,revision="v1",budget=1)
         self.assertIsNone(store.recover(self.path,0,revision="v1")["environment"])
+
+    def test_shards(self):
+        a,b,c = [self.path.with_name(name) for name in "abc"]
+        store.advance(a,shard=[0,5],**self.spec)
+        store.advance(b,shard=[5,12],budget=1,**self.spec)
+        self.assertEqual(store.page(b)["rows"][0]["index"],5)
+        with self.assertRaisesRegex(ValueError,"complete"):
+            store.merge(self.path,[a,b])
+        store.resume(b,revision="v1")
+        with self.assertRaisesRegex(ValueError,"overlap"):
+            store.merge(self.path,[a,a,b])
+        store.advance(c,shard=[5,12],**dict(self.spec,source="other"))
+        with self.assertRaisesRegex(ValueError,"differ"):
+            store.merge(self.path,[a,c])
+        with self.assertRaises(ValueError):
+            store.screen(a)
+        self.assertFalse(self.path.exists())
+        with patch.object(study._Grid,"evaluate",side_effect=AssertionError):
+            store.merge(self.path,[b,a])
+            with self.assertRaises(FileExistsError):
+                store.merge(self.path,[a,b])
+        self.assertEqual(store.report(self.path),study.frontier(**self.job))
+        self.assertTrue(store.recover(self.path,5,revision="v1")["summary_verified"])
+
+    def test_broken_shard(self):
+        a = self.path.with_name("all")
+        store.advance(a,shard=[0,12],**self.spec)
+        db = sqlite3.connect(a)
+        self.addCleanup(db.close)
+        with db:
+            db.execute("DELETE FROM samples WHERE idx=11")
+        with self.assertRaisesRegex(ValueError,"checksum"):
+            store.merge(self.path,[a])
+        self.assertFalse(self.path.exists())
