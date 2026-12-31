@@ -4,7 +4,7 @@ from math import expm1
 import numpy as np
 
 
-def prepare(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, filled, clock, islands=()):
+def prepare(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, filled, clock, islands=(), moving=()):
     """Integrate parcels including their travel before spilling and after entering."""
     n = len(segments)
     bounds = np.cumsum([0.]+[s["volume_m3"] for s in segments])
@@ -15,18 +15,31 @@ def prepare(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, fi
     exposure = np.zeros(n)
     parcels = [[],[]]
     ports = np.zeros((2,n+1))
-    for i,col in enumerate(columns):
-        if full and i!=int(dv[0]<0):
-            continue
-        d = dv[i]
-        if full and i:
-            col = columns[0][::-1]
+    def paths():
+        for i,col in enumerate(columns):
+            if full and i!=int(dv[0]<0):
+                continue
+            d = dv[i]
+            if full and i:
+                col = columns[0][::-1]
+            if d>0:
+                ports[i,-1] = d*feeds[i]
+                col = [(d,feeds[i])]+col
+            yield i,col,d,-max(d,0.),lambda f:clock(i,f),None
+        for island,path in zip(islands,moving):
+            from scipy.optimize import brentq
+            d = path(dt)
+            def when(f):
+                if f == 0 or f == 1:
+                    return f*dt
+                return brentq(lambda t:path(t)/d-f,0.,dt)
+            yield 0,island[1],d,island[0],when,island
+
+    detached = []
+    for i,col,d,start,when,island in paths():
         points = bounds[-1]-bounds[::-1] if i else bounds
         cuts = np.unique(np.r_[points,points-d])
-        start = -max(d,0.)
-        if d>0:
-            ports[i,-1] = d*feeds[i]
-        for vol,temp in ([(d,feeds[i])] if d>0 else [])+col:
+        for vol,temp in col:
             stop = start+vol
             edges = [start,*cuts[(cuts>start)&(cuts<stop)],stop]
             start = stop
@@ -44,7 +57,7 @@ def prepare(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, fi
                             first,last = sorted(((a-x)/d,(b-x)/d))
                             if first>=1 or last<=0:
                                 continue
-                            elapsed = clock(i,min(last,1.))-clock(i,max(first,0.))
+                            elapsed = when(min(last,1.))-when(max(first,0.))
                         elif a<=x<b:
                             elapsed = dt
                         else:
@@ -56,13 +69,15 @@ def prepare(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, fi
                         heat[j] += .5*(hi-lo)*weight*cv*delta
                         exposure[j] += .5*(hi-lo)*weight*elapsed
                     mean += .5*weight*expr
-                if 0<=mid+d<points[-1]:
+                if island is not None:
+                    detached.append((island[1], float(hi-lo), mean))
+                elif 0<=mid+d<points[-1]:
                     parcels[i].append((float(hi-lo),mean))
                 else:
                     ports[1-i if full else i] -= (hi-lo)*mean
     # Both faces of an isolated horizontal slug see the same pressure.
     stationary = []
-    for start, part in islands:
+    for start, part in ([] if moving else islands):
         x = start
         for v, temp in part:
             for j, (a, b) in enumerate(zip(bounds, bounds[1:])):
@@ -86,6 +101,10 @@ def prepare(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, fi
         coeff = np.r_[solution,1.]
         for _, part in islands:
             part.clear()
+        for island,path in zip(islands,moving):
+            island[0] += path(dt)
+        for part,width,expr in detached:
+            part.append([width, float(expr@coeff)])
         for part, width, temp, delta in stationary:
             part.append([width, float(temp+delta@coeff)])
         liquid = [[(v,float(expr@coeff)) for v,expr in col] for col in parcels]

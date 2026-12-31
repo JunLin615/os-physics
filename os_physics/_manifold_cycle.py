@@ -93,7 +93,8 @@ def _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts
         return energy(columns[j])+cv*fsum(v*t for _, part in islands[j] for v,t in part)
     blocks,rhs,finish = zip(*[
         _line_wet.prepare(col,a["segments"],w,a["wall_capacity_J_K"],a["h_W_m2K"],
-                          cv,dt,flow,feeds,is_full,done,lambda i,f:clock(j,i,f),islands[j])
+                          cv,dt,flow,feeds,is_full,done,lambda i,f:clock(j,i,f),islands[j],
+                          trajectory.moving[j] if hasattr(trajectory,"moving") else ())
         for j,(a,col,w,flow,is_full,done) in enumerate(zip(lines,columns,walls,flows,through,filled))])
     x = _line_wet._couple(solid,state,k,dt,block_diag([csr_matrix(m) for m in blocks]),
                            np.concatenate(rhs)+deposit)
@@ -447,6 +448,10 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
                        rejected_J=loss-fsum(deposit),
                        system_error_J=work+state["input_J"]-gas-loss+fsum(deposit)
                                       -state["stored_J"]-liner-liquid-potential)
+        if mobile and "motion" in network:
+            stored = audit["branch_potential_J"]+audit["kinetic_change_J"]
+            row["mechanical_error_J"] -= stored
+            row["system_error_J"] -= stored
         rows.append(row)
         if journal:
             journal.append(dict(row,columns=columns,walls=walls))
