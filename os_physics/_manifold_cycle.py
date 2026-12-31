@@ -45,7 +45,7 @@ def _static_head(tank):
     tank["base_m"] = low/high*(tank["base_m"]+depth)-depth
 
 
-def _return_layer(tank,new,d,flux,dt,cv,stratify):
+def _return_layer(tank,new,d,flux,dt,cv,stratify,plume=None):
     """Advance tank advection first, then exchange at fixed post-stroke levels."""
     if "overturn_m3_s" not in tank:
         stratify(tank,new,d,flux,dt,cv)
@@ -57,7 +57,10 @@ def _return_layer(tank,new,d,flux,dt,cv,stratify):
     contrast = tank["upper_K"]-tank["lower_K"]
     rate = tank["overturn_m3_s"] if contrast<0 else 0.
     jet = max(-d, 0.)*tank.get("jet_entrainment", 0.)
-    if "jet_entrainment" in tank:
+    if plume is not None:
+        jet = plume
+        tank["jet_exchange_m3"] = jet
+    elif "jet_entrainment" in tank:
         tank["jet_exchange_m3"] = jet
     exchange = rate+tank.get("mix_W_K",0.)/cv
     change = contrast*expm1(-(dt*exchange+jet)*(1/lower+1/upper))
@@ -159,6 +162,9 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
             raise ValueError("use slugs or sealed cushions without gas_bypass or instant adjustment")
         if mobile:
             network = _manifold_slugs.initial(slugs,columns,capacities)
+            for port,tank in zip(network.get("same_port",[]),tanks):
+                if port and "lane_fraction" in port and "jet_entrainment" in tank:
+                    raise ValueError("lane momentum replaces jet_entrainment")
         else:
             network = _manifold_cushions.initial(cushions,columns,capacities)
             full = [a is None for a in cushions["ends"]]
@@ -405,8 +411,9 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
             if dual:
                 if not sealed and new <= a["expose_m3"]+1e-11*cap:
                     a["wet"] = False
+                plume = audit["plume_exchange_m3"][i] if i in audit.get("lane_tanks",[]) else None
                 mixing += _manifold_cushions.refill(a,out[i],new,feeds[i],(q-jet[i])/cv,dt,cv,
-                    meters[i]["gravity_out_J"],_return_layer,stratify)
+                    meters[i]["gravity_out_J"],_return_layer,stratify,plume)
             elif "lower_m3" in a:
                 mixing += _return_layer(a,new,d,q/cv,dt,cv,stratify)
             else:
@@ -451,7 +458,7 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
                                       -state["stored_J"]-liner-liquid-potential)
         if "jet_heat_J" in audit:
             # Nozzle kinetic energy is thermalized in the returning stream.
-            row["loss_error_J"] -= fsum(jet)
+            row["loss_error_J"] -= fsum(jet)+fsum(audit.get("suction_loss_J", []))
             row["rejected_J"] -= fsum(jet)
             row["thermal_error_J"] += fsum(jet)
             row["system_error_J"] += fsum(jet)
