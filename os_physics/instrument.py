@@ -47,6 +47,46 @@ def facets(packet, pick, frame):
                                 face=face,triangles=ids.tolist(),merged=len(x)-len(keep)))
 
 
+def heated_facets(packet, pick, *, mesh, thermal, mechanical, tolerance_m=1e-10):
+    """Solve a shared P2 thermal / P1 elastic mesh and verify the complete CAD skin."""
+    from collections import Counter
+    from itertools import combinations
+    from scipy.spatial import cKDTree
+    from . import quadratic_heat, solid, transfer
+
+    if mechanical.get("order",1)!=1 or not 0<=tolerance_m<np.inf:
+        raise ValueError("use linear displacement and finite nonnegative tolerance")
+    obs = facets(packet,pick,mechanical["frame"])
+    x = _xyz(mesh["nodes_m"],"mesh nodes")
+    dist,near = cKDTree(x).query(obs["points_m"],k=2)
+    ids = near[:,0]
+    if (np.any(dist[:,0]>tolerance_m) or np.any(dist[:,1]<=tolerance_m)
+            or len(set(ids))!=len(ids)):
+        raise ValueError("require a unique solid node per welded CAD vertex")
+    heat = quadratic_heat.solve(**mesh,**thermal)
+    faces = ids[obs["triangles"]]
+    boundary = Counter(tuple(sorted(f)) for c in mesh["tetrahedra"] for f in combinations(c,3))
+    if any(boundary[tuple(sorted(f))]!=1 for f in faces):
+        raise ValueError("CAD triangles must be exposed solid faces")
+    # Positive tetrahedra have outward normals pointing away from the opposite vertex.
+    wanted = {tuple(sorted(f)):f for f in faces}
+    for cell in np.asarray(mesh["tetrahedra"]).tolist():
+        for i,node in enumerate(cell):
+            face = wanted.get(tuple(sorted(cell[:i]+cell[i+1:])))
+            if face is not None:
+                a,b,c = x[face]
+                if np.cross(b-a,c-a)@(x[node]-a)>=0:
+                    raise ValueError("CAD normal points into solid")
+    field = solid.solve(**mesh,**mechanical,cell_mean_K=heat["moments"]["cell_mean_K"])
+    u = np.asarray(field["displacement_m"])[ids]
+    obs.update(nodes=ids.tolist(),points_m=x[ids].tolist())
+    obs["history"] = [dict(time_s=heat["history"][-1]["time_s"],
+        displacement_m=u.tolist(),temperature_K=np.asarray(heat["temperature_K"])[ids].tolist(),
+        **transfer._pose(x[ids],u))]
+    return dict(selection=dict(observation=obs,pick=pick,index=0),thermal=heat,solid=field,
+                max_vertex_error_m=float(dist[:,0].max()))
+
+
 def _register_facets(packet,pick,observation,tolerance_m):
     from scipy.spatial import cKDTree
 

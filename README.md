@@ -3565,3 +3565,30 @@ through Photonics, implicit film heating and an Optics camera.
 刚体变换另传。显示倍率 1 与 100 的相位一致。第二实例首点残差高度
 282.20 nm，10 ms 末吸收 191.28 µW，移除 682.69 µW，透射阵列收集
 1.091 mW。核对有限网格和限带损失，见 #2619。未作实测。
+
+### Thermoelastic pupils / 热弹性光瞳
+
+Run `python benchmarks/heated_pupil.py` with the above optional engines
+(Photonics here at 40abf686155d42cc640b774d60850a10831d26e7).
+instrument.heated_facets takes common nodes_m, tetrahedra and material_ids
+in mesh, quadratic_heat inputs in thermal, and P1 solid inputs in mechanical.
+The final heat increment's cell means drive elasticity. The selected skin
+must have matching outward boundary triangles. Node IDs now index the solid.
+Render at reference positions for fixed material sampling. Interpolate
+vertex temperatures linearly on each triangle. Transport rigid pose separately.
+
+With projected=True, export.residual_aperture checks transverse registration
+and returns nominal sag and local incidence cosine. On each front-facing
+facet, subtract the nominal path and apply −4π cos(i) times the residual
+normal displacement divided by wavelength. Supply the visible hit for each
+parallel ray along −u×v. This first-order scalar phase assumes perfect
+reimaging of the nominal pupil, without vignetting, polarization rotation,
+redistribution or diffraction between conjugate pupils. Check mesh and pitch.
+
+双圆柱合成热流 1000、2000 W/m²。底面固定并向 300 K 热浴散热。
+二次热单元末态均温增量驱动一次实体，曲面逐片核对外法向与边界，
+节点号为实体索引。零显示倍率按原材料点取样，顶点温度线性插值。
+两面各跨两片，中心温度解析值 301.25、302.5 K。去刚体与标称面形后
+按局部法向残差和入射余弦叠加相位，刚体另传。理想共轭光瞳中继，
+未算片间衍射、遮挡或偏振旋转。再经 Photonics、热膜与 Optics，
+透射阵列收集约 1.090616 mW。非实测，有限网格误差见 #2619。

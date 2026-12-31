@@ -12,7 +12,7 @@ from os_physics import export, instrument, port_cameras, transfer
 from port_cameras import build
 
 
-def scene():
+def scene(*, picks_only=False):
     design = dict(schema="os-mech/design/1",units="mm",result="drum",features=[
         dict(id="drum",op="cylinder",origin=[0,0,0],radius=10,height=6)])
     assembly = Assembly(dict(schema="os-mech/assembly/1",units="mm",parts=dict(unit=design),
@@ -23,6 +23,9 @@ def scene():
     for i,item in enumerate(packet["instances"]):
         face = next(f for f in item["faces"] if f["type"]=="cylinder")
         p = pick(assembly,packet,instance=item["id"],triangle=face["first_triangle"],weights=[1/3]*3)
+        if picks_only:
+            selections.append(dict(pick=p))
+            continue
         obs = instrument.facets(packet,p,"bench")
         x = np.array(obs["points_m"])
         d = np.zeros_like(x)
