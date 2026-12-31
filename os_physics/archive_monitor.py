@@ -45,7 +45,7 @@ def _contact(stack, path, frame, offset, gap):
             if previous is not None and (gap is None or t-last <= gap):
                 yield last+offset, t+offset, previous, fields, sum(row["slip_work_J"])
             previous, last = fields, t
-    return intervals(), info, np.asarray(model["nodes_m"]), surfaces, case["metadata"]["observations"]
+    return (intervals(), info, np.asarray(model["nodes_m"]), surfaces, case["metadata"]["observations"]), case
 
 
 def _overlaps(streams):
@@ -232,7 +232,7 @@ def _tail(gates,dwell):
 
 
 def expose(path, *, translation=None, rotation=None, stage=None, partition=None, detector, windows_s, near, far, pivot_m=(0,0,0),
-           offset_s=0., max_gap_s=None, opaque=None, observed=None, keep_knots=True, trajectory=False, knot_sink=None):
+           offset_s=0., max_gap_s=None, opaque=None, observed=None, keep_knots=True, trajectory=False, knot_sink=None, identity_paths=None):
     """Trace at every common knot and shutter edge. Never bridge missing time."""
     if knot_sink is not None and trajectory!="bounds":
         raise ValueError("stream bounded trajectories only")
@@ -259,7 +259,7 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                 yield min(w[0] for w in windows_s),max(w[1] for w in windows_s),np.zeros(3),np.zeros(3)
             shift,spin = zero(),zero()
         else:
-            source = _contact(stack,path,frame,hc._number(offset_s),max_gap_s)
+            source,case = _contact(stack,path,frame,hc._number(offset_s),max_gap_s)
             if stage is None:
                 if translation is None or rotation is None:
                     raise ValueError("give both base clocks or one moving stage")
@@ -283,7 +283,15 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                 g["covered_s"] += hi-lo
                 g["slip_J"] += p[4]*(hi-lo)/(p[1]-p[0])
                 if not g["gap"] or ("samples" in g and trajectory=="bounds"):
-                    reset = disconnected
+                    # Integrate to the left limit, then start the next
+                    # piece at its own right limit. No bridge across a jump.
+                    base_jump = (not disconnected and "last" in g and any(
+                        not np.array_equal(hc._value(x,lo),old)
+                        for x,old in zip((q,r),g["last"])))
+                    g["last"] = [hc._value(x,hi) for x in (q,r)]
+                    if base_jump and keep_knots:
+                        g.setdefault("base_jumps_s",[]).append(lo)
+                    reset = disconnected or base_jump
                     if len(p)>5:
                         xyz,surfaces,observations = p[6]
                         reset |= "edit" in g and p[5]!=g["edit"]
@@ -292,7 +300,7 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                         if t not in cache:
                             cache[t] = _endpoint(t,_sample(t,p,q,r,pivot),xyz,surfaces,
                                                  observations,labels,detector)
-                        if reset and not disconnected and t==lo and (keep_knots or knot_sink is None):
+                        if reset and len(p)>5 and not disconnected and t==lo and (keep_knots or knot_sink is None):
                             g.setdefault("jumps",[]).append(dict(time_s=t,index=p[5],
                                 before_K=g["previous"]["temperature"].tolist(),
                                 after_K=cache[t][0]["temperature"].tolist()))
@@ -305,27 +313,27 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                             if all(p["status"]=="hit" for p in planes):
                                 diff = np.subtract(planes[1]["shift_m"],planes[0]["shift_m"])
                                 angle = np.arctan2(diff,detector["baseline_m"]).tolist()
+                            g.setdefault("first",t)
+                            known = (g["count"]==1 or t==g.get("sample_time") or
+                                     (not (disconnected and t==lo) and angle is not None
+                                      and not g.get("missing")))
+                            g["sample_time"] = t
+                            g["missing"] = angle is None
+                            g["weak"] = g.get("weak",False) or angle is None
                             if knot_sink is not None:
-                                g.setdefault("first",t)
-                                if angle is None:
-                                    raise ValueError("missing contact signal in bounded trajectory")
-                                knot_sink(t,angle,g["count"]==1 or not (disconnected and t==lo))
-                                continue
-                            if g["samples"]:
-                                g["known"].append(not (disconnected and t==lo))
-                            g["samples"].append(angle)
-                    # A zero-duration base reset cannot be joined by interpolation.
-                    for stream, index in ((q,0),(r,1)):
-                        value = hc._value(stream,lo)
-                        if not disconnected and "last" in g and not np.array_equal(value,g["last"][index]):
-                            g["gap"] = g["base_reset"] = True
-                    g["last"] = [hc._value(x,hi) for x in (q,r)]
+                                knot_sink(t,angle,known)
+                            else:
+                                if g["samples"]:
+                                    g["known"].append(known)
+                                g["samples"].append(angle)
     rows = []
     for g, window in zip(gates, windows_s):
         complete = not g["gap"] and g["cursor"] == g["end_s"]
         row = dict(window_s=window,complete=complete,covered_s=g["covered_s"],
                    covered_slip_J=g["slip_J"],reading_rad=None)
         if complete:
+            if "base_jumps_s" in g:
+                row["base_jumps_s"] = g["base_jumps_s"]
             row.update(_read(g,detector["baseline_m"]))
             if "edit" in g:
                 row.update(end_index=g["edit"],edits=g.get("jumps",[]))
@@ -333,18 +341,37 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                 row["knots_s"] = g["times"]
         rows.append(row)
     result = dict(contact=info,translation=pos,rotation=rot,exposures=rows)
+    if identity_paths is not None:
+        if partition is not None or not isinstance(identity_paths,dict) or not identity_paths:
+            raise ValueError("give named physical input paths for a contact case")
+        witness = {}
+        for name,route in identity_paths.items():
+            if not isinstance(route,list) or not route:
+                raise ValueError("give a nonempty key/index path per physical input")
+            value = case
+            for key in route:
+                if isinstance(value,dict) and isinstance(key,str) and key in value:
+                    value = value[key]
+                elif isinstance(value,list) and type(key)==int and 0<=key<len(value):
+                    value = value[key]
+                else:
+                    raise ValueError(f"missing physical input {name}")
+            if value is None:
+                raise ValueError(f"missing physical input {name}")
+            witness[name] = dict(path=route,value=value)
+        result["identity_inputs"] = witness
     if knot_sink is not None:
         g = gates[-1]
-        if (g.get("first")!=g["start_s"] or g["cursor"]!=g["end_s"] or g.get("base_reset")):
-            raise ValueError("need contact span endpoints without base resets")
-        result["trajectory"] = dict(complete=not g["gap"])
+        if (g.get("first")!=g["start_s"] or g["cursor"]!=g["end_s"]):
+            raise ValueError("need contact span endpoints")
+        result["trajectory"] = dict(complete=not g["gap"] and not g.get("weak"))
     elif trajectory:
         g = gates[-1]
         valid = (not g["gap"] and g["cursor"]==g["end_s"]
                  and None not in g["samples"])
         result["trajectory"] = dict(complete=valid,times_s=g["times"],reading_rad=g["samples"])
         if (trajectory=="bounds" and g["times"] and g["times"][0]==g["start_s"]
-                and g["cursor"]==g["end_s"] and None not in g["samples"] and not g.get("base_reset")):
+                and g["cursor"]==g["end_s"]):
             result["trajectory"].update(known=g["known"],bounded=True)
     if observed is not None:
         result["validation"] = _check(rows,observed,detector)
@@ -471,6 +498,9 @@ def refinement(*, levels, **study):
             if (left.get("physical_id")!=right.get("physical_id") or
                     left["probability"]!=right["probability"]):
                 raise ValueError("match draw order and weights")
+            if any(left["designs"][k].get("identity_inputs")!=right["designs"][k].get("identity_inputs")
+                   for k in a["risk"]):
+                raise ValueError("match archived physical inputs across levels")
             def change(x,y):
                 if "delta_rad" not in x or "delta_rad" not in y:
                     return None

@@ -171,3 +171,30 @@ class Monitor(unittest.TestCase):
             keep_knots=False,knot_sink=lambda *args: rows.append(args))
         self.assertFalse(result["trajectory"]["complete"])
         self.assertEqual([r[0] for r in rows if not r[2]],[8.5])
+
+    def test_split_base_and_weak_signal(self):
+        # Two adjoining archives have distinct one-sided poses at t=6.
+        first = self.channel("rad",[[0,0,0]]*2)
+        parts = []
+        header = Path(first["path"]).read_text().splitlines()[0]
+        for i in range(2):
+            p = self.path/f"part-{i}.jsonl"
+            p.write_text(header+"\n"+"".join(json.dumps(dict(time_s=t,base=[0,0,i*1e-5]))
+                         +"\n" for t in (1+5*i,6+5*i)))
+            parts.append(dict(path=str(p)))
+        self.job["rotation"] = dict(parts=parts,unit="rad",field="base",site="foot")
+        self.job.update(trajectory="bounds",identity_paths=dict(h=["thermal","baths",0,"conductance_W_m2K"]))
+        r = archive_monitor.expose(self.mount,**self.job)
+        gate = r["exposures"][0]
+        self.assertEqual(gate["base_jumps_s"],[6])
+        self.assertEqual(gate["knots_s"],[1,3,6,6,11])
+        np.testing.assert_allclose(gate["base_reading_rad"],[-5e-6,0],atol=1e-14)
+        self.assertGreater(r["identity_inputs"]["h"]["value"],0)
+        self.job["translation"] = self.channel("m",[[0,0,0],[0,.1,0],[0,0,0]])
+        mem = archive_monitor.expose(self.mount,**self.job)["trajectory"]
+        rows = []
+        archive_monitor.expose(self.mount,**self.job,knot_sink=lambda *args:rows.append(args))
+        self.assertEqual(mem["reading_rad"],[v for t,v,k in rows])
+        self.assertEqual(mem["known"],[k for t,v,k in rows[1:]])
+        self.assertIsNone(rows[2][1])
+        self.assertEqual(mem["known"][-3:],[False,True,False])
