@@ -137,3 +137,53 @@ class Transverse(unittest.TestCase):
         job["travel_m"] = [[0]]*2
         events = solve(job)["motion"]["rail_events"]
         self.assertEqual([e["event"] for e in events], ["exit", "exit", "entry", "entry"])
+
+    def paired(self, x, y):
+        job = self.cone_case(0.)
+        stage = job["stages"][0]
+        for pad in stage["pads"].values():
+            del pad["lock"]
+        stage["loads"] = [dict(point_m=stage["centre_m"], force_N=[x, y, 0])]
+        job["travel_m"] = [[0]]*2
+        spec = dict(stage="X", point_m=stage["centre_m"], static_N=5., kinetic_N=np.sqrt(2))
+        job["motion"].update(velocity_m_s=[[0]]*2, brakes=dict(
+            x=dict(spec, direction=[1, 0, 0]), y=dict(spec, direction=[0, 1, 0])),
+            brake_pairs=[["x", "y"]])
+        return job
+
+    def test_planar_stick(self):
+        job = self.paired(3., 4.)
+        row = solve(job)["motion"]["samples"][-1]
+        pair = row["brake_pairs"][0]
+        self.assertTrue(pair["sticking"])
+        self.assertAlmostEqual(pair["static_fraction"], 1.)
+        np.testing.assert_allclose(pair["force_N"], [-3., -4., 0.])
+        self.assertEqual(row["loss_J"], 0.)
+        job["motion"]["brakes"]["y"]["direction"] = [1., 0., 0.]
+        with self.assertRaisesRegex(ValueError, "orthogonal"):
+            solve(job)
+
+    def test_planar_release(self):
+        job = self.paired(3., 4.5)
+        result = solve(job)["motion"]
+        row = result["samples"][-1]
+        pair = row["brake_pairs"][0]
+        self.assertFalse(pair["sticking"])
+        self.assertTrue(row["brakes"]["x"]["sticking"])
+        np.testing.assert_allclose(pair["force_N"], [-3., -1., 0.])
+        dy = 3.5/1e7*(1-np.cos(np.sqrt(1e7)*.0005))
+        self.assertAlmostEqual(row["loss_J"], dy, places=15)
+        self.assertLess(abs(result["imbalance_J"]), 1e-14)
+
+    def test_thermal_planar_release(self):
+        job = self.paired(0., 4.)
+        motion = job["motion"]
+        motion["servos"] = dict(x=dict(point_m=[0, 0, .015], stage="X", kp_N_m=6e6,
+                                       kd_Ns_m=0., limit_N=10., encoder_m_K=-1e-6))
+        motion["thermal"]["baths"] = dict(hot=dict(temperature_K=302., conductance_W_K=1.))
+        # Y carries 4 N so X reaches the disk at 3 N. Y is released first.
+        result = solve(job)["motion"]
+        event = result["events"][0]
+        self.assertEqual((event["event"], event["brake"]), ("breakaway", "y"))
+        self.assertAlmostEqual(event["time_s"], -.001*np.log(.75), places=11)
+        self.assertLess(abs(result["imbalance_J"]), 1e-14)

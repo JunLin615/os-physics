@@ -736,3 +736,35 @@ after a restart at 0.25 ms. Fractional delays and clock jitter are omitted.
 instantaneous_request_N。伺服功与电机发热采用实际力。重启保留
 时钟和按伺服名排序的命令队列。合成算例 6 N 指令在 0.4 ms 超过
 3 N 锁止限值，0.25 ms 重启也一致。未模拟分数周期延迟或时钟抖动。
+
+### Paired planar brakes / 二维制动静锁
+
+~~~python
+from os_physics import examples, solve
+job = examples.load("stage_motion")
+common = dict(stage="X", point_m=[0, 0, .015], static_N=5., kinetic_N=2.)
+job["motion"].update(brakes=dict(x=dict(common, direction=[1, 0, 0]),
+                                 y=dict(common, direction=[0, 1, 0])),
+                     brake_pairs=[["x", "y"]])
+print(solve(job)["motion"]["samples"][-1]["brake_pairs"])
+~~~
+
+Each disjoint pair acts at one point on one stage along orthogonal axes.
+Give both brakes the same pair capacities. Both stick within a shared
+static_N disk. On overload, release the larger component first (first
+listed on a tie), then solve again. Each sliding element opposes its own
+motion with kinetic_N/√2, the inscribed square law. A stationary element
+may still hold within the remaining static chord. This directional model
+represents a two-element brake with fixed capacities. Pad normal load
+does not set them. Each pair reports its resultant force_N in bench
+coordinates, static_fraction and joint sticking state. Individual losses
+remain under brakes. Synthetic tests hold 3 N and 4 N simultaneously with
+a 5 N rating. Increasing the second load to 4.5 N releases that axis.
+
+每对制动器在同一台同一点沿正交方向作用，不可重复配对。两者填同一
+组额定力。合力在 static_N 圆盘内可同时静锁，超限先释放绝对分量较大
+的一轴（相等按配对顺序），再解平衡。滑动轴按内接正方形模型以
+kinetic_N/√2 反向阻滑，另一轴仍可在静力圆剩余弦长内保持。此双元件
+方向性模型使用固定额定力，与垫正压力无关。brake_pairs 报实验台坐标
+合力、静力额度占比和联合锁止状态。耗散仍按各 brakes 分列。合成对照
+额定 5 N 时可同时承受 3 N、4 N，第二轴增至 4.5 N 时该轴释放。
