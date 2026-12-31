@@ -318,9 +318,8 @@ def solve(
     steps = []
     invalid_s = state.get("invalid_since_s")
     if readout is not None:
-        if preload is None:
-            raise ValueError("readout needs a tagged preload")
-        initial_face = np.asarray(preload["displacement_m"]) + (u + shift).reshape(x.shape)
+        offset = 0.0 if preload is None else np.asarray(preload["displacement_m"])
+        initial_face = offset + (u + shift).reshape(x.shape)
         history = [dict(time_s=time,temperature_K=T.tolist(),structure=dict(displacement_m=initial_face))]
     for segment in segments:
         if set(segment) - {"dt_s", "fixed", "loads_N", "base_m_s2", "angular_rad_s2", "power_W"}:
@@ -412,9 +411,10 @@ def solve(
                 invalid_s = start_s
             if invalid_s is None and not sampled["branch"]["within"]:
                 invalid_s = time
+        if preload is not None or readout is not None:
             result["invalid_since_s"] = invalid_s
         if readout is not None:
-            d = np.asarray(preload["displacement_m"]) + (u + shift).reshape(x.shape)
+            d = offset + (u + shift).reshape(x.shape)
             history.append(dict(time_s=time,temperature_K=T.tolist(),structure=dict(displacement_m=d)))
         steps.append(result)
     state = dict(
@@ -428,6 +428,7 @@ def solve(
     output = dict(frame=frame, mass_kg=mass, steps=steps)
     if preload is not None:
         state["invalid_since_s"] = invalid_s
+    if preload is not None or readout is not None:
         output["invalid_since_s"] = invalid_s
     if readout is not None and invalid_s is None:
         from ._tag_pose import observe

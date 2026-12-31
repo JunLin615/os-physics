@@ -268,3 +268,15 @@ original dense solver.
 可用 segment_store。省略选项保持原路径。合成 64×4×4 一次悬臂梁，
 长 1 m、正方边长 0.1 m、杨氏模量 1 MPa、泊松比零、密度 1000 kg/m³，
 夹固 x− 端，首两频约 0.532、0.561 Hz，均高于梁理论 0.511 Hz（#2630）。
+
+### Observe a released part / 卸载件面形
+
+Without preload, supply readout.surfaces as pairs of [body, tag] and
+global node triangles, and readout.observations as named face and datum
+labels. Both use the structure frame. The initial displacement and
+inertial motion already include any elastic release. No preload is added.
+invalid_since_s is null as there are no tagged preload branches to test.
+
+无预载时也可给 readout，surfaces 逐项给 [体名,面名] 和全局三角节点，
+observations 按名给 face 与 datum。按结构系输出入口和段末惯性位移，
+含初始弹性位移，不再叠加预载。无预载分支可检查，失效时间为空。
