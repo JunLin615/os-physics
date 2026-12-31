@@ -1,4 +1,6 @@
 """Resolve lens patches on every mesh, then use the assembly heat balance."""
+from copy import deepcopy
+
 import numpy as np
 
 from . import assembly
@@ -73,19 +75,21 @@ def evaluate(case, patches, *, sources, baths, order=1, **options):
 
 def _intercept(solid, surfaces, previous, *, stage, port, targets, origin_m, frame,
                max_hits, samples=1, geometry="reference"):
-    """Deposit one grid port on opaque facets at the beginning of a run."""
+    """Resolve a fixed or coupled grid port on opaque facets."""
     from .instrument import solid_stop
 
-    if (frame != solid["frame"] or geometry not in ("reference", "previous")
+    if (frame != solid["frame"] or geometry not in ("reference", "previous", "coupled")
             or not isinstance(targets, dict) or not targets
             or not isinstance(stage.get("source"), str) or not stage["source"].strip()):
         raise ValueError("check solid_stop frame, geometry, targets and grid source")
-    moved = None
+    motion = {}
     if geometry == "previous":
         if previous is None or any(previous["case"]["structure"][key] != solid[key]
                                    for key in ("nodes_m", "tetrahedra", "material_ids")):
             raise ValueError("previous geometry needs remesh_from on the same mesh")
-        moved = previous["contact"]["history"][-1]["structure"]["displacement_m"]
+        old = previous["contact"]["history"][-1]["structure"]
+        motion.update(displacement_m=old["displacement_m"], mid_edges=old["mid_edges"],
+                      mid_displacement_m=old["mid_displacement_m"])
     faces, absorption, names = [], [], []
     for patch, value in targets.items():
         if patch not in surfaces or type(value) not in (int, float) or not 0 <= value <= 1:
@@ -94,9 +98,13 @@ def _intercept(solid, surfaces, previous, *, stage, port, targets, origin_m, fra
         faces.extend(ids)
         absorption.extend([value]*len(ids))
         names.extend([patch]*len(ids))
-    stop = solid_stop(stage, port, nodes_m=solid["nodes_m"], faces=faces,
-                      absorptance=absorption, origin_m=origin_m, frame=frame,
-                      max_hits=max_hits, samples=samples, displacement_m=moved)
+    spec = dict(stage=stage, port=port, faces=faces, absorptance=absorption,
+                origin_m=origin_m, frame=frame, max_hits=max_hits, samples=samples)
+    if geometry == "coupled":
+        if solid["order"] != 2:
+            raise ValueError("coupled solid_stop requires P2 heat and displacement")
+        return dict(spec, patches=names)
+    stop = solid_stop(nodes_m=solid["nodes_m"], **spec, **motion)
     stop.update(geometry=geometry, faces=faces, patches=names)
     return stop
 
@@ -157,6 +165,10 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
     for name, spec in sources.items():
         if set(spec) == {"solid_stop"}:
             report = _intercept(params["structure"], surfaces, remesh_from, **spec["solid_stop"])
+            if spec["solid_stop"].get("geometry") == "coupled":
+                for step in params["steps"]:
+                    step.setdefault("solid_stops", {})[name] = deepcopy(report)
+                continue
             stops[name] = report
             for flux in report["fluxes"]:
                 fluxes.append(flux)
@@ -210,9 +222,9 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         heat["fluxes"] = fluxes
         params["relaxation"] = 1.
     resolved = dict(kind="surface_contact", **params, metadata=dict(sources=sources))
-    if stops:
-        from copy import deepcopy
+    if stops or "solid_stops" in params["steps"][0]:
         resolved["metadata"]["sources"] = deepcopy(sources)
+    if stops:
         resolved["metadata"]["solid_stops"] = stops
     ledger = None
     if remesh_from is not None:

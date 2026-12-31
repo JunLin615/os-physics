@@ -1088,8 +1088,12 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
     fluid = restart.get("coolant_streams") if restart else None
     for step_id in range(start, len(steps) if stop is None else stop):
         step = steps[step_id]
-        if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W", "prescribed_m", "shortening_m", "windows"}:
-            raise ValueError("step allows loads_N, support_m, rotation_rad, prescribed_m, shortening_m, windows and extra_power_W")
+        if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W", "prescribed_m", "shortening_m", "windows", "solid_stops"}:
+            raise ValueError("step allows loads_N, support_m, rotation_rad, prescribed_m, shortening_m, windows, solid_stops and extra_power_W")
+        if "solid_stops" in step:
+            if not quadratic:
+                raise ValueError("coupled solid_stops require P2 heat and displacement")
+            trace_stops = p2.stop_load(structure, x, edges, step["solid_stops"])
         if ties:
             links.set_shortening(step.get("shortening_m", [0.]*len(ties)))
         elif "shortening_m" in step:
@@ -1271,6 +1275,9 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 if departing is not None:
                     friction += lost_heat/dt
                 source = extra + friction
+            if "solid_stops" in step:
+                incident, stops = trace_stops(u)
+                source = source + incident
             if "windows" in step:
                 illuminated = {}
                 moved = x + u.reshape(x.shape)
@@ -1306,6 +1313,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 heat.update(friction_nodal_W=friction.tolist(), friction_external_W=float(external @ work/dt))
             if "windows" in step:
                 heat["windows"] = illuminated
+            if "solid_stops" in step:
+                heat["solid_stops"] = stops
             mismatch = float(np.max(abs(target-temperature)))
             trace.append(mismatch)
             if mismatch <= tolerance_K:
