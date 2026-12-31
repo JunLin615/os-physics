@@ -926,3 +926,34 @@ a,b = [r["hops"][1]["hits"][0]["jones_xyz"] for r in (rotated,direct)]
 print(np.max(np.abs(np.subtract(a,b))))
 np.testing.assert_allclose(a,b,atol=1e-12,rtol=0)
 ```
+
+### Coherent recombination / 相干合束
+
+Continue the preceding two-path calculation, now treating the two launches
+as simultaneous phase-locked inputs to a lossless coupler.
+
+```python
+inputs = [r["hops"][1]["hits"][0] for r in (rotated, direct)]
+q = 2**-.5
+for delta in (0., 133e-9, 266e-9):
+    result = instrument.combine(inputs, source="synthetic matched paths",
+        wavelength_m=532e-9, optical_offsets_m=[0, delta],
+        unitary=[[[q,0],[q,0]],[[q,0],[-q,0]]])
+    print([p["incident_W"] for p in result["ports"]], result["balance_error_W"])
+```
+
+Use the Jones hits as incident fields at separate matched mode ports
+before detection. Do not count the original detector energies again.
+Align propagation axes and spatial modes externally. Supply residual
+optical path lengths in m, including propagation absent from the input
+Jones phases. The convention is exp(+i 2π L/λ). The polarization-neutral
+unitary matrix uses output rows and input columns of real/imaginary pairs.
+The output fields use the same normalized convention. A zero-power port
+has null polarization. Near a null the normalized phase is unreliable.
+This operation is monochromatic and excludes feedback and partial coherence.
+
+延用上例两条路径，假设同时相锁、空间模式匹配、传播轴对齐，取探测前入射场，
+不重复计原探测能量。补充输入复场尚未计入的光程，矩阵按输出行、输入列给
+实虚对，偏振无关且无损。两路各 1.624980 W，光程差 0、133、266 nm 时
+首端为 3.249959、1.624980、约 0 W，次端互补，合计误差小于 1e−15 W。
+零功率端无偏振，近暗端归一相位不可靠。单色，不含反馈或部分相干。

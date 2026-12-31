@@ -442,3 +442,44 @@ def filmports_grid(observation, packets, *, source, temperature_K):
                    channels={pol: [[cell[i][j][j]+cell[i][1-j][j] for cell in row]
                                    for row in grid] for i, pol in enumerate(("s", "p"))})
     return pair
+
+
+def combine(hits, *, source, wavelength_m, optical_offsets_m, unitary):
+    """Combine matched coherent Jones ports with a polarization-neutral scattering matrix."""
+    from ._instrument_jones import initial
+
+    n = len(hits)
+    if (n < 2 or not isinstance(source, str) or not source.strip()
+            or type(wavelength_m) not in (float, int) or not 0 < wavelength_m < np.inf):
+        raise ValueError("provide coherent source, wavelength_m and two or more input ports")
+    offsets = np.asarray(optical_offsets_m, float)
+    pairs = np.asarray(unitary, float)
+    if (offsets.shape != (n,) or not np.isfinite(offsets).all()
+            or pairs.shape != (n, n, 2) or not np.isfinite(pairs).all()):
+        raise ValueError("give optical offsets and a square matrix of real/imaginary pairs")
+    matrix = pairs[..., 0]+1j*pairs[..., 1]
+    if not np.allclose(matrix.conj().T @ matrix, np.eye(n), rtol=0, atol=1e-10):
+        raise ValueError("provide a unitary matrix including all output ports")
+    if any(h.get("jones_xyz") is None or "coherency_xyz" in h for h in hits):
+        raise ValueError("use pure jones_xyz inputs with known relative phases")
+    directions = np.asarray([h["incident_direction"] for h in hits], float)
+    watts = np.asarray([h["incident_W"] for h in hits], float)
+    if (directions.shape != (n, 3) or not np.isfinite(directions).all()
+            or abs(np.linalg.norm(directions[0])-1) > 1e-10
+            or not np.allclose(directions, directions[0], rtol=0, atol=1e-10)
+            or watts.shape != (n,) or not np.isfinite(watts).all() or min(watts) < 0):
+        raise ValueError("align port directions and give finite nonnegative incident_W")
+    vectors = np.asarray(initial(dict(directions=directions, jones_xyz=[h["jones_xyz"] for h in hits])))
+    phase = 2*np.pi*(np.remainder(offsets, wavelength_m)/wavelength_m)
+    fields = (vectors[..., 0]+1j*vectors[..., 1])*(np.sqrt(watts)*np.exp(1j*phase))[:, None]
+    outgoing = matrix @ fields
+    power = np.sum(abs(outgoing)**2, axis=1)
+    ports = []
+    for field, value, incoherent in zip(outgoing, power, abs(matrix)**2 @ watts):
+        unit = field/np.sqrt(value) if value else None
+        ports.append(dict(incident_direction=directions[0].tolist(), incident_W=float(value),
+                          incoherent_W=float(incoherent), interference_W=float(value-incoherent),
+                          jones_xyz=None if unit is None else np.column_stack((unit.real, unit.imag)).tolist()))
+    return dict(source=source, wavelength_m=wavelength_m, optical_offsets_m=offsets.tolist(),
+                unitary=pairs.tolist(), input_W=float(watts.sum()), ports=ports,
+                balance_error_W=float(watts.sum()-power.sum()))
