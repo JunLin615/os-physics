@@ -5,6 +5,7 @@ from scipy.sparse import diags, eye, kron
 
 from . import _sparse, solid, solid_modes, surface_contact
 from ._axial_ties import Ties
+from ._mount_drive import BaseDrive
 
 
 def _initial_stress(x, cells, stress):
@@ -329,6 +330,7 @@ def _parts(field, unit, values):
 
 def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *,
               drive_Hz, mass_per_s, loads=(), base_m_s2=(0., 0., 0.), base_imag_m_s2=None,
+              base_rotation=None, accelerometers=None,
               devices=None, capture=False, moves=(), moves_imag=(), loads_imag=()):
     from .import_contact import _step
 
@@ -344,7 +346,9 @@ def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *
             prescribed[dof] += phase*value
     if (freq == 0).any() and (force.imag.any() or prescribed.imag.any()):
         raise ValueError("imaginary loads and motions require positive drive_Hz")
-    inertia = -M @ np.tile(base, len(x))
+    motion = BaseDrive(x, surfaces, base_rotation, accelerometers, frequencies=freq)
+    base = motion.field(base)
+    inertia = -M @ base.ravel()
     drive = force.ravel()+inertia
     fixed_drive = modes.T @ drive[free]
     if devices:
@@ -382,7 +386,7 @@ def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *
         residual[free] = 0.
         foundation = -(springs @ u) if springs is not None else np.zeros_like(u)
         extra = {}
-        if capture or devices or moves or moves_imag or loads_imag:
+        if capture or devices or moves or moves_imag or loads_imag or base_rotation:
             velocity = 1j*w*u
 
             def power(f):
@@ -396,10 +400,12 @@ def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *
             ledger["imbalance"] = (ledger["loads"]+ledger["base"]+ledger["supports"]
                                    -sum(p for k, p in ledger.items() if k.endswith("_loss")))
             extra["mean_power_W"] = ledger
+        absolute = base-w*w*u.reshape(-1, 3)
         responses.append(dict(
             drive_Hz=float(hz), max_free_residual_N=error,
             **_parts("relative", "m", u.reshape(-1, 3)),
-            **_parts("absolute_accel", "m_s2", base-w*w*u.reshape(-1, 3)),
+            **_parts("absolute_accel", "m_s2", absolute),
+            **motion.readings(base, absolute),
             **_parts("reaction", "N", residual.reshape(-1, 3)),
             **_parts("foundation", "N", foundation.reshape(-1, 3)),
             **_parts("drag", "N", (-1j*w*mass_per_s*(M @ u)).reshape(-1, 3)),
