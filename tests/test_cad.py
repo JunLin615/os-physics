@@ -180,6 +180,15 @@ class Step(unittest.TestCase):
         self.assertAlmostEqual(first["imbalance_J"], 0.)
         self.assertAlmostEqual(lit["result"]["history"][1]["windows"]["edge"]["power_W"], .9975)
         self.assertEqual(solve(lit["case"]), lit["result"])
+        groups = dict(joint=dict(instance="cap", face=3))
+        options = dict(observation_id="hot", tolerance_m=1e-9, max_angle_deg=10)
+        series = cad.return_history(lit, packet, groups, **options)
+        self.assertTrue(series["complete"])
+        self.assertEqual(series["history"][1]["faces"]["joint"]["time_s"], .2)
+        self.assertAlmostEqual(series["history"][1]["windows"]["edge"]["power_W"], .9975)
+        lit["observations"]["joint"]["history"][0]["time_s"] = .09
+        with self.assertRaisesRegex(ValueError, "clocks"):
+            cad.return_history(lit, packet, groups, **options)
 
     def test_local_heater(self):
         bounds = dict(lower_m=[-.01, -.01, .003], upper_m=[.01, .01, .007])

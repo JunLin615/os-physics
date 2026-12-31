@@ -302,3 +302,27 @@ near shadow edges. The all-face search suits small meshes.
 两个合成 4 mm 方块上下叠放，上表面 1 W、被挡下块顶面 0 W。上块顶面
 向右移 10 微米，窗口右界取 4 mm 后接收 0.9975 W。全外面检索适合小网格，
 无反射、衍射或步内扫动积分，阴影边缘需核对剖分、时间采样和收敛。
+
+### Return moving jaws / 运动双爪回传
+
+After the public gripper export above, run
+`python "$P/docs/cad_stack.py" --moving > moving.json`.
+Use cad.return_history on a transient assembly with observed group names
+mapped to instance and packet face. Each time carries its windows and
+individually checked surfaces. Verify complete before consuming all faces.
+Use either physical render coordinates or residuals plus pose once.
+
+With Mech 4aaa65af and synthetic loads the upper jaw moves 10 µm at
+its top. A rigid rectangular exposure would give 125000 W/m² × 4 mm ×
+10 µm = 5 mW. With deformation the lower top receives 1.971 µW then
+4.98093 mW. The two 0.1 s inputs sum to 0.498290 mJ stored. Both faces
+pass at both times with 1 nm projection tolerance. Peak 300.20286 K.
+Inspect mesh and contact assumptions before interpreting the initial
+leak under preload. Fixed contact pairing, endpoint illumination only.
+
+沿用上文公开装配导出运行命令。按观测组指定实例与包内面号，逐步同步窗口和
+面形，检查 complete 后取实际坐标，或只组合一次位姿和残差。合成载荷使上爪
+顶面平移 10 微米。刚体矩形参照为 5 毫瓦，考虑形变时下爪顶面两步分别接收
+1.971 微瓦、4.98093 毫瓦，储热 0.498290 毫焦，峰温 300.20286 K。
+双面两步均通过 1 纳米投影检查。预紧时初始漏光需复核网格与接触假设。
+固定接触配对，只按步末照明，无实测。
