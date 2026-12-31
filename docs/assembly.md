@@ -1700,3 +1700,28 @@ view_factors.solve 时设 allow_escape=True 可查互易配平前后的 raw_esca
 装配区间与流式审计按腔号记 cavity_surroundings_J，接触逐步记
 cavity_surroundings_W。合成例保留右壁结构，以 290 K 黑体口替代右壁辐射面，
 加热块靠近 15 mm，两步外排 1.138 和 1.294 W，未使用实测。
+
+### Several external radiation temperatures / 多外界与分区发射率
+
+`os-physics --run-example analysis/cavity_zones --fields cavities/0`
+
+Set surroundings_K to an ordered list of black reservoir temperatures.
+Supply escape_fractions per triangle, one nonnegative row summing to
+one, or group_escape_fractions per import_contact group. The shares
+partition direct escape after geometry updates. They prescribe the
+external radiance mix and do not trace directions outside. Each
+reservoir must have positive sampled aperture. Each reciprocal return
+row uses its own weighted escape area. With group_exchange, the last
+rows and columns of net_to_W follow the temperature list. Column sums
+there give port_net_W, including indirect exchange via gray reflections.
+Sum these once for total heat rejection. field_store.audit integrates
+the full matrix in cavity_pairs_J. Set emissivity_law per triangle as a
+list, or group_emissivity_law by group. Null retains base emissivity.
+Subtriangles inherit these settings and evaluate their own temperatures.
+
+按顺序给黑体温度列表及每三角面或每组逃逸份额，各行非负且和为一。
+几何变化后按指定份额分配直接逃逸，每个外界需有正采样面积，不追踪
+腔外实际方向。发射率可逐面或逐组给温变倍率表，空项用原值，子面按
+自身温度更新。开启 group_exchange 后，矩阵末尾按温度顺序追加各外界，
+对应列和含灰壁反射的外界间净交换，合计一次即总外排。合成 270 K、
+310 K 双外界下两步总外排约 1.13837、1.26723 W。需另核射线采样偏差。

@@ -114,6 +114,12 @@ def _assemble(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(
                 raise ValueError("use boolean group_exchange for named cavity groups")
             if exchange:
                 wall["group_sizes"] = counts
+            for key in ("escape_fractions", "emissivity_law"):
+                if "group_"+key in wall:
+                    rows = wall.pop("group_"+key)
+                    if key in wall or not isinstance(rows, list) or len(rows) != len(groups):
+                        raise ValueError(f"give only group_{key} per cavity group")
+                    wall[key] = [row for row, count in zip(rows, counts) for _ in range(count)]
             if "group_emissivity" in wall:
                 eps = wall.pop("group_emissivity")
                 if ("emissivity" in wall or not isinstance(eps, list) or len(eps) != len(groups)
@@ -275,6 +281,9 @@ def _report(case, result, surfaces, restraints, observations, vibration, *, fitt
                                                   for row in result["history"]])
             if spec.get("group_exchange"):
                 report["net_to_W"] = [row["cavity_pairs_W"][str(i)] for row in result["history"]]
+                if np.size(spec.get("surroundings_K", [])) > 1:
+                    report["port_net_W"] = [np.sum(matrix, axis=0)[len(groups):].tolist()
+                                            for matrix in report["net_to_W"]]
             output["cavities"].append(report)
     if observations is not None:
         from ._tag_pose import observe

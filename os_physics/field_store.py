@@ -244,8 +244,12 @@ def audit(directory, *, start=0, stop=None):
     rigid = np.array([p.get("other") is None for p in patches])
     contact = np.zeros(len(patches))
     cavity = [np.zeros(len(c["faces"])) for c in thermal.get("cavities", [])]
-    pairs = {str(i): np.zeros((len(c["group_sizes"])+int(c.get("surroundings_K") is not None),)*2)
-             for i, c in enumerate(thermal.get("cavities", [])) if "group_sizes" in c}
+    pairs = {}
+    for i, spec in enumerate(thermal.get("cavities", [])):
+        if "group_sizes" in spec:
+            ports = spec.get("surroundings_K")
+            count = len(spec["group_sizes"])+(0 if ports is None else np.size(ports))
+            pairs[str(i)] = np.zeros((count, count))
     links = {key: np.zeros(len(case.get(key, []))) for key in ("ties", "joints")}
 
     def row(i):
