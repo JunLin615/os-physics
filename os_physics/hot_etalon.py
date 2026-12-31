@@ -31,9 +31,13 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
     backing = cavity = None
     ids = []
     if spatial is not None:
-        if laminate is not None or set(spatial)-{"rear_m","backing","cavity"}:
+        if laminate is not None or set(spatial)-{"rear_m","backing","cavity","lateral"}:
             raise ValueError("use spatial rear_m without the uniform laminate")
         cavity = spatial.get("cavity")
+        lateral = spatial.get("lateral")
+        if lateral is not None:
+            lateral = dict(lateral,reference_n=[a["n"] for a in optics["layers"]],
+                           reference_m=[a["thickness_m"] for a in optics["layers"]])
         if "backing" in spatial:
             from ._etalon_backing import trace
             if "rear_m" in spatial:
@@ -46,9 +50,13 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
         nominal = sum(layer["thickness_m"] for layer in optics["layers"])
     for link in coupling:
         if spatial is not None:
+            if "dn_per_strain" in link:
+                law = np.asarray(link["dn_per_strain"],float)
+                if backing is None or law.shape!=(3,) or not np.isfinite(law).all():
+                    raise ValueError("strain response needs backing and three finite slopes")
             i = np.asarray(link["nodes"])
             if (i.shape!=shape or i.dtype.kind not in "iu" or np.any(i<0) or np.any(i>=len(T))
-                    or set(link)-{"nodes","dn_per_K","dk_per_K","alpha_z_per_K"}):
+                    or set(link)-{"nodes","dn_per_K","dk_per_K","alpha_z_per_K","dn_per_strain"}):
                 raise ValueError("give valid pixel nodes and material slopes")
             ids.append(i)
             continue
@@ -87,8 +95,12 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
             else:
                 if backing is not None:
                     rear,elastic = backing(guess-reference_K)
+                    for layer,link in zip(layers,coupling):
+                        if "dn_per_strain" in link:
+                            dn = np.asarray(elastic["strain_xy"]) @ link["dn_per_strain"]
+                            layer["n"] = (np.asarray(layer["n"])+dn).tolist()
                 wave = etalon._solve(**dict(optics,layers=layers),rear_m=rear,nominal_m=nominal,
-                                     cavity=cavity)
+                                     cavity=cavity,lateral=lateral)
             heat = [scale*layer["absorbed_W"] for layer in wave["layers"]]
             power = background.copy()
             if spatial is None:
@@ -113,8 +125,14 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                                              "absorbed_W","imbalance_W")}
         row = dict(time_s=time,temperature_K=T.tolist(),trial_K=guess.tolist(),
                    mismatch_K=error,iterations=iteration,layer_W=heat,layers=layers,
-                   reflection=wave["reflection"],transmission=wave["transmission"],
                    thermal=result,**powers)
+        if "reflection" in wave:
+            row.update(reflection=wave["reflection"],transmission=wave["transmission"])
+        else:
+            row.update(removed_W=scale*wave["removed_W"],layer_rounds=wave["rounds"],
+                       layer_residual=wave["relative_residual"],
+                       reflected_xy_V_m=wave["reflected_xy_V_m"],
+                       transmitted_xy_V_m=wave["transmitted_xy_V_m"])
         if spatial is not None:
             if backing is not None:
                 row.update(backing=elastic,coverage=coverage)
