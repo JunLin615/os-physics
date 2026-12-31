@@ -336,3 +336,59 @@ stops 按节点给单边弹簧，第一节点减第二节点（省略为对地�
 合成单质量 1 kg，主弹簧 1000 N/m，3 N 恒力，按中点公式首次越过
 1 mm 的相对时刻约 28.28427 ms，静平衡限位力 4/3 N。此为离散步对照，
 不代表连续事件误差界，往返和多次切换可能漏掉，须另查时间细分。
+
+### Slide and separate preloaded faces / 预载面动力滑移和开离
+
+```python
+import json
+from os_physics import examples, import_contact, solid_pulse
+case = examples.load("analysis/mount_heating")
+pulse = solid_pulse.from_mount(import_contact.solve(**case), 1)
+pulse.update(stops="preload_faces", sparse_modes=0)
+load = dict(dt_s=1e-5, loads_N=[[-5.,5.,0.]]*8+[[0.]*3]*8)
+with open("faces.json", "x") as f:
+    json.dump(dict(pulse, segments=[load,load]), f)
+event = solid_pulse.to_event(**pulse, segment=dict(load, dt_s=2e-5), tolerance_s=1e-8)
+print(event["bracket_s"])
+```
+
+```sh
+os-physics --analysis solid_pulse faces.json --fields steps/0/slip_J,steps/0/shear_discretization_J,steps/1/stops/changed
+```
+
+Use stops="preload_faces" instead of nodal stops, including in event_pulse.model.
+This replaces all frozen paired contact terms. Keep the exported face order.
+The small-motion quadrature, normal directions, bonds and tie branches stay
+fixed. Check branch for invalid ties. The optional frequencies assume sticking
+where closed and frictional. Omit harmonic and equilibrium. The incremental
+balance subtracts the original tractions and their linear work. Reported
+sample impulses and work use full tractions on the first side and relative
+motion. Compression is positive along the inward normal. Position and area
+refer to the reference mesh in the structure frame. Inspect impulse_N_s and
+switch_J separately for constraint projection, which also projects shear
+without heating. Preserve restart for the next step including shear_Pa.
+
+Normal force integrates positive penetration along the step chord.
+The Coulomb disk uses end pressure and implicit end shear. Mean conductance
+uses chord-mean pressure, background and end gap film. transferred_J leaves
+the first side at positive sign. Slip heat splits equally between sides and
+adds to damping heat in deposited_J. The mechanical ledger separately debits
+shear_discretization_J, area times squared shear change over twice tangential
+stiffness. This numerical loss is excluded from heat. Refine the time step
+especially on unloading. In the synthetic first step it is 0.405 µJ versus
+0.076 µJ of sliding heat (#2660). Event search detects normal changes only
+after projection and retains the timing limitations in #2655.
+
+用上述选项整体替换冻结的成对接触面，也可传给 event_pulse.model。沿用原面
+顺序和小位移积分点、法向、粘结与拉杆分支，另查 branch 中拉杆是否失效。
+频谱按闭合摩擦点粘着估算，暂不支持谐响应与独立静平衡。动力平衡扣除
+预载面力及线性功，积分点冲量与功按第一侧全牵引和相对运动给出，压缩
+沿内法向为正，位置面积取结构系参考网格。约束切换另查 impulse_N_s 与
+switch_J，瞬间投影剪力不回热。用含剪力的 restart 续算。
+
+法向力沿位移弦积分，库仑投影采用步末压力与剪力。传热取弦平均压力、
+背景热导、步末间隙膜与末温，正值从第一侧流出。滑功两侧平分并与阻尼热
+合计。剪力后向离散损失单列扣除，不回热。上例首步该损失约 0.405 微焦，
+超过滑功 0.076 微焦，卸载尤其须核对时间收敛。第二步有九个积分点开离。
+二分只查投影后的法向变号，20 微秒单步缩短时首次开离区间约为
+11.602 至 11.611 微秒，仍有 #2655 的限制。
