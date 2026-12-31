@@ -101,7 +101,7 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
     if separate:
         if order != 1 or thermal is None or delta_K is not None or pad_stops:
             raise ValueError("rear contact needs a heated P1 lens without front stops or delta_K")
-        if set(seat)-{"barrel", "sleeve"} != {"guide", "contact", "moves_m", "friction_fraction"}:
+        if set(seat)-{"barrel", "sleeve", "flange"} != {"guide", "contact", "moves_m", "friction_fraction"}:
             raise ValueError("give guide, contact, moves_m and friction_fraction")
     elif set(seat) != {"normal_N_m3","tangent_N_m3"} or min(seat.values()) <= 0:
         raise ValueError("bonded seat needs positive normal and tangent stiffness")
