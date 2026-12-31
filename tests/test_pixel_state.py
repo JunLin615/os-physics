@@ -84,3 +84,38 @@ class Motion(unittest.TestCase):
         self.assertAlmostEqual(full["lost_e"],full["total_e"]-.6)
         with self.assertRaisesRegex(ValueError,"coverage"):
             ph._response(spec["angular"],[0,1.2,0],(1,2))
+
+
+@unittest.skipUnless(find_spec("os_optics") and find_spec("os_photonics"),"optional engines")
+class Stream(unittest.TestCase):
+    def test_cross_window(self):
+        from benchmarks.port_cameras import build
+        job = build(4)
+        job["case"]["steps"] = [dict(dt_s=.01,power_factor=f) for f in (.5,0.,.5)]
+        for k in ("reflected","transmitted"):
+            job[k]["tau_s"] = .004
+            for row in job[k]["detector"]["quantum_efficiency"]["rows"]:
+                row["qe"] *= 1e-7
+        job.update(windows_s=[[0,.003],[.004,.006],[.006,.023],[.023,.03]],finite_axes=True,
+                   trials=dict(count=50,seed=3,bias_adu=20),
+                   calibration_rad_m=[[-10,0,10,0],[0,10,0,10]])
+        full = ph.solve(**job)
+        events = []
+        pages = []
+        checkpoint = None
+        for step in full["thermal"]["steps"]:
+            page = ph.solve(**job,budget=step["iterations"],checkpoint=checkpoint,
+                            pixel_sink=events.append)
+            pages.append(page)
+            checkpoint = json.loads(json.dumps(page["checkpoint"]))
+            if checkpoint:
+                with self.assertRaisesRegex(ValueError,"changed"):
+                    ph.solve(**job,budget=1,checkpoint=checkpoint)
+                self.assertNotIn("counts",checkpoint["state"]["arms"]["reflected"])
+        self.assertTrue(page["complete"])
+        self.assertEqual([p["first_window"] for p in pages],[0,2,2])
+        self.assertEqual(full["drift"],sum([p["drift"] for p in pages],[]))
+        self.assertGreater(full["drift"][1]["trials"]["usable"],0)
+        self.assertEqual(len(events),8)
+        for event in events:
+            self.assertEqual(event["pixels"],full["cameras"][event["arm"]]["exposures"][event["index"]])
