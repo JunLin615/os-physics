@@ -85,7 +85,7 @@ def _cut(spec, groups, samples, normal, pending, impacts=()):
     a,b,c = x[ids].transpose(1,0,2)
     cross = np.cross(b-a,c-a)
     walls = isinstance(normal,str) and normal == "walls"
-    local = walls or isinstance(normal,str) and normal == "local"
+    local = walls or isinstance(normal,str) and normal in ("local","clip")
     if local:
         vector = np.zeros_like(x)
         np.add.at(vector,ids,cross[:,None]/6)
@@ -120,6 +120,12 @@ def _cut(spec, groups, samples, normal, pending, impacts=()):
     if walls:
         depth,mass,steps = _sweep(x,ids,directions,volume,mass)
         extra.update(outward=directions.tolist(),sweep_iterations=steps)
+    if isinstance(normal,str) and normal=="clip" and volume.sum()>0:
+        from ._follower_clip import retreat
+        return dict(pending_in_m3=carried,nodal_m3=volume.tolist(),normal=normal,
+                    depth_m=depth.tolist(),nodal_area_m2=mass.tolist(),
+                    requested_m3=float(volume.sum()),
+                    **retreat(spec,data,groups,depth,float(volume.sum())))
     moved = x-depth[:,None]*directions
     resolved = not np.array_equal(moved,x)
     if resolved:
