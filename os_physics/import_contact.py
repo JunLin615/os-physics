@@ -152,8 +152,21 @@ def _assemble(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(
                         for tie in ties]
         case["metadata"]["ties"] = ties
     xyz = np.asarray(nodes)
-    def volumes(step, volume_loads=(), **stage):
+    def volumes(step, volume_loads=(), windows=None, **stage):
         result = _step(xyz, restraints, surfaces, **stage)
+        if windows is not None:
+            if thermal is None or not isinstance(windows, dict) or not windows:
+                raise ValueError("provide named windows and thermal inputs")
+            result["windows"] = {}
+            for name, window in windows.items():
+                if set(window) != {"face", "ray_direction", "lower_m", "upper_m", "irradiance_W_m2"}:
+                    raise ValueError("give face, ray_direction, lower_m, upper_m and irradiance_W_m2")
+                spec = dict(window)
+                face = tuple(spec.pop("face"))
+                if face not in surfaces:
+                    raise ValueError("unknown window face")
+                result["windows"][name] = dict(spec, faces=surfaces[face])
+            case["metadata"].setdefault("windows", {})[str(step)] = windows
         if not volume_loads:
             return result
         force = np.asarray(result["loads_N"])
