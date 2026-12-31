@@ -1,0 +1,156 @@
+{
+  "frame": "bench",
+  "bodies": {
+    "hot": {
+      "mesh": {
+        "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n3\n2 1 \"mount\"\n2 2 \"joint\"\n3 3 \"pad\"\n$EndPhysicalNames\n$Nodes\n8\n1 0 0 0\n2 10 0 0\n3 0 10 0\n4 10 10 0\n5 0 0 10\n6 10 0 10\n7 0 10 10\n8 10 10 10\n$EndNodes\n$Elements\n10\n1 2 2 1 1 7 3 1\n2 2 2 1 1 5 7 1\n3 2 2 2 2 2 4 8\n4 2 2 2 2 2 8 6\n5 4 2 3 3 1 3 7 8\n6 4 2 3 3 1 7 5 8\n7 4 2 3 3 1 5 6 8\n8 4 2 3 3 1 6 2 8\n9 4 2 3 3 1 2 4 8\n10 4 2 3 3 1 4 3 8\n$EndElements\n",
+        "length_m": 0.001
+      },
+      "fixed_axes": {},
+      "foundations": {
+        "mount": {
+          "stiffness_N_m3": 100000000000.0
+        }
+      }
+    },
+    "cold": {
+      "mesh": {
+        "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n3\n2 1 \"mount\"\n2 2 \"joint\"\n3 3 \"pad\"\n$EndPhysicalNames\n$Nodes\n8\n1 0 0 0\n2 10 0 0\n3 0 10 0\n4 10 10 0\n5 0 0 10\n6 10 0 10\n7 0 10 10\n8 10 10 10\n$EndNodes\n$Elements\n10\n1 2 2 1 1 7 3 1\n2 2 2 1 1 5 7 1\n3 2 2 2 2 2 4 8\n4 2 2 2 2 2 8 6\n5 4 2 3 3 1 3 7 8\n6 4 2 3 3 1 7 5 8\n7 4 2 3 3 1 5 6 8\n8 4 2 3 3 1 6 2 8\n9 4 2 3 3 1 2 4 8\n10 4 2 3 3 1 4 3 8\n$EndElements\n",
+        "length_m": 0.001,
+        "placement": {
+          "local_frame": "pad",
+          "axes": [
+            [
+              -1,
+              0,
+              0
+            ],
+            [
+              0,
+              -1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "origin_m": [
+            0.02,
+            0.01,
+            0
+          ]
+        }
+      },
+      "fixed_axes": {},
+      "foundations": {
+        "mount": {
+          "stiffness_N_m3": 100000000000.0
+        }
+      }
+    }
+  },
+  "materials": {
+    "pad": {
+      "E_Pa": 1000000000.0,
+      "nu": 0
+    }
+  },
+  "pairs": [
+    {
+      "a": [
+        "hot",
+        "joint"
+      ],
+      "b": [
+        "cold",
+        "joint"
+      ],
+      "kn_Pa_m": 100000000000.0,
+      "kt_Pa_m": 10000000000.0,
+      "preload_Pa": 0,
+      "mu": 0.3,
+      "slope_W_KN": 0.01,
+      "background_W_m2K": 100
+    }
+  ],
+  "thermal": {
+    "conductivity_W_mK": {
+      "pad": 10
+    },
+    "reference_K": 300,
+    "times_s": [
+      0,
+      1,
+      3,
+      10
+    ],
+    "capacity_J_m3K": {
+      "pad": 1000000.0
+    },
+    "initial_K": {
+      "hot": 300,
+      "cold": 300
+    }
+  },
+  "stages": [
+    {
+      "shortening_m": [
+        5.5e-06
+      ],
+      "heaters": [
+        {
+          "face": [
+            "hot",
+            "mount"
+          ],
+          "power_W": 2
+        }
+      ]
+    },
+    {
+      "shortening_m": [
+        5.5e-06
+      ],
+      "heaters": [
+        {
+          "face": [
+            "hot",
+            "mount"
+          ],
+          "power_W": 1
+        }
+      ]
+    },
+    {
+      "shortening_m": [
+        5.5e-06
+      ],
+      "heaters": [
+        {
+          "face": [
+            "hot",
+            "mount"
+          ],
+          "power_W": 0
+        }
+      ]
+    }
+  ],
+  "ties": [
+    {
+      "a": [
+        "hot",
+        "mount"
+      ],
+      "b": [
+        "cold",
+        "mount"
+      ],
+      "stiffness_N_m": 10000000.0,
+      "alpha_per_K": 1e-05,
+      "conductance_W_K": 0.02
+    }
+  ]
+}
