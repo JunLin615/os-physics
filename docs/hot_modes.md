@@ -360,7 +360,7 @@ Use stops="preload_faces" instead of nodal stops, including in event_pulse.model
 This replaces all frozen paired contact terms. Keep the exported face order.
 The small-motion quadrature, normal directions, bonds and tie branches stay
 fixed. Check branch for invalid ties. The optional frequencies assume sticking
-where closed and frictional. Omit harmonic and equilibrium. The incremental
+where closed and frictional. See below for harmonic and equilibrium. The incremental
 balance subtracts the original tractions and their linear work. Reported
 sample impulses and work use full tractions on the first side and relative
 motion. Compression is positive along the inward normal. Position and area
@@ -381,7 +381,7 @@ after projection and retains the timing limitations in #2655.
 
 用上述选项整体替换冻结的成对接触面，也可传给 event_pulse.model。沿用原面
 顺序和小位移积分点、法向、粘结与拉杆分支，另查 branch 中拉杆是否失效。
-频谱按闭合摩擦点粘着估算，暂不支持谐响应与独立静平衡。动力平衡扣除
+频谱按闭合摩擦点粘着估算，谐响应与独立静平衡见下。动力平衡扣除
 预载面力及线性功，积分点冲量与功按第一侧全牵引和相对运动给出，压缩
 沿内法向为正，位置面积取结构系参考网格。约束切换另查 impulse_N_s 与
 switch_J，瞬间投影剪力不回热。用含剪力的 restart 续算。
@@ -392,3 +392,48 @@ switch_J，瞬间投影剪力不回热。用含剪力的 restart 续算。
 超过滑功 0.076 微焦，卸载尤其须核对时间收敛。第二步有九个积分点开离。
 二分只查投影后的法向变号，20 微秒单步缩短时首次开离区间约为
 11.602 至 11.611 微秒，仍有 #2655 的限制。
+
+### Rebalance the warm contact / 热态面接触重平衡
+
+Using pulse and load from the example above, run
+
+```python
+pulse.update(sparse_modes=3, equilibrium=True,
+             harmonic=dict(frequency_Hz=500., base_m_s2=[0.,0.,1.]))
+row = solid_pulse.solve(**pulse, segments=[load])["steps"][0]
+print(row["frequency_Hz"], row["equilibrium"]["frequency_Hz"])
+print(row["equilibrium"]["harmonic"]["faces"])
+```
+
+For the installed CLI, make the same edits to faces.json and select
+steps/0/equilibrium with --fields. The step spectrum and harmonic response
+use the projected entry state. equilibrium takes one static increment from
+the accepted end shear under held loads, base acceleration and updated
+temperature. It solves the unilateral Coulomb return by Newton iteration
+with backtracking. Check stops.residual_N on free DOFs. Failure to resolve
+the balance raises an error. This hypothetical path leaves the transient
+restart, ledger and heat unchanged. Its own spectrum uses the new contact
+set. Check branch for the frozen axial tie assumption at each center.
+
+Both spectra assume stick at closed frictional points, even on the cone.
+For the direct harmonic displacement, faces reports the distance to opening
+or closing minus normal amplitude and the absolute tie extension minus axial
+amplitude. At friction_samples subtract the current shear norm and an upper
+bound on alternating shear (complex vector norm) from friction capacity at
+minimum pressure. Nonpositive margins flag a possible switch. A false
+within makes the linear result conditional. These tests exclude changing
+partners, transient drift and nonlinear periodic slip. In this synthetic
+mount the first frequency shifts from 5503.60 to 4844.67 Hz. The static
+center flags possible slip at samples 1, 6, 7, 8 and 9.
+
+沿用上例，也可同改 faces.json 后用安装版 CLI 选读 steps/0/equilibrium。
+段首按投影后状态计算，另从已接受段末剪力按末温、所施载荷与基座加速度
+做一次静力增量。用带回退的牛顿迭代求单边接触和库仑返回，检查自由度
+残差 stops.residual_N，未解出则报错。此假设路径单算频谱，不回写热量、
+能量账或重启。两个中心均须另查 branch 中冻结的拉杆分支。
+
+闭合摩擦点即使在锥面上也按粘着估算。直接谐响应的 faces 给开闭距离
+扣法向振幅、拉杆伸长绝对值扣轴向振幅。摩擦点按最低压力的摩擦限扣当前
+剪力模和交变剪力上界（复向量模）。余量非正提示可能切换，此时线性结果
+仅供条件对照。未计换伴、瞬态漂移和非线性周期滑动。合成首频从
+5503.60 降至 4844.67 Hz，静平衡后第 1、6、7、8、9 点提示滑移风险。

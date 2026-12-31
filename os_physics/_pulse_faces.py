@@ -6,6 +6,7 @@ from scipy.sparse.linalg import spsolve
 
 from . import _sparse, surface_contact
 from .frame import _array
+from ._axial_ties import Ties
 
 
 class Faces:
@@ -30,6 +31,9 @@ class Faces:
         if (not np.allclose(self.p0, params[0]*np.maximum(-self.gap, 0.), atol=1e-9, rtol=1e-10)
                 or np.any(np.linalg.norm(self.q0, axis=1) > params[2]*self.p0*(1+1e-10))):
             raise ValueError("inconsistent preload contact")
+        self.ties = Ties(x, structure["tetrahedra"], p["ties"], True)
+        self.tightening = p["shortening_m"]
+        self.offset = np.asarray(p["displacement_m"]).ravel()
         self.local = params.copy()
         self.local[4] = 0.
         self.local[3] = self.gap
@@ -46,8 +50,9 @@ class Faces:
         anchors -= (anchors*self.normal).sum(axis=1)[:, None]*self.normal
         return surface_contact._law(self.move(u), anchors, self.normal, self.local)
 
-    def energy(self, u):
-        q = self.q
+    def energy(self, u, q=None):
+        if q is None:
+            q = self.q
         # Subtract reference potential and linear work already balanced at preload.
         change = self.B @ u
         normal = .5*self.k @ (np.maximum(self.depth(u), 0.)**2 - np.minimum(self.gap, 0.)**2)
@@ -60,7 +65,7 @@ class Faces:
         p = self.params[0]*np.maximum(-gap, 0.)
         h = surface_contact._conductance(self.area, self.params, p, gap)
         return dict(gap_m=gap.tolist(), pressure_Pa=p.tolist(), force_N=(p*self.area).tolist(),
-                    conductance_W_K=h.tolist(), shear_Pa=q.tolist(), energy_J=self.energy(u))
+                    conductance_W_K=h.tolist(), shear_Pa=q.tolist(), energy_J=self.energy(u, q))
 
     def reaction(self, p, q):
         traction = (p-self.p0)[:, None]*self.normal + q-self.q0
@@ -78,6 +83,64 @@ class Faces:
         kn, kt, mu = self.params[:3]
         jac = kn[:, None, None]*nn + (kt*(mu > 0))[:, None, None]*(np.eye(3)-nn)
         return self.add_blocks(K, jac*(self.depth(u)>0)[:, None, None])
+
+    def envelope(self, u, q, response, T, reference):
+        """Bound branch changes over a full cycle of the direct solution."""
+        a = np.asarray(response["relative_real_m"]) + 1j*np.asarray(response["relative_imag_m"])
+        depth = self.depth(u)
+        normal = self.B @ a.ravel()
+        gap_margin = abs(depth) - abs(normal)
+        kn, kt, mu = self.params[:3]
+        # Frobenius bound on the norm of a real tangential phasor.
+        shear = kt*np.linalg.norm(self.move(a.ravel()) + normal[:, None]*self.normal, axis=1)
+        friction = (depth > 0) & (mu > 0)
+        margin = mu*kn*(depth-abs(normal)) - np.linalg.norm(q, axis=1) - shear
+        switch = np.flatnonzero(gap_margin <= 0).tolist()
+        slide = np.flatnonzero(friction & (margin <= 0)).tolist()
+        self.ties.set_shortening(self.tightening)
+        self.ties.expand(T, reference)
+        extension = self.ties.B @ (self.offset + u) + self.ties.shortening
+        reserve = abs(extension) - abs(self.ties.B @ a.ravel())
+        ties = np.flatnonzero(reserve <= 0).tolist()
+        return dict(tie_margin_m=reserve.tolist(), tie_switch=ties, gap_margin_m=gap_margin.tolist(), contact_switch=switch,
+                    friction_samples=np.flatnonzero(friction).tolist(),
+                    friction_margin_Pa=margin[friction].tolist(), friction_limit=slide,
+                    within=not (switch or slide or ties))
+
+    def equilibrium(self, K, target, free, u):
+        """One quasi-static increment from accepted anchors, with frozen heat."""
+        grid = np.ix_(free, free)
+        displacement = u.copy()
+        for iteration in range(41):
+            p, q, jac, state, _, _ = self.trial(displacement, u, self.q)
+            contact = self.reaction(p, q)
+            internal = K @ displacement
+            residual = target + contact - internal
+            error = np.linalg.norm(residual[free])
+            scale = sum(np.linalg.norm(f[free]) for f in (target, contact, internal))
+            if error <= 1e-10*scale:
+                record = self.report(displacement, q)
+                record.update(state=state.tolist(), residual_N=float(error), iterations=iteration)
+                return displacement, record
+            # At exactly zero tangential trial the general return map takes
+            # its stick derivative even for mu=0. These faces are frictionless.
+            mask = (self.params[2] == 0) & (p > 0)
+            n = self.normal[mask]
+            jac[mask] = self.params[0, mask, None, None]*n[:, :, None]*n[:, None, :]
+            tangent = self.add_blocks(K, jac)[grid]
+            solve = spsolve if issparse(K) else np.linalg.solve
+            step = solve(tangent, residual[free])
+            for halve in range(16):
+                candidate = displacement.copy()
+                candidate[free] += step / (2**halve)
+                pressure, shear = self.trial(candidate, u, self.q)[:2]
+                imbalance = target + self.reaction(pressure, shear) - K @ candidate
+                if np.linalg.norm(imbalance[free]) < error:
+                    displacement = candidate
+                    break
+            else:
+                break
+        raise ValueError("unresolved static face balance, check constraints and load increment")
 
     def advance(self, A, rhs, free, u, dt):
         """Discrete normal gradient and implicit endpoint Coulomb return."""

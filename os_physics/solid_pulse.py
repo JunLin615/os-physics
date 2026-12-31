@@ -377,8 +377,6 @@ def solve(
     faces = stops == "preload_faces"
     if faces:
         contact = _pulse_faces.Faces(preload, structure, x)
-        if equilibrium or harmonic is not None:
-            raise ValueError("preload_faces supports transient drives only")
         # Keep ties, foundation and bonds. Exclude the entire frozen interface.
         preload = dict(preload, patches=[], effective_gap_m=[], pressure_Pa=[],
                        state=[], shear_Pa=np.empty((0, 3)), conductance_W_K=[])
@@ -448,6 +446,9 @@ def solve(
             start = contact.depth(u)
             tangent = contact.add(K, contact.B, contact.k*(start > 0))
         result = _response(tangent, M, C, free, harmonic, x, r, sparse_modes)
+        if faces and harmonic is not None:
+            result["harmonic"]["faces"] = contact.envelope(
+                u, contact.q, result["harmonic"], T, reference)
         switch = projected["energy_J"] + (contact.energy(u) if contact else 0.) - before
         if preload is not None:
             result["entry_branch"] = projected["branch"]
@@ -505,15 +506,24 @@ def solve(
                                    transferred_J=(dt*closed*contact.h*(contact.G @ T)).tolist())
         if equilibrium:
             static = np.zeros_like(u)
-            if contact:
+            if faces:
+                static, face_report = contact.equilibrium(end_K, force+end_R, free, u)
+            elif contact:
                 static, _ = contact.balance(end_K, force+end_R, free)
             else:
                 static[free] = _linear(end_K[grid], (force+end_R)[free])
             check = end_fields(static, np.zeros_like(v))
             check["relative_m"] = static.reshape(x.shape).tolist()
             if contact:
-                check["stops"] = contact.report(static)
+                check["stops"] = face_report if faces else contact.report(static)
                 check["energy_J"] += check["stops"]["energy_J"]
+            if faces:
+                tangent = contact.tangent(end_K, static)
+                check.update(_response(tangent, M, end_C, free, harmonic, x, r, sparse_modes))
+                if harmonic is not None:
+                    q = np.asarray(face_report["shear_Pa"])
+                    check["harmonic"]["faces"] = contact.envelope(
+                        static, q, check["harmonic"], T, reference)
             result["equilibrium"] = check
         acceleration = np.zeros_like(u)
         acceleration[free] = _linear(M[grid], rhs[free])
