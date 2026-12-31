@@ -31,7 +31,7 @@ def _drives(times, restraints, supports):
 
 
 def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, params, links, extension,
-              row, coupling, *, times_s, mass_per_s, loads=None, base_m_s2=None, tolerance_N=1e-8,
+              row, coupling, update, *, times_s, mass_per_s, loads=None, base_m_s2=None, tolerance_N=1e-8,
               max_iterations=30, supports=(), event_step_s=None):
     if event_step_s is not None and (type(event_step_s) not in (int, float)
                                      or not 0 < event_step_s < np.inf):
@@ -61,6 +61,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
     previous = np.asarray(row["state"])
     taut = tension0 > 0
     samples = []
+    offset = 0.
 
     union, records = _drives(times, restraints, supports)
     if coupling is not None:
@@ -113,7 +114,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 # the accepted endpoint commits the Coulomb return.
                 law = _law((B @ (reference+q)).reshape(-1, 3), anchors, normal, params)
                 nodal = (area[:, None]*(law[0][:, None]*normal+law[1])).ravel()
-                r = (M @ (accel+mass_per_s*velocity) + K @ q - drive - thermal_force
+                r = (M @ (accel+mass_per_s*velocity) + K @ q + offset - drive - thermal_force
                      - B.T @ (nodal-initial) + links.B.T @ (links.force(q)-tension0))
                 return np.max(abs(r[free])), r, law, nodal, accel, velocity
 
@@ -152,7 +153,8 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 if coupling is None:
                     break
                 iterations.append(iteration)
-                target, ledger = coupling.update(t, dt, law, anchors, u, temperature)
+                target, ledger = coupling.update(
+                    t, dt, law, anchors, u, temperature, samples[-1], .5*(start[1]+v), mass_per_s)
                 trace.append(float(np.max(abs(target-temperature))))
                 if trace[-1] <= coupling.tolerance:
                     heat.update(temperature_K=ledger.pop("temperature_K"),
@@ -193,6 +195,12 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 u, v, a = start
                 pending.extend((t, middle))
                 continue
+            if update is not None:
+                # Change tangent for the next increment without introducing
+                # a restoring force jump at the accepted state.
+                following = update(u, sample)
+                offset = offset + (K-following) @ u
+                K = following
             anchors = updated
             if coupling is not None:
                 coupling.previous = target
