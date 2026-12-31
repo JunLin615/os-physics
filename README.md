@@ -1779,8 +1779,8 @@ samples before solving equilibrium. Search past steps in reverse until
 the last covered median region. An unloaded region clears memory.
 Decay by exp(−rate × elapsed seconds between covered samples). This
 sampled interval includes unsampled travel. No slip is imposed for that
-travel. Omit the rate to reset. Requires unseeded history without
-entry tracing or shear projection. Check friction_history.reentered_m2.
+travel. Omit the rate to reset. Requires unseeded history without trace_normal.
+See [wear](docs/wear.md) for entry tracing and shear projection. Check friction_history.reentered_m2.
 Relaxation energy is excluded from heating. Only incremental slip work
 enters the usual heat split. Refine the time and overlap grids.
 
@@ -1791,7 +1791,7 @@ to update the gap, pressure and thermal conductance at the next step.
 
 定时平移或转动时沿上体材料坐标回查最近覆盖的中线区。撤压清空，重入按两次
 覆盖采样间隔指数衰减剪力，再求平衡。零速率保留，省略则重置。限无种子、
-无入口追踪与剪力投影。间隔包含未采样行程，期间不补滑功，不计
+关闭 trace_normal。可联用入口追踪与剪力投影。间隔包含未采样行程，期间不补滑功，不计
 松弛热。test_full_reentry 中 1200 mm² 重入，重置、半衰与保留分别得
 0、−12、−24 N。再次滑动仅新增功回热。两侧按各自能量磨损系数累计节点
 磨损体积，系数需独立标定。启用 [wear_feedback](docs/wear.md)

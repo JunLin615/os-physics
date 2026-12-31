@@ -20,11 +20,19 @@ options = dict(carry_friction=True, allow_detach=True,
 Reentry searches the most recent coverage in upper material coordinates.
 Shear rotates with the lower body and decays over elapsed sample time.
 Unloaded coverage clears older shear. Unobserved motion adds no slip.
-Use unseeded history without entry tracing or projection for reentry.
+Use unseeded history without trace_normal. With project_shear=True
+only retained sites receive the previous step's projected shear. Older
+reentry memory fills separate sites. Add trace_entry=True to apply the
+last covered chord to the recovered spring. Decay still uses sample times.
+A same-step excursion through a hole starts relaxed on return.
 The optional site_memory replay remains separate and contributes no heat.
 
 重入按上体材料坐标回查最近覆盖，剪力随下体转动，按覆盖采样间隔衰减。
-撤压清空，未观测行程不补滑功。重入要求无种子、无入口追踪或剪力投影。
+撤压清空，未观测行程不补滑功。重入要求无种子且关闭 trace_normal。可同时投影剪力和追踪入口，
+投影仅作用于延续点，重入点单独恢复并施加最后一次进入后的弦行程。
+衰减仍按采样时刻，同步穿孔再入默认松弛。test_reentry_projection_entry
+合成返回 1200 mm²，仅恢复剪力时 −24 N，追踪反向行程后 +24 N，
+扣除两倍弹性伸长后新增滑功、回热和两侧磨损折算功各为 0.3599904 J。
 材料点 site_memory 独立回放，不另加热。
 
 Each stage stores cumulative removed nodal volumes in material_wear_m3.
