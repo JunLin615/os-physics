@@ -25,7 +25,7 @@ def _number(value):
 
 
 def solve(*, source, model, parameters, readings, samples, contact_events=None, comparison=None,
-          analysis=None, selection=None):
+          analysis=None, selection=None, signals=None):
     """Evaluate complete, weighted joint samples. Preserve all cross moments."""
     from .project import run
     if analysis == "ensemble" or (analysis is not None and contact_events is not None):
@@ -49,6 +49,7 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
         from . import _event_stats
         _event_stats.validate(model, contact_events, parameters)
     rows, motion, events = [], [], []
+    signal_rows = []
     for i, sample in enumerate(samples):
         case = deepcopy(model)
         try:
@@ -67,6 +68,9 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
             result = run(case, analysis)
             row.extend(_number(read(result, path)) for path in readings)
             rows.append(row)
+            if signals is not None:
+                from ._signal_state import extract
+                signal_rows.append(extract(signals, result))
             if contact_events is not None:
                 events.append(_event_stats.extract(result, contact_events))
             # The random shutter law is conditionally zero-mean at each draw.
@@ -103,7 +107,8 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
             selection, readings, baseline, probabilities, posterior, baseline)
     if comparison is not None:
         other = solve(source=source, model=comparison["model"], parameters=parameters,
-                      readings=readings, samples=samples, analysis=analysis)
+                      readings=readings, samples=samples, analysis=analysis,
+                      signals=signals)
         if set(comparison) != {"model","criteria"} or not comparison["criteria"]:
             raise ValueError("provide comparison model and nonempty criteria")
         effects = []
@@ -137,6 +142,10 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
                         metrics["conditional"][key] = float(weights @ passed)
             effects.append(dict(path=path, **metrics))
         output["comparison"] = paired
+    if signals is not None:
+        from ._signal_state import summarize
+        paired_rows = other["signals"]["samples"] if comparison is not None else None
+        output["signals"] = summarize(signals, signal_rows, probabilities, paired_rows)
     if events:
         output["contact_events"] = _event_stats.summarize(contact_events, events, probabilities)
     if motion:

@@ -26,6 +26,7 @@ _ANALYSES = {
     "mount_supports": "import_contact",
     "mount_modes": "import_contact",
     "mount_harmonic": "import_contact",
+    "signal_loss": "ensemble",
     "mount_heating": "import_contact",
     "calorimetry": "calorimetry", "exchanger": "exchanger", "area_history": "area_history",
     "patch_array": "patch_array", "patch_motion": "patch_motion", "patch_strain": "patch_strain",
