@@ -91,6 +91,12 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         args = (mesh,trace,lookup,C,L,F,temperature,datum,material,fixed,loads_N,
                 cell_power_W,dt,substeps,groups,initial,duration)
         options = dict(follower,skin_history=skin_history,_sweep=_sweep)
+        projection = options.pop("projection_windows",False)
+        if type(projection) is not bool:
+            raise ValueError("projection_windows must be boolean")
+        if projection:
+            from ._partition_projection import audit
+            extra["projection_windows"] = audit(args,options,duration,substeps)
         if "opening_time_s" in options:
             from ._partition_clock import resolve
             run = resolve(_run,args,options,duration,substeps)
