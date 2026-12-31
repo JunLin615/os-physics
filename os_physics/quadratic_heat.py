@@ -134,6 +134,9 @@ def _nonlinear(nodes, ids, conductivity, law, dofs, mass, reference):
     from . import _conductivity, _sparse
 
     k = _conductivity.field(conductivity, len(conductivity))
+    if "tables" in law:
+        from ._quadratic_tables import build
+        return build(nodes, dofs, ids, k, reference, storage=False, **law)
     model = _conductivity.Law(dofs, np.asarray(ids).tolist(), k, **law)
     slope = model.slopes[model.ids]
     if slope.ndim == 1:
@@ -169,6 +172,10 @@ def _nonlinear(nodes, ids, conductivity, law, dofs, mass, reference):
 def _storage(nodes, dofs, ids, capacity, law, reference):
     from . import _capacity, _sparse
 
+    if "tables" in law:
+        from ._quadratic_tables import build
+        return build(nodes, dofs, ids, np.asarray(capacity, float), reference,
+                     storage=True, **law)
     model = _capacity.Law(np.asarray(nodes, float), dofs[:, :4], np.asarray(ids),
                           capacity, **law)
     triple = _moments(4, triple=True)

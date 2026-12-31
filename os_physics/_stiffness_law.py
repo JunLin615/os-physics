@@ -46,14 +46,14 @@ def law(params):
     return slope, *limits
 
 
-@lru_cache(maxsize=1)
-def volume_rule():
+@lru_cache(maxsize=8)
+def volume_rule(order=3):
     # Duffy product. The map's two nonconstant Jacobian factors enter
-    # the Jacobi weights. Each remaining variable has degree at most four.
+    # the Jacobi weights. Each variable integrates through degree 2*order-1.
     from scipy.special import roots_jacobi
     rules = []
     for exponent in (2, 1, 0):
-        points, weights = roots_jacobi(3, exponent, 0)
+        points, weights = roots_jacobi(order, exponent, 0)
         rules.append(list(zip((points+1)/2, weights/weights.sum())))
     return [(np.array([u, (1-u)*v, (1-u)*(1-v)*w, (1-u)*(1-v)*(1-w)]), a*b*c)
             for u, a in rules[0] for v, b in rules[1] for w, c in rules[2]]

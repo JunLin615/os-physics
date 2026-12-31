@@ -687,3 +687,38 @@ interval boundaries. See test_affine_capacity for the two-material heat ledger.
 按步积分焓差，与接触传热同解。只核对顶点和边中点的有效范围。
 合成双棱柱单步从 300 K 起，热容 2、3 J/(m³ K)，体热源分别 6、6.5 W/m³，
 用上述热容斜率，一秒后均为 302 K。分步时中间温度可不同，须另计接触换热。
+
+### P2 property tables / 二阶分段物性
+
+Use one table per material for either law in quadratic_heat.solve, stream,
+journal or a lens with both orders set to 2. For one material try
+
+```python
+thermal.update(conductivity_W_mK=[1.5], capacity_J_m3K=[2e6],
+    conductivity_law=dict(tables=[dict(temperature_K=[280,310,350],
+                                       conductivity_W_mK=[1.4,1.5,1.3])]),
+    capacity_law=dict(tables=[dict(temperature_K=[280,300,350],
+                                   capacity_J_m3K=[1.8e6,2e6,2.5e6])],
+                      quadrature_order=5))
+```
+
+Tables give absolute values with linear interpolation. Conductivity may
+use symmetric positive definite tensors. The separate constant inputs for
+each tabulated law are Newton predictors. Choose representative values.
+Each integration point uses the exact piecewise enthalpy difference,
+even on cooling across multiple intervals. For spatial integration compare
+quadrature_order (default 4 per axis, 64 points per cell) and refine the
+mesh where a knot crosses a cell. Within one segment the rule integrates
+degree-six polynomials exactly. Trials use constant extension outside the
+table. Accepted fields are checked on the entire tetrahedron using the
+quadratic Bernstein hull and stationary values including faces and edges
+in floating point. This check applies to each table at the end of the
+step and to capacity at initialization.
+
+每种物性独立选择按材料分表，给出递增的绝对温度与对应物性值，线性插值。
+热导可填正定对称张量。另给常数用于牛顿初猜。每个积分点按分段梯形面积
+求焓差，支持反向跨段。单元内跨段时空间积分有误差，需要提高积分阶数
+并加密网格。试探迭代越界暂用端值，接受解前用二次式控制系数及各维
+驻值核查温度范围，热容表还查初值。合成双棱柱试验 test_tabulated_cycle
+按 12.5 和 11 W/m³ 加热一秒，越过 301 K 折点，同达 303 K，
+反向等量抽热后回到 300 K。
