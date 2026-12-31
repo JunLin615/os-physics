@@ -643,3 +643,20 @@ require one nodal volume and up to three nodal vectors per node on disk.
 不组装全局质量矩阵。精确算术下集中质量范数误差每遍至多余 2/3，
 可能出现负值。须使用所有目标节点，查末遍最大改变量与积分。
 test_disk_nodal 的两分量线性场经 72 遍复现，集中与一致结果积分各为 0.5。
+
+### Stream transient P2 heat / 二阶热求解逐步写盘
+
+Use `quadratic_heat.stream(new_folder, frame="bench", source="pair",
+revision="local", block_rows=4096, **case)` with transient quadratic_heat.solve
+inputs. The sparse operators and current solve stay in memory. Each accepted
+endpoint writes temperature in vertex then mid_edges order and absolute
+cell_mean in tetrahedron order. Read with field_store.array and reshape
+to (number of intervals, −1). The initial condition is excluded. Each
+interval has input, stored, rejected and imbalance in J. peak is the
+largest endpoint nodal temperature in K including edge nodes.
+
+直接传入瞬态参数，保留稀疏算子和当前求解向量，分块写出每步末温度
+（先顶点后边中点）和各单元绝对均温。按时间区间数重排，不含初值。
+区间能量单位 J，外排为正，内界面传热不重复计入。峰温只取步末节点，
+不含单元内部或步内极值。test_stream_intervals 中双棱柱加热 1 W，
+两段各储热 1、2 J。按步写出，整程完成后才发布清单，不支持断点恢复。

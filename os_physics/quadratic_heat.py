@@ -1,6 +1,6 @@
 """Direct P2 conduction and matched-face thermal contact on affine tetrahedra."""
 from collections import Counter
-from itertools import combinations
+from itertools import chain, combinations
 from math import factorial, prod
 
 import numpy as np
@@ -122,10 +122,10 @@ def _operators(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K
     return K, M, rhs, links, dofs, edges, mass, mixed, weights, input_W
 
 
-def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
+def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
           fluxes=(), baths=(), contacts=(), generation_W_m3=0.,
           times_s=None, initial_K=None, capacity_J_m3K=None):
-    """Constant loads and conductances. Return temperatures and solid.solve moments."""
+    """Yield each accepted field and its energy balance."""
     K, M, rhs, links, dofs, edges, mass, mixed, weights, input_W = _operators(
         nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
         fluxes, baths, contacts, generation_W_m3, capacity_J_m3K)
@@ -144,8 +144,7 @@ def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
                 or min(np.diff(times)) <= 0 or M is None
                 or initial_K is None or not 0 < initial_K < np.inf):
             raise ValueError("increasing times, material capacities and uniform positive initial_K required")
-        d = np.full(size, initial_K-reference_K)
-    history = []
+        d = np.full(size, initial_K-reference_K, dtype=float)
     for start, end in zip(times, times[1:]):
         stored = 0.
         if end is None:
@@ -159,8 +158,19 @@ def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
             raise ValueError("unresolved or nonpositive nodal temperature")
         flow = [float(g @ ((d[f]-(d[b] if isinstance(b, np.ndarray) else b)) @ weights))
                 for f, b, g in links]
-        history.append(dict(time_s=end, bath_W=flow[:len(baths)], contact_W=flow[len(baths):],
-                            storage_W=stored, imbalance_W=input_W-stored-sum(flow[:len(baths)])))
+        row = dict(time_s=end, bath_W=flow[:len(baths)], contact_W=flow[len(baths):],
+                            storage_W=stored, imbalance_W=input_W-stored-sum(flow[:len(baths)]))
+        yield row, d, dofs, edges, mass, mixed, input_W
+
+
+def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
+          fluxes=(), baths=(), contacts=(), generation_W_m3=0.,
+          times_s=None, initial_K=None, capacity_J_m3K=None):
+    """Constant loads and conductances. Return temperatures and solid.solve moments."""
+    steps = _steps(**locals())
+    history = []
+    for row, d, dofs, edges, mass, mixed, input_W in steps:
+        history.append(row)
     values = d[dofs]
     means = values @ mass.sum(axis=1)
     centered = values-means[:, None]
@@ -171,3 +181,54 @@ def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
                 mid_temperature_K=(reference_K+d[len(nodes_m):]).tolist(),
                 moments=dict(cell_mean_K=means.tolist(), cell_covariance_K=covariance.tolist(),
                              cell_variance_K2=((centered @ mass)*centered).sum(axis=1).tolist()))
+
+
+def stream(directory, *, frame, source, revision, block_rows=65536, **case):
+    """Write transient temperatures and absolute cell means as the solver advances."""
+    from .field_store import write_blocks
+
+    if type(block_rows) is not int or block_rows < 1 or case.get("times_s") is None:
+        raise ValueError("give transient times_s and positive block_rows")
+    steps = _steps(**case)
+    first = next(steps)
+    _, d, dofs, edges, mass, _, input_W = first
+    n, m = len(d), len(dofs)
+    accepted = chain((first,), steps)
+    del first, d
+    count = len(case["times_s"])-1
+    ref = case["reference_K"]
+    fields = {}
+
+    def declare(name, unit, shape, dtype="float64"):
+        fields[name] = dict(path=name, unit=unit, shape=shape, dtype=dtype)
+
+    declare("x", "m", [len(case["nodes_m"]), 3])
+    declare("t", "index", [m,4], "int64")
+    declare("mid_edges", "index", [len(edges),2], "int64")
+    declare("temperature", "K", [count*n])
+    declare("cell_mean", "K", [count*m])
+    declare("interval", "s", [count,2])
+    declare("peak", "K", [count])
+    for name in ("input", "stored", "rejected", "imbalance"):
+        declare(name, "J", [count])
+
+    def chunks():
+        for name, values in (("x", case["nodes_m"]), ("t", case["tetrahedra"]), ("mid_edges", edges)):
+            for i in range(0, len(values), block_rows):
+                yield name, i, values[i:i+block_rows]
+        weights = mass.sum(axis=1)
+        for j, (row, delta, *_) in enumerate(accepted):
+            for i in range(0, n, block_rows):
+                yield "temperature", j*n+i, ref+delta[i:i+block_rows]
+            for i in range(0, m, block_rows):
+                yield "cell_mean", j*m+i, ref+delta[dofs[i:i+block_rows]] @ weights
+            start = float(case["times_s"][j])
+            dt = row["time_s"]-start
+            yield "interval", j, [[start,row["time_s"]]]
+            yield "peak", j, [ref+delta.max()]
+            yield "input", j, [dt*input_W]
+            yield "stored", j, [dt*row["storage_W"]]
+            yield "rejected", j, [dt*sum(row["bath_W"])]
+            yield "imbalance", j, [dt*row["imbalance_W"]]
+
+    return write_blocks(directory, fields, chunks(), frame=frame, source=source, revision=revision)
