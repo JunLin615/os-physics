@@ -307,8 +307,23 @@ def _report(case, result, surfaces, restraints, observations, vibration, *, fitt
                                   if fitted is None else fitted)
     if vibration is not None:
         from . import _mount_modes
+        vibration = dict(vibration)
+        track = vibration.pop("body_heat", False)
+        if type(track) is not bool:
+            raise ValueError("body_heat must be boolean")
         output["vibration"] = _mount_modes.solve(case, result, surfaces, restraints, **vibration)
         response = output["vibration"]
+        if track:
+            if "pulse_heat" in response:
+                response["body_heat"] = body_heat(case, response["transient"])
+            initial = result["history"][response["stage"]]
+            for drive in response.get("harmonic", {}).get("responses", []):
+                heat = drive.get("heat")
+                if heat and heat["history"]:
+                    start = dict(time_s=0., temperature_K=initial["temperature_K"])
+                    heat["body_heat"] = body_heat(case, [start, *heat["history"]])
+            if "pulse_heat" not in response and "heat" not in (vibration.get("harmonic") or {}):
+                raise ValueError("body_heat requires thermal transient or harmonic drive")
         if observations is not None and "harmonic" in response:
             from ._tag_pose import harmonic
             state = result["history"][response["stage"]]["structure"]
@@ -443,3 +458,63 @@ def _beam(case, surfaces, *, face, calculations, schedule, placement=None,
     if "times_s" in case["thermal"]:
         report["absorbed_J"] = (np.diff(case["thermal"]["times_s"])*power).tolist()
     return report
+
+
+def body_heat(case, history):
+    """Summarize solid storage and sampled extrema from a common mesh and clock.
+
+    Include the initial state first. The storage of ties and circulating
+    fluid remains outside the solid ledger. Each peak is a nodal sample.
+    """
+    from .surface_contact import _array
+
+    thermal = case.get("thermal", {})
+    if not history or "capacity_J_m3K" not in thermal:
+        raise ValueError("provide transient capacity and history with an initial state")
+    mesh = case["structure"]
+    x = np.asarray(mesh["nodes_m"])
+    cells = np.asarray(mesh["tetrahedra"])
+    ids = np.asarray(mesh["material_ids"])
+    volumes = np.abs(np.linalg.det(x[cells[:, 1:]]-x[cells[:, :1]]))/6
+    def lump(values):
+        return np.bincount(cells.ravel(), weights=np.repeat(values/4, 4), minlength=len(x))
+
+    weights = lump(volumes)
+    capacity = lump(volumes*np.asarray(thermal["capacity_J_m3K"])[ids])
+    law = thermal.get("capacity_law")
+    if law:
+        from ._capacity import Law
+        check = Law(x, cells, ids, thermal["capacity_J_m3K"], **law)
+    times = _array([row["time_s"] for row in history], (len(history),), "time_s")
+    if np.any(np.diff(times) <= 0):
+        raise ValueError("increase time_s across thermal history")
+    bodies = case["metadata"]["bodies"]
+    result = {name: dict(history=[]) for name in bodies}
+    previous = None
+    for row, t in zip(history, times, strict=True):
+        temp = _array(row["temperature_K"], (len(x),), "temperature_K")
+        if np.any(temp <= 0):
+            raise ValueError("require positive temperature_K")
+        if law:
+            check.check(temp)
+        if previous is None:
+            previous = temp
+        c = check.at((temp+previous)/2) if law else capacity
+        energy = c*(temp-previous)
+        for name, body in bodies.items():
+            start = body["node_offset"]
+            group = slice(start, start+len(body["node_tags"]))
+            nodes = temp[group]
+            peak = int(nodes.argmax())
+            entry = dict(time_s=float(t), stored_J=float(energy[group].sum()),
+                         volume_mean_K=float(np.average(nodes, weights=weights[group])),
+                         peak_K=float(nodes[peak]), peak_node_tag=body["node_tags"][peak])
+            result[name]["history"].append(entry)
+        previous = temp
+    from math import fsum
+    for report in result.values():
+        rows = report["history"]
+        peak = max(rows, key=lambda r: r["peak_K"])
+        report.update(stored_J=fsum(r["stored_J"] for r in rows), peak_K=peak["peak_K"],
+                      peak_time_s=peak["time_s"], peak_node_tag=peak["peak_node_tag"])
+    return result

@@ -72,3 +72,47 @@ class LivePulse(unittest.TestCase):
         job["vibration"]["transient"]["heat"]["inertial"] = {}
         with self.assertRaisesRegex(ValueError, "inertial requires retrace"):
             run(job, "import_contact")
+
+    def test_body_storage_both_clocks(self):
+        from os_physics import import_contact
+
+        job = examples.load("analysis/mount_drift")
+        job["thermal"]["capacity_law"] = dict(
+            pad=dict(reference_K=300, slope_J_m3K2=2e4, range_K=[280,350]))
+        job["vibration"]["body_heat"] = True
+        data = import_contact.solve(**job)
+        v = data["vibration"]
+        h = v["harmonic"]["responses"][0]["heat"]
+        for report, rows in ((v["body_heat"], [r["heat"] for r in v["transient"][1:]]),
+                             (h["body_heat"], h["history"])):
+            self.assertAlmostEqual(sum(r["stored_J"] for r in report.values()),
+                                   sum(r["stored_J"] for r in rows), places=13)
+            for i, row in enumerate(rows, 1):
+                self.assertAlmostEqual(sum(r["history"][i]["stored_J"] for r in report.values()),
+                                       row["stored_J"], places=13)
+        hot = v["body_heat"]["hot"]
+        T = np.array([r["temperature_K"][:8] for r in v["transient"]])
+        i, j = np.unravel_index(T.argmax(), T.shape)
+        self.assertEqual(hot["peak_node_tag"], j+1)
+        self.assertEqual(hot["peak_time_s"], v["transient"][i]["time_s"])
+        self.assertEqual(hot["peak_K"], T.max())
+
+    def test_body_analytic_heating_and_cooling(self):
+        from os_physics import import_contact
+
+        job = examples.load("analysis/mount_modes")
+        del job["vibration"]
+        case = import_contact.solve(**job)["case"]
+        # One cm cube, 1 J/K at 300 K, 0.02 J/K². Opposite ramps
+        # heat then cool the hot cube, leaving its net storage zero.
+        case["thermal"]["capacity_law"] = dict(reference_K=[300], slope_J_m3K2=[2e4],
+                                              range_K=[[280,350]])
+        states = [dict(time_s=i, temperature_K=[t]*8+[300]*8)
+                  for i, t in enumerate((300,310,300))]
+        hot = import_contact.body_heat(case, states)["hot"]
+        self.assertAlmostEqual(hot["stored_J"], 0.)
+        self.assertAlmostEqual(hot["history"][1]["stored_J"], 11.)
+        self.assertAlmostEqual(hot["history"][1]["volume_mean_K"], 310.)
+        self.assertEqual(hot["peak_time_s"], 1.)
+        with self.assertRaisesRegex(ValueError, "increase time_s"):
+            import_contact.body_heat(case, states[::-1])
