@@ -534,3 +534,24 @@ between rounds. This does not model persistent electronic faults.
 双丢失、次轮有检出，联合读数后两次开启后验约 16.56%、100%。独立新轮
 留出曝光物理检出率约 95.58%，报告率 57.68%，Brier 0.17910。跨轮触发
 独立，不含持续故障。
+
+### Independent label controls / 独立误报与漏报标定
+
+`os-physics --run-example analysis/signal_controls --fields label_calibration`
+
+Call ensemble.calibrate_labels(signals, controls) directly or pass
+label_controls to ensemble.solve. Use independently known negatives
+for false_positive and positives for false_negative. Verify trigger
+enablement separately. Supply positive beta shapes [error, correct] in
+prior and integer counts in the same order for train and optional
+holdout. Each channel fits separately. coverage sets central posterior
+and beta-binomial predictive intervals. The holdout log probability
+scores the observed count. Brier averages over individual trials.
+Only training posterior means feed subsequent rounds as fixed rates.
+Uncertainty in the rate is integrated for the control holdout alone.
+
+仅用独立确认已触发的阴性、阳性对照，分别标定误报和漏报。先验形状和
+训练、留出计数均按错误、正确排序。各通道独立，coverage 指定等尾区间。
+合成训练各 18 次，均匀先验下误报均值 10%、漏报 20%。留出 10 次中
+漏报 8 次，超出 95% 预测区间，Brier 为 0.52。此失败保留，留出不参与
+拟合。仅对照留出按 beta 二项分布积分，后续各轮用固定后验均值。
