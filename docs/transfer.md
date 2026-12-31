@@ -649,3 +649,23 @@ gave 2.0295102 J detected, 0.5773055 J blocked and 0.3931843 J absorbed
 in the film after five solves. 复算时从 instrument_splitter 出发，改用
 前文热膜参数并加 reenter=True，各有光段用以上 z 线偏振。五轮联算，
 数据为合成结果，无实测。
+
+### Partially polarized illumination / 部分偏振照明
+
+Run `os-physics --run-example workflow/instrument_mixed`. A scene
+bundle can replace jones_xyz with coherency_xyz. For each ray give a
+world 3×3 electric coherency matrix E[e e†] in [real, imaginary] pairs.
+It must be Hermitian positive semidefinite, transverse and of unit
+trace. Use power_W for total power. Unpolarized light along unit d
+has matrix (I − d dᵀ)/2. The same two channel probes apply to the
+entire mixture. For each outgoing path we transform by the complex
+Jones operator, take the trace for its power fraction and normalize
+the output matrix. Branches still add incoherently. This assumes
+deterministic coatings without depolarization.
+
+上述例子用 coherency_xyz 代替 jones_xyz。每条光线给世界坐标电场相干矩阵
+E[e e†]（3×3 实虚部对），须为横向、厄米半正定、迹一，总功率另给。
+沿单位向量 d 的非偏振光取 (I − d dᵀ)/2。混合态共用两次正交探测，
+每个分支经复 Jones 算子变换，迹给出功率比例，归一后继续传播。无退偏，
+分支间非相干。合成 3 J 入射中 z 线偏振占 75%，其余在入射面内，
+热变形后探测器约 1.95 J，挡片 0.75 J，膜 0.30 J。无实测。

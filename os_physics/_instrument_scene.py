@@ -24,9 +24,10 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
         raise ValueError("coatings require named mirrors")
     rays = dict(bundle)
     del rays["absorptance"]
+    state = "coherency_xyz" if "coherency_xyz" in rays else "jones_xyz"
     fields = initial(rays)
     if fields is None and any("channels" in law for law in coatings.values()):
-        raise ValueError("use jones_xyz for polarized channels")
+        raise ValueError("use jones_xyz or coherency_xyz for polarized channels")
     ids = list(range(len(bundle["power_W"])))
     branches = [("", 1.) for _ in ids]
     if any(type(law.get("reenter", False)) is not bool for law in coatings.values()):
@@ -68,7 +69,8 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
             _, name, hit = choices[0]
             hit.update(ray=ids[i], route=route, incident_n=medium, incident_W=watts)
             if fields is not None:
-                hit.update(jones_xyz=fields[i], incident_direction=rays["directions"][i])
+                hit[state] = fields[i]
+                hit["incident_direction"] = rays["directions"][i]
             groups.setdefault(name, []).append(hit)
             if name == detector:
                 signals.append(hit)
@@ -102,7 +104,7 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
             break
         ids = [h["ray"] for h, *_ in outgoing]
         if fields is not None:
-            fields = [h[k+"_jones_xyz"] for h, k, *_ in outgoing]
+            fields = [h[k+"_"+state] for h, k, *_ in outgoing]
         branches = [(route, n) for _, _, route, n in outgoing]
         directions = np.array([h[k+"_direction"] for h, k, *_ in outgoing])
         origins = np.array([h["point_m"] for h, *_ in outgoing]) + tolerance_m*directions
