@@ -50,3 +50,59 @@ class Transverse(unittest.TestCase):
         stage["pads"]["0"]["lock"]["direction"] = [0, 0, 1]
         with self.assertRaisesRegex(ValueError, "horizontal"):
             solve(job)
+
+    def cone_case(self, lateral):
+        job = examples.load("stage_motion")
+        stage = job["stages"][0]
+        for pad in stage["pads"].values():
+            pad["point_m"][2] = .015
+            pad.update(gap_z_m=0., damping_Ns_m=[0]*3, lock=dict(
+                direction=[0, 1, 0], static_mu=.25, kinetic_mu=.1,
+                cross_sliding=dict(mu=.06, transition_m_s=.01)))
+        job.update(stages=[stage], probes={}, sight=None, travel_m=[[0], [.0005]],
+                   motion=dict(times_s=[0, .0005], velocity_m_s=[[1.]]*2, max_step_s=.000025,
+                               thermal=dict(capacity_J_K=.001, initial_K=300.),
+                               initial=dict(pose_m_rad=[[0, 0, -5e-7, 0, 0, 0]],
+                                            velocity_m_rad_s=[[0, lateral, 0, 0, 0, 0]])))
+        return job
+
+    def test_cone_capture(self):
+        job = self.cone_case(.0008)
+        result = solve(job)["motion"]
+        start, end = result["samples"]
+        # 10 N vertical load. A 0.6 N longitudinal drag leaves 0.8 N laterally.
+        w = np.sqrt(1e7)
+        stop = np.arctan(.0008*w/.8)/w
+        self.assertEqual(len(result["events"]), 4)
+        for event in result["events"]:
+            self.assertEqual(event["event"], "stick")
+            self.assertAlmostEqual(event["time_s"], stop, places=11)
+        for pad in start["pads"]["X"].values():
+            lock = pad["lock"]
+            np.testing.assert_allclose(lock["friction_xy_N"], [-.15, -.2])
+            self.assertAlmostEqual(lock["static_N"], np.sqrt(2.5**2-.6**2)/4)
+            self.assertAlmostEqual(lock["kinetic_N"], .2)
+        dx = .0005 + .6*(np.cos(w*.0005)-1)/1e7
+        dy = (np.hypot(.8, .0008*w)-.8)/1e7
+        dissipated = .6*dx + .8*dy
+        self.assertAlmostEqual(end["guide_work_J"], .6*.0005, places=14)
+        self.assertAlmostEqual(end["loss_J"], dissipated, places=14)
+        self.assertAlmostEqual(end["temperature_K"], 300+1000*dissipated)
+        self.assertLess(abs(result["imbalance_J"]), 1e-13)
+        for pad in end["pads"]["X"].values():
+            self.assertTrue(pad["lock"]["sticking"])
+            self.assertAlmostEqual(pad["lock"]["loss_J"], dissipated/4, places=14)
+
+    def test_cone_holding_limit(self):
+        job = self.cone_case(0.)
+        stage = job["stages"][0]
+        stage["loads"] = [dict(point_m=stage["centre_m"], force_N=[0, 2.45, 0])]
+        def sticking():
+            return solve(job)["motion"]["samples"][0]["pads"]["X"]["0"]["lock"]["sticking"]
+        self.assertFalse(sticking())
+        for pad in stage["pads"].values():
+            pad["lock"]["cross_sliding"]["mu"] = .01
+        self.assertTrue(sticking())
+        pad["lock"]["cross_sliding"]["mu"] = .11
+        with self.assertRaisesRegex(ValueError, "cross_sliding"):
+            solve(job)
