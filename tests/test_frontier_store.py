@@ -370,3 +370,28 @@ class Storage(unittest.TestCase):
         self.assertEqual(result["completed"], 18)
         self.assertEqual(store.report(self.path), study.frontier(**{k:v for k,v in spec.items()
                           if k not in ("source","revision")}))
+
+    def test_capture(self):
+        field = "temperature_K"
+        spec = dict(self.spec, capture={field:2}, interleave=True)
+        store.advance(self.path, budget=0, **spec)
+        write = store._write_pages
+        def fail(*args):
+            write(*args)
+            raise KeyboardInterrupt
+        with patch.object(store,"_write_pages",fail), self.assertRaises(KeyboardInterrupt):
+            store.resume(self.path, revision="v1", budget=1)
+        self.assertEqual(store.page(self.path)["completed"],0)
+        store.refine(self.path, revision="v1", budget=2)
+        store.resume(self.path, revision="v1")
+        with sqlite3.connect(self.path) as db:
+            self.assertFalse(db.execute("SELECT 1 FROM sqlite_master WHERE name='field_cache'").fetchone())
+        with patch("os_physics.project.run",side_effect=AssertionError):
+            for index in range(6):
+                part = store.slice_field(self.path,index,field,start=1,limit=2)
+                self.assertTrue(part["captured"])
+                self.assertEqual(part["next"],3)
+                self.assertAlmostEqual(part["rows"][0],300+(index+1)/1.5)
+        check = store.recheck(self.path,0,revision="v2",field=field)
+        self.assertEqual(check["comparison"]["peak"]["absolute"],0.)
+        self.assertEqual(store.report(self.path),study.frontier(**self.job))
