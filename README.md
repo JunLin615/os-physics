@@ -4867,3 +4867,9 @@ with coupled_pulse. 随动换伴后可保留全部实体，继续计算小运动
 See also [disk relay](docs/relay129.md), [coolant cells](docs/flow129.md),
 [sweep coverage](docs/geo129.md) and [section spectra](docs/dyn129.md).
 双向场分块、冷却格速、扫掠并集和频谱截面力见各链接。
+
+For renewed contact and event substeps see [moving interfaces](docs/contact130.md).
+命名装配可在脉冲中重新搜面、换伴并逐侧核热量，见[复算说明](docs/contact130.md)。
+See [beam variations](docs/dyn130.md) and [moving gas](docs/flow130.md)
+for section sensitivities, sliding boundaries and variable face inertia.
+梁截面方向变分、伙伴分界细化和移动气泡变惯量联解见以上链接。

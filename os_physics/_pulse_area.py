@@ -255,7 +255,12 @@ class Area(Search):
                 added += area*max(0., 1-covered/reference_area)
             if hasattr(self, "donor"):
                 self.tiles.append(((i,j),triangle,n,copies))
-                shear.extend(_project(triangle, n, self.donor.get((i,j), [])))
+                # A frictionless patch has identically zero shear, including
+                # slivers on which a material P1 inverse is unresolved.
+                if self.law[2,i] == 0:
+                    shear.extend(np.zeros((3,3)))
+                else:
+                    shear.extend(_project(triangle, n, self.donor.get((i,j), [])))
             for l, r in zip(TRIANGLE_RULE @ L, TRIANGLE_RULE @ R):
                 indices.append(i)
                 source.append(j)
@@ -287,6 +292,7 @@ class Area(Search):
         faces.normal = np.asarray(normal).reshape(-1,3)
         faces.area = np.asarray(areas)
         faces.params = self.law[:,faces.index]
+        self.columns, self.weights = columns, weights
         faces.G = csr_matrix((weights, columns, 6*np.arange(count+1)), shape=(count,len(current)))
         faces.jump = kron(faces.G, eye(3), format="csr")
         trace = csr_matrix((-faces.normal.ravel(), np.arange(3*count), 3*np.arange(count+1)),
