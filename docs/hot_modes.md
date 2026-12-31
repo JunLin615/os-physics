@@ -280,3 +280,59 @@ invalid_since_s is null as there are no tagged preload branches to test.
 无预载时也可给 readout，surfaces 逐项给 [体名,面名] 和全局三角节点，
 observations 按名给 face 与 datum。按结构系输出入口和段末惯性位移，
 含初始弹性位移，不再叠加预载。无预载分支可检查，失效时间为空。
+
+### Change stop branches and restart near an event / 单边限位切换与事件续算
+
+```python
+from os_physics import examples, solid_pulse
+job = examples.load("analysis/solid_pulse")
+job.pop("segments")
+job.pop("harmonic")
+job["structure"]["materials"][0].update(E_Pa=6000., viscous_s=0.)
+job.update(links=[], sparse_modes=0, equilibrium=True,
+           stops=[dict(nodes=[1], axis=[1,0,0], gap_m=.001, stiffness_N_m=2000.)])
+loads = [[0,0,0] for i in range(8)]
+loads[1][0] = 3.
+event = solid_pulse.to_event(**job, segment=dict(dt_s=.04, loads_N=loads), tolerance_s=1e-10)
+print(event["bracket_s"])
+tail = solid_pulse.solve(**job, restart=event["result"]["restart"], segments=[event["remaining"]])
+print(tail["steps"][0]["equilibrium"]["stops"])
+```
+
+Use solve or the solid_pulse analysis with stops. Positive relative
+displacement of the first node minus the optional second along axis closes
+the signed initial gap_m. With preload, gaps refer to the preloaded state.
+Normal spring energy is half stiffness_N_m times squared positive penetration.
+The implicit midpoint update integrates spring force along the displacement
+chord so its work equals the energy change. Inspect entry_stops after
+constraint projection, stops.changed (zero-based indices), force_N
+(compression positive) and closed_fraction. Optional conductance_W_K between
+two nodes acts for that fraction at end temperatures. Positive transferred_J
+leaves the first node. No friction, impact loss or contact search here.
+Modal and harmonic checks freeze the branch after projection. Restrain
+rigid modes even on opening. Existing tagged preload terms remain linearized.
+
+equilibrium=True also solves an independent static balance with updated
+temperature, current constraints, forces and base acceleration, without
+velocity. Check equilibrium.branch on tagged cases. This diagnostic never
+resets motion. The Python helper above bisects a change detected between
+projected entry and endpoint, by repeating shorter single steps. bracket_s
+is relative to segment start. Resume at the right end with the returned
+restart. Skip continuation if remaining is null. With no observed change,
+the full step returns and bracket_s is null. Resolve brief visits, multiple
+crossings and time integration errors separately by refining the schedule.
+Do not interpret the bracket as an error bound on physical contact time.
+
+stops 按节点给单边弹簧，第一节点减第二节点（省略为对地）沿单位轴正移
+使有符号间隙减小。预载时从预载态计。隐式中点按位移弦积分压簧力，使功
+与弹能变化一致。投影后看 entry_stops，段末看 changed 零基序号、压缩为正
+的力及闭合比例。两节点可按闭合比例与末温传热，正值从第一节点流出。
+无摩擦、碰撞损失或搜索。模态和谐响应冻结段首投影后分支，开离时也需
+独立约束。原装配预载分支仍冻结。equilibrium 用段末温度、当前力、约束
+与基座加速度独立求静平衡，不重置运动。带预载另查该静态解的 branch。
+
+上例对投影后到步末的限位状态变化反复缩步二分。用右端 restart 和剩余
+指令接续，remaining 为空则已到末端。无变号时返回整步，区间为空。
+合成单质量 1 kg，主弹簧 1000 N/m，3 N 恒力，按中点公式首次越过
+1 mm 的相对时刻约 28.28427 ms，静平衡限位力 4/3 N。此为离散步对照，
+不代表连续事件误差界，往返和多次切换可能漏掉，须另查时间细分。

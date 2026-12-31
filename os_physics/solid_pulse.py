@@ -180,6 +180,81 @@ def _linear(A, rhs):
     return np.column_stack([solve(col) for col in rhs.T])
 
 
+class _Stops:
+    """Positive trace closes a gap. Forces are positive in compression."""
+
+    def __init__(self, specs, n):
+        rows, columns, values, pair_rows, pair_nodes, signs = [], [], [], [], [], []
+        gaps, springs, conduction = [], [], []
+        for i, spec in enumerate(specs):
+            if set(spec) - {"nodes", "axis", "gap_m", "stiffness_N_m", "conductance_W_K"}:
+                raise ValueError("check stop inputs")
+            pair = _indices(spec["nodes"], n, "stop nodes")
+            axis = _array(spec["axis"], (3,), "stop axis")
+            if (len(pair) not in (1, 2) or len(set(pair)) != len(pair)
+                    or abs(np.linalg.norm(axis)-1) > 1e-10):
+                raise ValueError("one or two distinct nodes and a unit axis per stop")
+            if "conductance_W_K" in spec and len(pair) != 2:
+                raise ValueError("stop heat exchange requires two nodes")
+            gaps.append(float(_array(spec["gap_m"], (), "stop gap_m")))
+            springs.append(_number(spec["stiffness_N_m"], "stop stiffness", True))
+            conduction.append(_number(spec.get("conductance_W_K", 0.), "stop conductance"))
+            for node, sign in zip(pair, [1., -1.]):
+                columns.extend(3*node + np.arange(3))
+                values.extend(sign*axis)
+                rows.extend([i]*3)
+                pair_rows.append(i)
+                pair_nodes.append(node)
+                signs.append(sign)
+        self.B = csr_matrix((values, (rows, columns)), shape=(len(specs), 3*n))
+        self.G = csr_matrix((signs, (pair_rows, pair_nodes)), shape=(len(specs), n))
+        self.gap, self.k, self.h = map(np.array, (gaps, springs, conduction))
+
+    def depth(self, u):
+        return self.B @ u - self.gap
+
+    def energy(self, u):
+        return float(.5*self.k @ np.maximum(self.depth(u), 0.)**2)
+
+    def report(self, u):
+        d = self.depth(u)
+        return dict(gap_m=(-d).tolist(), force_N=(self.k*np.maximum(d, 0.)).tolist(),
+                    energy_J=self.energy(u))
+
+    @staticmethod
+    def add(A, B, values):
+        term = B.T @ diags(values) @ B
+        return A + (term if issparse(A) else term.toarray())
+
+    def balance(self, A, rhs, free, start=None, dt=None):
+        """Static active set or midpoint discrete gradient of penalty potential."""
+        grid = np.ix_(free, free)
+        y = np.zeros_like(rhs)
+        scale = 1. if start is None else dt/2
+        for iteration in range(40):
+            if start is None:
+                depth = self.depth(y)
+                mean = np.maximum(depth, 0.)
+                slope = (depth > 0).astype(float)
+            else:
+                depth = start + dt*(self.B @ y)
+                # Integral of positive linear depth and its end derivative:
+                # d(mean)/d(end) = integral of t over the closed subinterval.
+                hit = (start > 0) != (depth > 0)
+                f = np.divide(start, start-depth, where=hit, out=np.zeros_like(start))
+                closed = np.where(hit, np.where(start > 0, f, 1-f), (depth > 0).astype(float))
+                mean = .5*closed*(np.maximum(start, 0.)+np.maximum(depth, 0.))
+                slope = .5*dt*np.where(hit, np.where(start > 0, f*f, 1-f*f), closed)
+            force = self.B.T @ (scale*self.k*mean)
+            residual = rhs - A @ y - force
+            reference = np.linalg.norm(rhs[free]) + np.linalg.norm(force[free])
+            if np.linalg.norm(residual[free]) <= 1e-10*reference:
+                return y, None if start is None else closed
+            tangent = self.add(A, self.B, scale*self.k*slope)
+            y[free] += _linear(tangent[grid], residual[free])
+        raise ValueError("pulse stop balance unresolved, refine step or check restraints")
+
+
 def _response(K, M, C, free, drive, x, r, sparse_modes):
     grid = np.ix_(free, free)
     k, m, c = K[grid], M[grid], C[grid]
@@ -274,6 +349,8 @@ def solve(
     preload=None,
     readout=None,
     sparse_modes=None,
+    stops=(),
+    equilibrium=False,
 ):
     """Advance nonempty segments. Restart with unchanged model and a new drive list."""
     if set(structure) - {"nodes_m", "tetrahedra", "materials", "material_ids", "fixed", "frame"}:
@@ -297,6 +374,11 @@ def solve(
     )
     if sparse:
         key = _digest([key, sparse_modes])
+    contact = _Stops(stops, n) if stops else None
+    if contact:
+        key = _digest([key, stops])
+    if type(equilibrium) is not bool:
+        raise ValueError("equilibrium must be boolean")
     if restart is not None:
         state = restart["state"]
         if initial is not None or restart["sha256"] != _digest([key, state]):
@@ -335,9 +417,8 @@ def solve(
             raise ValueError("need at least one free DOF")
         grid = np.ix_(free, free)
         K, M, C, R, H, capacity, fields, dissipation, mass = model
-        result = _response(K, M, C, free, harmonic, x, r, sparse_modes)
         incoming = fields(u, v)
-        before = incoming["energy_J"]
+        before = incoming["energy_J"] + (contact.energy(u) if contact else 0.)
         if preload is not None and invalid_s is None and not incoming["branch"]["within"]:
             invalid_s = time
         # Project both state vectors in the consistent mass metric.
@@ -346,14 +427,24 @@ def solve(
         delta[free] = _linear(M[grid], -(M @ delta)[free])
         u, v = u + delta[:, 0], v + delta[:, 1]
         projected = fields(u, v)
-        switch = projected["energy_J"] - before
+        tangent = K
+        if contact:
+            start = contact.depth(u)
+            tangent = contact.add(K, contact.B, contact.k*(start > 0))
+        result = _response(tangent, M, C, free, harmonic, x, r, sparse_modes)
+        switch = projected["energy_J"] + (contact.energy(u) if contact else 0.) - before
         if preload is not None:
             result["entry_branch"] = projected["branch"]
         base, force = _force(segment, x, r, M)
-        mid = np.zeros_like(u)
-        mid[free] = _linear(
-            (M + dt * C / 2 + dt**2 * K / 4)[grid], (M @ v + dt * (force + R - K @ u) / 2)[free]
-        )
+        system = M + dt*C/2 + dt**2*K/4
+        demand = M @ v + dt*(force + R - K @ u)/2
+        if contact:
+            mid, closed = contact.balance(system, demand, free, start, dt)
+            H = contact.add(H, contact.G, contact.h*closed)
+            result["entry_stops"] = contact.report(u)
+        else:
+            mid = np.zeros_like(u)
+            mid[free] = _linear(system[grid], demand[free])
         u, v = u + dt * mid, 2 * mid - v
         shift += dt * speed + 0.5 * dt**2 * base
         speed += dt * base
@@ -374,9 +465,29 @@ def solve(
         sampled = end_fields(u, v)
         # Acceleration on the updated thermal state, before the next switch.
         rhs = force + end_R - end_C @ v - end_K @ u
+        parameter = sampled["energy_J"] - fields(u, v)["energy_J"]
+        if contact:
+            final = contact.report(u)
+            sampled["energy_J"] += final["energy_J"]
+            rhs -= contact.B.T @ final["force_N"]
+            changed = np.flatnonzero((start > 0) != (contact.depth(u) > 0))
+            result["stops"] = dict(**final, closed_fraction=closed.tolist(),
+                                   changed=changed.tolist(),
+                                   transferred_J=(dt*closed*contact.h*(contact.G @ T)).tolist())
+        if equilibrium:
+            static = np.zeros_like(u)
+            if contact:
+                static, _ = contact.balance(end_K, force+end_R, free)
+            else:
+                static[free] = _linear(end_K[grid], (force+end_R)[free])
+            check = end_fields(static, np.zeros_like(v))
+            check["relative_m"] = static.reshape(x.shape).tolist()
+            if contact:
+                check["stops"] = contact.report(static)
+                check["energy_J"] += check["stops"]["energy_J"]
+            result["equilibrium"] = check
         acceleration = np.zeros_like(u)
         acceleration[free] = _linear(M[grid], rhs[free])
-        parameter = sampled["energy_J"] - fields(u, v)["energy_J"]
         stored = float(capacity @ (T - previous))
         rejected = float(dt * conductance @ (T - bath))
         result.update(
@@ -438,3 +549,26 @@ def solve(
         output["inertial_observations"] = observe(
             x, surfaces, dict(frame=frame,history=history), readout["observations"])
     return dict(output,restart=dict(state=state,sha256=_digest([key,state])))
+
+
+def to_event(*, segment, tolerance_s, **case):
+    """Bisect one bracketed stop change and return a restart and unused drive."""
+    tolerance = _number(tolerance_s, "tolerance_s", True)
+    left, right = 0., _number(segment["dt_s"], "dt_s", True)
+    if not case.get("stops"):
+        raise ValueError("supply stops for event search")
+    result = solve(**case, segments=[segment])
+    if not result["steps"][0]["stops"]["changed"]:
+        return dict(result=result, remaining=None, bracket_s=None)
+    while right-left > tolerance:
+        mid = left+(right-left)/2
+        if not left < mid < right:
+            raise ValueError("event time unresolved")
+        trial = solve(**case, segments=[dict(segment, dt_s=mid)])
+        if trial["steps"][0]["stops"]["changed"]:
+            right, result = mid, trial
+        else:
+            left = mid
+    remaining = segment["dt_s"]-right
+    return dict(result=result, remaining=dict(segment, dt_s=remaining) if remaining else None,
+                bracket_s=[left, right])
