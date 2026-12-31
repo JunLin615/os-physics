@@ -117,7 +117,18 @@ def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
 def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1., path_optic=None,
              gradient=False, quadratic=False, reflections=False, dispersion=None, return_plane_z_m=None,
              return_orders=1, transmission_plane_z_m=None, external_mirror=False,
-             mirror_bounces=1, mirror_radius_m=None, max_visits=4096, mirror_absorptance=0.):
+             mirror_bounces=1, mirror_radius_m=None, max_visits=4096, mirror_absorptance=0.,
+             mirror_surface=None):
+    if mirror_surface is not None:
+        if not external_mirror or mirror_radius_m is not None:
+            raise ValueError("mirror_surface replaces mirror_radius_m and requires external_mirror")
+        for key in ("reference_m", "displaced_m"):
+            mesh = np.asarray(mirror_surface[key], float)
+            if (mesh.ndim != 3 or mesh.shape[1:] != (3,3) or not len(mesh)
+                    or not np.isfinite(mesh).all()):
+                raise ValueError("give finite mirror_surface triangles")
+        if len(mirror_surface["reference_m"]) != len(mirror_surface["displaced_m"]):
+            raise ValueError("mirror_surface triangle counts differ")
     if (type(mirror_absorptance) not in (int, float) or not 0 <= mirror_absorptance <= 1
             or (not external_mirror and mirror_absorptance)):
         raise ValueError("mirror_absorptance requires external_mirror and a fraction in [0,1]")
@@ -211,12 +222,31 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
         if transmission_plane_z_m is not None and transmission_plane_z_m <= max(nodes[:,2]):
             raise ValueError("transmission_plane_z_m must be beyond the lens")
 
+        panel = None
+        if mirror_surface is not None:
+            panel = np.asarray(mirror_surface["displaced_m" if displaced else "reference_m"], float)
+            if panel[:,:,2].min() <= max([max(nodes[:,2])] + [b[:,:,2].max() for _,_,b in obstacles]):
+                raise ValueError("place mirror_surface beyond the lens assembly")
+
         def returned(start, incoming, field, launch, entry_length, inside, downstream=False):
             # Power operators exclude the common scalar OPL phase.
             plane = far if downstream else near
             if (plane-start[2])*incoming[2] <= 0:
                 return dict(status="away")
             distance = (plane-start[2])/incoming[2]
+            surface = {}
+            if panel is not None and downstream == (reverse is None):
+                target = _first(panel, start, incoming, epsilon)
+                if target is not None:
+                    i, _, point, normal, normals = target
+                    if np.max(np.linalg.norm(np.cross(normals, normal), axis=1)) > 1e-9:
+                        raise ValueError("ambiguous mirror_surface edge normal")
+                    distance = (point-start) @ incoming
+                    a,b,c = panel[i]
+                    u,v = np.linalg.lstsq(np.stack([b-a,c-a], axis=1), point-a, rcond=None)[0]
+                    weights = np.maximum([1-u-v,u,v], 0.)
+                    surface["mirror_hit"] = dict(triangle=i, normal=normal.tolist(),
+                                                 weights=(weights/weights.sum()).tolist())
             stop = None
             for name, _, block in obstacles:
                 candidate = _first(block, start, incoming, epsilon)
@@ -227,7 +257,7 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
             return dict(status="blocked_"+stop if stop else ("transmitted" if downstream else "returned"),
                         point_m=(start+distance*incoming).tolist(), direction=incoming.tolist(),
                         optical_path_m=float(inside+ambient_index*(entry_length+distance)),
-                        **_response(field, launch))
+                        **({} if stop else surface), **_response(field, launch))
 
         def ghosts(front, reflected, operator, launch, entry_length, inside, returns, transmissions):
             start = np.asarray(front["point_m"])
@@ -373,7 +403,10 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 result["transmission"] = _response(operator, launch)
             results.append(result)
         if external_mirror and reverse is None:
-            flip = np.diag([1., 1., -1.])
+            def reflection(beam):
+                normal = np.asarray(beam.get("mirror_hit", {}).get("normal", [0.,0.,1.]))
+                return np.eye(3)-2*np.outer(normal, normal)
+
             for launch, result in zip(rays, results):
                 visits = result["reentries"] = []
 
@@ -381,7 +414,9 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                     for j, beam in enumerate(records):
                         if beam["status"] != status:
                             continue
-                        if mirror_radius_m is not None and np.linalg.norm(beam["point_m"][:2]) > mirror_radius_m:
+                        if ((panel is not None and "mirror_hit" not in beam)
+                                or (mirror_radius_m is not None
+                                    and np.linalg.norm(beam["point_m"][:2]) > mirror_radius_m)):
                             beam["mirror_action"] = "escaped"
                         elif mirror_absorptance == 1:
                             beam["mirror_action"] = "absorbed"
@@ -400,10 +435,13 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                     generation, paths = paths, []
                     scheduled += len(generation)
                     points = np.array([beam["point_m"] for _, beam in generation])
-                    reflected = np.array([beam["direction"] for _, beam in generation]) @ flip
+                    reflected = np.array([reflection(beam) @ beam["direction"] for _, beam in generation])
+                    if np.any(reflected[:,2] >= 0):
+                        raise ValueError("mirror_surface reflections must point upstream")
                     backward = trace(nodes, displaced, (points, reflected))
                     for (orders, beam), direction, back in zip(generation, reflected, backward):
-                        mirror = -np.sqrt(1-mirror_absorptance)*flip @ (np.asarray(beam["real"])+1j*np.asarray(beam["imag"]))
+                        incident = np.asarray(beam["real"])+1j*np.asarray(beam["imag"])
+                        mirror = -np.sqrt(1-mirror_absorptance)*reflection(beam) @ incident
                         visit = dict(transmission_index=orders[0], orders=orders, direction=direction.tolist(),
                                      point_m=beam["point_m"], optical_path_m=beam["optical_path_m"],
                                      status=back["status"], hits=back["hits"], **_response(mirror, launch))
@@ -451,5 +489,5 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 return_plane_z_m=return_plane_z_m, return_orders=return_orders,
                 transmission_plane_z_m=transmission_plane_z_m, external_mirror=external_mirror,
                 mirror_bounces=mirror_bounces, mirror_radius_m=mirror_radius_m, max_visits=max_visits,
-                mirror_absorptance=mirror_absorptance))
+                mirror_absorptance=mirror_absorptance, mirror_surface=mirror_surface))
     return report

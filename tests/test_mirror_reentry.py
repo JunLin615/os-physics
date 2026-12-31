@@ -170,3 +170,43 @@ class Reentry(unittest.TestCase):
         self.assertGreater(out["escaped"]["power_W"], 0.)
         with self.assertRaisesRegex(ValueError, "coincident"):
             instrument.lens_cavity(ref, 0, coherent=True, **kwargs)
+
+    def test_tilted_mirror_feedback(self):
+        case = plate()
+        case["refraction"].update(mirror_absorptance=.36, mirror_bounces=2)
+        mirror = examples.load("solid")
+        mirror.pop("delta_K")
+        mirror.update(frame="cell", fixed=[0,1,4,5,9,10,11],
+                      nodes_m=[[0,0,.01],[.01,0,.01],[0,.01,.01],[0,0,.02]])
+        launch = dict(ray=0, power_W=1., jones_xyz=[[1,0],[0,0],[0,0]])
+        options = dict(mirror=mirror, triangles=[[0,1,2]], reference_K=300., launches=[launch],
+                       network=dict(links=[[i,3,.01] for i in range(3)], fixed_K={3:300.}),
+                       tolerance_W=1e-10)
+        out = instrument.mirror_feedback(case, **options)
+        b = out["budgets"][0]
+        self.assertAlmostEqual(sum(out["thermal"]["sink_W"]), b["absorbed_W"], places=10)
+        self.assertGreater(out["history"][1]["mismatch_W"], 1e-5)
+        self.assertLess(out["history"][-1]["mismatch_W"], 1e-10)
+        np.testing.assert_allclose(np.subtract(out["thermal"]["temperature_K"], 300),
+                                   np.array(out["retraced_W"])*100, atol=1e-8)
+        x = mirror["nodes_m"]+np.asarray(out["solid"]["displacement_m"])
+        for ray in b["incident"]["rays"]:
+            np.testing.assert_allclose(ray["mirror_hit"]["weights"] @ x[:3], ray["point_m"], atol=1e-15)
+        theta = np.arctan2(x[1,2]-x[0,2], x[1,0]-x[0,0])
+        self.assertGreater(theta, 1e-4)
+        visit = out["refraction"]["displaced"][0]["reentries"][0]
+        np.testing.assert_allclose(visit["direction"], [np.sin(2*theta),0,-np.cos(2*theta)], atol=1e-14)
+        self.assertAlmostEqual(visit["optical_path_m"], .0035+x[0,2]+.002*np.tan(theta), places=14)
+        self.assertGreater(visit["hits"][0]["point_m"][0], .002)
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            instrument.mirror_feedback(case, **options, max_iterations=1)
+
+    def test_mirror_surface_miss(self):
+        case = plate()
+        panel = [[[0,0,.012],[.001,0,.012],[0,.001,.012]]]
+        case["refraction"].update(mirror_surface=dict(reference_m=panel, displaced_m=panel))
+        ref = solve(case)["refraction"]
+        out = instrument.lens_cavity(ref, 0, power_W=1., jones_xyz=[[1,0],[0,0],[0,0]])
+        self.assertEqual(out["incident"]["paths"], 0)
+        self.assertEqual(out["escaped"]["paths"], 3)
+        self.assertAlmostEqual(out["escaped"]["power_W"], .96**2*(1+.04**2+.04**4))
