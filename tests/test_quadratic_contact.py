@@ -83,3 +83,29 @@ class QuadraticContact(unittest.TestCase):
         self.assertAlmostEqual(row["imbalance_J"],0.)
         self.assertLess(len(result["thermal"]["mid_edges"]), len(result["contact"]["mid_edges"]))
         self.assertEqual(result["refraction"]["displaced"][0]["status"],"transmitted")
+
+    def test_stream_lens(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store
+        job = examples.load("lens_seat")
+        job["shape"] = [2,6,1]
+        job["order"] = job["thermal"]["order"] = 2
+        job["refraction"]["quadratic"] = True
+        job["seat"]["moves_m"][-1][0] = 5e-6
+        result = solve(job)
+        case = result["case"]
+        with TemporaryDirectory() as root:
+            path = root+"/run"
+            kw = dict(source="lens", revision="test")
+            field_store.stream(path, case, stop=1, **kw)
+            field_store.stream(path, case, resume=True, **kw)
+            field_store.stream(path, case, replay_from=0, **kw)
+            last = result["contact"]["history"][-1]
+            np.testing.assert_array_equal(field_store.array(path+"/step-000000002", "mid_temperature"),
+                                          last["mid_temperature_K"])
+            for i in (0,1):
+                audit = field_store.audit(path, start=i)
+                self.assertAlmostEqual(audit["imbalance_J"], 0.)
+                self.assertAlmostEqual(audit["enthalpy_change_J"], audit["summed_storage_J"])
+                self.assertAlmostEqual(audit["slip_work_J"], sum(
+                    sum(r["slip_work_J"]) for r in result["contact"]["history"][i:]))

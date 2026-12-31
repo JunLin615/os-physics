@@ -111,3 +111,17 @@ def resultants(count, index, positions, area, nodal, pressure):
                          force_N=nodal[s].sum(axis=0).tolist(),
                          moment_Nm=np.cross(positions[s],nodal[s]).sum(axis=0).tolist()))
     return rows
+
+
+def audit_mesh(x, cells, patches, frame, thermal, volume):
+    """Rebuild sampling order and integrate external inputs from geometry."""
+    edges = sorted({tuple(sorted(e)) for c in cells for e in combinations(c, 2)})
+    ids = {e: i for i, e in enumerate(edges)}
+    indices = [[ids[tuple(sorted(e))] for e in combinations(c, 2)] for c in cells]
+    index = interfaces(x, cells.tolist(), edges, patches, frame)[0]
+    power = float(volume @ np.broadcast_to(thermal.get("generation_W_m3", 0.), volume.shape))
+    for flux in thermal.get("fluxes", ()):
+        a, b, c = x[flux["faces"]].transpose(1, 0, 2)
+        area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+        power += float(np.sum(area*flux["inward_W_m2"]))
+    return index, (np.array(edges), indices), power
