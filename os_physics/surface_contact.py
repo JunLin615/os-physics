@@ -83,7 +83,7 @@ def _interfaces(x, cells, patches, coupled, frame, partitions=None):
         if overlap_m2 is not None and not nonmatching:
             raise ValueError("overlap_m2 requires nonmatching faces")
         if interior_level is not None:
-            if other is not None or type(interior_level) is not int or interior_level < 0:
+            if (other is not None and (partitions is None or nonmatching)) or type(interior_level) is not int or interior_level < 0:
                 raise ValueError("interior_level needs a rigid patch and nonnegative integer")
             rule = _interior(interior_level)
         if nonmatching:
@@ -105,13 +105,6 @@ def _interfaces(x, cells, patches, coupled, frame, partitions=None):
         mapping = {}
         for j, face in enumerate(faces):
             area, normal = exterior(face)
-            if interior_level is not None:
-                pieces = [(np.eye(3), 1.)] if partitions is None else partitions[j]
-                for vertices, fraction in pieces:
-                    for shape in rule @ vertices:
-                        add(index, shape @ x[list(face)], area*fraction/len(rule), normal, params,
-                            bath_K or 0., face, shape)
-                continue
             partners = [None]*3
             if other is not None:
                 partners = other[j]
@@ -123,6 +116,18 @@ def _interfaces(x, cells, patches, coupled, frame, partitions=None):
                 if partner is not None and (mapping.setdefault(node, partner) != partner
                                             or mapping.setdefault(partner, node) != node):
                     raise ValueError("inconsistent vertex pairing")
+            if interior_level is not None:
+                pieces = [(np.eye(3), 1.)] if partitions is None else partitions[j]
+                for vertices, fraction in pieces:
+                    for shape in rule @ vertices:
+                        nodes, values = list(face), shape
+                        if other is not None:
+                            nodes.extend(partners)
+                            values = np.r_[shape, -shape]
+                        add(index, shape @ x[list(face)], area*fraction/len(rule), normal, params,
+                            bath_K or 0., nodes, values)
+                continue
+            for node, partner in zip(face, partners):
                 nodes = [node] if partner is None else [node, partner]
                 add(index, x[node], area/3, normal, params, bath_K or 0., nodes, [1., -1.][:len(nodes)])
 

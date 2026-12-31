@@ -5009,3 +5009,25 @@ partners and endpoint slip only. A step ending open can miss pre-release work.
 体温。已有耗散按材料图面积累计，新功按实体参考面积分摊，不重复加热。
 合成反向剖分初始体焓 2 J，旧耗散 10 µJ。滑移步 11.262 µJ 进入实体
 （60%），开离后再压恢复 10 N。小运动固定配对，端点法可能遗漏开离前滑功。
+
+### Two deformable chart partners / 双变形体接触图
+
+Run `os-physics --run-example analysis/chart_pair --fields solid/initial_bulk_J,solid/history/1/resultants`.
+In place of the rigid bath above, give patch.other in the same vertex order
+as faces with distinct coincident nodes and opposite inward normals. Use
+one combined structure, constrain each body and drive fixed DOFs through
+steps[].prescribed_m. The three interior samples per piece use the same
+barycentric weights on both faces. friction_fraction goes to faces and
+the remainder to other. friction_to_support_J counts only external heat.
+Either support accepts thermal.capacity_law in surface_contact format.
+Use one common reference_K within all capacity ranges. The projected
+quantity is nodal enthalpy integrated with vertex lumping. Each step
+uses the integrated affine capacity for bulk_J. No sliding search.
+
+合成两体同用一套装配坐标，other 按 faces 顶点顺序给出重合但独立的
+对面节点，法向相反。分别约束，固定自由度用 prescribed_m 驱动。
+每片三点按同一重心系数向两体传力传热，摩擦热按 60% 和 40% 分摊。
+刚性和双体均可设仿射体积热容，公共焓基准须在各材料范围内。
+两个边长 1 cm 方块初温 301、299 K，积分初焓 0.995 J。泊松比为零，
+压下 2 µm 时两体和界面串联合力 8 N，滑动回热 16.067 µJ 后开离再压。
+仅限小位移固定配对。
