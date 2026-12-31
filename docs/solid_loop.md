@@ -207,3 +207,66 @@ audit_m 同时用于凸性检查，须远小于细部。不得整格或整面挖
 节点编号为体内局部编号。合成例扣除 144 立方毫米，导热面积余 92% 和
 98.875%，两秒输入 5.712 J。每格仍均温，中心距和有效膜系数不变。
 薄壁或分裂格须另查加密与几何误差。
+
+### Nonconvex channels made of whole cells / 整格非凸流道
+
+```python
+import json
+from os_physics import solid_loop
+case = solid_loop.example()
+case.update(interfaces=[], jackets=[], heaters=[])
+del case["bodies"]["plate"]
+case["bodies"]["base"] = dict(
+    initial_K=[300]*48, grid=dict(shape=[4,4,3], spacing_m=[.01]*3,
+        k_W_mK=10, capacity_J_m3K=1e6, generation_W_m3=1e6),
+    fluid_cells=[dict(cells=[21,22], node=0, h_W_m2K=2000, k_W_mK=1),
+                 dict(cells=[26], node=1, h_W_m2K=1000, k_W_mK=2)])
+case["network"].update(initial_K=[300,298], capacity_J_K=[8,4])
+case["cooling"]["branches"][0]["nodes"] = [0,1]
+with open("bend.json", "x") as out:
+    json.dump(case, out)
+print(solid_loop.solve(**case)["bodies"]["base"]["cell_nodes"])
+```
+
+Run `os-physics --analysis solid_loop bend.json --fields totals,surfaces,bodies/base/fluid_links`.
+Use solid_loop.stream as above to resume. Supply the original full Cartesian
+grid with valid properties and initial values. Each distinct interior fluid
+cell replaces one solid completely, dropping its heat source, storage and
+solid links. Boundary cells must stay solid to enclose the channel.
+Each group mixes at its local network node. Specify liquid capacity and
+initial temperature once in network, including any external volume.
+The branch order and pressure losses are independent inputs. Verify the
+physical connections and volume per node separately.
+
+Wall patches follow regular jackets in surfaces. wall_cells pairs a local
+solid with a liquid cell. Each common face uses the solid half-cell and
+1/h in series. Adjacent liquids on different nodes conduct through two
+half cells using their respective k values. Inspect fluid_links by link_index
+in thermal.link_W, positive from first to second. Avoid duplicating that
+path in network.links. Edge or corner contact alone transfers no heat.
+Do not place solid contacts on liquid cells or embedded sheets in this body.
+Global temperatures pack surviving solids first, then fluid nodes.
+Use cell_nodes instead of adding offset to the original local cell index.
+Body temperatures retain grid order including repeated liquid readings.
+
+The synthetic bend removes 3 mL, exposing 9 and 5 cm² to the two nodes.
+At 2 s the liquid reaches 300.02105 and 298.77884 K. Input 90 J splits
+into 89.33572 J stored and 0.66428 J exported. tests/test_fluid_cells.py
+checks a separate dense balance at each step including reversal.
+Refine the grid and check the film coefficients independently. This
+staircase geometry does not relax the convex triangular shell rules.
+
+按原笛卡尔格给全套材料及初温。流体格限互异内部格，边界保留一层实体。
+逐格删除原固体储热、发热和导热连接。每组按流体局部节点混合，初温与热容
+在 network 给一次，计入外部容积。支路流序、压降及实际连通性需另核。
+普通夹套后追加壁面，wall_cells 逐片给体内固、液格号，半格实体热阻
+串联膜热阻。异节点相邻液格按各自导热率串联两半格热阻，
+fluid_links 的 link_index 指向 thermal.link_W，正向从首格到次格，
+勿在 network.links 重复。仅共棱或共点不导热。液格不可用固体接触，
+本体不叠加内置三角片。全局先紧排剩余实体再排液体，各体仍按原格序
+含重复液温，用 cell_nodes 取全局号。可按上文逐步存档续算。
+
+合成 L 弯挖去 3 毫升，两节点壁面分别 9、5 平方厘米。两秒末液温约
+300.02105、298.77884 K。输入 90 J，储热 89.33572 J，外输 0.66428 J。
+独立稠密矩阵逐步核对含换向。需另查阶梯几何误差及膜系数。原三角闭壳
+仍限凸形和部分切格。

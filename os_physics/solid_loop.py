@@ -5,7 +5,7 @@ from . import lens_cooling, thermal
 
 
 class _Body:
-    def __init__(self, frame, times, start, *, grid, initial_K):
+    def __init__(self, frame, times, start, *, grid, initial_K, fluid_cells=()):
         if grid.get("frame", frame) != frame or grid.get("faces"):
             raise ValueError("use a common frame and define surface loads separately")
         self.power, edges, _, cap, geometry, _, law = thermal._grid(
@@ -32,15 +32,82 @@ class _Body:
             law.bounds(self.low, self.high)
             geometry["conductivity"] = law.report
 
+        self.active = np.ones(n, bool)
+        self.groups = []
+        self.owner = np.full(n, -1)
+        for group in fluid_cells:
+            if (set(group) != {"cells", "node", "h_W_m2K", "k_W_mK"} or not group["cells"]
+                    or any(type(group[key]) not in (float, int) or not 0 < group[key] < np.inf
+                           for key in ("h_W_m2K", "k_W_mK"))):
+                raise ValueError("give fluid cells, node and positive film coefficient and conductivity")
+            for i in group["cells"]:
+                if type(i) is not int or not 0 <= i < n or not self.active[i]:
+                    raise ValueError("give distinct valid fluid cells")
+                xyz = np.asarray(np.unravel_index(i, self.shape, order="F"))
+                if np.any((xyz == 0) | (xyz == self.shape-1)):
+                    raise ValueError("fluid cells must lie strictly inside their body")
+                self.active[i] = False
+                self.owner[i] = len(self.groups)
+            self.groups.append(group)
+        self.nodes = np.cumsum(self.active)-1+start
+        self.internal = self.active[self.i] & self.active[self.j]
+        if self.groups:
+            self.cells = slice(start, start+int(self.active.sum()))
+            indices = np.cumsum(self.internal)-1
+            for contact in geometry.get("contacts", ()):
+                link = contact["link_index"]
+                if not self.internal[link]:
+                    raise ValueError("solid contacts cannot intersect fluid cells")
+                contact["link_index"] = int(indices[link])
+            self.storage = []
+            for storage in getattr(law, "storage", ()):
+                ids = [int(self.nodes[i]) for i in storage["nodes"] if self.active[i]]
+                if ids:
+                    self.storage.append(dict(storage, nodes=ids))
+
+    def channel(self, name, fluid, links):
+        """Return wall pieces grouped by liquid region and add liquid diffusion."""
+        wall = [[] for _ in self.groups]
+        for index, group in enumerate(self.groups):
+            self.nodes[group["cells"]] = fluid(group["node"])
+        volume = float(np.prod(self.spacing))
+        liquid_links = []
+        for edge in np.flatnonzero(~self.internal):
+            i, j = int(self.i[edge]), int(self.j[edge])
+            # Each grid edge has one nonzero coordinate difference.
+            coordinates = np.unravel_index([i, j], self.shape, order="F")
+            axis = next(k for k, pair in enumerate(coordinates) if pair[0] != pair[1])
+            area = float(volume/self.spacing[axis])
+            if self.active[i] or self.active[j]:
+                solid, liquid = (i, j) if self.active[i] else (j, i)
+                wall[self.owner[liquid]].append((solid, liquid, axis, area))
+            elif self.nodes[i] != self.nodes[j]:
+                r = sum(.5*self.spacing[axis]/self.groups[self.owner[u]]["k_W_mK"] for u in (i, j))
+                liquid_links.append(dict(cells=[i, j], link_index=len(links),
+                                         area_m2=area, conductance_W_K=float(area/r)))
+                links.append([int(self.nodes[i]), int(self.nodes[j]), float(area/r)])
+        self.geometry.update(cell_nodes=self.nodes.tolist(), fluid_links=liquid_links,
+                             removed_m3=volume*int(sum(~self.active)))
+        for idx, pieces in enumerate(wall):
+            group = self.groups[idx]
+            yield dict(kind="fluid_cells", body=name, index=idx, node=group["node"],
+                       volume_m3=volume*len(group["cells"]),
+                       wall_cells=[[i, j] for i, j, _, _ in pieces]), group, pieces
+
     def update(self, state):
         temp = state[self.cells]
+        if self.groups:
+            # Keep full grid indexing internally for table-law edge blocks.
+            temp = self.initial.copy()
+            temp[self.active] = state[self.cells]
         if self.law is not None:
-            if np.any((temp < self.low) | (temp > self.high)):
+            if np.any(self.active & ((temp < self.low) | (temp > self.high))):
                 raise ValueError("solid temperature outside conductivity table")
             self.law.update(temp, self.i, self.j, self.g)
             self.k = np.array([self.law(temp, axis) for axis in range(3)])
-        return [[int(i)+self.start, int(j)+self.start, float(g)]
-                for i, j, g in zip(self.i, self.j, self.g*self.fraction)]
+        return [[int(self.nodes[i]), int(self.nodes[j]), float(g)]
+                for i, j, g, keep in zip(self.i, self.j, self.g*self.fraction, self.internal)
+                if keep]
 
     def face(self, side):
         if side not in ("x-", "x+", "y-", "y+", "z-", "z+"):
@@ -173,7 +240,7 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
             if np.all(low < high):
                 raise ValueError("solid interiors must be disjoint")
         solids[name] = body
-        offset += len(body.initial)
+        offset = body.cells.stop
     m = len(network["initial_K"])
 
     def fluid(i):
@@ -212,12 +279,14 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
             if body not in solids or face is not None or window_m is not None:
                 raise ValueError("give body and vertices_m instead of a rectangular face")
             a = solids[body]
+            if a.groups:
+                raise ValueError("no embedded sheets on bodies with fluid cells")
             cells, areas = _triangle(a, vertices_m)
             location = dict(body=body, vertices_m=vertices_m)
         watts = thermal._vector(power_W, len(times)-1, "heater power_W")
         applied = watts[:, None]*(areas/areas.sum())
-        extra[:, a.start+cells] += applied
-        sources.append(dict(**location, nodes=(a.start+cells).tolist(), area_m2=areas.tolist(),
+        extra[:, a.nodes[cells]] += applied
+        sources.append(dict(**location, nodes=(a.nodes[cells]).tolist(), area_m2=areas.tolist(),
                             applied_W=applied.tolist(), error_W=(applied.sum(axis=1)-watts).tolist()))
 
     def add(a, axis, i, j, area, r, b=None):
@@ -232,6 +301,8 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
             if body not in solids or face is not None or window_m is not None:
                 raise ValueError("give body and vertices_m for an embedded jacket sheet")
             a = solids[body]
+            if a.groups:
+                raise ValueError("no embedded sheets on bodies with fluid cells")
             cells, areas = _triangle(a, vertices_m)
             # Effective cell-to-fluid h already includes any conduction to the sheet.
             for i, area in zip(cells, areas):
@@ -270,6 +341,15 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
             mapping.append(dict(kind=kind, index=index, area_m2=sum(x[4] for x in patches[start:]),
                                 patch_range=[start, len(patches)]))
 
+    for name, body in solids.items():
+        if body.groups:
+            for info, group, pieces in body.channel(name, fluid, links):
+                start = len(patches)
+                for i, j, axis, area in pieces:
+                    add(body, axis, i, int(body.nodes[j]), area, 1/group["h_W_m2K"])
+                mapping.append(dict(info, patch_range=[start, len(patches)],
+                                    area_m2=sum(p[3] for p in pieces)))
+
     if type(subtract_jackets) is not bool or (subtract_jackets and audit_m is None):
         raise ValueError("subtract_jackets requires an audit_m tolerance")
     if audit_m is not None:
@@ -279,7 +359,7 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
             raise ValueError("give triangular jackets without embedded heaters on cut bodies")
 
     def vector(key, tail):
-        return np.concatenate([*(getattr(b, key) for b in solids.values()), tail]).tolist()
+        return np.concatenate([*(getattr(b, key)[b.active] for b in solids.values()), tail]).tolist()
 
     case = dict(initial_K=vector("initial", network["initial_K"]),
                 capacity_J_K=vector("capacity", thermal._vector(network["capacity_J_K"], m, "capacity_J_K")),
@@ -299,7 +379,7 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
                 resistance = r if axis is None else r+a.half(axis, i)
                 if b is not None:
                     resistance += b.half(axis, j)
-                edges.append([a.start+i, j if b is None else b.start+j, float(area/resistance)])
+                edges.append([int(a.nodes[i]), j if b is None else int(b.nodes[j]), float(area/resistance)])
             heat, flow = lens_cooling.solve(dict(trial, links=edges), power, auxiliary_offset, **selected)
             actual = np.asarray(heat["temperature_K"])
             mismatch = float(np.max(abs(actual[:offset]-guess[:offset])))
@@ -316,9 +396,9 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
 
     out = lens_cooling._loop(case, circuit, offset, frame=frame, advance=advance,
                              journal=journal, budget=budget, timer=timer)
-    out.update(bodies={k: dict(b.geometry, offset=b.start, temperature_K=out["temperature_K"][b.cells])
+    out.update(bodies={k: dict(b.geometry, offset=b.start, temperature_K=[out["temperature_K"][i] for i in b.nodes])
                        for k, b in solids.items()}, auxiliary_offset=offset, heaters=sources,
-               surfaces=mapping, patch_nodes=[[p[0].start+p[2], p[3] if p[6] is None else p[6].start+p[3]]
+               surfaces=mapping, patch_nodes=[[int(p[0].nodes[p[2]]), p[3] if p[6] is None else int(p[6].nodes[p[3]])]
                                              for p in patches], patch_area_m2=[p[4] for p in patches])
     if audit_m is not None:
         out["jacket_audit"] = report
