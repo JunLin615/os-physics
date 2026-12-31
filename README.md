@@ -2828,3 +2828,41 @@ accept explicit mids and edges paths to midpoint values and vertex pairs.
 改形前后按原材料参考坐标逐库定位，不跨段插值。材料身份须另核，已删点或
 断开界面双值拒绝。随动 current_m 含放置运动，displacement_m 为局部弹性位移。
 接触流与背板位移按阶次用 nodes 或 p2，单元应力用 cells，二次边按节点对定位。
+
+### Follow a retained point through a cut / 跟踪切补前后的保留材料点
+
+Use job, steps, rebuilt and edit from the
+[loaded body edit](docs/follower_solid.md#cut-or-replace-a-loaded-body--受载体切补与替换)
+with fresh paths. The old schedule continues past index 1.
+
+```python
+from os_physics import segment_store as store, history_compare as hc
+options = dict(analysis="follower_stream",source="synthetic",revision="demo")
+store.create("old.db",dict(job,steps=steps[:3]),**options)
+store.advance("old.db",revision="demo")
+branch = follower_remesh.from_archive("old.db",1,rebuilt=rebuilt,edit=edit)
+store.create("cut.db",dict(branch["job"],steps=[steps[1]]),**options)
+store.advance("cut.db",revision="demo")
+side = hc.branch_probe("old.db","cut.db",1,body="shoe",field="temperature_K",
+                       point_m=[.0075,.005,.015],site="inside",edit=edit)
+with open("compare-cut.json","x") as out:
+    json.dump(dict(left=side,right=side),out)
+print(hc.compare(side,side)["left"]["jumps"])
+```
+
+Run `python -m os_physics.history_compare compare-cut.json`. Replace the
+second side with an independent record for an actual comparison.
+branch_probe reconstructs the transfer once, checks the complete restarted
+base and binds journal header hashes. The first part ends at through_index
+inclusive. The second uses from_restart to interpolate from the projected
+state. Jumps report the two one-sided values separately and contribute no
+time. Temperature, elastic displacement and placed position are supported.
+Preserve body names and material IDs and confirm the site lies in both meshes.
+
+旧库虽有三步，仅取到第 1 号接受步。核对重新投影所得完整重启输入后，
+用新库起点插值，2 秒处左右极限单列，跳变不占时间。合成自对照覆盖 2 秒，
+仅检验存取。可替换右侧为独立记录。仅适用于同名同材、两侧均覆盖的测点。
+
+The retained site jumps from 300.00000768 to 300.70833870 K at the edit.
+Lumped projection mixes fill into the retained region despite global energy
+balance (#2689). 集总投影虽守恒，局部仍因补料混入跳升 0.70833 K，保留偏差。
