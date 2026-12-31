@@ -1,4 +1,6 @@
 """Resolve normal changes inside a projected overlap on a trial path."""
+from collections import deque
+
 import numpy as np
 
 from ._pulse_area import _pieces, TRIANGLE_RULE
@@ -9,6 +11,43 @@ def normals(structure, patches):
     ids, _, direction, *_ = _interfaces(np.asarray(structure["nodes_m"]),
                                         structure["tetrahedra"], patches, True, structure["frame"])
     return [direction[np.flatnonzero(ids == i)[0]] for i in range(len(patches))]
+
+
+def _bound(control, normal, offset):
+    """Enclose every convex pair gap on a local quadratic Bézier arc."""
+    # Each edge is a convex sum of its three controls. The cross product
+    # therefore lies in the hull of all nine control edge cross products.
+    tri = control.reshape(3,2,3,3)
+    edges = tri[:,:,1:] - tri[:,:,:1]
+    raw = np.cross(edges[:,None,:,0], edges[None,:,:,1]).reshape(9,2,3)
+    centre = raw.mean(axis=0)
+    lengths = np.linalg.norm(centre, axis=-1)
+    radius = np.linalg.norm(raw-centre, axis=-1).max(axis=0)
+    projection = centre @ normal
+    if np.any(abs(projection) <= radius):
+        return None
+    # Normalization changes a vector by at most 2*radius/|centre|
+    # relative to the normalized centre. Apply again to the bisector.
+    units = centre * (np.sign(projection)/lengths)[:,None]
+    total = units.sum(axis=0)
+    size = np.linalg.norm(total)
+    if not size:
+        return None
+    error = min(2., 4.*np.sum(radius/lengths)/size)
+    delta = (tri[:,0,:,None] - tri[:,1,None,:]).reshape(-1,3)
+    margin = error * np.linalg.norm(delta, axis=1)
+    gap = delta @ (total/size) + offset
+    return float((gap-margin).min()), float((gap+margin).max())
+
+
+def _arc(path, a, b):
+    # Restrict to [a,b] by evaluating the symmetric quadratic blossom.
+    start, control, end = path
+
+    def point(u,v):
+        return ((1-u)*(1-v)*start + (u*(1-v)+v*(1-u))*control + u*v*end)
+
+    return np.array([point(a,a), point(a,b), point(b,b)])
 
 
 def probe(path, normal, offset, window, resolution):
@@ -26,9 +65,33 @@ def probe(path, normal, offset, window, resolution):
 
     lo, hi = window
     samples = np.linspace(lo, hi, 17).tolist()
-    states = [loaded(u) for u in samples]
+    states = {u: loaded(u) for u in samples}
+    todo = deque(zip(samples, samples[1:]))
+    unresolved = []
+    # Breadth first so a mixed contact region cannot spend the whole
+    # geometry budget at one end of the interval.
+    while todo:
+        a,b = todo.popleft()
+        if a == b:
+            continue
+        bounds = _bound(_arc(path,a,b), normal, offset)
+        if bounds is not None:
+            lower, upper = bounds
+            if lower >= 0 and not states[a] and not states[b]:
+                continue
+            if upper < 0 and states[a] and states[b]:
+                continue  # conditional on the computed overlap window
+        mid = (a+b)/2
+        if b-a <= resolution or len(states) >= 257 or not a < mid < b:
+            unresolved.append([a,b])
+            continue
+        states[mid] = loaded(mid)
+        todo.extend(((a,mid),(mid,b)))
+
+    samples = sorted(states)
+    values = [states[u] for u in samples]
     switches = []
-    for a, b, before, after in zip(samples, samples[1:], states, states[1:]):
+    for a, b, before, after in zip(samples, samples[1:], values, values[1:]):
         if before == after:
             continue
         while b-a > resolution:
@@ -40,8 +103,9 @@ def probe(path, normal, offset, window, resolution):
             else:
                 b = mid
         switches.append(dict(bracket=[a,b], loaded=after))
-    # Retain the original sample spacing as an explicit detection limit.
-    return dict(first_loaded=states[0], max_unsampled_fraction=(hi-lo)/16, switches=switches)
+    return dict(first_loaded=values[0], samples=len(samples),
+                max_unsampled_fraction=max((b-a for a,b in zip(samples,samples[1:])), default=0.),
+                uncertain_windows=sorted(unresolved), switches=switches)
 
 
 def restrict(candidates, patches, directions, start, end, step, resolution):
