@@ -1472,3 +1472,35 @@ can miss the tiny disk capture circle, see
 合成热释放例初偏 10 nm 对应延迟 17.778 µs。另一带锁导轨例在
 195.829 µs 离轨、797.413 µs 再入轨。必须核对完整轨迹的切换顺序，
 特别是斜向扰动可错过盘的微小捕获圈，保留 #2766 差异。
+
+### Forced variation through cycles / 跨周期受迫变分
+
+For a single stage, replace the initial direction above with
+
+```python
+job["motion"]["variation"] = dict(harmonics=[
+    dict(frequency_Hz=770., cos_N_Nm=[[.2,0,0,0,0,0]], sin_N_Nm=[[.3,0,0,0,0,0]])])
+```
+
+Supply one row per stage in model order. Each row contains force in N
+and moment in N m about its centre, in the frame axes per unit ε.
+Terms add as C cos(2πft) + S sin(2πft) at absolute motion time in seconds.
+A zero frequency adds a constant cosine load. Combine with initial seeds
+or start the derivative at zero. The nominal orbit retains its own
+wrench_N_Nm. The directional load enters reactions and static release
+guards as well as acceleration. The tangent integrator limits its step
+to an eighth of the shortest forcing period or max_step_s, whichever
+is smaller. Preserve the restart and pass variation={} on continuation.
+In stage_cycles use a limit such as variation/pose_m_rad to track the
+response. A noninteger number of forcing periods per cycle will shift
+the forcing phase. This computes a finite history, without assuming a
+steady periodic response.
+
+按台体顺序给出参考系三向力和绕各台心的三向力矩导数，单位 N 与 N m。
+各项按运动绝对秒时钟叠加，频率为零时取恒定余弦项。可同时给初始方向。
+名义载荷仍用 wrench_N_Nm，变分载荷参与加速度、约束反力及静锁释放。
+变分步长不超过最短激励周期的八分之一。续算保留断点，传空 variation。
+跨周期比较可选 variation/pose_m_rad。激励相位不随周期重置，未假设
+周期稳态。运行 `python -m unittest test_stage_harmonics`，合成 770 Hz
+激励连续四周期对照解析解。恒力方向 0.1 N 令配对制动提前 11.111 µs，
+另与完整 ±0.001 N 轨迹核对。

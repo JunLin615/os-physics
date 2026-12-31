@@ -1,4 +1,6 @@
 """Directional derivative of a moving stack on its accepted time history."""
+from copy import deepcopy
+
 import numpy as np
 from scipy.integrate import solve_ivp
 
@@ -13,17 +15,29 @@ class Variation:
         self.held = None if commands is None else np.zeros(commands.shape[1])
         self.steps = 0
         self.crossings = []
+        source = saved if saved is not None else spec
+        self.harmonics = deepcopy(source.get("harmonics", [])) if isinstance(source, dict) else []
+        self.drives = []
+        if not isinstance(self.harmonics, list):
+            raise ValueError("variation harmonics requires a list")
+        for term in self.harmonics:
+            _spec(term, {"frequency_Hz", "cos_N_Nm", "sin_N_Nm"}, set(), "variation harmonic")
+            f = float(_numbers(term["frequency_Hz"], (), "frequency_Hz"))
+            c, s = (_numbers(term[k], (n,6), k).ravel() for k in ("cos_N_Nm","sin_N_Nm"))
+            if f < 0 or not (c.any() or (f and s.any())):
+                raise ValueError("use nonnegative frequency and a nonzero harmonic")
+            self.drives.append((f, c, s))
         if saved is not None:
             _spec(spec, set(), set(), "resumed variation")
             _spec(saved, {"state", "difference_scale"} |
-                  ({"commands_N", "held_N"} if commands is not None else set()), set(), "variation restart")
+                  ({"commands_N", "held_N"} if commands is not None else set()), {"harmonics"}, "variation restart")
             self.delta = _numbers(saved["state"], state.shape, "variation state")
             if commands is not None:
                 self.queue = _numbers(saved["commands_N"], commands.shape, "variation commands_N")
                 self.held = _numbers(saved["held_N"], self.held.shape, "variation held_N")
             scale = saved["difference_scale"]
         else:
-            _spec(spec, set(), {"pose_m_rad", "velocity_m_rad_s", "temperature_K", "difference_scale"},
+            _spec(spec, set(), {"pose_m_rad", "velocity_m_rad_s", "temperature_K", "difference_scale", "harmonics"},
                   "variation")
             scale = spec.get("difference_scale", .001)
             self.delta = np.zeros_like(state)
@@ -35,14 +49,21 @@ class Variation:
                     raise ValueError("variation temperature_K requires an explicit stage thermal node")
                 index, capacity = thermal_node
                 self.delta[index] = capacity*float(_numbers(spec["temperature_K"], (), "temperature_K"))
-            if not self.delta.any():
+            if not self.delta.any() and not self.drives:
                 raise ValueError("variation needs a nonzero initial direction")
         self.scale = float(_numbers(scale, (), "difference_scale"))
         if self.scale <= 0:
             raise ValueError("variation needs positive difference_scale")
 
+    def load(self, time):
+        if self.drives:
+            return self.scale*sum(c*np.cos(2*np.pi*f*time) + s*np.sin(2*np.pi*f*time)
+                                  for f,c,s in self.drives)
+
     def restart(self):
         result = dict(state=self.delta.tolist(), difference_scale=self.scale)
+        if self.drives:
+            result["harmonics"] = deepcopy(self.harmonics)
         if self.queue is not None:
             result.update(commands_N=self.queue.tolist(), held_N=self.held.tolist())
         return result
@@ -67,8 +88,14 @@ class Variation:
 
         def derivative(t, d):
             y = trajectory.sol(t)
-            return (rates(t, y+h*d, plus, branch, y) - rates(t, y-h*d, minus, branch, y))/(2*h)
+            load = self.load(t)
+            opposite = None if load is None else -load
+            return (rates(t, y+h*d, plus, branch, y, load) -
+                    rates(t, y-h*d, minus, branch, y, opposite))/(2*h)
 
+        for f, _, _ in self.drives:
+            if f:
+                step = min(step, .125/f)
         for right, index in [*hits, (end, None)]:
             if left == right:
                 raise ValueError("variation unresolved at simultaneous contacts or a cut")
@@ -117,6 +144,8 @@ class Variation:
             raise ValueError("variation unresolved at grazing brake switch")
         h = self.scale
         held = None if self.held is None else self.held*h
-        plus = guard(time, y+h*self.delta, held)
-        minus = guard(time, y-h*self.delta, None if held is None else -held)
+        load = self.load(time)
+        plus = guard(time, y+h*self.delta, held, load)
+        minus = guard(time, y-h*self.delta, None if held is None else -held,
+                      None if load is None else -load)
         return float((minus-plus)/(2*h*speed))
