@@ -52,3 +52,38 @@ class Chart(unittest.TestCase):
         self.case["state"]["open"][0] = True
         with self.assertRaisesRegex(ValueError, "traction"):
             contact_chart.solve(**self.case)
+
+    def test_solid_reload(self):
+        result = examples.solve("analysis/chart_solid")
+        solid = result["solid"]
+        self.assertAlmostEqual(solid["prior_slip_J"], 1e-5)
+        self.assertAlmostEqual(solid["bulk_transfer"]["before_J"], 2.)
+        self.assertAlmostEqual(solid["initial_bulk_J"], 2.)
+        self.assertEqual(len(solid["piece_index"]), 12)
+        start, sliding, opened, end = solid["history"]
+        self.assertGreater(start["resultants"][0]["force_N"][2], .03)
+        self.assertEqual(opened["state"], ["open"]*12)
+        np.testing.assert_allclose(end["resultants"][0]["force_N"], [-10,0,0], atol=1e-8)
+        self.assertGreater(sliding["friction_into_bulk_J"], 0.)
+        work, energy = solid["prior_slip_J"], solid["initial_bulk_J"]
+        for row in solid["history"]:
+            total = row["resultants"][0]
+            work += sum(row["slip_work_J"])
+            energy += row["input_J"]-row["rejected_J"]
+            self.assertAlmostEqual(energy, row["bulk_J"])
+            self.assertAlmostEqual(work, total["cumulative_slip_work_J"], places=13)
+            self.assertAlmostEqual(row["friction_into_bulk_J"], .6*total["slip_work_J"], places=13)
+            self.assertAlmostEqual(row["friction_to_support_J"], .4*total["slip_work_J"], places=13)
+            np.testing.assert_allclose(np.sum(row["structure"]["reaction_N"], axis=0),
+                                       -np.array(total["force_N"]), atol=1e-8)
+
+    def test_bulk_gradient_and_binding(self):
+        job = examples.load("analysis/chart_solid")
+        path = job["solid_path"]
+        path["bulk"]["temperature_K"] = [300+100*x for x,y,z in path["bulk"]["nodes_m"]]
+        solid = contact_chart.solve(**job)["solid"]
+        self.assertAlmostEqual(solid["initial_bulk_J"], 1.)
+        np.testing.assert_allclose(solid["initial_K"], [300,301]*4)
+        path["patch"]["faces"].reverse()
+        with self.assertRaisesRegex(ValueError, "bind"):
+            contact_chart.solve(**job)

@@ -4977,3 +4977,35 @@ tolerance_W。applied_W 是实际热输入，target_W 与 hits 是最后一次�
 用尽 max_iterations 后保留已完成历史，返回 unresolved 及
 blocked.retrace 中的最后尝试。光照保持预紧步设置，未解析单周期内
 振动对光斑的影响。合成例中每 0.1 秒吸热从 46.5523 增至 46.6814 mJ。
+
+### Re-equilibrate material pieces on a solid / 分片历史接实体重平衡
+
+`os-physics --run-example analysis/chart_solid --fields solid/bulk_transfer,solid/history/1/resultants`
+
+In contact_chart.solve supply solid_path with a single rigid support
+patch on a P1 solid. List faces exactly as rebuilt.xyz_m with inward
+chart normal. Keep the same support displacement datum as for anchor_m.
+New partners start at zero anchor. For each mapped piece use three interior
+samples with the parent triangle displacement and temperature basis. Rotate
+material anchors into the new tangent plane. Recompute pressures and shear
+by equilibrium under each absolute support_m. The initial state and
+ledger remain the transfer record. Read solid.history for updated anchors
+and forces at solid.sample_m, indexed by piece_index into provenance.
+
+Give thermal.initial_K on the new mesh or supply bulk with old tetrahedra,
+nodes, temperatures, common frame and unchanged material IDs. The latter
+integrates intersections with complete same-material coverage. Use constant
+volumetric capacities. bulk_J is relative to thermal.reference_K. Archived
+sheet enthalpy stays separate. Prior work uses chart area. New tractions
+and work use physical reference facet area, with friction_fraction entering
+the bulk. No second deposit of prior work. Small motions, fixed material
+partners and endpoint slip only. A step ending open can miss pre-release work.
+
+实体仅一个刚性支承片，按重建顶点顺序绑定，材料图法向朝实体内部。沿用
+锚点原有位移基准，换对象时锚点从零开始。每个交叠片三点积分，插值用
+所属实体面的基函数。输入压力和剪力留作转移记录，每步按绝对位移重新
+平衡，更新后的场见 solid.history。可直接给新初温或用 bulk 在同坐标系、
+同材料编号和完整覆盖下按四面体相交转移体焓，限常热容。独立面焓不并入
+体温。已有耗散按材料图面积累计，新功按实体参考面积分摊，不重复加热。
+合成反向剖分初始体焓 2 J，旧耗散 10 µJ。滑移步 11.262 µJ 进入实体
+（60%），开离后再压恢复 10 N。小运动固定配对，端点法可能遗漏开离前滑功。

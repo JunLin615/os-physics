@@ -27,7 +27,7 @@ def _interior(level):
     return (TRIANGLE_RULE @ cells).reshape(-1, 3)
 
 
-def _interfaces(x, cells, patches, coupled, frame):
+def _interfaces(x, cells, patches, coupled, frame, partitions=None):
     # Record the opposite vertex to orient the inward normal independently of winding.
     opposite = {}
     for cell in cells:
@@ -106,9 +106,11 @@ def _interfaces(x, cells, patches, coupled, frame):
         for j, face in enumerate(faces):
             area, normal = exterior(face)
             if interior_level is not None:
-                for shape in rule:
-                    add(index, shape @ x[list(face)], area/len(rule), normal, params,
-                        bath_K or 0., face, shape)
+                pieces = [(np.eye(3), 1.)] if partitions is None else partitions[j]
+                for vertices, fraction in pieces:
+                    for shape in rule @ vertices:
+                        add(index, shape @ x[list(face)], area*fraction/len(rule), normal, params,
+                            bath_K or 0., face, shape)
                 continue
             partners = [None]*3
             if other is not None:
@@ -764,7 +766,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
           report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
           slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=(), joints=(), contact_state=None,
-          *, start=0, stop=None, restart=None, accept=None):
+          *, start=0, stop=None, restart=None, accept=None, partitions=None):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if type(clip_normal) is not bool or (clip_normal and (rail is not None or slip_rule == "chord")):
         raise ValueError("clip_normal requires fixed material pairs without chord or rail")
@@ -804,7 +806,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
     if len(free):
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
     index, area, normals, params, baths, G, positions, reports = _interfaces(
-        x, structure["tetrahedra"], patches, thermal is not None, structure["frame"])
+        x, structure["tetrahedra"], patches, thermal is not None, structure["frame"], partitions)
     if np.any(params[7]) and (clip_heat or rail is not None):
         raise ValueError("gap_film requires endpoint heat with fixed pairs")
     B = kron(G, eye(3), format="csr")
