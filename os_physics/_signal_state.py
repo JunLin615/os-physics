@@ -9,7 +9,7 @@ def extract(specs, result):
         raise ValueError("signals maps result paths to channel settings")
     output = {}
     for path, spec in specs.items():
-        if (not isinstance(spec, dict) or set(spec)-{"observed", "holdout", "false_positive", "false_negative"} != {"value", "unit"}
+        if (not isinstance(spec, dict) or set(spec)-{"observed", "holdout", "gate", "false_positive", "false_negative"} != {"value", "unit"}
                 or not isinstance(spec["unit"], str) or not spec["unit"].strip()
                 or ("observed" in spec and "holdout" in spec)
                 or spec.get("observed", "missing") not in ("detected", "lost", "missing")
@@ -28,14 +28,24 @@ def extract(specs, result):
     return output
 
 
-def likelihood(specs, rows, rounds=None):
-    """Independent label errors conditional on each physical draw."""
+def likelihood(specs, rows, rounds=None, *, gates=None):
+    """Marginalize one common electronic enable per group and round."""
     logp = np.zeros(len(rows))
     if rounds is None:
         rounds = [{key: spec.get("observed", "missing") for key, spec in specs.items()}]
     elif any("observed" in spec for spec in specs.values()):
         raise ValueError("put observations in signal_rounds only")
+    probabilities = {}
     for key, spec in specs.items():
+        if "gate" in spec:
+            gate = spec["gate"]
+            if (not isinstance(gate, dict) or set(gate) != {"name", "enable_probability"}
+                    or not isinstance(gate["name"], str) or not gate["name"].strip()
+                    or type(gate["enable_probability"]) not in (int, float)
+                    or not 0 <= gate["enable_probability"] <= 1
+                    or probabilities.setdefault(gate["name"], gate["enable_probability"])
+                    != gate["enable_probability"]):
+                raise ValueError("give a consistent named gate enable_probability in [0,1]")
         for name in ("false_positive", "false_negative"):
             p = spec.get(name, 0.)
             if type(p) not in (float, int) or not 0 <= p <= 1:
@@ -43,6 +53,8 @@ def likelihood(specs, rows, rounds=None):
     for row in rounds:
         if not isinstance(row, dict) or set(row)-set(specs):
             raise ValueError("signal_rounds needs known signal paths")
+        enabled = {name: np.zeros(len(rows)) for name in probabilities}
+        forced = set()
         for key, label in row.items():
             if label == "missing":
                 continue
@@ -52,14 +64,32 @@ def likelihood(specs, rows, rounds=None):
             truth = np.array([r[key]["detected"] for r in rows])
             error = np.where(truth, spec.get("false_negative", 0.), spec.get("false_positive", 0.))
             with np.errstate(divide="ignore"):
-                logp += np.where(truth == (label == "detected"), np.log1p(-error), np.log(error))
+                term = np.where(truth == (label == "detected"), np.log1p(-error), np.log(error))
+            if "gate" not in spec:
+                logp += term
+            else:
+                name = spec["gate"]["name"]
+                enabled[name] += term
+                if label == "detected":
+                    forced.add(name)
+        if gates is not None and probabilities:
+            gates.append({})
+        for name, probability in probabilities.items():
+            with np.errstate(divide="ignore", invalid="ignore"):
+                on = enabled[name]+np.log(probability)
+                off = -np.inf if name in forced else np.log1p(-probability)
+                marginal = np.logaddexp(on, off)
+                logp += marginal
+                if gates is not None:
+                    gates[-1][name] = np.where(np.isfinite(marginal), np.exp(on-marginal), 0.)
     return logp
 
 
 def summarize(specs, rows, prior, paired=None, rounds=None, joint=None):
     from scipy.special import logsumexp
     masks = {key: np.asarray([row[key]["detected"] for row in rows]) for key in specs}
-    labels = likelihood(specs, rows, rounds)
+    gates = []
+    labels = likelihood(specs, rows, rounds, gates=gates)
     scores = np.log(prior)+labels
     logmass = logsumexp(scores)
     possible = np.isfinite(logmass)
@@ -77,6 +107,9 @@ def summarize(specs, rows, prior, paired=None, rounds=None, joint=None):
                   log_evidence_probability=float(logmass) if possible else None,
                   joint=joint is not None,
                   probabilities=None if weights is None else weights.tolist())
+    if gates and weights is not None:
+        output["gate_enable_posterior"] = [
+            {name: float(weights @ conditional) for name, conditional in row.items()} for row in gates]
     if paired is not None:
         output["paired_samples"] = paired
 
@@ -88,8 +121,9 @@ def summarize(specs, rows, prior, paired=None, rounds=None, joint=None):
             mean = np.asarray((w[hits]/p) @ values).tolist()
         fp = specs[key].get("false_positive", 0.)
         fn = specs[key].get("false_negative", 0.)
+        enable = specs[key].get("gate", {}).get("enable_probability", 1.)
         return dict(detected_probability=p, mean_given_detection=mean,
-                    reported_probability=(1-fn)*p+fp*math.fsum(w[~hits]))
+                    reported_probability=enable*((1-fn)*p+fp*math.fsum(w[~hits])))
 
     for key, spec in specs.items():
         hits = masks[key]

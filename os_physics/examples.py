@@ -30,7 +30,7 @@ _ANALYSES = {
     "mount_modes": "import_contact",
     "mount_harmonic": "import_contact",
     "signal_loss": "ensemble",
-    "signal_joint": "ensemble",
+    "signal_joint": "ensemble", "signal_gate": "ensemble",
     "mount_heating": "import_contact",
     "mount_drift": "import_contact",
     "calorimetry": "calorimetry", "exchanger": "exchanger", "area_history": "area_history",
