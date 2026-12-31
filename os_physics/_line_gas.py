@@ -21,7 +21,7 @@ def validate(tanks, cmd):
             raise ValueError("check both gas states, tank geometry and optional gas wall")
 
 
-def stroke(tanks, cmd, v, cap, gas, gamma, resistance, duration, limits, path, *, isolated=False):
+def stroke(tanks, cmd, v, cap, gas, gamma, resistance, duration, limits, path, *, isolated=False, release=None):
     """One monotone stroke. Integrate work and heat independently of final inventories."""
     wet = [a["wet"] for a in tanks]
     pump = [h if w else 0. for w, h in zip(wet, cmd.get("pump_Pa", [0., 0.]))]
@@ -106,6 +106,13 @@ def stroke(tanks, cmd, v, cap, gas, gamma, resistance, duration, limits, path, *
             def reversal(s, y, i=i, direction=direction):
                 return rhs(s, y)[i]*resistance[i]-direction*1e-12*max(heads)
             stop(reversal, direction, "reverse")
+    if release is not None:
+        # Wall heat can reopen an empty-line seat or a float valve.
+        i, direction = release
+        def unseat(_, y):
+            _, p, _ = state(y)
+            return direction*(p[i]+gravity[i]+pump[i]-p[1-i])-2e-12*max(heads)
+        stop(unseat, 1, "unseat")
     if dry:
         stop(lambda _, y: air-y[0]-y[1], -1, "fill")
     # Wall and work states can stay exactly zero. Scale differences by
