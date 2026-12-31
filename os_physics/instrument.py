@@ -513,26 +513,40 @@ def combine(hits, *, source, wavelength_m, unitary, optical_offsets_m=None, cohe
                 balance_error_W=float(watts.sum()-power.sum()))
 
 
-def lens_port(refraction, ray, *, jones_xyz, power_W, plane_z_m):
-    """Propagate a displaced lens transmission to an unobstructed downstream z plane."""
+def lens_port(refraction, ray, *, jones_xyz, power_W, plane_z_m=None, return_index=None):
+    """Sample a transmitted ray downstream or a traced return on its upstream plane."""
     from ._instrument_jones import initial
 
     if (type(ray) is not int or not 0 <= ray < len(refraction["displaced"])
             or type(power_W) not in (int, float) or not 0 <= power_W < np.inf
-            or type(plane_z_m) not in (int, float) or not np.isfinite(plane_z_m)):
+            or (return_index is None and (type(plane_z_m) not in (int, float) or not np.isfinite(plane_z_m)))):
         raise ValueError("give a ray index, nonnegative power_W and finite plane_z_m")
     data = refraction["displaced"][ray]
-    if data["status"] != "transmitted" or "path" not in data or "wavelength_m" not in refraction:
+    if return_index is not None:
+        if (type(return_index) is not int or not 0 <= return_index < len(data.get("returns", []))
+                or plane_z_m is not None or "wavelength_m" not in refraction):
+            raise ValueError("select a traced return with path_optic and omit plane_z_m")
+        response = data["returns"][return_index]
+        if response["status"] != "returned":
+            raise ValueError("return did not reach the observation plane")
+    elif data["status"] != "transmitted" or "path" not in data or "wavelength_m" not in refraction:
         raise ValueError("require a transmitted ray with path_optic and wavelength_m")
+    else:
+        response = data["transmission"]
     launch = refraction["directions"][ray]
     raw = np.asarray(initial(dict(directions=[launch], jones_xyz=[jones_xyz]))[0])
-    response = data["transmission"]
     operator = np.asarray(response["real"])+1j*np.asarray(response["imag"])
     field = operator @ (raw[:, 0]+1j*raw[:, 1])
     gain = np.linalg.norm(field)
     if not gain:
         raise ValueError("zero transmitted amplitude")
     field /= gain
+    if return_index is not None:
+        return dict(source=refraction["source"], frame=refraction["frame"], ray=ray,
+                    wavelength_m=refraction["wavelength_m"], optical_path_m=response["optical_path_m"],
+                    point_m=response["point_m"], incident_direction=response["direction"],
+                    incident_W=float(power_W*gain**2), return_index=return_index,
+                    jones_xyz=np.column_stack((field.real, field.imag)).tolist())
     back, front = data["hits"]
     entry = np.linalg.norm(np.subtract(back["point_m"], refraction["origins_m"][ray]))
     direction = np.asarray(front["direction"])

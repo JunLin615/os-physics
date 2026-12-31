@@ -380,3 +380,35 @@ At 532 and 650 nm the first port gives 1.8210 and 1.5888 W. Setting
 both orders to 2 and refraction.quadratic to true as above gives
 1.8401 and 1.6831 W. The dark output is sensitive to mesh and phase.
 合成两谱线首端功率如上。二阶求解改变暗端结果，仍需独立网格收敛验证。
+
+### Upstream return plane / 反射回程与遮挡
+
+```python
+from os_physics import examples, solve, instrument
+import numpy as np
+job = examples.load("lens_gradient")
+job["refraction"].update(reflections=True, return_plane_z_m=-.01)
+r = solve(job)["refraction"]
+s = np.cross(r["directions"][0], [0,0,1])
+s /= np.linalg.norm(s)
+for i, beam in enumerate(r["displaced"][0]["returns"]):
+    print(beam["status"], beam["optical_path_m"], beam["unpolarized_fraction"])
+    print(instrument.lens_port(r, 0, return_index=i, power_W=1.,
+        jones_xyz=[[float(x),0] for x in s]))
+```
+
+Place a plane at or below all launches. Return 0 reflects at entry, return
+1 reflects once inside at the front and exits through the back. The latter
+retraces the medium including index gradients and stress where enabled.
+Fields refer to the original launch. Use only returned paths as upstream
+ports. For a barrel or sleeve obstruction, point and power refer to the
+first obstruction. Other statuses include opaque glass boundary, critical
+reflection and propagation away from the plane. These branches refine
+the existing reflection ledger. Never add both. No multiple bounces,
+external glass re-entry, detector aperture or return heating.
+
+回程面在所有发射点或其下方。第零路为入射面反射，第一路在前面内反射一次，
+按原介质模型重算回程后由背面出射。合成热镜光程 20.55520 和 34.06308 mm，
+非偏振份额 4.00059% 和 3.68577%。只用 returned 路径作上游端口，背筒或
+侧套遮挡则记录至首个障碍。回程细分已有反射功率，不重复计能。未模拟多次
+往返、外部再次进入玻璃、探测孔径或回程吸热。
