@@ -67,7 +67,7 @@ class _Clock:
 
 
 def advance(path, *, source, revision, resume=False, budget=None, time_budget_s=None,
-            shard=None, interleave=False, capture=None, **job):
+            shard=None, interleave=False, capture=None, interval_budget=None, **job):
     """Commit at most budget additional evaluations, including failed solves."""
     if not all(isinstance(s,str) and s.strip() for s in (source,revision)):
         raise ValueError("provide source and revision")
@@ -75,6 +75,9 @@ def advance(path, *, source, revision, resume=False, budget=None, time_budget_s=
         raise ValueError("budget counts additional evaluations")
     clock = _Clock(time_budget_s)
     grid = _Grid(**job)
+    if interval_budget is not None and (type(interval_budget) is not int or interval_budget < 0
+                                        or grid.analysis != "thermal_loop"):
+        raise ValueError("interval_budget requires thermal_loop and a nonnegative integer")
     start, end = 0, grid.size
     extra = {}
     if capture is not None:
@@ -120,6 +123,7 @@ def advance(path, *, source, revision, resume=False, budget=None, time_budget_s=
             raise ValueError("study, order, source or revision changed")
         stop = end-start if budget is None else min(end-start,count+budget)
         order = _pending(db,grid) if interleave else enumerate(range(count,stop))
+        checkpoint = _checkpoint(db)
         for i in range(count,stop):
             step,slot = next(order)
             if clock.expired():
@@ -127,8 +131,29 @@ def advance(path, *, source, revision, resume=False, budget=None, time_budget_s=
                 extra["stopped"] = "time_budget_s"
                 break
             j = start+slot
-            row, pages = _evaluate(grid,j,capture)
+            if interval_budget == 0:
+                stop = i
+                extra.update(stopped="interval_budget",pending_index=j)
+                break
+            if checkpoint or interval_budget is not None:
+                if checkpoint and (grid.analysis != "thermal_loop" or checkpoint != (j,)):
+                    raise ValueError("checkpoint does not match pending sample")
+                steps = _LoopSteps(db,key,j)
+                row, pages = _evaluate(grid,j,capture,steps,interval_budget,clock)
+                if interval_budget is not None:
+                    interval_budget -= steps.advanced
+                if row is None:
+                    stop = i
+                    extra.update(stopped="interval_budget" if interval_budget == 0 else "time_budget_s",
+                                 pending_index=j, intervals=steps.count-1, time_s=steps.time_s)
+                    break
+                checkpoint = None
+            else:
+                steps = None
+                row, pages = _evaluate(grid,j,capture)
             with db:
+                if steps is not None:
+                    db.execute("DELETE FROM loop_steps")
                 if interleave:
                     db.execute("UPDATE cursor SET step=?", (step+1,))
                     db.execute("INSERT INTO arrival VALUES (?,?)",(i,slot))
@@ -379,7 +404,63 @@ def partition(path, index, field, *, revision, chunk=256):
     return meta
 
 
-def _evaluate(grid,index,capture):
+def _checkpoint(db):
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='loop_steps'").fetchone():
+        return db.execute("SELECT sample FROM loop_steps LIMIT 1").fetchone()
+
+
+class _LoopSteps:
+    """One pending global sample. Each committed row contains an entire endpoint."""
+
+    def __init__(self,db,key,index):
+        self.db, self.index = db,index
+        self.prefix = key + f"/loop/{index}/"
+        self.rows = []
+        self.advanced = 0
+        db.execute("CREATE TABLE IF NOT EXISTS loop_steps "
+                   "(pos INTEGER PRIMARY KEY, sample INTEGER, payload TEXT, digest TEXT)")
+        for pos,sample,raw,digest in db.execute("SELECT * FROM loop_steps ORDER BY pos"):
+            if (sample != index or pos != self.count or
+                    digest != _digest(self.prefix+str(pos)+raw)):
+                raise ValueError("invalid thermal loop checkpoint")
+            self.rows.append(json.loads(raw))
+
+    @property
+    def count(self):
+        return len(self.rows)
+
+    @property
+    def time_s(self):
+        return self.rows[-1]["time_s"]
+
+    def read(self,i):
+        return self.rows[i]
+
+    def append(self,row):
+        raw = _dump(row)
+        with self.db:
+            self.db.execute("INSERT INTO loop_steps VALUES (?,?,?,?)",
+                            (self.count,self.index,raw,_digest(self.prefix+str(self.count)+raw)))
+        # The solver mutates cumulative totals after each append.
+        self.advanced += int(self.count > 0)
+        self.rows.append(json.loads(raw))
+
+    def solve(self,case,budget,clock):
+        from .lens_cooling import _loop, thermal_loop
+        from inspect import signature
+        import numpy as np
+        signature(thermal_loop).bind(**case)
+        state = _loop(**case,journal=self,budget=budget,timer=clock)
+        if not state["complete"]:
+            return None
+        return dict(frame=case["frame"],source=case["cooling"]["source"],
+                    times_s=state["times_s"],temperature_K=state["temperature_K"],
+                    load_indices=np.searchsorted(state["times_s"],case["network"]["times_s"]).tolist(),
+                    history_K=[row["temperature_K"] for row in self.rows],
+                    steps=[row["step"] for row in self.rows[1:]],totals=state["totals"])
+
+
+def _evaluate(grid,index,capture,steps=None,budget=None,clock=None):
     from .study import read
     pages = []
     def select(fields):
@@ -388,7 +469,21 @@ def _evaluate(grid,index,capture):
             if not isinstance(values,list):
                 raise ValueError(f"capture expects a list at {field}")
             pages.append((field,chunk,values))
-    result = grid.evaluate(index,capture=select) if capture else grid.evaluate(index)
+    if steps is None:
+        result = grid.evaluate(index,capture=select) if capture else grid.evaluate(index)
+    else:
+        point = grid.point(index)
+        case = grid.inputs(point)
+        try:
+            fields = steps.solve(case,budget,clock)
+        except (KeyError, IndexError, TypeError, ValueError, RuntimeError, ArithmeticError) as exc:
+            result = dict(point if grid.expanded else {},error=str(exc),error_type=type(exc).__name__)
+        else:
+            if fields is None:
+                return None,None
+            if capture:
+                select(fields)
+            result = grid.summary(point,case,fields)
     return _dump(dict(index=index,**grid.point(index),result=result)), pages
 
 
@@ -869,6 +964,8 @@ def refine(path, *, revision, budget, time_budget_s=None, strategy="corners", mi
             raise ValueError("use an interleaved journal with matching revision")
         if data.get("environment") != _environment():
             raise ValueError("solver environment changed")
+        if _checkpoint(db):
+            raise ValueError("resume pending thermal sample before refining")
         grid = _Grid(**data["job"])
         end = min(grid.size,count+budget)
         while count < end:
@@ -911,12 +1008,12 @@ def refine(path, *, revision, budget, time_budget_s=None, strategy="corners", mi
     return clock.report(completed=count,total=grid.size,proposals=proposals)
 
 
-def resume(path, *, revision, budget=None, time_budget_s=None):
+def resume(path, *, revision, budget=None, time_budget_s=None, interval_budget=None):
     """Use the committed study description to continue without resupplying inputs."""
     with _open(path) as db:
         data,_,_ = _header(db)
     return advance(path,source=data["source"],revision=revision,
-                   resume=True,budget=budget,time_budget_s=time_budget_s,
+                   resume=True,budget=budget,time_budget_s=time_budget_s,interval_budget=interval_budget,
                    capture=data.get("capture"),shard=data.get("shard"),interleave=data.get("interleave",False),**data["job"])
 
 
@@ -985,6 +1082,8 @@ def main():
             command.add_argument("--source",required=True)
         if action in ("start","resume","recover","recheck","refine"):
             command.add_argument("--revision",required=True)
+        if action in ("start","resume"):
+            command.add_argument("--interval-budget",type=int,help="checkpoint thermal_loop across samples")
         if action in ("start","resume","refine"):
             command.add_argument("--time-budget-s",type=float,
                                  help="soft wall time limit in seconds, checked between samples or whole levels")
