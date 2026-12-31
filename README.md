@@ -2771,3 +2771,60 @@ and compare contact/slip_work_J on the same basis.
 的热网、原功率光学响应和该段吸收焦耳数。带背板时按背板坐标系核对
 区间能量，温度按网络节点取值，应力可取单元内部。随动接触则按接受
 子步另存，用同一对照器重分段滑功。不在光场或温度迭代中途重启。
+
+### Resume across mesh changes / 跨改形对照和断点
+
+Run after the meter example above. Use the same JSON job format with
+`python -m os_physics.history_compare job.json`.
+
+```python
+import json
+from os_physics import history_compare as hc
+with open("check.json") as stream:
+    job = json.load(stream)
+r = hc.compare(**job, budget=3)
+while not r["complete"]:
+    r = hc.compare(**job, budget=3, checkpoint=r["checkpoint"])
+print(r["right_integral"], r["rms"])
+```
+
+For multiple cases pass jobs (a mapping of names to comparison jobs) and
+budget to hc.batch or the CLI. Budget counts rows across both sides.
+Unused shares can expire. The final EOF check may need another call.
+Use unchanged trusted files and save the checkpoint as JSON. It stores
+positions, pending intervals and partial integrals. Paths, file times,
+counts or sizes and journal header keys check common changes. Earlier
+rows are trusted. A nested segment may be decoded again. Each part
+keeps its header and handle open. Stop all writers throughout.
+
+Use mask ["ok","running"] to require both boolean flags on each reading.
+For a cumulative meter set reset to a required row path containing null
+for ordinary differences or the new baseline at the **start** of that
+interval. A reset at an unknown instant needs a gap or a separate part.
+Negative increments alone do not indicate resets.
+
+For follower_stream or follower_solid try a side like
+
+```json
+{"parts":[{"path":"before.db"},{"path":"after.db"}],"body":"shoe",
+ "field":"current_m","unit":"m","site":"centre","point_m":[0.005,0.005,0.015],"location":"nodes"}
+```
+
+Register surviving material in the same reference frame and independently
+verify its identity. Each part can override body, field, location,
+offset_s and edge paths. Use nonoverlapping clocks. No point interpolation
+across a rebuild. Use displacement_m for local elastic motion or current_m
+for placed coordinates. A deleted point, disconnected traces or ambiguous
+cell stress require a separate decision. For field_store.stream contact
+use temperature_K or structure/displacement_m at nodes (order one) or
+p2 (order two), structure/stress_Pa in cells. For a quadratic hot backing
+use backing/displacement_m with p2. Generic tetrahedral field journals
+accept explicit mids and edges paths to midpoint values and vertex pairs.
+
+上例热网与累计表按每次三行续算，仍得 100 J 和零功率差。多案用 jobs
+按序轮转，预算按两侧合计行数分配，尾部检查可能需再调一次。保持静止可信
+前缀，断点不复核已读行。mask 数组要求全部为真。累计量 reset 指向每行
+必填路径，空值按原读数差，数值为该区间起点重置后的基数，负差不自动重置。
+改形前后按原材料参考坐标逐库定位，不跨段插值。材料身份须另核，已删点或
+断开界面双值拒绝。随动 current_m 含放置运动，displacement_m 为局部弹性位移。
+接触流与背板位移按阶次用 nodes 或 p2，单元应力用 cells，二次边按节点对定位。

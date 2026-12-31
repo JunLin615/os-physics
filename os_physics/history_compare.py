@@ -1,5 +1,7 @@
 """Compare registered probes and conservative amounts across independent journals."""
 import argparse
+from hashlib import sha256
+from itertools import combinations
 from contextlib import ExitStack
 import json
 import math
@@ -28,39 +30,64 @@ def _vector(y):
     return np.array([_number(x) for x in y])
 
 
-def _fields(path, key):
-    count = sum(1 for _ in path.glob("step-*"))
-    for i in range(count):
+def _fields(path, key, cursor, count):
+    for i in range(cursor.get("index",0),count):
         step = path/f"step-{i:09d}"
         if not step.is_dir():
             raise ValueError("missing journal step")
+        cursor["index"] = i+1
         yield field_store._read_step(step, key)
 
 
-def _steps(db, spec, key):
-    for _, result in segment_store._pulses(db, spec, key):
-        for row in result.get("history", result.get("steps")):
-            yield dict(row, invalid=result.get("invalid_since_s") is not None,
-                       jump=any(any(v) for v in row.get("projection_m", [])))
+def _steps(db, spec, key, cursor, count):
+    for i in range(cursor.get("index",0),count):
+        result = segment_store._saved(db,key,i)["result"]
+        results = (piece["result"] for piece in result["steps"][0]["pieces"]) if (
+            spec["analysis"] == "event_pulse") else (result,)
+        skip = cursor.get("skip",0)
+        j = 0
+        for item in results:
+            for row in item.get("history", item.get("steps")):
+                j += 1
+                if j <= skip:
+                    continue
+                cursor["skip"] = j
+                yield dict(row, invalid=item.get("invalid_since_s") is not None,
+                           jump=any(any(v) for v in row.get("projection_m", [])))
+        cursor.update(index=i+1, skip=0)
 
 
-def _source(stack, path):
+def _lines(stream, cursor):
+    stream.seek(cursor.get("byte",stream.tell()))
+    while line := stream.readline():
+        cursor["byte"] = stream.tell()
+        yield project.loads(line.decode("utf8"))
+
+
+def _source(stack, path, cursor):
     path = Path(path)
     if path.is_dir():
         record = path/"case.json"
         spec = project.loads(record.read_text(encoding="utf8"))
-        if spec["format"] != "os-physics/journal-1":
+        if spec["format"] not in ("os-physics/journal-1","os-physics/contact-stream-1"):
             raise ValueError("unknown field journal")
         key = field_store._digest(record)
-        rows = _fields(path, key)
+        count = sum(1 for _ in path.glob("step-*"))
+        rows = _fields(path, key, cursor, count)
         model = spec["case"]
         analysis = model.get("analysis", model.get("kind", "field"))
-        frame = spec["frame"]
-        start = None
+        if spec["format"] == "os-physics/contact-stream-1":
+            start = model["thermal"]["times_s"][0]
+            model = model["structure"]
+            frame = model["frame"]
+        else:
+            frame = spec["frame"]
+            start = None
     elif path.suffix == ".jsonl":
-        stream = stack.enter_context(path.open(encoding="utf8"))
-        spec = project.loads(stream.readline())
-        rows = (project.loads(line) for line in stream)
+        stream = stack.enter_context(path.open("rb"))
+        spec = project.loads(stream.readline().decode("utf8"))
+        count = path.stat().st_size
+        rows = _lines(stream,cursor)
         model = {}
         key, analysis, frame = None, "jsonl", spec["frame"]
         start = spec.get("start_s")
@@ -68,7 +95,10 @@ def _source(stack, path):
         db = stack.enter_context(segment_store._open(path))
         db.execute("BEGIN")
         spec, key = segment_store._header(db)
-        rows = _steps(db, spec, key)
+        count,last = db.execute("SELECT count(*),max(i) FROM results").fetchone()
+        if count and last != count-1:
+            raise ValueError("missing pulse results")
+        rows = _steps(db, spec, key, cursor, count)
         base = spec["base"]
         model = base.get("model", base)
         model = model.get("structure", model.get("geometry"))
@@ -80,6 +110,9 @@ def _source(stack, path):
         analysis = spec["analysis"]
         state = base.get("restart") or {}
         start = state.get("state", state).get("time_s", 0.)
+    stamp = [str(path.resolve()),path.stat().st_mtime_ns,count,key]
+    if cursor.setdefault("stamp",stamp) != stamp:
+        raise ValueError("journal changed since checkpoint")
     info = dict(source=spec["source"], revision=spec["revision"], frame=frame,
                 analysis=analysis, journal_sha256=key)
     return rows, model, start, info, spec.get("fields", {})
@@ -92,14 +125,16 @@ def _lookup(row, path):
         return None
 
 
-def _probe(model, field, point_m, location, info):
+def _probe(model, field, point_m, location, info, mids, edges):
+    if (mids or edges) and location != "p2":
+        raise ValueError("use p2 for midpoint data")
     if point_m is None:
         if location is not None:
             raise ValueError("spatial sampling needs point_m")
         return lambda row: _vector(_lookup(row, field))
     p = _vector(point_m)
-    if p is None or p.shape != (3,) or location not in ("nodes", "cells"):
-        raise ValueError("give xyz point_m and nodes or cells")
+    if p is None or p.shape != (3,) or location not in ("nodes", "cells", "p2"):
+        raise ValueError("give xyz point_m and nodes, p2 or cells")
     x = np.asarray(model["nodes_m"], dtype=float)
     hits = []
     for i, cell in enumerate(model["tetrahedra"]):
@@ -110,6 +145,8 @@ def _probe(model, field, point_m, location, info):
             hits.append((i, cell, w))
     if not hits or (location == "cells" and len(hits) != 1):
         raise ValueError("uncovered point or ambiguous cell trace")
+    if len({frozenset(j for j,v in zip(c,w) if v>1e-12) for _,c,w in hits})>1:
+        raise ValueError("ambiguous disconnected material traces")
     i, cell, w = hits[0]
     info.update(cell=i, nodes=cell, weights=w.tolist(), traces=len(hits))
 
@@ -120,7 +157,28 @@ def _probe(model, field, point_m, location, info):
         if location == "cells":
             return _vector(data[i])
         v = [_vector(data[j]) for j in cell]
-        return None if any(y is None for y in v) else w @ np.stack(v)
+        if any(y is None for y in v):
+            return None
+        if location != "p2":
+            return w @ np.stack(v)
+        prefix = field[:-len(field.split("/")[-1])]
+        pairs = _lookup(row, edges or prefix+"mid_edges")
+        values = _lookup(row, mids or prefix+"mid_"+field.split("/")[-1])
+        if pairs is None or values is None or len(pairs)!=len(values):
+            raise ValueError("missing quadratic edge data")
+        lookup = {tuple(sorted(pair)):k for k,pair in enumerate(pairs)}
+        if len(lookup)!=len(pairs):
+            raise ValueError("duplicate quadratic edge")
+        value = (w*(2*w-1)) @ np.stack(v)
+        for a,b in combinations(range(4),2):
+            k = lookup.get(tuple(sorted((cell[a],cell[b]))))
+            if k is None:
+                raise ValueError("missing quadratic edge")
+            mid = _vector(values[k])
+            if mid is None:
+                return None
+            value = _add(value,4*w[a]*w[b]*mid)
+        return value
     return sample
 
 
@@ -149,25 +207,31 @@ def _add(total, x):
     return total+x
 
 
-def _segments(rows, sample, info, start, gates, kind, offset, mask, gap):
-    last = None if start is None else _number(start)+offset
-    prev = None
-    info.update(samples=0, missing=0, excluded=0)
+def _segments(rows, sample, info, start, gates, kind, offset, masks, gap, reset, state):
+    last = state.get("last",None if start is None else _number(start)+offset)
+    prev = _vector(state.get("prev"))
     for row in rows:
+        piece = None
         t = _number(_number(row["time_s"])+offset)
         if last is not None and t <= last:
             raise ValueError("expected increasing clock")
-        valid = _lookup(row, mask) if mask else True
-        if type(valid) is not bool:
+        flags = [_lookup(row,path) for path in masks]
+        if any(type(flag) is not bool for flag in flags):
             raise ValueError("expected boolean mask")
-        y = sample(row) if valid and not row.get("invalid") else None
+        y = sample(row) if all(flags) and not row.get("invalid") else None
         info["samples"] += 1
         info["missing"] += int(y is None)
         info.setdefault("first_s", t if last is None else last)
         info["last_s"] = t
-        if y is not None:
-            if info.setdefault("components", len(y)) != len(y):
-                raise ValueError("variable probe dimension")
+        if y is not None and info.setdefault("components",len(y)) != len(y):
+            raise ValueError("variable probe dimension")
+        if reset:
+            marker = read(row,reset)
+            if marker is not None:
+                info["resets"] += 1
+                prev = _vector(marker)
+                if last is None or (prev is not None and y is not None and prev.shape != y.shape):
+                    raise ValueError("check reset time and dimension")
         if last is not None:
             dt = t-last
             if (y is None or (kind != "interval" and prev is None)
@@ -186,21 +250,29 @@ def _segments(rows, sample, info, start, gates, kind, offset, mask, gap):
                         g["cursor"] = hi
                         g["covered_s"] += hi-lo
                         g["integral"] = _add(g["integral"], _integral(piece, lo, hi))
-                yield piece
         last,prev = t,y
+        state.update(last=t,prev=y)
+        yield piece
 
 
-def _trace(stack, gates, *, path, field, unit, site, kind="point", point_m=None,
-           location=None, offset_s=0., mask=None, max_gap_s=None):
+def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_m=None,
+           location=None, offset_s=0., mask=None, max_gap_s=None, reset=None,
+           body=None, mids=None, edges=None):
+    masks = [] if mask is None else mask if isinstance(mask,list) else [mask]
+    if any(not isinstance(k,str) or not k for k in masks):
+        raise ValueError("give mask paths")
+    if reset is not None and (kind!="cumulative" or not isinstance(reset,str) or not reset):
+        raise ValueError("reset needs a cumulative meter and baseline path")
     if kind not in ("point", "interval", "cumulative") or not all(
             isinstance(s,str) and s.strip() for s in (field, unit, site)):
         raise ValueError("check kind, field, unit and site")
     if max_gap_s is not None and _number(max_gap_s) <= 0:
         raise ValueError("positive max_gap_s required")
-    rows, model, start, info, fields = _source(stack, path)
+    rows, model, start, info, fields = _source(stack, path, state)
     units = dict(temperature_K="K", relative_m="m", inertial_m="m", stress_Pa="Pa",
                  total_stress_Pa="Pa", velocity_m_s="m/s", support_N="N")
-    expected = units.get(field.split("/")[0])
+    units.update(displacement_m="m",current_m="m")
+    expected = units.get(field.removeprefix("backing/").removeprefix("structure/").split("/")[0])
     if expected and unit != expected:
         raise ValueError("field unit mismatch")
     for name, spec in fields.items():
@@ -213,18 +285,91 @@ def _trace(stack, gates, *, path, field, unit, site, kind="point", point_m=None,
         raise ValueError("unknown measurement site or field")
     info.update(field=field, unit=unit, site=site, kind=kind, point_m=point_m,
                 location=location, offset_s=offset_s, mask=mask, max_gap_s=max_gap_s)
+    if body is not None:
+        from . import gmsh
+        if info["analysis"] not in ("follower_stream","follower_solid") or point_m is None:
+            raise ValueError("use body for follower material probes")
+        model = gmsh.read(**model["bodies"][body]["mesh"])
+        info["body"] = body
+        field = "bodies/"+body+"/"+field
     if info["analysis"] == "hot_etalon" and point_m is not None:
-        if field != "backing/stress_Pa" or location != "cells" or unit != "Pa":
-            raise ValueError("sample backing/stress_Pa in cells or use a direct network path")
-    sample = _probe(model, field, point_m, location, info)
-    return _segments(rows, sample, info, start, gates, kind, _number(offset_s), mask, max_gap_s), info
+        if field=="backing/displacement_m":
+            if location != ("p2" if model.get("order",1)==2 else "nodes"):
+                raise ValueError("use the backing displacement order")
+        elif field != "backing/stress_Pa" or location != "cells" or unit != "Pa":
+            raise ValueError("sample backing displacement or cell stress")
+    if info["analysis"]=="surface_contact" and point_m is not None:
+        if field in ("temperature_K","structure/displacement_m"):
+            if location != ("p2" if model.get("order",1)==2 else "nodes"):
+                raise ValueError("use the contact mesh order")
+            if location=="p2" and edges is None:
+                edges = "structure/mid_edges"
+    sample = _probe(model, field, point_m, location, info, mids, edges)
+    info.update(samples=0,missing=0,excluded=0,resets=0,reset=reset)
+    info = state.setdefault("info",info)
+    return _segments(rows,sample,info,start,gates,kind,_number(offset_s),masks,max_gap_s,
+                     reset,state),info
 
 
-def _common(l, r):
-    x,y = next(l,None),next(r,None)
-    duration = norm = 0.
-    left = right = peak = None
-    while x and y:
+def _chain(stack,gates,state,side):
+    parts = side.get("parts")
+    if parts is None:
+        return _trace(stack,gates,state,**side)
+    if not parts or "path" in side:
+        raise ValueError("give nonempty parts instead of path")
+    base = {k:v for k,v in side.items() if k!="parts"}
+    sources = []
+    for i,part in enumerate(parts):
+        if set(part)-{"path","body","offset_s","field","location","mids","edges"}:
+            raise ValueError("keep probe identity across edits")
+        sources.append(_trace(stack,gates,state.setdefault(str(i),{}),**dict(base,**part)))
+    frame = sources[0][1]["frame"]
+    if any(info["frame"]!=frame for _,info in sources):
+        raise ValueError("different frames across edits")
+    summary = state.setdefault("summary",{})
+    summary.update(frame=frame,kind=base.get("kind","point"),site=base["site"],
+                   unit=base["unit"],point_m=base.get("point_m"),parts=[v for _,v in sources])
+
+    def sequence():
+        for i,(stream,info) in enumerate(sources):
+            if i>=state.get("part",0):
+                for piece in stream:
+                    if "end" in state and info["first_s"]<state["end"]:
+                        raise ValueError("overlapping history parts")
+                    yield piece
+                if "last_s" in info:
+                    state["end"] = info["last_s"]
+                state["part"] = i+1
+            if "components" in info and summary.setdefault("components",info["components"])!=info["components"]:
+                raise ValueError("variable probe dimension across edits")
+        for key in ("samples","missing","excluded","resets"):
+            summary[key] = sum(info[key] for _,info in sources)
+    return sequence(),summary
+
+
+def _common(l,r,state,budget):
+    duration = state.get("duration",0.)
+    norm = state.get("norm",0.)
+    left,right = (_vector(state.get(k)) for k in ("left","right"))
+    peak = state.get("peak")
+    pending = state.setdefault("pending",[None,None])
+    done = state.setdefault("done",[False,False])
+    consumed = 0
+    while not all(done):
+        for i,stream in enumerate((l,r)):
+            while pending[i] is None and not done[i]:
+                if budget is not None and consumed>=budget:
+                    state.update(duration=duration,norm=norm,left=left,right=right,peak=peak)
+                    return None
+                try:
+                    pending[i] = next(stream)
+                    consumed += 1
+                except StopIteration:
+                    done[i] = True
+        if any(done):
+            pending[:] = [None,None]
+            continue
+        x,y = ((a,b,np.asarray(u),np.asarray(v)) for a,b,u,v in pending)
         lo,hi = max(x[0],y[0]),min(x[1],y[1])
         if hi > lo:
             left = _add(left, _integral(x,lo,hi))
@@ -240,12 +385,9 @@ def _common(l, r):
                     peak = dict(time_s=t, norm=size, difference=d.tolist())
         tx,ty = x[1],y[1]
         if tx <= ty:
-            x = next(l,None)
+            pending[0] = None
         if ty <= tx:
-            y = next(r,None)
-    for stream in (l,r):
-        for _ in stream:
-            pass
+            pending[1] = None
     return dict(compared_s=duration, rms=norm/math.sqrt(duration) if duration else None,
                 peak=peak, left_integral=None if left is None else left.tolist(),
                 right_integral=None if right is None else right.tolist())
@@ -261,33 +403,79 @@ def _finish(g, point):
     return value if complete else None
 
 
-def compare(left, right, *, gates=()):
+def _hash(obj):
+    return sha256(json.dumps(obj,sort_keys=True,allow_nan=False,default=str).encode()).hexdigest()
+
+
+def compare(left, right, *, gates=(), budget=None, checkpoint=None):
     """Pair independent gates. Point readings compare means, amounts compare totals."""
-    pairs = [dict(left=_gate(a),right=_gate(b)) for a,b in gates]
+    if budget is not None and (type(budget)!=int or budget<1):
+        raise ValueError("positive row budget required")
+    key = _hash(["comparison-1",left,right,gates])
+    if checkpoint is None:
+        state = dict(key=key,a={},b={},merge={},pairs=[dict(left=_gate(a),right=_gate(b)) for a,b in gates])
+    else:
+        state = json.loads(json.dumps(checkpoint["state"]))
+        if key!=state["key"] or _hash(state)!=checkpoint["digest"]:
+            raise ValueError("different comparison or damaged checkpoint")
+    pairs = state["pairs"]
+    for pair in pairs:
+        for gate in pair.values():
+            gate["integral"] = _vector(gate["integral"])
     with ExitStack() as stack, np.errstate(over="raise", invalid="raise", divide="raise"):
-        l,a = _trace(stack,[p["left"] for p in pairs],**left)
-        r,b = _trace(stack,[p["right"] for p in pairs],**right)
+        l,a = _chain(stack,[p["left"] for p in pairs],state["a"],left)
+        r,b = _chain(stack,[p["right"] for p in pairs],state["b"],right)
         point = a["kind"] == "point"
         if (point != (b["kind"] == "point") or any(a[k] != b[k] for k in ("frame","unit","site"))
                 or (a["point_m"] is not None and b["point_m"] is not None and
                     not np.array_equal(a["point_m"], b["point_m"]))):
             raise ValueError("check probe identity, unit, frame and amount semantics")
-        result = _common(l,r)
+        result = _common(l,r,state["merge"],budget)
+        if result is None:
+            state = json.loads(json.dumps(state,allow_nan=False,default=lambda v:v.tolist()))
+            return dict(complete=False,checkpoint=dict(state=state,digest=_hash(state)))
         if "components" in a and "components" in b and a["components"] != b["components"]:
             raise ValueError("different vector dimensions")
         for pair in pairs:
             x,y = (_finish(g,point) for g in (pair["left"],pair["right"]))
             pair["difference"] = None if x is None or y is None else (y-x).tolist()
-        report = dict(left=a,right=b,gates=pairs,signal="point" if point else "rate",**result)
+        report = dict(complete=True,left=a,right=b,gates=pairs,signal="point" if point else "rate",**result)
         json.dumps(report,allow_nan=False)
         return report
+
+
+def batch(jobs, *, budget, checkpoint=None):
+    """Spend a shared row budget in round robin order on named comparisons."""
+    if type(budget)!=int or budget<1 or not jobs or any(
+            not isinstance(k,str) or not k or set(v)-{"left","right","gates"} for k,v in jobs.items()):
+        raise ValueError("give named comparison jobs and a positive budget")
+    key = _hash(["batch-1",list(jobs.items())])
+    state = dict(key=key,queue=list(jobs),reports={})
+    if checkpoint is not None:
+        state = json.loads(json.dumps(checkpoint["state"]))
+        if state["key"]!=key or _hash(state)!=checkpoint["digest"]:
+            raise ValueError("changed batch or damaged checkpoint")
+    queue,reports = state["queue"],state["reports"]
+    while budget and queue:
+        n = len(queue)
+        chunk = max(1,budget//n)
+        name = queue.pop(0)
+        reports[name] = compare(**jobs[name],budget=chunk,
+                                checkpoint=reports.get(name,{}).get("checkpoint"))
+        if not reports[name]["complete"]:
+            queue.append(name)
+        budget -= chunk
+    if queue:
+        return dict(complete=False,checkpoint=dict(state=state,digest=_hash(state)))
+    return dict(complete=True,reports=reports)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job",type=Path)
     try:
-        print(json.dumps(compare(**project.loads(parser.parse_args().job.read_text(encoding="utf8")))))
+        job = project.loads(parser.parse_args().job.read_text(encoding="utf8"))
+        print(json.dumps((batch if "jobs" in job else compare)(**job)))
     except (ValueError,KeyError,TypeError,IndexError,ArithmeticError,sqlite3.Error,OSError) as exc:
         parser.error(str(exc))
 

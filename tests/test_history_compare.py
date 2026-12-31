@@ -72,3 +72,83 @@ class Histories(unittest.TestCase):
             hc.compare(dict(a,point_m=[5,0,0]),a)
         e = dict(path=path,field="input_J",unit="J",site="tip",kind="interval")
         self.assertEqual(hc.compare(e,e)["left_integral"],[sum(r["input_J"] for r in rows)])
+
+    def resumed(self, job):
+        token = None
+        for _ in range(100):
+            report = hc.compare(**job,budget=1,checkpoint=token)
+            if report["complete"]:
+                self.assertEqual(report,hc.compare(**job))
+                return report
+            token = json.loads(json.dumps(report["checkpoint"]))
+        self.fail("cursor stalled")
+
+    def test_resets(self):
+        a = self.sensor("a",[(0,9,True),(1,11,True),(2,3,True),(3,8,True)],"J",kind="cumulative")
+        lines = a["path"].read_text().splitlines()
+        for i in range(1,len(lines)):
+            lines[i] = json.dumps(dict(json.loads(lines[i]),baseline=1 if i==3 else None,phase=i!=4))
+        a["path"].write_text("\n".join(lines))
+        a.update(reset="baseline",mask=["ok","phase"])
+        b = self.sensor("b",[(i/2,1,True) for i in range(10)],"J",kind="interval")
+        job = dict(left=a,right=b,gates=[[[0,2],[1,3]]])
+        report = self.resumed(job)
+        self.assertEqual(report["left_integral"],[4])
+        self.assertEqual(report["left"]["resets"],1)
+        self.assertEqual(report["rms"],0)
+        self.assertEqual(report["gates"][0]["difference"],[0])
+        jobs = dict(first=job,second=dict(left=b,right=b))
+        token = hc.batch(jobs,budget=2)["checkpoint"]
+        with self.assertRaises(ValueError):
+            hc.batch(dict(reversed(list(jobs.items()))),budget=2,checkpoint=token)
+        r = hc.batch(jobs,budget=100,checkpoint=token)
+        self.assertEqual(r["reports"]["first"],report)
+
+    def test_quadratic(self):
+        from itertools import combinations
+        from os_physics.field_store import Journal
+        case = dict(nodes_m=[[0,0,0],[1,0,0],[0,1,0],[0,0,1]],tetrahedra=[[0,1,2,3]])
+        path = self.root/"quadratic"
+        writer = Journal(path,dict(u=dict(path="u",unit="m",dtype="float64")),
+                         frame="bench",revision="test",source="polynomial",case=case)
+        pairs = list(combinations([3,2,1,0],2))
+        for t in range(4):
+            writer.append(dict(time_s=t,u=[0,t,0,0],mid_edges=pairs,
+                               mid_u=[t/4 if 1 in p else 0 for p in pairs]))
+        a = dict(path=path,field="u",unit="m",site="tip",point_m=[.25]*3,location="p2")
+        b = self.sensor("b",[(i,i/16,True) for i in range(5)])
+        self.assertEqual(self.resumed(dict(left=a,right=b))["rms"],0.)
+        token = hc.compare(a,b,budget=1)["checkpoint"]
+        b["path"].touch()
+        with self.assertRaisesRegex(ValueError,"changed"):
+            hc.compare(a,b,checkpoint=token)
+
+    def test_body(self):
+        path = self.root/"shoe.db"
+        job = examples.load("analysis/follower_slip")
+        segment_store.create(path,job,analysis="follower_solid",source="test",revision="demo")
+        segment_store.advance(path,revision="demo")
+        a = dict(parts=[dict(path=path),dict(path=path,offset_s=10)],body="left",
+                 field="temperature_K",unit="K",site="tip",point_m=[.002,.003,.004],location="nodes")
+        r = self.resumed(dict(left=a,right=a,gates=[[[0,11],[0,11]]]))
+        self.assertEqual(r["rms"],0.)
+        self.assertIsNone(r["gates"][0]["difference"])
+        self.assertEqual(len(r["left"]["parts"]),2)
+        with self.assertRaisesRegex(ValueError,"overlapping"):
+            hc.compare(dict(a,parts=[dict(path=path)]*2),a)
+
+    def test_contact_stream(self):
+        from os_physics import field_store
+        from test_quadratic_contact import QuadraticContact
+        fixture = QuadraticContact()
+        fixture.setUp()
+        job = fixture.job
+        job["thermal"]["times_s"] = [0,1,2]
+        job["steps"] *= 2
+        path = self.root/"contact"
+        field_store.stream(path,job,source="synthetic",revision="demo")
+        a = dict(path=path,field="temperature_K",unit="K",site="tip",
+                 point_m=[.25]*3,location="p2")
+        self.assertEqual(self.resumed(dict(left=a,right=a))["compared_s"],1)
+        with self.assertRaisesRegex(ValueError,"ambiguous"):
+            hc.compare(dict(a,point_m=[.25,.25,0]),a)
