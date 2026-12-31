@@ -9,6 +9,7 @@ _ANALYSES = {
     "remesh": "remesh",
     "remesh_contact": "remesh",
     "contact_chart": "contact_chart",
+    "layer_contact": "layer_contact",
     "recovery_pulse": "bench",
     "thermal_cycles": "bench",
     "lift_off": "bench",
