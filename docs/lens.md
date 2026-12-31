@@ -404,14 +404,15 @@ Fields refer to the original launch. Use only returned paths as upstream
 ports. For a barrel or sleeve obstruction, point and power refer to the
 first obstruction. Other statuses include opaque glass boundary, critical
 reflection and propagation away from the plane. These branches refine
-the existing reflection ledger. Never add both. No
-external glass re-entry, detector aperture or return heating.
+the existing reflection ledger. Never add both. The optional
+downstream mirror below permits one external bounce. No detector
+aperture or return heating.
 
 回程面在所有发射点或其下方。第零路为入射面反射，第一路在前面内反射一次，
 按原介质模型重算回程后由背面出射。合成热镜光程 20.55520 和 34.06308 mm，
 非偏振份额 4.00059% 和 3.68577%。只用 returned 路径作上游端口，背筒或
-侧套遮挡则记录至首个障碍。回程细分已有反射功率，不重复计能。未模拟
-外部再次进入玻璃、探测孔径或回程吸热。
+侧套遮挡则记录至首个障碍。回程细分已有反射功率，不重复计能。下文可选外部镜面
+允许一次再次入射。未模拟探测孔径或回程吸热。
 
 ### Repeated internal reflections / 多次内反与相干回程
 
@@ -447,6 +448,39 @@ instrument.lens_transmissions 与 lens_returns 同参，按截断阶数叠加。
 每条到达路径提供共同平面上的复模式，另计光程相位。方向不同须先对准。
 test_coherent_plate 用折射率 1.5 的无载平板，五阶回程与有限几何级数
 核对整波和半波条件，正交模式恢复非相干功率。
+
+### External mirror / 透射后的外部返回
+
+Add `external_mirror=True` to refraction with both planes. The
+transmission plane must lie beyond all solids. Each transmitted order
+reflects once at this infinite ideal conductor. Its direction changes
+from (x,y,z) to (x,y,−z) and electric field to (−Ex,−Ey,Ez).
+Inspect `ref["displaced"][0]["reentries"]` for the first launch.
+Each visit records the original transmission_index, reflected launch
+and new front-to-back trace. Its hits describe local interface
+responses from the mirror. Plane operators and optical_path_m in
+upstream and downstream refer to the original launch. Upstream
+transmitted paths reach the return plane. Downstream returned paths
+stop upon reaching the mirror again. Misses, obstructions and unresolved
+paths remain distinct. Do not also count the first transmissions as
+outputs.
+
+Use `instrument.lens_reentries(ref, 0, power_W=1., jones_xyz=[[1,0],[0,0],[0,0]])`
+with path_optic for parallel upstream arrivals after the one bounce.
+The result excludes the original lens_returns. Supply spatial_modes
+in forward then reverse order for separated rays. Check truncation by
+varying return_orders on both passes. This does not solve an external
+resonator.
+
+在两个平面齐备时启用 external_mirror，透射面须在全部实体下游。
+每个透射阶在无限理想导体平面反射一次，由前向背重新求交、折射和
+追踪内部多程。逐路查看 reentries，区分未命中、遮挡和未决。
+hits 以镜面为起点，upstream 和 downstream 的场算子与光程以原始
+发射为起点。上游透射到达原回程面，下游反射到达镜面即停。首程透射
+是中间量，不能重复计功率。lens_reentries 只叠加外部一次返回的
+平行到达光，不含原始镜片反射。reentry_indices 为正反两程阶数对。
+合成 test_plate_series 对照二阶截断的九路几何级数及剩余功率，
+test_walkoff 核对斜入射横移和脱靶。该模型未求解外腔共振。
 
 ### Quadratic moving seats / 二阶移动镜座
 

@@ -743,7 +743,12 @@ def lens_transmissions(refraction, ray, *, jones_xyz, power_W, spatial_modes=Non
     return _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, True)
 
 
-def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream):
+def lens_reentries(refraction, ray, *, jones_xyz, power_W, spatial_modes=None):
+    """Combine upstream arrivals after exactly one downstream mirror bounce."""
+    return _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, True, external=True)
+
+
+def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream, external=False):
     from ._instrument_jones import initial
 
     if (type(ray) is not int or not 0 <= ray < len(refraction["displaced"])
@@ -756,6 +761,19 @@ def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream):
     if (data["status"] in ("edge_front", "unresolved")
             or any(r["status"] in ("edge_return", "unresolved") for r in data.get("returns", [])+records)):
         raise ValueError("unresolved internal return")
+    if external:
+        if "reentries" not in data:
+            raise ValueError("enable external_mirror")
+        pairs = []
+        records = []
+        for visit in data["reentries"]:
+            if (visit["status"] in ("edge_front", "edge_back", "unresolved")
+                    or any(r["status"] in ("edge_return", "unresolved")
+                           for r in visit["upstream"]+visit["downstream"])):
+                raise ValueError("unresolved external return")
+            for k, record in enumerate(visit["upstream"]):
+                pairs.append([visit["transmission_index"], k])
+                records.append(record)
     ids = [i for i,r in enumerate(records) if r["status"] == status]
     if not ids:
         raise ValueError("no ray reached the plane")
@@ -775,7 +793,9 @@ def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream):
     result = dict(source=refraction["source"], frame=refraction["frame"], ray=ray,
                   return_indices=ids, wavelength_m=wavelength, incident_direction=direction,
                   incoherent_W=incoherent)
-    if downstream:
+    if external:
+        result["reentry_indices"] = [pairs[i] for i in result.pop("return_indices")]
+    elif downstream:
         result["transmission_indices"] = result.pop("return_indices")
     if spatial_modes is None:
         if not np.allclose([r["point_m"] for r in paths], paths[0]["point_m"], atol=1e-12, rtol=0):

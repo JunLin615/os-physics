@@ -116,7 +116,9 @@ def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
 
 def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1., path_optic=None,
              gradient=False, quadratic=False, reflections=False, dispersion=None, return_plane_z_m=None,
-             return_orders=1, transmission_plane_z_m=None):
+             return_orders=1, transmission_plane_z_m=None, external_mirror=False):
+    if type(external_mirror) is not bool or (external_mirror and transmission_plane_z_m is None):
+        raise ValueError("external_mirror needs a transmission plane and a boolean")
     if (type(return_orders) is not int or return_orders < 1
             or (return_orders != 1 and return_plane_z_m is None)):
         raise ValueError("give positive return_orders with a return plane")
@@ -170,7 +172,12 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
         labels.extend([clear.get(face, "opaque")]*(4 if mids and not quadratic else 1))
     epsilon = np.linalg.norm(np.ptp(x,axis=0))*1e-11
 
-    def trace(nodes, displaced=False):
+    def trace(nodes, displaced=False, reverse=None):
+        starts, axes = (origins, rays) if reverse is None else reverse
+        entry_side, exit_side = ("back", "front") if reverse is None else ("front", "back")
+        near, far = return_plane_z_m, transmission_plane_z_m
+        if reverse is not None:
+            near, far = far, near
         triangles = nodes[np.asarray(faces)]
         if max(origins[:,2]) >= min(nodes[:,2]):
             raise ValueError("launch upstream below the entire lens")
@@ -183,6 +190,8 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
             triangles_block = np.asarray(assembly)[np.asarray(exterior)]
             if max(origins[:,2]) >= triangles_block[:,:,2].min():
                 raise ValueError(f"launch upstream of the {name} base")
+            if external_mirror and transmission_plane_z_m <= triangles_block[:,:,2].max():
+                raise ValueError(f"place the external mirror beyond the {name}")
             obstacles.append((name, exterior, triangles_block))
         medium = None
         if displaced and gradient:
@@ -193,7 +202,7 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
 
         def returned(start, incoming, field, launch, entry_length, inside, downstream=False):
             # Power operators exclude the common scalar OPL phase.
-            plane = transmission_plane_z_m if downstream else return_plane_z_m
+            plane = far if downstream else near
             if (plane-start[2])*incoming[2] <= 0:
                 return dict(status="away")
             distance = (plane-start[2])/incoming[2]
@@ -214,8 +223,8 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
             facet = front["facet"]
             for leg in range(2*return_orders-int(transmissions is None)):
                 # Alternate upstream and downstream exits.
-                side = "front" if leg % 2 else "back"
-                destination = transmissions if side == "front" and transmissions is not None else returns
+                side = exit_side if leg % 2 else entry_side
+                destination = transmissions if side == exit_side and transmissions is not None else returns
                 report = {}
                 local = index
                 if medium:
@@ -245,29 +254,29 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 inside += (report["path"]["optical_path_m"] if "path" in report
                            else index*np.linalg.norm(point-start))
                 ratio = local/ambient_index
-                if side == "back" or transmissions is not None:
+                if side == entry_side or transmissions is not None:
                     outgoing = _bend(reflected, normal, ratio)
                     if outgoing is None:
                         report["status"] = "critical_or_reflected_"+side
-                        if side == "back":
+                        if side == entry_side:
                             report["status"] = "critical_or_reflected_return"
                     else:
                         field = _fresnel(reflected, outgoing, normal, ratio) @ operator
                         report.update(returned(point, outgoing, field, launch, entry_length,
-                                               inside, side == "front"))
+                                               inside, side == exit_side))
                     destination.append(report)
                 reflected, mirror = _reflect(reflected, normal, ratio)
                 operator = mirror @ operator
                 start, facet = point, faces[i]
 
         results = []
-        for origin, ray in zip(origins, rays):
+        for origin, ray in zip(starts, axes):
             launch = ray
             transmission = []
             interior = np.eye(3)
             hits = []
             result = dict(hits=hits, status="transmitted")
-            for side, ratio in (("back",ambient_index/index), ("front",index/ambient_index)):
+            for side, ratio in ((entry_side,ambient_index/index), (exit_side,index/ambient_index)):
                 if medium and hits:
                     hit, ray, interior, report, local = medium.follow(hits[0]["facet"], origin, ray)
                     result["path"] = report
@@ -302,24 +311,24 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                     result["status"] = "edge_"+side
                     break
                 if medium:
-                    if side == "back":
+                    if side == entry_side:
                         local = medium.entry(faces[i], origin)
                         ratio = ambient_index/local
                     hits[-1].update(index=local, incoming=ray.tolist())
                 incoming = ray
                 outgoing = _bend(incoming, normal, ratio)
-                if (side == "front" and displaced and not medium and path_optic is not None
+                if (side == exit_side and displaced and not medium and path_optic is not None
                         and (reflections or outgoing is not None)):
                     interior, result["path"] = _path(case, motion, nodes, hits, index, **path_optic)
                 if reflections:
                     reflected, operator = _reflect(ray, normal, ratio)
-                    if side == "front":
+                    if side == exit_side:
                         operator = operator @ interior @ transmission[0]
                     hits[-1]["reflection"] = dict(direction=reflected.tolist(),
                                                   **_response(operator, launch))
                     if return_plane_z_m is not None:
-                        if side == "back":
-                            entry_length = np.linalg.norm(origin-origins[len(results)])
+                        if side == entry_side:
+                            entry_length = np.linalg.norm(origin-starts[len(results)])
                             result["returns"] = [returned(origin, reflected, operator, launch,
                                                           entry_length, 0.)]
                         else:
@@ -329,7 +338,7 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                             if transmission_plane_z_m is not None:
                                 direct = dict(exit_m=origin.tolist(), patch=side)
                                 if outgoing is None:
-                                    direct["status"] = "critical_or_reflected_front"
+                                    direct["status"] = "critical_or_reflected_"+exit_side
                                 else:
                                     field = _fresnel(ray, outgoing, normal, ratio) @ interior @ transmission[0]
                                     direct.update(returned(origin, outgoing, field, launch,
@@ -352,11 +361,44 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 operator = transmission[1] @ interior @ transmission[0]
                 result["transmission"] = _response(operator, launch)
             results.append(result)
+        if external_mirror and reverse is None:
+            # One ideal conducting plane. All forward orders are launched
+            # independently, with no assumption of mutually parallel beams.
+            paths = []
+            flip = np.diag([1., 1., -1.])
+            for launch, result in zip(rays, results):
+                result["reentries"] = []
+                for j, beam in enumerate(result.get("transmissions", [])):
+                    if beam["status"] == "transmitted":
+                        paths.append((launch, result, j, beam))
+            if paths:
+                points = np.array([beam["point_m"] for _, _, _, beam in paths])
+                reflected = np.array([beam["direction"] for _, _, _, beam in paths]) @ flip
+                backward = trace(nodes, displaced, (points, reflected))
+                for (launch, result, j, beam), direction, back in zip(paths, reflected, backward):
+                    mirror = -flip @ (np.asarray(beam["real"])+1j*np.asarray(beam["imag"]))
+                    visit = dict(transmission_index=j, direction=direction.tolist(),
+                                 point_m=beam["point_m"], optical_path_m=beam["optical_path_m"],
+                                 status=back["status"], hits=back["hits"], **_response(mirror, launch))
+                    if "path" in back:
+                        visit["path"] = back["path"]
+                    # Convert plane operators and optical lengths back to the
+                    # original launch. Local interface hits retain their basis.
+                    for key, target in (("transmissions","upstream"), ("returns","downstream")):
+                        visit[target] = back.get(key, [])
+                        for record in visit[target]:
+                            if "real" in record:
+                                field = np.asarray(record["real"])+1j*np.asarray(record["imag"])
+                                record.update(_response(field @ mirror, launch))
+                                record["optical_path_m"] += beam["optical_path_m"]
+                    result["reentries"].append(visit)
         return results
 
     report = dict(source=source, frame=case["frame"], index=index, ambient_index=ambient_index,
                 origins_m=origins.tolist(), directions=rays.tolist(), facets=len(faces),
                 reference=trace(x), displaced=trace(x+d, True))
+    if external_mirror:
+        report["external_mirror"] = True
     if path_optic is not None:
         report["wavelength_m"] = path_optic["wavelength_m"]
     if dispersion is not None:
@@ -377,5 +419,5 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 index=row["index"], ambient_index=row["ambient_index"], path_optic=dict(path_optic, **law),
                 gradient=gradient, quadratic=quadratic, reflections=reflections,
                 return_plane_z_m=return_plane_z_m, return_orders=return_orders,
-                transmission_plane_z_m=transmission_plane_z_m))
+                transmission_plane_z_m=transmission_plane_z_m, external_mirror=external_mirror))
     return report
