@@ -45,3 +45,29 @@ nodes_m、正向 tetrahedra、逐单元 cell_regions 和外表面三角形组 fa
 多层以首层为准，逐面组检查共面、同向、双向覆盖和单一相邻区域。
 按工程尺度设置长度及覆盖比例容差。请用独立 expected 校验尺寸和位置。
 标签真实性、内部材料分布及所有层共用的尺度错误仍需外核，全场驻内存。
+
+### Interior checks and split tags / 内部核查及拆分标签
+
+Set merge_faces to true **inside a layer** to map several local face
+tags to one selection. The union receives a total power once. All
+triangles still have to be unique. For the bar, set these project keys
+
+```json
+{"expected_regions":{"body":{"centroid_m":[0.01,0.005,0.005],"volume_m3":0.000002}},
+ "check_volume":true}
+```
+
+The optional independent values check every region in every layer
+against tolerance_m and fractional coverage_tolerance. Separately,
+check_volume intersects tetrahedra of each physical ID against the first
+layer. region_audit reports common volume and maximum absolute fractional
+coverage errors per cell in both directions. Assumes disjoint interiors,
+can be expensive, and rejects intentional changes beyond tolerance.
+A matching volume and centroid alone do not prove matching geometry.
+
+在单层内设 merge_faces 为 true 可把多个局部标签合成同一物理面组，
+总功率仅施加一次，三角形不得重复。上例项目级 expected_regions
+独立核对各层各区质心和体积，分别用长度和覆盖比例容差。另可开
+check_volume 按物理身份逐区与首层求四面体交，region_audit 给交叠
+体积、双向逐单元最大覆盖比例误差。假定各层内部无重叠，计算量可大，
+会拒绝超差的有意改形。单查体积和质心不足以证明形状相同。

@@ -62,3 +62,35 @@ class MeshProject(unittest.TestCase):
         mesh["faces"]["A"][0][0] = -1
         with self.assertRaisesRegex(ValueError, "connectivity"):
             solve(self.case)
+
+    def test_split_and_volume(self):
+        layer = self.case["layers"]["fine"]
+        faces = layer["mesh"]["faces"]
+        faces["other"] = faces["B"][1:]
+        faces["B"] = faces["B"][:1]
+        layer["selections"]["other"] = "heater"
+        layer["merge_faces"] = True
+        expected = dict(body=dict(centroid_m=[.01,.005,.005], volume_m3=2e-6))
+        self.case.update(expected_regions=expected, check_volume=True)
+        row = solve(self.case)["layers"]["fine"]
+        self.assertAlmostEqual(row["region_audit"]["body"]["common_m3"], 2e-6, places=15)
+        self.assertAlmostEqual(max(row["fields"]["temperature_K"]), 320)
+        expected["body"]["volume_m3"] *= 1e9
+        with self.assertRaisesRegex(ValueError, "scale"):
+            solve(self.case)
+
+    def test_hidden_volume_change(self):
+        layer = self.case["layers"]["fine"]
+        mesh = layer["mesh"]
+        # Remove an element touching neither tagged end face.
+        faces = [set(t) for group in mesh["faces"].values() for t in group]
+        i = next(i for i, cell in enumerate(mesh["tetrahedra"])
+                 if not any(face <= set(cell) for face in faces))
+        mesh["tetrahedra"].pop(i)
+        mesh["cell_regions"].pop(i)
+        with patch("os_physics.mesh_project.run", return_value={}) as run:
+            solve(self.case)
+            run.reset_mock()
+            with self.assertRaisesRegex(ValueError, "volume coverage"):
+                solve(dict(self.case, check_volume=True))
+            run.assert_not_called()
