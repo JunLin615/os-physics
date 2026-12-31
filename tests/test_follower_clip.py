@@ -50,3 +50,23 @@ class Clip(unittest.TestCase):
         self.assertGreater(len(mesh["faces"]["z-"]),2)
         np.testing.assert_allclose(np.asarray(mesh["nodes_m"])[mesh["node_sets"]["z-"],2],
                                    .01+240e-9,rtol=0.,atol=1e-15)
+
+    def test_partial_repeat(self):
+        from itertools import product
+        def volume(data):
+            t = np.asarray(data["nodes_m"])[data["tetrahedra"]]
+            return np.linalg.det(t[:,1:]-t[:,:1]).sum()/6
+        for mask in list(product((0,1),repeat=4))[1:]:
+            spec = job()["geometry"]["bodies"]["shoe"]["mesh"]
+            for k in range(2):
+                data = gmsh.read(**spec)
+                wear = [0.]*len(data["nodes_m"])
+                for i in data["node_sets"]["z-"]:
+                    wear[i] = 1e-9*(mask[i] if k==0 else 1)
+                follower_wear._cut(spec,["z-"],{},"clip",wear)
+                new = gmsh.read(**spec)
+                self.assertEqual(new["unlabelled_faces"],0)
+                self.assertLess(abs(volume(data)-volume(new)-sum(wear)),1e-18)
+                for i,value in enumerate(wear):
+                    if not value:
+                        self.assertIn(data["node_tags"][i],new["node_tags"])

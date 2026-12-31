@@ -129,7 +129,7 @@ def _edit(case):
     row = result["history"][0]
     # The readings belong to this edit. Lifetime numbers require the full stream.
     del result["lineage"]
-    result["restart"] = dict(reference=case["edits"][0]["rebuilt"],fields=row["fields"],
+    result["restart"] = dict(reference=row.get("retreat",case["edits"][0])["rebuilt"],fields=row["fields"],
                              previous=dict(time_s=row["time_s"],totals=row["totals"]))
     if "skin_history" in row:
         result["restart"]["previous"]["skin_history"] = row["skin_history"]

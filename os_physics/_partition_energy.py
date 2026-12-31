@@ -70,7 +70,14 @@ def audit(key,old,new,previous,added,output,row,datum,*,material,relaxation_laws
         if gradient.any():
             size = _cells(new[key])[2]
             fill[0] = .5*rho*(size @ (np.sum(seed_v*((1+np.eye(4)) @ seed_v),axis=(1,2))/20))
-    if key in old and key in new:
+    if "parent_cells" in row:
+        # Pure nested cut. All retained fields are restricted without a
+        # projection. Use the old cell mean thermal strain for retained
+        # potential, keeping the change of thermal quadrature explicit.
+        retained[0] = after[0]
+        retained[1:] = _cells(new[key])[2] @ stored[row["parent_cells"]]
+        fill[:] = 0.
+    elif key in old and key in new:
         candidates = _box_index(left.min(axis=1),left.max(axis=1))
         for j,tet in enumerate(right):
             for i in candidates(tet.min(axis=0),tet.max(axis=0)):
