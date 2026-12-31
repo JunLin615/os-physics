@@ -25,12 +25,16 @@ def _vector(values, n):
 
 
 def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jacket=None,
-            transport=None, tanks=None):
+            transport=None, tanks=None, initial_mean_m3_s=None):
     """Stream each implicit midpoint step. Pressures are perturbations in Pa."""
     n = len(junction_m3_Pa)
+    if initial_mean_m3_s is not None:
+        if tanks is None:
+            raise ValueError("initial mean flow requires tanks")
+        initial_mean_m3_s = _vector(initial_mean_m3_s, len(pipes))
     if tanks is not None:
         from ._coolant_tanks import Tanks
-        tanks = Tanks(tanks, junction_m3_Pa, pipes, transport, jacket)
+        tanks = Tanks(tanks, junction_m3_Pa, pipes, transport, jacket, initial_mean_m3_s)
         junction_m3_Pa = tanks.compliance()
         pipes = [dict(pipe, mixture=dict(pipe["mixture"], **tanks.reference(i, jacket["initial_K"])))
                  for i, pipe in enumerate(pipes)]
