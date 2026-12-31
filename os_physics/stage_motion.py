@@ -157,7 +157,7 @@ def _disk_balance(block, rhs, limits, group, fixed):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"spectrum", "perturbation", "restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"variation", "spectrum", "perturbation", "restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -712,6 +712,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     def latch():
         nonlocal tick
+        if tangent is not None:
+            tangent.latch(servos, size, temperature_change, lag)
         commands[:-1] = commands[1:]
         commands[-1] = [request_force(spec, state)[0] for spec in servos.values()]
         if not lag:
@@ -772,18 +774,21 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                                     for name, law in pad_brakes.items()}
         return result
 
-    def evaluate(time, x, v, state, region=None, mode=None, report=False, load=None, servo_delta=None):
+    def evaluate(time, x, v, state, region=None, mode=None, report=False, load=None, servo_delta=None, branch=None):
         q, dq = state[:size], state[size:2*size]
         B, D, area, rate, mid = patch(x, v, state, region)
         deformation = B @ q
         separation = deformation[:, 2]+gap
-        deformation[unilateral, 2] = np.minimum(0., separation[unilateral])
+        # During differentiation keep both trials on the same contact
+        # branch. Event timing is differentiated separately at the root.
+        closed = separation[unilateral] < 0 if branch is None else branch[:len(channels)]
+        deformation[unilateral, 2] = np.where(closed, separation[unilateral], 0.)
         sweep = D @ q
         relative = B @ dq + sweep
         # Independent tangential guides. On unilateral normals the dashpot
         # resists only compression, so it cannot exert tensile traction.
         damp = c*relative
-        damp[unilateral, 2] = np.where(separation[unilateral] < 0,
+        damp[unilateral, 2] = np.where(closed,
                                       np.minimum(damp[unilateral, 2], 0.), 0.)
         force = -area[:, None]*(k*deformation + damp)
         loss = area*np.sum(damp*relative, axis=1)
@@ -830,8 +835,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         for index, (key, (i, sign, jac, clearance, spring, damping)) in enumerate(walls.items()):
             depth = sign*x[i] + jac @ q - clearance
             closing = sign*v[i] + jac @ dq
-            viscous = damping*max(0., closing) if depth > 0 else 0.
-            load = spring*max(0., depth) + viscous
+            touching = depth > 0 if branch is None else branch[len(channels)+index]
+            viscous = damping*max(0., closing) if touching else 0.
+            load = spring*depth + viscous if touching else 0.
             net -= load*jac
             drive += load*sign*v[i]
             potential += .5*spring*max(0., depth)**2
@@ -969,7 +975,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     if "restart" in motion:
         saved = motion["restart"]
-        _spec(saved, {"boundary", "state"} | ({"controller"} if sampled else set()), set(), "motion restart")
+        _spec(saved, {"boundary", "state"} | ({"controller"} if sampled else set()) |
+              ({"variation"} if "variation" in motion else set()), set(), "motion restart")
         if "initial" in motion or saved["boundary"] != boundary(0):
             raise ValueError("motion restart mismatch or conflicting initial state")
         state = _numbers(saved["state"], state.shape, "motion restart state")
@@ -997,6 +1004,17 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         else:
             raise ValueError("deflected_overlap seating unresolved, supply motion.initial")
 
+    tangent = None
+    if "variation" in motion:
+        from .stage_variation import Variation
+        if feedback:
+            raise ValueError("variation requires nominal rail overlap")
+        if "restart" in motion and saved["variation"] is None:
+            raise ValueError("missing variation restart")
+        node = (storage, capacity) if baths or windings or zones or tracks else None
+        tangent = Variation(motion["variation"], state, n, node, commands if sampled else None,
+                            saved["variation"] if "restart" in motion else None)
+
     if sampled:
         if "restart" in motion:
             history = saved["controller"]
@@ -1020,8 +1038,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             return side*(centre-bound)
         return event
 
-    def rate_vector(time, x, v, ddx, y, region, mode, load=None, servo_delta=None):
-        net, _, loss, work, *_, control, friction, contacts, info = evaluate(time, x, v, y, region, mode, load=load, servo_delta=servo_delta)
+    def rate_vector(time, x, v, ddx, y, region, mode, load=None, servo_delta=None, branch=None):
+        net, _, loss, work, *_, control, friction, contacts, info = evaluate(time, x, v, y, region, mode, load=load, servo_delta=servo_delta, branch=branch)
         acceleration = np.zeros((n, 6))
         acceleration[:, :3] = np.cumsum(ddx[:, None]*axes, axis=0)
         inertia = M @ acceleration.ravel()
@@ -1063,6 +1081,34 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         heat.extend(brake_heat)
         return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
 
+    def describe(delta, acceleration=None):
+        if not np.isfinite(delta).all() or (acceleration is not None and not np.isfinite(acceleration).all()):
+            raise ValueError("nonfinite perturbation response")
+        record = dict(pose_m_rad=delta[:size].reshape(-1,6).tolist(),
+                      velocity_m_rad_s=delta[size:2*size].reshape(-1,6).tolist(),
+                      probes={k:dict(relative_m=(op @ delta[:size]).tolist())
+                              for k,op in operators.items()})
+        if acceleration is not None:
+            record["absolute_m_s2_rad_s2"] = acceleration.reshape(-1,6).tolist()
+            for k, op in operators.items():
+                record["probes"][k]["absolute_m_s2"] = (op @ acceleration).tolist()
+        if "thermal" in motion:
+            record.update(temperature_K=float(temperature_change(delta)))
+        if tracks:
+            record["brake_tracks"] = {}
+            for key, track in tracks.items():
+                local = delta[track.section]
+                temp = local[3:track.energy_end]/track.capacity
+                field = dict(temperature_K=temp.reshape(track.shape).tolist(),
+                             centre_m=local[:2].tolist())
+                if track.plastic:
+                    field["plastic_m"] = local[track.anchor].reshape(*track.shape[:2],2).tolist()
+                record["brake_tracks"][key] = field
+        if windings:
+            record["winding_K"] = {k:float(delta[motor_end+i]/cap)
+                                   for k,(i,cap,_) in windings.items()}
+        return record
+
     def perturbation(j, offsets, info):
         from ._stage_perturbation import response
 
@@ -1103,32 +1149,6 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     raise ValueError("stage_W requires an explicit thermal node, e.g. a bath")
                 rate[storage] += heat
             return rate
-
-        def describe(delta, acceleration):
-            if not np.isfinite(delta).all() or not np.isfinite(acceleration).all():
-                raise ValueError("nonfinite perturbation response")
-            record = dict(pose_m_rad=delta[:size].reshape(-1,6).tolist(),
-                          velocity_m_rad_s=delta[size:2*size].reshape(-1,6).tolist(),
-                          absolute_m_s2_rad_s2=acceleration.reshape(-1,6).tolist(),
-                          probes={k:dict(relative_m=(op @ delta[:size]).tolist(),
-                                         absolute_m_s2=(op @ acceleration).tolist())
-                                  for k,op in operators.items()})
-            if "thermal" in motion:
-                record.update(temperature_K=float(temperature_change(delta)))
-            if tracks:
-                record["brake_tracks"] = {}
-                for key, track in tracks.items():
-                    local = delta[track.section]
-                    temp = local[3:track.energy_end]/track.capacity
-                    field = dict(temperature_K=temp.reshape(track.shape).tolist(),
-                                 centre_m=local[:2].tolist())
-                    if track.plastic:
-                        field["plastic_m"] = local[track.anchor].reshape(*track.shape[:2],2).tolist()
-                    record["brake_tracks"][key] = field
-            if windings:
-                record["winding_K"] = {k:float(delta[motor_end+i]/cap)
-                                       for k,(i,cap,_) in windings.items()}
-            return record
 
         controller = None
         if sampled:
@@ -1199,6 +1219,15 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                    mechanical_J=float(.5*(dq @ M @ dq + q @ beam @ q)+energy),
                    loss_J=float(np.sum(state[2*size:heat_end])), effective_work_J=float(state[-2]),
                    guide_work_J=float(state[-1]))
+        if tangent is not None:
+            if any(item["sticking"] for item in info.values()):
+                raise ValueError("variation requires free motion or continuous sliding")
+            variation = describe(tangent.delta)
+            if sampled:
+                variation.update(servo_order=list(servos), held_N=tangent.held.tolist(),
+                                 commands_N=tangent.queue.tolist(), tick=tick,
+                                 phase_s=float(t[j]-(epoch+(tick-1)*period)))
+            row["variation"] = variation
         if "perturbation" in motion:
             row["perturbation"] = perturbation(j, offsets, info)
         if "spectrum" in motion:
@@ -1338,13 +1367,27 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             def event(time, y):
                 B = patch(path(time), path(time, 1), y)[0]
                 return B[a, 2] @ y[:size] + gap[a]
+            def gradient(time, y):
+                B, D, *_ = patch(path(time), path(time, 1), y)
+                speed = B[a, 2] @ y[size:2*size] + D[a, 2] @ y[:size]
+                i, key = keys[a]
+                return B[a, 2], speed, dict(stage=names[i], pad=key)
+            event.gradient = gradient
             return event
 
-        def wall_crossing(wall):
+        def wall_crossing(key, wall):
             i, sign, jac, clearance, *_ = wall
             def event(time, y):
                 return clearance - sign*path(time)[i] - jac @ y[:size]
+            def gradient(time, y):
+                speed = -sign*path(time, 1)[i] - jac @ y[size:2*size]
+                return -jac, speed, dict(stage=names[i], wall=key)
+            event.gradient = gradient
             return event
+
+        def variation_rate(time, y, servo_delta, branch):
+            return rate_vector(time, path(time), path(time,1), path(time,2), y, region, mode,
+                               servo_delta=servo_delta, branch=branch)
 
         channels = np.flatnonzero(unilateral)
         left = t[j]
@@ -1437,7 +1480,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
             while left < right:
                 roots = [crossing(a) for a in channels]
-                roots.extend(wall_crossing(wall) for wall in walls.values())
+                roots.extend(wall_crossing(key, wall) for key, wall in walls.items())
                 first_edge = len(roots)
                 for a, i, sign, lo, hi, half in rails:
                     roots.extend([rail_crossing(a, i, sign, lo-half, 1),
@@ -1446,9 +1489,13 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 switches = np.flatnonzero(~second_axis) if labels else []
                 roots.extend(switch_at(h) for h in switches)
                 result = solve_ivp(rhs, (left, right), state, method="DOP853", max_step=step,
-                                   rtol=1e-8, atol=1e-13, events=roots)
+                                   rtol=1e-8, atol=1e-13, events=roots, dense_output=tangent is not None)
                 if not result.success:
                     raise ValueError(f"motion integration failed at {result.t[-1]} s: {result.message}")
+                if tangent is not None:
+                    if labels and (mode == 0).any():
+                        raise ValueError("variation requires free motion or continuous sliding")
+                    tangent.advance(result, roots[:first_edge], variation_rate, step)
                 steps += len(result.t)-1
                 for a, times, states in zip(channels, result.t_events, result.y_events):
                     i, key = keys[a]
@@ -1558,6 +1605,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     latch()
                 else:
                     held_force[:] = commands[0]
+                    if tangent is not None:
+                        tangent.held[:] = tangent.queue[0]
                 if labels:
                     after = evaluate(right, *args)[-1]
                     for h, key in enumerate(labels):
@@ -1585,6 +1634,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         if lag:
             restart["controller"]["held_N"] = held_force.tolist()
     audit = dict(rail_events=sorted(rail_events, key=lambda r: r["time_s"])) if rails else {}
+    if tangent is not None:
+        restart["variation"] = tangent.restart()
+        audit["variation"] = dict(steps=tangent.steps, crossings=tangent.crossings,
+                                  difference_scale=tangent.scale)
     return dict(frame=frame, order=names, motion=dict(samples=samples, steps=steps, **audit,
                 events=sorted(events, key=lambda r: r["time_s"]),
                 imbalance_J=balance(samples[-1])-balance(samples[0]),
