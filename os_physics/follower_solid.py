@@ -53,7 +53,7 @@ def _body(data, start, *, skin, fixed_axes, material, reference_K, initial_K,
                 K=K, L=L, H=H, C=C, free=free+3*start)
 
 
-def _loads(body, force, power, fixed, *, translation_m=(0, 0, 0),
+def _loads(body, force, power, fixed, *, translation_m=(0, 0, 0), rotation=None,
            forces_N=None, heaters_W=None, fixed_K=None, loads_N=None, nodal_power_W=None):
     x = body["x"]
     if loads_N is not None:
@@ -72,12 +72,17 @@ def _loads(body, force, power, fixed, *, translation_m=(0, 0, 0),
         for i in body["data"]["node_sets"][group]:
             if fixed.setdefault(i+body["start"], _positive(value, "fixed_K")) != value:
                 raise ValueError("conflicting fixed_K")
-    return x + _array(translation_m, (3,), "translation_m")
+    R = np.eye(3) if rotation is None else _array(rotation, (3,3), "rotation")
+    if np.linalg.det(R) <= 0 or np.max(abs(R.T @ R-np.eye(3))) > 1e-12:
+        raise ValueError("give a proper orthogonal rotation")
+    body["R"] = R
+    return x @ R.T + _array(translation_m, (3,), "translation_m")
 
 
 def _tangents(samples, parts, skins, search, n):
     # Freeze partner, normal, area and barycentric coordinates for ONE correction.
     nodes, weights, directions, k, h = [], [], [], [], []
+    tangent_ids, tangent_rows, tangent_k = [], [], []
     for s in samples:
         if s.get("gap_m", np.inf) > 0:
             continue
@@ -87,18 +92,29 @@ def _tangents(samples, parts, skins, search, n):
         nodes.append(np.r_[skins[a]["rows"][s["face"]]+parts[a]["start"],
                            skins[b]["rows"][j]+parts[b]["start"]])
         weights.append(np.r_[TRIANGLE_RULE[s["quadrature"]], -np.array(s["target_shape"])])
-        directions.append(skins[b]["n"][j])
+        def direction(d):
+            return np.repeat([d @ parts[a]["R"], d @ parts[b]["R"]], 3, axis=0)
+        directions.append(direction(skins[b]["n"][j]))
+        if s.get("transport") == "carried" and not s["sliding"]:
+            from .follower_friction import _axes
+            for axis in _axes(skins[b], j):
+                tangent_ids.append(len(nodes)-1)
+                tangent_rows.append((np.array(weights[-1])[:, None]*direction(axis)).ravel())
+                tangent_k.append(s["area_m2"]*law["friction"]["kt_Pa_m"])
         k.append(s["area_m2"]*law["kn_Pa_m"])
         h.append(s["area_m2"]*(law["h_W_m2K"]+law.get("slope_W_KN", 0.)*s["pressure_Pa"]))
     if not nodes:
         return sparse.csr_matrix((3*n, 3*n)), sparse.csr_matrix((n, n))
     ids = (3*np.array(nodes)[:, :, None]+np.arange(3)).reshape(-1, 18)
-    J = (np.array(weights)[:, :, None]*np.array(directions)[:, None, :]).reshape(-1, 18)
+    J = (np.array(weights)[:, :, None]*np.array(directions)).reshape(-1, 18)
     def normal(indices, rows, coeff, size):
         rows = sparse.csr_matrix((np.ravel(rows), np.ravel(indices),
                                   np.arange(len(rows)+1)*len(rows[0])), shape=(len(rows), size))
         return rows.T @ sparse.diags(coeff) @ rows
-    return normal(ids, J, k, 3*n), normal(nodes, weights, h, n)
+    stiffness = normal(ids, J, k, 3*n)
+    if tangent_ids:
+        stiffness += normal(ids[tangent_ids], tangent_rows, tangent_k, 3*n)
+    return stiffness, normal(nodes, weights, h, n)
 
 
 def _correction(A, residual, free):
@@ -116,10 +132,11 @@ def _report(p, U, T, previous, placed, F, P, reaction, bath, contact, dt):
     stress = (strain-delta[:, None]*p["expansion"]) @ p["D"].T
     storage = float(p["C"] @ (T[i]-previous[i]))
     heat = float(P[i].sum()+bath[i].sum()+contact["heat_W"])
-    loads = F[i]+reaction[i]+contact["loads_N"]
-    return dict(displacement_m=U[i].tolist(), current_m=(placed[i]+U[i]).tolist(),
+    reaction = reaction[i] @ p["R"].T
+    loads = F[i]+reaction+contact["loads_N"]
+    return dict(displacement_m=U[i].tolist(), current_m=(placed[i]+U[i] @ p["R"].T).tolist(),
                 temperature_K=T[i].tolist(), stress_Pa=stress.tolist(),
-                reaction_N=reaction[i].tolist(), thermostat_W=bath[i].tolist(),
+                reaction_N=reaction.tolist(), thermostat_W=bath[i].tolist(),
                 force_balance_N=loads.sum(axis=0).tolist(),
                 reference_moment_balance_Nm=np.cross(placed[i], loads).sum(axis=0).tolist(),
                 stored_J=storage, heater_J=float(P[i].sum()*dt),
@@ -152,17 +169,21 @@ def _advance(parts, search, state, operators, *, dt_s, loads=None,
         T[i] = value
     thermal = np.setdiff1d(np.arange(n), list(fixed))
     A = L + sparse.diags(C/dt)
+    trial = {}
+    friction = (state, dt, trial) if "anchors" in state else None
     for iteration in range(1, max_iterations+1):
         skins = {}
         for a, p in parts.items():
             i = p["ids"]
-            x = placed[i]+U[i]
+            x = placed[i]+U[i] @ p["R"].T
             cells = x[p["cells"]]
             if np.any(np.linalg.det(cells[:, 1:]-cells[:, :1]) <= 0):
                 raise ValueError(f"inverted or collapsed cell in {a}")
             skins[a] = follower_contact._skin(p["triangles"], x, T[i])
-        contact, _ = follower_contact._step(skins, search, {k:v[0] for k,v in partners.items()})
-        R = K @ U.ravel() - H @ (T-ref) - (F+np.vstack([s["forces"] for s in skins.values()])).ravel()
+        contact, _ = follower_contact._step(skins, search, {k:v[0] for k,v in partners.items()},
+                                            friction=friction)
+        R = K @ U.ravel() - H @ (T-ref) - np.vstack([
+            (F[p["ids"]]+skins[a]["forces"]) @ p["R"] for a,p in parts.items()]).ravel()
         Q = C*(T-previous)/dt + L @ T - P - np.concatenate([s["power"] for s in skins.values()])
         err = float(np.max(abs(R[free]), initial=0.))
         flux = float(np.max(abs(Q[thermal]), initial=0.))
@@ -190,7 +211,7 @@ def _advance(parts, search, state, operators, *, dt_s, loads=None,
         raise ValueError("time step lost or invalid restart clock")
     return (dict(time_s=end, bodies=rows, contact=contact, iterations=iteration,
                  residual_N=err, residual_W=flux),
-            dict(time_s=end, displacement_m=U.tolist(), temperature_K=T.tolist(), partners=active))
+            dict(time_s=end, displacement_m=U.tolist(), temperature_K=T.tolist(), partners=active, **trial))
 
 
 def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None, release=None):
@@ -203,7 +224,7 @@ def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None, releas
         raise ValueError("unknown iteration control")
     if any(set(s)-{"dt_s", "loads"} for s in steps):
         raise ValueError("give dt_s and optional loads per step")
-    search = follower_contact._search(bodies, pairs)
+    search = follower_contact._search(bodies, pairs, allow_friction=True)
     parts, n = {}, 0
     for a in sorted(bodies):
         data = gmsh.read(**geometry["bodies"][a]["mesh"])
@@ -221,8 +242,12 @@ def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None, releas
     if restart is None:
         restart = dict(time_s=0., temperature_K=np.concatenate([p["T"] for p in parts.values()]),
                        displacement_m=np.zeros((n, 3)), partners=[])
+        if any("friction" in pair for pair in pairs):
+            restart.update(anchors=[], cumulative_slip_J=0.)
     elif restart["model"] != digest:
         raise ValueError("restart model mismatch")
+    elif any("friction" in pair for pair in pairs) and not {"anchors","cumulative_slip_J"} <= restart.keys():
+        raise ValueError("missing friction history")
     K, L, H = [sparse.block_diag([p[key] for p in parts.values()], format="csr")
                for key in ("K", "L", "H")]
     operators = (K, L, np.concatenate([p["C"] for p in parts.values()]), H,
@@ -250,6 +275,8 @@ def _release(parts, bodies, row, step, frame, *, body, rho_kg_m3, viscous_s, seg
     material.update(rho_kg_m3=rho_kg_m3, viscous_s=viscous_s,
                     conductivity_W_mK=spec["conductivity_W_mK"], capacity_J_m3K=spec["capacity_J_m3K"])
     # Move only the stress-free reference. Elastic displacement is initial data.
+    if not np.array_equal(p["R"], np.eye(3)):
+        raise ValueError("release requires identity final rotation")
     shift = (step.get("loads") or {}).get(body,{}).get("translation_m",[0.,0.,0.])
     nodes = p["x"] + shift
     fixed = np.setdiff1d(np.arange(nodes.size),p["free"]-3*p["start"])
