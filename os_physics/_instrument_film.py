@@ -38,6 +38,8 @@ def coat(face, index, hit, direction, watts, law):
     a, b, c = np.add(face["points_m"], row["displacement_m"])[triangle]
     normal = np.cross(b-a, c-a)
     normal = normal / np.linalg.norm(normal)
+    if hit.get("coating_side") == "back":
+        normal = -normal
     cosine = float(-normal @ direction)
     if cosine <= 0:
         raise ValueError("coating requires a front-facing hit")

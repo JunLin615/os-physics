@@ -326,3 +326,50 @@ class JonesPath(unittest.TestCase):
                 bad[j][i] = [value, 0]
             with self.assertRaisesRegex(ValueError, "coherency_xyz"):
                 initial(dict(coherency_xyz=[bad], directions=[d]))
+
+
+class ReverseStack(unittest.TestCase):
+    def setUp(self):
+        def plane(z):
+            return dict(frame="bench", face=["window", str(z)], nodes=[0, 1, 2],
+                        points_m=[[0., 0., z], [2., 0., z], [0., 2., z]],
+                        triangles=[[0, 1, 2]], history=[dict(time_s=1, temperature_K=[300]*3,
+                        displacement_m=[[0., 0., 0.]]*3)])
+        self.faces = dict(sheet=plane(0.), sensor=plane(.5))
+        self.path = [dict(observation="sensor", responsivity_A_W=.5)]
+        self.beam = dict(origins_m=[[.1, .2, -.5]], directions=[[.6, 0., .8]], power_W=[2.],
+                         absorptance=0., incident_n=1.5)
+        front = dict(model="table", source="synthetic", temperature_K=[290, 310],
+                     absorptance=[.2, .2], transmittance=[.65, .65], reenter=True, substrate_n=1.5)
+        back = dict(front, incident_n=1.5, substrate_n=1., absorptance=[.1, .1])
+        self.scene = dict(stops=[], max_hits=2, coatings=dict(sheet=front),
+                          back_coatings=dict(sheet=back))
+
+    def run_scene(self):
+        return instrument.trace_path(self.faces, "sheet", 0, self.beam, self.path, scene=self.scene)
+
+    def test_exit_from_glass(self):
+        from math import sqrt
+        # Glass to air, sin(theta_out) = 0.9. Reflection stays in glass.
+        for polarized in (False, True):
+            if polarized:
+                self.beam["jones_xyz"] = [[[0, 0], [1, 0], [0, 0]]]
+                self.scene["back_coatings"]["sheet"]["channels"] = dict(
+                    s=dict(transmittance=[.7, .7]), p={})
+            stage = self.run_scene()
+            sheet, sensor = stage["hops"]
+            self.assertEqual(sheet["hits"][0]["coating_side"], "back")
+            self.assertAlmostEqual(sheet["return_heat"]["mapped_W"], .2)
+            self.assertAlmostEqual(stage["detected_W"], 1.4 if polarized else 1.3)
+            self.assertAlmostEqual(sensor["hits"][0]["point_m"][0], .475+.45/sqrt(.19))
+            self.assertEqual(sensor["hits"][0]["incident_n"], 1.)
+            self.assertEqual(stage["exits"][0]["incident_n"], 1.5)
+            self.assertAlmostEqual(stage["balance_error_W"], 0.)
+
+    def test_dont_reuse_front(self):
+        self.beam["incident_n"] = 1.
+        with self.assertRaisesRegex(ValueError, "incoming medium"):
+            self.run_scene()
+        self.scene.pop("back_coatings")
+        with self.assertRaisesRegex(ValueError, "back_coatings"):
+            self.run_scene()
