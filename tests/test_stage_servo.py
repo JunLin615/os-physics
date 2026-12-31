@@ -223,3 +223,35 @@ class StageServo(unittest.TestCase):
         coil.update(capacity_J_K=0.)
         with self.assertRaisesRegex(ValueError, "winding"):
             solve(job)
+
+class FractionalDelay(unittest.TestCase):
+    def test_pending(self):
+        job = carriage()
+        m = job["motion"]
+        m.update(controller=dict(period_s=.0002, delay_steps=1, extra_delay_s=.000075),
+                 brake=dict(stage="X", point_m=[0, 0, .015], static_N=3., kinetic_N=1.))
+        full = solve(job)["motion"]
+        self.assertAlmostEqual(full["events"][0]["time_s"], .000275, places=15)
+        self.assertEqual(full["samples"][1]["servos"]["x"]["force_N"], 0.)
+        job["travel_m"] = [[0]]*2
+        m.update(times_s=[0, .00025], velocity_m_s=[[0]]*2)
+        saved = solve(job)["motion"]["restart"]
+        self.assertEqual(saved["controller"]["commands_N"][0], [6.])
+        m.update(times_s=[.00025, .001], restart=json.loads(json.dumps(saved)))
+        tail = solve(job)["motion"]
+        self.assertEqual(tail["samples"][-1], full["samples"][-1])
+        self.assertEqual(tail["events"], full["events"])
+
+    def test_arrival(self):
+        job = carriage()
+        m = job["motion"]
+        m.update(controller=dict(period_s=.0004, delay_steps=0, extra_delay_s=.00025),
+                 times_s=[0, .00025, .0005])
+        start, arrival, end = solve(job)["motion"]["samples"]
+        self.assertEqual(start["servos"]["x"]["force_N"], 0.)
+        self.assertEqual(arrival["servos"]["x"]["force_N"], 6.)
+        x = 6e-7*(1-np.cos(np.sqrt(1e7)*.00025))
+        self.assertAlmostEqual(end["pose_m_rad"][0][0], x, places=15)
+        m["controller"]["extra_delay_s"] = .0004
+        with self.assertRaisesRegex(ValueError, "extra_delay_s"):
+            solve(job)

@@ -148,28 +148,35 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     pad_brakes = motion.get("pad_brakes", {})
     if not isinstance(pad_brakes, dict):
         raise ValueError("pad_brakes needs named groups")
-    brake_groups, pad_commands = {}, {}
+    brake_groups, pad_commands, bank_locks = {}, {}, {}
     for name in sorted(_name(k) for k in pad_brakes):
         law = pad_brakes[name]
-        _spec(law, {"stage", "pads", "mu", "transition_m_s", "command"}, set(), "pad brake")
+        settings = {"lock"} if isinstance(law, dict) and "lock" in law else {"mu", "transition_m_s"}
+        _spec(law, {"stage", "pads", "command"} | settings, set(), "pad brake")
         on = law["pads"]
         if law["stage"] not in names or not isinstance(on, list) or not on:
             raise ValueError("pad brake needs a stage and nonempty pad list")
         i = names.index(law["stage"])
         command = _numbers(law["command"], (count,), "pad brake command")
-        mu = float(_numbers(law["mu"], (), "mu"))
-        transition = float(_numbers(law["transition_m_s"], (), "transition_m_s"))
-        if command.min() < 0 or command.max() > 1 or mu < 0 or transition <= 0:
-            raise ValueError("pad brake requires command in [0,1], nonnegative mu and positive transition_m_s")
+        if command.min() < 0 or command.max() > 1:
+            raise ValueError("pad brake requires command in [0,1]")
+        if "lock" not in law:
+            mu = float(_numbers(law["mu"], (), "mu"))
+            transition = float(_numbers(law["transition_m_s"], (), "transition_m_s"))
+            if mu < 0 or transition <= 0:
+                raise ValueError("pad brake requires nonnegative mu and positive transition_m_s")
         members = []
         for key in on:
             if (i, key) not in keys or "axis" not in stages[i] or axes[i, 2]:
                 raise ValueError("pad brake needs named pads on a horizontal axis")
             a = keys.index((i, key))
-            if not unilateral[a] or a in sliding or "lock" in stages[i]["pads"][key]:
+            if not unilateral[a] or a in sliding or a in bank_locks or "lock" in stages[i]["pads"][key]:
                 raise ValueError("pad brake needs distinct unilateral pads without sliding or lock")
             members.append(a)
-            sliding[a] = (i, mu, transition)
+            if "lock" in law:
+                bank_locks[a] = law["lock"]
+            else:
+                sliding[a] = (i, mu, transition)
             pad_commands[a] = command
         brake_groups[name] = i, members, command
 
@@ -303,9 +310,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     migration = {}
     for a, (i, key) in enumerate(keys):
         pad = stages[i]["pads"][key]
-        if "lock" not in pad:
+        if "lock" not in pad and a not in bank_locks:
             continue
-        law = pad["lock"]
+        law = bank_locks[a] if a in bank_locks else pad["lock"]
         _spec(law, {"static_mu", "kinetic_mu"}, {"direction", "cross_sliding"}, "lock")
         static = float(_numbers(law["static_mu"], (), "static_mu"))
         dynamic = float(_numbers(law["kinetic_mu"], (), "kinetic_mu"))
@@ -492,11 +499,15 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     sampled = "controller" in motion
     if sampled:
         clock = motion["controller"]
-        _spec(clock, {"period_s", "delay_steps"}, set(), "controller")
+        _spec(clock, {"period_s", "delay_steps"}, {"extra_delay_s"}, "controller")
         period = float(_numbers(clock["period_s"], (), "period_s"))
         delay = clock["delay_steps"]
         if not servos or period <= 0 or type(delay) is not int or delay < 0:
             raise ValueError("controller needs servos, positive period_s and integer delay_steps >= 0")
+        lag = float(_numbers(clock.get("extra_delay_s", 0.), (), "extra_delay_s"))
+        if not 0 <= lag < period:
+            raise ValueError("extra_delay_s must be in [0, period_s)")
+        held_force = np.zeros(len(servos))
         epoch = float(t[0])
         tick = 0
         commands = np.zeros((delay+1, len(servos)))
@@ -511,6 +522,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         nonlocal tick
         commands[:-1] = commands[1:]
         commands[-1] = [request_force(spec, state)[0] for spec in servos.values()]
+        if not lag:
+            held_force[:] = commands[0]
         tick += 1
 
     def intervals(path):
@@ -518,22 +531,34 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         if not sampled:
             return sorted(cuts.items()), set()
         start, end = path.x
-        ticks = set()
-        index = tick
+        # Sample at the regular clock. Deliver the head of the queue
+        # separately, possibly from a sample in the preceding path.
+        ticks = {}
         previous = start
+        index = tick-1
         while True:
-            time = epoch + index*period
-            if time <= previous:
-                raise ValueError("controller period_s unresolved or restart clock mismatch")
-            if time > end + 4*np.spacing(abs(end)):
-                break
-            if abs(time-end) <= 4*np.spacing(abs(end)):
-                time = end
-            ticks.add(time)
-            cuts.setdefault(time, [])
+            sample_time = epoch + index*period
+            times = [(sample_time, "sample")]
+            if lag:
+                arrival = sample_time + lag
+                if not sample_time+4*np.spacing(abs(sample_time)) < arrival < epoch+(index+1)*period:
+                    raise ValueError("controller extra_delay_s unresolved")
+                times.append((arrival, "deliver"))
+            for time, action in times:
+                if index < tick and (action == "sample" or time <= start+4*np.spacing(abs(start))):
+                    continue
+                if time <= previous:
+                    raise ValueError("controller period_s unresolved or restart clock mismatch")
+                if time > end + 4*np.spacing(abs(end)):
+                    return sorted(cuts.items()), ticks
+                if abs(time-end) <= 4*np.spacing(abs(end)):
+                    time = end
+                if time in ticks:
+                    raise ValueError("controller extra_delay_s unresolved")
+                ticks[time] = action
+                cuts.setdefault(time, [])
+                previous = time
             index += 1
-            previous = time
-        return sorted(cuts.items()), ticks
 
     def temperature_change(y):
         if baths or windings:
@@ -588,15 +613,21 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         # Give the regularized cross-axis traction first claim on each
         # friction disk. Only the remaining chord resists the locking DOF.
         available = locks.copy()
+        for a in bank_locks:
+            h, static, dynamic = locks[a]
+            level = np.interp(time, t, pad_commands[a])
+            available[a] = h, static*level, dynamic*level
         cross_loads = {}
         for a, (i, unit, mu, threshold) in cross_sliding.items():
             nominal = (unit @ axes[i])*v[i]
             slip = nominal + unit @ (B[a] @ dq)
+            if a in bank_locks:
+                mu *= np.interp(time, t, pad_commands[a])
             ratio = -mu*np.clip(slip/threshold, -1., 1.)
             drag = ratio*force[a, 2]
             force[a] += drag*unit
             drive -= drag*nominal
-            h, static, dynamic = locks[a]
+            h, static, dynamic = available[a]
             available[a] = (h, np.sqrt(static**2-ratio**2), np.sqrt(dynamic**2-ratio**2))
             cross_loads[a] = (slip, drag)
         net = F - beam @ q + B.reshape(-1, size).T @ force.ravel()
@@ -619,7 +650,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         for a, (key, (i, jac, kp, kd, limit, trim, bias)) in enumerate(servos.items()):
             instantaneous, offset, error = request_force(servos[key], state)
             displacement, velocity = jac @ q, jac @ dq
-            request = commands[0, a] if sampled else instantaneous
+            request = held_force[a] if sampled else instantaneous
             applied = max(-limit, min(request, limit))
             net += jac*applied
             control[key] = dict(position_m=float(x[i]+displacement), error_m=float(error),
@@ -731,13 +762,15 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     if sampled:
         if "restart" in motion:
             history = saved["controller"]
-            _spec(history, {"epoch_s", "tick", "commands_N"}, set(), "controller restart")
+            _spec(history, {"epoch_s", "tick", "commands_N"} | ({"held_N"} if lag else set()),
+                  set(), "controller restart")
             epoch = float(_numbers(history["epoch_s"], (), "epoch_s"))
             tick = history["tick"]
             if (type(tick) is not int or tick < 1 or epoch+(tick-1)*period > t[0]+4*np.spacing(abs(t[0]))
                     or epoch+tick*period <= t[0]):
                 raise ValueError("controller restart clock mismatch")
             commands = _numbers(history["commands_N"], commands.shape, "controller commands_N")
+            held_force[:] = _numbers(history["held_N"], held_force.shape, "held_N") if lag else commands[0]
         else:
             latch()
 
@@ -766,7 +799,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             if a in locks:
                 h = locks[a][0]
                 velocity, drag, heat, static, dynamic, cross_speed, cross_force = friction[a]
-                r["lock"] = dict(sticking=bool(r["closed"] and info[labels[h]]["sticking"]),
+                r["lock"] = dict(sticking=bool(r["closed"] and static and info[labels[h]]["sticking"]),
                                  static_N=float(force[a, 2]*static), force_N=float(drag),
                                  slip_m_s=float(velocity) if r["closed"] else None,
                                  loss_W=float(heat), loss_J=float(state[heat_index[a]]))
@@ -800,7 +833,13 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             row["pad_brakes"] = {}
             for name, (i, members, command) in brake_groups.items():
                 centre = centres[i] + offsets[i+1]
-                drag = np.array([np.r_[friction[a][1], 0.] for a in members])
+                if members[0] in bank_locks:
+                    drag = np.array([directions[locks[a][0]]*friction[a][1] for a in members])
+                    for index, a in enumerate(members):
+                        if a in cross_sliding:
+                            drag[index] += cross_sliding[a][1]*friction[a][-1]
+                else:
+                    drag = np.array([np.r_[friction[a][1], 0.] for a in members])
                 moment = np.cross(position[members]-centre, drag).sum(axis=0)
                 row["pad_brakes"][name] = dict(
                     stage=names[i], command=float(command[j]), centre_m=centre.tolist(),
@@ -915,7 +954,11 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 # For nominal overlap the rail kinks split the interval. Monitor the last
                 # loaded pad leaving, or the first pad returning to a line.
                 present = geometry(region, np.zeros(n))[2] > 0
-                active = {h: [a for a in group if feedback or present[a]] for h, group in monitored.items()}
+                # A zero command over this entire linear interval cannot
+                # capture a stationary pad or constrain its acceleration.
+                active = {h: [a for a in group if (feedback or present[a]) and
+                              (h not in groups or a not in bank_locks or pad_commands[a][interval].any())]
+                          for h, group in monitored.items()}
 
             def engagement(h, time, y):
                 if not active[h]:
@@ -945,6 +988,15 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
             if monitored:
                 sync_contact(left)
+                if bank_locks:
+                    # When a group ramps up from zero, first check whether
+                    # the outgoing load already exceeds its initial rating.
+                    while True:
+                        trial = evaluate(left, path(left), path(left, 1), state, region, mode)[-1]
+                        ratio = np.array([item["_ratio"] for item in trial.values()])
+                        if ratio.max() <= 1:
+                            break
+                        release(ratio.argmax(), [item["force_N"] for item in trial.values()], mode)
 
             def switch_at(h):
                 def switch(time, y):
@@ -1054,7 +1106,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                         if 2. in (before[i], mode[i]):
                             continue  # already covered by contact events
                         for a in groups[i]:
-                            if info[labels[i]]["_limit"] and crossing(a)(time, state) < 0 and present[a]:
+                            if (info[labels[i]]["_limit"] and crossing(a)(time, state) < 0 and present[a]
+                                    and (a not in bank_locks or np.interp(time, t, pad_commands[a]) > 0)):
                                 events.append(dict(entry, pad=keys[a][1]))
                     else:
                         if not single:
@@ -1078,7 +1131,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 # a continuous root in either adjacent ODE segment.
                 args = path(right), path(right, 1), state
                 before = evaluate(right, *args)[-1] if labels else {}
-                latch()
+                if ticks[right] == "sample":
+                    latch()
+                else:
+                    held_force[:] = commands[0]
                 if labels:
                     after = evaluate(right, *args)[-1]
                     for h, key in enumerate(labels):
@@ -1086,7 +1142,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                             entry = dict(time_s=float(right), stage=names[indices[h]], event="breakaway")
                             if h in groups:
                                 for a in groups[h]:
-                                    if crossing(a)(right, state) < 0 and patch(*args)[2][a] > 0:
+                                    if (crossing(a)(right, state) < 0 and patch(*args)[2][a] > 0
+                                            and (a not in bank_locks or np.interp(right, t, pad_commands[a]) > 0)):
                                         events.append(dict(entry, pad=keys[a][1]))
                             else:
                                 if not single:
@@ -1100,6 +1157,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     restart = dict(boundary=boundary(-1), state=state.tolist())
     if sampled:
         restart["controller"] = dict(epoch_s=epoch, tick=tick, commands_N=commands.tolist())
+        if lag:
+            restart["controller"]["held_N"] = held_force.tolist()
     audit = dict(rail_events=sorted(rail_events, key=lambda r: r["time_s"])) if rails else {}
     return dict(frame=frame, order=names, motion=dict(samples=samples, steps=steps, **audit,
                 events=sorted(events, key=lambda r: r["time_s"]),
