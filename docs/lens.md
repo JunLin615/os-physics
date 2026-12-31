@@ -784,3 +784,43 @@ boundaries. This fixed-area law excludes pressure and in-step motion.
 未计压力和步内移动。test_nonmatching_heat 用双棱柱一面对两面，
 完整覆盖 0.5 m² 时传热 1 W，平移半条底边后为 0.125 m²，
 核对接收侧储热，再联用分段物性核对续算全场。
+
+### Heat the seat from a grid port / 网格端口照射镜座
+
+For a heated contact seat with an elastic barrel, add a named source.
+Use a stage from instrument.grid_cascade or supply the same three
+fields. Launch toward +z from the grid's lower left in the lens frame.
+
+```python
+stage = dict(source="synthetic", pitch_m=[.005,.0002], pixel_W=[[[.4,.2]]])
+beam = dict(stage=stage, port=0, frame="cell", origin_m=[.0105,.0009,-.01],
+            targets=dict(barrel_base=.75), max_hits=2)
+job["thermal"]["sources"] = dict(beam=dict(solid_stop=beam))
+first = solve(job)
+print(first["case"]["metadata"]["solid_stops"]["beam"])
+beam["geometry"] = "previous"
+second = solve(dict(job, remesh_from=first))
+```
+
+Choose the opaque patches explicitly. Each target value is the absorbed
+fraction, with specular reflection of the remainder. Omitted faces are
+invisible, including glass. Use disjoint targets. Inspect faces, patches,
+paths, absorbed_W, escaped_W and unresolved_W separately. Only absorbed
+watts enter the thermal solve, distributed uniformly on each hit reference
+triangle. Friction and other sources add separately. Refine samples per
+pixel axis and the mesh. The initial geometry defaults to reference.
+For P2 continuation on the same mesh, previous uses the last displaced
+vertices. All powers hold throughout the new run. Use one interval per run
+to update at every step. Mid-edge motion and in-step changes are excluded
+from interception. The optical detector still uses the newly solved figure.
+
+在带背筒的热接触座上可直接接收网格功率。按镜片坐标系从左下角沿 +z 发射。
+显式给出不重叠的不透明目标及吸收率，余量镜面反射，未列面不参与遮挡。
+查看逐面吸热、逸出与反射截断未决量，只有吸热按命中三角片参考面积均布。
+摩擦热和其他热源单列。默认用参考几何，二阶同网格续算可按前次末态顶点
+重新追迹。每次求解内保持功率，逐步更新可每次只算一段。未计拦截面的
+边中点变形与步内移动。按 samples 和网格检查收敛。
+
+test_barrel_interception 合成双圈六扇区入射 0.6 W，背筒吸热 0.3 W、
+逸出 0.3 W。首秒前表面残余面形 RMS 从无光时 0.572 nm 变为
+0.414 nm。续算交点高度改变约 0.648 µm，按底面平移独立核对。
