@@ -360,3 +360,53 @@ exposures within 4e-15 J. Peak 300.10185 K. Both faces pass the
 实跑 Mech 4aaa65af 重新导出的双爪与合成载荷。第二步平均 2.49110 mW，
 刚体匀速参照 2.5 mW。总储热 0.249307 mJ，和两步吸热相差小于
 4e-15 J。峰温 300.10185 K，两面两步均通过 1 纳米采样检查，无实测。
+
+### Rebuild planar ports and supports / 重建平面端口与支承
+
+Save the output of `cad.prepare("original.step", **job["geometry"])` as
+`reference` before rebuilding. For example, extend a 4 mm cube along Z
+to 6 mm while retaining its bottom clamp and raising its loaded top port.
+
+重建前保存上述剖分结果为 reference。例如 4 mm 立方体沿 Z 加长到 6 mm，
+底部夹持不动，顶面载荷端口随之上移。
+
+~~~python
+from os_physics import cad_rebuild
+audit = cad_rebuild.rebind(reference, "long.step", size_mm=1,
+                           translation_m={"port": [0, 0, .002]})
+print(audit["roles"], audit["conflicts"])
+if audit["within"]:
+    result = cad.solve("long.step", **dict(job, geometry=audit["geometry"]))
+~~~
+
+Unlisted groups stay fixed in the placed frame. Each role must be
+one outward planar footprint, possibly split across STEP faces. Review
+`selected` tags only in the rebuilt file. The returned geometry uses
+fresh signatures. Check optional `proposed_groups` against the inferred
+assignment to detect swapped roles. Pass a reviewed rebuilt `solid`
+for multi-solid STEP. The original placement and expected checks carry
+over unless explicitly replaced. For cad.assemble, copy the returned
+groups, solid, placement, expected and size into the instance and keep
+frame at assembly level. Recheck all bindings, world windows, contact
+and interferences separately. Do not reuse nodal data after remeshing.
+
+未声明的组保持定位后位置。每组须为同向共面区域，可由多个 STEP 面组成。
+selected 编号仅用于复核本次文件，输出采用新签名。可传 proposed_groups
+检出错绑，多实体传复核后的 solid。默认继承定位与 expected 检查，可显式
+替换。装配时复制 groups、solid、placement、expected 和尺寸到实例，frame
+仍放在装配层。另查来源绑定、固定空间窗口、接触和干涉，换网格后勿复用节点数据。
+
+`tolerance_m` bounds plane error, `coverage_tolerance` bounds each
+triangle's uncovered fraction on both sides. Inspect common, lost
+and added areas before accepting a change. Coincident geometry cannot
+establish design intent. Ambiguous signatures still fail at import.
+No rotation inference or curved matching. Synthetic test_cad_rebuild
+checks 1 W over 16 mm² with conductivity 100 W/(m K), base 300 K,
+peak 303.75 K and reaction 0.16 N under 10 kPa. Width changes of
+±1 mm expose 4 mm² missing or excess on each end and withhold geometry.
+
+前者限制平面偏差，后者限制双侧逐三角形未覆盖比例，须复核交集和增减面积。
+几何重合不能证明设计意图。歧义签名仍在导入时报错，不推断转动或匹配曲面。
+合成试验端面 16 mm²、加热 1 W、热导率 100 W/(m K)、底面 300 K，
+峰温 303.75 K，10 kPa 下反力 0.16 N。宽度变化 ±1 mm 检出每端
+4 mm² 缺失或多余，不交付绑定。

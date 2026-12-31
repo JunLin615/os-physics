@@ -1,0 +1,79 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import numpy as np
+from os_physics import cad, cad_rebuild
+
+try:
+    import gmsh
+except (ImportError, OSError):
+    gmsh = None
+
+
+@unittest.skipUnless(gmsh, "optional Gmsh STEP importer")
+class Rebuild(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name)/"part.step"
+        self.box(4, 4)
+        self.old = cad.prepare(self.path, groups=self.groups(), size_mm=3)
+
+    def box(self, width, height):
+        gmsh.initialize([], readConfigFiles=False, interruptible=False)
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            gmsh.model.occ.addBox(0, 0, 0, width, 4, height)
+            gmsh.model.occ.synchronize()
+            gmsh.write(str(self.path))
+        finally:
+            gmsh.finalize()
+
+    def groups(self):
+        faces = sorted(cad.prepare(self.path)["faces"].values(), key=lambda f: f["center_mm"][2])
+        return dict(clamp=[faces[0]], port=[faces[-1]])
+
+    def test_rebuild(self):
+        self.box(4, 6)
+        self.assertFalse(cad_rebuild.rebind(self.old, self.path)["within"])
+        options = dict(translation_m=dict(port=[0, 0, .002]), size_mm=1)
+        swapped = self.groups()
+        swapped["clamp"], swapped["port"] = swapped["port"], swapped["clamp"]
+        wrong = cad_rebuild.rebind(self.old, self.path, proposed_groups=swapped, **options)
+        self.assertIsNone(wrong["geometry"])
+        self.assertFalse(wrong["roles"]["clamp"]["agrees"])
+        row = cad_rebuild.rebind(self.old, self.path, **options)
+        self.assertNotEqual(row["reference_sha256"], row["rebuilt_sha256"])
+        self.assertAlmostEqual(row["roles"]["port"]["coverage"]["common_m2"], 16e-6)
+        geometry = json.loads(json.dumps(row, allow_nan=False))["geometry"]
+        out = cad.solve(self.path, geometry=geometry, source="synthetic",
+                        material=dict(E_Pa=1e10, nu=.25, alpha_per_K=1e-5),
+                        fixed_axes=dict(clamp=[0,1,2]), fixed_K=dict(clamp=300),
+                        reference_K=300, conductivity_W_mK=100, datum="clamp",
+                        observe=["port"], power_W=dict(port=1), pressure_Pa=dict(port=1e4))
+        r = out["result"]
+        self.assertAlmostEqual(max(r["temperature_K"]), 303.75)
+        self.assertAlmostEqual(np.sum(r["structure"]["reaction_N"], axis=0)[2], .16)
+
+    def test_coverage(self):
+        for width, field in [(5, "rebuilt_only_m2"), (3, "reference_only_m2")]:
+            self.box(width, 4)
+            row = cad_rebuild.rebind(self.old, self.path)
+            self.assertIsNone(row["geometry"])
+            self.assertAlmostEqual(row["roles"]["port"]["coverage"][field], 4e-6)
+
+    def test_expected(self):
+        old = cad.prepare(self.path, groups=dict(self.groups(), side=[
+            next(face for face in cad.prepare(self.path)["faces"].values()
+                 if face["center_mm"][0] == 4)]), size_mm=3)
+        # A stale bench anchor must not silently move with the part.
+        old["mesh"]["expected"] = dict(port=dict(centroid_m=[.002, .002, .004],
+                                                area_m2=16e-6, tolerance_m=1e-9,
+                                                tolerance_m2=1e-12))
+        shifted = cad_rebuild.rebind(old, self.path,
+            placement=dict(local_frame="part", axes=np.eye(3).tolist(), origin_m=[0, 0, .001]),
+            translation_m={role: [0, 0, .001] for role in old["audit"]["groups"]})
+        self.assertIsNone(shifted["geometry"])
+        self.assertIn("expected", shifted["roles"]["port"]["reason"])
