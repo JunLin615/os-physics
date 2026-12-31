@@ -232,7 +232,7 @@ def _tail(gates,dwell):
 
 
 def expose(path, *, translation=None, rotation=None, stage=None, partition=None, detector, windows_s, near, far, pivot_m=(0,0,0),
-           offset_s=0., max_gap_s=None, opaque=None, observed=None, keep_knots=True):
+           offset_s=0., max_gap_s=None, opaque=None, observed=None, keep_knots=True, trajectory=False):
     """Trace at every common knot and shutter edge. Never bridge missing time."""
     frame = detector["frame"]
     pivot = np.asarray(pivot_m, float)
@@ -243,6 +243,9 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
     if opaque is not None:
         labels["opaque"] = opaque
     gates = [dict(hc._gate(w), times=[], slip_J=0.) for w in windows_s]
+    if trajectory:
+        span = [min(w[0] for w in windows_s),max(w[1] for w in windows_s)]
+        gates.append(dict(hc._gate(span),times=[],slip_J=0.,samples=[]))
     with ExitStack() as stack:
         if partition is not None:
             if stage is not None or translation is not None or rotation is not None or pivot.any():
@@ -290,7 +293,16 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                             g.setdefault("jumps",[]).append(dict(time_s=t,index=p[5],
                                 before_K=g["previous"]["temperature"].tolist(),
                                 after_K=cache[t][0]["temperature"].tolist()))
-                        _accumulate(g,t,cache[t],keep_knots)
+                        _accumulate(g,t,cache[t],keep_knots or "samples" in g)
+                        if "samples" in g:
+                            # Instantaneous current and first moment over a unit interval.
+                            planes = [ray_monitor._gate(g["reference"][k],np.array([0.,1.]),v)
+                                      for k,v in zip(("near","far"),cache[t][0]["signals"][0])]
+                            angle = None
+                            if all(p["status"]=="hit" for p in planes):
+                                diff = np.subtract(planes[1]["shift_m"],planes[0]["shift_m"])
+                                angle = np.arctan2(diff,detector["baseline_m"]).tolist()
+                            g["samples"].append(angle)
                     # A zero-duration base reset cannot be joined by interpolation.
                     for stream, index in ((q,0),(r,1)):
                         value = hc._value(stream,lo)
@@ -310,6 +322,11 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                 row["knots_s"] = g["times"]
         rows.append(row)
     result = dict(contact=info,translation=pos,rotation=rot,exposures=rows)
+    if trajectory:
+        g = gates[-1]
+        valid = (not g["gap"] and g["cursor"]==g["end_s"] and not g.get("jumps")
+                 and None not in g["samples"])
+        result["trajectory"] = dict(complete=valid,times_s=g["times"],reading_rad=g["samples"])
     if observed is not None:
         result["validation"] = _check(rows,observed,detector)
     return result
@@ -357,6 +374,9 @@ def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference
             result = _design(dict(**settings, **d.get("base",{}), **spec), detector, windows_s)
             origin = (target if reference_index is None else
                       result["exposures"][reference_index]["reading_rad"])
+            trace = result.get("trajectory")
+            if trace and trace["complete"] and origin is not None:
+                trace["delta_rad"] = np.subtract(trace["reading_rad"],origin).tolist()
             observed = []
             for gate in result["exposures"]:
                 gate["pass"] = None

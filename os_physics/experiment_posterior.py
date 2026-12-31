@@ -155,7 +155,18 @@ def _paths(paths, ids, factors, selected, signatures, weights, shifts, gain, A, 
                              risk=estimate(risk),window_risk=estimate(marginal),
                              settled_by_open_s=estimate(cdf))
         if "continuous" in path:
-            results[name]["continuous"] = _continuous(path["continuous"],factors,ids,
+            request = path["continuous"]
+            if "archive_factors_rad" in request:
+                if "scenarios" in request or set(request["archive_factors_rad"])!=set(ids):
+                    raise ValueError("match archive factors to scenario ids instead of supplying scenarios")
+                cases = {}
+                for sid,draw in zip(ids,selected[key]):
+                    trace = draw["designs"][design].get("trajectory",{})
+                    if not trace.get("complete") or "delta_rad" not in trace:
+                        raise ValueError("require complete archived instantaneous deltas")
+                    cases[sid] = dict(trace,factors_rad=request["archive_factors_rad"][sid])
+                request = dict(request,scenarios=cases)
+            results[name]["continuous"] = _continuous(request,factors,ids,
                 weights,z,shifts,limit,dwell)
     if not results:
         raise ValueError("select at least one path")
@@ -178,8 +189,9 @@ def predict(*, experiments, scenarios, observations, targets, noise_rad2, source
     factors = sorted({k for r in rows for k in r.get("factors_rad",{})})
     if paths is not None:
         factors = sorted(set(factors).union(*(p["factors_rad"] for p in paths["series"])))
-        extra = {k for p in paths["series"] for group in p.get("continuous",{}).values()
-                 for trajectory in group.values() for k in trajectory["factors_rad"]}
+        extra = {k for p in paths["series"] for label,group in p.get("continuous",{}).items()
+                 for trajectory in group.values()
+                 for k in (trajectory if label=="archive_factors_rad" else trajectory["factors_rad"])}
         factors = sorted(set(factors)|extra)
     B = np.zeros((2*len(rows),len(factors)))
     for j,r in enumerate(rows):
