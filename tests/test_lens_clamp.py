@@ -111,3 +111,36 @@ class Lens(unittest.TestCase):
         rows = result["thermal"]["intervals"]
         self.assertAlmostEqual(sum(r["input_J"] for r in rows),.63)
         self.assertAlmostEqual(sum(r["stored_J"]+r["sink_J"] for r in rows),.63)
+
+    def test_oblique_plate(self):
+        case = examples.load("lens_clamp")
+        case.pop("stress_optic")
+        spec = dict(source="test plate", index=1.5,
+                    origins_m=[[.002,.001,-.001],[.009,.001,-.001]],
+                    directions=[[.75,0,1]]*2)
+        for order in (1,2):
+            case.update(order=order, curvature_per_m=[0.,0.], refraction=spec,
+                        pad_forces_N=0, gravity_m_s2=[0.,0.,0.])
+            trace = solve(case)["refraction"]
+            for state in ("reference","displaced"):
+                passed, blocked = trace[state]
+                self.assertEqual(passed["status"], "transmitted")
+                self.assertEqual(blocked["status"], "blocked_front")
+                self.assertAlmostEqual(passed["internal_path_m"], .005/np.sqrt(1-.4**2))
+                self.assertAlmostEqual(passed["hits"][0]["direction"][0], .4)
+                np.testing.assert_allclose(passed["hits"][1]["direction"], [.6,0,.8],atol=1e-13)
+
+    def test_curved_coverage(self):
+        case = examples.load("lens_heat")
+        case.update(order=1)
+        spec = case["refraction"]
+        spec["origins_m"].append([0,0,-.01])
+        spec["directions"].append([0,0,1])
+        trace = solve(case)["refraction"]
+        for state in ("reference","displaced"):
+            rows = trace[state]
+            self.assertEqual([r["status"] for r in rows[:3]],["transmitted","blocked_back","miss"])
+            self.assertLess(rows[0]["hits"][1]["direction"][0],0)
+        self.assertEqual(trace["reference"][3]["status"],"edge_back")
+        self.assertNotEqual(trace["reference"][0]["internal_path_m"],
+                            trace["displaced"][0]["internal_path_m"])

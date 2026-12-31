@@ -21,3 +21,28 @@ front、back 全面，或加 _clear 通光区、_band 外环、_0 等从零编�
 施压，与恒力独立。开离不影响传热。部分接触需检查面积上下界并细分。
 合成例 0.23 W 输入，峰温约 305.85 K，零间隙挡块受力约 14.34 mN，
 另一处 1 µm 间隙开离。平板稳态的独立基准为温升 q(1/h+z/k)。
+
+## Refraction on displaced facets / 变形曲面折射
+
+```sh
+os-physics --run-example lens_heat --fields refraction/reference,refraction/displaced
+```
+
+Launch paired origins_m and directions below the lens in its frame with
+positive z direction. Use homogeneous index and ambient_index (default 1).
+The first exterior hit must lie on the clear back, the second on the clear
+front. Contact with an opaque rim or band blocks the ray, including ties.
+A miss, inconsistent edge normals, unresolved exit or critical incidence
+and total reflection each leave a status. Only transmitted rows have a
+usable exit direction. Facet normals follow vertex order and either sign
+gives the same Snell construction. Facet indices address vertices followed
+by mid_edges. Quadratic motion uses four planar subfaces per triangle.
+Both states trace the same launches with physical displacements counted once.
+Cost scales with exterior facets times rays. No Fresnel throughput, GRIN
+or internal reflections. The stress_optic probes remain independent.
+
+在同一坐标系从镜片下方沿正 z 分量发射，逐条保留参考和变形结果。光线必须
+先后穿过背面和前面通光区，外环或侧壁遮挡，棱边法向不唯一时报告状态。
+只用 transmitted 的出射方向。顶点后依次编号边中点，二阶位移用四片平面
+近似每个三角形，法向正负按节点顺序。采用均匀折射率，热场通过变形影响路径。
+不计菲涅耳通量、梯度折射和内反射，独立应力光学探针仍沿参考轴向直线。
