@@ -4,7 +4,7 @@ import math
 import numpy as np
 
 
-def _group(keys, specs, sample, rounds, calibration, enable, persistence):
+def _group(keys, specs, sample, rounds, calibration, enable, persistence, *, retain=False):
     # Sufficient statistics per channel count enabled errors and correct labels.
     # A draw has one fixed physical truth, so only one of its two rates updates.
     truth = [sample[k]["detected"] for k in keys]
@@ -62,6 +62,8 @@ def _group(keys, specs, sample, rounds, calibration, enable, persistence):
                         weight = total
                     updated[state] = (weight, trace)
         states = updated
+    if retain:
+        return states
     history = np.zeros(len(rounds))
     future = np.zeros((len(keys), 2))
     if not states:
@@ -102,3 +104,53 @@ def integrate(specs, rows, rounds, calibration, persistence):
         for key, values in zip(keys, np.array(future).transpose(1, 0, 2)):
             predictions[key] = values
     return labels, gates, predictions
+
+
+def first_run(report, job, channel, cycles, consecutive, label):
+    """Propagate posterior enabled counts until the first qualifying run."""
+    from collections import defaultdict
+    info = report["signals"]
+    calibration = report.get("label_calibration", {})
+    spec = info["channels"][channel]
+    gate = spec.get("gate")
+    enable = gate["enable_probability"] if gate else 1.
+    rho = job["gate_persistence"].get(gate["name"], 0.) if gate else 0.
+    keys = [k for k, s in job["signals"].items() if s.get("gate") == gate]
+    i = keys.index(channel)
+    first = np.zeros(cycles)
+    unresolved = 0.
+    for prior, sample in zip(info["probabilities"], info["samples"]):
+        if not prior:
+            continue
+        states = _group(keys, info["channels"], sample, job["signal_rounds"],
+                        calibration, enable, rho, retain=True)
+        total = float(np.logaddexp.reduce([w for w, _ in states.values()]))
+        truth = sample[channel]["detected"]
+        name = "false_negative" if truth else "false_positive"
+        trained = channel in calibration
+        if trained:
+            a, b = calibration[channel][name]["posterior"]
+        paths = defaultdict(float)
+        for (last, counts), (score, _) in states.items():
+            paths[last, counts[2*i], counts[2*i+1], 0] += prior*math.exp(score-total)
+        for t in range(cycles):
+            updated = defaultdict(float)
+            for (last, errors, correct, run), mass in paths.items():
+                p = rho*last+(1-rho)*enable
+                risk = ((a+errors)/(a+b+errors+correct) if trained else spec.get(name, 0.))
+                for on, bad, prob in ((0, False, 1-p), (1, True, p*risk), (1, False, p*(1-risk))):
+                    if not prob:
+                        continue
+                    seen = bool(on and truth != bad)
+                    length = run+1 if seen == (label == "detected") else 0
+                    if length == consecutive:
+                        first[t] += mass*prob
+                    else:
+                        e = errors+int(on and trained and bad)
+                        c = correct+int(on and trained and not bad)
+                        updated[on, e, c, length] += mass*prob
+            paths = updated
+        unresolved += math.fsum(paths.values())
+    return dict(channel=channel, label=label, cycles=cycles, consecutive=consecutive,
+                first_probability=first.tolist(), by_deadline=math.fsum(first),
+                no_run_probability=unresolved)
