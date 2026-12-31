@@ -66,7 +66,7 @@ def _lanes(options):
     return [(1.,options)]
 
 
-def _step(skins, search, previous, *, friction=None, split=False, replay=None, opening_areas=None):
+def _step(skins, search, previous, *, friction=None, split=False, replay=None, opening_areas=None, conducting=()):
     if type(split) is not bool or split and any(
             law.get("competition")!="minimum_gap"
             for options in search.values() for law in options.values()):
@@ -117,8 +117,10 @@ def _step(skins, search, previous, *, friction=None, split=False, replay=None, o
                     pressure = law["kn_Pa_m"]*max(-gap,0.)
                     force = pressure*area*right["n"][j]
                     difference = v @ right["t"][right["rows"][j]] - w @ left["t"][left["rows"][i]]
+                    if (*key,target,j) in conducting:
+                        sample["conduct_until_open"] = True
                     heat = float(difference*area*(law["h_W_m2K"]+law.get("slope_W_KN",0.)*pressure)
-                                 if gap <= 0 else 0.)
+                                 if gap <= 0 or sample.get("conduct_until_open") else 0.)
                     _scatter(left,i,w,force,heat)
                     _scatter(right,j,v,-force,-heat)
                     sample.update(candidates=count,target_face=j,target_shape=v.tolist(),gap_m=gap,

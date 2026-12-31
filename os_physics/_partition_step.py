@@ -88,10 +88,16 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         step = _sparse.factor(diags(C)+dt*L,"check thermal conditioning")
     else:
         from .partition_contact import _run
-        run = _run(mesh,trace,lookup,C,L,F,temperature,datum,material,fixed,loads_N,
-                   cell_power_W,dt,substeps,groups,initial,duration,skin_history=skin_history,_sweep=_sweep,**follower)
+        args = (mesh,trace,lookup,C,L,F,temperature,datum,material,fixed,loads_N,
+                cell_power_W,dt,substeps,groups,initial,duration)
+        options = dict(follower,skin_history=skin_history,_sweep=_sweep)
+        if "opening_time_s" in options:
+            from ._partition_clock import resolve
+            run = resolve(_run,args,options)
+        else:
+            run = _run(*args,**options)
         extra["contact_steps"] = []
-    scheduled = follower and follower.get("load_changes")
+    scheduled = follower and (follower.get("load_changes") or "opening_time_s" in follower)
     supplied = duration*F
     total = float(duration*power.sum())
     if scheduled:

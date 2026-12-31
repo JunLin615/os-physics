@@ -84,7 +84,7 @@ def _tangents(samples, parts, skins, search, n):
     nodes, weights, directions, k, h = [], [], [], [], []
     tangent_ids, tangent_rows, tangent_k = [], [], []
     for s in samples:
-        if s.get("gap_m", np.inf) > 0:
+        if s.get("gap_m", np.inf) > 0 and not s.get("conduct_until_open"):
             continue
         a, b = s["source"], s["target"]
         j = s["target_face"]
@@ -102,7 +102,7 @@ def _tangents(samples, parts, skins, search, n):
                 tangent_ids.append(len(nodes)-1)
                 tangent_rows.append((np.array(weights[-1])[:, None]*direction(axis)).ravel())
                 tangent_k.append(s["area_m2"]*law["friction"]["kt_Pa_m"])
-        k.append(s["area_m2"]*law["kn_Pa_m"])
+        k.append(s["area_m2"]*law["kn_Pa_m"] if s["gap_m"]<=0 else 0.)
         h.append(s["area_m2"]*(law["h_W_m2K"]+law.get("slope_W_KN", 0.)*s["pressure_Pa"]))
     if not nodes:
         return sparse.csr_matrix((3*n, 3*n)), sparse.csr_matrix((n, n))
