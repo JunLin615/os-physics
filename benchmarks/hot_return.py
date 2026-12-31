@@ -1,0 +1,42 @@
+"""Optional synthetic interop using OS Photonics and OS Optics. See docs/lens_cavity.md."""
+import numpy as np
+from os_photonics.finite_aperture import solve
+from os_optics.optics.fields.propagation import angular_spectrum
+from os_physics import aperture_waves, examples, photothermal_return
+
+
+def main():
+    packet = solve(source="synthetic circular", plane=dict(ex=[[[1,0]]],ey=[[[0,1]]],
+        field_unit_v_m=1e7,wavelength_nm=500,dx_nm=1000,dy_nm=1000),
+        origin_nm=[0,0],target_origin_nm=[-700,-700],shape=[8,8],
+        dx_nm=200,dy_nm=200,gap_nm=100000,subcells=10)
+    z = 376.730313
+    waves = aperture_waves.solve(packet, impedance_ohm=z)
+    job = examples.load("analysis/mirror_transient")
+    del job["launches"]
+    result = photothermal_return.solve(waves["forward"], job, [.002,.001,-.000101])
+    row = result["thermal"]["steps"][0]
+    reflected = result["reflected"]
+    print(waves["reverse"]["signed_W"], result["launch_W"], row["absorbed_J"],
+          result["truncated_W"], reflected["mapped"], reflected["phase_rad"][0][0])
+    plane = reflected["request"]["plane"]
+    x,y = (plane[k]*1e-6 for k in ("dx_nm","dy_nm"))
+    for padding in (2,4,8):
+        fields = []
+        for key in ("ex","ey"):
+            a = np.asarray(plane[key])
+            # Peak E in V/m to scalar sqrt(W/mm²) in a nonmagnetic medium.
+            field = (a[...,0]+1j*a[...,1])/(1e3*np.sqrt(2*z))
+            out = angular_spectrum(field,x,y,plane["wavelength_nm"]*1e-6,plane["n"],.005,padding)
+            fields.append(out.field*1e3*np.sqrt(2*z))
+        # Fixed square aperture and flat x-polarized local oscillator.
+        select = np.ix_(abs(out.y)<.0008,abs(out.x)<.0008)
+        signal = np.array([e[select] for e in fields])
+        mode = np.zeros_like(signal)
+        mode[0] = 1
+        print(padding,out.band_sine,photothermal_return.receive(
+            signal,mode,dx_m=x*.001,dy_m=y*.001,impedance_ohm=z))
+
+
+if __name__ == "__main__":
+    main()

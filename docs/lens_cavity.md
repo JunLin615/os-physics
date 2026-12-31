@@ -692,3 +692,49 @@ prediction follows from this test.
 64 点均覆盖，首点相移 −0.038719 rad。返回 5 µm 后固定窗口积分随
 源细分从 147.694 变到 146.049 µW。仅近法向薄相位屏，未计横移、坡度
 偏振、遮挡与多次散射，需分别查窗宽、采样和积分，不推断实物反射率。
+
+### Heat and read the same beam / 同束加热与相干接收
+
+The optional synthetic benchmark uses unmodified OS Photonics
+2eaf274317859c28ec53a657a8a35eeaa16d2c5d and OS Optics
+edf7a9e28d51be02d736c5dc08bbd1c3da8c2996. After checking out those
+revisions alongside this repository, install locally in a fresh Python
+3.12 environment. The optional imports occur only in the benchmark.
+
+```sh
+python -m pip install . ../os-photonics ../os-optics
+OPENBLAS_NUM_THREADS=1 python benchmarks/hot_return.py
+```
+
+Use photothermal_return.solve with an aperture_waves forward plane,
+a mirror_transient job omitting launches and the same translation_m for
+heating and return. One flux ray per pixel heats the mirror and glass.
+The complex field at step (zero-based end of interval) uses the square
+root of the launch power scale. Only the first Fresnel reflection at
+the nominally flat P1 entrance returns coherently. The phase screen
+uses the hot displacement once. Inspect unmapped_yx, incident_outside_W
+and truncated_W. No transverse propagation inside the 1 µm screen gap,
+coherent thermal interference, coating, multiple coherent returns or
+feedback from the receiver. Optical return power is diagnostic and
+must not be added to the ray budget.
+
+The Photonics input retains the −0.203209 nW reverse estimate. All 64
+forward pixels map. At 1 s, 271.62092 µW launched gives 197.479536 µJ
+absorbed, 5.207678 µW truncated in the ray tree. First phase 25.133662 rad
+includes the gap. Propagate both return components 5 µm via OS Optics
+angular_spectrum in mm. Band-limit sines 0.305/0.539/0.788 at padding
+2/4/8 give 6.056/6.085/5.923 µW on the original 1.6 µm square and
+2.738/2.794/2.679 µW in its uniform x mode. Padding remains unresolved.
+receive projects peak complex E (V/m, shape 2×y×x) onto a normalized
+mode on that same grid using area divided by twice the wave impedance.
+Scalar near-normal power ignores longitudinal fields.
+
+可选跨仓脚本使用上述两个只读提交。给正向面、去掉 launches 的瞬态输入
+和共用平移量，逐像元按通量发射加热光线。指定步末按功率倍率平方根缩放
+复场，利用一次网格入口热位移求平面首界面的菲涅耳反射。示例 64 点均映射，
+首秒吸收 197.479536 µJ，光线树截断 5.207678 µW，反向估计仍为
+−0.203209 nW。首点相位含 1 µm 间隔，不算间隔内横向衍射、热源相干干涉、
+膜系和多次相干反射。返回功率仅供诊断，勿再计入射线账。
+OS Optics 将两分量推进 5 µm，原方窗内按同网格归一参考模投影峰值复电场，
+近法向标量功率忽略纵分量。补零 2、4、8 倍时均匀 x 模接收分别为
+2.738、2.794、2.679 µW，尚未收敛。纯合成，无接收端反传。
