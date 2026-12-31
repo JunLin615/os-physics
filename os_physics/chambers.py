@@ -32,11 +32,86 @@ def _layer_step(old, volume, dt, feeds, capacity, conductance):
 
 
 def step(advance, trial, power, offset, circuit, spec, previous, time_s):
-    return _step(advance, trial, power, offset, circuit, previous, time_s, **spec)
+    if "reopen_m" not in spec:
+        return _step(advance, trial, power, offset, circuit, previous, time_s, **spec)
+    from scipy.optimize import brentq
+    from .sealed_tank import _combine
+
+    settings = dict(spec)
+    band = settings.pop("reopen_m")
+    scans = settings.pop("event_scans",1)
+    ports = [(name,key,z) for name,t in spec["tanks"].items() for key,z in t["ports_m"].items()]
+    if (type(band) not in (float,int) or not 0 < band < np.inf
+            or type(scans) is not int or scans < 1
+            or any(z+band >= spec["tanks"][name]["roof_m"] or z+band == z for name,_,z in ports)):
+        raise ValueError("require positive reopen_m below roofs and positive integer event_scans")
+    wet = previous["open_after"] if previous else {
+        key: bool(spec["tanks"][name]["level_m"] > z) for name,key,z in ports}
+    remaining = trial["times_s"][1]
+    start = float(time_s)-remaining
+    pieces = []
+    while remaining > 0:
+        if len(pieces)>=64:
+            raise ValueError("too many chamber events, refine the clock")
+        initial = previous or spec
+
+        def gaps(row):
+            return {key: row["tanks"][name]["level_m"]-z if wet[key]
+                    else z+band-row["tanks"][name]["level_m"] for name,key,z in ports}
+
+        def solve(span):
+            local = dict(trial,times_s=[0.,float(span)])
+            return _step(advance,local,power,offset,circuit,previous,start+span,
+                         valves=wet,**settings)
+
+        # All trials restart from the accepted state. The first vanishing
+        # margin selects the next event across all receiver elevations.
+        last = 0.
+        margin = min(gaps(initial).values())
+        if margin <= 0:
+            raise ValueError("chamber float at unresolved threshold")
+        after = dict(wet)
+        for j in range(1,scans+1):
+            dt = remaining if j==scans else remaining*j/scans
+            heat,fluid = solve(dt)
+            end = min(gaps(fluid["sealed"]).values())
+            if end <= 0:
+                def residual(span):
+                    if span==last:
+                        return margin
+                    if span==dt:
+                        return end
+                    return min(gaps(solve(span)[1]["sealed"]).values())
+
+                dt = brentq(residual,last,dt,xtol=remaining*1e-13)
+                if dt <= 0 or remaining-dt == remaining or start+dt == start:
+                    raise ValueError("unresolved chamber event time")
+                heat,fluid = solve(dt)
+                errors = gaps(fluid["sealed"])
+                for name,key,_ in ports:
+                    tolerance = spec["tanks"][name]["roof_m"]*1e-11
+                    if abs(errors[key]) <= tolerance:
+                        after[key] = not wet[key]
+                    elif errors[key]<0:
+                        raise ValueError("missed chamber event, increase event_scans")
+                if after == wet:
+                    raise ValueError("unresolved chamber event height")
+                break
+            last,margin = dt,end
+        previous = fluid["sealed"]
+        previous.update(open_after=after,changed_ports=[k for k in wet if wet[k]!=after[k]])
+        pieces.append(dict(start_s=start,end_s=start+dt,thermal=heat,cooling=fluid))
+        wet = after
+        start += dt
+        remaining -= dt
+        trial = dict(trial,initial_K=heat["temperature_K"])
+        if any(b.get("inertance_Pa_s2_m3") for b in circuit["branches"]):
+            circuit = dict(circuit,initial_flow_m3_s=[q[0] for q in fluid["network"]["flow_m3_s"]])
+    return _combine(pieces)
 
 
 def _step(advance, trial, power, offset, circuit, previous, time_s, *,
-          tanks, density_kg_m3, gravity_m_s2, gas_K, gas_links=()):
+          tanks, density_kg_m3, gravity_m_s2, gas_K, gas_links=(), valves=None):
     def positive(*values):
         if any(type(x) not in (int,float,np.float64) or not 0 < x < np.inf for x in values):
             raise ValueError("positive finite chamber data required")
@@ -63,7 +138,7 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
             if (port in owners or port in circuit["ports"] or not 0 <= z < tank["roof_m"]):
                 raise ValueError("require unique ports with heights below roof")
             owners[port] = i
-            wet[port] = bool(h > z)
+            wet[port] = bool(h > z) if valves is None else valves[port]
             layer[port] = min(len(t)-1,int(z/h*len(t)))
         starts.append((tank["area_m2"],tank["roof_m"],tank["base_m"],h,p,np.array(t,float)))
     area,roof,base,h0,p0 = np.array([r[:5] for r in starts]).T
