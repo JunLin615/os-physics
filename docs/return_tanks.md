@@ -1012,3 +1012,42 @@ before it supplies the refill.
 reservoirs 表段末。端口入热与箱储热反号。溢流或每指令超过 256 段报错。
 按时间加密复核混温，不解箱内气压与分层。合成总量 26 mL，1 秒露口，
 排出 1 mL，右箱由 290 K 升温后反供，2.5 秒满管，3.5 秒左口再浸没。
+
+#### Compliant pressure boundaries / 箱压与液柱联立
+
+```python
+from test_line_cycle import backed
+from os_physics import line_cycle
+for s in line_cycle.solve(**backed())["steps"]:
+    print(s["pressure_budget"], s["mechanical_residual_J"])
+```
+
+Give one or both finite reservoirs gas_Pa (absolute), gas_K, area_m2
+(constant), base_m relative to the line and hydro_Pa_m (density times
+gravity). Use null for each such command head_Pa entry. Set optional
+pump_Pa to two signed pressure increments, zero on regulated ends.
+Keep each gas-backed port submerged. A regulated companion may uncover
+and reimmerse. All gas spaces share gamma. Each tank gas is isolated
+and adiabatic. Its instantaneous pressure follows pV^gamma with gas
+volume equal to capacity_m3 minus liquid_m3. Add hydrostatic head from
+the current free surface and pump pressure. Output head_Pa refers to
+the start of each stroke. Check pressure_budget for integrated pump
+work, gravity release and gas compression, against stroke resistance
+and line gas work. No pump efficiency or gas heat exchange in this mode.
+
+The two 40 mL headspaces in backed() exchange liquid under a 2 kPa
+drive difference. The original static test at 2 s failed at 1.49154 Pa
+remaining drive. Independent quadrature of total resistance divided
+by instantaneous drive over swept volume gives 2 s. Retain that
+transient test and hold for 6 s to check equilibrium to 0.005 Pa.
+See test_line_cycle.GasBacked for a third sealed pocket, a vented
+purge and a mixed regulated/adiabatic pickup transition.
+
+一个或两个有限箱可给绝对气压、气温、恒截面积、相对管线的箱底高程
+与密度乘重力加速度。对应指令 head_Pa 项填 null，pump_Pa 可给两个有符号
+扬压，稳压端填零。密闭端需保持浸没，另一稳压端可露口再浸。各气腔共用
+gamma，箱气按总容积扣实时液量作绝热变容，联立自由液面静压和管内压差。
+输出压头为段初值，单查泵功、重力释能和箱气受功与管阻、管气功。不计泵效
+和气体换热。合成两箱各有 40 mL 气体，扬压差 2 kPa，2 秒末原静平衡
+判据失败，仍余 1.49154 Pa。按行程独立积分总阻力除实时压差得到 2 秒，
+保留瞬态核对，另保持至 6 秒按 0.005 Pa 检查平衡。
