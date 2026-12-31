@@ -1925,3 +1925,19 @@ and later partition calls stay in the originals.
 输入分片可交叠、未完成，须指定相同场和块长。保留项逐块核验并复制，
 重复项连同运行环境元数据及各块内容须完全一致，冲突则不生成新库。
 可立即分页读取，续算沿用分块设置。默认仅复制摘要，后建缓存与分块不搬移。
+
+### Limit elapsed time / 按实耗时间停止
+
+Pass `--time-budget-s 10` to start, resume or refine, or time_budget_s=10
+to advance, resume or refine. Keep the solve count budget for refine.
+Each invocation starts a new monotonic clock at study setup, after CLI
+input and resume header loading. The limit covers selection, evaluation
+and storage. Check elapsed_s and overrun_s. Zero permits setup only.
+A running solve finishes and commits, including errors. With whole_levels,
+a started proposal may finish all peers. Neither overrun is bounded.
+Use page or provisional screen to inspect progress before continuing.
+
+每次调用独立计时，含方案选择、求解与写库，不含命令行读入和 resume
+预读头。零秒只建库或核对。到时停止启动新项，已开算项继续提交，整组
+模式会完成已启动的参数点。超时量无上界，查看 elapsed_s 与 overrun_s。
+refine 同时指定次数预算。尚未完成的点可继续计算。

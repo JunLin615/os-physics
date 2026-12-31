@@ -6,6 +6,7 @@ from itertools import groupby
 import json
 from pathlib import Path
 import sqlite3
+from time import monotonic
 
 from .study import _Grid
 
@@ -43,12 +44,36 @@ def _header(db):
     return data, key, count
 
 
-def advance(path, *, source, revision, resume=False, budget=None, shard=None, interleave=False, capture=None, **job):
+class _Clock:
+    """Per-invocation soft limit, independent of journal identity."""
+
+    def __init__(self, seconds):
+        import math
+        if seconds is not None and (type(seconds) not in (int,float)
+                                    or not math.isfinite(seconds) or seconds < 0):
+            raise ValueError("time_budget_s must be finite and nonnegative")
+        self.limit = seconds
+        self.start = monotonic()
+
+    def expired(self):
+        return self.limit is not None and monotonic()-self.start >= self.limit
+
+    def report(self, **result):
+        if self.limit is not None:
+            elapsed = monotonic()-self.start
+            result.update(elapsed_s=elapsed,time_budget_s=self.limit,
+                          overrun_s=max(0.,elapsed-self.limit))
+        return result
+
+
+def advance(path, *, source, revision, resume=False, budget=None, time_budget_s=None,
+            shard=None, interleave=False, capture=None, **job):
     """Commit at most budget additional evaluations, including failed solves."""
     if not all(isinstance(s,str) and s.strip() for s in (source,revision)):
         raise ValueError("provide source and revision")
     if budget is not None and (type(budget) is not int or budget < 0):
         raise ValueError("budget counts additional evaluations")
+    clock = _Clock(time_budget_s)
     grid = _Grid(**job)
     start, end = 0, grid.size
     extra = {}
@@ -97,6 +122,10 @@ def advance(path, *, source, revision, resume=False, budget=None, shard=None, in
         order = _pending(db,grid) if interleave else enumerate(range(count,stop))
         for i in range(count,stop):
             step,slot = next(order)
+            if clock.expired():
+                stop = i
+                extra["stopped"] = "time_budget_s"
+                break
             j = start+slot
             row, pages = _evaluate(grid,j,capture)
             with db:
@@ -107,7 +136,7 @@ def advance(path, *, source, revision, resume=False, budget=None, shard=None, in
                 _capture(db,key,row,pages)
                 del pages
                 db.execute("UPDATE study SET completed=?", (i+1,))
-        return dict(completed=stop, added=stop-count, total=end-start, **extra)
+        return clock.report(completed=stop, added=stop-count, total=end-start, **extra)
 
 
 def _pending(db,grid):
@@ -747,7 +776,7 @@ def _proposal(db,key,grid,strategy):
     return best[-1],("widest","endpoint","limit_crossing","mesh_split","mesh_boundary")[best[1]],peers,float(best[0])
 
 
-def refine(path, *, revision, budget, strategy="corners", min_gain=None, whole_levels=False):
+def refine(path, *, revision, budget, time_budget_s=None, strategy="corners", min_gain=None, whole_levels=False):
     """Bisect finite grid lines, prioritizing sampled changes of limit status."""
     from itertools import product
     if type(budget) is not int or budget < 1:
@@ -760,6 +789,7 @@ def refine(path, *, revision, budget, strategy="corners", min_gain=None, whole_l
         raise ValueError("min_gain requires gain strategy and a finite nonnegative threshold")
     if type(whole_levels) is not bool:
         raise ValueError("whole_levels requires a boolean")
+    clock = _Clock(time_budget_s)
     proposals = []
     with _open(path,True) as db:
         data,key,count = _header(db)
@@ -770,15 +800,18 @@ def refine(path, *, revision, budget, strategy="corners", min_gain=None, whole_l
         grid = _Grid(**data["job"])
         end = min(grid.size,count+budget)
         while count < end:
+            if clock.expired():
+                return clock.report(completed=count,total=grid.size,proposals=proposals,
+                                    stopped="time_budget_s")
             k,reason,cost,gain = _proposal(db,key,grid,strategy)
             item = dict(level=k[0] if len(k)==1 else list(k),reason=reason,added=0)
             if strategy == "gain":
                 item.update(gain=gain)
             if min_gain is not None and gain is not None and gain < min_gain:
-                return dict(completed=count,total=grid.size,proposals=proposals,
+                return clock.report(completed=count,total=grid.size,proposals=proposals,
                             stopped="min_gain",pending=item,needed=cost)
             if whole_levels and cost > end-count:
-                return dict(completed=count,total=grid.size,proposals=proposals,
+                return clock.report(completed=count,total=grid.size,proposals=proposals,
                             stopped="budget",pending=item,needed=cost)
             proposals.append(item)
             axes = grid.axes.copy()
@@ -787,6 +820,11 @@ def refine(path, *, revision, budget, strategy="corners", min_gain=None, whole_l
                 i = grid.index(choice)
                 if db.execute("SELECT 1 FROM samples WHERE idx=?",(i,)).fetchone():
                     continue
+                if (not whole_levels or not item["added"]) and clock.expired():
+                    if not item["added"]:
+                        proposals.pop()
+                    return clock.report(completed=count,total=grid.size,proposals=proposals,
+                                        stopped="time_budget_s",pending=item,needed=cost-item["added"])
                 raw, pages = _evaluate(grid,i,data.get("capture"))
                 with db:
                     db.execute("INSERT INTO samples VALUES (?,?,?)",(i,raw,_digest(key+raw)))
@@ -798,15 +836,16 @@ def refine(path, *, revision, budget, strategy="corners", min_gain=None, whole_l
                 proposals[-1]["added"] += 1
                 if count == end:
                     break
-    return dict(completed=count,total=grid.size,proposals=proposals)
+    return clock.report(completed=count,total=grid.size,proposals=proposals)
 
 
-def resume(path, *, revision, budget=None):
+def resume(path, *, revision, budget=None, time_budget_s=None):
     """Use the committed study description to continue without resupplying inputs."""
     with _open(path) as db:
         data,_,_ = _header(db)
     return advance(path,source=data["source"],revision=revision,
-                   resume=True,budget=budget,capture=data.get("capture"),shard=data.get("shard"),interleave=data.get("interleave",False),**data["job"])
+                   resume=True,budget=budget,time_budget_s=time_budget_s,
+                   capture=data.get("capture"),shard=data.get("shard"),interleave=data.get("interleave",False),**data["job"])
 
 
 def paired(path, reference):
@@ -875,6 +914,8 @@ def main():
         if action in ("start","resume","recover","recheck","refine"):
             command.add_argument("--revision",required=True)
         if action in ("start","resume","refine"):
+            command.add_argument("--time-budget-s",type=float,
+                                 help="soft wall time limit in seconds, checked between samples or whole levels")
             command.add_argument("--budget",type=int,required=action=="refine")
         if action == "refine":
             command.add_argument("--min-gain",type=float)

@@ -17,6 +17,32 @@ class Storage(unittest.TestCase):
                         metrics={"T":dict(unit="K",goal="min",path="fields/temperature_K/0")})
         self.spec = dict(self.job,source="synthetic",revision="v1")
 
+    def test_time_budget(self):
+        with self.assertRaisesRegex(ValueError,"time_budget"):
+            store.advance(self.path,time_budget_s=float("nan"),**self.spec)
+        self.assertFalse(self.path.exists())
+        state = store.advance(self.path,time_budget_s=0,interleave=True,**self.spec)
+        self.assertEqual(state["added"],0)
+        with patch.object(store,"monotonic",side_effect=[0,0,2,3]):
+            state = store.resume(self.path,revision="v1",time_budget_s=1)
+        self.assertEqual((state["added"],state["overrun_s"]),(1,2))
+        self.assertEqual(state["stopped"],"time_budget_s")
+        store.resume(self.path,revision="v1")
+        self.assertEqual(store.report(self.path),study.frontier(**self.job))
+
+    def test_refine_clock(self):
+        for whole in (False,True):
+            path = self.path.with_name(str(whole))
+            store.advance(path,interleave=True,budget=0,**self.spec)
+            with patch.object(store,"monotonic",side_effect=[0,0,0,2,2]):
+                state = store.refine(path,revision="v1",time_budget_s=1,budget=6,
+                                     whole_levels=whole)
+            self.assertEqual(state["stopped"],"time_budget_s")
+            self.assertEqual(state["completed"],2 if whole else 1)
+            self.assertEqual(state["overrun_s"],1)
+            store.refine(path,revision="v1",budget=12)
+            self.assertEqual(store.report(path),study.frontier(**self.job))
+
     def test_interruption(self):
         path = self.path
         self.assertEqual(store.advance(path,budget=2,**self.spec)["completed"],2)
