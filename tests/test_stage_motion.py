@@ -153,3 +153,52 @@ class StageMotion(unittest.TestCase):
         job["stages"][1]["pads"]["0"]["sliding"]["transition_m_s"] = 0
         with self.assertRaisesRegex(ValueError, "positive transition"):
             solve(job)
+
+    def brake_job(self):
+        job = examples.load("stage_motion")
+        stage = job["stages"][0]
+        for pad in stage["pads"].values():
+            pad.update(damping_Ns_m=[0]*3)
+            pad["point_m"][2] = .015
+        brake = dict(stage="X", point_m=stage["centre_m"], static_N=2.5, kinetic_N=1.)
+        job.update(stages=[stage], probes={}, sight=None, travel_m=[[0], [1.6e-7], [1e-6]],
+                   motion=dict(times_s=[0, .0004, .001], max_step_s=.00005, brake=brake,
+                               velocity_m_s=[[0], [.0008], [.002]]))
+        return job
+
+    def test_brake_release(self):
+        # Locked carriage loads the springs at 10^7 t² N until 2.5 N.
+        job = self.brake_job()
+        result = solve(job)["motion"]
+        held, released = result["samples"][1:]
+        self.assertTrue(held["brake"]["sticking"])
+        self.assertAlmostEqual(held["brake"]["force_N"], -1.6)
+        self.assertAlmostEqual(held["pose_m_rad"][0][0], -1.6e-7, places=14)
+        self.assertEqual(held["loss_J"], 0.)
+        self.assertEqual([e["event"] for e in result["events"]], ["breakaway"])
+        self.assertAlmostEqual(result["events"][0]["time_s"], .0005, places=13)
+        self.assertAlmostEqual(released["brake"]["force_N"], -1.)
+        self.assertAlmostEqual(released["loss_J"], 1e-6+released["pose_m_rad"][0][0], places=13)
+        self.assertLess(abs(result["imbalance_J"]), 1e-12)
+
+    def test_brake_capture(self):
+        job = self.brake_job()
+        job.update(travel_m=[[0]]*3)
+        job["motion"].update(velocity_m_s=[[0]]*3, initial=dict(
+            pose_m_rad=[[0, 0, -5e-7, 0, 0, 0]], velocity_m_rad_s=[[.0005, 0, 0, 0, 0, 0]]))
+        result = solve(job)["motion"]
+        w = np.sqrt(1e7)
+        self.assertEqual([e["event"] for e in result["events"]], ["stick"])
+        self.assertAlmostEqual(result["events"][0]["time_s"], np.arctan(.0005*w)/w, places=12)
+        held = result["samples"][-1]
+        self.assertAlmostEqual(held["brake"]["loss_J"], (np.hypot(1., .0005*w)-1)/w**2, places=13)
+        self.assertTrue(held["brake"]["sticking"])
+        self.assertLess(abs(result["imbalance_J"]), 1e-12)
+        job["motion"].pop("initial")
+        job["motion"].update(times_s=[.001, .002], velocity_m_s=[[0]]*2,
+                             restart=json.loads(json.dumps(result["restart"])))
+        job.update(travel_m=[[0]]*2)
+        self.assertEqual(solve(job)["motion"]["samples"][-1]["loss_J"], held["loss_J"])
+        job["motion"]["brake"]["static_N"] *= 2
+        with self.assertRaisesRegex(ValueError, "restart mismatch"):
+            solve(job)

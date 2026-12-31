@@ -285,7 +285,7 @@ DOP853 advances each interval with relative tolerance 1e-8 and absolute
 tolerance 1e-13 in SI. Choose max_step_s small enough to resolve contact
 and rail transitions. Events report signed gap crossings with nonzero overlap
 and normal speed. Multiple crossings within a step can be missed. Check
-step sensitivity. No rigid impulse law, sidewall impact, servo or static friction.
+step sensitivity. No rigid impulse law, sidewall impact, servo or distributed sticking.
 The synthetic XY input gives first separation at 0.528 ms, renewed contact
 at 2.590 ms at 2.904 mm/s closing speed, and total loss 4.367 µJ by 6 ms.
 
@@ -305,7 +305,7 @@ imbalance_J 为段内机械能变化加阻尼损耗减两项功，不计名义�
 
 DOP853 各段相对容差 1e-8，SI 绝对容差 1e-13。用 max_step_s 解析碰撞
 和搭接变化，核对步长敏感性。事件记录搭接非零且有法向速度的间隙过零，
-单步多次穿越可能遗漏。未计刚性冲量、侧壁碰撞、伺服或静摩擦。
+单步多次穿越可能遗漏。未计刚性冲量、侧壁碰撞、伺服或分布式静摩擦。
 合成 XY 算例 0.528 ms 首次开离，2.590 ms 以 2.904 mm/s 闭合，
 6 ms 累计耗散 4.367 µJ。
 
@@ -362,3 +362,34 @@ at V. No other nominal motor work or thermal feedback is computed.
 无静摩擦锁止。开离时 slip_xy_m_s 为空，摩擦清零。friction_W 和累计
 friction_J 已计入垫耗散。guide_work_J 含按 V 克服摩擦做的功，
 未计其他名义电机功和热反馈。
+
+### Axial brake / 轴向制动
+
+~~~python
+job = examples.load("stage_motion")
+job["motion"]["brake"] = dict(stage="X", point_m=[0, 0, .015],
+                              static_N=2.5, kinetic_N=1.)
+out = solve(job)["motion"]
+print(out["events"], out["samples"][-1]["brake"])
+~~~
+
+One independently preloaded brake acts between a stage and its parent,
+along the travel axis through point_m at home. It remains engaged beyond
+rail ends. Pad sliding can coexist. The material speed includes nominal
+travel and both point velocities. A scalar constraint cancels its derivative
+until the required reaction exceeds static_N. Slip opposes motion with
+constant force 0 ≤ kinetic_N < static_N. Events mark breakaway, stick or
+reverse. At a segment start speeds within 1e−12 m/s count as zero.
+force_N acts on the child. Brake loss_J is included once in total loss_J
+and guide_work_J includes nominal work against the reaction. In the synthetic
+test_brake_release a locked 10 MN/m spring set under travel t² m (t in s)
+reaches 2.5 N at 0.5 ms.
+
+可在一级和父级之间设置一个独立预紧制动器，沿行程轴穿过零位 point_m。
+越轨后保持夹紧，可和垫滑动并用。材料速度含名义行程速度与两级点速度差。
+标量约束使材料加速度为零，直到所需反力超过 static_N。滑动阻力恒为
+0 ≤ kinetic_N < static_N。breakaway、stick、reverse 分别表示起滑、锁止、
+反向。段初速率不超过 1e−12 m/s 视为静止。force_N 作用于子级，制动
+loss_J 已计入总耗散，guide_work_J 含按名义行程克服反力的功。合成
+test_brake_release 中 10 MN/m 弹簧组在锁止时随 t² m 行程加载（t 用秒），
+0.5 ms 达到 2.5 N。
