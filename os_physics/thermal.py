@@ -211,20 +211,22 @@ def _enclosure(*, nodes, emissivity, source, area_m2=None, view_factors=None, ge
     return pairs, dict(nodes=nodes, source=source, pairs_m2=pairs, **audit)
 
 
-def stream(directory, case, *, frame, source, revision):
+def stream(directory, case, *, frame, source, revision, resume=False, budget=None):
     """Commit temperatures and optional path ledgers as each thermal step finishes."""
     from .field_store import Journal
 
+    if type(resume) is not bool or budget is not None and (type(budget) is not int or budget < 0):
+        raise ValueError("give boolean resume and a nonnegative interval budget")
     job = dict(case)
     if (job.pop("kind", "thermal") != "thermal" or job.get("times_s") is None
-            or job.get("grid_probes") is not None or "_journal" in job):
+            or job.get("grid_probes") is not None or "_journal" in job or "_budget" in job):
         raise ValueError("stream requires a transient thermal case without grid_probes")
     if job.get("grid") and job["grid"].get("frame", "local") != frame:
         raise ValueError("use the thermal grid frame")
     job.pop("metadata", None)
     fields = {"temperature_K":dict(path="temperature_K",unit="K",dtype="float64")}
-    journal = Journal(directory,fields,frame=frame,source=source,revision=revision,case=case)
-    return _solve(_journal=journal,**job)
+    journal = Journal(directory,fields,frame=frame,source=source,revision=revision,case=case,resume=resume)
+    return _solve(_journal=journal,_budget=budget,**job)
 
 
 def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
@@ -238,7 +240,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
 def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
           times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler",
           path_energy=False, coolant_streams=(), grid_probes=None, solid_storage=(), generation_history=None,
-          split_at_switches=False, _journal=None):
+          split_at_switches=False, _journal=None, _budget=None):
     if type(split_at_switches) is not bool:
         raise ValueError("split_at_switches must be boolean")
     if split_at_switches:
@@ -654,10 +656,36 @@ def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convecti
     baseline = power
     constant_ambient = ambient.copy()
     constant_h = h.copy()
+    first = 0
     if _journal is not None:
-        _journal.append(dict(time_s=0.,temperature_K=temp.tolist()))
-    for index, dt in enumerate(steps):
-        rebuild = index == 0
+        if not _journal.count:
+            _journal.append(dict(time_s=0.,temperature_K=temp.tolist()))
+        first = _journal.count - 1
+        if first > len(steps):
+            raise ValueError("thermal journal exceeds the solve clock")
+        # Rebuild scalar summaries only. The integrators need one endpoint,
+        # and all forcing histories retain their original absolute indices.
+        for i in range(first+1):
+            row = _journal.read(i)
+            if row["time_s"] != times[i]:
+                raise ValueError("thermal journal clock changed")
+            if i:
+                row["interval"].pop("paths",None)
+                energy.append(row["interval"])
+                counts.append(row["iterations"])
+                # Older journals did not record individual residuals.
+                peak = max(peak, row.get("residual_W", 0.))
+        temp[:] = _vector(row["temperature_K"], n, "temperature_K")
+        if (np.any(temp <= 0) or np.any(temp < lower) or np.any(temp > upper)
+                or np.any(temp[fixed] != initial[fixed])):
+            raise ValueError("invalid thermal checkpoint")
+        prior_known = not first or row.get("peak_residual_W") is not None
+        del row
+    for index in range(first, len(steps)):
+        if _budget is not None and index-first == _budget:
+            break
+        dt = steps[index]
+        rebuild = index == first
         if diagonal_histories:
             updated = constant_h.copy()
             for i, values in diagonal_histories:
@@ -849,8 +877,16 @@ def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convecti
             if _journal is not None:
                 faces = {surface.name:surface.report["interval_end_K"].pop() for surface in surfaces}
                 _journal.append(dict(time_s=float(times[index+1]),temperature_K=temp.tolist(),
-                                     interval=energy[-1],face_K=faces,iterations=iteration))
+                                     interval=energy[-1],face_K=faces,iterations=iteration,
+                                     residual_W=error,peak_residual_W=peak if prior_known else None))
                 energy[-1].pop("paths",None)
+
+    if _journal is not None and (first == len(steps) or len(energy) < len(steps)):
+        # No final rate evaluation for a paused or previously finished job.
+        return dict(temperature_K=temp.tolist(), journal_steps=_journal.count,
+                    times_s=times[:len(energy)+1].tolist(), intervals=energy, iterations=counts,
+                    factorizations=factorizations, complete=len(energy)==len(steps),
+                    advanced=len(energy)-first, residual_W=peak if prior_known else None)
 
     result = dict(temperature_K=temp.tolist(), link_W=flows[:internal].tolist(), factorizations=factorizations,
                   sink_W=np.where(fixed, -residual, 0.).tolist(),
@@ -859,7 +895,9 @@ def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convecti
         result.update(integrator=integrator, times_s=times.tolist(), history_K=history, intervals=energy)
     if _journal is not None:
         del result["history_K"]
-        result["journal_steps"] = _journal.count
+        result.update(journal_steps=_journal.count, complete=True, advanced=len(steps)-first)
+        if not prior_known:
+            result["residual_W"] = None
         for surface in surfaces:
             del surface.report["interval_end_K"]
     if split_at_switches:

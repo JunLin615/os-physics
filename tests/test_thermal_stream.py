@@ -43,3 +43,33 @@ class ThermalJournal(unittest.TestCase):
             thermal.stream(self.path,job,**self.options)
         self.assertEqual(field_store.array(self.path/"step-000000001","temperature_K").tolist(),[303])
         self.assertFalse((self.path/"step-000000002").exists())
+
+    def test_resume_switch_clock(self):
+        case = examples.load("thermal-switches")
+        full = thermal.stream(self.path.parent/"full",case,**self.options)
+        def advance(**kw):
+            return thermal.stream(self.path,case,**self.options,**kw)
+        self.assertFalse(advance(budget=0)["complete"])
+        self.assertEqual(advance(resume=True,budget=2)["advanced"],2)
+        done = advance(resume=True)
+        self.assertEqual(done["advanced"],full["advanced"]-2)
+        for k in ("switches","intervals","temperature_K","iterations","residual_W"):
+            self.assertEqual(done[k],full[k])
+        for i in range(done["journal_steps"]):
+            name = f"step-{i:09d}/row.json"
+            self.assertEqual((self.path/name).read_bytes(),(self.path.parent/"full"/name).read_bytes())
+        self.assertEqual(advance(resume=True)["advanced"],0)
+        with self.assertRaisesRegex(ValueError,"provenance"):
+            thermal.stream(self.path,case,resume=True,**dict(self.options,revision="wrong"))
+        with (self.path/"step-000000001/field-0.npy").open("ab") as f:
+            f.write(b"x")
+        with self.assertRaisesRegex(ValueError,"checksum"):
+            advance(resume=True)
+
+    def test_resume_exponential(self):
+        case = dict(times_s=[0,1,3,4],capacity_J_K=[2],initial_K=[300],
+                    power_W=[6],extra_power_W=[[0],[1],[2]],integrator="exponential")
+        thermal.stream(self.path,case,budget=1,**self.options)
+        done = thermal.stream(self.path,case,resume=True,**self.options)
+        self.assertEqual(done["temperature_K"],[314])
+        self.assertEqual(done["factorizations"],1)
