@@ -12,7 +12,7 @@ rise from the 300 K clamp. Delete thermal and set pressure_Pa to
 Poisson ratio the end moves −2 µm. Use the returned layers/fine/case as
 a standalone model or a workflow case path, with all resolved indices.
 
-Each layer accepts either a [Gmsh](gmsh.md) read input with explicit
+Each layer accepts either a [Gmsh](mesh.md) read input with explicit
 length_m and frame, or frame, nodes_m, tetrahedra, cell_regions and faces
 in SI. Native indices start at zero. Use positively oriented tetrahedra
 and unique exterior triangles. Orientations of surface triangles are
