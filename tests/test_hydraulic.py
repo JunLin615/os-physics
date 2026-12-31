@@ -143,3 +143,45 @@ class Hydraulic(unittest.TestCase):
             self.assertAlmostEqual(pad["inlet_K"], trunk["outlet_K"])
             self.assertAlmostEqual(cap["inlet_K"], trunk["outlet_K"])
             self.assertAlmostEqual(row["imbalance_J"], 0.)
+
+    def test_inertial_loop_coasts_and_restarts(self):
+        a, b, c = self.branches
+        a.update(b="left", pump=dict(head_Pa=[400., 0., 0., 0.], curve_Pa_s2_m6=0.),
+                 inertance_Pa_s2_m3=2e9)
+        gauge = {"left": dict(pressure_Pa=500.)}
+        steps = [1., 1., 2., .5]
+        net = hydraulic.solve(gauge, self.branches, 2e6, intervals=4, dt_s=steps)
+        old = 0.
+        for j, q in enumerate([1e-7, 5e-8, 5e-8/3, 5e-8/4.5]):
+            for flow, fraction in zip(net["flow_m3_s"], [1., 1/3, 2/3]):
+                self.assertAlmostEqual(flow[j], q*fraction, places=18)
+            self.assertAlmostEqual(net["inertial_drop_Pa"][0][j], 2e9*(q-old)/steps[j])
+            self.assertAlmostEqual(net["kinetic_energy_J"][0][j], 1e9*q*q, places=18)
+            self.assertAlmostEqual(net["pump_power_W"][0][j]*steps[j],
+                                   2e9*q*q*steps[j]+1e9*(q*q-old*old+(q-old)**2), places=18)
+            old = q
+        job = examples.load("analysis/layer_contact")
+        job["thermal"].update(times_s=[0., 1., 2., 4., 4.5], coolant_streams=net["coolant_streams"])
+        for row in layer_contact.solve(**job)["result"]["history"]:
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+        a["pump"]["head_Pa"] = 0.
+        init = [f[1] for f in net["flow_m3_s"]]
+        restart = hydraulic.solve(gauge, self.branches, 2e6, intervals=2, dt_s=steps[2:],
+                                  initial_flow_m3_s=init)
+        self.assertEqual(restart["flow_m3_s"], [f[2:] for f in net["flow_m3_s"]])
+        with self.assertRaisesRegex(ValueError, "balance"):
+            hydraulic.solve(gauge, self.branches, 2e6, intervals=2, dt_s=1.,
+                            initial_flow_m3_s=[1., 0., 0.])
+
+    def test_inertial_pump_backflow(self):
+        branch = dict(self.branches[0], a="left", pump=dict(head_Pa=100., curve_Pa_s2_m6=1e16),
+                      inertance_Pa_s2_m3=1e9)
+        with self.assertRaisesRegex(ValueError, "dt_s"):
+            hydraulic.solve(self.ports, [branch], 2e6, intervals=4)
+        net = hydraulic.solve(self.ports, [branch], 2e6, intervals=4, dt_s=1.)
+        old = 0.
+        for j, q in enumerate(net["flow_m3_s"][0]):
+            self.assertAlmostEqual(1e9*(q-old)+1e9*q+1e16*q*abs(q),
+                                   [400., -200., 100., 400.][j])
+            old = q
+        self.assertLess(net["flow_m3_s"][0][1], 0.)
