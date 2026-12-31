@@ -48,7 +48,7 @@ separately. No measurements are involved.
   the previous accepted state. Inspect solid_residuals_K, coolant iteration
   and mesh and step sensitivity. Invalid table ranges and unresolved
   iterations raise errors. No curved patches, within-cell spreading,
-  tank level, phase change or restart from an intermediate solid step.
+  tank level or phase change.
 
 合成例首秒热源按交叠面积分为 2 W 和 1 W，0.5 秒流向反转。
 独立六控制体方程逐步复核，2 秒板温约 301.172 与 300.647 K。
@@ -69,4 +69,31 @@ xyz 顺序给两个角，须完全覆盖。加热器逐段给总功率，可叠�
 正向从 a 到 b 或从实体到液体。热路径账中相同连接从 patch_start 起，
 勿重复计入。每轮均从上个已接受状态重算本步，按松弛前最大实体温差判定。
 检查温度表范围、迭代残差、步长和网格。限平面矩形，不解格内扩散细节、
-液位、相变或实体中途续算。
+液位或相变。
+
+## Resume after a pump change / 泵换向前后续算
+
+```python
+from os_physics import solid_loop
+case = solid_loop.example()
+case["cooling"]["branches"][0]["inertance_Pa_s2_m3"] = 2e9
+args = dict(source="synthetic", revision="local")
+first = solid_loop.stream("solid-run", case, budget=1, **args)
+last = solid_loop.stream("solid-run", case, resume=True, **args)
+print(first["times_s"], last["advanced"], last["totals"])
+```
+
+Use a new local directory and one writer. Each accepted interval stores
+the combined field, signed hydraulic state, cumulative totals and complete
+step report. Resume verifies the prefix and rebuilds conductances from the
+saved temperatures. Keep the same inputs, source, revision and environment.
+budget counts new intervals. time_budget_s is checked between intervals.
+The response contains the latest fields and mappings. Read individual
+step-000000001/row.json files for earlier reports. Solver iterations within
+an interrupted interval are repeated.
+
+使用新的本地目录，单写者。每个收敛区间保存温度场、带符号流量、累计热账
+和整步报告。续算核验前缀，按温度重建热导。保持输入、来源、版本和环境
+不变。budget 只计新增区间，实耗限制在区间之间检查。首段到 0.5 秒，
+续算再推进两步。返回最新场与映射，先前报告按步读 row.json。
+中断区间内的迭代会重算。

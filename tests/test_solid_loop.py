@@ -77,3 +77,28 @@ class SolidLoop(unittest.TestCase):
         job["bodies"]["plate"]["initial_K"][0] = 311
         with self.assertRaisesRegex(ValueError, "outside"):
             solid_loop.solve(**job)
+
+    def test_restart(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        job = solid_loop.example()
+        job["cooling"]["branches"][0]["inertance_Pa_s2_m3"] = 2e9
+        whole = solid_loop.solve(**job)
+        with TemporaryDirectory() as root:
+            path = Path(root)/"run"
+            def run(**options):
+                return solid_loop.stream(path, job, source="synthetic", revision="local", **options)
+            self.assertEqual(run(time_budget_s=0)["journal_steps"], 1)
+            first = run(resume=True, budget=1)
+            self.assertEqual(first["temperature_K"], whole["history_K"][1])
+            final = run(resume=True)
+            self.assertEqual(final["advanced"], 2)
+            self.assertEqual(final["bodies"], whole["bodies"])
+            self.assertEqual(final["totals"], whole["totals"])
+            for i in range(1, 4):
+                saved = json.loads((path/f"step-{i:09d}"/"row.json").read_text())
+                self.assertEqual(saved["step"], whole["steps"][i-1])
+            self.assertEqual(run(resume=True)["advanced"], 0)
+            job["heaters"][0]["power_W"][0] += 1
+            with self.assertRaisesRegex(ValueError, "changed"):
+                run(resume=True)
