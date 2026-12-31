@@ -92,7 +92,7 @@ def asynchronous(predictions, meters):
     return reports
 
 
-def thermal_motion(training, evaluation, *, max_gap_s):
+def thermal_motion(training, evaluation, *, max_gap_s, allow_empty_runs=False):
     """Fit signed m/K coefficients on separate runs with declared external datums."""
     if not training or not evaluation or not np.isfinite(max_gap_s) or max_gap_s <= 0:
         raise ValueError("provide training and evaluation runs and a positive gap limit")
@@ -150,13 +150,19 @@ def thermal_motion(training, evaluation, *, max_gap_s):
     calibration = {}
     for name,run in training.items():
         report = calibration[name] = prepare(name,run)
-        sources.add(report["source"])
+
         pairs = [r for r in report["rows"] if "delta_K" in r and r["observed_m"] is not None]
+        report["paired"] = len(pairs)
+        if not pairs and allow_empty_runs:
+            continue
         if not pairs:
             raise ValueError(f"{name}: no paired training observations")
+        sources.add(report["source"])
         weight = np.sqrt(len(pairs))
         x.extend(np.asarray(r["delta_K"])/weight for r in pairs)
         y.extend(r["observed_m"]/weight for r in pairs)
+    if not y:
+        raise ValueError("no paired training observations")
     beta,_,rank,singular = np.linalg.lstsq(x,y,rcond=None)
     if rank != len(channels):
         raise ValueError("temperature coefficients not identifiable")
@@ -177,3 +183,42 @@ def thermal_motion(training, evaluation, *, max_gap_s):
                       zero_rmse_m=float(np.sqrt(np.mean(np.square(baseline)))) if errors else None)
     return dict(channels=channels,coefficient_m_K=beta.tolist(),singular_values_K=singular.tolist(),
                 training=calibration,training_pairs=len(y),evaluation=results)
+
+
+def specimen_motion(runs, *, max_gap_s, frame, axis, datum):
+    """Leave out all cycles of each specimen together in thermal-motion regression."""
+    if not all(isinstance(v,str) and v.strip() for v in (frame,axis,datum)):
+        raise ValueError("describe the common frame, signed axis and independent datum")
+    groups = {}
+    for name,run in runs.items():
+        label = run["specimen"]
+        if not isinstance(label,str) or not label.strip():
+            raise ValueError("give a stable specimen ID across all cycles")
+        groups.setdefault(label,[]).append(name)
+    if len(groups) < 2:
+        raise ValueError("provide at least two independent specimen IDs")
+    folds = {}
+    for label,held in groups.items():
+        train = {k:v for k,v in runs.items() if k not in held}
+        test = {k:runs[k] for k in held}
+        fit = thermal_motion(train,test,max_gap_s=max_gap_s,allow_empty_runs=True)
+        excluded = [k for k,row in fit["training"].items() if not row["paired"]]
+        errors = [row for report in fit["evaluation"].values() for row in report["rows"]
+                  if "error_m" in row]
+        def rms(field):
+            return float(np.sqrt(np.mean([r[field]**2 for r in errors]))) if errors else None
+
+        folds[label] = dict(training_runs=[k for k in train if k not in excluded],
+                            excluded_runs=excluded,evaluation=fit["evaluation"],
+                            training_pairs=fit["training_pairs"],paired=len(errors),
+                            coefficient_m_K=fit["coefficient_m_K"],
+                            singular_values_K=fit["singular_values_K"],
+                            rmse_m=rms("error_m"),zero_rmse_m=rms("observed_m"))
+    complete = all(r["paired"] for r in folds.values())
+    def balanced(field):
+        return (float(np.sqrt(np.mean([r[field]**2 for r in folds.values()])))
+                if complete else None)
+
+    return dict(frame=frame,axis=axis,datum=datum,channels=fit["channels"],folds=folds,
+                all_specimens_paired=complete,rmse_m=balanced("rmse_m"),
+                zero_rmse_m=balanced("zero_rmse_m"))

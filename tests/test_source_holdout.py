@@ -71,3 +71,22 @@ class Holdout(unittest.TestCase):
         a = dict(source="A",temperatures=dict(t=t,u=t),motion_m=[[0,0],[1,1]])
         with self.assertRaisesRegex(ValueError,"identifiable"):
             thermal_motion({"a":a},{"b":a},max_gap_s=2)
+
+    def test_specimen(self):
+        from os_physics import examples, project
+        job = examples.load("analysis/specimen_motion")
+        def solve():
+            return project.run(job,"specimen_motion")
+        report = solve()
+        a = report["folds"]["a"]
+        self.assertEqual(a["training_runs"],["b1","c1"])
+        self.assertEqual(a["paired"],4)
+        self.assertAlmostEqual(a["coefficient_m_K"][0]*1e6,-2)
+        self.assertAlmostEqual(report["rmse_m"]*1e6,np.sqrt(2*2.5*(4/3)**2/3))
+        job["runs"]["a2"]["motion_m"][1][1] = .1
+        self.assertEqual(solve()["folds"]["a"]["coefficient_m_K"],a["coefficient_m_K"])
+        job["runs"]["c1"]["motion_m"] = [[1,None],[5,0]]
+        result = solve()
+        self.assertIsNone(result["rmse_m"])
+        self.assertEqual(result["folds"]["a"]["excluded_runs"],["c1"])
+        self.assertEqual(result["folds"]["c"]["paired"],0)
