@@ -1,8 +1,8 @@
-"""Small-strain P2 solids with frictionless contact on developed cylinders."""
+"""Small-strain P2 solids with frictional contact on developed cylinders."""
 from itertools import combinations, pairwise
 
 import numpy as np
-from scipy.sparse import coo_matrix, diags, vstack
+from scipy.sparse import bsr_matrix, coo_matrix, diags, kron, vstack
 from scipy.sparse.linalg import spsolve
 
 from . import _sparse, assembly, overlap, quadratic_heat, solid, surface_contact
@@ -124,7 +124,9 @@ def _contact(nodes, read, x, expand, edge_nodes, projected, level, tolerance_m, 
     row = np.broadcast_to(np.arange(len(i))[:, None], indices.shape)
     jump = coo_matrix((values.ravel(), (row.ravel(), indices.ravel())),
                       shape=(len(i), len(x))).tocsr()
-    return jump, normals, areas, separation, i[:, :3], j[:, :3]
+    side_a = coo_matrix((first.ravel(), (row[:, :6].ravel(), i.ravel())),
+                        shape=jump.shape).tocsr()
+    return jump, normals, areas, separation, i[:, :3], j[:, :3], side_a
 
 
 def _common_point(nodes, cells, faces, delta):
@@ -151,7 +153,7 @@ def _mechanics(nodes, cells, x, jump, normals, separation, sides, common):
     normal = coo_matrix(((m.data[:, None]*normals[m.row]).ravel(),
                          (np.repeat(m.row, 3), (3*m.col[:, None]+np.arange(3)).ravel())),
                         shape=(len(normals), 3*len(x))).tocsr()
-    return normal, trace @ x
+    return normal, trace @ x, trace
 
 
 def _bath(read, x, expand, count, order, *, faces, h_W_m2K, bath_K):
@@ -176,30 +178,64 @@ def _bath(read, x, expand, count, order, *, faces, h_W_m2K, bath_K):
     return operator, np.asarray(operator.sum(axis=1)).ravel(), temp
 
 
-def _report(area, pressure, normals, separation, h, delta):
+def _report(area, pressure, normals, separation, h, delta, shear, heat, split):
+    force = -area[:, None]*(pressure[:, None]*normals+shear)
     return dict(area_m2=float(area.sum()),
-                force_on_a_N=(-(area*pressure) @ normals).tolist(),
-                contact_couple_N_m=(-(area*pressure) @ np.cross(separation, normals)).tolist(),
+                force_on_a_N=force.sum(axis=0).tolist(),
+                friction_W=float(heat.sum()), friction_a_W=float(heat @ split),
+                contact_couple_N_m=np.cross(separation, force).sum(axis=0).tolist(),
                 pressure_integral_N=float(area @ pressure),
                 pressed_m2=float(area[pressure > 0].sum()), conductance_W_K=float(h.sum()),
                 contact_W=float(h @ delta))
 
 
-def _balance(K, free, prescribed, load, G, area, kn, bias, tolerance, iterations):
+def _friction(increment, previous, normals, pressure, kn, mu, kt):
+    """Backward Euler tangential spring with a moving Coulomb cap."""
+    projector = np.eye(3)-normals[:, :, None]*normals[:, None, :]
+    trial = previous+kt[:, None]*np.einsum("ijk,ik->ij", projector, increment)
+    mag = np.linalg.norm(trial, axis=1)
+    limit = mu*pressure
+    direction = trial/np.where(mag > 0., mag, 1.)[:, None]
+    sliding = (limit > 0.) & (mag > limit)
+    shear = direction*np.minimum(limit, mag)[:, None]
+    slip = np.where(sliding, (mag-limit)/np.where(kt > 0., kt, 1.), 0.)
+    # The normal pressure derivative makes this Jacobian nonsymmetric.
+    tangent = kt[:, None, None]*projector
+    tangent[limit == 0.] = 0.
+    t = direction[sliding, :, None]
+    tangent[sliding] = ((limit[sliding]/mag[sliding]*kt[sliding])[:, None, None]
+                        *(projector[sliding]-t*t.transpose(0, 2, 1))
+                        +(mu[sliding]*kn[sliding])[:, None, None]*t*normals[sliding, None, :])
+    return shear, slip, tangent
+
+
+def _balance(K, free, prescribed, load, G, area, kn, bias, tolerance, iterations,
+             vector, previous_u, previous_shear, normals, mu, kt):
     base = K[free][:, free]
     reduced = G[:, free]
     u = prescribed.copy()
     if free.size:
         u[free] = _sparse.factor(base, "restrain both detached bodies")((load-K @ u)[free])
+    shear = np.zeros_like(normals)
+    slip = np.zeros(len(area))
     for _ in range(iterations):
         signed = bias+kn*(G @ u)
         pressure = np.maximum(0., signed)
         residual = K @ u + G.T @ (area*pressure)-load
+        if vector is not None:
+            du = (vector @ (u-previous_u)).reshape(-1, 3)
+            shear, slip, blocks = _friction(du, previous_shear, normals, pressure, kn, mu, kt)
+            residual += vector.T @ (area[:, None]*shear).ravel()
         if np.max(abs(residual[free]), initial=0.) <= tolerance:
-            return u, residual, signed, pressure
+            return u, residual, signed, pressure, shear, slip
         tangent = base + reduced.T @ diags(area*kn*(signed > 0)) @ reduced
+        if vector is not None:
+            B = vector[:, free]
+            D = bsr_matrix((area[:, None, None]*blocks, np.arange(len(area)),
+                            np.arange(len(area)+1)), shape=(3*len(area),)*2)
+            tangent += B.T @ D @ B
         u[free] -= spsolve(tangent, residual[free])
-    raise RuntimeError("normal contact equilibrium unresolved")
+    raise RuntimeError("contact equilibrium unresolved")
 
 
 def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, other,
@@ -207,7 +243,7 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
           *, steps=None, background_W_m2K=0., interior_level=0, volume_order=5,
           tolerance_m=1e-10, overlap_m2=None, tolerance_N=1e-8, tolerance_K=1e-7,
           relaxation=1., max_iterations=50, additional_contacts=(), baths=(),
-          common_point=False):
+          common_point=False, mu=0., kt_Pa_m=0., heat_fraction_a=.5):
     """Solve curved elastic bodies and heat jointly at each interval end."""
     nodes, cells, ids = np.asarray(nodes_m, float), np.asarray(tetrahedra), np.asarray(material_ids)
     clock = np.array(times_s, float)
@@ -235,27 +271,34 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
     read = assembly._patch_reader(nodes, cells)
     specs = [dict(faces=faces, other=other, cylinder=cylinder, overlap_m2=overlap_m2,
                   kn_Pa_m=kn_Pa_m, slope_W_m2K_Pa=slope_W_m2K_Pa,
+                  mu=mu, kt_Pa_m=kt_Pa_m, heat_fraction_a=heat_fraction_a,
                   background_W_m2K=background_W_m2K), *additional_contacts]
     patches, laws, ranges = [], [], []
     offset = 0
     for spec in specs:
         geometry = dict(spec)
         law = (geometry.pop("kn_Pa_m"), geometry.pop("slope_W_m2K_Pa"),
-               geometry.pop("background_W_m2K", 0.))
-        if not (0 < law[0] < np.inf and all(0 <= v < np.inf for v in law[1:])):
-            raise ValueError("check contact stiffness and conductance")
+               geometry.pop("background_W_m2K", 0.), geometry.pop("mu", 0.),
+               geometry.pop("kt_Pa_m", 0.), geometry.pop("heat_fraction_a", .5))
+        if not (0 < law[0] < np.inf and all(0 <= v < np.inf for v in law[1:])
+                and law[5] <= 1 and (law[3] == 0 or law[4] > 0)):
+            raise ValueError("check contact stiffness, conductance, friction and heat split")
         patch = _contact(nodes, read, x, expand, edge_nodes, projected, interior_level, tolerance_m, **geometry)
         patches.append(patch)
         count = len(patch[2])
         ranges.append(slice(offset, offset+count))
-        laws.append(np.broadcast_to(law, (count, 3)))
+        laws.append(np.broadcast_to(law, (count, len(law))))
         offset += count
-    jumps, ns, areas, offsets, left, right = zip(*patches)
+    jumps, ns, areas, offsets, left, right, first = zip(*patches)
     J = vstack(jumps)
     normals, area, mismatch = map(np.concatenate, (ns, areas, offsets))
     sides = np.concatenate(left), np.concatenate(right)
-    G, separation = _mechanics(nodes, cells, x, J, normals, mismatch, sides, common_point)
-    kn, slope, background = np.vstack(laws).T
+    G, separation, trace = _mechanics(nodes, cells, x, J, normals, mismatch, sides, common_point)
+    kn, slope, background, mu, kt, split = np.vstack(laws).T
+    vector = kron(trace, np.eye(3), format="csr") if mu.any() else None
+    heat_map = (vstack(first)-diags(1-split) @ J).T
+    previous_u = np.zeros(x.size)
+    previous_shear = np.zeros_like(normals)
     sinks = []
     fixed = np.asarray(fixed)
     if (fixed.ndim != 1 or fixed.dtype.kind not in "iu" or not len(fixed)
@@ -297,10 +340,12 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
         for iteration in range(1, max_iterations+1):
             force = loads.ravel().copy()
             np.add.at(force, dofs, np.einsum("ijk,ik->ij", expansion, guess[elements]))
-            u, reaction, signed, pressure = _balance(K, free, prescribed, force, G, area, kn,
-                                                      bias, tolerance_N, max_iterations)
+            u, reaction, signed, pressure, shear, slip = _balance(
+                K, free, prescribed, force, G, area, kn, bias, tolerance_N, max_iterations,
+                vector, previous_u, previous_shear, normals, mu, kt)
+            heat = area*mu*pressure*slip/(end-start)
             h = area*(background+slope*pressure)
-            d = spsolve(H+A+J.T @ diags(h) @ J, power+A @ old)
+            d = spsolve(H+A+J.T @ diags(h) @ J, power+A @ old+heat_map @ heat)
             if not np.isfinite(d).all() or min(d)+reference_K <= 0:
                 raise RuntimeError("unresolved or nonpositive nodal temperature")
             error = float(max(abs(d-guess)))
@@ -311,15 +356,17 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
             raise RuntimeError(f"curved feedback unresolved at {end} s")
         stored = A @ (d-old)
         losses = [float(weights @ (d-temp[index])) for weights, temp in sinks]
-        fields = area, pressure, normals, separation, h, J @ d
+        fields = area, pressure, normals, separation, h, J @ d, shear, heat, split
         reports = [_report(*(v[r] for v in fields)) for r in ranges]
         history.append(dict(time_s=end, temperature_K=(d+reference_K).tolist(),
                             mechanical_delta_K=guess.tolist(), displacement_m=u.reshape(-1, 3).tolist(),
                             reaction_N=reaction.reshape(-1, 3).tolist(), signed_Pa=signed.tolist(),
+                            shear_on_b_Pa=shear.tolist(), slip_m=slip.tolist(),
                             **_report(*fields), contacts=reports, bath_W=losses,
                             storage_W=float(stored.sum()), input_W=float(q @ volumes),
-                            imbalance_W=float(q @ volumes-sum(losses)-stored.sum()),
+                            imbalance_W=float(q @ volumes+heat.sum()-sum(losses)-stored.sum()),
                             coupling_iterations=iteration, mismatch_K=error))
+        previous_u, previous_shear = u, shear
         old = d
     return dict(frame=frame, nodes_m=x.tolist(), mid_edges=np.array(edges).tolist(),
                 contact_samples=[r.stop-r.start for r in ranges],
