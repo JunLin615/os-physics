@@ -39,3 +39,48 @@ class Angular(unittest.TestCase):
         self.assertAlmostEqual(last["balance_error_W"],0.)
         with self.assertRaisesRegex(ValueError,"padding"):
             instrument.grid_cascade([hit,dict(hit,incident_W=0)],[dict(stage,walkoff_m=[[2,0],[0,0]])],**kw)
+
+    def test_subpixel_peak_and_energy(self):
+        hit = dict(incident_direction=[0,0,1],incident_W=1.,jones_xyz=[[0,0],[1,0],[0,0]])
+        profiles = np.zeros((2,1,4,2))
+        profiles[:,0,1,0] = 1
+        kw = dict(source="synthetic",profiles=profiles,pitch_m=[1.,1.],
+                  wavelength_m=1.,finite=True,optical_offsets_m=[0,0])
+        stage = dict(unitary=[[[1,0],[0,0]],[[0,0],[1,0]]],angular_m=[0,0],
+                     walkoff_m=[[.5,0],[0,0]],padding=2,absorptance=np.full((2,1,4),.25))
+        hits = [hit,dict(hit,incident_W=0.)]
+        row, = instrument.grid_cascade(hits,[stage],exposure_s=2.,**kw)
+        audit = row["angular_audit"][0]
+        # Eight Fourier terms align at x=1.5, with nearest sample half a cell away.
+        self.assertAlmostEqual(audit["sampled_peak_W"], (8*np.sin(np.pi/16))**-2)
+        self.assertIn(audit["sampled_peak_yx"], ([0,1],[0,2]))
+        self.assertIsNone(audit["continuous_peak_W"])
+        self.assertAlmostEqual(audit["continuous_upper_W"],1.)
+        self.assertAlmostEqual(audit["propagating_W"],1.)
+        self.assertAlmostEqual(audit["outside_guard_W"],0.)
+        self.assertEqual(audit["nyquist_sine_xy"],[.5,None])
+        energy = row["energy"]
+        self.assertAlmostEqual(energy["cumulative_absorbed_J"],audit["cropped_W"]*.5)
+        self.assertAlmostEqual(energy["cumulative_escaped_J"]+energy["cumulative_absorbed_J"]
+                               +sum(energy["port_J"]),2.)
+        for bad in (0,-1,True,np.inf):
+            with self.assertRaisesRegex(ValueError,"exposure_s"):
+                instrument.grid_cascade(hits,[stage],exposure_s=bad,**kw)
+
+    def test_angular_guard_and_flux(self):
+        hit = dict(incident_direction=[0,0,1],incident_W=1.,jones_xyz=[[0,0],[1,0],[0,0]])
+        profiles = np.zeros((2,1,4,2))
+        profiles[:,0,1,0] = 1
+        for padding in (2,4):
+            size = 4*padding
+            stage = dict(unitary=[[[1,0],[0,0]],[[0,0],[1,0]]],angular_m=[5,0],padding=padding)
+            row, = instrument.grid_cascade([hit,dict(hit,incident_W=0.)],[stage],
+                profiles=profiles,pitch_m=[1.,1.],wavelength_m=1.,finite=True,
+                source="synthetic",optical_offsets_m=[0,0])
+            audit = row["angular_audit"][0]
+            # A delta launches equal power in each bin, including the negative Nyquist bin.
+            x = np.arange(-size//2,size//2)/size
+            np.testing.assert_allclose(audit["flux_xyz_W"],
+                [x.mean(),0.,np.sqrt(1-x**2).mean()],atol=1e-14)
+            self.assertAlmostEqual(audit["outside_guard_W"],3/8 if padding == 2 else 0.)
+            self.assertAlmostEqual(row["balance_error_W"],0.)

@@ -627,10 +627,12 @@ def lens_port(refraction, ray, *, jones_xyz, power_W, plane_z_m=None, return_ind
 
 
 def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
-                 optical_offsets_m=None, coherence=None, finite=False):
+                 optical_offsets_m=None, coherence=None, finite=False, exposure_s=None):
     """Relay periodic envelopes, finite pixel shifts or padded vector angular spectra."""
     from ._instrument_jones import initial
 
+    if exposure_s is not None and (type(exposure_s) not in (int,float) or not 0 < exposure_s < np.inf):
+        raise ValueError("give a positive finite exposure_s")
     n = len(hits)
     p = np.asarray(profiles, float)
     pitch = np.asarray(pitch_m, float)
@@ -740,6 +742,13 @@ def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
         field = np.einsum("oi,ipmyx->opmyx",u,incoming)
         power = np.sum(abs(field)**2,axis=(1,2))
         cross = np.einsum("ipmyx,jqmyx->ijpq",field,field.conj())
+        if exposure_s is not None:
+            details["energy"] = dict(exposure_s=exposure_s, launch_J=float(watts.sum()*exposure_s),
+                                     port_J=(power.sum(axis=(1,2))*exposure_s).tolist(),
+                                     cumulative_escaped_J=float(escaped*exposure_s),
+                                     cumulative_filtered_J=float(filtered*exposure_s),
+                                     cumulative_absorbed_J=float(absorbed*exposure_s),
+                                     cumulative_reflected_J=float(reflected*exposure_s))
         results.append(dict(source=source, wavelength_m=wavelength_m, pitch_m=pitch.tolist(),
             pixel_W=power.tolist(), port_W=power.sum(axis=(1,2)).tolist(),
             cross_xyz_W=np.stack((cross.real,cross.imag),axis=-1).tolist(),
@@ -909,7 +918,8 @@ def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream, 
     return dict(result, incident_W=watts, interference_W=watts-incoherent)
 
 
-def guided_cascade(report, orders, power_W, stages, *, source, lengths_m=None, coherence=None, finite=False):
+def guided_cascade(report, orders, power_W, stages, *, source, lengths_m=None, coherence=None, finite=False,
+                   exposure_s=None):
     """Launch normalized OS Photonics slab modes into a scalar +z relay."""
     pol = report["polarization"]
     dx = float(report["spacing_nm"])*1e-9
@@ -950,7 +960,7 @@ def guided_cascade(report, orders, power_W, stages, *, source, lengths_m=None, c
         audit.append(dict(order=order, power_W_m=power, n_eff=mode["n_eff"],
                           optical_path_m=hits[-1]["optical_path_m"]))
     rows = grid_cascade(hits,stages,profiles=profiles,pitch_m=[dx,dx],source=source,
-                        wavelength_m=wavelength,coherence=coherence,finite=finite)
+                        wavelength_m=wavelength,coherence=coherence,finite=finite,exposure_s=exposure_s)
     return dict(polarization=pol, x_nm=x.tolist(), launch=audit, stages=rows,
                 warnings=report["warnings"])
 
