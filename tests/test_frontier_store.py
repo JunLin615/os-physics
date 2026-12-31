@@ -396,6 +396,31 @@ class Storage(unittest.TestCase):
         self.assertEqual(check["comparison"]["peak"]["absolute"],0.)
         self.assertEqual(store.report(self.path),study.frontier(**self.job))
 
+    def test_reuse_capture(self):
+        field = "temperature_K"
+        a,b = self.path.with_name("a"),self.path.with_name("b")
+        spec = dict(self.spec,capture={field:2})
+        store.advance(a,shard=[2,8],**spec)
+        store.advance(b,interleave=True,budget=7,**spec)
+        with patch("os_physics.project.run",side_effect=AssertionError):
+            store.reuse(self.path,[a,b],keep_capture=True,retry=True)
+            self.assertEqual(store.slice_field(self.path,2,field),store.slice_field(a,2,field))
+        self.assertEqual(store.resume(self.path,revision="v1")["added"],6)
+        self.assertEqual(store.report(self.path),study.frontier(**self.job))
+
+    def test_reuse_page_conflict(self):
+        a,b = self.path.with_name("a"),self.path.with_name("b")
+        spec = dict(self.spec,capture={"temperature_K":2},budget=1)
+        store.advance(a,**spec)
+        write = store._write_pages
+        def altered(db,prefix,meta,values):
+            write(db,prefix,meta,values[:-1]+[299.])
+        with patch.object(store,"_write_pages",altered):
+            store.advance(b,**spec)
+        with self.assertRaisesRegex(ValueError,"conflicting field values"):
+            store.reuse(self.path,[a,b],keep_capture=True)
+        self.assertFalse(self.path.exists())
+
     def test_merge_capture(self):
         field = "temperature_K"
         a,b = self.path.with_name("a"),self.path.with_name("b")

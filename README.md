@@ -1910,3 +1910,18 @@ on early return. Use resume to enumerate the rest.
 下一提议与所需次数。合成双网格热网预算 7 用 6 次，下一组得分 1.5，
 追加后降至 0.5，阈值 1 时停于 8/18。此启发式可能漏掉未见的分歧，
 不代表收敛或未算点可通过。仍可续算补齐。
+
+### Resume with archived fields / 带场续算
+
+Run `python -m os_physics.frontier_store reuse next.db left.db right.db --keep-capture`
+or pass keep_capture=True to reuse. Inputs may overlap or be incomplete.
+All must have the same capture mapping. Each retained successful row
+copies its pages one chunk at a time. Duplicate metadata including field
+runtime and page contents must match exactly. A conflict leaves no new
+journal. Use slice immediately and resume to capture remaining rows.
+Without this option only summaries transfer. Separate recover caches
+and later partition calls stay in the originals.
+
+输入分片可交叠、未完成，须指定相同场和块长。保留项逐块核验并复制，
+重复项连同运行环境元数据及各块内容须完全一致，冲突则不生成新库。
+可立即分页读取，续算沿用分块设置。默认仅复制摘要，后建缓存与分块不搬移。

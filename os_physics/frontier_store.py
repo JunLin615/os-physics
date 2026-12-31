@@ -121,7 +121,7 @@ def _pending(db,grid):
             yield step,i
 
 
-def reuse(path, parts, *, retry=False):
+def reuse(path, parts, *, retry=False, keep_capture=False):
     """Seed a fresh interleaved run with compatible committed subsets."""
     import os
     from tempfile import TemporaryDirectory
@@ -131,12 +131,15 @@ def reuse(path, parts, *, retry=False):
     target = Path(path).resolve()
     with _open(parts[0]) as db:
         data,_,_ = _header(db)
+    capture = data.get("capture") if keep_capture else None
+    if keep_capture and not capture:
+        raise ValueError("keep_capture requires captured fields on every input")
     grid = _Grid(**data["job"])
     count = skipped = 0
     with TemporaryDirectory(dir=target.parent) as root:
         tmp = Path(root)/"seed.sqlite"
         advance(tmp,source=data["source"],revision=data["revision"],interleave=True,
-                budget=0,**data["job"])
+                budget=0,capture=capture,**data["job"])
         with _open(tmp,True) as out, out:
             base,dest,_ = _header(out)
             for part in parts:
@@ -145,6 +148,8 @@ def reuse(path, parts, *, retry=False):
                     for name in ("source","revision","job","environment"):
                         if _dump(info.get(name)) != _dump(base[name]):
                             raise ValueError(f"journals differ in {name}")
+                    if capture and info.get("capture") != capture:
+                        raise ValueError("journals differ in capture")
                     start,end = info.get("shard",[0,grid.size])
                     if not 0 <= start < end <= grid.size or end-start != info["total"]:
                         raise ValueError("invalid study interval")
@@ -158,9 +163,13 @@ def reuse(path, parts, *, retry=False):
                             continue
                         raw = _dump(row)
                         old = out.execute("SELECT result FROM samples WHERE idx=?",(i,)).fetchone()
+                        if old and old[0] != raw:
+                            raise ValueError(f"conflicting results at {i}")
+                        if capture and "error" not in row["result"]:
+                            for field,chunk in capture.items():
+                                _copy_capture(db,out,i,field,chunk,key+raw,dest+raw,
+                                              compare=bool(old))
                         if old:
-                            if old[0] != raw:
-                                raise ValueError(f"conflicting results at {i}")
                             continue
                         out.execute("INSERT INTO samples VALUES (?,?,?)",(i,raw,_digest(dest+raw)))
                         out.execute("INSERT INTO arrival VALUES (?,?)",(count,i))
@@ -401,7 +410,7 @@ def _checked_chunk(db,index,field,offset,signature):
     return raw
 
 
-def _copy_capture(db,out,index,field,chunk,source,dest):
+def _copy_capture(db,out,index,field,chunk,source,dest,*,compare=False):
     raw,signature = _entry(db,index,field,-1)
     if _digest(source+"capture"+raw) != signature:
         raise ValueError("partition checksum mismatch")
@@ -409,9 +418,18 @@ def _copy_capture(db,out,index,field,chunk,source,dest):
     if (meta["index"] != index or meta["field"] != field or meta["chunk"] != chunk
             or not meta["captured"] or meta["total"] < 0):
         raise ValueError("invalid captured partition")
-    new = _write_meta(out,dest+"capture",meta)
+    if compare:
+        original,new = _entry(out,index,field,-1)
+        if original != raw:
+            raise ValueError(f"conflicting field metadata at {index}/{field}")
+    else:
+        new = _write_meta(out,dest+"capture",meta)
     for offset in range(0,meta["total"],chunk):
         raw = _checked_chunk(db,index,field,offset,signature)
+        if compare:
+            if _checked_chunk(out,index,field,offset,new) != raw:
+                raise ValueError(f"conflicting field values at {index}/{field}/{offset}")
+            continue
         out.execute("INSERT INTO field_pages VALUES (?,?,?,?,?)",
                     (index,field,offset,raw,_digest(new+str(offset)+raw)))
 
@@ -863,6 +881,8 @@ def main():
             command.add_argument("--whole-levels",action="store_true")
             command.add_argument("--strategy", choices=("corners", "star", "mesh", "gain"), default="corners")
         if action == "reuse":
+            command.add_argument("--keep-capture",action="store_true",
+                                 help="verify and retain matching captured field pages")
             command.add_argument("--retry",action="store_true")
         if action in ("merge","reuse"):
             command.add_argument("parts",nargs="+")
