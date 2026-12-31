@@ -120,3 +120,36 @@ the whole array. The solve still holds the full result in memory.
 任一单次求解可在筛选前用 --store 存矩形数组。结果缺 frame 或 source
 时在规格中补齐，单位由用户指定，下标用 int64。不带 --fields 输出目录清单。
 --rows 只读可信目录中首维左闭右开区间，无须重算。求解仍需全结果内存。
+
+### Compare an independent trace / 对照独立时序
+
+Add a top-level gauges object to a transient project. Each channel
+projects the area mean over the undeformed P1 selection onto a unit
+axis in the project frame. Use relative_m, relative_velocity_m_s or
+absolute_accel_m_s2. Sparse observations must cover the selection.
+
+```python
+from os_physics import solve, holdout
+case["gauges"] = {"end":dict(field="relative_m", selection="heater", axis=[1,0,0])}
+# Analytic comparison only for the bar above with a constant step pressure
+case["dynamic"]["pressure_Pa"]["heater"] = [1000]*3
+reference = -1000*1e-5/(2500*1e9)**0.5
+meters = {"wave":dict(channel="end", unit="m", readings=[[0,2e-5,reference]])}
+for layer, result in solve(case)["layers"].items():
+    print(layer, holdout.asynchronous(result["gauges"], meters))
+```
+
+Before reflection, the zero-Poisson axial wave gives end velocity
+−pressure / sqrt(density × modulus). The exposure mean equals the
+midpoint value. The scorer interpolates predictions linearly, preserving
+missing and out-of-range readings. For independent measurements freeze
+the protocol and prediction externally before accessing targets. Verify
+license, independent specimen and source, datum, frame, sign, clock,
+units and gap policy separately. The scorer does not verify provenance.
+
+在瞬态项目顶层给 gauges，按未变形面面积平均一次元场，再沿项目系单位轴
+投影。可用相对位移、相对速度、绝对加速度。稀疏观测需覆盖面组。上例改为
+恒定阶跃端压，零泊松比杆反射前的端速度为负压力除以密度与弹性模量乘积
+的平方根，曝光均值等于中点值。预测按线性插值，缺测和越界分别保留。
+独立实测须另核许可、独立试件和来源、基准、坐标、符号、时标、单位和
+缺测规则，先在外部冻结协议与预测再接触目标。评分程序不认证来源。
