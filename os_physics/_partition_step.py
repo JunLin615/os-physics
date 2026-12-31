@@ -167,6 +167,8 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
                 budgets[body][name]["imbalance_J"] -= loss
     if follower is not None:
         extra["contact_J"] = float(contact_energy.sum())
+        if follower.get("release_heat"):
+            extra["released_J"] = sum(s["contact"]["released_J"] for s in extra["contact_steps"])
         if "constitutive" in record:
             extra["dissipated_J"] = float(dissipation.sum())
     return dict(fields=result,materials=budgets,interfaces=faces,structure=mechanics,
