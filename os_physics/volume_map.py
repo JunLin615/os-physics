@@ -34,7 +34,7 @@ def transfer(source, target, directory, *, field, location, provenance, revision
     """Map P0 or P1 values onto stored cells and optionally P1 nodes with a two-level spatial index."""
     if nodal_steps is not None and (type(nodal_steps) is not int or nodal_steps < 0):
         raise ValueError("give nonnegative integer nodal_steps")
-    if type(nonnegative) is not bool or (nonnegative and nodal_steps is None):
+    if (type(nonnegative) is not bool and nonnegative != "moments") or (nonnegative and nodal_steps is None):
         raise ValueError("nonnegative requires a nodal projection")
     a, b = store.catalog(source), store.catalog(target)
     if a["frame"] != b["frame"]:
@@ -100,7 +100,7 @@ def transfer(source, target, directory, *, field, location, provenance, revision
 
         if rhs is not None:
             yield from _project(tx, tt, block_rows, rhs, lump, trailing, nodal_steps, scratch, audit,
-                                sent if nonnegative else None)
+                                sent if nonnegative else None, nonnegative == "moments")
 
     rhs = None
     with TemporaryDirectory() as scratch:
@@ -120,7 +120,79 @@ def transfer(source, target, directory, *, field, location, provenance, revision
                 overlap_integral=sent.reshape(trailing).tolist(), **audit)
 
 
-def _project(x, t, size, rhs, lump, trailing, steps, scratch, audit, totals):
+def _moment_projector(x, t, size, rhs, lump, scratch, totals, trailing, audit):
+    """Dual semismooth Newton projection in the row-sum norm."""
+    rows = np.memmap(Path(scratch)/"moments", mode="w+", dtype=float, shape=(len(x),4))
+    origin = x.min(axis=0)
+    scale = x.max(axis=0)-origin
+    target = np.zeros((4,len(totals)))
+    target[0] = totals
+    # The centroid of N_i is (M x)_i / lump_i, not the vertex itself.
+    for _, ids, points, dv in _tiles(x, t, size):
+        z = (points-origin)/scale
+        np.add.at(rows[:,1:], ids, (z+z.sum(axis=1,keepdims=True))*dv[:,None,None]/20)
+    chunks = range(0,len(x),size)
+    for i in chunks:
+        s = slice(i,i+size)
+        rows[s,0] = 1
+        rows[s,1:] /= lump[s,None]
+        target[1:] += ((x[s]-origin)/scale).T @ rhs[s]
+
+    def physical(moments):
+        return (origin[:,None]*moments[0]+scale[:,None]*moments[1:]).reshape(3,*trailing).tolist()
+
+    audit["overlap_first_moment"] = physical(target)
+
+    def project(u):
+        actual = np.zeros_like(target)
+        for j, total in enumerate(totals):
+            if total == 0:
+                u[:,j] = 0
+                continue
+
+            def evaluate(dual):
+                residual = -target[:,j].copy()
+                hessian = np.zeros((4,4))
+                objective = dual @ target[:,j]
+                for i in chunks:
+                    s = slice(i,i+size)
+                    basis = rows[s]
+                    v = np.maximum(u[s,j]-basis @ dual, 0.)
+                    weight = lump[s]*v
+                    residual += basis.T @ weight
+                    hessian += basis.T @ ((lump[s]*(v>0))[:,None]*basis)
+                    objective += .5*(weight @ v)
+                return objective, residual, hessian
+
+            dual = np.zeros(4)
+            for _ in range(60):
+                value, residual, hessian = evaluate(dual)
+                if np.max(abs(residual)) <= 1e-11*total:
+                    break
+                direction = np.linalg.lstsq(hessian,residual,rcond=None)[0]
+                if np.linalg.norm(hessian @ direction-residual) > .1*np.linalg.norm(residual):
+                    direction = residual/lump.sum()
+                for _ in range(32):
+                    trial, error, _ = evaluate(dual+direction)
+                    if (trial <= value-1e-4*(residual @ direction)
+                            or np.max(abs(error)) <= 1e-11*total):
+                        break
+                    direction *= .5
+                else:
+                    raise ValueError("unresolved moment projection line search")
+                dual += direction
+            else:
+                raise ValueError("infeasible or unresolved nonnegative moments")
+            for i in chunks:
+                s = slice(i,i+size)
+                u[s,j] = np.maximum(u[s,j]-rows[s] @ dual, 0.)
+            actual[:,j] = target[:,j]+residual
+        audit["projected_first_moment"] = physical(actual)
+
+    return project
+
+
+def _project(x, t, size, rhs, lump, trailing, steps, scratch, audit, totals, moments):
     """Row-sum lumping, then optional matrix-free Richardson sweeps."""
     u = np.memmap(Path(scratch)/"solution", mode="w+", dtype=float, shape=rhs.shape)
     starts = range(0, len(x), size)
@@ -129,7 +201,11 @@ def _project(x, t, size, rhs, lump, trailing, steps, scratch, audit, totals):
         if lump[s].min() <= 0:
             raise ValueError("nodal projection requires all target nodes used")
         u[s] = rhs[s]/lump[s, None]
+    enforce = _moment_projector(x,t,size,rhs,lump,scratch,totals,trailing,audit) if moments else None
+
     def project():
+        if enforce is not None:
+            return enforce(u)
         # Project onto the nonnegative simplex in the lumped norm.
         # Removing entries below the common shift can only raise it.
         if np.any(totals < 0):

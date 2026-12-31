@@ -755,3 +755,19 @@ detector fits, decisions and any simulated pulse are recomputed.
 接触、杆芯和温场。重启重建算子并载入全部历史，重新计算稳态、探测器、判据
 及模拟脉冲。此例三轮加两轮确认。另见 test_bench_continue，冷却展期中断后
 恢复到 721 秒触发，完整报告与不中断求解逐项一致。
+
+### Constrain centroid in disk projection / 分块非负投影保矩
+
+Set `nonnegative="moments", nodal_steps=72` in volume_map.transfer to
+constrain total and three first moments on every sweep, including the
+initial lumped estimate. For each component the dual solve uses four
+unknowns and a disk array of basis centroids (consistent mass times
+coordinates divided by row sums). Inspect overlap_first_moment,
+projected_first_moment and last_max_change. Check sweep convergence
+separately. The normalized residual threshold is 1e−11 times the total.
+Failure can mean either infeasibility or an unresolved dual iteration.
+
+总量及三轴一阶矩按各分量约束，使用形函数质心而非顶点，坐标按目标包围盒
+归一化。每次投影最多 60 次对偶迭代，未决不自动降为仅保总量。
+test_disk_moments 用两种交叉剖分对照稠密解，合成 1、3 W/m³ 阶跃保持
+1/3 W 及三轴矩，另一路零输入保持零。1、4 阶跃拒绝，另由稠密法判不可行。

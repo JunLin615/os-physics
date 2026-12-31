@@ -203,6 +203,37 @@ class Projection(unittest.TestCase):
             np.testing.assert_allclose(report["projected_integral"], [5/12,0])
             np.testing.assert_allclose(q,dense["values"],atol=1e-7)
 
+    def test_disk_moments(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store, volume_map
+        target = dict(self.split, nodes_m=self.mesh["nodes_m"]+[[0,.5,0]],
+                      tetrahedra=[[0,1,4,3],[4,1,2,3]])
+        field = dict(self.field, mesh=self.split, values=[[1,0],[3,0]])
+        dense = transfer_cells(field, target, location="cells", nodal=True, nonnegative="moments")
+        with TemporaryDirectory() as root:
+            for name, mesh in [("/s", self.split), ("/d", target)]:
+                fields = dict(x=dict(path="nodes_m", unit="m", dtype="float64"),
+                              t=dict(path="tetrahedra", unit="index", dtype="int64"),
+                              q=dict(path="q", unit="W/m3", dtype="float64"))
+                field_store.write(root+name, dict(mesh, q=field["values"]),
+                                  fields, frame="lab", source=name, revision="local")
+            report = volume_map.transfer(root+"/s",root+"/d",root+"/out",field="q",
+                location="cells", provenance="test", revision="local", block_rows=2,
+                nodal_steps=72, nonnegative="moments")
+            q = field_store.array(root+"/out","nodal")
+            self.assertGreaterEqual(q.min(),0.)
+            for key in ("projected_first_moment","overlap_first_moment"):
+                np.testing.assert_allclose(report[key],dense[key],atol=1e-11)
+            np.testing.assert_allclose(report["projected_integral"], [1/3,0])
+            np.testing.assert_allclose(q,dense["values"],atol=1e-7)
+
+            field_store.write(root+"/sharp", dict(self.split,q=[[1,0],[4,0]]), fields,
+                              frame="lab",source="sharp",revision="local")
+            with self.assertRaisesRegex(ValueError,"unresolved"):
+                volume_map.transfer(root+"/sharp",root+"/d",root+"/fail",field="q",
+                    location="cells", provenance="test", revision="local", block_rows=1,
+                    nodal_steps=0, nonnegative="moments")
+
     def test_spatial_order(self):
         from tempfile import TemporaryDirectory
         from os_physics import field_store, volume_map
