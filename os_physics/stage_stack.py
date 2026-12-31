@@ -156,7 +156,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
     pads = []
     for i, stage in enumerate(stages):
         _spec(stage, {"name", "centre_m", "mass_kg", "inertia_kg_m2", "pads"},
-              {"axis", "loads"}, "stage")
+              {"axis", "loads", "payloads"}, "stage")
         name = _name(stage["name"])
         if name in names:
             raise ValueError("duplicate stage name")
@@ -175,7 +175,27 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
         M[block, block] = np.diag(np.r_[[mass]*3, inertia])
         F[6*i:6*i+3] = mass*gravity
 
+    combined = []
     for i, stage in enumerate(stages):
+        # Retain the bare carriage COM as the pose origin. Include all
+        # translation-rotation couplings of eccentric attached masses.
+        block = slice(6*i, 6*i+6)
+        total = M[6*i, 6*i]
+        moment = total*centres[i]
+        for item in stage.get("payloads", []):
+            _spec(item, {"centre_m", "mass_kg"}, {"inertia_kg_m2"}, "payload")
+            point = _numbers(item["centre_m"], (3,), "centre_m") + offsets[i+1]
+            mass = float(_numbers(item["mass_kg"], (), "mass_kg"))
+            inertia = _numbers(item.get("inertia_kg_m2", [0]*3), (3,), "inertia_kg_m2")
+            if mass <= 0 or inertia.min() < 0 or inertia.max()*2 > inertia.sum():
+                raise ValueError("payload requires positive mass and physical principal inertias")
+            J = _point(centres, i, point)
+            M += mass*(J.T @ J)
+            M[block, block] += np.diag(np.r_[np.zeros(3), inertia])
+            F += J.T @ (mass*gravity)
+            total += mass
+            moment += mass*point
+        combined.append(dict(mass_kg=float(total), centre_m=(moment/total).tolist()))
         for load in stage.get("loads", []):
             _spec(load, {"point_m", "force_N"}, set(), "load")
             point = _numbers(load["point_m"], (3,), "point_m") + offsets[i+1]
@@ -238,6 +258,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
         reactions[names[i]][key] = dict(point_m=p.tolist(), relative_m=(J @ u).tolist(),
                                         force_on_child_N=(-k*(J @ u)).tolist())
     result = dict(travel_m=travel.tolist(), centres_m=np.array(centres).tolist(),
+                  combined=combined,
                   points_m={key: p.tolist() for key, p in points.items()},
                   static=dict(**readings(u), pads=reactions,
                               residual_N_Nm=(K @ u - F).reshape(n, 6).tolist()),
