@@ -919,3 +919,23 @@ at the bearing nodes. No internal bending modes or independent spin.
 可选质量默认零，两端各半按面积集中于节点，松弛时仍随端部运动。
 重力、模态、谐响应和瞬态共用同一分配。质量阻尼回热已含端面螺栓项，
 不另加到芯部。未解析杆件内部弯曲振型与独立自转。
+
+### Does tightening order matter? / 拧紧顺序会改变读数吗？
+
+```python
+from os_physics import posts, bench
+for first in ("hot", "cold"):
+    r = bench.solve(**posts.sequenced(first))
+    print(first, r["samples"][2]["reading_rad"], r["periodic"]["first_confirmed_cycle"])
+```
+
+Set seating_steps to consume a one-time prefix of assembly stages. In
+this synthetic case two 1 g seat ties start slack. Tighten one per second
+to 1 µm imposed shortening. Both designs have identical stages from 3 s
+onward. Friction and thermal history persist. Only the later 600 s load
+cycle repeats. The order changes the first axis by about 0.77 µrad at
+3 s. Shortening controls extension directly, without a torque model.
+
+seating_steps 指一次性装配步数，默认一步。合成例前三步先就位再逐根紧固，
+两根接座拉杆各 1 g，从松弛到指定缩短 1 微米，未模拟扭矩。第三秒起载荷相同，
+但首轴读数相差约 0.77 微弧度。保留热和摩擦历史，从第三秒后才重复冷热循环。

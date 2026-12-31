@@ -119,7 +119,7 @@ def _extend(case, result, extension_s):
 
 
 def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
-          extension_s, max_extensions, missing_s=(), trigger=None, cycles=1, phase_check=None):
+          extension_s, max_extensions, missing_s=(), trigger=None, cycles=1, phase_check=None, seating_steps=1):
     """Hold the final stage through bounded cooling extensions. Retain accepted friction states."""
     if (any(type(x) not in (int, float) or not 0 <= x < np.inf
             for x in [switch_s, limit_K, limit_rad, dwell_s, extension_s, *missing_s])
@@ -132,7 +132,9 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
     case = deepcopy(assembly)
     clock = case["thermal"]["times_s"]
     stages = case["stages"]
-    if (switch_s not in clock[2:-1] or len(stages) != len(clock)-1
+    if type(seating_steps) is not int or not 1 <= seating_steps < len(stages)-1:
+        raise ValueError("provide seating_steps before heating and cooling")
+    if (switch_s not in clock[seating_steps+1:-1] or len(stages) != len(clock)-1
             or {"beams", "retrace", "vibration", "instrument", "contact_state"} & case.keys()):
         raise ValueError("use staged heating and cooling separated by a sampled switch_s")
     i = clock.index(switch_s)-1
@@ -155,14 +157,16 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
         if "tie_cores" in step:
             targets[name]["tie_cores"] = step["tie_cores"]
     # Seat once. Repeat every subsequent interval, including changes in preload.
-    width = len(stages)-1
-    offsets = [t-clock[1] for t in clock[2:]]
-    template = stages[1:]
+    seat = seating_steps-1
+    width = len(stages)-seating_steps
+    offsets = [t-clock[seating_steps] for t in clock[seating_steps+1:]]
+    template = stages[seating_steps:]
     for _ in range(cycles-1):
         base = clock[-1]
         clock.extend(base+dt for dt in offsets)
         stages.extend(deepcopy(template))
-    start = (cycles-1)*width
+    start = seat+(cycles-1)*width
+    i -= seat
     observations = case.pop("observations")
     compiled, surfaces, restraints, _ = import_contact._assemble(**case)
     clock = compiled["thermal"]["times_s"]
@@ -194,11 +198,11 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
             samples.extend(measure(current)["samples"])
     extra = {}
     if cycles > 1:
-        extra["repetition"] = _cycles(samples, history, targets, width, i, cycles,
+        extra["repetition"] = _cycles(samples[seat:], history[seat:], targets, width, i, cycles,
                                       limit_rad, limit_K, dwell_s, missing_s)
     if phase_check is not None:
         from ._cycle_gates import evaluate
-        extra["periodic"] = evaluate(samples, monitor["reference"], detector["baseline_m"],
+        extra["periodic"] = evaluate(samples[seat:], monitor["reference"], detector["baseline_m"],
                                      width, extra["repetition"], missing_s, **phase_check)
     vibration = None
     if trigger is not None:
