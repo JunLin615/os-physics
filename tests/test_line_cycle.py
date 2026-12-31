@@ -113,3 +113,15 @@ class Levels(unittest.TestCase):
         job["reservoirs"][1]["capacity_m3"] = 12.5e-6
         with self.assertRaisesRegex(ValueError,"overflow"):
             line_cycle.solve(**job)
+
+    def test_right_plug_order(self):
+        job = case()
+        # From the right feed 0.25 mL at 290 K, then 0.25 mL at 280 K.
+        # Drain 0.25 mL at that same end. The last parcel must exit first.
+        first = command(0,1000,.25,(False,True))
+        second = dict(first,feed_K=[305,280])
+        third = command(0,-1000,.25,(False,True))
+        job.update(liquid_m3=[0,1.25e-6],commands=[first,second,third],h_W_m2K=[0]*3)
+        a,b,c = line_cycle.solve(**job)["steps"]
+        self.assertAlmostEqual(c["advected_J"],-280,11)
+        self.assertAlmostEqual(b["segments"][2]["liquid_K"],(280+290+4*301)/6,10)
