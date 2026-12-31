@@ -212,3 +212,52 @@ system_error_J 计泵功加静压功及固体热输入，减外排与气体、�
 Synthetic example / 合成例：left initial head / 左端初压 103992 Pa,
 liner heating / 回热 4.28414 mJ, rejected / 外排 1.37193 mJ,
 maximum absolute system_error_J / 系统残差最大绝对值 8.74e−12 J (rounded up / 向上取整).
+
+## Finite gas lines and individual jacket temperatures / 有限气阻和逐支气温
+
+```sh
+# Same installed environment and tests path as above / 同上
+python -c 'from test_manifold_vents import *; print(json.dumps(finite()))' > finite.json
+python -m os_physics.parallel_cycle finite.json > result.json
+python -m unittest test_manifold_vents
+```
+
+With gas_bypass enabled, optionally supply manifold.vents in branch order. Each entry describes
+a permanent positive clearance_m3, initial absolute gas_Pa, gas_K and conductance_J_K_s_Pa.
+When both pickups are wet these plenums are sealed. When one pickup is exposed,
+each gas space expands by its branch gas_m3 and exchanges ideal gas with the exposed tank,
+even with liquid valves closed. The signed rate of nR into a plenum equals conductance
+times tank minus plenum pressure. Enthalpy travels with the donor temperature,
+γ T/(γ−1) per unit nR. Use for linear restrictions at modest pressure differences
+with negligible gas inertia, well mixed gas in each cavity and adiabatic jacket gas walls.
+Two simultaneously exposed tanks are unsupported.
+
+设 gas_bypass 后可按支路顺序给 manifold.vents。各支给固定正余隙 clearance_m3、
+初始绝压 gas_Pa、气温 gas_K 和正气导 conductance_J_K_s_Pa。双湿口时各余隙密封。
+单侧露口后，各支气体体积为余隙加 gas_m3，液阀关闭仍与露口箱交换气体。
+流入支路的 nR 速率为气导乘箱与支路压差，焓按上游温度及上述公式输送。
+限小压差线性节流、忽略气路惯性、各腔内均匀、夹套气壁绝热。双侧同时露口拒算。
+
+For this option every command specifies vent_mode during exposure. Use drain for checks
+allowing liquid to leave each jacket toward the submerged end, refill for the opposite
+direction or hold for liquid isolation. Full jackets in refill discharge directly against
+exposed tank pressure. The float still limits spill and waits for the last front.
+These directed valves exclude crossflow between jackets. The solver finds the conducting
+legs at shared header pressure, uses each front history for wet heat transfer and reports
+share as a stroke volume fraction. The previous bypass remains available by omitting
+vents and vent_mode. During exposure gas_network.stored_J, gas_nR_in_J_K and piston_work_in_J
+list both tanks then each branch. vent_enthalpy_in_J lists signed branch imports.
+The vent field in each branch holds the updated gas state for restart.
+
+此选项要求每条指令给露口期间的 vent_mode。drain 只许夹套排至湿端，refill 反向，
+hold 关闭液路。回灌时满支直接对露口箱气压排液。浮阀仍限制溢流并等待末支充满。
+定向止回排除了支间对流。按共用集管压力求开通支路，逐支按液面历程算湿壁换热，
+share 为本步流量体积分数。省略 vents 和 vent_mode 可复算原模型。露口期间
+gas_network 中的储能、nR 与活塞功先列双箱再列各支，vent_enthalpy_in_J 逐支列净输入焓。
+支路 vent 保留续算气态。
+
+Synthetic / 合成例：exposure, first fill, float and restart / 露口、首支充满、浮阀、复位
+9.643, 219.144, 235.884, 278.365 ms. At 0.2 s / 0.2 秒时支路气温 289.773, 309.135 K.
+Pump work / 泵功 7.82475 mJ. Independent check / 独立解析校核：rigid adiabatic donor /
+刚性绝热供气腔 p/p₀ = (n/n₀)^γ. These checks do not establish time convergence /
+时间步误差仍须另查 #2714、#2698。
