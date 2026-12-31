@@ -212,6 +212,44 @@ class QuadraticContact(unittest.TestCase):
             self.assertAlmostEqual(row["resultants"][i]["cumulative_slip_work_J"],
                                    prior + row["resultants"][i]["slip_work_J"], 14)
 
+    def test_barrel_interception(self):
+        job = examples.load("lens_seat")
+        job.update(shape=[3,6,1], seat_bands=2, order=2)
+        job["thermal"].update(order=2, times_s=[0,1], sources={})
+        job["refraction"]["quadratic"] = True
+        job["seat"]["moves_m"] = [[5e-6,0,1e-6]]
+        job["seat"]["barrel"] = dict(height_m=.006, layers=1, conductivity_W_mK=15.,
+            radial_bands=1, sector_splits=1, capacity_J_m3K=2e6, initial_K=300.,
+            conductance_W_m2K=500., material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+        dark = solve(job)
+        stage = dict(source="synthetic", pitch_m=[.005,.0002], pixel_W=[[[.4,.2]]])
+        spec = dict(stage=stage, port=0, frame="cell", origin_m=[.0105,.0009,-.01],
+                    targets=dict(barrel_base=.75), max_hits=2)
+        job["thermal"]["sources"]["beam"] = dict(solid_stop=spec)
+        first = solve(job)
+        self.assertNotEqual(first["surfaces"]["front"]["sag_rms_m"],
+                            dark["surfaces"]["front"]["sag_rms_m"])
+        self.assertNotEqual(first["refraction"]["displaced"][0]["path"]["optical_path_m"],
+                            dark["refraction"]["displaced"][0]["path"]["optical_path_m"])
+        spec["geometry"] = "previous"
+        with self.assertRaisesRegex(ValueError, "same mesh"):
+            solve(job)
+        second = solve(dict(job, remesh_from=first))
+        z = []
+        for result in (first, second):
+            report = result["case"]["metadata"]["solid_stops"]["beam"]
+            self.assertAlmostEqual(report["escaped_W"], .3)
+            self.assertAlmostEqual(sum(report["absorbed_W"]), .3)
+            self.assertEqual(report["unresolved_W"], 0.)
+            row = result["contact"]["history"][0]
+            self.assertAlmostEqual(row["input_W"]-sum(row["slip_work_J"]), .3, 12)
+            self.assertAlmostEqual(row["imbalance_J"], 0., 12)
+            z.append(report["paths"][0]["hits"][0]["point_m"][2])
+        # A fixed vertical ray intersects a translated plane at a new height.
+        normal = first["case"]["metadata"]["solid_stops"]["beam"]["paths"][0]["hits"][0]["direction"]
+        n = np.array(normal)-[0,0,1]
+        self.assertAlmostEqual(z[1]-z[0], n @ job["seat"]["moves_m"][0]/n[2], 12)
+
     def test_barrel_sectors(self):
         job = examples.load("lens_seat")
         job["shape"] = [2,6,1]

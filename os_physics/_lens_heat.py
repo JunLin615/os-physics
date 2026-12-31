@@ -71,6 +71,36 @@ def evaluate(case, patches, *, sources, baths, order=1, **options):
     return motion, fields
 
 
+def _intercept(solid, surfaces, previous, *, stage, port, targets, origin_m, frame,
+               max_hits, samples=1, geometry="reference"):
+    """Deposit one grid port on opaque facets at the beginning of a run."""
+    from .instrument import solid_stop
+
+    if (frame != solid["frame"] or geometry not in ("reference", "previous")
+            or not isinstance(targets, dict) or not targets
+            or not isinstance(stage.get("source"), str) or not stage["source"].strip()):
+        raise ValueError("check solid_stop frame, geometry, targets and grid source")
+    moved = None
+    if geometry == "previous":
+        if previous is None or any(previous["case"]["structure"][key] != solid[key]
+                                   for key in ("nodes_m", "tetrahedra", "material_ids")):
+            raise ValueError("previous geometry needs remesh_from on the same mesh")
+        moved = previous["contact"]["history"][-1]["structure"]["displacement_m"]
+    faces, absorption, names = [], [], []
+    for patch, value in targets.items():
+        if patch not in surfaces or type(value) not in (int, float) or not 0 <= value <= 1:
+            raise ValueError("give named opaque patches and absorptances in [0,1]")
+        ids = surfaces[patch].tolist()
+        faces.extend(ids)
+        absorption.extend([value]*len(ids))
+        names.extend([patch]*len(ids))
+    stop = solid_stop(stage, port, nodes_m=solid["nodes_m"], faces=faces,
+                      absorptance=absorption, origin_m=origin_m, frame=frame,
+                      max_hits=max_hits, samples=samples, displacement_m=moved)
+    stop.update(geometry=geometry, faces=faces, patches=names)
+    return stop
+
+
 def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fraction,
               barrel=None, sleeve=None, flange=None, *, remesh_from=None):
     """P1 or P2 lens in a separate elastic guide, moving rear seat and bath."""
@@ -123,7 +153,18 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         surfaces["barrel_contact"] = np.asarray(params["patches"][0]["other"])
     power = np.zeros(len(x))
     fluxes = []
-    for spec in sources.values():
+    stops = {}
+    for name, spec in sources.items():
+        if set(spec) == {"solid_stop"}:
+            report = _intercept(params["structure"], surfaces, remesh_from, **spec["solid_stop"])
+            stops[name] = report
+            for flux in report["fluxes"]:
+                fluxes.append(flux)
+                ids = flux["faces"][0]
+                a, b, c = x[ids]
+                watts = np.linalg.norm(np.cross(b-a,c-a))/2*flux["inward_W_m2"]
+                power[ids] += watts/3
+            continue
         if (set(spec) != {"patch", "power_W", "source"} or spec["patch"] not in surfaces
                 or not 0 <= spec["power_W"] < np.inf or not isinstance(spec["source"], str)
                 or not spec["source"].strip()):
@@ -169,6 +210,10 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         heat["fluxes"] = fluxes
         params["relaxation"] = 1.
     resolved = dict(kind="surface_contact", **params, metadata=dict(sources=sources))
+    if stops:
+        from copy import deepcopy
+        resolved["metadata"]["sources"] = deepcopy(sources)
+        resolved["metadata"]["solid_stops"] = stops
     ledger = None
     if remesh_from is not None:
         from .quadratic_remesh import transfer
