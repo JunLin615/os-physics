@@ -3522,6 +3522,31 @@ with tests/test_partition_radial.py.
 非共面，保留和丢失面积按旧面计，mapped_m2 和场均值按新面计。若要
 跟踪原始材料残片则不指定中心。
 
+### Audit a partner change / 核查改形换伴
+
+At the first continued contact step, read `skin_transfer[body].routes`.
+Each old/new triple identifies source face, partner body and partner
+face. Old uses the stored anchor if present. New uses the receiving
+contact search. A null new source face means lost source coverage,
+while a null partner on a retained face means no current hit. Rows sum
+donor reference area, tracked wear and slip, and historical source and
+target heat shares. The target share belongs to the old interaction.
+These amounts follow the source and are never applied again as fresh
+heat. Carried and discarded spring energies partition the donor state
+before relaxation and projection. A new partner starts without the
+unrelated spring. With unchanged source reference triangles and no
+chart mapping, refine old panels against the new partners directly.
+A subdivided parent contributes its quadrature mean, so subpanel
+gradients can be smoothed. Panel count may grow. See tests/test_partition_routes.py.
+
+续算首步的 skin_transfer 分实体列出 routes。新旧三元组依次为源面、
+伙伴实体和伙伴面，旧侧优先取存储锚点，新侧按接触搜索。新源面为空表示
+源面覆盖丢失；源面尚在而伙伴为空表示当前未命中。各行累加旧参考面积、
+已跟踪的磨损、滑功和两侧历史热量。旧伙伴热份额随源面记账，不向新伙伴
+重复加热。弛豫和投影前的旧切簧能分保留与丢失，换伴后不挪用旧切簧。源参考三角
+未变且未用投影图时按新伙伴直接细分原面板。细分按父片积分均值分配，
+可能平滑片内梯度，面板数量会增加。
+
 ### Sensitivity across edits / 改形前后灵敏度
 
 Run `python -m os_physics.partition_response response.json` or

@@ -128,7 +128,7 @@ def _dormant_site(anchor, original, revised, missing_ok=False):
 
 
 def _mixed(source, old, new, memory, original, revised, before, after, search, time,
-           updated, keep, rows, edit, receiver_rows=None):
+           updated, keep, rows, edit, receiver_rows=None, paths=None):
     a, b = [[s for s in contact["samples"] if s["source"] == source] for contact in (old,new)]
     laws, next_laws = [{k:v["friction"] for k,v in table.get(source,{}).items() if "friction" in v}
                        for table in (search,updated)]
@@ -206,6 +206,8 @@ def _mixed(source, old, new, memory, original, revised, before, after, search, t
             elastic += received[i]*decay[i]*(anchor["elastic_m"] @ _axes(before[target],anchor["face"]))
             weights[j] += received[i]
             carried[i] += area
+            if paths is not None:
+                paths.add((i,j))
         if active:
             unseeded += max(0.,area_b[j]-weights[j])
             face, shape = s["target_face"],s["target_shape"]
