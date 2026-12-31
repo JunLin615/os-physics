@@ -278,13 +278,29 @@ def _align(layer, ports, branches, flow_times_s):
                                        stage_index=(np.searchsorted(stage, times[1:])-1).tolist())
 
 
-def _tanks(specs, ports, count):
+def _tanks(specs, ports, branches, count):
     if not isinstance(specs, dict):
-        raise ValueError("give return_tanks keyed by closed gauge port")
+        raise ValueError("give return_tanks keyed by closed circuit node")
+    if not specs:
+        return {}
+    # Pressure references and thermal storage are independent. solve() still
+    # enforces one gauge and no external reservoirs per closed component.
+    neighbors = {}
+    for branch in branches:
+        a, b = branch["a"], branch["b"]
+        neighbors.setdefault(a, set()).add(b)
+        neighbors.setdefault(b, set()).add(a)
+    pending = [n for n, port in ports.items() if "temperature_K" not in port and n in neighbors]
+    closed = set(pending)
+    while pending:
+        for node in neighbors[pending.pop()]:
+            if node not in closed:
+                pending.append(node)
+                closed.add(node)
     tanks = {}
     for name, spec in specs.items():
-        if name not in ports or "temperature_K" in ports[name]:
-            raise ValueError("connect each return tank at a closed gauge port")
+        if name not in closed:
+            raise ValueError("connect each tank to a branch node in a closed gauge circuit")
         if not isinstance(spec, dict) or set(spec) not in (
                 {"capacity_J_K", "initial_K"},
                 {"capacity_J_K", "initial_K", "bath_K", "conductance_W_K"}):
@@ -299,7 +315,7 @@ def _tanks(specs, ports, count):
 
 
 def _feed_tanks(tanks, streams):
-    # Break the thermal loop at the tank only. Keep the hydraulic gauge and
+    # Break the thermal loop at each tank. Keep the hydraulic gauge and
     # its closed-component continuity constraint in solve().
     for stream in streams:
         for side, node in enumerate(stream["junctions"]):
@@ -316,9 +332,11 @@ def _tank_history(name, tank, network, rows, steps):
     old = previous_target = initial
     for j, (row, dt) in enumerate(zip(rows, steps)):
         returning = []
-        for branch, stream in zip(network, row["coolant_streams"]):
+        feeds = []
+        for i, (branch, stream) in enumerate(zip(network, row["coolant_streams"])):
             downstream = branch["a" if stream.get("reverse") else "b"]
             if downstream == name and stream["capacity_rate_W_K"]:
+                feeds.append(i)
                 returning.append((stream["capacity_rate_W_K"], stream["outlet_K"]))
         rate = fsum(w for w, _ in returning)
         enthalpy = fsum(w*t for w, t in returning)
@@ -329,7 +347,7 @@ def _tank_history(name, tank, network, rows, steps):
         storage = capacity*(t-old)
         cooling = dt*ua*(t-bath)
         gain = dt*fsum(w*(temp-t) for w, temp in returning)
-        records.append(dict(supply_K=t, target_K=float(target),
+        records.append(dict(supply_K=t, target_K=float(target), return_branches=feeds,
                             return_K=enthalpy/rate if rate else None,
                             capacity_rate_W_K=rate, storage_J=storage,
                             bath_out_J=float(cooling), return_gain_J=float(gain),
@@ -341,7 +359,11 @@ def _tank_history(name, tank, network, rows, steps):
 def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
            max_iterations=30, relaxation=1., initial_flow_m3_s=None, flow_times_s=None,
            return_tanks=None):
-    """Iterate the complete wall history against branch temperature tables."""
+    """Iterate the complete wall history against branch temperature tables.
+
+    Optional return_tanks maps closed-circuit node names to well-mixed
+    stores. Several tanks can share one circuit and its single pressure gauge.
+    """
     from . import layer_contact
 
     if (not 0 < tolerance_K < np.inf or type(max_iterations) is not int or max_iterations < 1
@@ -356,7 +378,7 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
     if flow_times_s is not None:
         layer, ports, branches, timing = _align(layer, ports, branches, flow_times_s)
     dt = np.diff(timing.get("times_s", layer["thermal"]["times_s"]))
-    tanks = _tanks({} if return_tanks is None else return_tanks, ports, len(dt))
+    tanks = _tanks({} if return_tanks is None else return_tanks, ports, branches, len(dt))
     settings = dict(intervals=len(dt),initial_flow_m3_s=initial_flow_m3_s)
     if any(branch.get("inertance_Pa_s2_m3") for branch in branches):
         settings["dt_s"] = dt.tolist()
