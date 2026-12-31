@@ -310,6 +310,60 @@
         "tetrahedra": "steps/coupon/case/case/structure/tetrahedra",
         "cell_stress_Pa": "steps/coupon/fields/fields/structure/stress_Pa"
       }
+    },
+    {
+      "name": "series",
+      "case": {
+        "kind": "transfer",
+        "operation": "surface_history",
+        "frame": "bench",
+        "source": "Illuminated face relative to support",
+        "mesh_frame": null,
+        "nodes_m": null,
+        "triangles": null,
+        "points_m": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0.01,
+            0,
+            0
+          ],
+          [
+            0,
+            0.01,
+            0
+          ],
+          [
+            0.001,
+            0,
+            0
+          ],
+          [
+            0.01,
+            0.01,
+            0
+          ]
+        ],
+        "tetrahedra": null,
+        "times_s": null,
+        "history_K": null,
+        "snapshots": null,
+        "datum_nodes": null
+      },
+      "bind": {
+        "mesh_frame": "steps/coupon/case/case/structure/frame",
+        "nodes_m": "steps/coupon/case/case/structure/nodes_m",
+        "triangles": "steps/coupon/case/case/triangles",
+        "tetrahedra": "steps/coupon/case/case/structure/tetrahedra",
+        "times_s": "steps/coupon/fields/fields/times_s",
+        "history_K": "steps/coupon/fields/fields/history_K",
+        "snapshots": "steps/coupon/fields/fields/snapshots",
+        "datum_nodes": "steps/mesh/fields/node_sets/loaded face"
+      }
     }
   ]
 }
