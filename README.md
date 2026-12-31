@@ -2086,3 +2086,28 @@ refine 的总平均。正收益须有实耗记录。阈值按每秒给出，原 
 含失败项，不含选点和写盘，复用不搬计时。负载和首次导入会影响顺序。
 合成双网格测试给左右区间相同收益、单项均耗 5 和 1 秒，优先右区间，
 每秒得分 1.5。计时为测试注入值，非性能基准。
+
+### Compare archived meshes / 复核不同网格的存档场
+
+Use the same bracket_frontier study for both shards. Set meshes to
+`{"coarse":{},"other":{"shape":[8,2]}}`. Capture result/case/structure/nodes_m,
+result/case/structure/tetrahedra and result/fields/temperature_K in each.
+With global intervals [0,1) and [1,2) run
+
+```sh
+python -m os_physics.mesh_review left.db right.db --indices 0 1 --field result/fields/temperature_K --unit K --frame fixture
+```
+
+Use mesh_review.compare with the same arguments in Python. P1 scalar
+or vector values interpolate on the supplied tetrahedra in each direction.
+Inspect unmapped node indices, maximum Euclidean difference and signed
+target minus interpolated components. The mean weights mapped nodes
+equally. Require conforming, nonoverlapping cells in a shared reference
+frame and common units. Caller verifies these assumptions and that mesh
+edits preserve loads. Both fields must fit in memory. No extrapolation,
+continuum bound or guarantee of identical interiors.
+
+沿用支架批算，增加上述两网格，存参考节点、四面体和节点温度三个列表。
+同一设计工况参数在两片按公共坐标双向一次插值。调用者核实坐标、
+单位、载荷和网格相容性。节点均权，给覆盖缺口、峰值位置和有符号差，
+不外推，不证明内部一致或连续误差界。两场同时载入内存。
