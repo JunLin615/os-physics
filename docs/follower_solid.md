@@ -726,3 +726,33 @@ skin_history 保存改形前末态，下一段先按该位置传递，再施加�
 取零，整表省略为保持起点，差分计算速度。位移速度相对基座，当前位置、
 绝对速度、动能动量含基座运动，不含大转动。合成半面积切除保留 0.5 mJ，
 再滑 0.1 mm 耗散 0.5 mJ，换座则切簧重置。
+
+### Partition relaxation / 分材松弛
+
+With material memory and density enabled, set
+`advance.follower.relaxation_laws={"A":{"fraction":0.75,"tau_s":0.5}}`.
+For material A supply six memory.internal entries viscous_xx, viscous_yy,
+viscous_zz, viscous_xy, viscous_yz, viscous_zx in engineering strain,
+one per local cell, plus scalar values for fill. Repeat laws each dynamic
+interval. Omitting a law gives instantaneous elasticity and freezes its memory.
+The instantaneous isotropic stiffness D splits into fraction b in a Maxwell
+branch and 1−b in parallel. For total strain less thermal and eigenstrain e,
+backward Euler gives z' = z + (1−r)(e−z), r = τ/(τ+Δt), stress
+D[(1−b)e + br(e−z)]. This condensed tangent enters equilibrium, including
+thermal loads. Only accepted substeps commit z. The heat solve iterates
+with full dashpot dissipation using endpoint stress, lagging its derivative.
+
+Read contact_steps[].constitutive in global cell order. Per cell before_J
+plus strain_work_J equals elastic_J plus dissipated_J plus backward_euler_J.
+The last term is algorithmic loss, excluded from heat. Work uses changes
+in e. This is a local constitutive balance, excluding inertial discretization,
+work of supports, remap jumps and reversible thermoelastic heating.
+See tests/test_partition_relax.py for a constrained hold and one free DOF.
+
+启用密度与记忆后按上例逐区间声明材料的单支 Maxwell 松弛，省略则用
+瞬时弹性并冻结该记忆。六个工程黏应变按各材料单元序给数组，填充值
+为标量。瞬时各向同性刚度按比例分成松弛支与并联支。凝聚切线含热载，
+子步收敛后才写回。末态黏性耗散全量入热，迭代时滞后其导数。按全局
+单元顺序查 constitutive，初储能加扣除热应变和预应变后的应变功等于
+末储能、黏耗和后向欧拉离散损失之和。离散损失不入热。此局部账不含
+惯性离散、基座功、重映射跳变与可逆热弹耦合。
