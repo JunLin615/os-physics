@@ -1580,3 +1580,28 @@ locate pressure transitions within a step.
 时长单列，摩擦生热不计入导热。未定位步内压力变化，须查子步和转动扫描。
 test_site_dose 将上盖定在 301 K，垫面 300 K，覆盖 1 秒。100 kPa 下为
 2020 J/m²，撤预压后受压时长为零，仍有 20 J/m²。
+
+### Share a budget across designs / 跨设计分配预算
+
+```sh
+python -m os_physics.frontier_store start rounds.db input.json --source synthetic --revision demo --interleave --budget 4
+python -m os_physics.frontier_store reuse next.db rounds.db left.db --retry
+python -m os_physics.frontier_store screen next.db --provisional
+python -m os_physics.frontier_store resume next.db --revision demo
+```
+
+Use input.json and left.db from the split example. With advance(interleave=True)
+visit each design at the same load and parameter point before advancing.
+Page by arrival. Use each row's global index for recovery. reuse(path, parts,
+retry=True) copies committed summaries to a new interleaved file, including
+from unfinished shards. Equal duplicates count once. Conflicts abort publication.
+Retry leaves errors and null readings out of the copy for subsequent resume.
+Keep originals for comparison. Use identical ordered jobs, provenance and
+recorded environments. Legacy files without environments can still resume
+separately. Use one writer per file and finish writes before copying.
+
+沿用分片示例的输入和左分片。交错库按同一工况与参数轮流计算各设计，
+按写入顺序分页，恢复用行内全局序号。reuse 将已提交摘要复制到新交错库，
+可含未完成分片。相同项去重，冲突拒绝发布。--retry 跳过出错或缺测记录，
+续算时重试，原库保留对照。输入顺序、来源、版本和记录环境须相同，
+未记录环境的旧库另行续算。各文件单写，复制前结束写入。

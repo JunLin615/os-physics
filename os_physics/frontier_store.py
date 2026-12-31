@@ -1,7 +1,8 @@
 """Transactional, single-writer storage for indexed design studies."""
 from contextlib import closing
 from hashlib import sha256
-from itertools import zip_longest
+from heapq import merge as merge_sorted
+from itertools import groupby
 import json
 from pathlib import Path
 import sqlite3
@@ -35,12 +36,12 @@ def _header(db):
     if _digest(raw) != key:
         raise ValueError("study checksum mismatch")
     data = json.loads(raw)
-    if data["format"] != "os-physics/frontier-1" or not 0 <= count <= data["total"]:
+    if data["format"] not in ("os-physics/frontier-1","os-physics/frontier-2") or not 0 <= count <= data["total"]:
         raise ValueError("invalid frontier journal")
     return data, key, count
 
 
-def advance(path, *, source, revision, resume=False, budget=None, shard=None, **job):
+def advance(path, *, source, revision, resume=False, budget=None, shard=None, interleave=False, **job):
     """Commit at most budget additional evaluations, including failed solves."""
     if not all(isinstance(s,str) and s.strip() for s in (source,revision)):
         raise ValueError("provide source and revision")
@@ -49,12 +50,16 @@ def advance(path, *, source, revision, resume=False, budget=None, shard=None, **
     grid = _Grid(**job)
     start, end = 0, grid.size
     extra = {}
+    if interleave:
+        if shard is not None:
+            raise ValueError("interleave requires an unsharded target")
+        extra["interleave"] = True
     if shard is not None:
         start,end = shard
         if type(start) is not int or type(end) is not int or not 0 <= start < end <= grid.size:
             raise ValueError("give a nonempty half-open shard within the study")
         extra["shard"] = [start,end]
-    raw = _dump(dict(format="os-physics/frontier-1", source=source, revision=revision,
+    raw = _dump(dict(format="os-physics/frontier-2" if interleave else "os-physics/frontier-1", source=source, revision=revision,
                      job=job, total=end-start, environment=_environment(), **extra))
     key = _digest(raw)
     if not resume:
@@ -66,6 +71,10 @@ def advance(path, *, source, revision, resume=False, budget=None, shard=None, **
                 db.execute("CREATE TABLE study (description TEXT, digest TEXT, completed INTEGER)")
                 db.execute("INSERT INTO study VALUES (?,?,0)", (raw,key))
                 db.execute("CREATE TABLE samples (idx INTEGER PRIMARY KEY, result TEXT, digest TEXT)")
+                if interleave:
+                    db.execute("CREATE TABLE cursor (step INTEGER)")
+                    db.execute("INSERT INTO cursor VALUES (0)")
+                    db.execute("CREATE TABLE arrival (pos INTEGER PRIMARY KEY, idx INTEGER UNIQUE)")
         data, saved, count = _header(db)
         if "environment" not in data:
             legacy = json.loads(raw)
@@ -76,23 +85,95 @@ def advance(path, *, source, revision, resume=False, budget=None, shard=None, **
         if saved != key:
             raise ValueError("study, order, source or revision changed")
         stop = end-start if budget is None else min(end-start,count+budget)
+        order = _pending(db,grid) if interleave else enumerate(range(count,stop))
         for i in range(count,stop):
-            j = start+i
+            step,slot = next(order)
+            j = start+slot
             row = _dump(dict(index=j, **grid.point(j), result=grid.evaluate(j)))
             with db:
-                db.execute("INSERT INTO samples VALUES (?,?,?)",(i,row,_digest(key+row)))
+                if interleave:
+                    db.execute("UPDATE cursor SET step=?", (step+1,))
+                    db.execute("INSERT INTO arrival VALUES (?,?)",(i,slot))
+                db.execute("INSERT INTO samples VALUES (?,?,?)",(slot,row,_digest(key+row)))
                 db.execute("UPDATE study SET completed=?", (i+1,))
         return dict(completed=stop, added=stop-count, total=end-start, **extra)
 
 
-def _rows(db, key, start, end):
-    records = db.execute("SELECT idx,result,digest FROM samples WHERE idx>=? AND idx<? ORDER BY idx",
-                         (start,end))
-    for i in range(start,end):
-        item = next(records,None)
-        if not item or item[0] != i or _digest(key+item[1]) != item[2]:
-            raise ValueError(f"missing sample or checksum mismatch at {i}")
-        yield json.loads(item[1])
+def _pending(db,grid):
+    # Resume from the earliest unfinished round. Reused shards can leave holes.
+    stride = grid.size // len(grid.designs)
+    start, = db.execute("SELECT step FROM cursor").fetchone()
+    for step in range(start,grid.size):
+        r,design = divmod(step,len(grid.designs))
+        i = design*stride+r
+        if not db.execute("SELECT 1 FROM samples WHERE idx=?",(i,)).fetchone():
+            yield step,i
+
+
+def reuse(path, parts, *, retry=False):
+    """Seed a fresh interleaved run with compatible committed subsets."""
+    import os
+    from tempfile import TemporaryDirectory
+
+    if not parts or isinstance(parts,(str,bytes)):
+        raise ValueError("provide input journals")
+    target = Path(path).resolve()
+    with _open(parts[0]) as db:
+        data,_,_ = _header(db)
+    grid = _Grid(**data["job"])
+    count = skipped = 0
+    with TemporaryDirectory(dir=target.parent) as root:
+        tmp = Path(root)/"seed.sqlite"
+        advance(tmp,source=data["source"],revision=data["revision"],interleave=True,
+                budget=0,**data["job"])
+        with _open(tmp,True) as out, out:
+            base,dest,_ = _header(out)
+            for part in parts:
+                with _open(part) as db:
+                    info,key,n = _header(db)
+                    for name in ("source","revision","job","environment"):
+                        if _dump(info.get(name)) != _dump(base[name]):
+                            raise ValueError(f"journals differ in {name}")
+                    start,end = info.get("shard",[0,grid.size])
+                    if not 0 <= start < end <= grid.size or end-start != info["total"]:
+                        raise ValueError("invalid study interval")
+                    for pos,row in enumerate(_rows(db,key,0,n,arrival=info.get("interleave"))):
+                        i = row["index"]
+                        if (not start <= i < end or (not info.get("interleave") and i != start+pos)
+                                or row["select"] != grid.point(i)["select"]):
+                            raise ValueError("misaligned sample")
+                        if retry and ("error" in row["result"] or row["result"].get("missing")):
+                            skipped += 1
+                            continue
+                        raw = _dump(row)
+                        old = out.execute("SELECT result FROM samples WHERE idx=?",(i,)).fetchone()
+                        if old:
+                            if old[0] != raw:
+                                raise ValueError(f"conflicting results at {i}")
+                            continue
+                        out.execute("INSERT INTO samples VALUES (?,?,?)",(i,raw,_digest(dest+raw)))
+                        out.execute("INSERT INTO arrival VALUES (?,?)",(count,i))
+                        count += 1
+            out.execute("UPDATE study SET completed=?", (count,))
+        os.link(tmp,target)
+    return dict(completed=count,total=grid.size,skipped_records=skipped)
+
+
+def _rows(db, key, start, end, *, sparse=False, arrival=False):
+    query = ("SELECT pos,result,digest,s.idx FROM arrival JOIN samples s USING(idx) "
+             "WHERE pos>=? AND pos<? ORDER BY pos" if arrival else
+             "SELECT idx,result,digest,idx FROM samples WHERE idx>=? AND idx<? ORDER BY idx")
+    expected = start
+    for pos,raw,digest,idx in db.execute(query,(start,end)):
+        if (not sparse and pos != expected) or _digest(key+raw) != digest:
+            raise ValueError(f"missing sample or checksum mismatch at {expected}")
+        row = json.loads(raw)
+        if arrival and idx != row["index"]:
+            raise ValueError("misaligned arrival")
+        expected = pos+1
+        yield row
+    if not sparse and expected < end:
+        raise ValueError(f"missing sample or checksum mismatch at {expected}")
 
 
 def page(path, start=0, limit=100):
@@ -106,7 +187,7 @@ def page(path, start=0, limit=100):
         end = min(count,start+limit)
         return dict(source=data["source"], revision=data["revision"], completed=count,
                     environment=data.get("environment"), shard=data.get("shard"),
-                    total=data["total"], next=end, rows=list(_rows(db,key,start,end)))
+                    total=data["total"], next=end, rows=list(_rows(db,key,start,end,arrival=data.get("interleave"))))
 
 
 def merge(path, parts):
@@ -177,7 +258,7 @@ def recover(path, index, *, revision):
         raise ValueError("give a nonnegative index")
     with _open(path) as db:
         data,key,count = _header(db)
-        if "shard" in data or index >= count or revision != data["revision"]:
+        if "shard" in data or (index >= count and not data.get("interleave")) or revision != data["revision"]:
             raise ValueError("select a committed sample with matching revision")
         if "environment" in data and data["environment"] != _environment():
             raise ValueError("solver environment changed")
@@ -211,7 +292,7 @@ def screen(path, *, metrics=None, provisional=False):
                 raise ValueError("keep stored metric names, paths and units")
         grid = _Grid(**dict(job,metrics=metrics))
         reports = {}
-        offset = 0
+        offset = seen = 0
         width = grid.width // len(grid.meshes)
         for design in grid.designs:
             worst, witnesses = {}, {}
@@ -219,11 +300,14 @@ def screen(path, *, metrics=None, provisional=False):
             remaining = grid.width*len(grid.scenarios)
             for scenario in grid.scenarios:
                 # Synchronized cursors compare the same parameters on every mesh.
-                streams = [_rows(db,key,i,min(count,i+width))
+                streams = [_rows(db,key,i,i+width,sparse=True)
                            for i in range(offset,offset+grid.width,width)]
                 offset += grid.width
-                for peers in zip_longest(*streams):
-                    group = [item for item in peers if item is not None]
+                def parameter(item):
+                    return item["index"] % width
+                for _,peers in groupby(merge_sorted(*streams,key=parameter),parameter):
+                    group = list(peers)
+                    seen += len(group)
                     remaining -= len(group)
                     bad, unknown = [], []
                     counts["combinations"] += 1
@@ -250,7 +334,7 @@ def screen(path, *, metrics=None, provisional=False):
                             bad.append(dict(index=index,violations=violations))
                         if missing:
                             unknown.append(dict(index=index,missing=missing,error=result.get("error")))
-                    if bad and len(group) < len(peers):
+                    if bad and len(group) < len(grid.meshes):
                         counts["pending_violations"] = counts.get("pending_violations",0)+1
                         witnesses.setdefault("pending_violations",bad)
                     elif bad:
@@ -270,6 +354,8 @@ def screen(path, *, metrics=None, provisional=False):
                 row["pending_samples"] = remaining
             if not incomplete:
                 row["worst"] = worst
+        if seen != count:
+            raise ValueError("missing sample or checksum mismatch")
         result = _pareto(reports,metrics,grid.directions)
         if provisional:
             # Additional observations can only worsen each observed worst objective.
@@ -298,7 +384,7 @@ def resume(path, *, revision, budget=None):
     with _open(path) as db:
         data,_,_ = _header(db)
     return advance(path,source=data["source"],revision=revision,
-                   resume=True,budget=budget,shard=data.get("shard"),**data["job"])
+                   resume=True,budget=budget,shard=data.get("shard"),interleave=data.get("interleave",False),**data["job"])
 
 
 def paired(path, reference):
@@ -355,10 +441,11 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action",required=True)
-    for action in ("merge","start","resume","page","screen","recover","paired"):
+    for action in ("reuse","merge","start","resume","page","screen","recover","paired"):
         command = commands.add_parser(action)
         command.add_argument("path",help="local SQLite study")
         if action == "start":
+            command.add_argument("--interleave",action="store_true")
             command.add_argument("--shard",nargs=2,type=int,metavar=("START","END"))
             command.add_argument("input",help="frontier JSON or - for stdin")
             command.add_argument("--source",required=True)
@@ -366,7 +453,9 @@ def main():
             command.add_argument("--revision",required=True)
         if action in ("start","resume"):
             command.add_argument("--budget",type=int)
-        if action == "merge":
+        if action == "reuse":
+            command.add_argument("--retry",action="store_true")
+        if action in ("merge","reuse"):
             command.add_argument("parts",nargs="+")
         if action == "paired":
             command.add_argument("reference")
@@ -397,7 +486,7 @@ def main():
         else:
             if options.get("metrics"):
                 options["metrics"] = load(options["metrics"])
-            output = {"merge":merge,"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
+            output = {"reuse":reuse,"merge":merge,"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
         if fields:
             output = {key:read(output,key) for key in fields.split(",")}
         print(_dump(output))
