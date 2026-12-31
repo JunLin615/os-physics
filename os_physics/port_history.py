@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .shutters import Times, Schedule, schedule, Poses, PoseTimes, pose_schedule
+from .shutters import HeatSteps, heat_schedule, Times, Schedule, schedule, Poses, PoseTimes, pose_schedule
 from . import hot_etalon, port_cameras, project
 
 
@@ -266,7 +266,7 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
             if isinstance(arm.get("poses"),Poses):
                 return dict(arm,poses=arm["poses"].identity)
             return arm
-        key = _digest(["stream1" if stream else "pixel1",case,arm_key(reflected),
+        key = _digest(["stream1" if stream else "pixel1",hot_etalon.case_key(case),arm_key(reflected),
                        arm_key(transmitted),identity,calibration_rad_m,finite_axes,trials])
         if checkpoint is not None:
             saved = checkpoint["state"]
@@ -289,7 +289,9 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
             if not stop<=a<b<math.inf:
                 raise ValueError("give disjoint ordered shutters")
             stop = b
-    if not windows_s or stop>sum(s["dt_s"] for s in case["steps"]):
+    steps = case["steps"]
+    duration = steps.duration_s if isinstance(steps,HeatSteps) else sum(s["dt_s"] for s in steps)
+    if not windows_s or stop>duration:
         raise ValueError("shutters must fit the thermal history")
     state = dict(saved.get("reader",{}))
     read = _reader((reflected,transmitted),matrix,finite_axes,trials,state)
@@ -425,6 +427,7 @@ if __name__=="__main__":
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--pixels",type=Path)
     output.add_argument("--page",type=Path)
+    parser.add_argument("--heat-steps",type=Path)
     parser.add_argument("--schedule",type=Path)
     for arm in ("reflected","transmitted"):
         parser.add_argument("--"+arm+"-poses",type=Path)
@@ -448,6 +451,11 @@ if __name__=="__main__":
                     parser.error("use external poses with --page and omit inline poses")
                 lines = stack.enter_context(path.open(encoding="utf8"))
                 job[arm]["poses"] = stack.enter_context(pose_schedule(lines))
+        if args.heat_steps:
+            if "steps" in job["case"]:
+                parser.error("omit inline steps with --heat-steps")
+            lines = stack.enter_context(args.heat_steps.open(encoding="utf8"))
+            job["case"]["steps"] = stack.enter_context(heat_schedule(lines))
         if args.schedule:
             if not args.page or "windows_s" in job:
                 parser.error("use --schedule with --page and omit windows_s")

@@ -121,3 +121,44 @@ class PoseTimes:
 def pose_schedule(lines):
     with TemporaryFile() as data, TemporaryFile() as index:
         yield Poses(data,index,lines)
+
+
+class HeatSteps:
+    """Fixed-size records for a piecewise constant incident power history."""
+    def __init__(self, stream, lines):
+        self.stream = stream
+        digest = sha256()
+        self.size = 0
+        self.duration_s = 0.
+        for line in lines:
+            row = project.loads(line)
+            if not isinstance(row,dict) or set(row)-{"dt_s","power_factor"}:
+                raise ValueError("expect a thermal step")
+            dt,factor = row.get("dt_s"),row.get("power_factor",1.)
+            if (any(type(a) not in (int,float) or not isfinite(a) for a in (dt,factor))
+                    or factor<0 or not self.duration_s<self.duration_s+dt<float("inf")):
+                raise ValueError("give increasing times and nonnegative power factors")
+            data = _pair.pack(dt,factor)
+            stream.write(data)
+            digest.update(data)
+            self.size += 1
+            self.duration_s += dt
+        if not self.size:
+            raise ValueError("empty heat schedule")
+        self.identity = dict(heat_steps_f64le=digest.hexdigest())
+
+    def __len__(self):
+        return self.size
+
+    def __getitem__(self,i):
+        if not 0<=i<self.size:
+            raise IndexError(i)
+        self.stream.seek(i*_pair.size)
+        dt,factor = _pair.unpack(self.stream.read(_pair.size))
+        return dict(dt_s=dt,power_factor=factor)
+
+
+@contextmanager
+def heat_schedule(lines):
+    with TemporaryFile() as stream:
+        yield HeatSteps(stream,lines)
