@@ -365,6 +365,62 @@ def slice_field(path, index, field, *, start=0, limit=100):
                     environment=data.get("environment"),start=start,next=end,rows=rows)
 
 
+def recheck(path, index, *, revision, field=None):
+    """Compare a fresh solve in another runtime without updating the journal."""
+    from .project import _environment as runtime
+    from .study import read
+    import numpy as np
+
+    if type(index) is not int or index < 0 or not revision.strip():
+        raise ValueError("give a global index and current solver revision")
+    with _open(path) as db:
+        data,key,_ = _header(db)
+        if "shard" in data:
+            raise ValueError("merge shards before rechecking")
+        saved = next(_rows(db,key,index,index+1))
+    grid = _Grid(**data["job"])
+    point = grid.point(index)
+    if any(saved[k] != v for k,v in point.items()):
+        raise ValueError("archived selection no longer resolves to the same parameters")
+    result = grid.solve(index)
+    current = grid.summary(point,result["inputs"],result["fields"])
+    original = saved["result"]
+    deltas = {}
+    for name,spec in grid.metrics.items():
+        a = original.get("values",{}).get(name)
+        b = current["values"][name]
+        deltas[name] = dict(unit=spec["unit"],change=None if a is None or b is None else b-a)
+    report = dict(saved=saved,current=current,source=data["source"],changes=deltas,
+                  summary_equal=current==original,original_revision=data["revision"],
+                  revision=revision,original_environment=data.get("environment"),runtime=runtime())
+    if field is None:
+        return report
+    values = read(result["fields"],field)
+    page_data = slice_field(path,index,field)
+    if not isinstance(values,list) or len(values)!=page_data["total"]:
+        raise ValueError("field length changed")
+    comparison = dict(field=field,total=len(values),peak=None,
+                      original_runtime=page_data["field_runtime"])
+    while page_data["rows"]:
+        start,end = page_data["start"],page_data["next"]
+        a,b = np.asarray(page_data["rows"]),np.asarray(values[start:end])
+        if (a.shape != b.shape or a.dtype.kind not in "fiu" or b.dtype.kind not in "fiu"
+                or not np.isfinite(a).all() or not np.isfinite(b).all()):
+            raise ValueError("compare matching rectangular finite numeric arrays")
+        if a.size:
+            delta = np.abs(b.astype(float)-a.astype(float))
+            idx = np.unravel_index(np.argmax(delta),delta.shape)
+            peak = comparison["peak"]
+            if peak is None or delta[idx] > peak["absolute"]:
+                comparison["peak"] = dict(indices=[start+int(idx[0]),*map(int,idx[1:])],
+                                          original=a[idx].item(),current=b[idx].item(),
+                                          absolute=float(delta[idx]))
+        if end == len(values):
+            break
+        page_data = slice_field(path,index,field,start=end)
+    return dict(report,comparison=comparison)
+
+
 def screen(path, *, metrics=None, provisional=False):
     """Rank from disk, with optional new limits/goals on archived readings."""
     from .study import _pareto
@@ -531,7 +587,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action",required=True)
-    for action in ("partition","slice","reuse","merge","start","resume","page","screen","recover","paired"):
+    for action in ("recheck","partition","slice","reuse","merge","start","resume","page","screen","recover","paired"):
         command = commands.add_parser(action)
         command.add_argument("path",help="local SQLite study")
         if action == "start":
@@ -539,7 +595,7 @@ def main():
             command.add_argument("--shard",nargs=2,type=int,metavar=("START","END"))
             command.add_argument("input",help="frontier JSON or - for stdin")
             command.add_argument("--source",required=True)
-        if action in ("start","resume","recover"):
+        if action in ("start","resume","recover","recheck"):
             command.add_argument("--revision",required=True)
         if action in ("start","resume"):
             command.add_argument("--budget",type=int)
@@ -561,10 +617,13 @@ def main():
         if action == "screen":
             command.add_argument("--provisional",action="store_true")
             command.add_argument("--metrics",help="replacement metrics JSON or - for stdin")
+        if action == "recheck":
+            command.add_argument("index",type=int)
+            command.add_argument("--field")
         if action == "recover":
             command.add_argument("index",type=int)
             command.add_argument("--cache",action="store_true")
-        if action in ("partition","slice","page","screen","recover","paired"):
+        if action in ("recheck","partition","slice","page","screen","recover","paired"):
             command.add_argument("--fields",help="comma-separated output paths")
 
     def load(name):
@@ -583,7 +642,7 @@ def main():
         else:
             if options.get("metrics"):
                 options["metrics"] = load(options["metrics"])
-            output = {"partition":partition,"slice":slice_field,"reuse":reuse,"merge":merge,"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
+            output = {"recheck":recheck,"partition":partition,"slice":slice_field,"reuse":reuse,"merge":merge,"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
         if fields:
             output = {key:read(output,key) for key in fields.split(",")}
         print(_dump(output))
