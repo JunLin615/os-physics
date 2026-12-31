@@ -4421,3 +4421,31 @@ Related engineering guides / 相关工程说明
 [Concave wear surfaces · 凹面磨损](docs/geo119.md) ·
 [Multiple supports · 多面压紧](docs/dyn119.md) ·
 [Entrained gas · 管内夹气](docs/flow119.md)
+
+### Send the retained modes across a finite gap / 保留高阶模式穿过间隙
+
+~~~sh
+python benchmarks/pupil_train.py --returns --job > pupil.json
+jq '(.first,.following[].station)|=(.coherent_cells=true|.retain_modes=true)|.following[]|=(.modal_gap=.gap|del(.gap,.modal_gap.subcells))' pupil.json > modes.json
+python -m os_physics.pupil_train modes.json > modes.out
+python benchmarks/hot_paths.py > beam.json
+jq --slurpfile field modes.out 'del(.bundle)|.incident_wave={wave:$field[0].stations[-1].propagation,axes:[[0,1,0],[0,0,-1]],center_m:[0.012,0.0002,0.0031]}' beam.json > relay.json
+python -m os_physics.facet_paths relay.json > relay.out
+~~~
+
+In pupil_train use modal_gap in place of gap after a finite station with
+coherent_cells and retain_modes. The inverse basis gives the tangential
+field at each clipped triangle quadrature point. Each is a weighted point
+emitter for OS Photonics. Sum E and H before evaluating the normal Poynting
+flux. Cross-check quadrature by refining the input grid, especially for
+short gaps. The destination still samples the field at pixel centres.
+The example takes the wave **before** the last station and places it
+at the centre of a separate assembly's launch grid. This one-way relay
+preserves forward flux and transverse polarization ratios, dropping local
+ray tilt and longitudinal fields. No return heat to the upstream train.
+
+用 modal_gap 替换 gap，删去 subcells。各裁剪三角形积分点恢复切向场，
+逐点调用 Photonics 后先相加电磁场再求法向功流。短间隙需加密验证，
+接收仍为中心采样。示例选最后一站入射波，放入独立装配，保持正向功率
+与偏振比，忽略倾角与纵场，不回热至上游。合成末段 21.891835 mW，
+下游吸收 7.995282 mW，剩余功率分逃逸与截断。未作实测。

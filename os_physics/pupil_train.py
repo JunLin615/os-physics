@@ -117,6 +117,8 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
                 coefficients = pupil_heat.change_basis(samples,weights)
                 screen["cell_modes"].append(dict(pixel=[y,x],weights=weights,
                     facets=[[i,b] for _,_,i,b in rows],
+                    offset_nm=[((b@triangles[i]-origin_m)@np.asarray([u,v]).T*1e9).tolist()
+                               for _,_,i,b in rows],
                     xy=np.stack([coefficients.real,coefficients.imag],axis=-1).tolist()))
     else:
         screen = export.residual_aperture(hot,grid,**registration)
@@ -142,6 +144,51 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
     return dict(solution=result,screen=screen,audit=audit)
 
 
+
+def modal_gap(screen, *, source, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm):
+    """Reconstruct clipped quadrature sources and sum vector fields before flux."""
+    from os_photonics.finite_aperture import solve
+    from .pupil_heat import change_basis
+
+    if "cell_modes" not in screen:
+        raise ValueError("modal gap needs retained coherent cells")
+    plane = screen["plane"]
+    field = np.zeros((*shape,6),complex)
+    def unpack(pairs):
+        a = np.asarray(pairs,float)
+        return a[...,0]+1j*a[...,1]
+    def pack(a):
+        return np.stack([a.real,a.imag],axis=-1).tolist()
+
+    count = 0
+    for cell in screen["cell_modes"]:
+        weights = cell["weights"]
+        samples = change_basis(unpack(cell["xy"]),weights)
+        # Last slot is the masked part of the cell. Each sample already
+        # carries sqrt(area fraction), so apply just the other square root.
+        for offset,w,xy in zip(cell["offset_nm"],weights[:-1],samples[:-1],strict=True):
+            ex,ey = xy*np.sqrt(w)
+            if not (ex or ey):
+                continue
+            point = dict(plane,ex=[[pack(ex)]],ey=[[pack(ey)]])
+            wave = solve(source=source,plane=point,origin_nm=np.add(origin_nm,offset).tolist(),
+                         target_origin_nm=target_origin_nm,shape=shape,dx_nm=dx_nm,dy_nm=dy_nm,
+                         gap_nm=gap_nm,subcells=1)
+            values = [wave["plane"]["ex"],wave["plane"]["ey"],wave["ez_V_m"],
+                      *[wave["H_A_m"][k] for k in "xyz"]]
+            field += np.stack([unpack(v) for v in values],axis=-1)
+            count += 1
+    if not count:
+        raise ValueError("no illuminated quadrature sources")
+    ex,ey,ez,hx,hy,hz = np.moveaxis(field,-1,0)
+    flux = .5*(ex*hy.conj()-ey*hx.conj()).real
+    return dict(source=source,method="coherent_facet_quadrature",origin_nm=target_origin_nm,
+                output_z_nm=gap_nm,diagnostics=dict(emitters=count),
+                plane=dict(ex=pack(ex),ey=pack(ey),dx_nm=dx_nm,dy_nm=dy_nm,
+                           wavelength_nm=plane["wavelength_nm"],field_unit_v_m=1),
+                ez_V_m=pack(ez),H_A_m=dict(x=pack(hx),y=pack(hy),z=pack(hz)),
+                flux_z_W_m2=flux.tolist())
+
 def _pass(*, packet, source, plane, origin_nm, first, following, shared):
     """Reflect calibrated full cells, propagating tangential fields between stations."""
     from os_photonics.finite_aperture import solve as propagate
@@ -160,7 +207,13 @@ def _pass(*, packet, source, plane, origin_nm, first, following, shared):
         station = first
         if item is not None:
             station = item["station"]
-            wave = propagate(source=source,plane=plane,origin_nm=origin_nm,**item["gap"])
+            if "modal_gap" in item:
+                if "gap" in item:
+                    raise ValueError("choose one propagation method")
+                wave = modal_gap(stations[-1]["screen"],source=source,origin_nm=origin_nm,
+                                 **item["modal_gap"])
+            else:
+                wave = propagate(source=source,plane=plane,origin_nm=origin_nm,**item["gap"])
             plane,origin_nm = wave["plane"],wave["origin_nm"]
             flux = np.asarray(wave["flux_z_W_m2"])
         if flux.ndim!=2 or not np.all((flux>=0)&np.isfinite(flux)):
@@ -174,7 +227,9 @@ def _pass(*, packet, source, plane, origin_nm, first, following, shared):
                         shared=None if shared is None else shared[instance])
         if wave is not None:
             point.update(propagation=wave)
-            point["audit"]["gap_difference_W"] = float(stations[-1]["audit"].get("resolved_W",stations[-1]["audit"]["reflected_W"])-incident.sum())
+            audit = stations[-1]["audit"]
+            sent = audit["reflected_W"] if "modal_gap" in item else audit.get("resolved_W",audit["reflected_W"])
+            point["audit"]["gap_difference_W"] = float(sent-incident.sum())
         stations.append(point)
         plane = point["screen"]["plane"]
     return dict(source=source,stations=stations,plane=plane,origin_nm=origin_nm)
