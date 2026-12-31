@@ -184,3 +184,34 @@ axis_loss_W 为同一总量按全局轴拆分，各频率为独立工况。合�
 地面峰位移 100 微米，各垫 60% 耗功映射至各自 200 毫米方形底面，
 其余传给地面。顶面排出 24.238 mW，平均温升 2.525 mK。
 静态热弹板在 x 负侧夹持，有效材料与刚体惯量独立给定，温度不回改阻尼。
+
+## Acceleration and lift-off / 加减速和开离
+
+~~~sh
+os-physics --run-example stage_drive --fields positions/2/static/pads/Y/0,positions/2/natural_Hz
+~~~
+
+For each travel row give relative axis accelerations in acceleration_m_s2.
+Subtract the cumulative translation acceleration from gravity on each
+carriage and its attached masses. Explicit forces remain unchanged.
+Specify gap_z_m on a pad to carry only positive z normal force
+kz max(0, −gap_z_m − relative_z). Independent lateral guides remain
+bilateral. Resolve active sets from all engaged until the signs agree.
+A singular branch or cycle needs further analysis. Frequencies freeze
+the current contacts, with exact zero compression treated as open.
+These are independent quasi-static load snapshots. Do not combine with
+history or harmonic. No drive compliance, friction, impact or ramp dynamics.
+
+按 travel_m 每行给逐级相对轴加速度。各台及附属质量从重力加速度中
+减去累积平动加速度，指定力不变。给定 gap_z_m 时仅沿 +z 承压，
+横向独立导向仍双向。从全部接触开始按压缩符号重求，奇异或循环报错。
+频率冻结接触，零压缩算开离。独立准静态快照不能联用时程与谐响应，
+未计驱动柔度、摩擦、碰撞和变速瞬态。
+
+In the synthetic example the recessed Y pad carries 0.125 N at rest.
+At −3 and −4 m/s² on X and Y it opens by 0.299 µm. The three other
+pads carry 4.583, 2.219 and 3.198 N. The first mode is then 313.2 Hz.
+
+合成例 Y 台首垫低 1.5 µm，静止承载 0.125 N。两轴加速度为 −3、
+−4 m/s² 时开离 0.299 µm，其余三垫承载 4.583、2.219、3.198 N，
+此时首频 313.2 Hz。

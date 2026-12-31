@@ -165,7 +165,30 @@ def _engagement(spec, travel, rides):
                 shift_m=float((left+right)/2) if overlap else None)
 
 
-def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
+def _seat(K, F, stops):
+    """Solve and check each encountered branch of the normal spring law."""
+    active = frozenset(stops)
+    visited = set()
+    while active not in visited:
+        visited.add(active)
+        tangent, rhs = K.copy(), F.copy()
+        for key, (j, k, gap) in stops.items():
+            if key in active:
+                rhs -= k*gap*j
+            else:
+                tangent -= k*np.outer(j, j)
+        scale = np.sqrt(np.maximum(tangent.diagonal(), 0))
+        if not scale.min() or np.linalg.matrix_rank(tangent/scale[:, None]/scale) < len(F):
+            raise ValueError("singular guide after lift-off, check preload and restraint")
+        u = np.linalg.solve(tangent, rhs)
+        closed = frozenset(key for key, (j, k, gap) in stops.items() if j @ u + gap < 0)
+        if closed == active:
+            return tangent, rhs, u, len(visited)
+        active = closed
+    raise ValueError("guide contact branches cycled, equilibrium unresolved")
+
+
+def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, acceleration):
     n = len(stages)
     travel = _numbers(travel, (n,), "travel_m")
     offsets = [np.zeros(3)]
@@ -176,6 +199,9 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
     pads = []
     contacts = {}
     splits = {}
+    stops = {}
+    effective = []
+    carried = np.zeros(3)
     for i, stage in enumerate(stages):
         _spec(stage, {"name", "centre_m", "mass_kg", "inertia_kg_m2", "pads"},
               {"axis", "loads", "payloads"}, "stage")
@@ -187,6 +213,10 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
         if ("axis" in stage and abs(np.linalg.norm(axis)-1) > 1e-10
                 or "axis" not in stage and travel[i] != 0):
             raise ValueError(f"{name} needs a unit travel axis or zero travel")
+        if acceleration[i] and "axis" not in stage:
+            raise ValueError("acceleration requires stage axis")
+        carried += acceleration[i]*axis
+        effective.append(gravity-carried)
         offsets.append(offsets[-1] + travel[i]*axis)
         centres.append(_numbers(stage["centre_m"], (3,), "centre_m") + offsets[-1])
         mass = _numbers(stage["mass_kg"], (), "mass_kg")
@@ -195,7 +225,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
             raise ValueError(f"{name} needs positive mass and physical principal inertias")
         block = slice(6*i, 6*i+6)
         M[block, block] = np.diag(np.r_[[mass]*3, inertia])
-        F[6*i:6*i+3] = mass*gravity
+        F[6*i:6*i+3] = mass*effective[i]
 
     combined = []
     for i, stage in enumerate(stages):
@@ -214,7 +244,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
             J = _point(centres, i, point)
             M += mass*(J.T @ J)
             M[block, block] += np.diag(np.r_[np.zeros(3), inertia])
-            F += J.T @ (mass*gravity)
+            F += J.T @ (mass*effective[i])
             total += mass
             moment += mass*point
         combined.append(dict(mass_kg=float(total), centre_m=(moment/total).tolist()))
@@ -225,7 +255,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
         if not isinstance(stage["pads"], dict) or not stage["pads"]:
             raise ValueError("each stage needs named guide pads")
         for name, pad in stage["pads"].items():
-            _spec(pad, {"point_m", "stiffness_N_m"}, {"rides", "damping_Ns_m", "rail", "child_fraction"}, "pad")
+            _spec(pad, {"point_m", "stiffness_N_m"}, {"rides", "damping_Ns_m", "rail", "child_fraction", "gap_z_m"}, "pad")
             rides = pad.get("rides", "child")
             if rides not in ("child", "parent"):
                 raise ValueError("pad rides must be parent or child")
@@ -253,6 +283,14 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
                 raise ValueError("pad stiffness and damping must be nonnegative")
             k *= fraction
             c *= fraction
+            if "gap_z_m" in pad:
+                if harmonic or history is not None:
+                    raise ValueError("unilateral guides require static snapshots")
+                gap = float(_numbers(pad["gap_z_m"], (), "gap_z_m"))
+                if gap < 0 or (fraction and not k[2]):
+                    raise ValueError("use nonnegative gap and positive normal stiffness")
+                if fraction:
+                    stops[i, name] = J[2], k[2], gap
             K += J.T @ (k[:, None]*J)
             C += J.T @ (c[:, None]*J)
             pads.append((i, _name(name), point, J, k, c))
@@ -287,7 +325,10 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
                                               (chord @ chord)).tolist())
         return result
 
-    u = np.linalg.solve(K, F)
+    if stops:
+        K, F, u, iterations = _seat(K, F, stops)
+    else:
+        u = np.linalg.solve(K, F)
     frequencies = eigh(K, M, eigvals_only=True)
     if frequencies.min() <= 0:
         raise ValueError("nonpositive mode, check guide stiffness and scaling")
@@ -295,6 +336,12 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
     for i, key, p, J, k, c in pads:
         reactions[names[i]][key] = dict(point_m=p.tolist(), relative_m=(J @ u).tolist(),
                                         force_on_child_N=(-k*(J @ u)).tolist())
+        if (i, key) in stops:
+            j, stiffness, gap = stops[i, key]
+            separation = float(j @ u + gap)
+            row = reactions[names[i]][key]
+            row.update(signed_gap_m=separation, closed=separation < 0)
+            row["force_on_child_N"][2] = float(stiffness*max(0., -separation))
         if (i,key) in contacts:
             reactions[names[i]][key]["rail"] = contacts[i,key]
     result = dict(travel_m=travel.tolist(), centres_m=np.array(centres).tolist(),
@@ -305,18 +352,29 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
                   natural_Hz=(np.sqrt(frequencies)/(2*np.pi)).tolist(),
                   harmonic=[_harmonic(d, M, K, C, pads, readings, names, centres, offsets, splits)
                             for d in harmonic])
+    if stops:
+        result["contact_iterations"] = iterations
+    if acceleration.any():
+        result.update(acceleration_m_s2=acceleration.tolist(),
+                      effective_gravity_m_s2=np.asarray(effective).tolist())
     if history is not None:
         result["history"] = _history(history, M, K, C, pads, readings, names, centres, travel, frame, F)
     return result
 
 
-def solve(*, frame, stages, travel_m, gravity_m_s2, probes, sight=None, harmonic=(), history=None):
+def solve(*, frame, stages, travel_m, gravity_m_s2, probes, sight=None, harmonic=(), history=None,
+          acceleration_m_s2=None):
     """Compare settled positions, ordered from the grounded guide to the payload."""
     if not isinstance(stages, list) or not stages or not isinstance(probes, dict):
         raise ValueError("provide ordered stages and named probes")
     if not isinstance(travel_m, list) or not travel_m:
         raise ValueError("travel_m needs one or more rows")
     gravity = _numbers(gravity_m_s2, (3,), "gravity_m_s2")
-    rows = [_position(stages, row, gravity, probes, sight, harmonic, history, frame)
-            for row in travel_m]
+    shape = len(travel_m), len(stages)
+    acceleration = (np.zeros(shape) if acceleration_m_s2 is None else
+                    _numbers(acceleration_m_s2, shape, "acceleration_m_s2"))
+    if acceleration.any() and (history is not None or harmonic):
+        raise ValueError("travel acceleration requires static snapshots")
+    rows = [_position(stages, row, gravity, probes, sight, harmonic, history, frame, a)
+            for row, a in zip(travel_m, acceleration)]
     return dict(frame=_name(frame), order=[stage["name"] for stage in stages], positions=rows)
