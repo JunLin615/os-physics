@@ -154,10 +154,42 @@ def _drive(grid, vibration, source, spec):
     return dict(analysis=method, case=inputs, loads=loads)
 
 
+def _gauges(job, anchors, gauges):
+    """Integrate the P1 trace over the original tagged surface."""
+    fields = job["fields"]
+    xyz = np.asarray(job["case"]["structure"]["nodes_m"])
+    order = {node: i for i, node in enumerate(fields.get("observe", range(len(xyz))))}
+    data = {}
+    units = {"relative_m": "m", "relative_velocity_m_s": "m/s", "absolute_accel_m_s2": "m/s^2"}
+    for name, spec in gauges.items():
+        if not isinstance(spec, dict) or set(spec) != {"axis", "field", "selection"}:
+            raise ValueError(f"give axis, field and selection for {name}")
+        axis = np.asarray(spec["axis"], float)
+        key = spec["field"]
+        if (key not in units or axis.shape != (3,)
+                or not abs(np.linalg.norm(axis)-1) <= 1e-10):
+            raise ValueError(f"check field and unit axis of {name}")
+        selection = spec["selection"]
+        faces = np.asarray(anchors[selection]["triangles"])
+        a, b, c = xyz[faces].transpose(1, 0, 2)
+        areas = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+        if not set(anchors[selection]["nodes"]) <= order.keys():
+            raise ValueError(f"include {selection} in observe_groups")
+        weights = np.zeros(len(order))
+        for tri, area in zip(faces, areas):
+            for node in tri:
+                weights[order[node]] += area/3
+        weights /= areas.sum()
+        values = [float(weights @ (np.asarray(row) @ axis)) for row in fields[key]]
+        data[name] = dict(unit=units[key], times_s=fields["times_s"], values=values,
+                          frame=fields["frame"], area_m2=float(areas.sum()), **spec)
+    return data
+
+
 def solve(source, frame, layers, materials, assignments, fixed_axes, *,
           thermal=None, traction_Pa=None, pressure_Pa=None, gravity_m_s2=(0, 0, 0),
           order=1, expected_regions=None, check_volume=False, tolerance_m=1e-10,
-          coverage_tolerance=1e-10, free_modes=None, dynamic=None):
+          coverage_tolerance=1e-10, free_modes=None, dynamic=None, gauges=None):
     """Check all selection identities before solving any mesh in the project."""
     if (not layers or not materials or not _names([source, frame, *layers, *materials])
             or set(assignments.values()) != set(materials)):
@@ -168,6 +200,9 @@ def solve(source, frame, layers, materials, assignments, fixed_axes, *,
         raise ValueError("check_volume must be boolean")
     if (free_modes is not None or dynamic is not None) and order != 1:
         raise ValueError("use order 1 for vibration")
+    if gauges is not None and (not isinstance(gauges, dict) or not gauges or not _names(gauges)
+                               or not isinstance(dynamic, dict) or "times_s" not in dynamic):
+        raise ValueError("give named gauges with a transient dynamic case")
     reference = volumes = None
     output = {}
     for key, layer in layers.items():
@@ -222,6 +257,8 @@ def solve(source, frame, layers, materials, assignments, fixed_axes, *,
                 from . import project
                 job = row["dynamic"]
                 job["fields"] = project.run(job["case"], job["analysis"])
+                if gauges is not None:
+                    row["gauges"] = _gauges(job, row["selections"], gauges)
         except (KeyError, ValueError, TypeError, RuntimeError) as exc:
             raise ValueError(f"layer {key}: {exc}") from exc
     return dict(source=source, frame=frame, reference=next(iter(layers)), layers=output)

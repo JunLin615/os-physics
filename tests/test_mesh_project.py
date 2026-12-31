@@ -130,3 +130,30 @@ class MeshProject(unittest.TestCase):
             self.assertEqual(job["analysis"], "sparse_history")
             self.assertEqual(job["fields"]["observe"], row["selections"]["heater"]["nodes"])
             self.assertEqual(len(job["case"]["stress_cells"]), len(job["case"]["structure"]["tetrahedra"]))
+
+    def test_axial_step_before_reflection(self):
+        from os_physics.holdout import asynchronous
+
+        self.case["materials"]["alloy"]["rho_kg_m3"] = 2500
+        self.case.update(dynamic=dict(times_s=[0,1e-5,2e-5,3e-5], mass_per_s=0,
+            stiffness_s=0, pressure_Pa={"heater":[1000]*4}), gauges=dict(end=dict(
+                field="relative_m", selection="heater", axis=[1,0,0])))
+        # Zero Poisson ratio. Uniform step traction gives u = -pt / sqrt(rho E).
+        speed = -1000/(2500*1e9)**.5
+        meter = dict(channel="end", unit="m", readings=[
+            [1e-5, 1e-5, speed*1e-5], [1e-5, 3e-5, speed*2e-5],
+            [2e-5, 2e-5, None], [3e-5, 4e-5, 0]])
+        errors = {}
+        for key, row in solve(self.case)["layers"].items():
+            score = asynchronous(row["gauges"], {"ref":meter})["ref"]
+            self.assertEqual(score["paired"], 2)
+            self.assertEqual([r["status"] for r in score["rows"][2:]], ["missing","outside"])
+            errors[key] = score["rmse"]
+        self.assertLess(errors["fine"], errors["base"])
+        self.assertLess(errors["fine"], 2e-10)
+        self.case["dynamic"]["observe_groups"] = ["mount"]
+        with self.assertRaisesRegex(ValueError, "include heater"):
+            solve(self.case)
+        self.case["dynamic"]["observe_groups"] = ["heater"]
+        for row in solve(self.case)["layers"].values():
+            self.assertLess(row["gauges"]["end"]["values"][1], 0)
