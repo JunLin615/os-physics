@@ -352,3 +352,25 @@ revision 等参数的 JSON。可信本地目录单写入者，每收敛一步保
 留下忽略的临时文件，不保证断电持久性。续算核对输入与末步，从原时钟和摩擦历史
 继续。保持软件环境一致。replay_from 从前一步恢复，逐步校验文件并精确比较至
 stop 前一行，索引从零起，零表示从头复算。返回几何含全计划时钟。
+
+### Energy audit / 区间能量核对
+
+`python -m os_physics.field_store pads --audit --start 1 --stop 3`
+or `field_store.audit("pads", start=1, stop=3)` checks accepted steps
+1 and 2 using their original clock. The default spans all committed steps.
+Endpoint enthalpy integrates the vertex capacity law over the temperature
+change, including the separate tie contribution. Compare summed_storage_J
+against enthalpy_change_J. source_J sums prescribed nodal powers only.
+Add friction_deposited_J and subtract rejected_J and enthalpy_change_J
+to get imbalance_J. friction_external_J goes to rigid partners directly.
+With friction_enabled false, slip work is recorded without heat conversion.
+contact_out_J is signed from the first face, in patch order. Only rigid
+patches count toward rejection along with fixed-temperature nodes and baths.
+Ties and joints carry internal transfers, positive from a to b. This checks
+the discrete ledger, without an independent mesh or equilibrium solve.
+
+默认核对所有已提交步，start 含、stop 不含。按区间两端温度与节点热容律
+重算焓变，含紧固件，和逐步储能之和比较。输入为指定节点功率积分加实际沉积
+摩擦热。刚性对偶分走的摩擦热单列，未开启转换时仅计滑动功。接触热由第一面
+流出为正，只有刚性支承、定温点和热浴计入散热。紧固件和接头按 a 到 b
+记录内部传热。此项只核对离散能量账，未另作网格或平衡求解。

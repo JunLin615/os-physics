@@ -75,3 +75,29 @@ class Stream(TestCase):
         self.assertFalse((self.root/"step-000000001").exists())
         self.assertEqual(self.stream(resume=True)["start"], 1)
         self.stream(replay_from=0)
+
+    def test_energy_split(self):
+        self.case["ties"] = [dict(a=[[0,2,6]], b=[[1,3,7]], stiffness_N_m=1.e4,
+                                  capacity_J_K=.3, conductance_W_K=.01)]
+        self.case["steps"][1]["extra_power_W"] = [.125]*8
+        self.case["thermal"]["capacity_law"] = dict(reference_K=[300], slope_J_m3K2=[1.e4],
+                                                     range_K=[[280,350]])
+        self.stream()
+        r = field_store.audit(self.root, start=1)
+        self.assertAlmostEqual(r["source_J"], .9)
+        self.assertNotEqual(r["tie_storage_J"], 0.)
+        self.assertGreater(r["slip_work_J"], 0.)
+        self.assertAlmostEqual(r["friction_deposited_J"], .8*r["slip_work_J"])
+        self.assertAlmostEqual(r["friction_external_J"], .2*r["slip_work_J"])
+        self.assertAlmostEqual(r["enthalpy_change_J"], r["summed_storage_J"])
+        self.assertAlmostEqual(r["imbalance_J"], 0)
+
+    def test_internal(self):
+        self.case = contact(1, 2)
+        self.case["thermal"].update(capacity_J_m3K=[1e6], initial_K=[320]*8+[290]*18,
+                                    times_s=[0,.1], fixed_K={})
+        self.stream()
+        r = field_store.audit(self.root)
+        self.assertGreater(r["contact_out_J"][0], 0)
+        self.assertAlmostEqual(r["rejected_J"], 0)
+        self.assertAlmostEqual(r["imbalance_J"], 0)
