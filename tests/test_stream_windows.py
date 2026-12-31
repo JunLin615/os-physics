@@ -81,3 +81,20 @@ class Crossed(unittest.TestCase):
             row["physical_id"] = str(i)
         with self.assertRaisesRegex(ValueError,"paired"):
             predict(**data,replay=dict(mesh=dict(levels=dict(b="other"))))
+
+    def test_external_heating(self):
+        from os_physics import examples, hot_etalon
+        from os_physics.shutters import heat_schedule
+        case = examples.load("analysis/hot_etalon")
+        steps = case.pop("steps")
+        with heat_schedule(map(json.dumps,steps)) as disk:
+            job = dict(case,steps=disk)
+            page = hot_etalon.advance(job,budget=1)
+            self.assertFalse(page["complete"])
+            self.assertEqual(hot_etalon.solve(**job),hot_etalon.solve(**case,steps=steps))
+        steps[-1] = dict(steps[-1],power_factor=steps[-1].get("power_factor",1)+1)
+        with heat_schedule(map(json.dumps,steps)) as disk:
+            with self.assertRaisesRegex(ValueError,"changed"):
+                hot_etalon.advance(dict(case,steps=disk),budget=1,checkpoint=page["checkpoint"])
+        with self.assertRaises(ValueError), heat_schedule(['{"dt_s":1,"power_factor":-1}']):
+            pass

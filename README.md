@@ -4417,6 +4417,8 @@ shutters.pose_schedule 文本行上下文。合成五姿态两窗分页续算完
 时钟变化须另配，跳变两侧分别列。跨层可给各抽样唯一 physical_id，
 由调用者确认物理含义。合成双支承三层重复输入磁盘和内存后验逐字节一致。
 
+[External heating · 外置热驱动](docs/port_cameras.md) · [Wear · 改形](docs/geo120.md) · [Stage heat · 台体热态](docs/dyn120.md) · [Transport · 输运](docs/flow120.md)
+
 Related engineering guides / 相关工程说明
 [Concave wear surfaces · 凹面磨损](docs/geo119.md) ·
 [Multiple supports · 多面压紧](docs/dyn119.md) ·

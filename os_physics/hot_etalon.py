@@ -20,6 +20,12 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                   relaxation=relaxation,laminate=laminate,spatial=spatial)
 
 
+def case_key(case):
+    from .shutters import HeatSteps
+    steps = case.get("steps")
+    return dict(case,steps=steps.identity) if isinstance(steps,HeatSteps) else case
+
+
 def advance(case, *, budget, checkpoint=None, rounds=False, accepted=None):
     """Budget outer iterations or innermost optical rounds. Return newly accepted steps."""
     import hashlib
@@ -35,7 +41,8 @@ def advance(case, *, budget, checkpoint=None, rounds=False, accepted=None):
     spatial = case.get("spatial") or {}
     if type(rounds)!=bool or (rounds and not any(spatial.get(k) is not None for k in ("lateral","cavity"))):
         raise ValueError("round budgets need lateral layers or a cavity")
-    key = digest(["rounds",case] if rounds else case)
+    identity = case_key(case)
+    key = digest(["rounds",identity] if rounds else identity)
     state = None
     if checkpoint is not None:
         state = checkpoint["state"]

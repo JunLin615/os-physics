@@ -165,3 +165,28 @@ pixels. Discard that page before retrying. Keep the same inputs and runtime.
 python -m os_physics.port_history moving.json --pixels a.jsonl --budget 1 > a.json
 python -m os_physics.port_history moving.json --pixels b.jsonl --budget 100 --previous a.json > b.json
 ~~~
+
+### Drive from disk / 外置热驱动
+
+From the same port history example, use fresh page names.
+
+~~~sh
+python benchmarks/port_history.py > history.json
+jq -c '.case.steps[]' history.json > heat.jsonl
+jq 'del(.case.steps)' history.json > external.json
+python -m os_physics.port_history external.json --heat-steps heat.jsonl --budget 100 --window-budget 1 --page h1.db > h1.out
+python -m os_physics.port_history external.json --heat-steps heat.jsonl --budget 100 --window-budget 2 --previous-page h1.db --page h2.db > h2.out
+~~~
+
+Each line gives dt_s and optionally power_factor (default 1). Omit case.steps.
+Each CLI invocation validates the entire schedule and builds a temporary
+binary index. Camera and thermal restarts check the decoded double pairs.
+Reuse one index in Python with `with shutters.heat_schedule(lines) as steps:`
+and pass steps in the case. Keep positive durations resolvable on the
+accumulated clock. The output and checkpoint still need space for a page
+and current optical state.
+
+每行一个热步，时长 dt_s 为正，非负功率倍率 power_factor 默认 1。
+移除内嵌 steps。每次调用全扫并暂存双精度数对，热场和相机断点均核对
+整份驱动。可与外置快门和姿态合用。合成三热步三曝光，第一页一窗，
+第二页两窗后完成。仅搬出热驱动序列，仍需保留当前光场和输出页。
