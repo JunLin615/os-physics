@@ -125,3 +125,32 @@ class LayerContact(unittest.TestCase):
         self.assertAlmostEqual(report["outlet_K"], 302.5)
         self.assertAlmostEqual(sum(step["sink_W"]), 3.5)
         self.assertAlmostEqual(step["balance_W"], 0.)
+
+    def test_perforated_travel(self):
+        job = examples.load("analysis/layer_contact")
+        job.pop("friction_heat_to_faces")
+        for seat in job["interfaces"]:
+            seat.update(mu=0., slope_W_KN=0., background_W_m2K=1000.)
+        for stage in job["stages"]:
+            stage["moves"][0]["translation_m"][0] = 0.
+        job["travel_m"] = [{"cap": [x, 0.]} for x in (0., .005, .01, 0.)]
+        out = layer_contact.solve(**job)
+        previous = None
+        for i, (step, area) in enumerate(zip(out["stages"], [1200, 900, 600, 1200])):
+            # Width decreases by x and the union of both holes grows by 20 mm * x.
+            row = step["summary"][0]
+            self.assertEqual(row["time_s"], i+1)
+            self.assertAlmostEqual(row["overlap_m2"][1], area*1e-6)
+            self.assertAlmostEqual(row["conductance_W_K"][1], area*.001)
+            self.assertAlmostEqual(row["conductance_W_K"][0], 1.2)
+            if previous is not None:
+                self.assertEqual(step["case"]["thermal"]["initial_K"], previous)
+            end = step["result"]["history"][0]
+            self.assertAlmostEqual(end["imbalance_J"], 0.)
+            previous = end["temperature_K"]
+        job["travel_m"][0]["cap"] = [.041, 0.]
+        with self.assertRaisesRegex(ValueError, "positive overlap"):
+            layer_contact.solve(**job)
+        job["interfaces"][0]["mu"] = .1
+        with self.assertRaisesRegex(ValueError, "frictionless"):
+            layer_contact.solve(**job)

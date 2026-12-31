@@ -1397,6 +1397,44 @@ film storage and no lateral flow. It excludes rail and clip_heat.
 热导依次约为 1.263、0.462、1.287 W/K。按步末固定配对，不计薄层储热或
 横向流动，不与轨道或前沿裁切换热联用。
 
+### Rebuild moving overlaps / 逐步重建行程覆盖
+
+```python
+from os_physics import examples, layer_contact
+
+job = examples.load("analysis/layer_contact")
+job.pop("friction_heat_to_faces")
+for seat in job["interfaces"]:
+    seat.update(mu=0., slope_W_KN=0., background_W_m2K=1000.)
+for stage in job["stages"]:
+    stage["moves"][0]["translation_m"][0] = 0.
+job["travel_m"] = [{"cap": [x, 0.]} for x in (0., .005, .01, 0.)]
+out = layer_contact.solve(**job)
+for row in out["summary"]:
+    print(row["time_s"], row["overlap_m2"], row["conductance_W_K"])
+```
+
+Use one map per stage with absolute xy translations from each layer's
+footprint. Omitted layers return to zero travel. Fixtures and heaters
+follow the layer. Give only additional small displacements in moves.
+Leave overlap_m2 unset for automatic rectangle and hole intersection
+checks against triangle clipping. Every interface needs positive geometric
+overlap. Read seats for mechanically closed areas.
+
+During each interval hold the new geometry fixed and re-equilibrate both
+fields. Temperatures follow material nodes. Each stages entry contains a
+standalone case and result on its own clock starting at zero. Summary
+times use the original clock. No within-step sweep, inertia, friction
+history or change in pairing due to elastic distortion.
+
+每步按各层初始位置给绝对 xy 行程，未列出的层回到原位。夹具和加热器
+随层移动，moves 只给附加小位移。省略 overlap_m2 时按矩形与孔洞独立
+计算交叠，核对三角面裁切值。每个界面须有正几何交叠，实际闭合面积
+见 seats。合成例上界面覆盖 1200→900→600→1200 mm²，恒定面热导下
+总热导为 1.2→0.9→0.6→1.2 W/K。段内保持新几何，温度随材料节点
+传递，每段 stages 可从局部零时刻复算，summary 使用全局时间。
+限无摩擦，未计段内扫动、惯性及弹性形变引起的重新配对。
+
 ### Coolant through the stack / 开孔板串联流道
 
 ```python
