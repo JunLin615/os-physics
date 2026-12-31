@@ -1,0 +1,175 @@
+{
+  "kind": "tensor_grid",
+  "metadata": {
+    "source": "Synthetic switched tensor cooling with thermal resistance"
+  },
+  "grid": {
+    "frame": "bench",
+    "shape": [
+      2,
+      1,
+      1
+    ],
+    "size_m": [
+      0.02,
+      0.01,
+      0.01
+    ]
+  },
+  "regions": {
+    "pad": {
+      "bricks": [
+        0
+      ],
+      "conductivity_W_mK": 5,
+      "elastic": {
+        "E_Pa": 2000000000,
+        "nu": 0.3,
+        "alpha_per_K": 3e-05
+      },
+      "capacity_J_m3K": 1000000.0,
+      "conductivity_law": {
+        "slope_W_mK2": 0.01,
+        "reference_K": 300,
+        "range_K": [
+          280,
+          320
+        ]
+      },
+      "capacity_law": {
+        "slope_J_m3K2": 2000,
+        "reference_K": 300,
+        "range_K": [
+          280,
+          320
+        ]
+      }
+    },
+    "spreader": {
+      "bricks": [
+        1
+      ],
+      "conductivity_W_mK": {
+        "axes": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ],
+        "rotvec_rad": [
+          0,
+          0,
+          0.7853981633974483
+        ],
+        "principal_W_mK": [
+          8,
+          2,
+          4
+        ]
+      },
+      "elastic": {
+        "E_Pa": 70000000000,
+        "nu": 0.25,
+        "alpha_per_K": 1e-05
+      },
+      "capacity_J_m3K": 1000000.0,
+      "conductivity_law": {
+        "slope_W_mK2": 0.01,
+        "reference_K": 300,
+        "range_K": [
+          280,
+          320
+        ]
+      },
+      "capacity_law": {
+        "slope_J_m3K2": 2000,
+        "reference_K": 300,
+        "range_K": [
+          280,
+          320
+        ]
+      }
+    }
+  },
+  "clamp": "x-",
+  "observe": "x+",
+  "reference_K": 300,
+  "fixed_K": {
+    "x-": 300
+  },
+  "fluxes": {
+    "x+": {
+      "source": "Synthetic heating",
+      "inward_W_m2": 500,
+      "power_scale": {
+        "source": "Synthetic shutter",
+        "law": "hold",
+        "times_s": [
+          0,
+          0.5,
+          3,
+          4
+        ],
+        "values": [
+          1,
+          0.5,
+          0
+        ]
+      }
+    }
+  },
+  "flux_jump_count": 2,
+  "interfaces": [
+    {
+      "axis": "x",
+      "index": 1,
+      "h_W_m2K": 1000
+    }
+  ],
+  "times_s": [
+    0,
+    2,
+    4
+  ],
+  "initial_K": 300,
+  "snapshot_indices": [
+    0,
+    1,
+    2
+  ],
+  "cooling": {
+    "tip": {
+      "face": "z+",
+      "bricks": [
+        1
+      ],
+      "h_W_m2K": 100,
+      "bath_K": {
+        "law": "hold",
+        "times_s": [
+          0,
+          1.5,
+          4
+        ],
+        "values": [
+          300,
+          299
+        ],
+        "source": "Synthetic bath"
+      },
+      "emissivity": 0.75,
+      "surroundings_K": 300
+    }
+  }
+}

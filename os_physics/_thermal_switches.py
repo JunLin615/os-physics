@@ -20,7 +20,7 @@ class Switches:
                     if "times_s" in spec and "law" in spec:
                         clocks.append(log_clock(requested, spec)[0])
                 elif isinstance(spec, dict) and key in (
-                        "temperature_K", "ambient_K", "surroundings_K", "h_W_m2K"):
+                        "temperature_K", "ambient_K", "surroundings_K", "h_W_m2K", "power_scale"):
                     if (set(spec) != {"source", "times_s", "law", "values"}
                             or not isinstance(spec["source"], str) or not spec["source"].strip()
                             or spec["law"] != "hold"):
@@ -28,7 +28,7 @@ class Switches:
                     clock, _, count = log_clock(requested, spec)
                     values = np.asarray(spec["values"], float)
                     if (values.shape != (count,) or not np.isfinite(values).all()
-                            or np.any(values < 0) or (key != "h_W_m2K" and np.any(values == 0))):
+                            or np.any(values < 0) or (key not in ("h_W_m2K", "power_scale") and np.any(values == 0))):
                         raise ValueError(f"expected {count} positive K or nonnegative h values for {key}")
                     clocks.append(clock)
                     self.cooling.setdefault(name, {})[key] = dict(
@@ -60,7 +60,7 @@ class Switches:
         for key, value in bc.items():
             if key in self.cooling.get(name, {}):
                 result[key] = np.asarray(value["values"], float)[self.sample(value["times_s"])]
-            elif key in ("temperature_K", "ambient_K", "surroundings_K", "h_W_m2K"):
+            elif key in ("temperature_K", "ambient_K", "surroundings_K", "h_W_m2K", "power_scale"):
                 result[key] = self.repeat(value)
             elif key in ("absorption", "external_flux") and "times_s" not in value:
                 if np.ndim(value.get("flux_W_m2")) == 3:

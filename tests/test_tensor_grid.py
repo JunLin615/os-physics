@@ -37,3 +37,50 @@ class TensorGrid(unittest.TestCase):
         del case["regions"]["pad"]
         with self.assertRaisesRegex(ValueError, "unassigned"):
             solve(case)
+
+    def test_resistive_plane(self):
+        case = examples.load("tensor_grid")
+        case["regions"]["spreader"]["conductivity_W_mK"] = 5
+        case["interfaces"] = [dict(axis="x", index=1, h_W_m2K=1000)]
+        result = solve(case)
+        f = result["fields"]
+        joint, = f["thermal_interfaces"]
+        self.assertAlmostEqual(joint["heat_W"], -.05)
+        self.assertAlmostEqual(joint["mean_jump_K"], -.5)
+        self.assertAlmostEqual(max(f["temperature_K"]), 302.5)
+        displacement = np.array(f["structure"]["displacement_m"])
+        np.testing.assert_array_equal(displacement[result["case"]["bonded_nodes"]], displacement)
+        self.assertEqual(result["cost"]["mechanical_dofs"], 36)
+        self.assertEqual(result["cost"]["thermal_nodes"], 16)
+        self.assertLess(f["structure"]["residual_N"], 1e-9)
+
+    def test_switched_energy(self):
+        result = examples.solve("tensor-cooling")
+        f = result["fields"]
+        audit = result["requested"]
+        self.assertEqual(f["times_s"], [0, .5, 1.5, 2, 3, 4])
+        self.assertEqual([row["index"] for row in f["snapshots"]], [0, 3, 5])
+        self.assertAlmostEqual(f["thermal_baths"][0]["area_m2"], .0001)
+        ledger = audit["total"]
+        self.assertAlmostEqual(ledger["input_J"], .05*(.5 + 2.5*.5))
+        d = np.array(f["temperature_K"])[result["mesh"]["tetrahedra"]]-300
+        stored = np.sum(1e6*d + 1000*d*d)*1e-6/24
+        self.assertAlmostEqual(stored, ledger["stored_J"])
+        self.assertAlmostEqual(stored+ledger["sink_J"], ledger["input_J"])
+        self.assertGreater(ledger["radiation_J"][0], 0)
+        self.assertEqual(result["cost"]["mechanical_solves"], 3)
+        self.assertGreater(result["cost"]["newton_iterations"], 5)
+        self.assertEqual(solve(result["case"])["history_K"], f["history_K"])
+
+    def test_mirrored_intersection(self):
+        case = examples.load("tensor_grid")
+        case["grid"].update(shape=[2, 2, 2], mirror_axes="xyz")
+        case["regions"]["spreader"]["bricks"] = list(range(1, 8))
+        case["interfaces"] = [dict(axis=a, index=1, h_W_m2K=1000) for a in "xyz"]
+        out = solve(case)
+        self.assertEqual(out["cost"]["thermal_nodes"], 64)
+        self.assertEqual(out["cost"]["mechanical_dofs"], 81)
+        self.assertAlmostEqual(sum(out["fields"]["sink_W"]), .05)
+        case["cooling"] = {"off": dict(face="x+", bricks=[0], h_W_m2K=1, bath_K=300)}
+        with self.assertRaisesRegex(ValueError, "touch"):
+            solve(case)

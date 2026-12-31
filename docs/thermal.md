@@ -2387,3 +2387,52 @@ power_scale。snapshot_indices 增加力学求解。返回的 case 可直接改�
 assembly 输入复算。合成粘接例向固支端传热 0.05 W，局部峰值须核对剖分。
 整块改为 45 度导热板并在 y−、y+ 面分别施加 −300、+300 W/m²，
 解析温度和热流见上式。
+
+### Resistive planes and local cooling / 界面热阻和局部散热
+
+```sh
+os-physics --run-example tensor-cooling --fields requested/total,cost,fields/thermal_interfaces
+os-physics --example tensor-cooling > my-tensor.json
+```
+
+In tensor_grid, each interfaces entry cuts a full interior plane at
+brick boundary index along axis (first interior index 1). Conductance
+h_W_m2K is the reciprocal of area-specific resistance. Positive heat
+flows from lower to higher coordinate. For a 500 W/m² inward flux on x+
+and two 10 mm layers at 5 W/(m K), h = 1000 W/(m² K) gives 301 and
+301.5 K at the joint with x− held at 300 K. Separate temperature nodes
+share displacement via the exported assembly's bonded_nodes map.
+Each entry gives the representative node. Its reaction includes all
+copies. Use the returned mesh for nodal initial_K, including the appended
+copies. This option uses constant elastic and expansion properties, fixed
+DOFs, optional gravity and P1 cell mean temperature increments. No
+compliance or thermal mass is assigned to the joint.
+
+For each enabled [affine law](assembly.md), give reference_K, range_K
+and slope in **every** region. conductivity_law takes slope_W_mK2,
+capacity_law takes slope_J_m3K2. Name cooling patches by face and
+optionally restrict them to touching bricks. Convection takes h_W_m2K
+and bath_K, radiation takes emissivity and surroundings_K. For bath_K,
+surroundings_K and flux power_scale use interval values or independent
+hold logs (source, times_s, law, values) covering the run. Fixed temperature
+histories interpolate linearly. Snapshot indices refer to the requested
+clock. See requested/indices for their positions on fields/times_s.
+The synthetic example uses five backward Euler steps and three mechanical
+solves. Of 0.0875 J input, 0.060603 J remains stored. Internal interface_J
+is separate from sink_J. Cost counts system sizes and iterations, excluding
+factorization fill and wall time. Ledger closure does not establish accuracy.
+
+tensor_grid 的 interfaces 沿 axis 在第 index 个内部分格面整面分开热节点，
+从 1 计数。h_W_m2K 为单位面积热阻的倒数，低坐标流向高坐标记正。
+两层各厚 10 mm，导热率均为 5 W/(m K)，左端 300 K，右端输入 500 W/m²，
+界面热导 1000 W/(m² K) 时两侧解析值为 301 和 301.5 K。返回的 assembly
+按 bonded_nodes 将每个节点映到代表节点，共享位移，反力汇总在代表节点。
+逐点初温按返回网格编号，包括追加节点。机械侧限常弹性与热胀参数、固定
+自由度及可选重力，以 P1 单元平均温差加载。界面无柔度和热容。
+
+启用任一温变定律时，每区均给参考温度、温区和上述斜率。cooling 可指定
+面及接触该面的部分砖格，对流与辐射可共存。浴温、辐射环境温度、热流
+倍率可按请求区间给值或各用覆盖全程的保持型记录。固定面温历程线性插值。
+快照按原请求编号，requested/indices 映到联合时钟。合成例用五个后向欧拉步、
+三次力学求解，输入 0.0875 J，储热约 0.060603 J。内部界面传热不计入散热。
+cost 统计规模和迭代数，不含分解填充或耗时。热账闭合不能证明离散精度。
