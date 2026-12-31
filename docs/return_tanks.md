@@ -977,3 +977,38 @@ vent_energy_in_J 含瞬时均压调温和换气净能量。满管浮阀关闭，
 体积壁面积恒定，干壁绝热，需加密时间核对。合成 L 弯在 1.661945 秒排尽气体，
 换向后第 5 秒排空，第 8 秒复满，气功 −0.4、+0.4 J。不回算箱压和液位，
 忽略气泡、沿程重力、惯性和耗散回热，原密闭箱联算偏差保留。
+
+#### Inventory-operated pickups / 按库存开闭取液口
+
+```python
+from test_line_cycle import finite
+from os_physics import line_cycle
+for s in line_cycle.solve(**finite())["steps"]:
+    print(s["time_s"], s["wet"], s["reservoirs"], s["exchange_error_J"])
+```
+
+To determine wet states and inlet temperatures within a command, omit
+wet and feed_K from every command and give two reservoirs. Supply initial
+wet, temperature_K and liquid_m3. Choose separate falling expose_m3 and
+rising immerse_m3 pickup trips below capacity_m3. Set volumes from the
+actual tank geometry and level switches. Use regulated absolute wet
+head_Pa including any static head compensation. A dry port switches to
+ambient pressure. Reservoirs mix the returning plugs after each resolved
+stroke. A sealed stroke splits at a flow reversal or pickup trip. Output
+wet describes the preceding interval, reservoirs the end state. Check
+port_in_J and reservoir_stored_J with opposite signs. Overflow or more
+than 256 strokes per command stops the solve. Use shorter commands to
+resolve return mixing. No headspace pressure dynamics or stratification.
+
+In the synthetic 26 mL inventory, 1 mL/s uncovers the left pickup after
+1 s, the line drains by 1 mL, refills at 2.5 s and spills until the
+pickup immerses at 3.5 s. Return mixing warms the 290 K right reservoir
+before it supplies the refill.
+
+可选 reservoirs 给两箱初始 wet、温度和液量，各指令省略 wet 和 feed_K。
+用实际几何把露口与再浸没液位换为 expose_m3 和 immerse_m3，后者较大，
+均低于 capacity_m3。湿口压头由外部稳压并补偿静压，干口接环境。夹气段
+定位换向与触发事件。每段结束将回液与箱液均混，wet 表该段状态，
+reservoirs 表段末。端口入热与箱储热反号。溢流或每指令超过 256 段报错。
+按时间加密复核混温，不解箱内气压与分层。合成总量 26 mL，1 秒露口，
+排出 1 mL，右箱由 290 K 升温后反供，2.5 秒满管，3.5 秒左口再浸没。
