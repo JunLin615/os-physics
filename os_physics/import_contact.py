@@ -144,7 +144,7 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
                 motion = offset + np.asarray(sample["relative_m"])
                 fields = dict(time_s=sample["time_s"], structure=dict(displacement_m=motion))
                 if "temperature_K" in initial:
-                    fields["temperature_K"] = initial["temperature_K"]
+                    fields["temperature_K"] = sample.get("temperature_K", initial["temperature_K"])
                 states.append(fields)
             response["observations"] = observe(
                 xyz, surfaces, dict(frame=frame, history=states), observations)

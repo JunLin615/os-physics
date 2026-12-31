@@ -34,7 +34,7 @@ def _pulse(fields):
             structure["foundation_loads_N"] = load.tolist()
         state = dict(sample, structure=structure, force_N=sample["contact_force_N"])
         if "temperature_K" in initial:
-            state["temperature_K"] = initial["temperature_K"]
+            state["temperature_K"] = sample.get("temperature_K", initial["temperature_K"])
         history.append(state)
     meta = dict(case["metadata"], vibration_stage=stage, equilibrium_time_s=initial.get("time_s"),
                 clock="pulse_s", coordinates="translating base")

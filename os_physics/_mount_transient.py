@@ -30,7 +30,7 @@ def _drives(times, restraints, supports):
 
 
 def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, params, links, extension,
-              row, *, times_s, mass_per_s, loads=None, base_m_s2=None, tolerance_N=1e-8,
+              row, coupling, *, times_s, mass_per_s, loads=None, base_m_s2=None, tolerance_N=1e-8,
               max_iterations=30, supports=()):
     if not isinstance(times_s, list) or len(times_s) < 2:
         raise ValueError("use at least two transient times_s")
@@ -73,6 +73,10 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
         for dofs, clock, values in records:
             vector = np.array([np.interp(t, clock, axis) for axis in values.T])
             prescribed[dofs] = vector[np.asarray(dofs) % 3]
+        heat = dict(thermal_time_s=row.get("time_s"))
+        if coupling is not None:
+            heat.update(thermal_time_s=float(row["time_s"]+t),
+                        temperature_K=coupling.previous.tolist())
         if i == 0:
             a = prescribed.copy()
             a[free] = spsolve(M[free][:, free], (drive-M @ a)[free])
@@ -93,31 +97,54 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 # the accepted endpoint commits the Coulomb return.
                 law = _law((B @ (reference+q)).reshape(-1, 3), anchors, normal, params)
                 nodal = (area[:, None]*(law[0][:, None]*normal+law[1])).ravel()
-                r = (M @ (accel+mass_per_s*velocity) + K @ q - drive
+                r = (M @ (accel+mass_per_s*velocity) + K @ q - drive - thermal_force
                      - B.T @ (nodal-initial) + links.B.T @ (links.force(q)-tension0))
                 return np.max(abs(r[free])), r, law, nodal, accel, velocity
 
             failure = f"transient contact unresolved at index {i}, refine times_s"
             u = predictor + .25*dt**2*prescribed
-            for iteration in range(max_iterations+1):
-                error, residual, law, force, a, v = evaluate(u)
-                if error <= tolerance_N:
-                    break
-                if iteration == max_iterations:
-                    raise RuntimeError(failure)
-                D = _sparse.matrix(ids, area[:, None, None]*law[2], B.shape[0])
-                J = K + (4/dt**2+2*mass_per_s/dt)*M + B.T @ D @ B
-                if len(extension):
-                    J += links.tangent(u)
-                change = spsolve(J[free][:, free], -residual[free])
-                for cut in range(20):
-                    trial = u.copy()
-                    trial[free] += (0.5**cut)*change
-                    if evaluate(trial)[0] < error:
-                        u = trial
+            thermal_force = 0.
+            trace = []
+            iterations = []
+            if coupling is not None:
+                temperature = coupling.previous
+            for _ in range(1 if coupling is None else coupling.limit):
+                if coupling is not None:
+                    thermal_force, correction = coupling.mechanics(temperature, links)
+                for iteration in range(max_iterations+1):
+                    error, residual, law, force, a, v = evaluate(u)
+                    if error <= tolerance_N:
                         break
-                else:
-                    raise RuntimeError(failure)
+                    if iteration == max_iterations:
+                        raise RuntimeError(failure)
+                    D = _sparse.matrix(ids, area[:, None, None]*law[2], B.shape[0])
+                    J = K + (4/dt**2+2*mass_per_s/dt)*M + B.T @ D @ B
+                    if len(extension):
+                        J += links.tangent(u)
+                    change = spsolve(J[free][:, free], -residual[free])
+                    for cut in range(20):
+                        trial = u.copy()
+                        trial[free] += (0.5**cut)*change
+                        if evaluate(trial)[0] < error:
+                            u = trial
+                            break
+                    else:
+                        raise RuntimeError(failure)
+                if coupling is None:
+                    break
+                iterations.append(iteration)
+                target, ledger = coupling.update(dt, law, anchors)
+                trace.append(float(np.max(abs(target-temperature))))
+                if trace[-1] <= coupling.tolerance:
+                    coupling.previous = target
+                    heat.update(temperature_K=ledger.pop("temperature_K"),
+                                _thermal_correction=correction, heat=ledger,
+                                mismatch_K=trace, newton_iterations=iterations)
+                    iteration = sum(iterations)
+                    break
+                temperature = target
+            else:
+                raise RuntimeError(f"pulse heat unresolved at index {i}, refine times_s")
             pressure, shear, _, state, anchors, gap = law
 
         error = float(np.max(abs(residual[free])))
@@ -125,7 +152,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
         tension = links.force(u)
         foundation = -(springs @ u) if springs is not None else np.zeros_like(u)
         samples.append(dict(
-            time_s=float(t), thermal_time_s=row.get("time_s"), iterations=iteration, max_free_residual_N=error,
+            time_s=float(t), **heat, iterations=iteration, max_free_residual_N=error,
             relative_m=u.reshape(-1, 3).tolist(), relative_velocity_m_s=v.reshape(-1, 3).tolist(),
             absolute_accel_m_s2=(a.reshape(-1, 3)+common).tolist(),
             loads_N=applied.tolist(), reaction_N=residual.reshape(-1, 3).tolist(),

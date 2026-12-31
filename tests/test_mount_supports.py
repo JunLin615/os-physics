@@ -8,7 +8,9 @@ from os_physics.project import run
 
 class DrivenMount(unittest.TestCase):
     def test_clocks_and_balance(self):
-        data = examples.solve("analysis/mount_supports")
+        job = examples.load("analysis/mount_supports")
+        del job["vibration"]["transient"]["heat"]
+        data = run(job, "import_contact")
         report = data["vibration"]
         rows = report["transient"]
         cells = np.asarray(data["case"]["structure"]["tetrahedra"])

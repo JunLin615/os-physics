@@ -3998,7 +3998,7 @@ stage. Implicit Newmark average acceleration solves all free coordinates,
 including when modes are blocked. Newton uses endpoint friction, unilateral
 normal springs and tension-only ties. The default tolerance_N is 1e-8,
 max_iterations 30. Refine times for unresolved steps, transitions and peaks.
-There is no re-pairing, restitution or thermal update.
+No re-pairing or restitution. Thermal feedback is opt-in.
 
 Each sample reports incremental relative motion, loads, reaction and
 foundation forces, distributed drag and absolute acceleration. Contact
@@ -4016,7 +4016,7 @@ vibration.transient 输入从零递增的 times_s、质量阻尼 mass_per_s，�
 输出相对运动、面力、支承及地基力增量、分布阻尼力与绝对加速度。
 接触应力和连接张力为总量。changed_samples 和 changed_ties 与上次保存状态
 比较。合成粗网格例在 12 微秒保存时八点开离，14 微秒连接松弛，20 微秒
-张力约 3.58 N。无重配对、恢复系数或热更新，切换与峰值需细化步长。
+张力约 3.58 N。无重配对或恢复系数，热更新需启用，切换与峰值需细化步长。
 
 ### Within-step timing / 步内时刻
 
@@ -4052,7 +4052,7 @@ same start and end. The solver inserts every knot, linearly interpolates
 nodal forces and all drives and uses average acceleration for support
 velocity and displacement from rest. Reactions include consistent mass
 coupling at the constrained coordinates. Damping uses velocity relative
-to the common base. Each face save retains mechanical time_s and frozen
+to the common base. Each face save retains mechanical time_s and default frozen
 thermal_time_s (null without a timed equilibrium). Preload affects contact
 and tie state. The stiffness excludes initial stress geometry.
 
@@ -4061,5 +4061,41 @@ and tie state. The stiffness excludes initial stress geometry.
 不可重叠。首尾须一致，按全部时钟并集线性插值节点力与驱动。从静止
 用平均加速度积分支承速度与位移，反力包含一致质量耦合，阻尼按相对
 公共基座的速度。合成例两支承在 20 微秒末速度分别为 ±0.3 m/s。
-观测保留机械 time_s 与冻结的 thermal_time_s（无热时刻时为空）。
+观测保留机械 time_s 与默认冻结的 thermal_time_s（无热时刻时为空）。
 预紧影响接触和连接状态，未计初应力几何刚度。
+
+### Pulse heat and preload / 动态摩擦热与预紧
+
+```sh
+os-physics --run-example analysis/mount_supports --fields vibration/transient/8/heat,vibration/transient/9/thermal_time_s
+```
+
+To advance the thermal clock from a timed preload, set
+vibration.transient.heat.friction_heat_to_faces to one fraction in [0,1]
+per pair for side a. Side b receives the remainder. Remove heat to freeze
+temperature. The selected stage's nodal powers stay on, including any
+previously traced illumination. Backward Euler uses endpoint contact
+conductance, tie conduction and friction work (area × endpoint shear
+magnitude × sliding anchor travel). Each iteration restarts from the same
+old temperature and anchors. Update thermal strains, tie expansion and
+stress, accepting when the maximum temperature mismatch is at most
+tolerance_K (default 1e-9) within max_coupling passes (20). Inspect
+mismatch_K and newton_iterations on each step. Modal and harmonic results
+still use the initial equilibrium. Event interpolation treats the change
+in thermal tie length as a smooth step with zero endpoint slopes.
+
+在有时钟的热预紧后启用 vibration.transient.heat，按接触对顺序给
+friction_heat_to_faces（a 侧比例，b 侧分余量）。删去 heat 即冻结温场。
+所选步节点功率持续，包括已追迹照明。按步末接触热导、连接热导和
+摩擦功（面积 × 步末切应力幅值 × 滑动锚点行程）隐式后退欧拉求温。
+每轮从同一旧温度与锚点出发，更新热应变、连接热伸长及应力。
+默认最多 20 轮，最大温差残差不超过 1e−9 K，逐步见 mismatch_K 与
+newton_iterations。模态、谐响应仍取初始工作点。连接过零插值假设
+热伸长变化在两端斜率为零。
+
+Synthetic 20 µs pulse with a 1 W heater adds about 0.470 µJ friction
+heat to 20 µJ supplied. Endpoint work misses sliding before release,
+damping heat is excluded and illumination is held fixed. Refine time
+steps before interpreting heat or force peaks.
+合成 20 微秒内，1 W 外热源输入 20 微焦，摩擦另增约 0.470 微焦。
+步末法可能漏掉开离前滑动，未计阻尼热或重新追光，热量和力峰需缩步复核。
