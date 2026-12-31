@@ -62,3 +62,28 @@ class Dynamic(unittest.TestCase):
         np.testing.assert_allclose(row["mount_rigid_rad"],0,atol=1e-14)
         with self.assertRaisesRegex(ValueError,"already"):
             monitor.expose(**spec,**options,stage={})
+
+    def test_rebind(self):
+        job = case()
+        job["reference"]["faces"]["bottom"] = [[6,7,8]]
+        job["edits"].append(dict(job["edits"][1],time_s=2.))
+        store.create(self.path,job,analysis="partition_history",source="test",revision="r")
+        store.advance(self.path,revision="r")
+        bindings = [dict(index=i,faces=[["bar","A","top"],["seat","C","bottom"]],
+                    observations={k:dict(face=f,datum=["seat","bottom"]) for k,f in
+                                  (("a",["bar","top"]),("b",["seat","bottom"]))}) for i in (1,2)]
+        detector = dict(frame="bench",source="synthetic",origin_m=[.2,.2,1],direction=[0,0,-1],
+                        axes=[[1,0,0],[0,-1,0]],baseline_m=.6,
+                        spot=dict(offsets_m=[[0,0]],power_W=[1],
+                                  near=dict(responsivity_A_W=1),far=dict(responsivity_A_W=1)))
+        options = dict(detector=detector,near="a",far="b",windows_s=[[0,2],[0,1],[1,2]])
+        full,left,right = monitor.expose(self.path,partition=dict(bindings=bindings),
+                                        **options)["exposures"]
+        self.assertEqual(full["knots_s"],[0.,.5,1.,1.,1.5,2.])
+        self.assertAlmostEqual(full["covered_slip_J"],.096)
+        self.assertAlmostEqual(full["reading_rad"][0],np.arctan2(.00125,.6))
+        for plane in ("near","far"):
+            self.assertAlmostEqual(full["planes"][plane]["mean_K"],
+                .5*(left["planes"][plane]["mean_K"]+right["planes"][plane]["mean_K"]))
+        with self.assertRaisesRegex(ValueError,"consecutive"):
+            monitor.expose(self.path,partition=dict(bindings=bindings[::-1]),**options)

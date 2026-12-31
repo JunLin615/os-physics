@@ -3362,3 +3362,41 @@ before drawing conclusions from these coarse meshes.
 合成脉冲以第一窗为零位，直装第二窗漂移从 18.982 降至 11.636 nrad，
 细网格再减半时间步得 11.416 nrad。接杆依次 0.300、0.002、0.003 nrad，
 首分量变号。示例 6 µrad 判定未变，网格差不能作为误差界。
+
+### Drive a seated instrument from a stage / 台体驱动已就位的仪器
+
+```python
+from os_physics import examples, project, stage_base, solid_pulse
+mount = project.run(examples.load("workflow/hot_readout"), "workflow")["steps"]["pulse"]["case"]
+del mount["segments"]
+from test_stage_servo import carriage  # tests on PYTHONPATH
+pulse = stage_base.build(stage=carriage(), name="X", mount=mount)
+steps = solid_pulse.solve(**pulse)["steps"]
+```
+
+Use python -m os_physics.stage_base job.json --solve with the same arguments.
+Omit --solve to write solid_pulse input for segment_store. Register the
+mount at the initial pose, at rest. Two constant acceleration holds match
+each stage sample's change in position and velocity about the stage centre,
+including upstream travel. Optional loads gives one dict per interval
+(fixed, loads_N, power_W). Refine output times to resolve fast changes.
+Small rotations, one-way inertia, no feedback of mount reactions to servo.
+
+For archive_monitor.expose, partition={"bindings":[...]} takes consecutive
+index, faces and observations dictionaries as in test_dynamic_mount.
+Each binding identifies the same instruments on its own mesh in common
+material coordinates. Rebuild older journals to include initial positions.
+Repeated times in knots_s are left and right limits. Each jump takes zero
+time. A gate uses its first reference spot and reports its final mesh pose.
+A missing interval still invalidates the reading.
+
+台体初态静止，安装网格已经就位。每段两次恒加速度匹配台心平移与小角
+转动、速度及上游行程，合成临界阻尼台在 1 ms 约移动 341 nm。基座
+惯性进入实体方程，台体未反向受载。分材库逐段显式重绑同一测面，材料
+坐标须统一。重建旧库以保存段初位形，改形瞬间双侧分别积分，首段参考
+光斑作零位，末姿态在末段网格上。未覆盖时间不补齐。
+
+[Moving hot cameras / 随动热膜双端曝光](docs/port_cameras.md) ·
+[Shared jacket vents / 共用夹套露口](docs/parallel_cycle.md) ·
+[Partition retreat / 分材退移](docs/follower_solid.md) ·
+[Stage switches / 台体切换](docs/stage_stack.md)

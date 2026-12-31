@@ -30,7 +30,7 @@ def stage_clock(case, name, frame, offset_s=0., max_gap_s=None):
     return pieces(False),pieces(True),pivot,meta
 
 
-def partition(path, frame, offset, gap, *, index, faces, observations):
+def partition(path, frame, offset, gap, *, index, faces, observations, include_initial=False):
     """Bind a single pre-edit contact interval to material-specific surface traces."""
     if type(index)!=int or index<1:
         raise ValueError("select an advance after an initial edit")
@@ -43,7 +43,7 @@ def partition(path, frame, offset, gap, *, index, faces, observations):
         row = segment_store._saved(db,key,index)["result"]["history"][0]
     mesh = prev["reference"]
     steps = row.get("interval",{}).get("contact_steps",[])
-    if mesh["frame"]!=frame or len(steps)<2:
+    if mesh["frame"]!=frame or len(steps)<(1 if include_initial else 2):
         raise ValueError("need two registered contact samples")
     groups = partition_edit._split(mesh,spec["base"]["capacity_J_m3K"])
     traces = {}
@@ -64,10 +64,20 @@ def partition(path, frame, offset, gap, *, index, faces, observations):
 
     def intervals():
         previous = None
+        if include_initial:
+            if "initial" not in steps[0]:
+                raise ValueError("rebuild the journal with initial contact positions")
+            first = steps[0]["initial"]
+            last = prev["previous"]["time_s"]+offset
+            previous = dict(u=np.asarray(first["current_m"])[nodes]-xyz,
+                            base=np.asarray(first["base_displacement_m"])[nodes],
+                            temperature_K=np.asarray(first["temperature_K"]))
         for s in steps:
             if s["trace_nodes"]!=nodes:
                 raise ValueError("thermal trace mismatch")
             t = prev["previous"]["time_s"]+s["elapsed_s"]+offset
+            if include_initial and s is steps[-1]:
+                t = row["time_s"]+offset
             u = np.asarray(s["structure"]["current_m"])[nodes]-xyz
             if "base_displacement_m" in s["structure"]:
                 base = np.asarray(s["structure"]["base_displacement_m"])[nodes]
@@ -79,3 +89,20 @@ def partition(path, frame, offset, gap, *, index, faces, observations):
             previous,last = fields,t
     info = dict(journal_sha256=key,index=index,source=spec["source"],revision=spec["revision"])
     return intervals(),info,xyz,surfaces,observations
+
+
+def rebind(path,frame,offset,gap,bindings):
+    """An explicit detector registration on each successive pre-edit mesh."""
+    if not bindings:
+        raise ValueError("provide consecutive bindings")
+    sources = [partition(path,frame,offset,gap,include_initial=True,**b) for b in bindings]
+    info = [s[1] for s in sources]
+    if any(a["index"]+1!=b["index"] or a["journal_sha256"]!=b["journal_sha256"]
+           for a,b in zip(info,info[1:])):
+        raise ValueError("select consecutive edits in the same journal")
+
+    def intervals():
+        for stream,meta,*geometry in sources:
+            for piece in stream:
+                yield (*piece,meta["index"],geometry)
+    return intervals(),dict(edits=info,bindings=bindings),None,None,None

@@ -61,7 +61,7 @@ def _overlaps(streams):
 
 
 def _sample(t, contact, shift, spin, pivot):
-    a,b,u,v,_ = contact
+    a,b,u,v,_ = contact[:5]
     f = (t-a)/(b-a)
     fields = {k: (1-f)*u[k]+f*v[k] for k in u}
     R = Rotation.from_rotvec(hc._value(spin, t)).as_matrix()
@@ -247,7 +247,8 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
         if partition is not None:
             if stage is not None or translation is not None or rotation is not None or pivot.any():
                 raise ValueError("partition current positions already include base motion")
-            source = _monitor_sources.partition(path,frame,hc._number(offset_s),max_gap_s,**partition)
+            reader = _monitor_sources.rebind if "bindings" in partition else _monitor_sources.partition
+            source = reader(path,frame,hc._number(offset_s),max_gap_s,**partition)
             pos = rot = dict(source="included")
             def zero():
                 yield min(w[0] for w in windows_s),max(w[1] for w in windows_s),np.zeros(3),np.zeros(3)
@@ -276,10 +277,19 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                 g["covered_s"] += hi-lo
                 g["slip_J"] += p[4]*(hi-lo)/(p[1]-p[0])
                 if not g["gap"]:
-                    for t in ([hi] if "previous" in g else [lo,hi]):
+                    reset = False
+                    if len(p)>5:
+                        xyz,surfaces,observations = p[6]
+                        reset = "edit" in g and p[5]!=g["edit"]
+                        g["edit"] = p[5]
+                    for t in ([hi] if "previous" in g and not reset else [lo,hi]):
                         if t not in cache:
                             cache[t] = _endpoint(t,_sample(t,p,q,r,pivot),xyz,surfaces,
                                                  observations,labels,detector)
+                        if reset and t==lo:
+                            g.setdefault("jumps",[]).append(dict(time_s=t,index=p[5],
+                                before_K=g["previous"]["temperature"].tolist(),
+                                after_K=cache[t][0]["temperature"].tolist()))
                         _accumulate(g,t,cache[t],keep_knots)
                     # A zero-duration base reset cannot be joined by interpolation.
                     for stream, index in ((q,0),(r,1)):
@@ -294,6 +304,8 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                    covered_slip_J=g["slip_J"],reading_rad=None)
         if complete:
             row.update(_read(g,detector["baseline_m"]))
+            if "edit" in g:
+                row.update(end_index=g["edit"],edits=g.get("jumps",[]))
             if keep_knots:
                 row["knots_s"] = g["times"]
         rows.append(row)
