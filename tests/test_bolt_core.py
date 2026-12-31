@@ -46,6 +46,8 @@ class BoltCore(unittest.TestCase):
     def test_pulse(self):
         a = self.case
         a["vibration"] = dict(stage=0, count=2, transient=dict(
+            dashpots=[dict(a=["hot","mount"], b=["cold","mount"], axis=[0,0,1],
+                           damping_N_s_m=10, heat_fractions=[.2,.5])],
             mass_per_s=200, times_s=[0., 2e-6, 4e-6], heat=dict(friction_heat_to_faces=[.3]),
             base_m_s2=[[0,0,0], [0,0,100], [0,0,0]]))
         result = import_contact.solve(**a)
