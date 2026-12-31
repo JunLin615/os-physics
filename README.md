@@ -2060,15 +2060,14 @@ Time limits are checked between intervals too. Resume finishes a pending
 sample from its verified prefix even if the interval option is omitted.
 Supply it again for subsequent samples. Steps stay in the study file until
 the summary and any captures commit together. Only committed samples count
-for review or reuse. Finish the pending sample before refine. Full sample
+for review or reuse. A ranged interleaved study can continue with refine. Full sample
 history must fit in memory. No mid-iteration restart.
 
 把上文 thermal_loop 批算参数保存到 loop.json。单写者用新区间预算按两钟
 并集逐步提交，跨样本累计，本次调用有效。上例两方案各四步，先停在
 首案 0.75 s，再停在次案 0.75 s。恢复核对原库断点，含惯性流量与累计
 热账。省略区间预算仍接续当前项，以后各项按整项运行。摘要与指定场
-同时提交时清除该项断点。复核与复用仅含已完成项，自适应加点前先完成
-当前项。整项仍需内存，不保存迭代内部状态。
+同时提交时清除该项断点。复核与复用仅含已完成项，含区间的交错库可用 refine 接回当前项。整项仍需内存，不保存迭代内部状态。
 
 ### Rank intervals by gain per second / 按实耗与收益加点
 
@@ -2152,3 +2151,31 @@ optional propagation. Both analyses run without another engine.
 密闭混合箱按绝对压力求解，气温有分步误差，须查步长。另例用合成
 正向复场照射平移三角面，四点中一点未覆盖。相移为高度贡献，复反射
 系数另乘。两项均可离线运行，request 可用于另行传播。
+
+### Resume an adaptive thermal sample / 自适应热算例续算
+
+```python
+from os_physics import examples, frontier_store as store
+store.advance("heat.db", interleave=True, budget=0, source="synthetic", revision="local",
+    base=examples.load("thermal-switches"), designs={"a":{}}, scenarios={"on":{}},
+    ranges={"grid/k_W_mK":[.5,1.5,3]}, capture={"intervals":1,"history_K":2},
+    metrics={"T":dict(unit="K",goal="min",path="fields/temperature_K/0")})
+print(store.refine("heat.db", revision="local", budget=3, strategy="star", interval_budget=2))
+print(store.refine("heat.db", revision="local", budget=3))
+```
+
+For transient thermal, thermal_loop and solid_loop, use --interval-budget
+on start, resume or refine. Each call first finishes the pending index,
+even after changing strategy. A paused index forms a separate resume
+proposal. Interval limits can split whole levels. With checkpointing,
+elapsed evaluation costs include prefix reconstruction and intermediate
+writes through the last saved endpoint, excluding time away. Ordinary
+thermal restores paths, face and contact histories on its expanded clock.
+Factor counts describe an uninterrupted solve, excluding cache rebuilds.
+The last interval commits with the summary and may repeat after interruption.
+
+合成开关例按展开时间轴在中心项第 2 秒暂停，另一次调用先完成该项再取
+两端。普通瞬态 thermal 和两种 loop 均可逐区间续算，预算可拆开整组。
+续算当前项单独计作一次提议，变更策略仍优先接回。计时含前缀重建和
+中间写盘，计至断点，不含离线等待。普通热算保留路径、面温与接触历程，
+分解次数按不中断等效值，末步随摘要提交，中断后可能重算末步。

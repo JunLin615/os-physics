@@ -222,7 +222,7 @@ def stream(directory, case, *, frame, source, revision, resume=False, budget=Non
         raise ValueError("give boolean resume and a nonnegative interval budget")
     job = dict(case)
     if (job.pop("kind", "thermal") != "thermal" or job.get("times_s") is None
-            or job.get("grid_probes") is not None or "_journal" in job or "_budget" in job or "_timer" in job):
+            or job.get("grid_probes") is not None or "_journal" in job or "_budget" in job or "_batch" in job or "_timer" in job):
         raise ValueError("stream requires a transient thermal case without grid_probes")
     if job.get("grid") and job["grid"].get("frame", "local") != frame:
         raise ValueError("use the thermal grid frame")
@@ -243,7 +243,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
 def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
           times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler",
           path_energy=False, coolant_streams=(), grid_probes=None, solid_storage=(), generation_history=None,
-          split_at_switches=False, _journal=None, _budget=None, _timer=None):
+          split_at_switches=False, _journal=None, _budget=None, _timer=None, _batch=False):
     if type(split_at_switches) is not bool:
         raise ValueError("split_at_switches must be boolean")
     if split_at_switches:
@@ -527,7 +527,7 @@ def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convecti
         if np.any(initial <= 0) or np.any(initial[fixed] != temp[fixed]):
             raise ValueError("initial_K must be positive and match fixed_K")
         temp[:] = initial
-        history = [temp.tolist()] if _journal is None else None
+        history = [temp.tolist()] if _journal is None or _batch else None
         steps = np.diff(times)
         energy = []
         if extra_power_W is not None:
@@ -673,11 +673,23 @@ def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convecti
             if row["time_s"] != times[i]:
                 raise ValueError("thermal journal clock changed")
             if i:
-                row["interval"].pop("paths",None)
+                if _batch:
+                    history.append(row["temperature_K"])
+                    for surface in surfaces:
+                        surface.report["interval_end_K"].append(row["face_K"][surface.name])
+                else:
+                    row["interval"].pop("paths",None)
                 energy.append(row["interval"])
                 counts.append(row["iterations"])
                 # Older journals did not record individual residuals.
                 peak = max(peak, row.get("residual_W", 0.))
+        # Report the uninterrupted solve's logical factor count. Recreate
+        # the numeric factor lazily, never serialize a platform-specific LU.
+        if _batch and first:
+            factorizations = row["factorizations"]
+            factored_dt = row["factored_dt"]
+            h[:] = row["diagonal"]
+            transport[:] = row["transport"]
         temp[:] = _vector(row["temperature_K"], n, "temperature_K")
         if (np.any(temp <= 0) or np.any(temp < lower) or np.any(temp > upper)
                 or np.any(temp[fixed] != initial[fixed])):
@@ -689,6 +701,7 @@ def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convecti
             break
         dt = steps[index]
         rebuild = index == first
+        changed = False
         if diagonal_histories:
             updated = constant_h.copy()
             for i, values in diagonal_histories:
@@ -696,12 +709,16 @@ def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convecti
             if not np.array_equal(updated, h):
                 h[:] = updated
                 lu = None
+                factored_dt = None
+                changed = True
                 rebuild = True
         # Opposing paths may swap directions without changing the diagonal.
         for span, values in transport_histories:
             if np.any(transport[span] != values[index]):
                 transport[span] = values[index]
                 lu = None
+                factored_dt = None
+                changed = True
                 rebuild = True
         if histories:
             ambient[:] = constant_ambient
@@ -736,7 +753,7 @@ def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convecti
                         rates, modes = np.linalg.eigh(scale[:,None]*G.toarray()*scale)
                         rates = np.maximum(rates, 0)
                         basis = scale[:,None] * modes
-                        factorizations += 1
+                        factorizations += int(not (_batch and index == first and first and not changed))
                     # Integrate each mode and its interval average from initial slope.
                     x = dt * rates
                     phi = np.divide(-np.expm1(-x), x, out=np.ones_like(x), where=x!=0)
@@ -768,8 +785,8 @@ def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convecti
                 try:
                     if nonlinear or lu is None or dt != factored_dt:
                         lu = factorize(temp, storage)
+                        factorizations += int(nonlinear or factored_dt != dt)
                         factored_dt = dt
-                        factorizations += 1
                     change = lu.solve(-residual[free])
                 except RuntimeError as exc:
                     raise ValueError("singular thermal system, check links and sinks") from exc
@@ -878,11 +895,19 @@ def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convecti
                         paths[kind+"_J"].extend((dt*getattr(surface, kind)).tolist())
 
             if _journal is not None:
-                faces = {surface.name:surface.report["interval_end_K"].pop() for surface in surfaces}
+                if _batch:
+                    faces = {s.name:s.report["interval_end_K"][-1] for s in surfaces}
+                    cache = dict(factorizations=factorizations, factored_dt=factored_dt,
+                                 diagonal=h.tolist(), transport=transport.tolist(),
+                                 final=index+1 == len(steps))
+                else:
+                    faces = {s.name:s.report["interval_end_K"].pop() for s in surfaces}
+                    cache = {}
                 _journal.append(dict(time_s=float(times[index+1]),temperature_K=temp.tolist(),
-                                     interval=energy[-1],face_K=faces,iterations=iteration,
+                                     interval=energy[-1],face_K=faces,iterations=iteration,**cache,
                                      residual_W=error,peak_residual_W=peak if prior_known else None))
-                energy[-1].pop("paths",None)
+                if not _batch:
+                    energy[-1].pop("paths",None)
 
     if _journal is not None and (first == len(steps) or len(energy) < len(steps)):
         # No final rate evaluation for a paused or previously finished job.
@@ -896,7 +921,7 @@ def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convecti
                   environment_W=loss.tolist(), residual_W=peak, iterations=counts)
     if transient:
         result.update(integrator=integrator, times_s=times.tolist(), history_K=history, intervals=energy)
-    if _journal is not None:
+    if _journal is not None and not _batch:
         del result["history_K"]
         result.update(journal_steps=_journal.count, complete=True, advanced=len(steps)-first)
         if not prior_known:
