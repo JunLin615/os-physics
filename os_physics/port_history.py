@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .shutters import Times, Schedule, schedule
+from .shutters import Times, Schedule, schedule, Poses, PoseTimes, pose_schedule
 from . import hot_etalon, port_cameras, project
 
 
@@ -89,8 +89,9 @@ def _arm(spec, gates, saved=None, emit=None):
             ("dark_current_e_per_s","read_noise_e")) or not 0<detector.get("full_well_e",0)<math.inf:
         raise ValueError("check delay, read noise, dark rate and well")
     knots = spec.get("poses",[])
-    times = [p["time_s"] for p in knots]
-    if times and (times[0]!=0 or any(not a<b<math.inf for a,b in zip(times,times[1:]))):
+    disk = isinstance(knots,Poses)
+    times = PoseTimes(knots) if disk else [p["time_s"] for p in knots]
+    if not disk and times and (times[0]!=0 or any(not a<b<math.inf for a,b in zip(times,times[1:]))):
         raise ValueError("give increasing pose times starting at zero")
     counts = [0.]*len(gates) if emit is None else []
     partial = 0.
@@ -113,17 +114,22 @@ def _arm(spec, gates, saved=None, emit=None):
     def add(start, stop, request, impedance, factor, *, new_step=True):
         nonlocal rate,partial,last,source
         from bisect import bisect_right
-        cuts = sorted({start,stop,*times[bisect_right(times,start):bisect_right(times,stop)],
-                       *edges[bisect_right(edges,start):bisect_right(edges,stop)]})
+        from heapq import merge
+        from itertools import groupby, pairwise
+        def inside(clock):
+            for index in range(bisect_right(clock,start),bisect_right(clock,stop)):
+                yield clock[index]
+        cuts = merge([start,stop],inside(times),inside(edges))
         if new_step:
             last = None
-        for left,right in zip(cuts,cuts[1:]):
+        for left,right in pairwise(value for value,_ in groupby(cuts)):
             i = bisect_right(times,left)-1
             moving = step is not None and 0<=i<len(times)-1
             parts = math.ceil((right-left)/step) if moving else 1
             j = bisect_right(openings,left)-1
-            grid = np.linspace(left,right,parts+1)
-            for a,b in zip(grid,grid[1:]):
+            spacing = (right-left)/parts
+            grid = (left+j*spacing if j<parts else right for j in range(parts+1))
+            for a,b in pairwise(grid):
                 a,b = float(a),float(b)
                 if b<=a:
                     raise ValueError("motion step below time resolution")
@@ -256,7 +262,12 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
     saved = {}
     if budget is not None:
         identity = windows_s.identity if isinstance(windows_s,Schedule) else windows_s
-        key = _digest(["stream1" if stream else "pixel1",case,reflected,transmitted,identity,calibration_rad_m,finite_axes,trials])
+        def arm_key(arm):
+            if isinstance(arm.get("poses"),Poses):
+                return dict(arm,poses=arm["poses"].identity)
+            return arm
+        key = _digest(["stream1" if stream else "pixel1",case,arm_key(reflected),
+                       arm_key(transmitted),identity,calibration_rad_m,finite_axes,trials])
         if checkpoint is not None:
             saved = checkpoint["state"]
             if saved["job"]!=key or checkpoint["digest"]!=_digest(saved):
@@ -415,6 +426,8 @@ if __name__=="__main__":
     output.add_argument("--pixels",type=Path)
     output.add_argument("--page",type=Path)
     parser.add_argument("--schedule",type=Path)
+    for arm in ("reflected","transmitted"):
+        parser.add_argument("--"+arm+"-poses",type=Path)
     args = parser.parse_args()
     job = project.loads(args.job.read_text())
     if args.previous or args.previous_page:
@@ -426,13 +439,22 @@ if __name__=="__main__":
         job["budget"] = args.budget
     if args.window_budget is not None:
         job["window_budget"] = args.window_budget
-    if args.schedule:
-        if not args.page or "windows_s" in job:
-            parser.error("use --schedule with --page and omit windows_s")
-        with args.schedule.open() as lines, schedule(lines) as windows:
-            result = publish(args.page,windows_s=windows,**job)
-    elif args.pixels or args.page:
-        result = publish(args.pixels or args.page,bundle=bool(args.page),**job)
-    else:
-        result = solve(**job)
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        for arm in ("reflected","transmitted"):
+            path = getattr(args,arm+"_poses")
+            if path:
+                if not args.page or "poses" in job[arm]:
+                    parser.error("use external poses with --page and omit inline poses")
+                lines = stack.enter_context(path.open(encoding="utf8"))
+                job[arm]["poses"] = stack.enter_context(pose_schedule(lines))
+        if args.schedule:
+            if not args.page or "windows_s" in job:
+                parser.error("use --schedule with --page and omit windows_s")
+            with args.schedule.open() as lines, schedule(lines) as windows:
+                result = publish(args.page,windows_s=windows,**job)
+        elif args.pixels or args.page:
+            result = publish(args.pixels or args.page,bundle=bool(args.page),**job)
+        else:
+            result = solve(**job)
     print(json.dumps(result,allow_nan=False))

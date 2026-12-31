@@ -1,3 +1,4 @@
+from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
@@ -59,3 +60,24 @@ class Crossed(unittest.TestCase):
         changes["time"] = changes["mesh"]
         with self.assertRaisesRegex(ValueError,"distinct"):
             predict(**data,replay=changes)
+
+    def test_external_poses(self):
+        from os_physics.shutters import pose_schedule, PoseTimes
+        from os_physics.port_history import _pose
+        from bisect import bisect_right
+        poses = [dict(time_s=t,center_uv_mm=[t,0],rotation_rad=[0,0,t]) for t in (0,.5,1)]
+        with pose_schedule(map(json.dumps,poses)) as disk:
+            self.assertEqual(bisect_right(PoseTimes(disk),.5),2)
+            self.assertEqual(_pose(dict(poses=disk,distance_m=1),1,.7),
+                             _pose(dict(poses=poses,distance_m=1),1,.7))
+        with self.assertRaises(ValueError), pose_schedule(map(json.dumps,poses*2)):
+            pass
+
+    def test_draw_identity(self):
+        data = job()
+        a = data["experiments"]["b"]["results"]
+        a["other"] = level_copy = deepcopy(a["mesh"])
+        for i,row in enumerate(level_copy["draws"]):
+            row["physical_id"] = str(i)
+        with self.assertRaisesRegex(ValueError,"paired"):
+            predict(**data,replay=dict(mesh=dict(levels=dict(b="other"))))

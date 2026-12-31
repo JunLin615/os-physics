@@ -4386,3 +4386,38 @@ so it depends on binning and belongs outside the heat and power balances.
 71.054605 µW。两接收面相距 20 mm，第二轴质心差除以间距变化约
 −3.646 nrad。检查温度与位移残差、截断功率和周期回绕。相干估计假设
 同格同模，热源仍按非相干点功率，局温有网格依赖。曲面之间尚未作衍射传播。
+
+### Replay contact and camera clocks from disk / 接触与相机多时钟磁盘复算
+
+Set stream_trajectories in experiment_posterior replay with trajectory
+"bounds" on the study. Contact, translation and rotation can use separate
+clocks. The contact span must include both endpoints and have valid spot
+signals at sampled times and no base resets. Interior time gaps stay unknown.
+Add a distinct physical_id string to each draw and keep it across levels to
+catch permutations of equal-weight specimens. Labels are caller assertions.
+
+For each archive_factors_rad scenario use a mapping from factor names to
+lists of two-axis coefficients in radians or to objects with jsonl and
+sha256 (file bytes). Write one object per archive knot, in order including
+both sides of jumps, e.g. `{"time_s":1,"coefficient_rad":[0,1e-8]}`.
+Use replay-specific paths if knot clocks change. To move a camera's poses
+out of the input, use the same schedule on every port_history page.
+
+~~~sh
+jq -c '.reflected.poses[]' moving.json > motion.jsonl
+jq 'del(.reflected.poses)' moving.json > camera.json
+python -m os_physics.port_history camera.json --reflected-poses motion.jsonl --budget 100 --window-budget 1 --page first.db
+~~~
+
+也可给 --transmitted-poses。每行一条原姿态记录，时刻从零严格递增。
+每次 CLI 全扫并临时索引，按需读取，断点核对日程。Python 可用
+shutters.pose_schedule 文本行上下文。合成五姿态两窗分页续算完成，
+改末时刻后拒绝。接触库与平移、转动异钟合并，首末须齐、光斑有效且
+基座无跳变，中间缺段保留。逐点误差系数按同序双轴弧度给出，
+时钟变化须另配，跳变两侧分别列。跨层可给各抽样唯一 physical_id，
+由调用者确认物理含义。合成双支承三层重复输入磁盘和内存后验逐字节一致。
+
+Related engineering guides / 相关工程说明
+[Concave wear surfaces · 凹面磨损](docs/geo119.md) ·
+[Multiple supports · 多面压紧](docs/dyn119.md) ·
+[Entrained gas · 管内夹气](docs/flow119.md)
