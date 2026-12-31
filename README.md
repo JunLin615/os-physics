@@ -1011,7 +1011,7 @@ models a synthetic 0.5 mm, 5 MPa thermal pad between metal and ceramic.
 Use holes in component (all horizontal layers) or on individual parts
 blocks. Each opening has two ordered fractional xy corners, e.g.
 `[[0.25,0.25],[0.75,0.75]]`. Align with interior grid lines and leave
-solid space between holes. Opposing bond triangles must match. Hole walls
+solid space between holes. Opposing bond triangles must match. Unloaded hole walls
 are traction-free and insulated. Surface totals redistribute over remaining
 triangles. Inspect area_m2 after edits. The net 1200 mm² under 4 W yields
 302.0222 K at the top by series resistance. Pad faces are perfectly bonded,
@@ -1020,7 +1020,7 @@ Use separate contact models for slip, opening or pressure dependence.
 
 合成金属和陶瓷板间夹 0.5 mm、5 MPa 柔性导热垫。component 的 holes
 贯穿全部水平层，也可在 parts 各块分别设置。每孔按 xy 比例给出两角，
-对齐内部网格线，孔间留实料，粘结面三角形须匹配。孔壁绝热自由。
+对齐内部网格线，孔间留实料，粘结面三角形须匹配。默认孔壁绝热自由。
 总力和总功率按剩余面分配，改动后核对 area_m2。净面积 1200 mm²，
 4 W 下按串联热阻得顶面 302.0222 K。柔顺性和热阻来自实体夹层，
 两侧完全粘结，开离、滑移或压力相关行为须另用接触模型。
@@ -1128,3 +1128,24 @@ use nominal_deadline, since final path lengths can differ.
 预算用尽仍未确认则返回 unresolved。内存保留就位、接触和芯温状态，
 只推进新步，重算曝光汇总。静态冷却展期与脉冲判据另计。配对比较时
 末轮可能不同，原期限风险用 continuation/nominal_deadline。
+
+### Channel wall loads / 孔壁载荷
+
+`os-physics --run-example channel_wall --fields result/anchors/wall,result/cartesian,summary`
+
+In component ports or parts anchors set hole_index (zero-based in holes)
+and face by the solid's outward normal into the channel. Thus x+ selects
+the low-x wall. Use aligned component fractions relative to the wall in
+the other two axes, or global window_m. Check bounds_m after edits.
+The synthetic 20 mm² strip receives 4 W and 50 kPa, giving a 1 N reaction
+along +x and sampled peak 313.57 K. A unilateral stop on that wall can
+represent a rigid guide. Thermal loading stays independent of clearance.
+Layer bonds remain perfect.
+
+component 端口或 parts 锚点按 holes 顺序从零指定 hole_index，face
+沿实体指向孔内的外法向，x+ 选 x 较小侧。另两轴按 xyz 顺序给孔壁自身
+的 fractions 或全局 window_m，须对齐网格。改孔后检查 bounds_m。
+合成条带 20 mm²、4 W、50 kPa，支反力 x 分量 1 N，峰温约 313.57 K。
+在 wall 增加 stop，normal 为 [1,0,0]、stiffness_N_m3 为 1e12、
+gap_m 为 1e-8 时脱开，反向拉力下承压约 0.752 N。热源独立于开离，
+层间仍完全粘结。

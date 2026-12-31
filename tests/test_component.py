@@ -98,3 +98,33 @@ class Components(unittest.TestCase):
         dz = r["result"]["anchors"]["chip"]["mean_displacement_m"][2]
         expected = -10/area*(.004/7e10+.0005/5e6+.002/2e11)
         self.assertAlmostEqual(dz/expected, 1, places=7)
+
+    def test_channel_pressure_heat_and_clearance(self):
+        job = examples.load("channel_wall")
+        port = job["ports"]["wall"]
+        port["stop"] = dict(normal=[1,0,0], stiffness_N_m3=1e12, gap_m=1e-8)
+        for p in (50000, -50000):
+            port["pressure_Pa"] = p
+            result = solve(job)["result"]
+            wall = result["anchors"]["wall"]
+            self.assertAlmostEqual(wall["area_m2"], 2e-5)
+            np.testing.assert_allclose(wall["centroid_m"], [.01, .015, .0055])
+            source = np.asarray(result["fields"]["applied_power_W"])
+            self.assertAlmostEqual(source[wall["nodes"]].sum(), 4)
+            load = result["fields"]["structure"]["stop_resultants"][0]["normal_force_N"]
+            self.assertEqual(load < 0, p < 0)
+            self.assertAlmostEqual(load+result["cartesian"]["force_N"][0], p*2e-5)
+            if p > 0:
+                np.testing.assert_allclose(result["cartesian"]["moment_Nm"], [.2, -.1945, -.015])
+
+    def test_channel_normals(self):
+        job = examples.load("perforated")
+        del job["thermal"]
+        for side, direction in zip(("x+", "x-", "y+", "y-"),
+                                   ([1,0], [-1,0], [0,1], [0,-1]), strict=True):
+            job["ports"]["wall"] = dict(part="cap", hole_index=0, face=side, pressure_Pa=25000)
+            result = solve(job)["result"]
+            np.testing.assert_allclose(result["cartesian"]["force_N"], [*direction,10], atol=1e-9)
+        job["ports"]["wall"]["hole_index"] = 1
+        with self.assertRaisesRegex(ValueError, "hole_index"):
+            solve(job)
