@@ -350,10 +350,10 @@ def predict(*, experiments, scenarios, observations, targets, noise_rad2, source
                     a,b = (reports[name]["results"][k] for k in (old,level))
                     def signature(r):
                         return (r["limit_rad"],r["target_rad"],r["reference_index"],
-                            [(d.get("physical_id"),d["probability"],{n:[g["window_s"] for g in v["exposures"]]
+                            [(d.get("physical_id"),d["probability"],{n:(v.get("identity_inputs"),[g["window_s"] for g in v["exposures"]])
                               for n,v in d["designs"].items()}) for d in r["draws"]])
                     if signature(a)!=signature(b):
-                        raise ValueError("retain paired windows and draw weights on replay")
+                        raise ValueError("retain paired windows and draw weights on replay with matching physical inputs")
                     row["choices"][name] = [level,index]
             updated = predict(**kwargs,scenarios=paired,paths=spec.get("paths",paths))
             updated["target_change_rad"] = np.subtract(updated["target_mean_rad"],

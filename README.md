@@ -4391,8 +4391,13 @@ so it depends on binning and belongs outside the heat and power balances.
 
 Set stream_trajectories in experiment_posterior replay with trajectory
 "bounds" on the study. Contact, translation and rotation can use separate
-clocks. The contact span must include both endpoints and have valid spot
-signals at sampled times and no base resets. Interior time gaps stay unknown.
+clocks. The contact span must include both endpoints. Missing spot signals mark
+both adjacent positive durations unknown. Keep both sides of a base reset
+at equal times. Only integrate the corresponding one-sided signals.
+Set identity_paths on a contact study, e.g.
+`{"h":["thermal","baths",0,"conductance_W_m2K"]}`, to compare named
+inputs read from each archived case across levels. This checks selected
+properties only. Keep paths stable during refinement.
 Add a distinct physical_id string to each draw and keep it across levels to
 catch permutations of equal-weight specimens. Labels are caller assertions.
 
@@ -4412,8 +4417,9 @@ python -m os_physics.port_history camera.json --reflected-poses motion.jsonl --b
 也可给 --transmitted-poses。每行一条原姿态记录，时刻从零严格递增。
 每次 CLI 全扫并临时索引，按需读取，断点核对日程。Python 可用
 shutters.pose_schedule 文本行上下文。合成五姿态两窗分页续算完成，
-改末时刻后拒绝。接触库与平移、转动异钟合并，首末须齐、光斑有效且
-基座无跳变，中间缺段保留。逐点误差系数按同序双轴弧度给出，
+改末时刻后拒绝。接触库与平移、转动异钟合并，首末须齐。弱信号两侧正时长标未知，
+基座跳变保留左右值，曝光分段积分。identity_paths 从接触存档按键和
+下标读出指定物性，跨层逐设计核对，未选属性仍须另查。逐点误差系数按同序双轴弧度给出，
 时钟变化须另配，跳变两侧分别列。跨层可给各抽样唯一 physical_id，
 由调用者确认物理含义。合成双支承三层重复输入磁盘和内存后验逐字节一致。
 
