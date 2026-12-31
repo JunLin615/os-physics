@@ -88,3 +88,41 @@ class InstrumentPath(unittest.TestCase):
         for path in [[], self.job["path"][:1], [dict(observation="optic", responsivity_A_W=1)]]:
             with self.assertRaises(ValueError):
                 instrument.trace_path(*args, path)
+
+
+class InstrumentScene(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.fields = examples.solve("workflow/instrument_scene")["steps"]["mount"]["fields"]
+        cls.audit = cls.fields["case"]["metadata"]["instrument"]
+        cls.job = examples.load("workflow/instrument_scene")["inputs"]["assembly"]["instrument"]
+
+    def test_out_of_order(self):
+        for row in self.audit["stages"]:
+            self.assertAlmostEqual(row["detected_W"], .5+.8*.75*.8)
+            self.assertAlmostEqual(row["blocked_W"], .2*.75+.4*.75*.8)
+            self.assertAlmostEqual(row["balance_error_W"], 0.)
+            self.assertEqual([(h["depth"], h["hits"][0]["ray"]) for h in row["hops"]
+                              if h["observation"] == "baffle"], [(1, 1), (2, 3)])
+        self.assertAlmostEqual(self.audit["charge_C"], 1.47)
+        self.assertAlmostEqual(self.audit["blocked_J"], 1.17)
+        self.assertAlmostEqual(sum(r["stored_J"] for r in self.fields["result"]["history"]), 9.7)
+
+    def test_stop_moves(self):
+        obs = deepcopy(self.fields["observations"])
+        for vector in obs["baffle"]["history"][0]["displacement_m"]:
+            vector[1] += .1
+        row = instrument.trace_path(obs, "optic", 0, self.job["schedule"][0],
+                                    self.job["path"], scene=self.job["scene"])
+        self.assertEqual(row["blocked_W"], 0.)
+        # The fourth ray now returns to the first mirror on the third hit.
+        self.assertAlmostEqual(row["missed_W"], .15+.4*.75*.8*.75)
+        self.assertEqual(row["hops"][-1]["observation"], "optic")
+        self.assertAlmostEqual(row["balance_error_W"], 0.)
+
+    def test_limits(self):
+        args = (self.fields["observations"], "optic", 0, self.job["schedule"][0], self.job["path"])
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            instrument.trace_path(*args, scene=dict(stops=[], max_hits=1))
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            instrument.trace_path(*args, scene=dict(stops=["optic"], max_hits=8))

@@ -479,3 +479,33 @@ absorptance，末项改用 observation 和响应度 responsivity_A_W。后续面
 乘时长。合成算例入射 1.9 W，三处漏光共 0.89 W，双镜吸收 0.53 W，
 探测器接收 0.48 W。3 秒电荷 0.72 C，光热与电热共储存 7.03 J。
 原生 Optics 与本地追迹独立核对交点，两者共用热映射，无实测。
+
+### Nearest-hit heating / 最近交点光热
+
+```sh
+os-physics --run-example workflow/instrument_scene --fields steps/mount/fields/case/metadata/instrument
+```
+
+Set instrument.scene to `{"stops":["baffle"],"max_hits":8}` or pass scene to
+trace_path. The registered face and path mirrors now form an unordered
+set alongside the final detector and named black stops. At each interval
+end and each coupling iteration the closest forward intersection wins,
+including direct detector hits and repeated mirror visits. Only listed
+two-sided surfaces participate. Use positive tolerance_m well below
+surface separation, since reflected origins advance by that distance.
+Avoid grazing and edge hits. Tied nearest hits and paths needing more
+than max_hits intersections raise errors. Each hops entry groups accepted
+rays by zero-based depth and observation. Missed rays escape, blocked
+watts heat the stops. In this synthetic case ray 2 reaches the detector
+directly. Rays 1 and 3 heat the baffle after one and two reflections.
+In 3 s the detector absorbs 2.94 J (1.47 C), stops 1.17 J and mirrors
+1.59 J. With 4 J electrical the insulated assembly stores 9.70 J.
+
+设置以上 scene 或传给 trace_path。首镜与 path 中的镜面不分先后，
+和末项探测器、stops 指定的黑挡片共同参与最近正向交点搜索。每轮迭代
+在各区间末重算变形几何，允许直达探测器和多次返回同一镜面。仅含列明
+的双面三角面。反射起点沿反射方向前移 tolerance_m，取远小于间距的
+正值，避开擦边和掠入射。最近交点并列或超过 max_hits 即报错。
+hops 按交点序号 depth（从零起）和面分组。漏光离开，遮挡功率回热。
+合成例中第 2 号光束直达探测器，1、3 号分别反射一、二次后被挡。
+3 秒探测吸收 2.94 J（1.47 C），挡片 1.17 J，镜面 1.59 J，加电热共储热 9.70 J。
