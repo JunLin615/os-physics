@@ -43,6 +43,7 @@ def _entries():
         yield "analysis/"+name, studies/(name+".json"), "analysis", analysis
     yield "workflow/assembly", studies/"assembly_workflow.json", "workflow", None
     yield "workflow/assembly_audit", studies/"assembly_audit.json", "workflow", None
+    yield "workflow/post_mount", studies/"post_mount.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
     yield "workflow/scan_design", studies/"scan_design.json", "workflow", None
@@ -75,6 +76,28 @@ def _lookup(name):
     for key, path, mode, analysis in _entries():
         if key == name:
             data = loads(path.read_text(encoding="utf8"))
+            if key == "workflow/post_mount":
+                job = load("workflow/pulse_design")
+                job["source"] = "Synthetic direct feet versus two solid 20 mm posts"
+                assembly = job["inputs"]["design"]["inputs"]["assembly"]
+                edits = {}
+                for name, body in assembly["bodies"].items():
+                    body["mesh"]["text"] = data["direct"]
+                    body["foundations"]["foot"] = body["foundations"].pop("mount")
+                    body["fixed_K"] = {"foot": 300}
+                    edits[f"inputs/assembly/bodies/{name}/mesh/text"] = data["post"]
+                for forces in assembly["vibration"]["transient"]["loads"]:
+                    for force in forces:
+                        f = force["force_N"][0]
+                        force["force_N"] = [f, 0.1*f, -0.05*f]
+                comparison = job["steps"][0]["case"]
+                comparison["variants"] = {"post": edits}
+                comparison["metrics"]["mass_kg"] = "steps/mount/fields/vibration/mass_kg"
+                for sensor in assembly["observations"]:
+                    for i, time in enumerate(assembly["thermal"]["times_s"][1:]):
+                        comparison["metrics"][f"{sensor}_{time}s_K"] = (
+                            f"steps/mount/fields/observations/{sensor}/history/{i}/area_mean_K")
+                data = job
             if key == "workflow/assembly_audit":
                 reference = load("workflow/pulse_monitor")["inputs"]["assembly"]
                 rebuilt = load("workflow/pulse_monitor")["inputs"]["assembly"]

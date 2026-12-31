@@ -36,7 +36,9 @@ class TagPose(unittest.TestCase):
         y[:5] += (residual+[.01,0,0]) @ r.T
         data = dict(frame="test", history=[dict(structure=dict(displacement_m=y-xyz))])
         spec = dict(top=dict(face=["a","top"], datum=["b","base"]))
+        data["history"][0]["temperature_K"] = 300 + xyz[:, 0]
         row = observe(xyz, surfaces, data, spec)["top"]["history"][0]
+        self.assertAlmostEqual(row["area_mean_K"], 300.5)
         np.testing.assert_allclose(row["relative"]["translation_m"], [.01,0,0], atol=1e-14)
         np.testing.assert_allclose(row["relative"]["rotation"], np.eye(3), atol=1e-14)
         np.testing.assert_allclose(row["residual_m"], residual, atol=1e-14)
