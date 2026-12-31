@@ -35,26 +35,36 @@ def _flatten(table, parts):
 
 
 def _sample(point, mesh, state):
+    selected = None
+    replaced = set(mesh.get("replace_local",[]))
     cells, corners, _ = _cells(mesh)
     for i, tet in enumerate(corners):
         tail = np.linalg.solve((tet[1:]-tet[0]).T, point-tet[0])
         shape = np.r_[1-tail.sum(), tail]
         if shape.min() >= -1e-10:
-            return dict(cell=mesh["cells"][i], shape=shape.tolist(),
+            if not replaced:
+                break
+            if selected is not None and (selected[0] in replaced) != (i in replaced):
+                raise ValueError("ambiguous point on replacement boundary")
+            selected = i, shape
+    else:
+        if selected is None:
+            return None
+        i, shape = selected
+    return dict(cell=mesh["cells"][i], shape=shape.tolist(),
                         temperature_K=float(shape @ np.asarray(state["temperature_K"])[cells[i]]),
                         displacement_m=(shape @ np.asarray(state["displacement_m"])[cells[i]]).tolist())
-    return None
 
 
 def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
-          points=None, coverage_rtol=1e-8, energy=None, replace=None):
+          points=None, coverage_rtol=1e-8, energy=None, replace=None, replace_cells=None):
     """Cut and add in fixed material coordinates. Preserve two traces on shared nodes."""
     return _solve(reference,rebuilt,fields=fields,fill=fill,capacity_J_m3K=capacity_J_m3K,
-                  reference_K=reference_K,points=points,coverage_rtol=coverage_rtol,energy=energy,replace=replace)
+                  reference_K=reference_K,points=points,coverage_rtol=coverage_rtol,energy=energy,replace=replace,replace_cells=replace_cells)
 
 
 def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
-           coverage_rtol,energy,parents=None,replace=None):
+           coverage_rtol,energy,parents=None,replace=None, replace_cells=None):
     frame = reference["frame"]
     if (frame != rebuilt["frame"] or not isinstance(frame,str) or not frame.strip()
             or not 0 < reference_K < np.inf or not 0 <= coverage_rtol < 1):
@@ -67,6 +77,18 @@ def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
             or len(set(map(tuple,replace)))!=len(replace) or replace and parents is not None):
         raise ValueError("replace distinct existing body-material pairs on explicit rebuild only")
     replaced = set(map(tuple,replace))
+    if replace_cells is not None:
+        if (parents is not None or not isinstance(replace_cells,list) or not replace_cells
+                or any(type(i) is not int or not 0 <= i < len(rebuilt["tetrahedra"])
+                       for i in replace_cells) or len(set(replace_cells))!=len(replace_cells)):
+            raise ValueError("replace_cells requires distinct rebuilt tetrahedra on explicit edits")
+        selected = set(replace_cells)
+        for key, part in new.items():
+            local = [i for i,j in enumerate(part["cells"]) if j in selected]
+            if local:
+                if key not in old or key in replaced:
+                    raise ValueError("choose existing material without whole-region replacement")
+                part["replace_local"] = local
     previous, added = _flatten(fields, old), _flatten(fill, new)
     carry = any("memory" in v for table in (previous,added) for v in table.values())
     if carry and not all("memory" in v for table in (previous,added) for v in table.values()):
@@ -111,7 +133,9 @@ def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
         elif key in old and key in new and key not in replaced:
             row = cad_reshape.reshape(a,b, temperature_K=t, displacement_m=u,
                 capacity_J_m3K=capacity_J_m3K, reference_K=reference_K,
-                added_K={body:temp}, added_displacement_m={body:shift}, coverage_rtol=coverage_rtol)
+                added_K={body:temp}, replace_cells=b.get("replace_local"), added_displacement_m={body:shift}, coverage_rtol=coverage_rtol)
+            if "replace_local" in b:
+                row["replace_cells"] = [b["cells"][i] for i in b["replace_local"]]
             dest = dict(nodes=b["nodes"], temperature_K=row.pop("initial_K"),
                         displacement_m=row.pop("displacement_m"))
         elif key in old and key not in replaced:
@@ -158,7 +182,7 @@ def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
         after = _sample(point, new[key], output[body][material]) if key in new else None
         status = (("retained" if after else "removed") if before else
                   ("added" if after else "missing"))
-        if before and after and key in replaced:
+        if before and after and (key in replaced or after["cell"] in (replace_cells or [])):
             status = "replaced"
         lineage[name] = dict(site, status=status, before=before, after=after)
     return dict(frame=frame, reference_K=reference_K, fields=output, lineage=lineage,
@@ -184,7 +208,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
     history = []
     for step in edits:
         t = _number(step["time_s"])
-        if (set(step)-{"time_s","rebuilt","fill","solved","advance","energy","retreat","replace"} or
+        if (set(step)-{"time_s","rebuilt","fill","solved","advance","energy","retreat","replace","replace_cells"} or
                 previous is not None and t<=previous["time_s"]):
             raise ValueError("use ordered partition edit times and known keys")
         state = step.get("solved")
@@ -225,7 +249,8 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
         result = _solve(reference,rebuilt,fields=fields,fill=step["fill"],
                        capacity_J_m3K=capacity_J_m3K,reference_K=reference_K,
                        points=points,coverage_rtol=coverage_rtol,energy=energy,
-                       replace=step.get("replace"),parents=retreat["parent_cells"] if "retreat" in step else None)
+                       replace=step.get("replace"),replace_cells=step.get("replace_cells"),
+                       parents=retreat["parent_cells"] if "retreat" in step else None)
         if "retreat" in step:
             _partition_wear.audit(result,retreat)
             result["retreat"] = retreat
@@ -236,6 +261,8 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
             history[-1]["interval"] = interval
             if "skin_history" in interval:
                 history[-1]["skin_history"] = interval.pop("skin_history")
+                if step.get("replace_cells"):
+                    history[-1]["skin_history"]["replace_cells"] = step["replace_cells"]
                 if step.get("replace"):
                     history[-1]["skin_history"]["replaced"] = step["replace"]
         previous = history[-1]

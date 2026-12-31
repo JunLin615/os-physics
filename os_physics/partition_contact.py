@@ -204,6 +204,13 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             U = _partition_skin.bonded(groups,fields,x,fixed)
         position = world(basis,x+U)+prior if spin else x+prior+U
         incoming = _partition_skin.snapshot(rows,labels,ids,x,position,pairs,poses,speed,None,identities)
+        if skin_history.get("replace_cells"):
+            renewed = {face for i in skin_history["replace_cells"]
+                       for face in combinations(sorted(cells[i]),3)}
+            incoming["renewed_faces"] = {
+                body:[i for i,face in enumerate(mesh["faces"][patch])
+                      if tuple(sorted(face)) in renewed]
+                for body,patch in skins.items()}
         state,transfer = _partition_skin.carry(skin_history,incoming,history_axes)
     if carry:
         state.setdefault("heat",[])

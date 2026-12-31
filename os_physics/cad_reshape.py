@@ -56,7 +56,7 @@ def _weights(left, right):
 
 
 def reshape(reference, rebuilt, *, temperature_K, capacity_J_m3K, reference_K,
-            added_K, coverage_rtol=1e-8, displacement_m=None, added_displacement_m=None):
+            added_K, coverage_rtol=1e-8, displacement_m=None, added_displacement_m=None, replace_cells=None):
     """Keep same-body, same-material intersections and supply explicit fill temperatures."""
     frame = reference["frame"]
     if (not isinstance(frame, str) or not frame.strip() or frame != rebuilt["frame"]
@@ -67,6 +67,15 @@ def reshape(reference, rebuilt, *, temperature_K, capacity_J_m3K, reference_K,
         raise ValueError("give positive added_K for every rebuilt body")
     src, left, old_v, old_c = _prepare(reference, capacity_J_m3K)
     dst, right, new_v, new_c = _prepare(rebuilt, capacity_J_m3K)
+    # Omit donor integrals on explicitly renewed receiver tetrahedra.
+    # The normal remainder then removes the old stock and projects fill.
+    if replace_cells is None:
+        replace_cells = []
+    if (not isinstance(replace_cells,list)
+            or any(type(i) is not int or not 0 <= i < len(dst) for i in replace_cells)
+            or len(set(replace_cells)) != len(replace_cells)):
+        raise ValueError("use distinct rebuilt tetrahedron indices for replace_cells")
+    replaced = set(replace_cells)
     old, new = reference["cell_bodies"], rebuilt["cell_bodies"]
     t = np.asarray(temperature_K, float)
     if t.shape != (len(reference["nodes_m"]),) or not np.isfinite(t).all() or t.min() <= 0:
@@ -86,6 +95,8 @@ def reshape(reference, rebuilt, *, temperature_K, capacity_J_m3K, reference_K,
         fill_u = _array([added_displacement_m[k] for k in new], (len(new), 3), "fill")
         rhs = np.zeros((*dst.shape, 3))
     for j, tet in enumerate(right):
+        if j in replaced:
+            continue
         key = new[j]
         if reference["regions"].get(key) != rebuilt["regions"][key]:
             continue

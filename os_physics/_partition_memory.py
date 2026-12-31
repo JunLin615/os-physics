@@ -42,7 +42,10 @@ def transfer(old, new, previous, added, key):
         # as the thermal edit. The old and new bases each sum to one.
         result = np.tile(fill,(len(size),1))
         load = np.zeros((len(new[key]["nodes"]),3))
+        skip = set(new[key].get("replace_local",[]))
         for j,tet in enumerate(right):
+            if j in skip:
+                continue
             for i in candidates(tet.min(axis=0),tet.max(axis=0)):
                 W = cad_reshape._weights(left[i],tet)
                 if W is not None:
