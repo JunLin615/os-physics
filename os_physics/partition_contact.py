@@ -9,7 +9,7 @@ from .overlap import _array
 from ._partition_spin import frames, world, local, matrix
 
 
-def registration(mesh, *, fixed, skins, loads_N=None, cell_power_W=None, identities=None):
+def registration(mesh, *, fixed, skins, loads_N=None, cell_power_W=None, identities=None, history_axes=None):
     """Record locations and incident material labels before accepting an indexed load case."""
     x = np.asarray(mesh["nodes_m"], float)
     cells = np.asarray(mesh["tetrahedra"])
@@ -46,6 +46,11 @@ def registration(mesh, *, fixed, skins, loads_N=None, cell_power_W=None, identit
                 raise ValueError("one nonempty identity per skin face")
         if identities:
             result["identities"] = {name:values.copy() for name,values in identities.items()}
+    if history_axes is not None:
+        if not history_axes or history_axes.keys()-skins.keys():
+            raise ValueError("name registered skins for history axes")
+        result["history_axes"] = {k:_array(v,(3,),"history axis").tolist()
+                                  for k,v in history_axes.items()}
     return result
 
 
@@ -75,10 +80,12 @@ def _patches(mesh, skins, lookup, cells, x):
 def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
-         supports=None, identities=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
+         supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
          max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     actual = registration(mesh, fixed=fixed, skins=skins, loads_N=loads_N,
-                          cell_power_W=cell_power_W,identities=identities)
+                          cell_power_W=cell_power_W,identities=identities,history_axes=history_axes)
+    if history_axes and not (carry and skin_history):
+        raise ValueError("history axes require an incoming carried skin")
     if actual != expected:
         raise ValueError("check rebuilt load, support and contact registration")
     if (not pairs or not 0 < relaxation <= 1 or type(max_iterations) != int or max_iterations < 1
@@ -170,7 +177,9 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             U = _partition_skin.bonded(groups,fields,x,fixed)
         position = world(basis,x+U)+prior if spin else x+prior+U
         incoming = _partition_skin.snapshot(rows,labels,ids,x,position,pairs,poses,speed,None,identities)
-        state,transfer = _partition_skin.carry(skin_history,incoming)
+        state,transfer = _partition_skin.carry(skin_history,incoming,history_axes)
+    if carry:
+        state.setdefault("heat",[])
     def strain():
         return [B @ U.ravel()[dofs]-a*(T[t].mean()-datum)-e
                 for (dofs,B,D,_,_),a,t,e in zip(records,alpha,trace,eigenstrain)]

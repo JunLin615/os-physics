@@ -75,6 +75,7 @@ def apply(skins, search, samples, state, dt):
     tracking = "wear" in state or any(
         "area_fraction" in law or law.get("friction", {}).get("wear_m3_J") is not None
         for pairs in search.values() for law in pairs.values())
+    heat_history = {tuple(k):list(v) for k,v in state.get("heat",[])}
     anchors = []
     work = 0.
     for skin in skins.values():
@@ -104,6 +105,10 @@ def apply(skins, search, samples, state, dt):
             row[1] += lost
         j = s["target_face"]
         share = energy*law["heat_to_source"]
+        if "heat" in state and energy:
+            amounts = heat_history.setdefault(tuple(key),[0.,0.])
+            amounts[0] += share
+            amounts[1] += energy-share
         for skin, face, shape, reaction, heat in (
                 (skins[a], s["face"], np.asarray(s.get("source_shape",TRIANGLE_RULE[s["quadrature"]%3])), force, share),
                 (right, j, np.array(s["target_shape"]), -force, energy-share)):
@@ -119,4 +124,6 @@ def apply(skins, search, samples, state, dt):
     result = dict(anchors=anchors, cumulative_slip_J=state["cumulative_slip_J"] + work)
     if tracking:
         result["wear"] = [[list(k), v] for k, v in sorted(wear.items())]
+    if "heat" in state:
+        result["heat"] = [[list(k),v] for k,v in sorted(heat_history.items())]
     return result, work
