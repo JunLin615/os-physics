@@ -75,6 +75,9 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                 fsum(step["heater_increment_W"][j]*(b["time_s"]-a["time_s"])
                      for step, a, b in zip(ledger, rows, rows[1:]))
                 for j in range(len(coupling.heaters))]
+            if coupling.beams:
+                totals["absorbed_J"] = {name: fsum(step["projections"][name]["absorbed_J"]
+                                                     for step in ledger) for name in coupling.beams}
             report["pulse_heat"] = totals
     if not report["linearizable"] or count is None:
         return report

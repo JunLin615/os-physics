@@ -8,7 +8,7 @@ from .import_contact import _step
 
 class PulseHeat:
     def __init__(self, case, stage, row, x, links, index, area, params, baths, G, surfaces, *,
-                 friction_heat_to_faces, heaters=(), tolerance_K=1e-9, max_coupling=20):
+                 friction_heat_to_faces, heaters=(), retrace=False, tolerance_K=1e-9, max_coupling=20):
         if "times_s" not in case.get("thermal", {}):
             raise ValueError("pulse heat needs transient thermal preload")
         if (type(tolerance_K) not in (float, int) or not 0 < tolerance_K < np.inf
@@ -36,6 +36,27 @@ class PulseHeat:
         self.initial = np.asarray(row["temperature_K"])
         self.previous = self.initial
         self.extra = np.asarray(case["steps"][stage].get("extra_power_W", np.zeros(len(x))))
+        self.beams = {}
+        if type(retrace) is not bool:
+            raise ValueError("use boolean pulse retrace")
+        if retrace:
+            meta = case["metadata"]
+            tracking = meta.get("retrace") or {}
+            self.xyz = x
+            self.start = np.asarray(row["structure"]["deformed_m"])
+            self.stage = stage
+            self.settings = tracking.get("settings", {})
+            for projection in tracking.get("projections", []):
+                if projection["stage"] != stage:
+                    continue
+                name = projection["beam"]
+                beam = meta["beams"][name]
+                faces = np.asarray(surfaces[tuple(beam["face"])])
+                calc = beam["calculations"][beam["schedule"][stage]]
+                self.beams[name] = (faces, calc)
+                self.extra = self.extra - np.asarray(projection["applied_W"])
+            if not self.beams:
+                raise ValueError("pulse retrace requires a retraced illuminated equilibrium stage")
         s = case["structure"]
         materials = [dict(m) for m in s["materials"]]
         laws = [solid._expansion(m) for m in materials]
@@ -57,13 +78,26 @@ class PulseHeat:
         correction = np.einsum("ijk,ik->ij", self.elastic, strain)
         return force, correction
 
-    def update(self, t, dt, law, anchors):
+    def update(self, t, dt, law, anchors, displacement, temperature):
         pressure, shear, _, state, updated, _ = law
         slip = np.where(state == "slip", np.linalg.norm(updated-anchors, axis=1), 0.)
         work = self.area*np.linalg.norm(shear, axis=1)*slip
         deposit = self.deposit @ work
         conductance = self.area*(self.params[5]+self.params[6]*pressure)
         source = self.extra+deposit/dt
+        projections = {}
+        if self.beams:
+            from ._retrace import project
+            moved = self.start + displacement.reshape(-1, 3)
+            settings = self.settings
+            for name, (faces, calc) in self.beams.items():
+                power, hits = project(self.xyz, moved, temperature, self.stage, name,
+                                      faces, np.asarray(settings["directions"][name]), calc,
+                                      settings["upstream_m"], settings.get("absorption") or {},
+                                      settings.get("stacks") or {})
+                source += power
+                projections[name] = dict(nodal_W=power.tolist(), hits=hits,
+                                         absorbed_J=float(power.sum()*dt))
         increments = []
         for clock, power, unit in self.heaters:
             # Right endpoint of the accepted interval. Off outside the schedule.
@@ -75,4 +109,6 @@ class PulseHeat:
                                       source, self.previous, dt)
         fields.update(heater_increment_W=increments, friction_J=float(work.sum()), friction_nodal_J=deposit.tolist(),
                       slip_m=slip.tolist(), conductance_W_K=conductance.tolist())
+        if projections:
+            fields["projections"] = projections
         return target, fields
