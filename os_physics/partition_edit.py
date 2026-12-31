@@ -219,7 +219,8 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
             for name,origin in step["radial_origins_m"].items():
                 if name not in (gauges or {}) and name not in caps.intersection(surfaces or {}):
                     raise ValueError("name a gauge or retreat patch for radial mapping")
-                _array(origin,(3,),"radial origin")
+                if not isinstance(origin,dict):
+                    _array(origin,(3,),"radial origin")
         state = step.get("solved")
         interval = None
         if "advance" in step:
@@ -249,6 +250,12 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
             rebuilt = retreat["rebuilt"]
         else:
             rebuilt = step["rebuilt"]
+        if step.get("radial_origins_m"):
+            from ._partition_radial import resolve
+            step = dict(step,radial_origins_m={
+                name:resolve(reference,rebuilt,name,value,retreat if "retreat" in step else None)
+                if isinstance(value,dict) else value
+                for name,value in step["radial_origins_m"].items()})
         energy = step.get("energy")
         if energy=="follow":
             if not interval or "skin_history" not in interval:

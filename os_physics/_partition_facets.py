@@ -161,7 +161,10 @@ def follow(reference,rebuilt,surfaces,retreat,old,new,origins=None):
                     faces = [table[tuple(sorted(t))] for table,patch in ((old,rows),(new,children))
                              for t in patch]
                     origin = kernel([f[2] for f in faces],[f[3] for f in faces])
-            if origin is not None:
+            if isinstance(origin,dict):
+                report["columns"] = dict(patch=name,origin_m=origin,
+                    methods=dict.fromkeys(origin["centers_m"],"radial"))
+            elif origin is not None:
                 for table,patch in ((old,rows),(new,children)):
                     faces = [table[tuple(sorted(t))] for t in patch]
                     validate([f[2] for f in faces],[f[3] for f in faces],origin)

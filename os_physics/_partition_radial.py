@@ -63,8 +63,16 @@ def _pieces(skin,panels):
 
 def overlap(old,new,origin,lanes,left=None,right=None):
     """Keep extensive donor accounting separate from receiver averaging."""
-    for skin in (old,new):
-        validate(skin["tri"],skin["n"],origin)
+    atlas = isinstance(origin,dict)
+    for side,skin in (("before",old),("after",new)):
+        if atlas:
+            if len(origin[side])!=len(skin["tri"]):
+                raise ValueError("radial atlas face count changed")
+            for key,center in origin["centers_m"].items():
+                ids = [i for i,k in enumerate(origin[side]) if k==key]
+                validate(skin["tri"][ids],skin["n"][ids],center)
+        else:
+            validate(skin["tri"],skin["n"],origin)
     a,b = list(_pieces(old,left)),list(_pieces(new,right))
     width = 6 if left is not None else 1
     def site(i):
@@ -76,11 +84,17 @@ def overlap(old,new,origin,lanes,left=None,right=None):
         if site(j)==len(donors):
             donors.extend({} for _ in v)
             receivers.extend({} for _ in v)
+        center = origin
+        if atlas:
+            group = origin["after"][face]
+            center = origin["centers_m"][group]
         covered = 0.
         for i,(parent,s,w) in enumerate(a):
             if old["material"][parent]!=new["material"][face]:
                 continue
-            for u,r,_ in clips(s,t,origin):
+            if atlas and origin["before"][parent]!=group:
+                continue
+            for u,r,_ in clips(s,t,center):
                 used[i] += u
                 covered += r
                 for rows,area in ((donors,u),(receivers,r)):
@@ -99,3 +113,60 @@ def overlap(old,new,origin,lanes,left=None,right=None):
         return [{k+lane*size:v*f for k,v in row.items()}
                 for lane,(f,_) in enumerate(lanes) for row in rows]
     return expand(donors),expand(receivers)
+
+
+def resolve(reference,rebuilt,name,request,retreat):
+    """Bind a radial atlas to this edit's face order, before any gauge clipping."""
+    from .partition_surfaces import _exterior
+    from ._partition_facets import components,lineage
+    from .overlap import _array
+
+    left,right = reference["faces"][name],rebuilt["faces"][name]
+    if set(request)-{"before","after","centers_m"}:
+        raise ValueError("unknown radial atlas setting")
+    before = request.get("before",components(left))
+    def labels(side,faces):
+        if (not isinstance(side,list) or len(side)!=len(faces)
+                or not all(isinstance(k,str) and k.strip() for k in side)
+                or len({tuple(sorted(t)) for t in faces})!=len(faces)):
+            raise ValueError("give one radial group per distinct face")
+    labels(before,left)
+    after = request.get("after")
+    if after is None:
+        if not retreat or not any(name in [cut["patch"],*cut["aliases"]]
+                                  for cut in retreat["cuts"].values()):
+            raise ValueError("give rebuilt radial groups without wear ancestry")
+        _,roots = lineage(reference,retreat["cuts"])
+        incident = {}
+        for i,t in enumerate(left):
+            for node in t:
+                incident.setdefault(node,set()).add(i)
+        after = []
+        for t in right:
+            hits = set.intersection(*(incident.get(roots[k],set()) for k in t))
+            tags = {before[i] for i in hits}
+            if len(tags)!=1:
+                raise ValueError("ambiguous radial seam, supply explicit after groups")
+            after.append(tags.pop())
+    labels(after,right)
+    supplied = request.get("centers_m",{})
+    if (set(before)!=set(after) or not isinstance(supplied,dict)
+            or set(supplied)-set(before)):
+        raise ValueError("match radial groups across the edit")
+    centers = {}
+    tables = []
+    for mesh,faces,tags in ((reference,left,before),(rebuilt,right,after)):
+        exterior = _exterior(mesh)
+        table = {}
+        for t,k in zip(faces,tags):
+            table.setdefault(k,[]).append(exterior[tuple(sorted(t))])
+        tables.append(table)
+    for k in tables[0]:
+        if k in supplied:
+            centers[k] = _array(supplied[k],(3,),"radial center").tolist()
+        else:
+            faces = tables[0][k]+tables[1][k]
+            centers[k] = kernel([f[2] for f in faces],[f[3] for f in faces])
+        for table in tables:
+            validate([f[2] for f in table[k]],[f[3] for f in table[k]],centers[k])
+    return dict(before=before,after=after,centers_m=centers)
