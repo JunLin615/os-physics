@@ -4853,7 +4853,7 @@ Each subsequent drive rebuilds the tangent, modes and branch checks,
 including initial stress if selected. A blocked or unstable next drive
 keeps prior steps. The final equilibrium is not tested for another drive.
 
-Refine the slow grid to resolve drift. This split model freezes power
+Refine the slow grid to resolve drift. By default this split model freezes power
 during each slow step, without retracing light. By default it omits slow slip
 work as heat. It cannot follow impacts or rapid branch switching. The
 example's transient support pulse and harmonic envelope are independent
@@ -4868,7 +4868,7 @@ forces of 23.61259 and 23.59529 N after 0.1 and 0.2 s.
 位姿和残余面形。下段重建切线、模态和分支检查，按设置计入初应力。
 不可线性化或失稳时保留已完成步骤，末步后不再检查下一次驱动。
 
-需加密慢步评估漂移。段内功率冻结，不追迹光路，默认不把慢滑移功回热，
+需加密慢步评估漂移。默认段内功率冻结，不追迹光路，不把慢滑移功回热，
 不解析碰撞或快速切换。示例的支点脉冲与谐响应分别从同一预紧状态
 出发。合成 5 kHz 工况在 0.1 和 0.2 s 后拉力为 23.61259 和 23.59529 N，
 接触总热导分别为 0.120850 和 0.121181 W/K。
@@ -4899,3 +4899,38 @@ step and fast cyclic microslip.
 15.05 nJ，两面分得 30% 与 70%，下次驱动因达到摩擦极限而停止。
 friction_J 分为节点 friction_nodal_J 和域外对面 friction_external_J，
 deposited_J 和 nodal_W 仍只统计阻尼。未解析步内开离前滑移及快速循环微滑。
+
+#### Illumination during harmonic heating / 谐振回热中的光照
+
+```python
+from os_physics import examples, import_contact
+job = examples.load("analysis/mount_drift")
+del job["vibration"]["transient"]
+scan = examples.load("workflow/absorbing_scan")["inputs"]["assembly"]
+job.update(frame=scan["frame"], beams=scan["beams"], retrace=scan["retrace"])
+job["vibration"]["harmonic"]["heat"].update(retrace=True, friction_heat_to_faces=[.3])
+heat = import_contact.solve(**job)["vibration"]["harmonic"]["responses"][0]["heat"]
+for step in heat["history"]:
+    print(step["time_s"], step["retrace"]["projections"]["scan"]["absorbed_J"])
+```
+
+For a retraced illuminated preload with rebalance, enable heat.retrace to
+replace the compiled beam power each slow step. Fixed rays intersect the
+end geometry with local temperature and the same absorption laws, stacks
+or screens as in the preload. Keep the other heaters and the mean damping
+power from the start. Iterate from the same prior state until each beam's
+nodal L1 change meets the preload tolerance_W. Read applied_W for heat
+input, target_W and hits for the final projection. If max_iterations runs
+out, status is unresolved with prior history and the last trial under
+blocked.retrace. This neglects oscillation within one drive cycle and
+holds the same illumination schedule entry. In the synthetic example,
+absorption rises from 46.5523 to 46.6814 mJ per 0.1 s step.
+
+预紧步需有光照且开启重追迹。在 rebalance 下开启 heat.retrace，
+每个慢步替换原有光束热源。固定光线按段末变形和局部温度重新求交，
+沿用预紧的吸收律、膜系或挡片。保留其他加热器与段首平均阻尼功率。
+每轮从同一段首状态重算，逐束节点功率变化的 L1 范数需满足预紧
+tolerance_W。applied_W 是实际热输入，target_W 与 hits 是最后一次投影。
+用尽 max_iterations 后保留已完成历史，返回 unresolved 及
+blocked.retrace 中的最后尝试。光照保持预紧步设置，未解析单周期内
+振动对光斑的影响。合成例中每 0.1 秒吸热从 46.5523 增至 46.6814 mJ。

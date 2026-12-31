@@ -78,27 +78,62 @@ class Losses:
 def _equilibrate(case, stage, previous, source, dt, friction_heat_to_faces):
     # Reuse the static solver's material anchors, cumulative work and core
     # restart, with a local one-step clock and the original stage loads.
-    step = case["steps"][stage]
     inputs = {k: case[k] for k in ("structure", "patches", "ties", "foundations",
                                     "joints", "relaxation") if k in case}
     thermal = dict(case["thermal"], times_s=[0., float(dt)])
-    held = dict(step, extra_power_W=(step.get("extra_power_W", 0.) + source).tolist())
+    held = dict(case["steps"][stage], extra_power_W=source.tolist())
     return surface_contact._advance(**inputs, thermal=thermal, steps=[held],
                                     friction_heat_to_faces=friction_heat_to_faces, restart=previous)["history"][0]
 
 
+def _tracked(case, heat, previous, source, dt, friction_heat_to_faces, applied):
+    """Recompute the same slow step until every beam agrees with the applied map."""
+    from ._retrace import project
+
+    settings = heat.settings
+    residuals = []
+    for _ in range(settings.get("max_iterations", 20)):
+        power = heat.extra + source + sum(applied.values())
+        end = _equilibrate(case, heat.stage, previous, power, dt, friction_heat_to_faces)
+        moved = np.asarray(end["structure"]["deformed_m"])
+        temperature = np.asarray(end["temperature_K"])
+        projections = {}
+        for name, (faces, calc) in heat.beams.items():
+            target, hits = project(
+                heat.xyz, moved, temperature, heat.stage, name, faces,
+                np.asarray(settings["directions"][name]), calc, settings["upstream_m"],
+                settings.get("absorption") or {}, settings.get("stacks") or {},
+                (settings.get("blades") or {}).get(name), heat.surfaces)
+            difference = target-applied[name]
+            projections[name] = dict(hits=hits, applied_W=applied[name].tolist(),
+                                     target_W=target.tolist(), absorbed_J=float(dt*applied[name].sum()),
+                                     residual_W=float(np.abs(difference).sum()))
+            applied[name] += settings.get("relaxation", 1.)*difference
+        residuals.append(max(p["residual_W"] for p in projections.values()))
+        report = dict(maximum_l1_W=residuals, projections=projections)
+        if residuals[-1] <= settings["tolerance_W"]:
+            return end, report
+    return None, report
+
+
 def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds, response,
-            refresh, *, times_s, mass_fraction=0., rebalance=False, friction_heat_to_faces=None):
+            refresh, *, times_s, mass_fraction=0., rebalance=False, friction_heat_to_faces=None,
+            retrace=False):
     if type(rebalance) is not bool:
         raise ValueError("use boolean rebalance")
     if friction_heat_to_faces is not None and not rebalance:
         raise ValueError("slow friction_heat_to_faces requires rebalance")
+    if type(retrace) is not bool or (retrace and not rebalance):
+        raise ValueError("use boolean retrace with rebalance")
     s = case["structure"]
     links = Ties(x, s["tetrahedra"], case.get("ties", []), True)
     heat = PulseHeat(case, stage, row, x, links, index, area, params, baths, G, surfaces,
                      friction_heat_to_faces=([0.]*len(case["patches"]) if friction_heat_to_faces is None
                                              else friction_heat_to_faces), bonds=bonds,
-                     damping_fraction=mass_fraction)
+                     damping_fraction=mass_fraction, retrace=retrace)
+    if retrace:
+        applied = {p["beam"]: np.array(p["applied_W"])
+                   for p in case["metadata"]["retrace"]["projections"] if p["stage"] == stage}
     times = surface_contact._array(times_s, (len(times_s),), "times_s")
     if len(times) < 2 or times[0] != 0 or np.any(np.diff(times) <= 0):
         raise ValueError("increase heat times_s from zero")
@@ -124,13 +159,23 @@ def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds,
         mass = float(source.sum())
         source += devices
         if rebalance:
-            equilibrium = _equilibrate(case, stage, equilibrium, source, dt, friction_heat_to_faces)
+            if retrace:
+                end, tracking = _tracked(case, heat, equilibrium, source, dt, friction_heat_to_faces, applied)
+                if end is None:
+                    return dict(status="unresolved", history=history,
+                                blocked=dict(time_s=float(t), retrace=tracking))
+                equilibrium = end
+            else:
+                equilibrium = _equilibrate(case, stage, equilibrium, heat.extra+source, dt,
+                                           friction_heat_to_faces)
             equilibrium["time_s"] = float(row["time_s"]+t)
             fields = {k: equilibrium[k] for k in (
                 "temperature_K", "input_W", "heat_out_W", "sink_W", "balance_W",
                 "residual_W", "input_J", "rejected_J", "stored_J", "imbalance_J",
                 "conductance_W_K", "mismatch_K")}
             fields["equilibrium"] = equilibrium
+            if retrace:
+                fields["retrace"] = tracking
             if friction_heat_to_faces is not None:
                 fields.update(friction_J=float(sum(equilibrium["slip_work_J"])),
                               friction_nodal_J=(dt*np.asarray(equilibrium["friction_nodal_W"])).tolist(),
