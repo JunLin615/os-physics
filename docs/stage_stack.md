@@ -285,7 +285,7 @@ DOP853 advances each interval with relative tolerance 1e-8 and absolute
 tolerance 1e-13 in SI. Choose max_step_s small enough to resolve contact
 and rail transitions. Events report signed gap crossings with nonzero overlap
 and normal speed. Multiple crossings within a step can be missed. Check
-step sensitivity. No rigid impulse law, sidewall impact, servo or sliding friction.
+step sensitivity. No rigid impulse law, sidewall impact, servo or static friction.
 The synthetic XY input gives first separation at 0.528 ms, renewed contact
 at 2.590 ms at 2.904 mm/s closing speed, and total loss 4.367 µJ by 6 ms.
 
@@ -305,7 +305,7 @@ imbalance_J 为段内机械能变化加阻尼损耗减两项功，不计名义�
 
 DOP853 各段相对容差 1e-8，SI 绝对容差 1e-13。用 max_step_s 解析碰撞
 和搭接变化，核对步长敏感性。事件记录搭接非零且有法向速度的间隙过零，
-单步多次穿越可能遗漏。未计刚性冲量、侧壁碰撞、伺服或滑动摩擦。
+单步多次穿越可能遗漏。未计刚性冲量、侧壁碰撞、伺服或静摩擦。
 合成 XY 算例 0.528 ms 首次开离，2.590 ms 以 2.904 mm/s 闭合，
 6 ms 累计耗散 4.367 µJ。
 
@@ -329,3 +329,36 @@ reengage under compression at 0.75 ms despite identical endpoint travel.
 扰动不改变名义搭接。合成 test_edge_excursion 在 1 ms 内按
 100 u(1−u) µm 运动，u 从 0 到 1。行程端点相同，仍能分辨两种垫在
 0.25 ms 失支、0.75 ms 受压再接触。
+
+### Sliding loss / 滑移耗散
+
+~~~python
+from os_physics import examples, solve
+job = examples.load("stage_motion")
+for pad in job["stages"][1]["pads"].values():
+    pad["sliding"] = dict(mu=.2, transition_m_s=.001)
+out = solve(job)["motion"]
+print(sum(p["friction_J"] for p in out["samples"][-1]["pads"]["Y"].values()))
+~~~
+
+This synthetic trajectory dissipates 36.735 µJ through Y sliding in 6 ms.
+Enable sliding on individual gap_z_m pads with horizontal travel or no axis.
+Independent lateral springs and dampers still guide the carriage. The default
+seat precedes sliding. In the common xy frame the child's material slip s
+is prescribed relative axis velocity V plus the point velocity B dq/dt.
+Migration of the overlap centroid moves the evaluation point only.
+For normal reaction N including damping, friction_xy_N is
+−mu N s / max(|s|, transition_m_s). The positive transition speed sets a
+linear low-speed regime with no static sticking. Opening clears slip_xy_m_s
+to null and drops friction to zero. friction_W and cumulative friction_J
+are already included in pad losses. guide_work_J includes work against drag
+at V. No other nominal motor work or thermal feedback is computed.
+
+合成轨迹在 6 ms 内 Y 级滑移耗散 36.735 µJ。在水平行程或无行程轴的
+单向垫上按需添加 sliding，保留独立横向弹簧和阻尼。默认在滑动前就位。
+公共 xy 系中子级材料滑速 s 等于规定相对轴速 V 加点速度 B dq/dt，
+搭接中点迁移仅改变取值位置。N 为含阻尼的法向力，摩擦力 friction_xy_N
+为 −mu N s / max(|s|, transition_m_s)。过渡速度为正，低速段线性，
+无静摩擦锁止。开离时 slip_xy_m_s 为空，摩擦清零。friction_W 和累计
+friction_J 已计入垫耗散。guide_work_J 含按 V 克服摩擦做的功，
+未计其他名义电机功和热反馈。

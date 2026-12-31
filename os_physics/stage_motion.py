@@ -110,6 +110,18 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     unilateral = np.array([key in stops for key in keys])
     gap = np.array([stops[key][2] if key in stops else 0. for key in keys])
 
+    sliding = {}
+    for a, (i, key) in enumerate(keys):
+        pad = stages[i]["pads"][key]
+        if "sliding" in pad:
+            law = pad["sliding"]
+            _spec(law, {"mu", "transition_m_s"}, set(), "sliding")
+            mu = float(_numbers(law["mu"], (), "mu"))
+            transition = float(_numbers(law["transition_m_s"], (), "transition_m_s"))
+            if mu < 0 or transition <= 0:
+                raise ValueError("sliding needs nonnegative mu and positive transition_m_s")
+            sliding[a] = (i, mu, transition)
+
     def boundary(j):
         return dict(frame=frame, stages=deepcopy(stages), gravity_m_s2=gravity.tolist(),
                     pad_order=[list(key) for key in keys],
@@ -132,11 +144,24 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         loss = area*np.sum(damp*relative, axis=1)
         energy = .5*np.sum(k*deformation**2, axis=1)
         drive = rate @ energy - np.sum(force*sweep)
-        return B, force, loss, drive, area @ energy, separation, relative, area, mid
+        friction = {}
+        for a, (i, mu, threshold) in sliding.items():
+            # Material velocity excludes migration of the sample point Dq.
+            nominal = axes[i, :2]*v[i]
+            slip = nominal + B[a, :2] @ dq
+            drag = -mu*force[a, 2]*slip/max(threshold, np.linalg.norm(slip))
+            heat = -drag @ slip
+            force[a, :2] += drag
+            loss[a] += heat
+            drive -= drag @ nominal
+            friction[a] = (slip, drag, heat)
+        return B, force, loss, drive, area @ energy, separation, relative, area, mid, friction
 
     # Extra coordinates accumulate per-pad heat, effective forcing work and
     # geometric work due to sweeping the guide and changing overlap.
-    state = np.zeros(2*size+len(pads)+2)
+    heat_end = 2*size + len(pads)
+    heat_index = {a: heat_end+b for b, a in enumerate(sliding)}
+    state = np.zeros(heat_end+len(sliding)+2)
     if "restart" in motion:
         saved = motion["restart"]
         _spec(saved, {"boundary", "state"}, set(), "motion restart")
@@ -157,7 +182,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     def sample(j):
         q, dq = state[:size], state[size:2*size]
-        _, force, loss, _, energy, sep, rate, area, mid = evaluate(travel[j], speed[j], state)
+        _, force, loss, _, energy, sep, rate, area, mid, friction = evaluate(travel[j], speed[j], state)
         offsets = np.vstack((np.zeros(3), np.cumsum(axes*travel[j,:,None], axis=0)))
         position = locations(offsets, mid)
         reactions = {name: {} for name in names}
@@ -169,6 +194,11 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 r.update(closed=bool(area[a] and sep[a] < 0),
                          signed_gap_m=float(sep[a]) if area[a] else None,
                          gap_rate_m_s=float(rate[a, 2]) if area[a] else None)
+            if a in friction:
+                slip, drag, heat = friction[a]
+                r.update(slip_xy_m_s=slip.tolist() if r["closed"] else None,
+                         friction_xy_N=drag.tolist(), friction_W=float(heat),
+                         friction_J=float(state[heat_index[a]]))
             reactions[names[i]][key] = r
         p = {key: point+offsets[1+names.index(probes[key]["stage"])] for key, point in points.items()}
         d = {key: op @ q for key, op in operators.items()}
@@ -177,7 +207,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                    pads=reactions, points_m={key: val.tolist() for key, val in p.items()},
                    displacement_m={key: val.tolist() for key, val in d.items()},
                    mechanical_J=float(.5*(dq @ M @ dq + q @ beam @ q)+energy),
-                   loss_J=float(np.sum(state[2*size:-2])), effective_work_J=float(state[-2]),
+                   loss_J=float(np.sum(state[2*size:heat_end])), effective_work_J=float(state[-2]),
                    guide_work_J=float(state[-1]))
         if sight is not None:
             a, b = sight
@@ -194,13 +224,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         path = CubicHermiteSpline(t[interval], travel[interval], speed[interval])
 
         def rhs(time, y):
-            B, force, loss, work, *_ = evaluate(path(time), path(time, 1), y, region)
+            B, force, loss, work, *_, friction = evaluate(path(time), path(time, 1), y, region)
             acceleration = np.zeros((n, 6))
             acceleration[:, :3] = np.cumsum(path(time, 2)[:, None]*axes, axis=0)
             external = F - M @ acceleration.ravel()
             dq = y[size:2*size]
             net = external - beam @ y[:size] + B.reshape(-1, size).T @ force.ravel()
-            return np.concatenate((dq, inverse @ net, loss, [external @ dq, work]))
+            heat = [values[2] for values in friction.values()]
+            return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
 
         def crossing(a):
             def event(time, y):
@@ -220,7 +251,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             for a, times, states in zip(channels, result.t_events, result.y_events):
                 i, key = keys[a]
                 for time, y in zip(times, states):
-                    *_, relative, area, mid = evaluate(path(time), path(time, 1), y, region)
+                    *_, relative, area, mid, _ = evaluate(path(time), path(time, 1), y, region)
                     rate = relative[a, 2]
                     if area[a] and rate and time > left:
                         events.append(dict(time_s=float(time), stage=names[i], pad=key,
