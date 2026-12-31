@@ -236,3 +236,49 @@ class Splitter(unittest.TestCase):
             coat(*args, dict(law, transmittance=[.91, 0]))
         with self.assertRaisesRegex(ValueError, "propagating"):
             coat(*args, dict(law, substrate_n=.5))
+
+
+class JonesPath(unittest.TestCase):
+    def test_retarder_and_analyzer(self):
+        from math import sqrt
+        # Two normal-incidence sheets. First makes circular polarization.
+        # Second passes only s. Quarter-wave retardation survives propagation.
+        def plane(x):
+            return dict(frame="bench", face=["body", str(x)], nodes=[0, 1, 2],
+                        points_m=[[x, 0., 0.], [x, 0., 1.], [x, 1., 0.]],
+                        triangles=[[0, 1, 2]], history=[dict(time_s=1, temperature_K=[300]*3,
+                        displacement_m=[[0., 0., 0.]]*3)])
+        observations = dict(plate=plane(1.), analyzer=plane(2.), sensor=plane(3.))
+        beam = dict(origins_m=[[0., .2, .3]], directions=[[1., 0., 0.]], power_W=[2.],
+                    absorptance=0., jones_xyz=[[[0, 0], [sqrt(.5), 0], [sqrt(.5), 0]]])
+        path = [dict(observation="analyzer", absorptance=0), dict(observation="sensor", responsivity_A_W=1)]
+        law = dict(model="table", source="synthetic", temperature_K=[290, 310],
+                   absorptance=[0., 0.], transmittance=[1., 1.], reenter=True)
+        plate = dict(law, channels=dict(s={}, p=dict(t_phase_rad=1.5707963267948966)))
+        analyzer = dict(law, channels=dict(s={}, p=dict(transmittance=[0., 0.], absorptance=[1., 1.])))
+        scene = dict(stops=[], max_hits=3, coatings=dict(plate=plate, analyzer=analyzer))
+        args = observations, "plate", 0, beam, path
+        stage = instrument.trace_path(*args, scene=scene)
+        self.assertAlmostEqual(stage["detected_W"], 1.)
+        self.assertAlmostEqual(stage["mirror_absorbed_W"], 1.)
+        self.assertAlmostEqual(stage["balance_error_W"], 0.)
+        self.assertAlmostEqual(stage["hops"][1]["hits"][0]["jones_xyz"][1][1], sqrt(.5))
+        self.assertEqual(stage["hops"][2]["hits"][0]["route"], "TT")
+        beam["jones_xyz"] = [[[1, 0], [0, 0], [0, 0]]]
+        with self.assertRaisesRegex(ValueError, "transverse"):
+            instrument.trace_path(*args, scene=scene)
+
+    def test_circular_splitter(self):
+        fields = examples.solve("workflow/instrument_jones")["steps"]["mount"]["fields"]
+        audit = fields["case"]["metadata"]["instrument"]
+        self.assertAlmostEqual(audit["detected_J"], 1.5)
+        self.assertAlmostEqual(audit["blocked_J"], 1.2)
+        self.assertAlmostEqual(audit["balance_error_J"], 0.)
+        for row in audit["stages"]:
+            first, transmitted, reflected = [hop["hits"][0] for hop in row["hops"]]
+            self.assertAlmostEqual(first["incident_s_fraction"], .5)
+            for hit, fraction in ((transmitted, .8), (reflected, .125)):
+                s = first["s_axis"]
+                field = [complex(*x) for x in hit["jones_xyz"]]
+                self.assertAlmostEqual(abs(sum(a*b for a, b in zip(s, field)))**2, fraction)
+                self.assertAlmostEqual(abs(sum(a*b for a, b in zip(hit["incident_direction"], field))), 0.)
