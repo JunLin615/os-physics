@@ -3014,3 +3014,47 @@ heat. Check time and mesh sensitivity separately.
 末态按单元均温重解静力平衡，共节点位移连续，跨体也按粘结处理。历史保留
 投影位移，静力更新不延续速度或预载记忆，内界面不滑移。合成例 A 区外加
 1 J，B 区向 A 区传 2.442245 J。查各材热账与界面方向，另验网格和时间步。
+
+### Archive edits and wear / 改形与磨损逐次存档
+
+```sh
+os-physics --example analysis/partition_history > edit.json
+python -m os_physics.segment_store start edit.db edit.json --analysis partition_history --source synthetic --revision demo --budget 1 > one.json
+python -m os_physics.segment_store resume edit.db --revision demo --from-report one.json
+python -m os_physics.segment_store replay edit.db --revision demo
+```
+
+Use the same commands with follower_wear and fresh files. Each schedule
+line is one edit object or one nonempty array of wear steps. A record
+includes one local history entry, the rebuilt mesh and fields for restart.
+Wear carries pending volume and directions. Read history/0/ledger/slip_J
+per batch. Partition totals are local. To reconstruct lifetimes use
+hc.material_history on the concatenated history entries.
+
+```python
+from os_physics import history_compare as hc
+a = dict(path="edit.db",material_point="first",generation=1,
+         site="base",field="temperature_K",unit="K",audit_indices=[0])
+print(hc.compare(a,a)["left_integral"])
+```
+
+This self-check integrates 302.111111 K s. Use another mesh with the same
+body, material, location and generation or a registered JSONL sensor with
+its own offset_s on the right. Between successive edits interpolate from
+the previous after value to the next before value. No duration belongs to
+a jump. An absent point breaks the trace. Omit generation to include all
+lifetimes separately. Generation numbers are local, so verify the physical
+identity. For interval meters the first edit has no preceding time span.
+audit_indices binds selected committed SQLite records to the comparison
+checkpoint and rechecks those records outside the row budget on resume.
+It cannot detect changes elsewhere or authenticate the original. Use
+audit=True for full decoded prefix checks. Keep journals static.
+
+同样可用 follower_wear，另取新文件。外部计划每行一个改形对象或非空
+磨损步数组。每条只含本次历史与续算状态，磨损延续方向和待切体积，
+分区总账按次输出。连接各条 history 可重建材料代次。自对照积分
+302.111111 K s。右侧可换同体、同材、同位置和代次的另一网格，或带
+独立 offset_s 的已配准 JSONL 测量。上次改形后到下次改形前线性插值，
+跳变无时长，失联不跨接，不指定代次则分别计入各代。代次身份须外核。
+首次改形无前置时段。audit_indices 在预算外复核指定已提交记录，不能
+发现未抽中改动或认证来源。完整已读前缀复核用 audit=True，文件须静止。
