@@ -21,9 +21,14 @@ def _initial_stress(x, cells, stress):
 
 def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=None,
           transient=None, geometric_stiffness=False):
+    return _solve(case, result["history"], surfaces, restraints, stage, count, harmonic,
+                  transient, geometric_stiffness)
+
+
+def _solve(case, history, surfaces, restraints, stage, count, harmonic, transient,
+           geometric_stiffness, capture_hz=None):
     if type(geometric_stiffness) is not bool:
         raise ValueError("use boolean geometric_stiffness")
-    history = result["history"]
     if type(stage) is not int or not 0 <= stage < len(history):
         raise ValueError("choose a zero-based vibration stage in the equilibrium history")
     row = history[stage]
@@ -281,16 +286,33 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                              assess, devices=devices, mass_per_s=float(rate),
                              capture=frequency is not None, **inputs)
 
+        # A slow envelope may request just one updated drive. Do not start
+        # another envelope or repeat the original transient in that case.
+        if capture_hz is not None:
+            return run(row["temperature_K"], capture_hz)
+
+        def refresh(equilibrium, hz):
+            return _solve(case, history[:stage]+[equilibrium], surfaces, restraints,
+                          stage, count, harmonic, None, geometric_stiffness, hz)
+
         report["harmonic"] = run(row.get("temperature_K"))
         if heat is not None:
             for sample in report["harmonic"]["responses"]:
                 hz = sample["drive_Hz"]
                 sample["heat"] = advance(case, stage, row, x, index, area, params, baths, G,
-                                         surfaces, bonds, lambda temp: run(temp, hz), **heat)
+                                         surfaces, bonds, lambda temp: run(temp, hz),
+                                         lambda state: refresh(state, hz), **heat)
         if stress_cells is not None:
             from ._base_stress import mount_stress
             mount_stress(dict(s, materials=materials), stress_cells, row["structure"]["stress_Pa"],
                          report["harmonic"]["responses"])
+            for drive in report["harmonic"]["responses"]:
+                preload = row["structure"]["stress_Pa"]
+                for step in drive.get("heat", {}).get("history", []):
+                    if "equilibrium" in step:
+                        mount_stress(dict(s, materials=materials), stress_cells, preload,
+                                     [step["response"]])
+                        preload = step["equilibrium"]["structure"]["stress_Pa"]
     return report
 
 

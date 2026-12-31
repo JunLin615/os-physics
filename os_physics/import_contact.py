@@ -289,6 +289,18 @@ def _report(case, result, surfaces, restraints, observations, vibration, *, fitt
             state = result["history"][response["stage"]]["structure"]
             harmonic(xyz, surfaces, np.asarray(state["displacement_m"]), observations,
                      response["harmonic"]["responses"])
+            for drive in response["harmonic"]["responses"]:
+                preload = state
+                states = []
+                for step in drive.get("heat", {}).get("history", []):
+                    if "equilibrium" in step:
+                        harmonic(xyz, surfaces, np.asarray(preload["displacement_m"]),
+                                 observations, [step["response"]])
+                        states.append(step["equilibrium"])
+                        preload = states[-1]["structure"]
+                if states:
+                    drive["heat"]["observations"] = observe(
+                        xyz, surfaces, dict(frame=frame, history=states), observations)
         if observations is not None and "transient" in response:
             initial = result["history"][response["stage"]]
             offset = np.asarray(initial["structure"]["displacement_m"])
