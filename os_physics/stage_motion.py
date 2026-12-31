@@ -84,7 +84,7 @@ def _cuts(path, rails):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -122,12 +122,41 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 raise ValueError("sliding needs nonnegative mu and positive transition_m_s")
             sliding[a] = (i, mu, transition)
 
+    # Single independently clamped axial brake. The axial projection
+    # annihilates changes of lever parallel to the travel axis.
+    braking = "brake" in motion
+    if braking:
+        brake = motion["brake"]
+        _spec(brake, {"stage", "point_m", "static_N", "kinetic_N"}, set(), "brake")
+        if brake["stage"] not in names or "axis" not in stages[names.index(brake["stage"])]:
+            raise ValueError("brake needs a named stage with a travel axis")
+        b = names.index(brake["stage"])
+        limit = float(_numbers(brake["static_N"], (), "static_N"))
+        moving = float(_numbers(brake["kinetic_N"], (), "kinetic_N"))
+        if not 0 <= moving < limit:
+            raise ValueError("brake requires 0 <= kinetic_N < static_N")
+        point = _numbers(brake["point_m"], (3,), "point_m")
+        centres = np.array([stage["centre_m"] for stage in stages])
+        axial = axes[b] @ _point(centres, b, point)
+        if b:
+            axial -= axes[b] @ _point(centres, b-1, point)
+        mobility = axial @ inverse @ axial
+
+        def regime(velocity, demand):
+            if abs(velocity) > 1e-12:
+                return np.sign(velocity)
+            return -np.sign(demand) if abs(demand) > limit else 0.
+
     def boundary(j):
-        return dict(frame=frame, stages=deepcopy(stages), gravity_m_s2=gravity.tolist(),
+        result = dict(frame=frame, stages=deepcopy(stages), gravity_m_s2=gravity.tolist(),
                     pad_order=[list(key) for key in keys],
                     time_s=float(t[j]), travel_m=travel[j].tolist(), velocity_m_s=speed[j].tolist())
 
-    def evaluate(x, v, state, region=None):
+        if braking:
+            result["brake"] = deepcopy(brake)
+        return result
+
+    def evaluate(x, v, state, region=None, mode=None):
         q, dq = state[:size], state[size:2*size]
         B, D, area, rate, mid = geometry(x, v, region)
         deformation = B @ q
@@ -155,13 +184,27 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             loss[a] += heat
             drive -= drag @ nominal
             friction[a] = (slip, drag, heat)
-        return B, force, loss, drive, area @ energy, separation, relative, area, mid, friction
+        net = F - beam @ q + B.reshape(-1, size).T @ force.ravel()
+        info = None
+        if braking:
+            # Nominal inertial acceleration cancels dV/dt in material slip.
+            demand = -(axial @ inverse @ net)/mobility
+            velocity = v[b] + axial @ dq
+            if mode is None:
+                mode = regime(velocity, demand)
+            reaction = -moving*mode if mode else demand
+            net += reaction*axial
+            drive -= reaction*v[b]
+            info = dict(force_N=float(reaction), hold_required_N=float(demand),
+                        sticking=not mode, slip_m_s=float(velocity),
+                        loss_W=float(-reaction*velocity if mode else 0.), loss_J=float(state[-3]))
+        return net, force, loss, drive, area @ energy, separation, relative, area, mid, friction, info
 
     # Extra coordinates accumulate per-pad heat, effective forcing work and
     # geometric work due to sweeping the guide and changing overlap.
     heat_end = 2*size + len(pads)
     heat_index = {a: heat_end+b for b, a in enumerate(sliding)}
-    state = np.zeros(heat_end+len(sliding)+2)
+    state = np.zeros(heat_end+len(sliding)+2+int(braking))
     if "restart" in motion:
         saved = motion["restart"]
         _spec(saved, {"boundary", "state"}, set(), "motion restart")
@@ -182,7 +225,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     def sample(j):
         q, dq = state[:size], state[size:2*size]
-        _, force, loss, _, energy, sep, rate, area, mid, friction = evaluate(travel[j], speed[j], state)
+        _, force, loss, _, energy, sep, rate, area, mid, friction, info = evaluate(travel[j], speed[j], state)
         offsets = np.vstack((np.zeros(3), np.cumsum(axes*travel[j,:,None], axis=0)))
         position = locations(offsets, mid)
         reactions = {name: {} for name in names}
@@ -209,6 +252,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                    mechanical_J=float(.5*(dq @ M @ dq + q @ beam @ q)+energy),
                    loss_J=float(np.sum(state[2*size:heat_end])), effective_work_J=float(state[-2]),
                    guide_work_J=float(state[-1]))
+        if braking:
+            row["brake"] = info
+            row["loss_J"] += info["loss_J"]
         if sight is not None:
             a, b = sight
             chord = p[b]-p[a]
@@ -224,13 +270,16 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         path = CubicHermiteSpline(t[interval], travel[interval], speed[interval])
 
         def rhs(time, y):
-            B, force, loss, work, *_, friction = evaluate(path(time), path(time, 1), y, region)
+            net, _, loss, work, *_, friction, info = evaluate(path(time), path(time, 1), y, region, mode)
             acceleration = np.zeros((n, 6))
             acceleration[:, :3] = np.cumsum(path(time, 2)[:, None]*axes, axis=0)
-            external = F - M @ acceleration.ravel()
+            inertia = M @ acceleration.ravel()
+            external = F - inertia
             dq = y[size:2*size]
-            net = external - beam @ y[:size] + B.reshape(-1, size).T @ force.ravel()
+            net -= inertia
             heat = [values[2] for values in friction.values()]
+            if braking:
+                heat.append(info["loss_W"])
             return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
 
         def crossing(a):
@@ -243,21 +292,51 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         left = t[j]
         for right, edges in _cuts(path, rails):
             region = path((left+right)/2)
-            result = solve_ivp(rhs, (left, right), state, method="DOP853", max_step=step,
-                               rtol=1e-8, atol=1e-13, events=[crossing(a) for a in channels])
-            if not result.success:
-                raise ValueError(f"motion integration failed at {result.t[-1]} s: {result.message}")
-            steps += len(result.t)-1
-            for a, times, states in zip(channels, result.t_events, result.y_events):
-                i, key = keys[a]
-                for time, y in zip(times, states):
-                    *_, relative, area, mid, _ = evaluate(path(time), path(time, 1), y, region)
-                    rate = relative[a, 2]
-                    if area[a] and rate and time > left:
-                        events.append(dict(time_s=float(time), stage=names[i], pad=key,
-                                           event="impact" if rate < 0 else "lift_off",
-                                           gap_rate_m_s=float(rate)))
-            state = result.y[:, -1]
+            mode = None
+            if braking:
+                info = evaluate(path(left), path(left, 1), state, region)[-1]
+                mode = regime(info["slip_m_s"], info["hold_required_N"])
+            while left < right:
+                roots = [crossing(a) for a in channels]
+                if braking:
+                    def switch(time, y):
+                        if mode:
+                            return mode*(path(time, 1)[b] + axial @ y[size:2*size])
+                        need = evaluate(path(time), path(time, 1), y, region, mode)[-1]
+                        return np.nextafter(limit, np.inf) - abs(need["hold_required_N"])
+                    switch.terminal = True
+                    switch.direction = -1
+                    roots.append(switch)
+                result = solve_ivp(rhs, (left, right), state, method="DOP853", max_step=step,
+                                   rtol=1e-8, atol=1e-13, events=roots)
+                if not result.success:
+                    raise ValueError(f"motion integration failed at {result.t[-1]} s: {result.message}")
+                steps += len(result.t)-1
+                for a, times, states in zip(channels, result.t_events, result.y_events):
+                    i, key = keys[a]
+                    for time, y in zip(times, states):
+                        *_, relative, area, mid, _, _ = evaluate(path(time), path(time, 1), y, region)
+                        rate = relative[a, 2]
+                        if area[a] and rate and time > left:
+                            events.append(dict(time_s=float(time), stage=names[i], pad=key,
+                                               event="impact" if rate < 0 else "lift_off",
+                                               gap_rate_m_s=float(rate)))
+                state = result.y[:, -1]
+                if not result.status:
+                    break
+                time = result.t[-1]
+                info = evaluate(path(time), path(time, 1), state, region, mode)[-1]
+                demand = info["hold_required_N"]
+                if mode:
+                    # Remove root finder round-off at zero velocity.
+                    state[size:2*size] -= (inverse @ axial)*(info["slip_m_s"]/mobility)
+                    mode = 0. if abs(demand) < limit else -np.sign(demand)
+                    event = "reverse" if mode else "stick"
+                else:
+                    mode = -np.sign(demand)
+                    event = "breakaway"
+                events.append(dict(time_s=float(time), stage=names[b], event=event))
+                left = time
             if edges:
                 separation = evaluate(path(right), path(right, 1), state)[5]
                 for a, speed_in in edges:
