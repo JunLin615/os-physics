@@ -47,7 +47,7 @@ def _sample(point, mesh, state):
 
 
 def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
-          points=None, coverage_rtol=1e-8):
+          points=None, coverage_rtol=1e-8, energy=None):
     """Cut and add in fixed material coordinates. Preserve two traces on shared nodes."""
     frame = reference["frame"]
     if (frame != rebuilt["frame"] or not isinstance(frame,str) or not frame.strip()
@@ -58,6 +58,15 @@ def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
     carry = any("memory" in v for table in (previous,added) for v in table.values())
     if carry and not all("memory" in v for table in (previous,added) for v in table.values()):
         raise ValueError("supply memory for every material and fill")
+    if energy is not None:
+        if not carry:
+            raise ValueError("energy audit requires material memory")
+        names = {m for _,m in old.keys() | new.keys()}
+        bodies = {b for b,_ in old.keys() | new.keys()}
+        if (not names<=energy["material"].keys()
+                or set(energy.get("base_velocity_m_s") or {})-bodies
+                or set(energy.get("relaxation_laws") or {})-names):
+            raise ValueError("check energy material and body names")
     reports, output, lineage = {}, {}, {}
     for key in sorted(old.keys() | new.keys()):
         body, material = key
@@ -86,15 +95,15 @@ def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
                         displacement_m=row.pop("displacement_m"))
         elif key in old:
             cells, _, volumes = _cells(a)
-            energy = float(cap*(volumes @ (t[cells]-reference_K).mean(axis=1)))
-            row = dict(before_J=energy, removed_J=energy, retained_J=0., added_J=0.,
+            enthalpy = float(cap*(volumes @ (t[cells]-reference_K).mean(axis=1)))
+            row = dict(before_J=enthalpy, removed_J=enthalpy, retained_J=0., added_J=0.,
                        after_J=0., imbalance_J=0., removed_m3=float(volumes.sum()),
                        retained_m3=0., added_m3=0.)
         else:
             volume = float(_cells(b)[2].sum())
-            energy = cap*volume*(temp-reference_K)
-            row = dict(before_J=0., removed_J=0., retained_J=0., added_J=energy,
-                       after_J=energy, imbalance_J=0., removed_m3=0.,
+            enthalpy = cap*volume*(temp-reference_K)
+            row = dict(before_J=0., removed_J=0., retained_J=0., added_J=enthalpy,
+                       after_J=enthalpy, imbalance_J=0., removed_m3=0.,
                        retained_m3=0., added_m3=volume)
             dest = dict(nodes=b["nodes"], temperature_K=[temp]*len(b["nodes"]),
                         displacement_m=[shift.tolist() for _ in b["nodes"]])
@@ -105,6 +114,9 @@ def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
                 dest["memory"] = memory
         if key in new:
             output.setdefault(body, {})[material] = dest
+        if energy is not None:
+            from ._partition_energy import audit
+            row["energy"] = audit(key,old,new,previous,added,output,row,reference_K,**energy)
         row.update(source_cells=old.get(key, {}).get("cells", []),
                    target_cells=new.get(key, {}).get("cells", []))
         reports.setdefault(body, {})[material] = row
@@ -140,7 +152,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
     history = []
     for step in edits:
         t = _number(step["time_s"])
-        if (set(step)-{"time_s","rebuilt","fill","solved","advance"} or
+        if (set(step)-{"time_s","rebuilt","fill","solved","advance","energy"} or
                 previous is not None and t<=previous["time_s"]):
             raise ValueError("use ordered partition edit times and known keys")
         state = step.get("solved")
@@ -163,7 +175,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
             fields = state["fields"]
         result = solve(reference,step["rebuilt"],fields=fields,fill=step["fill"],
                        capacity_J_m3K=capacity_J_m3K,reference_K=reference_K,
-                       points=points,coverage_rtol=coverage_rtol)
+                       points=points,coverage_rtol=coverage_rtol,energy=step.get("energy"))
         change = result["totals"]["before_J"]-previous["totals"]["after_J"] if previous is not None else 0.
         history.append(dict(result,time_s=t,intervening_J=change,
                             intervening_source=state["source"] if state is not None else None))
