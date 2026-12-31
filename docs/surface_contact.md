@@ -1397,6 +1397,42 @@ film storage and no lateral flow. It excludes rail and clip_heat.
 热导依次约为 1.263、0.462、1.287 W/K。按步末固定配对，不计薄层储热或
 横向流动，不与轨道或前沿裁切换热联用。
 
+### Coolant through the stack / 开孔板串联流道
+
+```python
+from os_physics import examples, layer_contact
+
+job = examples.load("analysis/layer_contact")
+job["thermal"]["coolant_streams"] = [dict(
+    capacity_rate_W_K=.2, inlet_K=295., segments=[
+        dict(face=[name, 0, "all"], h_W_m2K=1000.)
+        for name in ("cap", "pad", "base")])]
+for row in layer_contact.solve(**job)["summary"]:
+    stream, = row["coolant_streams"]
+    print(stream["outlet_K"], stream["heat_out_W"])
+```
+
+Address a hole by layer, zero-based local hole index and outward solid normal
+(x+, x-, y+, y- or all four). The same names work for fixtures, moves, heaters
+and forces. In surface_contact replace each face key with faces containing
+outward exterior triangles. Use each coolant triangle once across all streams.
+Specify flow order explicitly and check the plumbing independently.
+
+Each well-mixed segment passes its outlet to the next. With constant heat
+capacity rate C and no fluid storage, C (Tout − Tin) = h A (Twall − Tout)
+is positive for heat removed from the solid. The solver integrates the
+linear wall field on reference facets and eliminates fluid temperatures
+within each steady or transient solve. Each outlet depends on all upstream
+walls, which can increase matrix storage. No hydraulic losses or leakage model.
+
+每段指定层名、局部孔序号（从零开始）和从实体指向孔内的法向，all 取四壁。
+夹持、位移、加热和力可共用这些面名。直接用 surface_contact 时改用 faces
+列出朝外三角面，流道之间不共用面片。流向按段顺序，连通性由用户核对。
+各段充分混合，热容流率和入口温度恒定，忽略流体储热、压降及泄漏。
+稳态和瞬态均在参考面上积分，与固体联立求解。正值表示固体散热。
+合成算例首秒出口 299.192 K，带走 0.83834 W。上游壁温影响所有下游段，
+长流道可能增加矩阵存储量。
+
 ## Shear and local cooling / 剪切与局部冷却
 
 ```sh

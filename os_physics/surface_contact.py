@@ -2,7 +2,7 @@
 from itertools import combinations
 
 import numpy as np
-from scipy.sparse import coo_matrix, diags, eye, kron
+from scipy.sparse import coo_matrix, csr_matrix, diags, eye, kron
 from scipy.sparse.linalg import splu
 
 from . import _capacity, _conductivity, _radiation, _sparse, assembly, solid
@@ -295,9 +295,54 @@ def _front_exchange(patches, index, area, signed, params):
     return _sparse.matrix(ids, np.asarray(blocks), len(index)), np.asarray(blocks)
 
 
+def _coolant(x, cells, streams, H, supply):
+    """Eliminate ordered, fully mixed, zero-storage coolant cells."""
+    exterior = assembly._patch_reader(x, cells)
+    records = []
+    for stream in streams:
+        if set(stream) != {"capacity_rate_W_K", "inlet_K", "segments"} or not stream["segments"]:
+            raise ValueError("give coolant capacity_rate_W_K, inlet_K and ordered segments")
+        rate, inlet = stream["capacity_rate_W_K"], stream["inlet_K"]
+        if any(type(v) not in (float, int) or not 0 < v < np.inf for v in (rate, inlet)):
+            raise ValueError("positive finite coolant capacity rate and inlet temperature required")
+        segments = []
+        # Each outlet equals offset + trace @ T. Carry this affine map downstream.
+        offset = inlet
+        trace = csr_matrix((1, len(x)))
+        for segment in stream["segments"]:
+            h = segment.get("h_W_m2K")
+            if (set(segment) != {"faces", "h_W_m2K"} or type(h) not in (int, float)
+                    or not 0 < h < np.inf):
+                raise ValueError("give coolant faces and positive finite h_W_m2K")
+            R, w, _, area = assembly._bath(x, exterior, 1, segment["faces"], h, inlet)
+            denom = rate+w.sum()
+            offset *= rate/denom
+            trace = (rate*trace + csr_matrix(w))/denom
+            H = H + R - csr_matrix(w).T @ trace
+            supply = supply + w*offset
+            segments.append((w, area))
+        records.append((rate, inlet, segments))
+    return H, supply, records
+
+
+def _stream_balance(temp, rate, inlet, segments):
+    rows = []
+    upstream = inlet
+    for w, area in segments:
+        ua = w.sum()
+        wall = float(w @ temp/ua)
+        rise = ua/(rate+ua)*(wall-upstream)
+        outlet = float(upstream+rise)
+        rows.append(dict(area_m2=area, wall_K=wall, inlet_K=upstream, outlet_K=outlet,
+                         heat_out_W=float(rate*rise)))
+        upstream = outlet
+    return dict(inlet_K=inlet, outlet_K=upstream, segments=rows,
+                heat_out_W=sum(row["heat_out_W"] for row in rows))
+
+
 def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_K,
              times_s=None, initial_K=None, capacity_J_m3K=None, *, links=None, baths=(), bonds=(),
-             conductivity_law=None, capacity_law=None, cavities=()):
+             conductivity_law=None, capacity_law=None, cavities=(), coolant_streams=()):
     k = _conductivity.field(conductivity_W_mK, len(structure["materials"]))
     _conductivity.positive(k)
     if not 0 < reference_K < np.inf or "delta_K" in structure:
@@ -361,6 +406,8 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             reservoirs.append((R, ambient))
             H = H+R
     supply_W = sum((R @ np.full(len(x), t) for R, t in reservoirs), 0.)
+    if coolant_streams:
+        H, supply_W, streams = _coolant(x, cells, coolant_streams, H, supply_W)
     baseline = _array(nodal_power_W, T.shape, "nodal_power_W")
 
     initial = np.full(len(x), reference_K, float)
@@ -439,9 +486,14 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         if reservoirs:
             losses = [float((R @ (temp-t)).sum()) for R, t in reservoirs]
             rejection += sum(losses)
+        if coolant_streams:
+            reports = [_stream_balance(temp, *stream) for stream in streams]
+            rejection += sum(report["heat_out_W"] for report in reports)
         net = rejection + rate.sum() + core_rate - q.sum()
         energy = {} if dt is None else dict(input_J=float(dt*q.sum()), rejected_J=float(dt*rejection),
                                             stored_J=float(dt*(rate.sum()+core_rate)), imbalance_J=float(-dt*net))
+        if coolant_streams:
+            energy["coolant_streams"] = reports
         if has_core:
             energy["tie_cores"] = states
         if closed:
