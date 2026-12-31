@@ -32,11 +32,11 @@ def _pose(a,b,f,spin):
     return result
 
 
-def align(duration, changes, translations, rotations, start, orientation):
+def align(duration, changes, translations, rotations, start, orientation, extra=()):
     schedule = dict(events(changes,duration))
     n = len(translations)
     ticks = [k*(duration/n) for k in range(n)]+[duration]
-    cuts = sorted(schedule.keys() | set(ticks))
+    cuts = sorted(schedule.keys() | set(ticks) | set(extra))
     offsets,frames,steps = [],[],[]
     k = 0
     for left,right in zip(cuts,cuts[1:]):
@@ -51,3 +51,69 @@ def align(duration, changes, translations, rotations, start, orientation):
         frames.append(turn)
         steps.append((right,right-left,schedule.get(left,{})))
     return offsets,frames,steps
+
+
+def _gaps(samples):
+    return {(s["source"],s["face"],s["quadrature"],s["target"],s["target_face"]):s["gap_m"]
+            for s in samples if "gap_m" in s}
+
+
+def resolve(run,args,options):
+    """Replay accepted prefixes from the edit checkpoint to isolate openings."""
+    tol = options.pop("opening_time_s")
+    if (type(tol) not in (int,float) or not 0<tol<np.inf or options.get("split")
+            or options.get("_sweep") is not None or not options.get("release_heat")):
+        raise ValueError("positive opening_time_s requires release_heat and fixed sites without replay sensitivity")
+    cuts,events = {},{}
+
+    def trial(end,sites):
+        # Hold left-side conductance until the opening while allowing the
+        # mechanical return map to destroy the spring on the open side.
+        for item in run(*args,**options,_cuts={**cuts,end:sites}):
+            if item[3]["elapsed_s"]==end:
+                gap = _gaps(item[3]["contact"]["samples"])
+                if not sites<=gap.keys():
+                    raise ValueError("target changed inside opening bracket")
+                return max(gap[k] for k in sites),gap
+        raise ValueError("unresolved opening trial time")
+
+    while True:
+        left = 0.
+        accepted = []
+        for item in run(*args,**options,_cuts=cuts):
+            record = item[3]
+            if not accepted:
+                previous = _gaps(record["initial"]["samples"])
+            right = record["elapsed_s"]
+            current = _gaps(record["contact"]["samples"])
+            sites = {k for k in previous.keys() & current.keys() if previous[k]<0<=current[k]}
+            if right in cuts:
+                if sites!=cuts[right]:
+                    raise ValueError("inconsistent opening after heat replay")
+                record["opening_root"] = events[right]
+            elif sites:
+                lo,hi = left,right
+                positive,gaps = trial(hi,sites)
+                if positive<0:
+                    raise ValueError("opening not bracketed with left conductance")
+                negative = max(previous[k] for k in sites)
+                while hi-lo>tol:
+                    f = -negative/(positive-negative)
+                    # Safeguard the secant against one-sided stagnation.
+                    t = lo+(hi-lo)*min(.95,max(.05,f))
+                    if not lo<t<hi:
+                        raise ValueError("opening tolerance below time resolution")
+                    value,field = trial(t,sites)
+                    if value>=0:
+                        hi,positive,gaps = t,value,field
+                    else:
+                        lo,negative = t,value
+                crossed = {k for k in sites if gaps[k]>=0}
+                cuts[hi] = crossed
+                events[hi] = dict(bracket_s=[lo,hi],sites=[list(k) for k in sorted(crossed)],
+                                  end_gap_m=[gaps[k] for k in sorted(crossed)])
+                break
+            accepted.append(item)
+            left,previous = right,current
+        else:
+            return accepted

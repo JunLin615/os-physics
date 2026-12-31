@@ -104,7 +104,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, duration, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
          friction_tables=None, load_changes=None, supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
-         _sweep=None, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
+         _sweep=None, _cuts=None, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     if type(release_heat) is not bool:
         raise ValueError("release_heat must be boolean")
     if joint is not None:
@@ -149,11 +149,12 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         translations_m = [start_m or {}]*count
     if len(translations_m) != count:
         raise ValueError("one set of absolute translations per substep")
-    if load_changes:
+    scheduled = bool(load_changes) or _cuts is not None
+    if scheduled:
         from ._partition_clock import align
-        translations_m,rotations,schedule = align(duration,load_changes,translations_m,rotations,
+        translations_m,rotations,schedule = align(duration,load_changes or [],translations_m,rotations,
             translations_m[0] if start_m is None else start_m,
-            rotations[0] if start_rotations is None else start_rotations)
+            rotations[0] if start_rotations is None else start_rotations,_cuts or {})
         count = len(schedule)
         dt = schedule[0][1]
     search = follower_contact._search(skins, pairs, allow_friction=True)
@@ -263,7 +264,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     start_time = state["time_s"]
     for k, command in enumerate(translations_m):
         elapsed = (k+1)*dt
-        if load_changes:
+        if scheduled:
             elapsed,dt,change = schedule[k]
             if "cell_power_W" in change:
                 F = np.bincount(trace.ravel(),np.repeat(np.asarray(change["cell_power_W"],float)/4,4),
@@ -282,6 +283,9 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                     K = K+inertia_K
                     for e,(dofs,B,D,_,vol) in zip(eigenstrain,records):
                         f[dofs] += vol*B.T @ D @ e
+        conducting = (_cuts or {}).get(elapsed,())
+        # The branch-local Jacobian cannot be differenced through a root.
+        coupled = joint if not conducting else None
         offset = _partition_skin.translate(mesh,command)
         if spin:
             old_orientation,orientation = orientation,rotations[k]
@@ -325,7 +329,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                     surface["material"] = tracked[name]
             trial = {}
             contact, _ = follower_contact._step(surfaces, search, {}, friction=(state,dt,trial),
-                                                split=split,opening_areas=opening_areas)
+                                                split=split,opening_areas=opening_areas,conducting=conducting)
             power = sum(s["power"] for s in surfaces.values())
             force = P.T @ sum(s["forces"] for s in surfaces.values()).ravel()
             if spin:
@@ -354,12 +358,12 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                     T += dT
                     continue
                 break
-            if joint and (not done or joint.get("report") or _sweep is not None):
+            if coupled and (not done or joint.get("report") or _sweep is not None):
                 tangent = _partition_joint.matrix(K,H,A,law,records,strain() if law else None,
                     alpha,trace,dt,U,T,rows,ids,evaluate,contact,joint)
             if done:
                 break
-            if joint:
+            if coupled:
                 dU,dT = _partition_joint.correct(tangent,R,Q,free)
             else:
                 J, G = follower_solid._tangents(contact["samples"],parts,surfaces,search,len(C))
@@ -434,13 +438,17 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             contact=contact, state=state, trace_nodes=ids.tolist(), temperature_K=T.tolist(),
             structure=structure, registration=actual)
 
-        if joint and joint.get("report") and not replay:
+        if coupled and coupled.get("report") and not replay:
             record["jacobian"] = _partition_joint.pack(tangent,U.size)
-        if load_changes:
+        if scheduled:
             record.update(dt_s=dt,input_J=float(dt*F.sum()),changed=sorted(set(change)-{"time_s"}))
         if k==0:
             record["initial"] = dict(current_m=initial_position.tolist(),
                 base_displacement_m=initial_base.tolist(),temperature_K=initial.tolist())
+            if _cuts is not None:
+                first = {a:follower_contact._skin(tri,initial_position[ids],initial)
+                         for a,tri in rows.items()}
+                record["initial"]["samples"] = follower_contact._step(first,search,{})[0]["samples"]
         if law:
             record["constitutive"] = response
         if transfer and k==0:

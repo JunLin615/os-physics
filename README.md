@@ -3513,6 +3513,31 @@ the sum of the step Jacobians.
 重算，分支检查有限。开离时间仅在同一目标片相邻样点之间按间隙线性
 插值，未拆热步，可能漏掉步内短暂开离。复算见 tests/test_partition_response.py。
 
+### Split a thermal step at lift-off / 开离时拆分热步
+
+In partition_history use follower `release_heat=true` and
+`opening_time_s=1e-10` (choose a positive time tolerance in seconds)
+with fixed sites. See tests/test_partition_open.py. Repeated solves
+from the edit checkpoint bracket the first detected opening among
+negative-to-nonnegative gaps with the same partner and target facet.
+At the open end of the bracket the preceding thermal step still uses
+the closed-side conductance, releases the old spring heat once and
+reports the new reaction. The remaining interval starts from this state.
+Check opening_root.bracket_s, end_gap_m and the per-step residuals.
+
+Root trials and event endpoints use staggered correction without a joint
+Jacobian. Other steps retain the requested solver. Replaying prefixes
+can be expensive. This needs isolated, resolved crossings. Interior
+excursions and changes of facet or partner can go undetected. Panel
+splitting and partition_response sensitivity do not use this option.
+
+分材历程在固定样点下同时指定 release_heat 和正的 opening_time_s
+秒容差。从改形断点重复求解，在同一伙伴同一面片的负间隙变非负时
+包围最早检出的开离。取包围右端为热步终点，保留闭侧热导，释放一次
+切簧热并重算反力，再从此状态继续。核查时间包围、末间隙和残差。
+试根和事件端点用交错校正，无联合雅可比，前缀重算成本较高。需可分辨
+横穿，可能漏掉步内短暂开离、跨片及换伴，不与分裂面板或变分回放混用。
+
 ### Drive a seated instrument from a stage / 台体驱动已就位的仪器
 
 ```python
