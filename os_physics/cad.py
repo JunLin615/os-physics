@@ -36,8 +36,8 @@ def _match(faces, groups, tolerance_mm, tolerance_mm2):
 
 def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
             tolerance_mm=1e-5, tolerance_mm2=1e-5, expected=None, region="body",
-            selected_only=False):
-    """Inspect a single STEP solid, or bind face signatures and mesh it."""
+            selected_only=False, solid=None):
+    """Inspect STEP solids, or select one by signature and mesh its bound faces."""
     import gmsh as kernel
 
     if kernel.isInitialized():
@@ -53,14 +53,37 @@ def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
             path.write_bytes(data)
             solids = occ.importShapes(str(path))
             occ.synchronize()
-            if len(solids) != 1 or solids[0][0] != 3:
-                raise ValueError("export one closed STEP solid")
-            faces = {t: dict(type=kernel.model.getType(d, t), area_mm2=occ.getMass(d, t),
-                             center_mm=list(occ.getCenterOfMass(d, t)),
-                             bounds_mm=list(occ.getBoundingBox(d, t)))
-                     for d, t in kernel.model.getEntities(2)}
-            audit = dict(step_sha256=hashlib.sha256(data).hexdigest(), gmsh=kernel.__version__,
-                         volume_mm3=occ.getMass(*solids[0]), faces={str(k): v for k,v in faces.items()})
+            if not solids or any(d != 3 for d, _ in solids):
+                raise ValueError("export closed STEP solids")
+            audit = dict(step_sha256=hashlib.sha256(data).hexdigest(), gmsh=kernel.__version__)
+            catalog = []
+            tree = {}
+            for i, entity in enumerate(solids):
+                label = kernel.model.getEntityName(*entity)
+                node = tree
+                for part in label.split("/") if label else ():
+                    node = node.setdefault("children", {}).setdefault(part, {})
+                node.setdefault("indices", []).append(i)
+                signature = dict(label=label, volume_mm3=occ.getMass(*entity),
+                                 center_mm=list(occ.getCenterOfMass(*entity)),
+                                 bounds_mm=list(occ.getBoundingBox(*entity)))
+                faces = {str(t): dict(type=kernel.model.getType(d, t), area_mm2=occ.getMass(d, t),
+                                      center_mm=list(occ.getCenterOfMass(d, t)),
+                                      bounds_mm=list(occ.getBoundingBox(d, t)))
+                         for d, t in kernel.model.getBoundary([entity], oriented=False)}
+                catalog.append(dict(solid=signature, faces=faces))
+            if solid is None and len(solids) > 1:
+                if groups is not None:
+                    raise ValueError("select a solid from the STEP catalog")
+                return dict(**audit, solids=catalog, tree=tree)
+            hits = [i for i, row in enumerate(catalog) if solid is None or row["solid"] == solid]
+            if len(hits) != 1:
+                raise ValueError("review STEP solid signature: need one exact match")
+            index = hits[0]
+            selected = catalog[index]
+            audit.update(**selected, volume_mm3=selected["solid"]["volume_mm3"],
+                         solid_count=len(solids))
+            faces = {int(k): v for k, v in selected["faces"].items()}
             if groups is None:
                 return audit
             if not groups or size_mm is None or not 0 < size_mm < np.inf:
@@ -68,7 +91,10 @@ def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
             labels = _match(faces, groups, tolerance_mm, tolerance_mm2)
             if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*", region) or region in labels.values():
                 raise ValueError("provide a distinct CAD material region")
-            kernel.model.addPhysicalGroup(3, [solids[0][1]], name=region)
+            if len(solids) > 1:
+                occ.remove([entity for i, entity in enumerate(solids) if i != index], recursive=True)
+                occ.synchronize()
+            kernel.model.addPhysicalGroup(3, [solids[index][1]], name=region)
             for name in sorted(set(labels.values())):
                 if selected_only and name not in groups:
                     continue
@@ -156,15 +182,40 @@ def _digest(packet):
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
-def bind(step, packet, *, instance):
+def bind(step, packet, *, instance, solid=None, report=None):
     """Record an operator-reviewed STEP and Mech observation pair."""
     parts = [part for part in packet["instances"] if part["id"] == instance]
     if len(parts) != 1 or not packet.get("observation_id"):
         raise ValueError("select one observed instance")
-    return dict(step_sha256=hashlib.sha256(Path(step).read_bytes()).hexdigest(),
+    extra = {}
+    if solid is not None:
+        extra["solid"] = json.loads(json.dumps(solid, allow_nan=False))
+    if report is not None:
+        entries = [row for row in report["instances"] if row["id"] == instance]
+        if (report.get("schema") != "os-mech/assembly-report/1" or report.get("units") != "mm"
+                or any(not report.get(k) or report[k] != packet.get(k)
+                       for k in ("assembly_id", "pose_id"))
+                or len(entries) != 1 or any(entries[0].get(k) != parts[0].get(k)
+                                             for k in ("part", "frame"))):
+            raise ValueError("review Mech assembly report and observation pose")
+        if solid is not None:
+            path = parts[0].get("instance_path")
+            if (not path or not parts[0].get("part")
+                    or solid["label"].split("/")[-len(path)-1:] != [*path, parts[0]["part"]]):
+                raise ValueError("review STEP label against Mech instance path and part")
+        extra.update(report_sha256=_digest(report), assembly_id=report["assembly_id"],
+                     pose_id=report["pose_id"], instance_path=parts[0].get("instance_path"))
+    return dict(**extra, step_sha256=hashlib.sha256(Path(step).read_bytes()).hexdigest(),
                 packet_sha256=_digest(packet),
                 observation_id=packet["observation_id"], instance=instance,
                 design_id=parts[0].get("design_id"))
+
+
+def _check_binding(binding, audit):
+    if (binding["step_sha256"] != audit["step_sha256"]
+            or (audit.get("solid_count", 1) > 1 or "solid" in binding)
+            and binding.get("solid") != audit.get("solid")):
+        raise ValueError("review changed STEP or solid before binding")
 
 
 def solve(step, *, geometry, source, material, fixed_axes, fixed_K, reference_K,
@@ -217,8 +268,7 @@ def solve(step, *, geometry, source, material, fixed_axes, fixed_K, reference_K,
             sources[name] = dict(integrated_surface=dict(faces=faces[group], source=source,
                                                          nodal_power_W=loads.tolist()))
     if binding is not None:
-        if binding["step_sha256"] != prepared["audit"]["step_sha256"]:
-            raise ValueError("review changed STEP before binding")
+        _check_binding(binding, prepared["audit"])
         case["metadata"]["binding"] = binding
     if transient is not None:
         _pulse(case, **transient)
@@ -246,8 +296,8 @@ def assemble(*, frame, instances, materials, **job):
             raise ValueError("provide CAD face groups for each instance")
         item = prepare(step, frame=frame, region=region, selected_only=True, **geometry)
         audit = item["audit"]
-        if binding is not None and binding["step_sha256"] != audit["step_sha256"]:
-            raise ValueError(f"review changed STEP before binding {name}")
+        if binding is not None:
+            _check_binding(binding, audit)
         audits[name] = dict(audit, region=region, binding=binding)
         mesh = item["mesh"]
         mesh.pop("frame")
@@ -280,7 +330,8 @@ def return_face(solved, group, packet, *, observation_id, instance, face,
         audit = metadata["cad"]
         binding = metadata.get("binding")
     if binding is not None:
-        if (binding["instance"] != instance or binding["step_sha256"] != audit["step_sha256"]
+        _check_binding(binding, audit)
+        if (binding["instance"] != instance
                 or binding["packet_sha256"] != _digest(packet)):
             raise ValueError("review changed observation or STEP binding")
     mapped = sample(surface["frame"], packet, instance, face, surface, index, tolerance_m)
@@ -308,7 +359,7 @@ def return_face(solved, group, packet, *, observation_id, instance, face,
     if not complete:
         mapped.update(render=None, optics=None)
     return dict(**mapped, complete=complete, binding=binding, frame=surface["frame"], group=group,
-                step_sha256=audit["step_sha256"],
+                step_sha256=audit["step_sha256"], solid=audit.get("solid"),
                 versions=packet.get("versions"), design_id=part.get("design_id"),
                 max_angle_deg=max_angle_deg, cad_centers=forward, mesh_centers=reverse)
 
