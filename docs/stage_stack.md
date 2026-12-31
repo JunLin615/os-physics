@@ -838,3 +838,46 @@ transition_m_s 时再按速度比例衰减，允许低速蠕滑。所选垫不�
 平移的 centre_m 的力矩及其 +z 分量 yaw_Nm。组耗散已随各垫计入热账。
 续算时首个指令须与前段末值相同。合成纯偏航对照中，四垫半径均为
 80 mm，各承载 2.5 N，角速度 1 rad/s 时满制动合力为零、力矩 −0.16 N·m。
+
+### Fractional controller delay / 非整周期控制延迟
+
+Use `motion["controller"] = dict(period_s=.0002, delay_steps=1, extra_delay_s=.000075)`
+for a 200 µs clock and 275 µs total delay. The optional remainder is
+nonnegative and strictly below one period. A separate solver breakpoint
+delivers the queued request. Until then the previous request is held
+(initially zero). The synthetic carriage in test_stage_servo releases
+its 3 N brake at 275 µs under a 6 N step, including after JSON restart
+at 250 µs. Keep both commands_N and held_N in fractional restarts.
+
+上述控制器周期 200 微秒，总延迟 275 微秒。可选余量非负且小于周期。
+积分在指令到达时分步，此前保持上一指令，初始为零。合成滑台在
+275 微秒收到 6 N 阶跃，突破 3 N 静锁，250 微秒 JSON 续算相同。
+非整周期续算保留待发队列 commands_N 和当前保持值 held_N。
+
+### Commanded lock lines / 指令控制多垫静锁
+
+Replace mu and transition_m_s in a pad_brakes group by
+`lock=dict(static_mu=.4, kinetic_mu=.1)` to hold along the stage
+axis. The same optional direction and cross_sliding as a single
+pad lock apply to every member. Command scales all friction coefficients
+including transverse drag. Collinear contacts share reaction by available
+capacity, with independent lock lines required after grouping. Inspect
+pads per member for sticking and pad_brakes for the resultant and heat.
+Only the selected direction sticks. Cross slip remains regularized.
+Controller delay affects servo requests only. Pad commands remain
+linearly interpolated in physical time.
+
+在 pad_brakes 组内以上述 lock 代替 mu 和 transition_m_s，沿运动轴
+静锁。各垫共用与单垫相同的可选方向和横向滑动律。指令同步缩放
+全部摩擦系数。共线垫按剩余容量分配静反力，合组后约束行须独立。
+在 pads 逐垫查锁止，pad_brakes 查看合力及热量。仅指定方向静锁，
+横向仍可蠕滑。控制器延迟只作用于伺服请求，垫指令仍按物理时间线性插值。
+
+Synthetic test_pad_brakes holds 2 N with four pads under 10 N total
+normal load. Ramping command from 1 to .25 in 10 µs releases all
+at 20/3 µs. With full command, a delayed 6 N step at 12 µs instead
+gives 1 N kinetic resistance. No measured friction data.
+
+合成四垫总正压力 10 N，可静持 2 N。10 微秒内指令由 1 线性降至 .25，
+在 20/3 微秒同时释放。满指令下，12 微秒到达的 6 N 阶跃使其转为
+1 N 动摩擦阻力。无实测摩擦数据。

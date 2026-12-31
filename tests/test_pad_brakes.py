@@ -81,3 +81,57 @@ class Distributed(unittest.TestCase):
         bank["pads"].append("1")
         with self.assertRaisesRegex(ValueError, "distinct"):
             solve(job)
+
+
+def locked():
+    job = case()
+    m = job["motion"]
+    m["initial"]["velocity_m_rad_s"][0] = [0]*6
+    m["servos"] = dict(x=dict(stage="X", point_m=[0, 0, .015], kp_N_m=1e6,
+                               kd_Ns_m=0., limit_N=10., trim_m=2e-6))
+    m["pad_brakes"]["bank"] = dict(stage="X", pads=list(job["stages"][0]["pads"]),
+                                   lock=dict(static_mu=.4, kinetic_mu=.1),
+                                   command=[1., 1., 1.])
+    return job
+
+
+class PadLock(unittest.TestCase):
+    def test_hold(self):
+        result = solve(locked())["motion"]
+        for row in result["samples"]:
+            bank = row["pad_brakes"]["bank"]
+            self.assertAlmostEqual(bank["force_N"][0], -2.)
+            self.assertAlmostEqual(bank["yaw_Nm"], 0.)
+            self.assertEqual(bank["loss_J"], 0.)
+            for p in row["pads"]["X"].values():
+                self.assertTrue(p["lock"]["sticking"])
+                self.assertAlmostEqual(p["lock"]["force_N"], -.5)
+
+    def test_release(self):
+        job = locked()
+        m = job["motion"]
+        m["controller"] = dict(period_s=1e-5, delay_steps=1, extra_delay_s=2e-6)
+        m["servos"]["x"]["trim_m"] = 6e-6
+        result = solve(job)["motion"]
+        self.assertEqual(len(result["events"]), 4)
+        for event in result["events"]:
+            self.assertEqual(event["event"], "breakaway")
+            self.assertAlmostEqual(event["time_s"], 12e-6, places=15)
+        end = result["samples"][-1]
+        self.assertAlmostEqual(end["pad_brakes"]["bank"]["force_N"][0], -1.)
+        self.assertGreater(end["loss_J"], 0.)
+        self.assertAlmostEqual(end["pad_brakes"]["bank"]["loss_J"], end["loss_J"], places=15)
+        self.assertLess(abs(result["imbalance_J"]), 1e-13)
+
+    def test_reducing_command(self):
+        job = locked()
+        bank = job["motion"]["pad_brakes"]["bank"]
+        bank["command"] = [1., .25, 0.]
+        result = solve(job)["motion"]
+        self.assertEqual(len(result["events"]), 4)
+        for event in result["events"]:
+            self.assertAlmostEqual(event["time_s"], 1e-5*2/3, places=15)
+        bank["command"] = [0.]*3
+        end = solve(job)["motion"]["samples"][-1]
+        self.assertGreater(end["pose_m_rad"][0][0], 0.)
+        self.assertEqual(end["pad_brakes"]["bank"]["force_N"], [0.]*3)
