@@ -1021,3 +1021,76 @@ work_W 和 work_J 按台体扰动速度计入台体，合计 normal_work_J 在
 imbalance_J 中计一次。浮靴和固支轨道在此机械账之外，elastic_J 只计
 当下弹簧和压力柔度储能，足迹迁移与热翘曲也会改变储能。无法向耗散与
 产热。需细化网格和时间步检查开离及力臂变化。
+
+### Modes at a moving contact / 运动接触状态的频响
+
+Run from the checkout after installation. This synthetic motion has one
+horizontal brake, a warming track and a vertical interference.
+
+安装后在仓库根目录运行。此合成例有水平制动、升温轨道和竖向压入。
+
+```sh
+python - <<'PY'
+import json
+from benchmarks.stage_track import case
+
+j = case()
+j["motion"]["spectrum"] = dict(drives=[dict(frequency_Hz=100, base_m_s2=[1.,0.,0.])])
+p = j["motion"]["thermal"]["brake_tracks"]["plate"]
+p["elastic"] = dict(E_Pa=2e11, nu=.25, alpha_per_K=1e-4, normal_N=.002,
+                    shoe_N_m=1e6, approach_m=5.1e-7, tangential_N_m=[1e5,2e5])
+with open("port.json","x") as f:
+    json.dump(j,f)
+PY
+os-physics port.json --fields motion/samples/2/spectrum/frequency_Hz,motion/samples/2/tangential_work_J
+```
+
+Optional tangential_N_m gives two local flexure rates in parallel with
+the brake. The flexures oppose perturbations about commanded travel.
+Distribute each rate by the Gaussian weight and release cells at zero
+pressure. Condense an independent shear backing in series, with the same
+material and clamped Q1 mesh as the normal track. Include xy coupling
+and finite lever arms. This idealization omits normal/shear coupling and
+shear thermal expansion. It models a separate elastic restraint without a
+Coulomb cap. Inspect local tangential_N, world tangential_generalized_N_Nm
+and backing plus flexure energy tangential_J. Signed tangential_work_J
+enters the carriage balance once and does not generate heat. Footprint
+changes and release can change storage independently of this work.
+
+Set motion.spectrum to {} for modes only. Each sample uses its actual
+overlap, normals in contact, compression dashpots, active walls, backing
+stiffness, payloads and beams. Sticking rows constrain the perturbation.
+Freeze geometry, control effort, sliding drag and thermal state. These
+are local passive responses. They do not predict switching or closed-loop
+stability. A zero closing speed selects the inactive compression dashpot.
+Inspect unresolved indices for free or poorly resolved modes. modes gives
+mass-normalized shape vectors by mode and stage. damping_per_s is the full
+modal damping matrix.
+
+Each drive takes a positive frequency_Hz, optional real_N_Nm and imag_N_Nm
+arrays of six entries per stage in world axes (force, moment about the
+bare centre), and optional common real base_m_s2. Use the real part with
+exp(iωt). Responses give relative perturbations, including probe motion,
+and cycle-mean input and damping powers. Changes to spectrum do not affect
+the restart state. The final example sample gives 503.844 Hz first mode
+and −43.809 nJ tangential work. See tests/test_stage_spectrum.py for mass,
+bending and two-inertia torsion references.
+
+可选 tangential_N_m 为与制动并联的两向局部弹簧，抵抗相对指令行程的
+扰动。按高斯权分配，零压格释放。与独立剪切背衬串联凝聚，背衬使用同材、
+同固支 Q1 网格，保留横向两轴耦合和力臂。忽略法剪交叉柔度及剪切热胀。
+这组独立弹性约束无库仑上限。查局部 tangential_N、世界系广义反力
+tangential_generalized_N_Nm 和背衬加弹簧储能 tangential_J。
+tangential_work_J 计入台体一次，不产热。足迹变化和释放也会改变储能。
+
+motion.spectrum 传空对象可只算模态。逐采样使用当前交叠、闭合支承、
+压缩阻尼、已接触挡墙、背衬刚度、附加质量及梁。粘着行约束扰动。
+冻结几何、控制力、滑动阻力与温度，局部被动响应不预测换支及闭环稳定。
+零闭合速度取压缩阻尼未激活侧。unresolved 列自由或未分辨模态索引。
+modes 依模态和台体列质量归一振型，damping_per_s 为完整模态阻尼矩阵。
+
+驱动给正频率 frequency_Hz，可选 real_N_Nm 与 imag_N_Nm 每台六项
+（世界系力与绕裸台质心力矩），另可给公共实基座加速度 base_m_s2。
+取 exp(iωt) 实部，输出相对扰动、测点运动和周期平均输入及阻尼功率。
+修改 spectrum 不影响重启状态。末样点一阶 503.844 Hz，切向功 −43.809 nJ。
+独立质量块、梁弯曲和双惯量扭转参照见 tests/test_stage_spectrum.py。

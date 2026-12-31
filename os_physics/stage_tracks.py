@@ -80,16 +80,40 @@ class Track:
         i = self.stage
         offsets = (self.cells-self.start-state[:2]) @ self.rotation
         points = self.point + np.column_stack((offsets, np.zeros(len(offsets))))
-        J = np.array([_point(self.centres, i, p)[2] for p in points])
+        traces = np.array([_point(self.centres, i, p) for p in points])
         if i:
-            J -= np.array([_point(self.centres, i-1, p+x[i]*self.axis)[2] for p in points])
+            traces -= np.array([_point(self.centres, i-1, p+x[i]*self.axis) for p in points])
+        J = traces[:,2]
         data = self.contact(state, self.elastic.approach + J @ q)
         face = data[-1]["elastic"]
         loads = self.elastic.area*np.asarray(face["pressure_Pa"]).ravel()
         force = -J.T @ loads
         face.update(generalized_N_Nm=force.reshape(-1, 6).tolist(),
                     work_W=float(force @ dq))
+        self.normal_trace = J
+        self.lateral_tangent = 0.
+        if self.elastic.tangential is not None:
+            # Local springs resist carriage errors relative to nominal travel.
+            # Normal opening releases cells. The port work includes this
+            # conservative response but does not duplicate frictional heat.
+            S = (self.rotation @ traces[:,:2]).reshape(-1,len(q))
+            springs = (self.footprint[:,None]*self.elastic.tangential*(loads>0)[:,None]).ravel()
+            trace = self.elastic.condensed(springs, self.elastic.lateral, S)
+            self.lateral_tangent = S.T @ trace
+            shear = -trace @ q
+            lateral = S.T @ shear
+            force += lateral
+            face.update(tangential_generalized_N_Nm=lateral.reshape(-1,6).tolist(),
+                        tangential_N=shear.reshape(*self.shape[:2],2).tolist(),
+                        tangential_J=float(-.5*lateral @ q),
+                        tangential_work_W=float(lateral @ dq))
         return data, force
+
+    def tangent(self, data):
+        active = np.asarray(data[-1]["elastic"]["pressure_Pa"]).ravel()>0
+        spring = self.elastic.spring*self.footprint*active
+        J = self.normal_trace
+        return J.T @ self.elastic.condensed(spring,self.elastic.compliance,J)+self.lateral_tangent
 
     def contact(self, state, approach=None):
         centre = self.start + state[:2]
@@ -108,6 +132,7 @@ class Track:
             raise ValueError("invalid brake track temperature")
         extra = {}
         if self.elastic is not None:
+            self.footprint = weights.ravel()
             weights, extra["elastic"] = self.elastic.solve(T-self.initial, weights, approach)
         surface = float(np.sum(weights*T[:, :, 0]))
         factor = float(_law(self.factor, surface))
