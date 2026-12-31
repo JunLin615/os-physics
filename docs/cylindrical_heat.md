@@ -284,3 +284,25 @@ curved_edges 按无向顶点对逐条给出模型坐标系内的边中节点绝�
 邻接单元及热浴共用，未指定的非接触边保持直线。接触边须在 tolerance_m
 内符合圆柱投影，采用投影值。接触仍限圆柱。合成平面三角形一边径向弯入
 0.15 m，面积由 1 减为 0.95 m²，热浴热导由 2 降至 1.9 W/K，符合解析积分。
+
+## Contact spring work / 接触弹簧做功
+
+Read `row["energy"]` and each `row["contacts"][i]["energy"]` in joules.
+Normal spring energy integrates p²/(2 kn) with clipped pressure p.
+normal_work_J uses end pressure times the change in signed pressure / kn,
+including preload and gap commands. Shear work uses end shear times
+the tangential jump increment. For either spring, work equals the change
+in stored energy plus the time discretization defect. For shear add
+friction_J and shear_reset_J to that sum. Only friction_J heats the solids.
+Initial displacements, commands and springs are zero. This ledger covers
+the interface, excluding bulk and fixture work.
+
+每步及各区 energy 以焦耳计。法向储能积分正压平方除以两倍刚度，做功取
+步末正压乘带符号压力增量除以刚度，包含预压和间隙的指令变化。切向做功
+取步末剪力与相对切向位移增量内积。做功等于储能增量加时间离散差额，
+切向还需加滑动热及开离清零的能量。仅滑动热回传温场。初始位移、指令、
+弹簧储能均为零。仅核算界面，不含体内与夹具做功。
+
+Synthetic test_spring_work / 合成测试。Over 1 m², 2 µm travel in 0.25 s
+gives 2 mJ shear work, 0.5 mJ stored, 1 mJ heat and 0.5 mJ defect.
+开离清零 0.5 mJ，未再计热。

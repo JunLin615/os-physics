@@ -178,9 +178,28 @@ def _bath(read, x, expand, count, order, *, faces, h_W_m2K, bath_K):
     return operator, np.asarray(operator.sum(axis=1)).ravel(), temp
 
 
-def _report(area, pressure, normals, separation, h, delta, shear, heat, split):
+def _energy(area, kn, kt, signed, previous_signed, shear, previous_shear, jump, heat_J):
+    """End-force work on the effective normal and tangential springs."""
+    pressure = np.maximum(signed, 0.)
+    normal = area*pressure**2/(2*kn)
+    normal_change = normal-area*np.maximum(previous_signed, 0.)**2/(2*kn)
+    normal_work = area*pressure*(signed-previous_signed)/kn
+    scale = area/(2*np.where(kt > 0., kt, 1.))
+    tangent = scale*np.sum(shear**2, axis=1)
+    old = scale*np.sum(previous_shear**2, axis=1)
+    reset = np.where(pressure == 0., old, 0.)
+    work = area*np.sum(shear*jump, axis=1)
+    return dict(normal_spring_J=normal, normal_change_J=normal_change,
+                normal_work_J=normal_work, normal_defect_J=normal_work-normal_change,
+                shear_spring_J=tangent, shear_change_J=tangent-old,
+                shear_work_J=work, shear_reset_J=reset, friction_J=heat_J,
+                shear_defect_J=work-(tangent-old)-reset-heat_J)
+
+
+def _report(area, pressure, normals, separation, h, delta, shear, heat, split, energy):
     force = -area[:, None]*(pressure[:, None]*normals+shear)
-    return dict(area_m2=float(area.sum()),
+    return dict(energy={k: float(v.sum()) for k, v in energy.items()},
+                area_m2=float(area.sum()),
                 force_on_a_N=force.sum(axis=0).tolist(),
                 friction_W=float(heat.sum()), friction_a_W=float(heat @ split),
                 contact_couple_N_m=np.cross(separation, force).sum(axis=0).tolist(),
@@ -317,6 +336,7 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
     heat_map = (vstack(first)-diags(1-split) @ J).T
     previous_u = np.zeros(x.size)
     previous_shear = np.zeros_like(normals)
+    previous_signed = np.zeros_like(area)
     sinks = []
     fixed = np.asarray(fixed)
     if (fixed.ndim != 1 or fixed.dtype.kind not in "iu" or not len(fixed)
@@ -375,16 +395,19 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
         stored = A @ (d-old)
         losses = [float(weights @ (d-temp[index])) for weights, temp in sinks]
         fields = area, pressure, normals, separation, h, J @ d, shear, heat, split
-        reports = [_report(*(v[r] for v in fields)) for r in ranges]
+        energy = _energy(area, kn, kt, signed, previous_signed, shear, previous_shear,
+                         trace @ (u-previous_u).reshape(-1, 3), heat*(end-start))
+        reports = [_report(*(v[r] for v in fields), {k: v[r] for k, v in energy.items()})
+                   for r in ranges]
         history.append(dict(time_s=end, temperature_K=(d+reference_K).tolist(),
                             mechanical_delta_K=guess.tolist(), displacement_m=u.reshape(-1, 3).tolist(),
                             reaction_N=reaction.reshape(-1, 3).tolist(), signed_Pa=signed.tolist(),
                             shear_on_b_Pa=shear.tolist(), slip_m=slip.tolist(),
-                            **_report(*fields), contacts=reports, bath_W=losses,
+                            **_report(*fields, energy), contacts=reports, bath_W=losses,
                             storage_W=float(stored.sum()), input_W=float(q @ volumes),
                             imbalance_W=float(q @ volumes+heat.sum()-sum(losses)-stored.sum()),
                             coupling_iterations=iteration, mismatch_K=error))
-        previous_u, previous_shear = u, shear
+        previous_u, previous_shear, previous_signed = u, shear, signed
         old = d
     return dict(frame=frame, nodes_m=x.tolist(), mid_edges=np.array(edges).tolist(),
                 contact_samples=[r.stop-r.start for r in ranges],
