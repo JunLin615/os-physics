@@ -72,3 +72,39 @@ class Tracks(unittest.TestCase):
         th["brake_tracks"]["plate"]["centre_m"][0] = 3e-6
         with self.assertRaisesRegex(ValueError, "left track"):
             solve(job)
+
+    def test_uniform_traction(self):
+        from os_physics._track_elastic import TrackElastic
+        material = dict(E_Pa=1e9,nu=0.,alpha_per_K=1e-5,normal_N=8.,shoe_N_m=2e6)
+        model = TrackElastic(material,(2,2,3),np.array([.01,.02,.003]))
+        weight, row = model.solve(np.full((2,2,3),5.),np.full((2,2),.25))
+        # For zero Poisson ratio lateral stresses do not couple to the normal.
+        pressure = 8./(.02*.04)
+        free = -.009*5e-5
+        loaded = free+.009*pressure/1e9
+        np.testing.assert_allclose(row["pressure_Pa"],pressure)
+        np.testing.assert_allclose(row["free_warp_m"],free)
+        np.testing.assert_allclose(row["loaded_z_m"],loaded)
+        np.testing.assert_allclose(weight,.25)
+        self.assertAlmostEqual(row["approach_m"],loaded+8./2e6,places=16)
+
+    def test_pressure_feedback(self):
+        job = case()
+        plate = job["motion"]["thermal"]["brake_tracks"]["plate"]
+        plate["elastic"] = dict(E_Pa=2e11,nu=.25,alpha_per_K=1e-4,
+                                normal_N=.002,shoe_N_m=1e6)
+        end = solve(job)["motion"]["samples"][-1]
+        report = end["brake_tracks"]["plate"]
+        face = report["elastic"]
+        pressure = np.array(face["pressure_Pa"])
+        self.assertGreaterEqual(pressure.min(),0.)
+        self.assertAlmostEqual(pressure.sum()*1e-11, .002, places=14)
+        np.testing.assert_allclose(pressure/pressure.sum(),report["weights"])
+        self.assertLess(abs(report["residual_J"]),1e-20)
+        self.assertLess(abs(end["thermal_imbalance_J"]),1e-20)
+        plate["elastic"]["alpha_per_K"] = 0.
+        cold = solve(job)["motion"]["samples"][-1]["brake_tracks"]["plate"]
+        self.assertGreater(abs(cold["contact_K"]-report["contact_K"]),1e-5)
+        plate["elastic"]["normal_N"] = 0.
+        with self.assertRaisesRegex(ValueError,"positive normal_N"):
+            solve(job)
