@@ -699,6 +699,28 @@ class CoherentPorts(unittest.TestCase):
         np.testing.assert_allclose(first["cross_xyz_W"],expected["cross_xyz_W"],atol=1e-14)
 
 
+    def test_slab_ports(self):
+        import numpy as np
+        stage = dict(unitary=self.spec["unitary"])
+        for pol in ("TE","TM"):
+            field = [[1,0],[0,0],[0,0]]
+            partner = [[-2e6 if pol=="TE" else 2e6,0],[0,0],[0,0]]
+            mode = dict(order=0, n_eff=2., beta_rad_m=4*np.pi/1e-6, power_W_m=1.,
+                        fields=dict(E_V_m=field,H_A_m=partner))
+            report = dict(method="cell-centered-flux-sturm",polarization=pol,spacing_nm=1000,
+                          wavelength_nm=1000,x_nm=[-1000,0,1000],modes=[mode],warnings=[])
+            def run(**kw):
+                return instrument.guided_cascade(report,[0,0],[1,1],[stage],source="slab",**kw)
+            np.testing.assert_allclose(run(lengths_m=[0,2.5e-7])["stages"][0]["port_W"],
+                                       [0,2],atol=1e-14)
+            stage["walkoff_m"] = [[0,0],[1e-6,0]]
+            np.testing.assert_allclose(run()["stages"][0]["port_W"],[1,1])
+            stage.pop("walkoff_m")
+            partner[0][0] *= -1
+            with self.assertRaisesRegex(ValueError,"forward"):
+                run()
+
+
 class Receiver(unittest.TestCase):
     def test_displacement_only(self):
         from unittest.mock import patch

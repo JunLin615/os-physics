@@ -740,3 +740,49 @@ def lens_returns(refraction, ray, *, jones_xyz, power_W, spatial_modes=None):
         if watts:
             result["coherency_xyz"] = (np.stack((c.real,c.imag), axis=-1)/watts).tolist()
     return dict(result, incident_W=watts, interference_W=watts-incoherent)
+
+
+def guided_cascade(report, orders, power_W, stages, *, source, lengths_m=None, coherence=None):
+    """Launch normalized OS Photonics slab modes into a scalar periodic +z relay."""
+    pol = report["polarization"]
+    dx = float(report["spacing_nm"])*1e-9
+    wavelength = float(report["wavelength_nm"])*1e-9
+    x = np.asarray(report["x_nm"],float)
+    n = len(orders)
+    lengths = np.zeros(n) if lengths_m is None else np.asarray(lengths_m,float)
+    if (report["method"] != "cell-centered-flux-sturm" or pol not in ("TE","TM")
+            or not 0 < dx < np.inf or not 0 < wavelength < np.inf
+            or x.ndim != 1 or len(x)<3 or not np.isfinite(x).all()
+            or not np.allclose(np.diff(x)*1e-9,dx,rtol=1e-10,atol=0)
+            or lengths.shape != (n,) or not np.isfinite(lengths).all() or len(power_W)!=n):
+        raise ValueError("align FDFD slab grid, launch powers and guide lengths")
+    modes = {m["order"]:m for m in report["modes"]}
+    profiles, hits, audit = [], [], []
+    for order, watts, length in zip(orders,power_W,lengths):
+        if type(order) is not int or order not in modes:
+            raise ValueError("choose a resolved guided order")
+        mode = modes[order]
+        fields = mode["fields"]
+        raw = np.asarray([fields["E_V_m"],fields["H_A_m"]],float)
+        if raw.shape != (2,len(x),2) or not np.isfinite(raw).all():
+            raise ValueError("provide transverse E and H phasors at cell centers")
+        e,h = raw[...,0]+1j*raw[...,1]
+        flux = (.5 if pol=="TM" else -.5)*(e*h.conj()).real
+        power = float(flux.sum()*dx)
+        if (np.any(flux<0) or not 0 < power < np.inf
+                or not np.isclose(power,mode["power_W_m"],atol=0,rtol=1e-9)
+                or not np.isclose(power,1.,atol=0,rtol=1e-9)
+                or not 0 < mode["n_eff"] < np.inf
+                or not np.isclose(mode["beta_rad_m"]*wavelength,2*np.pi*mode["n_eff"],rtol=1e-9,atol=0)):
+            raise ValueError("check forward W/m normalization and propagation constant")
+        envelope = np.sqrt(flux)*np.exp(1j*np.angle(e))
+        profiles.append([np.stack((envelope.real,envelope.imag),axis=-1)])
+        hits.append(dict(incident_direction=[0,0,1], incident_W=watts,
+                         optical_path_m=float(length*mode["n_eff"]),
+                         jones_xyz=[[1,0],[0,0],[0,0]] if pol=="TM" else [[0,0],[1,0],[0,0]]))
+        audit.append(dict(order=order, power_W_m=power, n_eff=mode["n_eff"],
+                          optical_path_m=hits[-1]["optical_path_m"]))
+    rows = grid_cascade(hits,stages,profiles=profiles,pitch_m=[dx,dx],source=source,
+                        wavelength_m=wavelength,coherence=coherence)
+    return dict(polarization=pol, x_nm=x.tolist(), launch=audit, stages=rows,
+                warnings=report["warnings"])
