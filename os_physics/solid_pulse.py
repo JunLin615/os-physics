@@ -66,7 +66,33 @@ class _Assembly:
         return result
 
 
-def _model(structure, links, x, T, reference, preload, T0, sparse=False):
+class _Partition:
+    """Order traces by first cell of each body/material, then global node."""
+    def __init__(self, structure, cell_bodies, cell_regions, interfaces):
+        from .partition_edit import _split
+        from ._partition_step import interface_blocks
+        mesh = dict(structure, faces={}, cell_bodies=cell_bodies, cell_regions=cell_regions)
+        groups = _split(mesh, set(cell_regions))
+        cells = np.asarray(mesh["tetrahedra"])
+        self.trace = np.empty_like(cells)
+        self.order = []
+        for (body, material), group in groups.items():
+            self.trace[group["cells"]] = len(self.order)+np.asarray(group["tetrahedra"])
+            self.order.extend([body, material, j] for j in group["nodes"])
+        labels = list(zip(cell_bodies, cell_regions))
+        self.faces, self.ids, self.blocks, self.lookup = interface_blocks(
+            mesh, groups, cells, self.trace, labels, interfaces)
+
+    def exchange(self, T, dt, stress, displacement, acceleration):
+        return [dict(face, left_to_right_J=float(dt*(block[:3] @ T[ids]).sum()),
+                     left_K=T[ids[:3]].tolist(), right_K=T[ids[3:]].tolist(),
+                     stress_Pa=[stress[i] for i in face["cells"]],
+                     relative_m=displacement[face["nodes"]].mean(axis=0).tolist(),
+                     absolute_accel_m_s2=acceleration[face["nodes"]].mean(axis=0).tolist())
+                for face, ids, block in zip(self.faces, self.ids, self.blocks)]
+
+
+def _model(structure, links, x, T, reference, preload, T0, sparse=False, partition=None):
     """Assemble consistent mass, elastic, viscous and thermal cell operators."""
     cells = structure["tetrahedra"]
     ids = structure["material_ids"]
@@ -82,17 +108,18 @@ def _model(structure, links, x, T, reference, preload, T0, sparse=False):
     if len(ids) != len(cells) or np.asarray(cells).shape != (len(ids), 4):
         raise ValueError("give one material index per tetrahedron")
     nodes = _indices(np.ravel(cells), n, "tetrahedra").reshape(-1, 4)
-    mats, temperatures = [], T[nodes].mean(axis=1)
+    trace = nodes if partition is None else partition.trace
+    mats, temperatures = [], T[trace].mean(axis=1)
     for i, temp in zip(ids, temperatures):
         law = laws[i]
         mats.append(dict(E_Pa=_law(law["E_Pa"], temp), nu=law["nu"], rho_kg_m3=law["rho_kg_m3"]))
     k, m, mass = solid_modes._assemble(x, nodes, mats, list(range(len(ids))))
     K, M = (k, m) if sparse else (k.toarray(), m.toarray())
     springs = _Assembly(x.size, True) if sparse else None
-    damping, heat = _Assembly(x.size, sparse), _Assembly(n, sparse)
-    R, capacity = np.zeros(x.size), np.zeros(n)
+    damping, heat = _Assembly(x.size, sparse), _Assembly(len(T), sparse)
+    R, capacity = np.zeros(x.size), np.zeros(len(T))
     records, dampers = [], []
-    for cell, i, mat, temp in zip(nodes, ids, mats, temperatures):
+    for cell, local, i, mat, temp in zip(nodes, trace, ids, mats, temperatures):
         datum = reference if preload is None else T0[cell].mean()
         law = laws[i]
         dof = (3 * cell[:, None] + np.arange(3)).ravel()
@@ -103,10 +130,10 @@ def _model(structure, links, x, T, reference, preload, T0, sparse=False):
         records.append((dof, B, D, strain, volume))
         viscous = volume * _law(law.get("viscous_s", 0.0), temp) * B.T @ D @ B
         damping.add(dof, viscous)
-        dampers.append((cell, dof, viscous))
-        capacity[cell] += volume * _number(law["capacity_J_m3K"], "capacity", True) / 4
+        dampers.append((local, dof, viscous))
+        capacity[local] += volume * _number(law["capacity_J_m3K"], "capacity", True) / 4
         grad = np.array([B[j, j::3] for j in range(3)])
-        heat.add(cell, volume * _law(law["conductivity_W_mK"], temp) * grad.T @ grad)
+        heat.add(local, volume * _law(law["conductivity_W_mK"], temp) * grad.T @ grad)
 
     traces = []
     for link in links:
@@ -138,6 +165,9 @@ def _model(structure, links, x, T, reference, preload, T0, sparse=False):
                 raise ValueError("use paired nodes for heat conduction")
             heat.add(pair, _law(link["conductance_W_K"], temp) * np.array([[1, -1], [-1, 1]]))
 
+    if partition is not None:
+        for local, block in zip(partition.ids, partition.blocks):
+            heat.add(local, block)
     C, H = damping.matrix(), heat.matrix()
     if sparse:
         K += springs.matrix()
@@ -190,7 +220,7 @@ def _model(structure, links, x, T, reference, preload, T0, sparse=False):
         return dict(energy_J=float(energy), stress_Pa=stress, link_force_N=forces, **output)
 
     def dissipation(mid):
-        power = np.zeros(n)
+        power = np.zeros(len(T))
         for group, dof, block in dampers:
             power[group] += (mid[dof] @ block @ mid[dof]) / len(group)
         return power
@@ -399,10 +429,16 @@ def solve(
     x = _array(structure["nodes_m"], (n, 3), "nodes_m")
     r = x - _array(pivot_m, (3,), "pivot_m")
     reference = _number(thermal["reference_K"], "reference_K", True)
-    if set(thermal) - {"reference_K", "initial_K", "bath_K", "bath_W_K"}:
+    if set(thermal) - {"reference_K", "initial_K", "bath_K", "bath_W_K", "partition"}:
         raise ValueError("check thermal inputs")
-    bath = _array(thermal.get("bath_K", [reference] * n), (n,), "bath_K")
-    conductance = _array(thermal.get("bath_W_K", [0.0] * n), (n,), "bath_W_K")
+    partition = None
+    if "partition" in thermal:
+        if links or preload is not None or stops or readout is not None:
+            raise ValueError("split temperatures require bonded cells without links, stops or optical readout")
+        partition = _Partition(structure, **thermal["partition"])
+    nt = n if partition is None else len(partition.order)
+    bath = _array(thermal.get("bath_K", [reference] * nt), (nt,), "bath_K")
+    conductance = _array(thermal.get("bath_W_K", [0.0] * nt), (nt,), "bath_W_K")
     if min(bath) <= 0 or min(conductance) < 0:
         raise ValueError("check bath_K and bath_W_K")
     sparse = sparse_modes is not None
@@ -448,8 +484,8 @@ def solve(
         if set(state) - allowed:
             raise ValueError("give relative initial position and velocity")
     time = state.get("time_s", 0.0)
-    T0 = _array(thermal["initial_K"], (n,), "initial_K")
-    T = _array(state.get("temperature_K", thermal["initial_K"]), (n,), "initial_K")
+    T0 = _array(thermal["initial_K"], (nt,), "initial_K")
+    T = _array(state.get("temperature_K", thermal["initial_K"]), (nt,), "initial_K")
     if min(T) <= 0:
         raise ValueError("use positive initial_K")
     u, v, shift, speed = [
@@ -497,7 +533,7 @@ def solve(
         else:
             contact.q = (_array(state["shear_Pa"], contact.q0.shape, "shear_Pa")
                      if restart is not None else contact.trial(u, np.zeros_like(u), contact.q0)[1])
-    model = _model(structure, links, x, T, reference, preload, T0, sparse)
+    model = _model(structure, links, x, T, reference, preload, T0, sparse, partition)
     steps = []
     invalid_s = state.get("invalid_since_s")
     if readout is not None:
@@ -620,7 +656,7 @@ def solve(
         damping = float(loss.sum())
         if faces:
             loss += friction
-        power = _array(segment.get("power_W", np.zeros(n)), (n,), "power_W")
+        power = _array(segment.get("power_W", np.zeros(nt)), (nt,), "power_W")
         previous = T
         heat = (diags if sparse else np.diag)(capacity + dt * conductance) + dt * H
         supply = capacity * T + loss + dt * (power + conductance * bath)
@@ -638,7 +674,7 @@ def solve(
             result.update(tie_cores=cores, core_stored_J=core_heat)
         if min(T) <= 0 or not np.isfinite(T).all():
             raise ValueError("invalid temperature after heat step")
-        model = _model(structure, links, x, T, reference, preload, T0, sparse)
+        model = _model(structure, links, x, T, reference, preload, T0, sparse, partition)
         end_K, _, end_C, end_R, _, _, end_fields, _, _ = model
         sampled = end_fields(u, v)
         # Acceleration on the updated thermal state, before the next switch.
@@ -778,6 +814,11 @@ def solve(
             result["equilibrium"] = check
         acceleration = np.zeros_like(u)
         acceleration[free] = _linear(M[grid], rhs[free])
+        if partition is not None:
+            result["interfaces"] = partition.exchange(
+                T, dt, sampled["stress_Pa"], u.reshape(x.shape), (base+acceleration).reshape(x.shape))
+            result["trace_stored_J"] = (capacity*(T-previous)).tolist()
+            result["trace_rejected_J"] = (dt*conductance*(T-bath)).tolist()
         stored = float(capacity @ (T - previous)+core_heat)
         rejected = float(dt * conductance @ (T - bath))
         result.update(
@@ -831,6 +872,8 @@ def solve(
         if active and contact.ties.cores:
             state["tie_cores"] = contact.axial.cores()
     output = dict(frame=frame, mass_kg=mass, steps=steps)
+    if partition is not None:
+        output["thermal_order"] = partition.order
     if preload is not None:
         state["invalid_since_s"] = invalid_s
     if preload is not None or readout is not None:

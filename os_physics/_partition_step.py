@@ -44,37 +44,7 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
     L = _sparse.matrix(trace,(V*k)[:,None,None]*(grad @ grad.transpose(0,2,1)),n)
     power = np.zeros_like(V) if cell_power_W is None else _array(cell_power_W,V.shape,"cell powers")
     C,F = [np.bincount(trace.ravel(),np.repeat(v/4,4),minlength=n) for v in (cap*V,power)]
-    laws = {}
-    for law in interfaces:
-        pair = frozenset(tuple(side) for side in law["sides"])
-        h = law["W_m2K"]
-        if (set(law)!={"sides","W_m2K"} or len(law["sides"])!=2 or len(pair)!=2 or
-                pair in laws or not pair<=groups.keys() or not 0<=h<np.inf):
-            raise ValueError("give unique interface pairs and nonnegative conductance")
-        laws[pair] = h
-    owners,faces,blocks,ids = {},[],[],[]
-    used = set()
-    xyz = np.asarray(mesh["nodes_m"],float)
-    lookup = [dict(zip(nodes,dofs)) for nodes,dofs in zip(cells,trace)]
-    for j,cell in enumerate(cells):
-        for face in combinations(sorted(cell),3):
-            i = owners.setdefault(face,j)
-            if labels[i]==labels[j]:
-                continue
-            pair = frozenset([labels[i],labels[j]])
-            if pair not in laws:
-                raise ValueError("declare every interface, including insulated pairs")
-            used.add(pair)
-            a,b,c = xyz[list(face)]
-            area = np.linalg.norm(np.cross(b-a,c-a))/2
-            left,right = ([lookup[q][node] for node in face] for q in (i,j))
-            G = laws[pair]*area/12*(np.eye(3)+1.)
-            blocks.append(np.block([[G,-G],[-G,G]]))
-            ids.append(left+right)
-            faces.append(dict(nodes=list(map(int,face)),cells=[i,j],area_m2=float(area),
-                              sides=[list(labels[i]),list(labels[j])],left_to_right_J=0.))
-    if used!=laws.keys():
-        raise ValueError("declared interface no longer present")
+    faces, ids, blocks, lookup = interface_blocks(mesh, groups, cells, trace, labels, interfaces)
     if faces:
         L += _sparse.matrix(ids,blocks,n)
     if baths:
@@ -265,3 +235,39 @@ def bath_terms(mesh, baths, lookup, n):
             G[ids] += g
             rhs[ids] += g*law["K"]
     return G, np.divide(rhs, G, out=np.ones(n), where=G > 0)
+
+
+def interface_blocks(mesh, groups, cells, trace, labels, interfaces):
+    """Consistent paired P1 heat conductance on each shared triangle."""
+    laws = {}
+    for law in interfaces:
+        pair = frozenset(tuple(side) for side in law["sides"])
+        h = law["W_m2K"]
+        if (set(law)!={"sides","W_m2K"} or len(law["sides"])!=2 or len(pair)!=2 or
+                pair in laws or not pair<=groups.keys() or not 0<=h<np.inf):
+            raise ValueError("give unique interface pairs and nonnegative conductance")
+        laws[pair] = h
+    owners,faces,blocks,ids = {},[],[],[]
+    used = set()
+    xyz = np.asarray(mesh["nodes_m"],float)
+    lookup = [dict(zip(nodes,dofs)) for nodes,dofs in zip(cells,trace)]
+    for j,cell in enumerate(cells):
+        for face in combinations(sorted(cell),3):
+            i = owners.setdefault(face,j)
+            if labels[i]==labels[j]:
+                continue
+            pair = frozenset([labels[i],labels[j]])
+            if pair not in laws:
+                raise ValueError("declare every interface, including insulated pairs")
+            used.add(pair)
+            a,b,c = xyz[list(face)]
+            area = np.linalg.norm(np.cross(b-a,c-a))/2
+            left,right = ([lookup[q][node] for node in face] for q in (i,j))
+            G = laws[pair]*area/12*(np.eye(3)+1.)
+            blocks.append(np.block([[G,-G],[-G,G]]))
+            ids.append(left+right)
+            faces.append(dict(nodes=list(map(int,face)),cells=[i,j],area_m2=float(area),
+                              sides=[list(labels[i]),list(labels[j])],left_to_right_J=0.))
+    if used!=laws.keys():
+        raise ValueError("declared interface no longer present")
+    return faces, ids, blocks, lookup
