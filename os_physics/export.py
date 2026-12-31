@@ -46,6 +46,53 @@ def render_faces(observations, index, *, source, magnification=1.):
                 frame=common[0], time_s=common[1], magnification=magnification)
 
 
+def render_quadratic(nodes_m, faces, *, frame, source, solid=None, heat=None,
+                     magnification=1., time_s=None):
+    """Tessellate each P2 face into four chords and retain its polynomial fields."""
+    if solid is None and heat is None:
+        raise ValueError("provide solid or heat results")
+    n = len(nodes_m)
+    x = _array(nodes_m,(n,3),"nodes_m")
+    tri = np.asarray(faces)
+    if (tri.ndim != 2 or tri.shape[1] != 3 or not len(tri) or tri.dtype.kind not in "iu"
+            or tri.min()<0 or tri.max()>=n or any(len(set(t))!=3 for t in tri)):
+        raise ValueError("give vertex triples")
+    xyz = [*x]
+    parents, children, edge_ids = [], [], {}
+    for a,b,c in tri:
+        mids = []
+        for pair in ((a,b),(b,c),(c,a)):
+            key = tuple(sorted(pair))
+            if key not in edge_ids:
+                edge_ids[key] = len(xyz)
+                xyz.append(x[list(key)].mean(axis=0))
+            mids.append(edge_ids[key])
+        i,j,k = mids
+        parents.append([a,b,c,i,j,k])
+        children.extend([[a,i,k],[i,b,j],[k,j,c],[i,j,k]])
+
+    def field(result, name, shape):
+        edges = np.asarray(result["mid_edges"])
+        if (edges.ndim!=2 or edges.shape[1]!=2 or edges.dtype.kind not in "iu"
+                or edges.min()<0 or edges.max()>=n):
+            raise ValueError("invalid mid_edges")
+        lookup = {tuple(sorted(e)):i for i,e in enumerate(edges)}
+        if len(lookup)!=len(edges) or edge_ids.keys()-lookup.keys():
+            raise ValueError("missing or duplicate mid_edges")
+        vertex = _array(result[name],(n,)+shape,name)
+        middle = _array(result["mid_"+name],(len(edges),)+shape,name)
+        return np.concatenate((vertex,middle[[lookup[e] for e in edge_ids]]))
+
+    row = dict(time_s=time_s, displacement_m=np.zeros_like(xyz) if solid is None else
+               field(solid,"displacement_m",(3,)))
+    if heat is not None:
+        row["temperature_K"] = field(heat,"temperature_K",())
+    face = dict(frame=frame, points_m=xyz, triangles=children, history=[row])
+    packet = render_faces(dict(surface=face),0,source=source,magnification=magnification)
+    packet["fields"]["surface"]["parents"] = np.asarray(parents).tolist()
+    return packet
+
+
 def render_hit(packet, hit):
     """Sample the original physical fields at a native OS Render query hit."""
     name = hit["id"]
@@ -60,6 +107,14 @@ def render_hit(packet, hit):
             _array(hit["mesh_point_mm"],(3,),"mesh_point_mm"),rtol=1e-10,atol=1e-9)):
         raise ValueError("hit does not match displayed triangle")
     state = packet["fields"][name]
+    if "parents" in state:
+        # Lift chord weights into the reference triangle before evaluating P2.
+        parent = state["parents"][i//4]
+        basis = np.eye(3)
+        local = np.vstack((basis,(basis+np.roll(basis,-1,axis=0))/2))
+        a,b,c = w @ local[[parent.index(v) for v in ids]]
+        w = np.array([a*(2*a-1),b*(2*b-1),c*(2*c-1),4*a*b,4*b*c,4*c*a])
+        ids = parent
     u = w @ np.asarray(state["displacement_m"])[ids]
     point = w @ np.asarray(state["points_m"])[ids]
     result = dict(id=name, frame=packet["frame"], source=packet["source"], time_s=packet["time_s"],

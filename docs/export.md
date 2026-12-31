@@ -806,3 +806,31 @@ geometry cannot identify a stale field. Check visibility at physical scale.
 不再叠刚体位姿。显示坐标转毫米，返回按重心权重插值的物理量。保留同一版数据，
 重合面与同形异场不能仅靠位置区分，放大后可见性可能改变。合成台架 721 秒，
 显示放大 100 倍时命中 optic，原始 x 位移 0.778537 µm，温度 300.015219 K。
+
+### Quadratic face picking / 二阶面拾取
+
+Pass solid.solve results as solid and/or quadratic_heat.solve results as
+heat on the same mesh and clock. Each face uses four planar triangles
+for visibility. render_hit lifts the barycentric hit back to the parent
+and evaluates quadratic physical fields there. Magnified chords may
+differ from the curved surface. Without solid, displacement is zero.
+
+同一网格、同一时刻可独立给二阶力学和热学结果，边序分别核对。
+每片按中点分四个平面三角形，只用于显示与可见性。拾取后回到母片
+按二阶形函数求原场，不保证显示弦面与曲面完全重合。未给力学场时
+位移按零。下例只读 Render 393e3ab，合成中央子片读数 302 K。
+
+```python
+from os_physics import export,quadratic_heat
+import os_render
+x=[[0,0,0],[.001,0,0],[0,.001,0],[0,0,.001]]
+heat=quadratic_heat.solve(x,[[0,1,2,3]],[0],[1],300,generation_W_m3=6e6,
+    times_s=[0,1],initial_K=300,capacity_J_m3K=[2e6],
+    capacity_law=dict(reference_K=[300],slope_J_m3K2=[1e6],range_K=[[299,310]]))
+packet=export.render_quadratic(x,[[0,1,2]],frame="lab",source="synthetic",heat=heat,time_s=1)
+s=os_render.Session()
+s.request(dict(op="load",scene=packet["scene"]))
+ray=dict(origin=[.3,.3,1],direction=[0,0,-1])
+hit=s.request(dict(op="query",rays=[ray]))["results"][0]["hits"][0]
+print(hit["triangle"],export.render_hit(packet,hit))
+```

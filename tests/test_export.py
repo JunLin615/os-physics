@@ -186,3 +186,21 @@ class Render(unittest.TestCase):
         self.assertAlmostEqual(result["deformed_m"][2],1e-6)
         with self.assertRaisesRegex(ValueError,"match"):
             export.render_hit(packet,dict(hit,mesh_point_mm=[.1,.2,.001]))
+
+    def test_quadratic_pick(self):
+        from os_physics import export
+        x = [[0,0,0],[.001,0,0],[0,.001,0]]
+        # T=300+4xy and u_z=x² µm in mm coordinates, with different edge orders.
+        heat = dict(mid_edges=[[1,2],[0,1],[2,0]], temperature_K=[300]*3,
+                    mid_temperature_K=[301,300,300])
+        solid = dict(mid_edges=[[0,1],[0,2],[1,2]], displacement_m=[[0,0,z] for z in [0,1e-6,0]],
+                     mid_displacement_m=[[0,0,z] for z in [2.5e-7,0,2.5e-7]])
+        packet = export.render_quadratic(x,[[0,1,2]],frame="lab",source="synthetic",
+                                         heat=heat,solid=solid,magnification=100)
+        for i in range(4):
+            obj = packet["scene"]["objects"][0]
+            pt = np.array(obj["vertices"])[obj["triangles"][i]].mean(axis=0)
+            hit = dict(id="surface",triangle=i,weights=[1/3]*3,mesh_point_mm=pt)
+            r = export.render_hit(packet,hit)
+            self.assertAlmostEqual(r["temperature_K"],300+4*pt[0]*pt[1])
+            self.assertAlmostEqual(r["displacement_m"][2]*1e6,pt[0]**2)
