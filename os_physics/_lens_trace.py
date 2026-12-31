@@ -93,7 +93,8 @@ def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
                                          transverse_basis=basis.tolist())
 
 
-def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1., path_optic=None):
+def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1., path_optic=None,
+             gradient=False):
     origins = np.asarray(origins_m, float)
     rays = np.asarray(directions, float)
     if (not isinstance(source, str) or not source.strip() or not 0 < index < np.inf
@@ -111,6 +112,8 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
     if mids:
         x = np.vstack((x, x[motion["mid_edges"]].mean(axis=1)))
         d = np.vstack((d, motion["mid_displacement_m"]))
+    if type(gradient) is not bool or (gradient and path_optic is None):
+        raise ValueError("gradient needs path_optic")
     if path_optic is not None:
         required = {"wavelength_m", "coefficient_per_Pa", "max_difference_Pa"}
         if (mids or set(path_optic)-{"dn_per_K"} != required
@@ -134,6 +137,10 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
         triangles = nodes[np.asarray(faces)]
         if max(origins[:,2]) >= min(nodes[:,2]):
             raise ValueError("launch upstream below the entire lens")
+        medium = None
+        if displaced and gradient:
+            from ._lens_gradient import Medium
+            medium = Medium(case, motion, nodes, index, faces, path_optic)
         results = []
         for origin, ray in zip(origins, rays):
             launch = ray
@@ -141,7 +148,12 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
             hits = []
             result = dict(hits=hits, status="transmitted")
             for side, ratio in (("back",ambient_index/index), ("front",index/ambient_index)):
-                hit = _first(triangles, origin, ray, epsilon)
+                if medium and hits:
+                    hit, ray, interior, report, local = medium.follow(hits[0]["facet"], origin, ray)
+                    result["path"] = report
+                    ratio = local/ambient_index
+                else:
+                    hit = _first(triangles, origin, ray, epsilon)
                 if hit is None:
                     result["status"] = "miss" if not hits else "unresolved"
                     break
@@ -154,6 +166,11 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 if np.max(np.linalg.norm(np.cross(normals, normal), axis=1)) > 1e-9:
                     result["status"] = "edge_"+side
                     break
+                if medium:
+                    if side == "back":
+                        local = medium.entry(faces[i], origin)
+                        ratio = ambient_index/local
+                    hits[-1].update(index=local, incoming=ray.tolist())
                 incoming = ray
                 ray = _bend(ray, normal, ratio)
                 if ray is None:
@@ -161,12 +178,15 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                     break
                 transmission.append(_fresnel(incoming, ray, normal, ratio))
                 hits[-1]["direction"] = ray.tolist()
-            if len(hits) == 2:
+            if "path" in result:
+                result["internal_path_m"] = sum(s["length_m"] for s in result["path"]["segments"])
+            elif len(hits) == 2:
                 result["internal_path_m"] = float(np.linalg.norm(
                     np.subtract(hits[1]["point_m"], hits[0]["point_m"])))
             if result["status"] == "transmitted":
-                interior = np.eye(3)
-                if displaced and path_optic is not None:
+                if not medium:
+                    interior = np.eye(3)
+                if displaced and not medium and path_optic is not None:
                     interior, result["path"] = _path(case, motion, nodes, hits, index, **path_optic)
                 operator = transmission[1] @ interior @ transmission[0]
                 result["transmission"] = dict(real=operator.real.tolist(), imag=operator.imag.tolist(),
