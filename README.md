@@ -692,12 +692,15 @@ each from zero friction history. These static branches need not match a
 path-dependent asymptote. Set missing_s for unavailable readings. Both
 the largest nodal temperature error and the two-axis reading norm must
 stay within the chosen limits through the sampled tail for dwell_s.
-Each extension repeats the last load and replays from seating. Inspect
+Each extension repeats the last load, rebuilding the operators but
+advancing only the next interval from the accepted contact and heat state.
+The optional pulse uses the same history, retained in memory. Inspect
 attempts, phases and mount for stop reasons, gaps and complete fields.
 
 独立求解加热末载荷与冷却末载荷的稳态，均从零摩擦历史起算，有滞回时
 未必是瞬态极限。默认合成低热导接杆在 601 s 角差仅 0.28 微弧度，但最大
-节点温差 0.469 K。每次延长 60 秒并重算路径，至 1081 s 才确认满足
+节点温差 0.469 K。每次延长 60 秒，重建算子，从已收敛的接触与热状态
+续算一步。历史保存在内存，触发脉冲时直接复用。至 1081 s 才确认满足
 0.05 K、1 微弧度和至少 40 秒采样保持。missing_s 或漏光中断保持。
 未达标且耗尽 max_extensions 时保留未决。只判断采样值。
 

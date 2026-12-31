@@ -203,9 +203,6 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
     case, surfaces, restraints, background = _assemble(
         frame, bodies, materials, pairs, thermal, stages, ties, beams, gravity_m_s2,
         baths, relaxation, joints, contact_state, cavities)
-    xyz = np.asarray(case["structure"]["nodes_m"])
-    reports = case["metadata"]["bodies"]
-    springs = case.get("foundations")
     if instrument is not None:
         if retrace is not None:
             raise ValueError("choose either registered instrument or beam retrace")
@@ -220,8 +217,17 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
         from . import _retrace
         result, tracking = _retrace.solve(case, surfaces, background, **retrace)
         case["metadata"]["retrace"] = dict(settings=retrace, **tracking)
+    return _report(case, result, surfaces, restraints, observations, vibration)
+
+
+def _report(case, result, surfaces, restraints, observations, vibration, *, fitted=None):
+    """Resolve reactions and optional dynamics on an already accepted path."""
+    xyz = np.asarray(case["structure"]["nodes_m"])
+    frame = case["structure"]["frame"]
+    reports = case["metadata"]["bodies"]
+    springs = case.get("foundations")
     support_dofs = {name: sorted({i for (part, _), ids in restraints.items()
-                                  if part == name for i in ids}) for name in bodies}
+                                  if part == name for i in ids}) for name in reports}
     reactions = []
     for row in result["history"]:
         support = {}
@@ -242,7 +248,8 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
     output = dict(case=case, result=result, reactions=reactions)
     if observations is not None:
         from ._tag_pose import observe
-        output["observations"] = observe(xyz, surfaces, result, observations)
+        output["observations"] = (observe(xyz, surfaces, result, observations)
+                                  if fitted is None else fitted)
     if vibration is not None:
         from . import _mount_modes
         output["vibration"] = _mount_modes.solve(case, result, surfaces, restraints, **vibration)
