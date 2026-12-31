@@ -4302,3 +4302,66 @@ so stable does not certify later states or accuracy of the model.
 unresolved，两者不返回模态和谐响应。尺度为自由度数乘机器精度和
 谱半径，仅作数值提示。最弱方向按节点排列。未给 count 时光滑分支
 为 not_requested。瞬态独立计算，stable 不保证后续状态或模型精度。
+
+## Swept blade and thermal straps / 挡片扫边与导热带
+
+```python
+from os_physics import examples, workflow
+flow = examples.load("workflow/blade_pulse")
+pulse = flow["inputs"]["assembly"]["vibration"]["transient"]
+pulse["heat"].update(
+    blade_sweeps=dict(scan=dict(times_s=[0,9e-6,20e-6],
+        translation_m=[[0,0,0],[0,.002,0],[0,-.002,0]])),
+    straps=[dict(from_face=["blade","mount"], to_face=["cold","mount"],
+                 conductance_W_K=.1)])
+print(workflow.solve(**flow)["steps"]["mount"]["fields"]["vibration"]["pulse_heat"])
+```
+
+Motion knots join the pulse clock. Add the prescribed assembly-frame
+translation only to the optical screen, independently per beam. This
+represents actuator motion without inertia. Hold elastic motion and
+temperature at the implicit endpoint. In each interval split linear
+translation at projected edge crossings and sample each segment midpoint.
+See projections.scan.segments for times and hits, nodal_W for mean power.
+Keep the blade ahead of and separate from the receiver. Use smaller
+steps to resolve elastic motion or changing thermal response. Optional
+massless straps engage at pulse onset between area means of named faces.
+Positive strap_J leaves from_face. Internal transfer cancels in input_J.
+
+挡片动作时刻并入脉冲钟。按束指定装配坐标系下光学挡片的平移，忽略执行器
+惯性。弹性位移和温度取隐式步末值，平移按时间线性插值，过三角形投影边时
+切段，段中点追迹，输出各段时刻和交点以及步平均节点功率。挡片应保持在
+接收面上游且不相交。需另行细化时步分辨弹性运动和温度变化。导热带从脉冲
+开始接通，按两面的面积平均温差换热，无自身热容。strap_J 为从起面流出的
+净热量，不计入外部输入。上述合成脉冲挡片吸收约 11.701 µJ，热带转移约
+28.413 µJ（含预热储能）。两端均漏过、步内遮挡 40% 的解析对照见
+tests/test_swept_heat.py。
+
+## Anisotropic pads / 各向异性垫块
+
+For partial or mismatched interfaces use `surface_contact` or
+`analysis/import_contact`. Each thermal.conductivity_W_mK entry can be
+a scalar, a symmetric positive definite matrix in the assembly frame or
+principal values with right-handed row axes and optional active rotvec_rad.
+Mesh placement does not rotate these entries. For affine material data
+supply conductivity_law or transient capacity_law as in assembly
+(reference_K, range_K, slope_W_mK2 or slope_J_m3K2 arrays per material).
+The import analysis takes the same fields grouped by material name.
+Newton solves heat at each contact iteration with the pressure held fixed.
+Read thermal_newton_iterations for the last pass, capacity_J_K at time
+zero and cell_flux_W_m2 at tetrahedron centroids for tensor or variable k.
+
+局部错位、非匹配、可开合的柔性接头使用上述两个入口。张量和主轴均按装配坐标，
+不会随网格摆放旋转。导热率及体热容可用温度一次函数，每种材料指定参考温度、
+有效范围与斜率。接触迭代中按当前压力解热方程。节点热容为初始值，体热容取
+步内温度中点积分，热流为单元中心值。以下为合成示例，保持小位移固定配对。
+
+```python
+from os_physics import examples
+from os_physics.project import run
+job = examples.load("analysis/import_contact")
+job["thermal"]["conductivity_W_mK"]["pad"] = dict(
+    axes=[[0,1,0],[-1,0,0],[0,0,1]], principal_W_mK=[5,20,8])
+for row in run(job, "import_contact")["result"]["history"]:
+    print(sum(row["heat_out_W"]), row["cell_flux_W_m2"][0])
+```

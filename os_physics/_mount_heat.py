@@ -8,7 +8,8 @@ from .import_contact import _step
 
 class PulseHeat:
     def __init__(self, case, stage, row, x, links, index, area, params, baths, G, surfaces, *,
-                 friction_heat_to_faces, heaters=(), retrace=False, tolerance_K=1e-9, max_coupling=20):
+                 friction_heat_to_faces, heaters=(), retrace=False,
+                 blade_sweeps=None, straps=(), tolerance_K=1e-9, max_coupling=20):
         if "times_s" not in case.get("thermal", {}):
             raise ValueError("pulse heat needs transient thermal preload")
         if (type(tolerance_K) not in (float, int) or not 0 < tolerance_K < np.inf
@@ -58,6 +59,30 @@ class PulseHeat:
                 self.extra = self.extra - np.asarray(projection["applied_W"])
             if not self.beams:
                 raise ValueError("pulse retrace requires a retraced illuminated equilibrium stage")
+        from ._blade_sweep import Sweep
+        self.sweeps = {}
+        for name, spec in (blade_sweeps or {}).items():
+            if name not in self.beams or name not in (self.settings.get("blades") or {}):
+                raise ValueError("blade_sweeps require an active retraced blade")
+            face = self.settings["blades"][name]["face"]
+            self.sweeps[name] = Sweep(surfaces[tuple(face)], **spec)
+
+        # Massless straps between area-weighted face means. The same trace
+        # scatters equal and opposite power, leaving external input unchanged.
+        self.straps = []
+        for strap in straps:
+            k = strap["conductance_W_K"]
+            if set(strap) != {"from_face", "to_face", "conductance_W_K"} or (
+                    type(k) not in (int, float) or not 0 < k < np.inf):
+                raise ValueError("give two strap faces and positive conductance_W_K")
+            weights = [np.asarray(_step(x, {}, surfaces, heaters=[
+                dict(face=strap[key], power_W=1.)])["extra_power_W"])
+                for key in ("from_face", "to_face")]
+            self.straps.append((weights[0]-weights[1], k))
+        if self.straps:
+            from scipy.sparse import vstack, csr_matrix
+            self.G = vstack([G, csr_matrix([w for w, _ in self.straps])], format="csr")
+            self.baths = np.r_[baths, np.zeros(len(self.straps))]
         s = case["structure"]
         materials = [dict(m) for m in s["materials"]]
         laws = [solid._expansion(m) for m in materials]
@@ -70,7 +95,10 @@ class PulseHeat:
     def grid(self, times):
         if any(clock[-1] > times[-1] for clock, _, _ in self.heaters):
             raise ValueError("heater times_s extend beyond the mechanical pulse")
-        return np.unique(np.concatenate([times]+[clock for clock, _, _ in self.heaters]))
+        clocks = [s.times for s in self.sweeps.values()]
+        if any(clock[-1] != times[-1] for clock in clocks):
+            raise ValueError("end blade times_s at the final pulse time")
+        return np.unique(np.concatenate([times]+clocks+[clock for clock, _, _ in self.heaters]))
 
     def mechanics(self, temperature, links):
         delta = temperature-self.initial
@@ -93,6 +121,14 @@ class PulseHeat:
             settings = self.settings
             for name, (faces, calc) in self.beams.items():
                 blade = (settings.get("blades") or {}).get(name)
+                if name in self.sweeps:
+                    power, projections[name] = self.sweeps[name].integrate(
+                        t, dt, self.xyz, moved, temperature, self.stage, name, faces,
+                        np.asarray(settings["directions"][name]), calc, settings["upstream_m"],
+                        settings.get("absorption") or {}, settings.get("stacks") or {},
+                        blade, self.surfaces)
+                    source += power
+                    continue
                 power, hits = project(self.xyz, moved, temperature, self.stage, name,
                                       faces, np.asarray(settings["directions"][name]), calc,
                                       settings["upstream_m"], settings.get("absorption") or {},
@@ -109,10 +145,15 @@ class PulseHeat:
             watts = float(power[j]) if 0 <= j < len(power) else 0.
             source += watts*unit
             increments.append(watts)
-        target, fields = self.balance(self.G, self.baths, conductance,
+        all_k = np.r_[conductance, [k for _, k in self.straps]]
+        target, fields = self.balance(self.G, self.baths, all_k,
                                       source, self.previous, dt)
         fields.update(heater_increment_W=increments, friction_J=float(work.sum()), friction_nodal_J=deposit.tolist(),
                       slip_m=slip.tolist(), conductance_W_K=conductance.tolist())
+        if self.straps:
+            flow = fields["heat_out_W"]
+            fields["strap_J"] = [dt*w for w in flow[len(conductance):]]
+            del flow[len(conductance):]
         if projections:
             fields["projections"] = projections
         return target, fields

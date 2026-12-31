@@ -23,6 +23,7 @@ class Law:
         self.c = c[ids]
         self.weight = abs(np.linalg.det(x[cells[:, 1:]]-x[cells[:, :1]]))/24
         self.n = len(x)
+        self.extra = 0.
 
     def check(self, temp):
         t = temp[self.cells]
@@ -34,4 +35,4 @@ class Law:
 
     def at(self, temp):
         values = self.c[:, None]+self.slope[:, None]*(temp[self.cells]-self.ref[:, None])
-        return np.bincount(self.cells.ravel(), (values*self.weight[:, None]).ravel(), minlength=self.n)
+        return self.extra + np.bincount(self.cells.ravel(), (values*self.weight[:, None]).ravel(), minlength=self.n)
