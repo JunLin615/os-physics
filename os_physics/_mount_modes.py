@@ -7,7 +7,7 @@ from . import _sparse, solid, solid_modes, surface_contact
 from ._axial_ties import Ties
 
 
-def solve(case, result, surfaces, *, stage, count, harmonic=None):
+def solve(case, result, surfaces, *, stage, count=None, harmonic=None, transient=None):
     history = result["history"]
     if type(stage) is not int or not 0 <= stage < len(history):
         raise ValueError("choose a zero-based vibration stage in the equilibrium history")
@@ -20,7 +20,8 @@ def solve(case, result, surfaces, *, stage, count, harmonic=None):
         solid._expansion(m)
     K, M, mass = solid_modes._assemble(x, cells, materials, s["material_ids"])
     free = np.setdiff1d(np.arange(x.size), s["fixed"]).astype(int)
-    if type(count) is not int or not 1 <= count <= len(free):
+    if (not len(free) or (count is None and (transient is None or harmonic is not None))
+            or (count is not None and (type(count) is not int or not 1 <= count <= len(free)))):
         raise ValueError("use a positive vibration count up to the free DOF count")
     springs = None
     if "foundations" in case:
@@ -47,12 +48,16 @@ def solve(case, result, surfaces, *, stage, count, harmonic=None):
                   closed=closed.tolist(), sticking=(friction & ~limiting).tolist(),
                   friction_margin_Pa=margin.tolist(), tie_extension_m=extension.tolist(),
                   linearizable=not any(blocked.values()))
-    if not report["linearizable"]:
+    B = kron(G, eye(3), format="csr")
+    if transient is not None:
+        from ._mount_transient import integrate
+        report["transient"] = integrate(x, surfaces, K, M, free, springs, B, area, normal,
+                                         params, links, extension, row, **transient)
+    if not report["linearizable"] or count is None:
         return report
 
     # A frictionless patch never supplies incremental shear stiffness, even
     # when its zero shear trial was classified as sticking in equilibrium.
-    B = kron(G, eye(3), format="csr")
     nn = normal[:, :, None]*normal[:, None, :]
     tangent = (kn*closed)[:, None, None]*nn + (kt*friction)[:, None, None]*(np.eye(3)-nn)
     ids = np.arange(B.shape[0]).reshape(-1, 3)

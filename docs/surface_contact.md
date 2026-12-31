@@ -3981,3 +3981,39 @@ The convergence tolerance covers the combined power and position update.
 之和，原光学记录不改。reference_J 为原热账，absorbed_J 为实际
 施加值。合成例 300 K 起每升温 1 K 增加原吸收量的 2%，八轮后
 三步约 0.40753、0.83472、0 J。该曲线无材料标定依据。
+
+### Vibration through branch changes / 跨状态的装配瞬态
+
+```sh
+os-physics --run-example analysis/mount_modes --fields vibration/transient/6/changed_samples,vibration/transient/7/tie_tension_N,vibration/transient/10/tie_tension_N
+```
+
+Set vibration.transient with times_s increasing from zero, mass_per_s,
+optional lists of face loads per instant and optional base_m_s2 triples
+per instant. Omit count for a transient alone. The selected static stage
+supplies frozen temperatures, tie adjustment, applied loads and anchors.
+Start at zero relative displacement increment and velocity. New loads
+are **increments**, including at time zero. The clock restarts at the
+stage. Implicit Newmark average acceleration solves all free coordinates,
+including when modes are blocked. Newton uses endpoint friction, unilateral
+normal springs and tension-only ties. The default tolerance_N is 1e-8,
+max_iterations 30. Refine times for unresolved steps, transitions and peaks.
+There is no event localization, re-pairing, restitution or thermal update.
+
+Each sample reports incremental relative motion, loads, reaction and
+foundation forces, distributed drag and absolute acceleration. Contact
+tractions and tie tensions are **total** values. Compare changed_samples
+and changed_ties against the prior saved state. In the synthetic pulse
+eight contact samples open at the 12 µs save. The tie is slack at 14 µs
+and carries 3.58 N at 20 µs. These are discrete results on a coarse mesh.
+
+vibration.transient 输入从零递增的 times_s、质量阻尼 mass_per_s，可按时刻
+给出面力列表 loads 和基座加速度三元组 base_m_s2。只算瞬态可省 count。
+从静力工作点重启计时，冻结温度、预紧调节、原载荷，继承摩擦锚点。
+相对位移增量与速度从零开始，含首点在内的新载荷均为增量。即使模态
+受限也可用 Newmark 平均加速度法逐步求解全自由度，步末更新摩擦、
+单向接触与拉紧状态。默认 tolerance_N 为 1e-8，max_iterations 为 30。
+输出相对运动、面力、支承及地基力增量、分布阻尼力与绝对加速度。
+接触应力和连接张力为总量。changed_samples 和 changed_ties 与上次保存状态
+比较。合成粗网格例在 12 微秒保存时八点开离，14 微秒连接松弛，20 微秒
+张力约 3.58 N。无事件定位、重配对、恢复系数或热更新，切换与峰值需细化步长。
