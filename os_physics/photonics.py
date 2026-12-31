@@ -361,11 +361,13 @@ def stack_requests(case):
         name = row["beam"]
         if name not in stacks:
             continue
-        spec = stacks[name]
         for index, hit in enumerate(row["hits"]):
+            spec = stacks[name]
+            if "by_band" in spec:
+                spec = spec["by_band"][hit["band"]]
             stack = hit["stack"]
             ray = dict(wavelength_nm=spec["wavelength_nm"], angle_deg=stack["angle_deg"],
-                       power_W=stack["incident_W"], polarization="s", band="local",
+                       power_W=stack["incident_W"], polarization=spec.get("polarization", "s"), band="local",
                        point_m=[0., 0., 0.])
             # A point request uses a translated bench parallel to assembly axes.
             key = f"{frame}/{name}/{row['stage']}/{index}"
