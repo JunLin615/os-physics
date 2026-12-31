@@ -341,6 +341,10 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         q = baseline + extra
         prior_flow = 0. if earlier is None else earlier*(G @ previous-baths)
         A = H + G.T @ (diags(conductance) if exchange is None else exchange) @ G
+        has_core = links is not None and links.cores
+        core_supply = 0.
+        if has_core and dt is not None:
+            A, core_supply = links.core_operator(dt, A, core_supply)
         supply = conductance*baths if exchange is None else exchange @ baths
         storage = cap if dt is None else cap/dt
         temp = T.copy() if dt is None else previous.copy()
@@ -350,12 +354,12 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         if dt is None and law:
             law.initialize(temp, free)
         if free.any() and (law or capacity or closed):
-            applied = q + supply_W + G.T @ (supply-prior_flow)
+            applied = q + supply_W + core_supply + G.T @ (supply-prior_flow)
             iterations = _radiation.advance([], A, temp, free, applied, 0, storage,
                                              law=law, capacity=capacity, dt=dt, cavities=closed)
         elif free.any():
             direct = _sparse.factor(A[free][:, free] + diags(storage[free]), "check thermal paths to baths or fixed_K")
-            temp[free] += direct((q + supply_W + G.T @ (supply-prior_flow) - A @ temp)[free])
+            temp[free] += direct((q + supply_W + core_supply + G.T @ (supply-prior_flow) - A @ temp)[free])
         if not np.isfinite(temp).all() or np.any(temp <= 0):
             raise ValueError("check mesh, heat sources and temperature range")
         jump = G @ temp - baths
@@ -365,6 +369,13 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             storage = capacity.at((temp+previous)/2)/dt
         rate = storage*(temp-previous)
         sink = q + supply_W - H @ temp - G.T @ flow - rate
+        core_rate = 0.
+        if has_core:
+            states = links.core_state(temp, dt)
+            for state in states:
+                trace = links.cores[state["tie"]][0]
+                sink -= trace.T @ np.array([state["storage_W"]])
+                core_rate += state["storage_W"]
         if law:
             law.check(temp)
             sink -= law.correction(temp, False) @ temp
@@ -377,9 +388,11 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         if reservoirs:
             losses = [float((R @ (temp-t)).sum()) for R, t in reservoirs]
             rejection += sum(losses)
-        net = rejection + rate.sum() - q.sum()
+        net = rejection + rate.sum() + core_rate - q.sum()
         energy = {} if dt is None else dict(input_J=float(dt*q.sum()), rejected_J=float(dt*rejection),
-                                            stored_J=float(dt*rate.sum()), imbalance_J=float(-dt*net))
+                                            stored_J=float(dt*(rate.sum()+core_rate)), imbalance_J=float(-dt*net))
+        if has_core:
+            energy["tie_cores"] = states
         if closed:
             energy["cavity_out_W"] = transfers
         if law or capacity or closed:
@@ -732,6 +745,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
     if ties:
         from ._axial_ties import Ties
         links = Ties(x, structure["tetrahedra"], ties, thermal is not None)
+        if links.cores and checkpoint is not None:
+            raise ValueError("use field_store for a tie core restart")
     K, bonds = _bonded_stiffness(K, x, structure, joints, thermal)
     if len(free):
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
@@ -830,6 +845,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         opening = np.asarray(restart["effective_gap_m"])
         cumulative = np.array([r["cumulative_slip_work_J"] for r in restart["resultants"]])
         temperature = np.asarray(restart["temperature_K"])
+        if ties and links.cores:
+            links.commit(restart["tie_cores"])
         if slip_substeps > 1:
             last_relative = np.asarray(restart["relative_m"])
         if pair_limit_m is not None:
@@ -881,7 +898,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 thermal_force, strain = expansion(temperature-reference)
                 force += thermal_force
                 if ties:
-                    links.expand(temperature, reference)
+                    links.expand(temperature, reference, dt)
 
             def evaluate(v):
                 relative = (B @ v).reshape(-1, 3)-motion
@@ -1019,6 +1036,13 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             fields["foundation_energy_J"] = float(.5*u @ (springs @ u))
         if ties:
             fields["ties"] = links.report(u, heat.get("temperature_K"))
+            if links.cores:
+                links.commit(heat["tie_cores"])
+                for core in heat["tie_cores"]:
+                    entry = fields["ties"][core["tie"]]
+                    flow = entry["heat_a_to_b_W"]
+                    half = core["storage_W"]/2
+                    entry.update(core_K=core["core_K"], a_to_core_W=flow+half, core_to_b_W=flow-half)
         if bonds:
             fields["joints"] = _bonded_fields(bonds, u, heat["temperature_K"])
         totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening, normal_weights)

@@ -31,6 +31,8 @@ def _phase(samples, history, target, limit_rad, limit_K, dwell_s, missing):
     for sample, step in zip(samples, history):
         t = step["time_s"]
         error = float(np.max(abs(np.subtract(step["temperature_K"], target["temperature_K"]))))
+        for core, steady in zip(step.get("tie_cores", []), target.get("tie_cores", []), strict=True):
+            error = max(error, abs(core["core_K"]-steady["core_K"]))
         reading = sample["reading_rad"] if t not in missing else None
         delta = None
         if reading is not None and target["reading_rad"] is not None:
@@ -73,6 +75,8 @@ def _cycles(samples, history, targets, width, switch, cycles,
             for j in range(first, last+1):
                 a, b = history[j], history[j-width]
                 temperatures.append(float(np.max(abs(np.subtract(a["temperature_K"], b["temperature_K"])))))
+                for x, y in zip(a.get("tie_cores", []), b.get("tie_cores", []), strict=True):
+                    temperatures.append(abs(x["core_K"]-y["core_K"]))
                 x, y = samples[j]["reading_rad"], samples[j-width]["reading_rad"]
                 if (x is not None and y is not None and a["time_s"] not in missing
                         and b["time_s"] not in missing):
@@ -133,6 +137,8 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
         targets[name] = dict(reading_rad=measure(field["observations"], True)[0]["reading_rad"],
                              **{k: step[k] for k in ("input_W", "balance_W", "residual_W",
                                                      "temperature_K", "mismatch_K")})
+        if "tie_cores" in step:
+            targets[name]["tie_cores"] = step["tie_cores"]
     # Seat once. Repeat every subsequent interval, including changes in preload.
     width = len(stages)-1
     offsets = [t-clock[1] for t in clock[2:]]

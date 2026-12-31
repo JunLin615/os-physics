@@ -808,3 +808,29 @@ the mesh and detector geometry unchanged. Inspect resultants 1 and 2.
 上垫各有独立对地各向同性弹簧导向。加热时每垫向上施加 0.5 N，
 两座脱开，导向承载，保留背景热导。303 秒撤力后两座采样闭合面积
 约 17.86 和 17.12 平方毫米。限小位移、固定配对与准静态载荷。
+
+### Bolt core temperature / 螺栓芯温
+
+```python
+from os_physics import posts, bench
+job = posts.example(.001)
+job["assembly"]["ties"][0]["core_initial_K"] = 310.
+r = bench.solve(**job)
+print(r["mount"]["result"]["history"][0]["structure"]["ties"][0])
+```
+
+Set core_initial_K with positive capacity_J_K and conductance_W_K to
+place all tie heat capacity at one internal temperature. Each half has
+twice the declared end-to-end conductance. Core expansion uses the whole
+length at core temperature. heat_a_to_b_W is the average of a_to_core_W
+and core_to_b_W. Their difference charges the core. The synthetic first
+second ends at 308.429 K. Compare against 308.333 K with both bearings
+held at 300 K under the same backward Euler step. No mechanical mass.
+Use field_store for restart. Remesh continuation carries core_K separately
+from the body ledgers. Pulse heat and bench recovery include the core.
+
+指定芯温初值后，整根热容集中于芯部，各半段热导为端到端值的两倍。
+全长按芯温热胀。两端热流平均值为贯通项，差值为芯部储热率。
+合成首秒末芯温 308.429 K，同步长两端定温 300 K 时为 308.333 K。
+无机械惯量。用 field_store 续算，跨网格延续时芯温独立于各体搬移。
+脉冲热反馈与台架判稳均计入芯温。不指定时仍沿用端面分摊热容。
