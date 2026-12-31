@@ -54,9 +54,12 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                 law = np.asarray(link["dn_per_strain"],float)
                 if backing is None or law.shape!=(3,) or not np.isfinite(law).all():
                     raise ValueError("strain response needs backing and three finite slopes")
+            if "plane_stress_nu" in link and (backing is None or not
+                    -1<_finite(link["plane_stress_nu"],"Poisson ratio")<.5):
+                raise ValueError("plane stress needs a backing and physical Poisson ratio")
             i = np.asarray(link["nodes"])
             if (i.shape!=shape or i.dtype.kind not in "iu" or np.any(i<0) or np.any(i>=len(T))
-                    or set(link)-{"nodes","dn_per_K","dk_per_K","alpha_z_per_K","dn_per_strain"}):
+                    or set(link)-{"nodes","dn_per_K","dk_per_K","alpha_z_per_K","dn_per_strain","plane_stress_nu"}):
                 raise ValueError("give valid pixel nodes and material slopes")
             ids.append(i)
             continue
@@ -95,7 +98,13 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
             else:
                 if backing is not None:
                     rear,elastic = backing(guess-reference_K)
-                    for layer,link in zip(layers,coupling):
+                    for layer,link,i,cold in zip(layers,coupling,ids,optics["layers"]):
+                        if "plane_stress_nu" in link:
+                            nu = link["plane_stress_nu"]
+                            free = (guess[i]-reference_K)*link.get("alpha_z_per_K",0.)
+                            trace_xy = np.asarray(elastic["strain_xy"])[...,:2].sum(axis=-1)
+                            ez = free-nu/(1-nu)*(trace_xy-2*free)
+                            layer["thickness_m"] = (cold["thickness_m"]*(1+ez)).tolist()
                         if "dn_per_strain" in link:
                             dn = np.asarray(elastic["strain_xy"]) @ link["dn_per_strain"]
                             layer["n"] = (np.asarray(layer["n"])+dn).tolist()
