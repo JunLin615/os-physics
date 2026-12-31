@@ -103,7 +103,15 @@ def trace(observation, index, origins_m, directions, power_W, absorptance, *,
             or type(absorptance) not in (float, int) or not 0 <= absorptance <= 1):
         raise ValueError("give unit rays, nonnegative incident watts and absorptance in [0,1]")
     if backend == "optics":
-        candidates = _native(points+row["residual_m"], row, faces, origins, rays)
+        pose_keys = {"rotation", "translation_m", "residual_m"}
+        if not pose_keys.intersection(row):
+            # Displacement-only observation: the world coordinates already contain all motion.
+            pose = dict(rotation=np.eye(3), translation_m=np.zeros(3))
+            candidates = _native(moved, pose, faces, origins, rays)
+        elif pose_keys <= row.keys():
+            candidates = _native(points+row["residual_m"], row, faces, origins, rays)
+        else:
+            raise ValueError("provide the complete pose and residual_m or displacement_m alone")
     elif backend == "physics":
         candidates = _standalone(moved, faces, origins, rays)
     else:

@@ -642,3 +642,20 @@ class CoherentPorts(unittest.TestCase):
             self.assertAlmostEqual(port["incident_W"], 2.)
             self.assertAlmostEqual(port["coherency_xyz"][0][0][0], .5)
             self.assertAlmostEqual(port["coherency_xyz"][0][1][0], 0.)
+
+
+class Receiver(unittest.TestCase):
+    def test_displacement_only(self):
+        from unittest.mock import patch
+        import numpy as np
+        row = dict(time_s=1., displacement_m=[[0,0,.003]]*3)
+        face = dict(points_m=[[0,0,0],[1,0,0],[0,1,0]], triangles=[[0,1,2]], history=[row])
+        args = face, 0, [[.1,.2,.01]], [[0,0,-1]], [1.], .5
+        with patch.object(instrument, "_native", return_value=[None]) as native:
+            instrument.trace(*args, backend="optics")
+            local, pose = native.call_args.args[:2]
+            np.testing.assert_allclose(local[:,2], .003)
+            np.testing.assert_array_equal(pose["rotation"], np.eye(3))
+            row["translation_m"] = [0,0,.003]
+            with self.assertRaisesRegex(ValueError, "complete pose"):
+                instrument.trace(*args, backend="optics")

@@ -982,3 +982,19 @@ partial = instrument.combine(inputs, source="synthetic equal paths",
     unitary=[[[q,0],[q,0]],[[q,0],[-q,0]]])
 print(partial["optical_offsets_m"], [p["incident_W"] for p in partial["ports"]])
 ```
+
+For an external intersection check, locally install
+[OS Optics edf7a9e](https://github.com/JunLin615/os-optics/tree/edf7a9e28d51be02d736c5dc08bbd1c3da8c2996)
+and use [Photonics ad9e895](https://github.com/JunLin615/os-photonics/tree/ad9e895303c9121691ed8cd34de16ace2b65b8c6)
+on PYTHONPATH. In the half-wave example set backend="optics" only on the
+rotated trace_path call. Keep the direct path on Physics. With displacement
+alone, the adapter passes moved world points in mm with identity pose.
+If supplying a pose, give rotation, translation_m and residual_m together.
+The two paths gave the same detected 1.62497973 W and optical length
+25.90990258 mm. Only intersection, pose and reflection geometry use Optics.
+Both traces share the Physics polarization and thermal mapping code.
+
+按上述版本本地安装 Optics，给半波片路径指定外部后端，直入路径仍用本仓。
+仅有位移时按变形世界坐标转毫米，配单位位姿。分解位姿需同时给旋转、
+平移与残差。两路探测功率与光程一致，半相干输出 2.437470 和 0.812490 W。
+外部核对限几何求交、位姿与反射方向，共用偏振和热映射，无实测。
