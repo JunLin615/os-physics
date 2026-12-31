@@ -784,3 +784,24 @@ time scale with the motion integrator. Without winding the shared model applies.
 to_stage_W 为正表示平台吸热，零热导表示隔热。stored_J 仅为平台储热，
 热平衡另计各绕组 winding_stored_J，支持续算。时间步应分辨最快热过程。
 省略 winding 沿用共温模型。
+
+### Isotropic brake disk / 各向同性圆盘制动
+
+Replace the pair above with `brake_pairs=[dict(disk=["x", "y"])]` to
+release both axes together. The kinetic force has magnitude kinetic_N
+and opposes the instantaneous two-component slip. A numerical capture
+layer of 1e−10 m/s smooths launch and projects both velocities to rest on
+arrest, then checks static capacity. Resolve stops with max_step_s.
+For a horizontal disk add `normal=dict(pads=["0","1"], reference_N=10.)`
+inside the disk specification. Both ratings scale by the current summed
+unilateral pad load divided by reference_N. This is a single brake at the
+specified point. Its heat remains in brakes. Avoid assigning separate
+friction to the same physical contact. At lift-off capacity vanishes
+and static_fraction is null.
+
+用上述 disk 写法替代列表配对可使两轴同时释放，滑动合力大小为
+kinetic_N，方向与瞬时二维滑速相反。起滑采用 1e−10 m/s 数值过渡层，
+降至此速度时同时投影到静止并复核静锁容量。用 max_step_s 分辨停车。
+水平圆盘可在同一字典内加 normal，按同台所列单边垫当前总正压力与
+reference_N 之比缩放动静容量。制动力集中作用于指定点，热量计入
+brakes，避免在同一接触重复设置摩擦。全部脱开时容量为零，占比为空。

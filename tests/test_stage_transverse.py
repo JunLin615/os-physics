@@ -187,3 +187,51 @@ class Transverse(unittest.TestCase):
         self.assertEqual((event["event"], event["brake"]), ("breakaway", "y"))
         self.assertAlmostEqual(event["time_s"], -.001*np.log(.75), places=11)
         self.assertLess(abs(result["imbalance_J"]), 1e-14)
+
+    def test_isotropic_disk(self):
+        job = self.paired(0., 0.)
+        motion = job["motion"]
+        motion.update(brake_pairs=[dict(disk=["x", "y"])])
+        motion["initial"]["velocity_m_rad_s"][0][:2] = [.0006, .0008]
+        result = solve(job)["motion"]
+        start, end = result["samples"]
+        force = np.sqrt(2)
+        np.testing.assert_allclose(start["brake_pairs"][0]["force_N"], [-.6*force, -.8*force, 0.])
+        self.assertTrue(end["brake_pairs"][0]["sticking"])
+        w = np.sqrt(1e7)
+        stop = np.arctan(.001*w/force)/w
+        self.assertEqual(len(result["events"]), 2)
+        for event in result["events"]:
+            self.assertAlmostEqual(event["time_s"], stop, places=10)
+        self.assertAlmostEqual(end["loss_J"], force*(np.sqrt(12)-force)/1e7, places=14)
+        self.assertLess(abs(result["imbalance_J"]), 1e-13)
+
+    def test_normal_disk(self):
+        job = self.paired(3., 4.)
+        normal = dict(pads=list(job["stages"][0]["pads"]), reference_N=10.)
+        job["motion"]["brake_pairs"] = [dict(disk=["x", "y"], normal=normal)]
+        self.assertTrue(solve(job)["motion"]["samples"][0]["brake_pairs"][0]["sticking"])
+        normal["reference_N"] = 20.
+        result = solve(job)["motion"]
+        pair = result["samples"][-1]["brake_pairs"][0]
+        self.assertFalse(pair["sticking"])
+        self.assertAlmostEqual(pair["static_N"], 2.5)
+        np.testing.assert_allclose(pair["force_N"], np.array([-.6, -.8, 0.])/np.sqrt(2))
+        self.assertLess(abs(result["imbalance_J"]), 1e-13)
+        normal["pads"].append(normal["pads"][0])
+        with self.assertRaisesRegex(ValueError, "normal"):
+            solve(job)
+
+    def test_disk_lift_off(self):
+        job = self.paired(0., 0.)
+        normal = dict(pads=list(job["stages"][0]["pads"]), reference_N=10.)
+        job["motion"]["brake_pairs"] = [dict(disk=["x", "y"], normal=normal)]
+        job["motion"]["initial"]["velocity_m_rad_s"][0][:3] = [.003, .004, .004]
+        job["motion"]["max_step_s"] = 5e-6
+        result = solve(job)["motion"]
+        self.assertEqual([e["event"] for e in result["events"]], ["lift_off"]*4)
+        end = result["samples"][-1]["brake_pairs"][0]
+        self.assertIsNone(end["static_fraction"])
+        self.assertEqual(end["force_N"], [0.]*3)
+        self.assertEqual(end["kinetic_N"], 0.)
+        self.assertLess(abs(result["imbalance_J"]), 1e-13)
