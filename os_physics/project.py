@@ -76,7 +76,7 @@ def _environment():
 
 
 def _methods():
-    from . import instrument, hydraulic, quadratic_heat
+    from . import instrument, hydraulic, quadratic_heat, lens_cooling, curved_contact, aperture_waves
     from .study import compare, frontier
     from .holdout import specimen_motion
     from .metrology import raw_motion
@@ -92,7 +92,11 @@ def _methods():
     from . import area_response, exposure_sampling, patch_motion, probe_coverage, probe_resets, tank_scale
     from . import (base_response, calibrate, calorimetry, correlate, electrothermal, ensemble,
                    exchanger, identify, import_contact, modal_design, quality, sliding_study, window_survey)
-    return {"mirror_transient":instrument.mirror_transient,
+    return {"aperture_waves":aperture_waves.solve,
+            "curved_contact":curved_contact.solve,
+            "thermal_loop":lens_cooling.thermal_loop,
+            "wear_study":layer_contact.wear_study,
+            "mirror_transient":instrument.mirror_transient,
             "layer_cooling":hydraulic.couple,
             "quadratic_heat":quadratic_heat.solve,
             "raw_motion": raw_motion, "specimen_motion": specimen_motion,

@@ -197,3 +197,59 @@ def _step(network, power_W, auxiliary_offset, *, ports, branches, heat_capacity_
                               deposited_J=float(added.sum()*dt))
         guess = guess + relaxation*(actual-guess)
     raise ValueError(f"jacket feedback unresolved after {max_iterations} iterations, mismatch {error} K")
+
+
+def thermal_loop(network, cooling, auxiliary_offset, *, frame):
+    """Couple a nodal thermal network to pressure-driven branches on two clocks."""
+    if not isinstance(frame,str) or not frame.strip():
+        raise ValueError("name the network frame")
+    if set(network) & {"grid","coolant_streams","generation_history","grid_probes"}:
+        raise ValueError("use a nodal network with branch transport given by cooling")
+    times = np.asarray(network["times_s"],float)
+    n = len(network["initial_K"])
+    if (times.ndim != 1 or len(times)<2 or times[0]!=0 or not np.isfinite(times).all()
+            or np.any(np.diff(times)<=0) or type(auxiliary_offset) is not int
+            or not 0 <= auxiliary_offset < n):
+        raise ValueError("give increasing thermal times from zero and a valid auxiliary offset")
+    circuit = dict(cooling)
+    commands = np.asarray(circuit.pop("flow_times_s",times),float)
+    if (commands.ndim != 1 or len(commands)<2 or commands[0]!=0 or commands[-1]!=times[-1]
+            or not np.isfinite(commands).all() or np.any(np.diff(commands)<=0)):
+        raise ValueError("flow_times_s must span the thermal clock")
+    net = dict(network)
+    power = net.pop("power_W")
+    extra = net.pop("extra_power_W",None)
+    if extra is not None and np.shape(extra) != (len(times)-1,n):
+        raise ValueError("give extra_power_W per load interval and node")
+    def held(value,index):
+        if not np.ndim(value):
+            return value
+        if np.shape(value) != (len(times)-1,):
+            raise ValueError("give one bath value per thermal interval")
+        return value[index]
+
+    clock = np.union1d(times,commands)
+    history = [net["initial_K"]]
+    previous = None
+    rows = []
+    for start,end in zip(clock,clock[1:]):
+        load = int(times.searchsorted(start,side="right"))-1
+        cmd = int(commands.searchsorted(start,side="right"))-1
+        selected = interval(circuit,cmd,len(commands)-1,previous)
+        trial = dict(net,times_s=[0.,float(end-start)],initial_K=history[-1])
+        trial["convection"] = [[node,held(h,load),held(air,load)]
+                               for node,h,air in net.get("convection",())]
+        trial["radiation"] = [[node,eps,area,held(sky,load)]
+                              for node,eps,area,sky in net.get("radiation",())]
+        if extra is not None:
+            trial["extra_power_W"] = [extra[load]]
+        heat,fluid = solve(trial,power,auxiliary_offset,**selected)
+        previous = [q[0] for q in fluid["network"]["flow_m3_s"]]
+        history.append(heat["temperature_K"])
+        rows.append(dict(load_index=load,command_index=cmd,thermal=heat,cooling=fluid))
+    totals = {key:sum(row["thermal"]["intervals"][0][key] for row in rows)
+              for key in ("input_J","stored_J","environment_J","sink_J","imbalance_J")}
+    totals["deposited_J"] = sum(row["cooling"]["deposited_J"] for row in rows)
+    return dict(frame=frame,source=circuit["source"],times_s=clock.tolist(),
+                load_indices=np.searchsorted(clock,times).tolist(),history_K=history,
+                temperature_K=history[-1],steps=rows,totals=totals)

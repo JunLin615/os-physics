@@ -5,6 +5,9 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "aperture_waves": "aperture_waves",
+    "curved_contact": "curved_contact",
+    "thermal_loop": "thermal_loop", "wear_study": "wear_study",
     "mirror_transient": "mirror_transient",
     "layer_cooling": "layer_cooling",
     "quadratic_heat": "quadratic_heat",

@@ -1,0 +1,248 @@
+{
+  "seed": {
+    "frame": "fixture",
+    "source": "synthetic sliding stack",
+    "size_m": [
+      0.04,
+      0.04
+    ],
+    "shape": [
+      1,
+      1
+    ],
+    "layers": [
+      {
+        "name": "base",
+        "thickness_m": 0.004,
+        "count": 2,
+        "material": "metal"
+      },
+      {
+        "name": "pad",
+        "thickness_m": 0.0005,
+        "count": 1,
+        "material": "pad"
+      },
+      {
+        "name": "cap",
+        "thickness_m": 0.002,
+        "count": 1,
+        "material": "ceramic"
+      }
+    ],
+    "materials": {
+      "metal": {
+        "E_Pa": 70000000000.0,
+        "nu": 0.3,
+        "alpha_per_K": 2.3e-05
+      },
+      "ceramic": {
+        "E_Pa": 200000000000.0,
+        "nu": 0.22,
+        "alpha_per_K": 7e-06
+      },
+      "pad": {
+        "E_Pa": 5000000.0,
+        "nu": 0.35,
+        "alpha_per_K": 0.0001
+      }
+    },
+    "thermal": {
+      "reference_K": 300,
+      "conductivity_W_mK": {
+        "metal": 150,
+        "pad": 1,
+        "ceramic": 25
+      },
+      "capacity_J_m3K": {
+        "metal": 2000000.0,
+        "pad": 1000000.0,
+        "ceramic": 2000000.0
+      },
+      "times_s": [
+        0,
+        1
+      ],
+      "initial_K": {
+        "base": 300,
+        "pad": 300,
+        "cap": 300
+      }
+    },
+    "holes": [],
+    "interfaces": [
+      {
+        "kn_Pa_m": 200000000000.0,
+        "kt_Pa_m": 100000000000.0,
+        "mu": 0.2,
+        "background_W_m2K": 20,
+        "slope_W_KN": 0.02
+      },
+      {
+        "kn_Pa_m": 200000000000.0,
+        "kt_Pa_m": 100000000000.0,
+        "mu": 0.2,
+        "background_W_m2K": 20,
+        "slope_W_KN": 0.02,
+        "preload_Pa": 100000.0
+      }
+    ],
+    "fixtures": [
+      {
+        "face": [
+          "cap",
+          "z+"
+        ],
+        "fixed_axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      {
+        "face": [
+          "cap",
+          "z-"
+        ],
+        "fixed_axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      {
+        "face": [
+          "base",
+          "z+"
+        ],
+        "fixed_axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      {
+        "face": [
+          "base",
+          "z-"
+        ],
+        "fixed_axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      {
+        "face": [
+          "pad",
+          "z+"
+        ],
+        "fixed_axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      {
+        "face": [
+          "pad",
+          "z-"
+        ],
+        "fixed_axes": [
+          0,
+          1,
+          2
+        ]
+      }
+    ],
+    "stages": [
+      {
+        "moves": [
+          {
+            "face": [
+              "cap",
+              "z+"
+            ],
+            "translation_m": [
+              1e-05,
+              0,
+              0
+            ]
+          },
+          {
+            "face": [
+              "cap",
+              "z-"
+            ],
+            "translation_m": [
+              1e-05,
+              0,
+              0
+            ]
+          }
+        ]
+      }
+    ],
+    "friction_heat_to_faces": [
+      0.5,
+      0.5
+    ],
+    "carry_friction": true,
+    "footprints": {
+      "cap": {
+        "shape": [
+          2,
+          1
+        ]
+      }
+    },
+    "travel_m": [
+      {}
+    ],
+    "wear_m3_J": {
+      "upper": 1e-06,
+      "lower": 5e-07
+    },
+    "wear_feedback": true
+  },
+  "continuation": {
+    "times_s": [
+      0,
+      0.5
+    ],
+    "refine_edges": true,
+    "yaw_rad": [
+      {
+        "cap": 0.7853981633974483
+      }
+    ],
+    "stages": [
+      {
+        "moves": [
+          {
+            "face": [
+              "cap",
+              "z+"
+            ],
+            "translation_m": [
+              1e-05,
+              0,
+              0
+            ]
+          },
+          {
+            "face": [
+              "cap",
+              "z-"
+            ],
+            "translation_m": [
+              1e-05,
+              0,
+              0
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

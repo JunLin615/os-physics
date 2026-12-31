@@ -1,0 +1,119 @@
+{
+  "network": {
+    "times_s": [
+      0,
+      0.75,
+      2
+    ],
+    "initial_K": [
+      300,
+      300,
+      300,
+      300,
+      299
+    ],
+    "capacity_J_K": [
+      2,
+      3,
+      1,
+      2,
+      5
+    ],
+    "links": [
+      [
+        0,
+        1,
+        1
+      ],
+      [
+        1,
+        2,
+        2
+      ],
+      [
+        0,
+        3,
+        0.5
+      ]
+    ],
+    "power_W": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "extra_power_W": [
+      [
+        4,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    ],
+    "path_energy": true
+  },
+  "cooling": {
+    "ports": {
+      "tank": {
+        "pressure_Pa": 0.0
+      }
+    },
+    "return_nodes": {
+      "tank": 4
+    },
+    "source": "synthetic",
+    "heat_capacity_J_m3K": 4000000.0,
+    "tolerance_K": 1e-11,
+    "branches": [
+      {
+        "a": "tank",
+        "b": "j",
+        "nodes": [
+          2
+        ],
+        "resistance_Pa_s_m3": 100000000000.0,
+        "pump": {
+          "head_Pa": [
+            50000,
+            0,
+            0
+          ],
+          "curve_Pa_s2_m6": 0.0
+        }
+      },
+      {
+        "a": "tank",
+        "b": "j",
+        "nodes": [
+          3
+        ],
+        "resistance_Pa_s_m3": 100000000000.0,
+        "pump": {
+          "head_Pa": [
+            0,
+            50000,
+            0
+          ],
+          "curve_Pa_s2_m6": 0.0
+        }
+      }
+    ],
+    "flow_times_s": [
+      0,
+      0.25,
+      1,
+      2
+    ]
+  },
+  "auxiliary_offset": 2,
+  "frame": "bench"
+}
