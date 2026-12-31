@@ -230,11 +230,41 @@ def _receiver(leaves, plane, wavelength):
                 coherent_proxy_W=_power(field),xy_sqrt_W=_pairs(field))
 
 
+
+def wave_rays(wave, center_m, axes):
+    """Flux-match a forward vector plane to parallel rays preserving Jones ratios."""
+    plane = wave["plane"]
+    flux = np.asarray(wave["flux_z_W_m2"],float)
+    u,v = map(_unit,axes)
+    center = _vector(center_m)
+    dx,dy = np.array([plane["dx_nm"],plane["dy_nm"]])*1e-9
+    if (flux.ndim!=2 or not np.isfinite(flux).all() or np.any(flux<0)
+            or abs(u@v)>1e-12 or plane.get("n",1)!=1 or not 0<dx<np.inf or not 0<dy<np.inf):
+        raise ValueError("need forward vacuum flux and orthogonal launch axes")
+    d = _unit(np.cross(u,v))
+    ex,ey = (_complex(plane[k],flux.shape) for k in ("ex","ey"))
+    ny,nx = flux.shape
+    rays = []
+    for y,x in np.ndindex(flux.shape):
+        if flux[y,x]>0:
+            e = ex[y,x]*u+ey[y,x]*v
+            if not 0<_power(e)<np.inf:
+                raise ValueError("missing transverse polarization at positive flux")
+            e *= np.sqrt(flux[y,x]*dx*dy/_power(e))
+            point = center+(x-(nx-1)/2)*dx*u+(y-(ny-1)/2)*dy*v
+            rays.append(dict(origin_m=point.tolist(),direction=d.tolist(),field_sqrt_W=_pairs(e)))
+    return rays
+
 def solve(*,packet,source,stations,wavelength_m,max_hits,ray_budget,clearance_m,
-          rays=None,bundle=None,feedback=None,receivers=None):
+          rays=None,bundle=None,feedback=None,receivers=None,incident_wave=None):
     """Retrace a fixed launch on true-scale displacements after each steady solve."""
-    if (bundle is None)==(rays is None):
-        raise ValueError("choose a beam grid or a ray list")
+    if sum(x is not None for x in (rays,bundle,incident_wave))!=1:
+        raise ValueError("choose a beam grid, incident wave or a ray list")
+    if incident_wave is not None:
+        if not np.isclose(incident_wave["wave"]["plane"]["wavelength_nm"]*1e-9,
+                          wavelength_m,rtol=1e-12,atol=0):
+            raise ValueError("match the incident wavelength")
+        rays = wave_rays(**incident_wave)
     if bundle is not None:
         rays,gap = _bundle(bundle,wavelength_m)
     limit = 1

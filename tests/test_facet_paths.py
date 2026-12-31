@@ -108,3 +108,24 @@ class Paths(unittest.TestCase):
             near,far = [row["receivers"][k]["centroid_m"][1] for k in ("near","far")]
             return (far-near)/.02
         self.assertGreater(abs(slope(result)-slope(history[0])),1e-10)
+
+    @unittest.skipUnless(find_spec("os_photonics"),"optional vector propagation")
+    def test_quadrature_gap(self):
+        from os_photonics.finite_aperture import solve
+        from os_physics.pupil_train import modal_gap
+        plane = dict(ex=[[[1,0]]],ey=[[[0,1]]],wavelength_nm=500,
+                     field_unit_v_m=10.,dx_nm=1000,dy_nm=1000)
+        spec = dict(source="synthetic",origin_nm=[0,0],target_origin_nm=[-300,-100],
+                    shape=[2,3],dx_nm=300,dy_nm=200,gap_nm=5000)
+        direct = solve(plane=plane,subcells=2,**spec)
+        cell = dict(offset_nm=[[x,y] for y in (-250,250) for x in (-250,250)],
+                    weights=[.25]*4+[0.],xy=paths._pairs(np.array([[1,1j]]+[[0,0]]*4)))
+        wave = modal_gap(dict(plane=plane,cell_modes=[cell]),**spec)
+        np.testing.assert_allclose(wave["flux_z_W_m2"],direct["flux_z_W_m2"],rtol=1e-13)
+        np.testing.assert_allclose(wave["plane"]["ex"],direct["plane"]["ex"],atol=1e-14)
+        rays = paths.wave_rays(wave,[0,0,0],[[1,0,0],[0,1,0]])
+        self.assertAlmostEqual(sum(paths._power(paths._complex(r["field_sqrt_W"],(3,)))
+                                   for r in rays)/(np.sum(wave["flux_z_W_m2"])*6e-14),1.)
+        cell["xy"][1][0][0] = .5
+        mixed = modal_gap(dict(plane=plane,cell_modes=[cell]),**spec)
+        self.assertFalse(np.allclose(mixed["flux_z_W_m2"],wave["flux_z_W_m2"]))
