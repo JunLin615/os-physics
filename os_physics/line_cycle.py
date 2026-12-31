@@ -148,7 +148,8 @@ def _exchange(columns,segments,walls,wall_capacity,h,cv,dt):
 
 
 def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
-          liquid_m3,liquid_K,resistance_Pa_s_m3,gas_Pa,gas_K,gamma,commands,reservoirs=None):
+          liquid_m3,liquid_K,resistance_Pa_s_m3,gas_Pa,gas_K,gamma,commands,reservoirs=None,
+          gas_network=False):
     """Apply ordered, constant head and port states. See docs/return_tanks.md."""
     cv = heat_capacity_J_m3K
     walls = list(wall_K)
@@ -189,6 +190,8 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                     or (vol>=high and not a["wet"])):
                 raise ValueError("check reservoir volume, wet state and trip levels")
     feedback = reservoirs is not None and any("gas_Pa" in a for a in tanks)
+    if type(gas_network)!=bool or (gas_network and not feedback):
+        raise ValueError('gas_network requires closed reservoirs')
     rows = []
     time = 0.
     def energy():
@@ -203,7 +206,11 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                 raise ValueError("finite reservoirs determine supply temperature and wet flag")
             wet = [a["wet"] for a in tanks]
             feeds = [a["temperature_K"] for a in tanks]
-        if feedback:
+        if gas_network:
+            from . import _line_gas
+            _line_gas.validate(tanks,cmd)
+            heads = [a['gas_Pa'] for a in tanks]
+        elif feedback:
             from . import _line_pressure
             if len(heads)!=2:
                 raise ValueError("give two heads")
@@ -227,7 +234,10 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
             vent = (cmd["ambient_Pa"],cmd["ambient_K"]) if cmd["purge"] or not all(wet) else None
             air = cap-sum(v)
             old = energy()
-            if feedback:
+            if gas_network:
+                (dt,mode,end,dv,next_gas,loss,heads,budgets,gas_work,audit) = _line_gas.stroke(
+                    tanks,cmd,v,cap,gas,gamma,r,remaining,limits)
+            elif feedback:
                 pressure,finish = _line_pressure.boundary(tanks,cmd,gamma)
                 heads = [pressure(i,0.) for i in range(2)]
                 _positive(*heads)
@@ -263,6 +273,8 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
             p,t = next_gas or (0.,1.)
             stored = (p*new_air-gas[0]*air)/(gamma-1)
             work = stored if mode=="sealed" else p*(air-new_air)
+            if gas_network:
+                work = gas_work
             head_work = fsum(a*b for a,b in zip(heads,dv))
             if feedback:
                 head_work = fsum(b["head_work_J"] for b in budgets)
@@ -278,6 +290,9 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                 segments=stations,advected_J=net,stored_J=energy()-old,
                 imbalance_J=energy()-old-net-fsum(s["wall_to_liquid_J"] for s in stations),
                 volume_error_m3=fsum(s["wet_m3"] for s in stations)-sum(end)))
+            if gas_network:
+                rows[-1].update(gas_network=audit,vent_energy_in_J=0.,
+                                bypass_energy_in_J=stored-work)
             if reservoirs is not None:
                 if feedback:
                     rows[-1]["pressure_budget"] = budgets
