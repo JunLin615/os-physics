@@ -1,0 +1,35 @@
+{
+  "name": "choose", "analysis": "ensemble", "bind": {"model":"inputs/design"},
+  "case": {
+    "source":"Synthetic fixed beam, equiprobable contact conductance and common foundation changes",
+    "analysis":"workflow", "model":null,
+    "parameters":{
+      "inputs/assembly/pairs/0/slope_W_KN":"W/(K N)",
+      "inputs/assembly/bodies/hot/foundations/mount/stiffness_N_m3":"N/m³",
+      "inputs/assembly/bodies/cold/foundations/mount/stiffness_N_m3":"N/m³"
+    },
+    "samples":[
+      {"probability":0.25, "values":{"inputs/assembly/pairs/0/slope_W_KN":0.01,"inputs/assembly/bodies/hot/foundations/mount/stiffness_N_m3":1e11,"inputs/assembly/bodies/cold/foundations/mount/stiffness_N_m3":1e11}},
+      {"probability":0.25, "values":{"inputs/assembly/pairs/0/slope_W_KN":0.005,"inputs/assembly/bodies/hot/foundations/mount/stiffness_N_m3":1e11,"inputs/assembly/bodies/cold/foundations/mount/stiffness_N_m3":1e11}},
+      {"probability":0.25, "values":{"inputs/assembly/pairs/0/slope_W_KN":0.01,"inputs/assembly/bodies/hot/foundations/mount/stiffness_N_m3":5e10,"inputs/assembly/bodies/cold/foundations/mount/stiffness_N_m3":5e10}},
+      {"probability":0.25, "values":{"inputs/assembly/pairs/0/slope_W_KN":0.005,"inputs/assembly/bodies/hot/foundations/mount/stiffness_N_m3":5e10,"inputs/assembly/bodies/cold/foundations/mount/stiffness_N_m3":5e10}}
+    ],
+    "readings":{
+      "steps/detector/fields/samples/1/reading_rad/0":"rad",
+      "steps/detector/fields/samples/0/reading_rad/0":"rad",
+      "steps/mount/fields/result/history/0/structure/ties/0/bearings_K/0":"K",
+      "steps/mount/fields/result/history/0/structure/ties/0/bearings_K/1":"K"
+    },
+    "selection":{
+      "target":"steps/detector/fields/samples/1/reading_rad/0", "count":2,
+      "channels":{
+        "hot":{"path":"steps/mount/fields/result/history/0/structure/ties/0/bearings_K/0","sigma":0.001,
+               "calibration":{"bath":{"offset":0.01,"gain":0,"pivot":300},"span":{"offset":0,"gain":0.001,"pivot":300}}},
+        "cold":{"path":"steps/mount/fields/result/history/0/structure/ties/0/bearings_K/1","sigma":0.001,
+                "calibration":{"bath":{"offset":0.01,"gain":0,"pivot":300},"span":{"offset":0,"gain":0.001,"pivot":300}}},
+        "angle":{"path":"steps/detector/fields/samples/0/reading_rad/0","sigma":1e-8,
+                 "calibration":{"scale":{"offset":0,"gain":0.01,"pivot":0}}}
+      }
+    }
+  }
+}

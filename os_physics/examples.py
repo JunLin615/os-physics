@@ -45,6 +45,7 @@ def _entries():
     yield "workflow/assembly_audit", studies/"assembly_audit.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
+    yield "workflow/sensor_selection", studies/"sensor_selection.json", "workflow", None
     yield "workflow/scan_design", studies/"scan_design.json", "workflow", None
     yield "workflow/pulse_design", studies/"pulse_design.json", "workflow", None
     yield "workflow/pulse_monitor", studies/"pulse_monitor.json", "workflow", None
@@ -75,6 +76,9 @@ def _lookup(name):
     for key, path, mode, analysis in _entries():
         if key == name:
             data = loads(path.read_text(encoding="utf8"))
+            if key == "workflow/sensor_selection":
+                data = dict(source=data["case"]["source"], inputs=dict(design=load("workflow/contact_scan")),
+                            steps=[data])
             if key == "workflow/assembly_audit":
                 reference = load("workflow/pulse_monitor")["inputs"]["assembly"]
                 rebuilt = load("workflow/pulse_monitor")["inputs"]["assembly"]
