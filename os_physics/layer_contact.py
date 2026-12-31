@@ -167,10 +167,13 @@ def _motion(name, footprints, travel, previous):
     return spin, start, end
 
 
-def _recover_shear(xy, upper, seat, stages, rate, time):
-    """Most recent covered median region in translating upper material coordinates."""
+def _recover_shear(xy, upper, lower, seat, stages, rate, time, turns, travel):
+    """Most recent covered median region in upper material coordinates."""
     from .contact_chart import sample_anchors
 
+    if turns:
+        center = _center(turns[upper])-travel.get(upper,[0.,0.])
+        xy = (xy-center) @ _spin(-turns[upper]["yaw"])
     traction = np.zeros_like(xy)
     missing = np.ones(len(xy),bool)
     recovered = np.zeros(len(xy),bool)
@@ -185,8 +188,12 @@ def _recover_shear(xy, upper, seat, stages, rate, time):
         summary = stage["summary"][0]
         shift = summary["travel_m"].get(upper,[0.,0.])
         samples = np.asarray(data["sample_m"])[mask,:2].reshape(-1,3,2)-shift
+        if turns:
+            samples = (samples-center) @ _spin(-summary["yaw_rad"][upper])
         triangles = 2*samples-samples.mean(axis=1,keepdims=True)
         shear = np.asarray(state["shear_Pa"])[mask,:2]
+        if turns:
+            shear = shear @ _spin(turns[lower]["yaw"]-summary["yaw_rad"][lower])
         active = np.asarray(state["pressure_Pa"])[mask] > 0
         indices = np.flatnonzero(missing)
         values,source = sample_anchors(xy[indices],triangles,shear,np.ones(len(shear),bool))
@@ -286,7 +293,8 @@ def _carry(case, names, travel, previous, charts, project_shear, entry, trace_no
         if previous and memory is not None:
             stages, rate, time = memory
             traction, restored = _recover_shear(
-                xy-travel.get(b,[0.,0.]), b, j, stages, rate, time)
+                xy-travel.get(b,[0.,0.]), b, a, j, stages, rate, time, turns, travel)
+            restored &= ~keep
             anchors[ids[restored],:2] += traction[restored]/case["patches"][j]["kt_Pa_m"]
             audit["reentered_m2"] = float(weights[ids[restored]].sum())
         if previous and trace_normal:
@@ -304,6 +312,8 @@ def _carry(case, names, travel, previous, charts, project_shear, entry, trace_no
                 traction[:, :2] = traction[:, :2] @ lower_spin
             old_jump[ids[keep]] = anchors[ids[keep]]-traction/patch["kt_Pa_m"]
             gap = np.asarray(row["effective_gap_m"])[mask][donor]
+            if "wear_gap_m" in row:
+                gap -= np.asarray(row["wear_gap_m"])[mask][donor]
             old_jump[ids[keep]] += normals[ids[keep]]*(
                 gap-patch.get("gap_m", 0.)+patch.get("preload_Pa", 0.)/patch["kn_Pa_m"])[:, None]
         work.append(energy)
@@ -569,11 +579,25 @@ def _local_work(step, jump, previous):
     step["material_work_J"] = fields
 
 
+def _wear_depth(case, volumes):
+    """Lump the complete material faces, including temporarily uncovered nodes."""
+    xyz = np.asarray(case["structure"]["nodes_m"])
+    depth = np.zeros(len(xyz))
+    for side, key in (("upper", "faces"), ("lower", "other")):
+        faces = np.vstack([p[key] for p in case["patches"]])
+        a, b, c = xyz[faces].transpose(1, 0, 2)
+        thirds = np.linalg.norm(np.cross(b-a, c-a), axis=1)/6
+        area = np.bincount(faces.ravel(), weights=np.repeat(thirds, 3), minlength=len(xyz))
+        ids = area > 0
+        depth[ids] += np.asarray(volumes[side])[ids]/area[ids]
+    return depth.tolist()
+
+
 def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_friction=False,
           initial_charts=None, project_shear=False, trace_entry=False, trace_normal=False,
           trace_exit=False, yaw_rad=None, yaw_scans=None, coolant_times_s=None,
           residence_sites_m=None, site_memory=None, reentry_rate_per_s=None,
-          wear_m3_J=None, **job):
+          wear_m3_J=None, wear_feedback=False, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
     if type(carry_friction) is not bool or (carry_friction and travel_m is None):
         raise ValueError("carry_friction requires travel_m and a boolean")
@@ -601,11 +625,13 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             raise ValueError("give one yaw_rad map per stage")
     if reentry_rate_per_s is not None:
         rate_value = reentry_rate_per_s
-        if (not carry_friction or initial_charts is not None or yaw_rad is not None or
+        if (not carry_friction or initial_charts is not None or
                 trace_entry or project_shear or "times_s" not in job["thermal"] or
                 type(rate_value) not in (int,float) or not np.isfinite(rate_value) or rate_value < 0):
             raise ValueError("give nonnegative reentry_rate_per_s with timed unseeded "
-                             "translational carry_friction without projection or entry tracing")
+                             "carry_friction without projection or entry tracing")
+    if type(wear_feedback) is not bool or (wear_feedback and wear_m3_J is None):
+        raise ValueError("wear_feedback requires a boolean and wear_m3_J when enabled")
     if wear_m3_J is not None:
         if (not carry_friction or not isinstance(wear_m3_J,dict) or set(wear_m3_J)!={"upper","lower"}
                 or any(type(v) not in (int,float) or not np.isfinite(v) or v<0 for v in wear_m3_J.values())):
@@ -710,6 +736,8 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
                                footprints if trace_entry else None, trace_normal,
                                footprints if yaw_rad is not None else None,
                                (results,reentry_rate_per_s,time) if reentry_rate_per_s is not None else None)
+            if wear_feedback and results:
+                case["contact_state"]["wear_depth_m"] = results[-1]["material_wear_depth_m"]
             if trace_exit and results:
                 _departures(case, results[-1], names, footprints, travel, carry)
         step = _solve(case)
@@ -720,6 +748,8 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
                 step["material_wear_m3"] = {
                     side:(np.asarray(work)*wear_m3_J[side]).tolist()
                     for side,work in step["material_work_J"].items()}
+                if wear_feedback:
+                    step["material_wear_depth_m"] = _wear_depth(case, step["material_wear_m3"])
         if travel_substeps or coolant_times_s is not None:
             step["summary"][0].update(input_stage=i, stage_fraction=fraction)
         if times is not None:

@@ -1773,28 +1773,29 @@ See test_adaptive_surface in tests/test_frontier_store.py.
 
 ### Restore shear on reentry / 重入剪力与磨损
 
-For timed translational carry_friction, set `reentry_rate_per_s=0.5`
+For timed carry_friction with translation or yaw, set `reentry_rate_per_s=0.5`
 in layer_contact.solve to restore shear on returning upper material
 samples before solving equilibrium. Search past steps in reverse until
 the last covered median region. An unloaded region clears memory.
 Decay by exp(−rate × elapsed seconds between covered samples). This
 sampled interval includes unsampled travel. No slip is imposed for that
-travel. Omit the rate to reset. Requires unseeded history without yaw,
+travel. Omit the rate to reset. Requires unseeded history without
 entry tracing or shear projection. Check friction_history.reentered_m2.
 Relaxation energy is excluded from heating. Only incremental slip work
 enters the usual heat split. Refine the time and overlap grids.
 
 Optional `wear_m3_J={"upper":1e-12,"lower":2e-12}` scales each side's
 accumulated new work into nodal removed volumes in material_wear_m3.
-Use independently calibrated energy wear factors. This diagnostic
-does not move surfaces, change pressure or consume additional heat.
+Use independently calibrated energy wear factors. Enable [wear_feedback](docs/wear.md)
+to update the gap, pressure and thermal conductance at the next step.
 
-定时平移时沿上体材料坐标回查最近覆盖的中线区。撤压清空，重入按两次
+定时平移或转动时沿上体材料坐标回查最近覆盖的中线区。撤压清空，重入按两次
 覆盖采样间隔指数衰减剪力，再求平衡。零速率保留，省略则重置。限无种子、
-无转角、无入口追踪与剪力投影。间隔包含未采样行程，期间不补滑功，不计
+无入口追踪与剪力投影。间隔包含未采样行程，期间不补滑功，不计
 松弛热。test_full_reentry 中 1200 mm² 重入，重置、半衰与保留分别得
 0、−12、−24 N。再次滑动仅新增功回热。两侧按各自能量磨损系数累计节点
-磨损体积，系数需独立标定，当前不回改几何和压力。
+磨损体积，系数需独立标定。启用 [wear_feedback](docs/wear.md)
+可在下一步更新间隙、压力与热导。
 
 ### Check clocks and fit sensor gains / 核对时钟与温度标定
 
