@@ -10,7 +10,7 @@ from .stage_stack import _numbers, _spec
 class Variation:
     """Integrate one direction, including delayed requests and event-time shifts."""
 
-    def __init__(self, spec, state, n, thermal_node, commands, saved):
+    def __init__(self, spec, state, n, thermal_node, commands, saved, tracks, zones, windings):
         self.queue = None if commands is None else np.zeros_like(commands)
         self.held = None if commands is None else np.zeros(commands.shape[1])
         self.steps = 0
@@ -37,7 +37,8 @@ class Variation:
                 self.held = _numbers(saved["held_N"], self.held.shape, "variation held_N")
             scale = saved["difference_scale"]
         else:
-            _spec(spec, set(), {"pose_m_rad", "velocity_m_rad_s", "temperature_K", "difference_scale", "harmonics"},
+            _spec(spec, set(), {"pose_m_rad", "velocity_m_rad_s", "temperature_K", "difference_scale", "harmonics",
+                              "brake_tracks", "zone_K", "winding_K"},
                   "variation")
             scale = spec.get("difference_scale", .001)
             self.delta = np.zeros_like(state)
@@ -49,6 +50,29 @@ class Variation:
                     raise ValueError("variation temperature_K requires an explicit stage thermal node")
                 index, capacity = thermal_node
                 self.delta[index] = capacity*float(_numbers(spec["temperature_K"], (), "temperature_K"))
+            for group, nodes in (("zone_K",zones), ("winding_K",windings)):
+                values = spec.get(group,{})
+                _spec(values,set(),set(nodes),group)
+                for name, value in values.items():
+                    index, capacity = nodes[name]
+                    self.delta[index] = capacity*float(_numbers(value, (), group))
+            fields = spec.get("brake_tracks",{})
+            _spec(fields,set(),set(tracks),"variation brake_tracks")
+            for name, direction in fields.items():
+                track = tracks[name]
+                allowed = {"temperature_K", "centre_m"}
+                if track.plastic:
+                    allowed.add("plastic_m")
+                _spec(direction,set(),allowed,"track variation")
+                local = self.delta[track.section]
+                if "temperature_K" in direction:
+                    field = _numbers(direction["temperature_K"],track.shape,"track temperature_K")
+                    local[3:track.energy_end] = track.capacity*field.ravel()
+                if "centre_m" in direction:
+                    local[:2] = _numbers(direction["centre_m"],(2,),"track centre_m")
+                if "plastic_m" in direction:
+                    anchor = _numbers(direction["plastic_m"],(*track.shape[:2],2),"track plastic_m")
+                    local[track.anchor] = anchor.ravel()
             if not self.delta.any() and not self.drives:
                 raise ValueError("variation needs a nonzero initial direction")
         self.scale = float(_numbers(scale, (), "difference_scale"))
