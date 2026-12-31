@@ -74,7 +74,7 @@ def _validate(state, n):
             raise ValueError("open facets must have zero traction")
 
 
-def solve(reference, rebuilt, state, added_enthalpy_J_m2=None):
+def solve(reference, rebuilt, state, added_enthalpy_J_m2=None, solid_path=None):
     """Intersect material triangles, retaining intensive data per chart area."""
     old, new = _geometry(**reference), _geometry(**rebuilt)
     a, b = old[0], new[0]
@@ -144,5 +144,88 @@ def solve(reference, rebuilt, state, added_enthalpy_J_m2=None):
     totals = {key: dict(area_m2=float(r[0]), enthalpy_J=float(r[1]), dissipated_J=float(r[2]),
                         open_m2=float(r[3]), force_N=r[4:7].tolist(), moment_Nm=r[7:].tolist())
               for key, r in ledger.items()}
-    return dict(reference=surface, state=history, provenance=provenance, archive=archive,
-                ledger=totals)
+    result = dict(reference=surface, state=history, provenance=provenance, archive=archive,
+                  ledger=totals)
+    if solid_path is not None:
+        result["solid"] = _continue(result, new, **solid_path)
+    return result
+
+
+def _continue(mapped, target, structure, patch, steps, thermal, friction_fraction,
+              bulk=None, tolerance_N=1e-8, tolerance_K=1e-7, max_iterations=50, max_coupling=80):
+    """Re-equilibrate a rebuilt solid against a rigid platen on every material piece."""
+    from .surface_contact import _advance, _interfaces
+
+    uv, xyz, _, area, axes, normals = target
+    faces = patch["faces"]
+    x = np.asarray(structure["nodes_m"], float)
+    if (len(faces) != len(uv) or not np.array_equal(x[faces], xyz)
+            or "other" in patch or "interior_level" in patch):
+        raise ValueError("bind each rebuilt triangle in vertex order to one rigid support patch")
+    if "times_s" not in thermal or "capacity_law" in thermal:
+        raise ValueError("provide transient constant-capacity bulk temperatures")
+    if bulk is not None:
+        from ._remap import project
+        if ("initial_K" in thermal or bulk["frame"] != structure["frame"]
+                or set(bulk) != {"nodes_m", "tetrahedra", "material_ids", "temperature_K", "frame"}):
+            raise ValueError("use common-frame bulk instead of thermal.initial_K")
+        capacity = dict(enumerate(thermal["capacity_J_m3K"]))
+
+        def mesh(obj):
+            nodes = np.asarray(obj["nodes_m"], float)
+            cells = np.asarray(obj["tetrahedra"])
+            regions = obj["material_ids"]
+            if (nodes.ndim != 2 or nodes.shape[1] != 3 or not np.isfinite(nodes).all()
+                    or cells.shape != (len(regions), 4) or not len(regions)
+                    or cells.dtype.kind not in "iu" or cells.min() < 0 or cells.max() >= len(nodes)
+                    or any(type(r) is not int or r not in capacity for r in regions)):
+                raise ValueError("give tetrahedra and common material IDs for bulk transfer")
+            return dict(nodes_m=nodes, tetrahedra=cells, cell_regions=regions)
+
+        transfer = project(mesh(bulk), mesh(structure), bulk["temperature_K"], capacity,
+                           thermal["reference_K"], 1e-10)
+        thermal = dict(thermal, initial_K=transfer["initial_K"])
+    data = mapped["state"]
+    pieces = [[] for _ in faces]
+    for k, entry in enumerate(mapped["provenance"]):
+        j = entry["target"]
+        coords = np.asarray(mapped["reference"]["chart_m"][k])
+        inv = np.linalg.inv(uv[j,1:]-uv[j,0])
+        shape = overlap._shape(uv[j], inv, coords)
+        fraction = np.linalg.det(shape)
+        if fraction <= 0 or shape.min() < -1e-10:
+            raise ValueError("unresolved material triangle on solid")
+        pieces[j].append((shape, fraction, k))
+    partitions = [[(v, f) for v, f, k in group] for group in pieces]
+    order = [k for group in pieces for _, _, k in group]
+    target_ids = np.array([mapped["provenance"][k]["target"] for k in order])
+    law = dict(patch, interior_level=0)
+    index, _, direction, _, _, _, points, _ = _interfaces(
+        x, structure["tetrahedra"], [law], True, structure["frame"], partitions)
+    if not np.allclose(direction, np.repeat(normals[target_ids], 3, axis=0), atol=1e-10, rtol=0):
+        raise ValueError("chart normals must point into the solid")
+    tangents = axes[target_ids]
+    anchors = np.einsum("ij,ijk->ik", np.asarray(data["anchor_m"])[order], tangents)
+    reference_area = np.array([area[j]*f for j,g in enumerate(pieces) for _,f,_ in g])
+    previous = reference_area @ np.asarray(data["dissipated_J_m2"])[order]
+    seed = dict(frame=structure["frame"], sample_m=points, patch_index=index, normal=direction,
+                anchor_m=np.repeat(anchors, 3, axis=0), cumulative_J=[float(previous)])
+    result = _advance(structure, [law], steps, thermal, partitions=partitions,
+                      friction_heat_to_faces=[friction_fraction], contact_state=seed,
+                      tolerance_N=tolerance_N, tolerance_K=tolerance_K,
+                      max_iterations=max_iterations, max_coupling=max_coupling)
+    # Stored surface heat is an independent archive. The bulk initial field
+    # already includes any earlier dissipation. Deposit only new slip work.
+    cap = np.asarray(result["capacity_J_K"])
+    ref = thermal["reference_K"]
+    initial = float(cap @ (np.asarray(thermal["initial_K"])-ref))
+    result.update(piece_index=np.repeat(order, 3).tolist(), prior_slip_J=float(previous),
+                  initial_bulk_J=initial)
+    if bulk is not None:
+        result["bulk_transfer"] = transfer
+    dts = np.diff(thermal["times_s"])
+    for row, dt in zip(result["history"], dts):
+        row.update(bulk_J=float(cap @ (np.asarray(row["temperature_K"])-ref)),
+                   friction_into_bulk_J=float(dt*sum(row["friction_nodal_W"])),
+                   friction_to_support_J=float(dt*row["friction_external_W"]))
+    return result
