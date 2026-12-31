@@ -251,6 +251,19 @@ def _bundle(pair, origin, axes, patches, *, offsets_m, power_W, near, far):
     return measure
 
 
+def _gate(reference,bounds,integrals):
+    captured,lost,charge,u,v,blocked = integrals
+    start,end = bounds
+    mean = charge/(end-start)
+    threshold = reference["minimum_A"]
+    status = "miss" if captured == 0 else "weak" if charge == 0 or mean < threshold else "hit"
+    uv = np.array([u,v])/charge if charge else None
+    extra = dict(blocked_J=float(blocked)) if "blocked_W" in reference else {}
+    return dict(interval_s=bounds.tolist(), **extra, captured_J=float(captured), missed_J=float(lost),
+                charge_C=float(charge), mean_A=float(mean), minimum_A=threshold, status=status,
+                uv_m=uv.tolist() if charge else None,
+                shift_m=(uv-reference["uv_m"]).tolist() if status == "hit" else None)
+
 def _expose(samples, reference, baseline, windows):
     """Integrate piecewise linear power, photocurrent and signed first moments."""
     rows = sorted(samples, key=lambda r: r["time_s"])
@@ -272,15 +285,7 @@ def _expose(samples, reference, baseline, windows):
             data.append([r["captured_W"], r["missed_W"], r["current_A"], *moment, r.get("blocked_W", 0.)])
         values = np.array([np.interp(knots, times, col) for col in np.array(data).T])
         captured, lost, charge, u, v, blocked = (values[:, :-1]+values[:, 1:]) @ (np.diff(knots)/2)
-        mean = charge/(end-start)
-        threshold = reference[key]["minimum_A"]
-        status = "miss" if captured == 0 else "weak" if charge == 0 or mean < threshold else "hit"
-        uv = np.array([u,v])/charge if charge else None
-        extra = dict(blocked_J=float(blocked)) if "blocked_W" in reference[key] else {}
-        return dict(interval_s=bounds.tolist(), **extra, captured_J=float(captured), missed_J=float(lost),
-                    charge_C=float(charge), mean_A=float(mean), minimum_A=threshold, status=status,
-                    uv_m=uv.tolist() if charge else None,
-                    shift_m=(uv-reference[key]["uv_m"]).tolist() if status == "hit" else None)
+        return _gate(reference[key],bounds,(captured,lost,charge,u,v,blocked))
 
     def expose(*, near_s, far_s):
         near, far = gate("near", near_s), gate("far", far_s)
@@ -293,7 +298,7 @@ def _expose(samples, reference, baseline, windows):
     return [expose(**window) for window in windows]
 
 
-def _observations(near, far, opaque=None, **calibration):
+def _trace_faces(near, far, opaque=None, **calibration):
     """Combine local face histories, keeping physical and rigid-only readings separate."""
     frame = calibration["frame"]
     faces = dict(near=near, far=far)
@@ -336,6 +341,11 @@ def _observations(near, far, opaque=None, **calibration):
                                 structure=dict(frame=frame, displacement_m=np.vstack(values))))
     output = solve(**calibration, **geometry, snapshots=actual)
     comparison = solve(**calibration, **geometry, snapshots=fitted)
+    return output, comparison
+
+
+def _observations(near, far, opaque=None, **calibration):
+    output, comparison = _trace_faces(near, far, opaque=opaque, **calibration)
     for row, fit in zip(output["samples"]+output.get("exposures", []),
                         comparison["samples"]+comparison.get("exposures", [])):
         row["rigid_reading_rad"] = fit["reading_rad"]

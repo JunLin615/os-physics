@@ -44,3 +44,27 @@ class Readout(unittest.TestCase):
         r = project.record(job,analysis="return_ports",revision="synthetic",source="test",
                            readings={"combined/collected_W/0":dict(unit="W",absolute=0)})
         self.assertTrue(project.replay(r)["within"])
+
+    def test_archived_gates(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import segment_store as store
+        job = examples.load("workflow/hot_readout")
+        detector = job["steps"][-1]["case"]
+        detector["criteria"] = dict(target_rad=[1e-6,-2e-6],limit_rad=1e-6)
+        detector["exposures"].append(dict(near_s=[1e-7,5.2e-6],far_s=[3.9e-6,14.5e-6]))
+        result = project.run(job,"workflow")["steps"]
+        with TemporaryDirectory() as root:
+            path = root+"/db"
+            store.create(path,result["pulse"]["case"],analysis="solid_pulse",source="test",revision="r")
+            store.advance(path,revision="r",budget=3)
+            with self.assertRaisesRegex(ValueError,"beyond"):
+                store.expose(path,detector,near="optic",far="reference")
+            store.advance(path,revision="r")
+            archived = store.expose(path,detector,near="optic",far="reference")
+            self.assertFalse(archived["exposure_summary"]["within"])
+            for row,expected in zip(archived["exposures"],result["detector"]["fields"]["exposures"],strict=True):
+                for field in ("reading_rad","shape_contribution_rad","rigid_reading_rad"):
+                    np.testing.assert_allclose(row[field],expected[field],atol=2e-15,rtol=0)
+                for side in ("near","far"):
+                    for field in ("captured_J","missed_J","charge_C"):
+                        self.assertAlmostEqual(row[side][field],expected[side][field],places=18)

@@ -142,9 +142,112 @@ def advance(path, *, revision, budget=None, time_budget_s=None, replay=False):
                     bytes=Path(path).stat().st_size,journal_sha256=key)
 
 
+def expose(path, detector, *, near, far, opaque=None):
+    """Integrate asynchronous shutters from archived inertial faces, one segment at a time."""
+    import numpy as np
+    from . import ray_monitor
+
+    started = perf_counter()
+    calibration = dict(detector)
+    if calibration.pop("kind","ray_monitor")!="ray_monitor" or not calibration.get("spot"):
+        raise ValueError("give a ray_monitor spot")
+    labels = dict(near=near,far=far)
+    if opaque is not None:
+        labels["opaque"] = opaque
+    for name in ("near","far","opaque"):
+        if calibration.pop(name,None) is not None:
+            raise ValueError("use unbound detector inputs and named journal faces")
+    windows = calibration.pop("exposures")
+    if not windows or any(set(w)!={"near_s","far_s"} for w in windows):
+        raise ValueError("give exposure pairs")
+    bounds = np.asarray([[w["near_s"],w["far_s"]] for w in windows])
+    if (bounds.shape!=(len(windows),2,2) or bounds.dtype.kind not in "iuf"
+            or not np.isfinite(bounds).all() or np.any(bounds[:,:,0]>=bounds[:,:,1])):
+        raise ValueError("give increasing finite start and end times")
+    bounds = bounds.astype(float)
+    settings = calibration.pop("criteria",None) or {}
+    if set(settings)-{"limit_rad","target_rad"}:
+        raise ValueError("only target_rad and limit_rad apply to integrated readings")
+    totals = np.zeros((2,len(windows),2,6))
+    compensation = np.zeros_like(totals)
+    last = None
+    traced = 0
+    with _open(path) as db:
+        db.execute("BEGIN")
+        spec,key = _header(db)
+        if spec["analysis"]!="solid_pulse" or not spec["base"].get("readout"):
+            raise ValueError("use a tagged pulse with inertial observations")
+        count = db.execute("SELECT count(*) FROM results").fetchone()[0]
+        for i in range(count):
+            result = _saved(db,key,i)["result"]
+            if result["invalid_since_s"] is not None:
+                raise ValueError(f"invalid contact branch in segment {i}")
+            faces = {k:result["inertial_observations"][label] for k,label in labels.items()}
+            a,b = [r["time_s"] for r in faces["near"]["history"]]
+            if (last is None and bounds.min()<a) or (last is not None and a!=last) or b<=a:
+                raise ValueError("exposure before history or discontinuous clock")
+            last = b
+            starts = np.maximum(a,bounds[:,:,0])
+            ends = np.minimum(b,bounds[:,:,1])
+            if np.any(starts<ends):
+                if np.any(result["steps"][0]["projection_m"]):
+                    raise ValueError(f"displacement jump in segment {i}, refine or change the gate")
+                physical,rigid = ray_monitor._trace_faces(**faces,criteria=settings,**calibration)
+                traced += 1
+                for j,side in enumerate(("near","far")):
+                    for mode,trace in enumerate((physical,rigid)):
+                        def signal(row):
+                            r = row[side]
+                            return np.array([r["captured_W"],r["missed_W"],r["current_A"],
+                                             *(r["current_A"]*np.asarray(r["uv_m"] or [0.,0.])),
+                                             r.get("blocked_W",0.)])
+                        left,right = map(signal,trace["samples"])
+                        for w in np.flatnonzero(starts[:,j]<ends[:,j]):
+                            lo,hi = starts[w,j],ends[w,j]
+                            t = ((lo-a)+(hi-a))/(2*(b-a))
+                            delta = (hi-lo)*((1-t)*left+t*right)
+                            idx = mode,w,j
+                            y = delta-compensation[idx]
+                            updated = totals[idx]+y
+                            compensation[idx] = (updated-totals[idx])-y
+                            totals[idx] = updated
+            if last>=bounds.max():
+                break
+    if last is None or last<bounds.max():
+        raise ValueError("exposure beyond committed history")
+
+    def reading(mode,w):
+        pair = {side:ray_monitor._gate(physical["reference"][side],bounds[w,j],totals[mode,w,j])
+                for j,side in enumerate(("near","far"))}
+        ok = all(g["status"]=="hit" for g in pair.values())
+        angle = None
+        if ok:
+            delta = np.array(pair["far"]["shift_m"])-pair["near"]["shift_m"]
+            angle = np.arctan2(delta,physical["baseline_m"]).tolist()
+        return dict(**pair,detected=ok,reading_rad=angle)
+
+    rows = []
+    for w in range(len(windows)):
+        row,fit = reading(0,w),reading(1,w)
+        difference = None
+        if row["detected"] and fit["detected"]:
+            difference = (np.array(row["reading_rad"])-fit["reading_rad"]).tolist()
+        rows.append(dict(row,rigid_reading_rad=fit["reading_rad"],shape_contribution_rad=difference))
+    return dict(journal_sha256=key,source=spec["source"],revision=spec["revision"],
+                detector=detector,faces=labels,exposures=rows,traced=traced,
+                exposure_summary=ray_monitor._gate_errors(rows,physical["summary"]),
+                elapsed_s=perf_counter()-started)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action",required=True)
+    gate = actions.add_parser("expose")
+    gate.add_argument("path")
+    gate.add_argument("detector",type=Path)
+    gate.add_argument("--near",required=True)
+    gate.add_argument("--far",required=True)
+    gate.add_argument("--opaque")
     for name in ("start","resume","replay","sample"):
         cmd = actions.add_parser(name)
         cmd.add_argument("path")
@@ -172,7 +275,11 @@ def main():
                     create(args["path"],case,schedule=map(project.loads,lines),**options)
             else:
                 create(args["path"],case,**options)
-        out = sample(**args) if action=="sample" else advance(**args,replay=action=="replay")
+        if action=="expose":
+            args["detector"] = project.loads(args["detector"].read_text(encoding="utf8"))
+            out = expose(**args)
+        else:
+            out = sample(**args) if action=="sample" else advance(**args,replay=action=="replay")
         print(json.dumps(out,allow_nan=False))
     except (OSError,sqlite3.Error,KeyError,TypeError,ValueError,IndexError,RuntimeError) as exc:
         parser.error(str(exc))
