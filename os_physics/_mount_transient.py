@@ -13,17 +13,35 @@ from ._mount_events import locate
 from .surface_contact import _array, _law
 
 
+def coefficient(value, temperature):
+    if isinstance(value, dict):
+        if set(value) != {"K", "values"} or temperature is None:
+            raise ValueError("damping tables need K, values and a thermal preload")
+        n = len(value["K"])
+        t = _array(value["K"], (n,), "K")
+        y = _array(value["values"], (n,), "values")
+        if (n < 2 or np.any(np.diff(t) <= 0) or t[0] <= 0 or np.any(y <= 0)
+                or np.any(temperature < t[0]) or np.any(temperature > t[-1])):
+            raise ValueError("positive damping table must span temperature without extrapolation")
+        return np.interp(temperature, t, y)
+    if type(value) not in (int, float) or not 0 <= value < np.inf:
+        raise ValueError("use finite nonnegative damping or mass_per_s")
+    return value
+
+
 class _Dashpots:
     """Directional viscous elements between two mean face velocities."""
-    def __init__(self, specs, x, surfaces, thermal):
+    def __init__(self, specs, x, surfaces, thermal, temperature):
+        self.tables = []
         coefficients, traces, deposits = [], [], []
         for spec in specs:
             required = {"a", "b", "axis", "damping_N_s_m"}
             if not isinstance(spec, dict) or set(spec)-{"heat_fractions"} != required:
                 raise ValueError("give dashpot a, b, axis, damping_N_s_m and optional heat_fractions")
             c = spec["damping_N_s_m"]
+            table = c if isinstance(c, dict) else None
             axis = _array(spec["axis"], (3,), "dashpot axis")
-            if (type(c) not in (float, int) or not 0 < c < np.inf
+            if ((table is None and (type(c) not in (float, int) or not 0 < c < np.inf))
                     or abs(np.linalg.norm(axis)-1) > 1e-10):
                 raise ValueError("use positive damping_N_s_m and a unit dashpot axis")
             split = _array(spec.get("heat_fractions", [0, 0]), (2,), "dashpot heat_fractions")
@@ -39,12 +57,19 @@ class _Dashpots:
             difference = weights[0]-weights[1]
             if not np.any(difference):
                 raise ValueError("use distinct dashpot faces")
-            coefficients.append(c)
+            if table is not None:
+                self.tables.append((len(coefficients), table, weights.mean(axis=0)))
+            coefficients.append(0. if table is not None else c)
             traces.append(np.outer(difference, axis).ravel())
             deposits.append(split @ weights)
         self.c = np.asarray(coefficients, float)
         self.trace = csr_matrix(traces)
         self.deposit = csr_matrix(deposits).T
+        self.refresh(temperature)
+
+    def refresh(self, temperature):
+        for i, law, weights in self.tables:
+            self.c[i] = coefficient(law, None if temperature is None else weights @ temperature)
         self.matrix = (self.trace.T @ diags(self.c) @ self.trace).tocsr()
 
     def loss(self, mean_velocity, dt):
@@ -124,6 +149,11 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
         raise ValueError("use at least two transient times_s")
     n = len(times_s)
     times = _array(times_s, (n,), "times_s")
+    mass_law = mass_per_s
+    initial_temperature = row.get("temperature_K")
+    if isinstance(mass_law, dict):
+        mass_per_s = float(coefficient(mass_law, None if initial_temperature is None
+                                       else np.mean(initial_temperature)))
     if (times[0] != 0 or np.any(np.diff(times) <= 0) or type(mass_per_s) not in (int, float)
             or not 0 <= mass_per_s < np.inf or type(tolerance_N) not in (int, float)
             or not 0 < tolerance_N < np.inf or type(max_iterations) is not int or max_iterations < 1):
@@ -136,7 +166,8 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
 
     if not isinstance(dashpots, (list, tuple)):
         raise ValueError("give a list of dashpots")
-    devices = _Dashpots(dashpots, x, surfaces, coupling is not None) if dashpots else None
+    devices = (_Dashpots(dashpots, x, surfaces, coupling is not None, initial_temperature)
+               if dashpots else None)
     reference = np.asarray(row["structure"]["displacement_m"]).ravel()
     anchors = np.asarray(row["anchor_m"])
     initial = np.asarray(row["force_N"]).ravel()
@@ -244,6 +275,10 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
             for _ in range(1 if coupling is None else coupling.limit):
                 if coupling is not None:
                     thermal_force, correction = coupling.mechanics(temperature, links, dt)
+                    if isinstance(mass_law, dict):
+                        mass_per_s = float(coefficient(mass_law, np.mean(temperature)))
+                    if devices and devices.tables:
+                        devices.refresh(temperature)
                 for iteration in range(max_iterations+1):
                     error, residual, law, force, a, v = evaluate(unknown)
                     u = unknown if event_step_s is None else predictor+unknown
@@ -289,6 +324,10 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
         residual[free] = 0.
         tension = links.force(u)
         foundation = -(springs @ u) if springs is not None else np.zeros_like(u)
+        if isinstance(mass_law, dict):
+            heat["mass_per_s"] = mass_per_s
+        if devices and devices.tables:
+            heat["damping_N_s_m"] = devices.c.tolist()
         drag = -mass_per_s*(M @ v)
         if devices:
             drag -= devices.matrix @ v

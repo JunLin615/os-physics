@@ -5,24 +5,8 @@ from scipy.sparse import csr_matrix, diags, vstack
 from . import surface_contact
 from ._axial_ties import Ties
 from ._mount_heat import PulseHeat, _drag_distribution
-from ._mount_transient import _Dashpots
+from ._mount_transient import _Dashpots, coefficient
 from .import_contact import _weights
-
-
-def coefficient(value, temperature):
-    if isinstance(value, dict):
-        if set(value) != {"K", "values"} or temperature is None:
-            raise ValueError("damping tables need K, values and a thermal preload")
-        n = len(value["K"])
-        t = surface_contact._array(value["K"], (n,), "K")
-        y = surface_contact._array(value["values"], (n,), "values")
-        if (n < 2 or np.any(np.diff(t) <= 0) or t[0] <= 0 or np.any(y <= 0)
-                or np.any(temperature < t[0]) or np.any(temperature > t[-1])):
-            raise ValueError("positive damping table must span temperature without extrapolation")
-        return np.interp(temperature, t, y)
-    if type(value) not in (int, float) or not 0 <= value < np.inf:
-        raise ValueError("use finite nonnegative damping or mass_per_s")
-    return value
 
 
 class Losses:
@@ -49,16 +33,7 @@ class Losses:
         if not isinstance(dashpots, (list, tuple)):
             raise ValueError("give a list of dashpots")
         if dashpots:
-            specs = []
-            for spec in dashpots:
-                if not isinstance(spec, dict):
-                    raise ValueError("give named dashpot data")
-                c = spec.get("damping_N_s_m")
-                if isinstance(c, dict):
-                    weights = (face(spec["a"])+face(spec["b"]))/2
-                    c = float(coefficient(c, None if temperature is None else weights @ temperature))
-                specs.append(dict(spec, damping_N_s_m=c))
-            d = _Dashpots(specs, x, surfaces, thermal)
+            d = _Dashpots(dashpots, x, surfaces, thermal, temperature)
             add("dashpot", d.trace, d.c, d.deposit)
         for i, spec in enumerate(supports):
             if set(spec)-{"heat_fraction"} != {"face", "axis", "damping_N_s_m"}:

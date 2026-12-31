@@ -78,3 +78,36 @@ class Dashpots(unittest.TestCase):
         pulse["dashpots"] = [device("joint", 10, heat_fractions=[.1, .1])]
         with self.assertRaisesRegex(ValueError, "pulse heat"):
             import_contact.solve(**job)
+
+    def test_thermal_tables_and_restart(self):
+        job = examples.load("analysis/mount_supports")
+        pulse = job["vibration"]["transient"]
+        law = dict(K=[250, 350], values=[10, 110])
+        pulse.update(mass_per_s=law, dashpots=[device("mount", law, heat_fractions=[.2, .5])])
+        pulse["heat"].update(damping_fraction=.8, heaters=[
+            dict(face=["hot", "mount"], times_s=[0, 2e-5], increment_W=[10000])])
+        result = import_contact.solve(**job)["vibration"]
+        rows = result["transient"]
+        weights = np.array([2., 1., 1., 2.])/6
+        for row in rows:
+            temp = np.array(row["temperature_K"])
+            expected = weights @ temp[::2].reshape(2, 4).mean(axis=0)-240
+            self.assertAlmostEqual(row["damping_N_s_m"][0], expected)
+            self.assertAlmostEqual(row["mass_per_s"], temp.mean()-240)
+            self.assertAlmostEqual(row["dashpot_force_on_a_N"][0], -expected*row["dashpot_speed_m_s"][0])
+        self.assertAlmostEqual(rows[-1]["dashpot_force_on_a_N"][0], -.6*expected)
+        self.assertGreater(expected, rows[0]["damping_N_s_m"][0])
+        for a, b in zip(rows, rows[1:]):
+            mean = (a["dashpot_speed_m_s"][0]+b["dashpot_speed_m_s"][0])/2
+            work = mean**2*b["damping_N_s_m"][0]*(b["time_s"]-a["time_s"])
+            self.assertAlmostEqual(b["heat"]["dashpot_J"][0], .7*work, places=16)
+        pulse["stop_s"] = 7e-6
+        first = import_contact.solve(**job)["vibration"]
+        del pulse["stop_s"]
+        pulse["resume"] = first["checkpoint"]
+        last = import_contact.solve(**job)["vibration"]
+        self.assertEqual(first["transient"] + last["transient"][1:], rows)
+        del pulse["resume"]
+        law["K"] = [100, 200]
+        with self.assertRaisesRegex(ValueError, "extrapolation"):
+            import_contact.solve(**job)
