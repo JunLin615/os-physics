@@ -1,0 +1,171 @@
+"""Register planar Mech faces and solve for heating by fixed laboratory rays."""
+from importlib.metadata import version
+
+import numpy as np
+
+from . import overlap, solve as model
+from ._instrument import sample
+from ._tag_pose import observe
+from .ray_monitor import _hit
+from .transfer import _power, _xyz
+
+
+def register(packet, pick, observation, tolerance_m=1e-9):
+    """Require a successful pick and the same complete oriented reference footprint."""
+    if (pick.get("schema") != "os-mech/pick/1" or pick.get("status") != "ok"
+            or pick.get("units") != "mm" or packet.get("units") != "mm"
+            or packet.get("coordinates") != "world" or packet.get("winding") != "ccw_outward"
+            or not packet.get("observation_id") or pick.get("observation_id") != packet["observation_id"]):
+        raise ValueError("use a successful Mech pick from this observation in mm")
+    frame = observation["frame"]
+    selection = sample(frame, packet, pick["instance"], pick["face"], observation, 0, tolerance_m)
+    item = next(i for i in packet["instances"] if i["id"] == pick["instance"])
+    tri = pick["triangle"]
+    if (type(tri) is not int or not 0 <= tri < len(item["triangles"])
+            or item["triangle_faces"][tri] != pick["face"]):
+        raise ValueError("pick triangle must belong to the selected face")
+    if not selection["render"]:
+        raise ValueError("incomplete Mech vertex coverage on the tagged P1 face")
+    vertices = np.asarray(item["vertices_mm"])[selection["vertex_indices"]]/1000
+    triangles = selection["render"]["objects"][0]["triangles"]
+    check = overlap.solve(frame, dict(nodes_m=vertices, triangles=triangles),
+                          dict(nodes_m=observation["points_m"],
+                               triangles=np.asarray(observation["triangles"])[:, ::-1]),
+                          tolerance_m=tolerance_m)
+    return dict(observation_id=packet["observation_id"], versions=packet.get("versions"),
+                pick=pick, face=observation["face"], frame=frame,
+                area_m2=check["area_m2"], plane_error_m=check["plane_error_m"],
+                cad_coverage=check["a"]["covered_fraction"], p1_coverage=check["b"]["covered_fraction"],
+                normal=check["normal_a"], nodes=observation["nodes"])
+
+
+def _native(local, row, faces, origins, directions):
+    try:
+        from os_optics.config import NumericalConfig
+    except ImportError as exc:
+        raise ValueError("install compatible OS Optics or select physics") from exc
+    from os_optics.math.pose import Pose
+    from os_optics.math.vectors import reflect
+    from os_optics.optics.surfaces.geometry import intersect
+    from os_optics.scene.model import ApertureG, InteractionG, SurfaceG
+
+    pose = Pose(np.asarray(row["rotation"]), 1000*np.asarray(row["translation_m"]))
+    world = pose.apply_points(local*1000)
+    cfg = NumericalConfig()
+    best = np.full(len(origins), np.inf)
+    found = [None]*len(origins)
+    for i, (a, b, c) in enumerate(world[faces]):
+        u = (b-a)/np.linalg.norm(b-a)
+        n = np.cross(u, c-a)
+        n /= np.linalg.norm(n)
+        v = np.cross(n, u)
+        corners = tuple((float(p @ u), float(p @ v)) for p in (a-a, b-a, c-a))
+        aperture = ApertureG(shape="polygon", vertices=corners)
+        mirror = SurfaceG(str(i), "optic", "plane", a, n, u, v, a, 0., n,
+                          aperture, 0., "air", "air", InteractionG("mirror"))
+        hits = intersect(mirror, 1000*origins, directions, cfg)
+        for j in np.flatnonzero(hits.inside & (hits.t < best)):
+            best[j] = hits.t[j]
+            found[j] = (i, hits.point[j]/1000, reflect(directions[j], n))
+    return found
+
+
+def _standalone(world, faces, origins, directions):
+    for origin, d in zip(origins, directions):
+        hit = _hit(world, world, faces, origin, d, np.eye(3)[:2])
+        if hit["status"] != "hit":
+            yield None
+            continue
+        i = hit["triangle"]
+        a, b, c = world[faces[i]]
+        n = np.cross(b-a, c-a)
+        n /= np.linalg.norm(n)
+        yield i, np.asarray(hit["point_m"]), d-2*(n @ d)*n
+
+
+def trace(observation, index, origins_m, directions, power_W, absorptance, *,
+          backend="physics", tolerance_m=1e-9):
+    """Trace one opaque P1 surface. A miss leaves the laboratory beam unabsorbed."""
+    if type(index) is not int or not 0 <= index < len(observation["history"]):
+        raise ValueError("select a valid observation history index")
+    row = observation["history"][index]
+    points = np.asarray(observation["points_m"])
+    moved = points + row["displacement_m"]
+    faces = np.asarray(observation["triangles"])
+    origins = _xyz(origins_m, "origins_m")
+    rays = _xyz(directions, "directions")
+    watts = np.asarray(power_W, float)
+    if (origins.shape != rays.shape or watts.shape != (len(rays),) or not np.isfinite(watts).all()
+            or (watts < 0).any() or not np.isfinite(watts.sum())
+            or not np.allclose(np.linalg.norm(rays, axis=1), 1., atol=1e-10, rtol=0)
+            or type(absorptance) not in (float, int) or not 0 <= absorptance <= 1):
+        raise ValueError("give unit rays, nonnegative incident watts and absorptance in [0,1]")
+    if backend == "optics":
+        candidates = _native(points+row["residual_m"], row, faces, origins, rays)
+    elif backend == "physics":
+        candidates = _standalone(moved, faces, origins, rays)
+    else:
+        raise ValueError("choose physics or optics")
+    hits, missed = [], []
+    for j, hit in enumerate(candidates):
+        if hit is None:
+            missed.append(j)
+            continue
+        i, x, reflected = hit
+        hits.append(dict(ray=j, triangle=i, point_m=x.tolist(), reflected_direction=reflected.tolist(),
+                         absorbed_W=float(watts[j]*absorptance), reflected_W=float(watts[j]*(1-absorptance))))
+    absorbed = [h["absorbed_W"] for h in hits]
+    if hits:
+        heat = _power([h["point_m"] for h in hits], absorbed, sum(absorbed), moved, faces, tolerance_m)
+        if heat["uncovered_indices"]:
+            raise ValueError(f"uncovered return hits {heat['uncovered_indices']}")
+    else:
+        heat = dict(nodal_power_W=[0.]*len(points), mapped_W=0., unmapped_W=0.,
+                    uncovered_indices=[], balance_error_W=0.)
+    escaped = float(watts[missed].sum())
+    reflected = sum(h["reflected_W"] for h in hits)
+    return dict(index=index, time_s=row["time_s"], hits=hits, missed=missed,
+                incident_W=float(watts.sum()), missed_W=escaped, reflected_W=reflected,
+                return_heat=heat, balance_error_W=float(watts.sum()-escaped-reflected-heat["mapped_W"]))
+
+
+def couple(case, surfaces, observations, *, packet, pick, observation, source, frame,
+           schedule, tolerance_W, max_iterations=20, tolerance_m=1e-9, backend="physics"):
+    """Re-solve the complete contact path from the same initial state after each update."""
+    if (frame != case["structure"]["frame"] or not isinstance(source, str) or not source.strip()
+            or observation not in (observations or {}) or "times_s" not in case.get("thermal", {})
+            or not isinstance(schedule, list) or len(schedule) != len(case["steps"]) or not any(schedule)):
+        raise ValueError("give registered frame, source, observation and one ray bundle or null per interval")
+    if (type(max_iterations) is not int or max_iterations < 2 or type(tolerance_W) not in (float, int)
+            or not 0 < tolerance_W < np.inf):
+        raise ValueError("use at least two solves and positive finite tolerance_W")
+    xyz = np.asarray(case["structure"]["nodes_m"])
+    baseline = np.array([s.get("extra_power_W", np.zeros(len(xyz))) for s in case["steps"]], float)
+    applied = np.zeros_like(baseline)
+    dt = np.diff(case["thermal"]["times_s"])
+    residuals = []
+    for iteration in range(max_iterations):
+        for step, power in zip(case["steps"], baseline+applied):
+            step["extra_power_W"] = power.tolist()
+        result = model(case)
+        optic = observe(xyz, surfaces, result, {observation: observations[observation]})[observation]
+        if iteration == 0:
+            registration = register(packet, pick, optic, tolerance_m)
+        target = np.zeros_like(applied)
+        records = []
+        for i, bundle in enumerate(schedule):
+            if bundle is None:
+                continue
+            audit = trace(optic, i, **bundle, backend=backend, tolerance_m=tolerance_m)
+            target[i, optic["nodes"]] = audit["return_heat"]["nodal_power_W"]
+            audit.update(applied_W=float(applied[i].sum()), applied_J=float(dt[i]*applied[i].sum()),
+                         applied_nodal_W=applied[i, optic["nodes"]].tolist())
+            records.append(audit)
+        residuals.append(float(np.abs(applied-target).sum(axis=1).max()))
+        if iteration and residuals[-1] <= tolerance_W:
+            return result, dict(source=source, registration=registration, backend=backend,
+                                optics_version=version("os-optics") if backend == "optics" else None,
+                                stages=records, residuals_W=residuals, tolerance_W=tolerance_W,
+                                applied_J=sum(r["applied_J"] for r in records))
+        applied = target
+    raise ValueError(f"instrument coupling unresolved after {max_iterations} solves: {residuals[-1]} W")
