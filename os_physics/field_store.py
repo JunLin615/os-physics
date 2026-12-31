@@ -70,6 +70,68 @@ def array(directory, name):
     return data
 
 
+def blocks(directory, name, *, start=0, stop=None, block_rows=65536):
+    """Yield (first row, read-only array) for a half-open range of a local field."""
+    data = array(directory, name)
+    end = len(data) if stop is None else stop
+    if (any(type(v) is not int for v in (start, end, block_rows))
+            or not 0 <= start < end <= len(data) or block_rows < 1):
+        raise ValueError("choose a nonempty field range and positive block_rows")
+    for i in range(start, end, block_rows):
+        yield i, data[i:min(i+block_rows, end)]
+
+
+def compare(left, right, *, block_rows=65536):
+    """Exact, index-aligned comparison of named arrays in two field exports."""
+    if type(block_rows) is not int or block_rows < 1:
+        raise ValueError("give positive block_rows")
+    a, b = catalog(left), catalog(right)
+    report = {}
+    for name in sorted(a["fields"].keys() | b["fields"].keys()):
+        x, y = a["fields"].get(name), b["fields"].get(name)
+        if x is None or y is None:
+            report[name] = dict(equal=False, missing="left" if x is None else "right")
+            continue
+        changes = [k for k in ("path", "unit", "dtype", "shape") if x[k] != y[k]]
+        if a["frame"] != b["frame"]:
+            changes.append("frame")
+        if changes:
+            report[name] = dict(equal=False, incompatible=changes, left=x, right=y)
+            continue
+        other = array(right, name)
+        count, first, largest = 0, None, None
+        integer = x["dtype"] == "int64"
+        for offset, data in blocks(left, name, block_rows=block_rows):
+            target = other[offset:offset+len(data)]
+            if not np.isfinite(data).all() or not np.isfinite(target).all():
+                raise ValueError(f"nonfinite field {name} near row {offset}")
+            ids = np.flatnonzero(data != target)
+            if not len(ids):
+                continue
+            count += len(ids)
+
+            def sample(flat):
+                idx = [int(i) for i in np.unravel_index(flat, data.shape)]
+                idx[0] += offset
+                return dict(index=idx, left=data.flat[flat].item(), right=target.flat[flat].item())
+
+            if first is None:
+                first = sample(ids[0])
+            # Python ints avoid overflow on signed connectivity differences.
+            with np.errstate(over="ignore"):
+                delta = abs(data.ravel()[ids].astype(object if integer else float)-target.ravel()[ids])
+            j = int(np.argmax(delta))
+            if largest is None or delta[j] > largest["absolute"]:
+                largest = dict(sample(ids[j]), absolute=int(delta[j]) if integer else float(delta[j]))
+        if largest and not integer and not np.isfinite(largest["absolute"]):
+            largest.update(absolute=None, overflow=True)
+        report[name] = dict(equal=count == 0, changed=count, first=first, largest=largest)
+    def origin(info):
+        return {k: info[k] for k in ("source", "revision", "frame")}
+    return dict(fields_equal=all(row["equal"] for row in report.values()), fields=report,
+                left=origin(a), right=origin(b))
+
+
 def _digest(path):
     import hashlib
     with path.open("rb") as stream:
@@ -313,16 +375,28 @@ def main():
     select = parser.add_mutually_exclusive_group()
     select.add_argument("--create", type=Path, help="JSON case, optional analysis and write options")
     select.add_argument("--field")
+    select.add_argument("--compare", type=Path)
+    select.add_argument("--blocks", help="field name for JSON lines")
+    parser.add_argument("--block-rows", type=int, default=65536)
     select.add_argument("--stream", type=Path, help="JSON case, source, revision and stream options")
     select.add_argument("--audit", action="store_true")
     select.add_argument("--observe", action="store_true")
-    parser.add_argument("--stop", type=int, help="exclusive step for --audit or --observe")
+    parser.add_argument("--stop", type=int, help="exclusive row for --blocks or step for --audit or --observe")
     select.add_argument("--resume", action="store_true")
     select.add_argument("--replay-from", type=int)
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--count", type=int, default=1)
     args = parser.parse_args()
-    if args.observe:
+    if args.blocks:
+        info = catalog(args.directory)
+        for i, rows in blocks(args.directory, args.blocks, start=args.start, stop=args.stop,
+                              block_rows=args.block_rows):
+            print(json.dumps(dict(field=args.blocks, frame=info["frame"], start=i,
+                                  spec=info["fields"][args.blocks], rows=rows.tolist()), allow_nan=False))
+        return
+    if args.compare:
+        output = compare(args.directory, args.compare, block_rows=args.block_rows)
+    elif args.observe:
         output = observe(args.directory, start=args.start, stop=args.stop)
     elif args.audit:
         output = audit(args.directory, start=args.start, stop=args.stop)

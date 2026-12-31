@@ -405,3 +405,28 @@ compile_case 只解析面组和指定载荷。流式传入 analysis="import_cont
 可自动编译并保存解析后的输入和可选观测定义。observe 可替换或新增传感器，
 保留原步号和步末时刻。选取左闭右开区间，只校验该段清单和温度、位移文件，
 映射后取数。全字段核验用 replay_from。振动、整机耦合和迭代再追迹需用 solve。
+
+### Read and compare arrays in blocks / 分块读场与差异定位
+
+```sh
+python -m os_physics.field_store pulse-fields --blocks u --start 1 --stop 5 --block-rows 2
+python -m os_physics.field_store pulse-fields --compare pulse-fields --block-rows 2
+```
+
+Replace the second directory with another export in **the same index
+order**. In Python iterate field_store.blocks(directory, name, start=1,
+stop=5, block_rows=2) for offsets and read-only views. CLI emits one
+JSON object per block. field_store.compare(left, right) counts differing
+scalars and returns the first and largest absolute differences with
+zero-based indices and original values. Overflow of a float difference
+gives null and an overflow flag. Missing or incompatible fields prevent
+fields_equal. Source and revision are reported separately. No mesh
+registration, tolerance or change to replay. Use trusted local arrays.
+For stream steps the comparison reads only exported arrays, skipping
+row JSON and checksums. Use --audit separately for stream integrity.
+
+第二个目录可换成同索引顺序的另一份场。起行含、止行不含，命令逐块输出
+JSON 行。比较按零基索引逐标量计数，同时给首个及最大绝对差和两侧原值。
+浮点差溢出时最大值为空并标记。缺字段或路径、单位、类型、形状、坐标系
+不同会报告，来源与修订另列。仅适用可信本地数据，不做配准、容差判定，
+不改变严格回放。流式步目录只比较已导出的数组，完整性另用 --audit。
