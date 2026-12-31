@@ -98,6 +98,9 @@ def carry(old, new, axes=None):
                             after_m2=revised[name]["area"].tolist(),axis=axis)
         for table in (original,revised):
             table[name] = _chart(table[name],axis,origin)
+    for body,indices in new.get("renewed_faces",{}).items():
+        for i in indices:
+            revised[body]["material"][i] = "renewed"
     for body,material in old.get("replaced",[]):
         if body in original:
             for i,label in enumerate(old["patches"][body]["material"]):
@@ -113,7 +116,7 @@ def carry(old, new, axes=None):
     # Retagging a stationary skin preserves each original quadrature point,
     # including the previously split seam. Avoid re-intersecting coincident
     # panels or averaging the field over an unchanged panel.
-    replay = (split and (old.get("identities") or new.get("identities"))
+    replay = (split and (old.get("identities") or new.get("identities") or new.get("renewed_faces"))
               and old["patches"]==new["patches"] and old["pairs"]==new["pairs"])
     current = follower_contact._step(after,updated,{},split=split,
         replay=start["panels"] if replay else None)[0]

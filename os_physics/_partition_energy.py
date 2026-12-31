@@ -79,7 +79,10 @@ def audit(key,old,new,previous,added,output,row,datum,*,material,relaxation_laws
         fill[:] = 0.
     elif key in old and key in new and not row.get("replaced"):
         candidates = _box_index(left.min(axis=1),left.max(axis=1))
+        skip = set(new[key].get("replace_local",[]))
         for j,tet in enumerate(right):
+            if j in skip:
+                continue
             for i in candidates(tet.min(axis=0),tet.max(axis=0)):
                 W = cad_reshape._weights(left[i],tet)
                 if W is None:

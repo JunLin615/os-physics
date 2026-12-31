@@ -41,7 +41,7 @@ still fail coverage (#2763). See tests/test_partition_columns.py.
 * Use `replace=[["bar","A"]]` on an explicit rebuilt edit or partition_edit.solve
   to remove the entire named region and initialize its successor from fill,
   even with identical geometry. 同名整区替换时，旧料全扣、新料全补，测点
-  换代并切断表面继承。局部换料须先划为独立材料区。不能在同一步使用
+  换代并切断表面继承。整区替换不能在同一步使用
   retreat。不同材料仍按各自区域处理。
 
 ## Independent load clocks / 异步力与热源
@@ -80,3 +80,30 @@ discretization error. Refine the motion history independently.
 需显式给初态或沿用前段，半圈转动先拆分。注册核对全段作用位置并集。
 切换时延续接触和黏弹记忆，按实际步长计算热源、滑热、耗散与支承功。
 仍需独立加密运动时间网格。
+
+## Replace part of a solid / 局部实体换料
+
+On an explicit rebuild use `replace_cells=[1,4]` in the edit or
+`partition_edit.solve`. These distinct zero-based **rebuilt** tetrahedra
+of existing body-material pairs receive only fill, including eigenstrain
+and internal variables. Intersections with the original stock are counted
+as removed. Do not also use whole-pair replacement on those pairs.
+The same indices can be used directly in cad_reshape.reshape for the
+thermal and displacement fields. Check the target mesh before selecting
+indices. Keep the list with the edit, including on replay.
+
+The shared P1 basis still mixes temperature, displacement and velocity
+near the seam. Separate material names are needed for independent traces.
+Inspect projected kinetic and elastic energy separately. A probe on a
+same-material boundary between retained and renewed cells is ambiguous
+and rejected. Carried contact history resets on new exterior facets of
+the selected cells, with wear and heat ledgers bound to source sites.
+A renewed partner breaks spring continuity. The next interval starts a
+fresh surface history on those faces. No automatic machining is implied.
+
+在显式重建中按重建后四面体零基编号给出 replace_cells。选中的新单元
+完全使用补料，旧料交叠量计入扣除。相同体和材料不能同时指定整区替换。
+温度、位移和速度仍按共节点投影，交界会混合。需独立温度时另立材料名。
+新旧同材交界的测点有歧义，拒绝续接。所选单元外表不继承接触弹簧，
+分热和磨损仍跟随源面。验证见 tests/test_partition_local.py，合成单纯形
+换掉 1/24 m³，按 300 K 基准从 8 J 扣 2 J 补 5 J 得 11 J。
