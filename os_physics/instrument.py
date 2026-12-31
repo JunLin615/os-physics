@@ -1101,7 +1101,15 @@ def mirror_transient(lens, *, mirror, triangles, network, reference_K, launches,
         if extra_power_W is not None:
             trial["extra_power_W"] = [loads[i].tolist()]
         active = [dict(a, power_W=a["power_W"]*float(scales[i])) for a in launches]
-        circuit = None if cooling is None else lens_cooling.interval(cooling, i, count, previous_flow)
+        if cooling is not None and "flow_times_s" in cooling:
+            circuit = dict(cooling, window_s=times[i:i+2].tolist())
+            if previous_flow is not None and any(b.get("inertance_Pa_s2_m3") for b in cooling["branches"]):
+                circuit["initial_flow_m3_s"] = previous_flow
+            clock = np.asarray(circuit["flow_times_s"], float)
+            if clock.ndim != 1 or not len(clock) or clock[-1] != times[-1]:
+                raise ValueError("flow_times_s must end with times_s")
+        else:
+            circuit = None if cooling is None else lens_cooling.interval(cooling, i, count, previous_flow)
         row = _mirror_step(lens, mirror, triangles, trial, reference_K, active,
                            tolerance_W, max_iterations, relaxation, size=n, lens_end=end, cooling=circuit)
         if circuit is not None:

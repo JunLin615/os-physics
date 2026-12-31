@@ -5,7 +5,7 @@ from . import hydraulic, thermal
 
 
 def interval(circuit, i, count, previous_flow):
-    """Select commands on the optical clock and carry only accepted inertia."""
+    """Select commands on the command clock and carry only accepted inertia."""
     def select(row, *keys):
         result = dict(row)
         for key in keys:
@@ -53,7 +53,57 @@ def _branch(branch, guess):
 
 
 def solve(network, power_W, auxiliary_offset, *, ports, branches, heat_capacity_J_m3K,
-          source, tolerance_K, max_iterations=50, relaxation=1., initial_flow_m3_s=None):
+          source, tolerance_K, max_iterations=50, relaxation=1., initial_flow_m3_s=None,
+          return_nodes=None, flow_times_s=None, window_s=None):
+    """Advance one load window, optionally splitting it on a separate fluid clock.
+
+    return_nodes maps hydraulic junctions to mixed, constant-volume thermal
+    nodes. List commands follow flow_times_s. window_s selects a global span
+    for the local network interval when restarting part-way through the clock.
+    """
+    circuit = dict(ports=ports, branches=branches, heat_capacity_J_m3K=heat_capacity_J_m3K,
+                   source=source, tolerance_K=tolerance_K, max_iterations=max_iterations,
+                   relaxation=relaxation, initial_flow_m3_s=initial_flow_m3_s, return_nodes=return_nodes)
+    if flow_times_s is None:
+        if window_s is not None:
+            raise ValueError("window_s requires flow_times_s")
+        return _step(network, power_W, auxiliary_offset, **circuit)
+
+    clock = np.asarray(flow_times_s, float)
+    span = np.asarray(network["times_s"], float)
+    window = span if window_s is None else np.asarray(window_s, float)
+    if (clock.ndim != 1 or len(clock) < 2 or not np.isfinite(clock).all() or clock[0] != 0
+            or np.any(np.diff(clock) <= 0) or span.shape != (2,) or window.shape != (2,)
+            or span[0] != 0 or not 0 <= window[0] < window[1] <= clock[-1]
+            or window[1]-window[0] != span[1] or window_s is None and span[1] != clock[-1]):
+        raise ValueError("give increasing flow_times_s spanning the load window")
+    start, end = window
+    times = [float(start), *clock[(start < clock) & (clock < end)].tolist(), float(end)]
+    previous_flow = None
+    temperatures = [np.asarray(network["initial_K"], float).tolist()]
+    rows, energies, iterations = [], [], []
+    factorizations = 0
+    peak = 0.
+    for left, right in zip(times, times[1:]):
+        i = int(clock.searchsorted(left, side="right"))-1
+        selected = interval(circuit, i, len(clock)-1, previous_flow)
+        trial = dict(network, initial_K=temperatures[-1], times_s=[0., right-left])
+        heat, row = _step(trial, power_W, auxiliary_offset, **selected)
+        rows.append(dict(row, start_s=left, end_s=right, command_index=i))
+        temperatures.append(heat["temperature_K"])
+        previous_flow = [q[0] for q in row["network"]["flow_m3_s"]]
+        energies.extend(heat["intervals"])
+        iterations.extend(heat["iterations"])
+        factorizations += heat["factorizations"]
+        peak = max(peak, heat["residual_W"])
+    heat.update(history_K=temperatures, times_s=[float(t-start) for t in times], intervals=energies,
+                iterations=iterations, factorizations=factorizations, residual_W=peak)
+    return heat, dict(row, substeps=rows, deposited_J=sum(r["deposited_J"] for r in rows),
+                      residuals_K=[e for r in rows for e in r["residuals_K"]])
+
+
+def _step(network, power_W, auxiliary_offset, *, ports, branches, heat_capacity_J_m3K, return_nodes,
+          source, tolerance_K, max_iterations, relaxation, initial_flow_m3_s):
     """Iterate one backward Euler thermal interval against signed hydraulic flows."""
     if (type(max_iterations) is not int or max_iterations < 1 or not 0 < relaxation <= 1
             or not 0 < tolerance_K < np.inf or len(network["times_s"]) != 2
@@ -61,9 +111,19 @@ def solve(network, power_W, auxiliary_offset, *, ports, branches, heat_capacity_
             or network.get("coolant_streams")):
         raise ValueError("give positive controls, relaxation <= 1 and one implicit interval without streams")
     ids = [i for b in branches for i in b["nodes"]]
+    tanks = {} if return_nodes is None else return_nodes
+    junctions = {b[k] for b in branches for k in ("a", "b")} - {
+        name for name, port in ports.items() if "temperature_K" in port}
+    if not isinstance(tanks, dict) or set(tanks)-junctions:
+        raise ValueError("return_nodes must map mixing junctions to auxiliary nodes")
+    ids.extend(tanks.values())
     if (any(type(i) is not int or not auxiliary_offset <= i < len(power_W) for i in ids)
             or len(set(ids)) != len(ids)):
         raise ValueError("give distinct auxiliary nodes for coolant")
+    fixed = {int(k) for k in network.get("fixed_K") or {}}
+    if any(i in fixed or network.get("capacity_J_K") is None or i >= len(network["capacity_J_K"])
+           or not network["capacity_J_K"][i] > 0 for i in tanks.values()):
+        raise ValueError("give each return node positive capacity_J_K and no fixed_K")
     dt = network["times_s"][1]
     inertial = any(b.get("inertance_Pa_s2_m3") for b in branches)
     guess = np.asarray(network["initial_K"], float)
@@ -90,13 +150,20 @@ def solve(network, power_W, auxiliary_offset, *, ports, branches, heat_capacity_
                 incoming.setdefault(end, []).append((rate, nodes[-1]))
             streams.append((start, dict(nodes=nodes, source=source, capacity_rate_W_K=rate,
                                         inlet_K=stream["inlet_K"][0])))
+        mixed = {name: float(sum(g*guess[i] for g, i in feeds)/sum(g for g, _ in feeds))
+                 for name, feeds in incoming.items()}
         for start, stream in streams:
             if start is not None and stream["capacity_rate_W_K"]:
                 if start not in incoming:
                     raise ValueError("unresolved coolant junction without inflow")
-                feeds = incoming[start]
-                stream["inlet_K"] = float(sum(g*guess[i] for g, i in feeds)/sum(g for g, _ in feeds))
-        trial = dict(network, coolant_streams=[s for _, s in streams])
+                stream["inlet_K"] = float(guess[tanks[start]]) if start in tanks else mixed[start]
+        # A constant-volume mixed return adds one advective balance with the same
+        # heat capacity rate as the returning branches, including after reversal.
+        returns = {name: dict(nodes=[node], source=source,
+                              inlet_K=mixed.get(name, float(guess[node])),
+                              capacity_rate_W_K=sum(g for g, _ in incoming.get(name, ())))
+                   for name, node in tanks.items()}
+        trial = dict(network, coolant_streams=[s for _, s in streams]+list(returns.values()))
         if added.any():
             background = np.asarray(network.get("extra_power_W", np.zeros((1, len(added)))))
             if background.shape != (1, len(added)):
@@ -114,7 +181,17 @@ def solve(network, power_W, auxiliary_offset, *, ports, branches, heat_capacity_
             leakage = {name: sum(g*actual[i] for g, i in feeds)
                        - sum(s["capacity_rate_W_K"]*s["inlet_K"] for start, s in streams if start == name)
                        for name, feeds in incoming.items()}
-            return heat, dict(network=flow, streams=trial["coolant_streams"], residuals_K=residuals,
+            tank_report = {}
+            for name, stream in returns.items():
+                node = tanks[name]
+                delta = actual[node]-network["initial_K"][node]
+                advected = stream["capacity_rate_W_K"]*(stream["inlet_K"]-actual[node])
+                leakage[name] = leakage.get(name, 0.) - advected
+                tank_report[name] = dict(node=node, temperature_K=float(actual[node]),
+                                         stored_J=float(network["capacity_J_K"][node]*delta),
+                                         advected_J=float(advected*dt))
+            return heat, dict(network=flow, **({"returns": tank_report} if tanks else {}),
+                              streams=trial["coolant_streams"], residuals_K=residuals,
                               junction_residual_W={k: float(v) for k, v in leakage.items()},
                               resistance_Pa_s_m3=[p["resistance_Pa_s_m3"] for p in paths],
                               deposited_J=float(added.sum()*dt))
