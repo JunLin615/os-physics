@@ -80,7 +80,10 @@ def solve(reference, rebuilt, observations=None, tolerance_m=1e-10, coverage_tol
         same = sides["reference"]["settings"] == sides["rebuilt"]["settings"]
         row.update(overlap=overlap, within=same and overlap["within"])
     within = all(p["within"] for p in patches.values()) and all(p["covered"] for p in probes.values())
-    result = dict(frame=frame, within=within, patches=patches, observations=probes,
+    from ._region_audit import audit as regions
+    volumes = regions(meshes, cases, coverage_tolerance)
+    within = within and all(row["within"] for row in volumes.values())
+    result = dict(frame=frame, within=within, regions=volumes, patches=patches, observations=probes,
                   tolerance_m=tolerance_m, coverage_tolerance=coverage_tolerance, solved=False)
     if solve_fields and within:
         fields = {k: model(gmsh.import_solid(**case)["case"]) for k,case in cases.items()}
