@@ -548,11 +548,11 @@ In the P2 moving seat set the rear curvature to zero and add
 `radial_bands=2` to `seat.barrel`. Keep the polygon sectors, clear
 aperture and rim fixed. The barrel builds its own radial rows and
 triangles. Check `contact.overlap["0"].area_m2` and the resolved faces
-on both sides. Requires a flat rear band without a flange. Fixed
+on both sides. Without a flange. Use a flat rear band or the faceted option below. Fixed
 material pairing throughout the solve.
 
 二阶移动座背面曲率设零，给 seat.barrel 增加 radial_bands=2。
-背筒独立划分径向网格，保留扇区、通光口径和外缘。仅限平背面且无外伸法兰，
+背筒独立划分径向网格，保留扇区、通光口径和外缘。无外伸法兰，平背或以下分片背面，
 步间配对固定。test_independent_barrel 以玻璃 12 片、背筒 24 片核对
 多边形环面积、逐步热账与透射路径。
 
@@ -566,6 +566,21 @@ below to carry state across different counts.
 也可从 +x 朝 +y 逐区给正整数。沿弦细分，保留多边形角点和接触面积。
 test_barrel_sectors 用 [3,1,1,1,1,2] 在接缝两侧局部加密，玻璃 12 片、
 背筒 18 片，换网格后核对分体显热、热账和透射。
+
+For a curved rear with one glass seat band, give both radial_bands
+and sector_splits. Each glass sector defines its own plane and normal.
+Sum areas and reactions over all rear patches (sector zero first,
+then any sleeve, then remaining sectors). P1 and P2 barrel sources
+use `thermal.sources.foil = {"patch":"barrel_base","power_W":0.1,
+"source":"synthetic"}` or patch `barrel_contact` on the barrel side
+of the glass interface. Power is uniform per true facet area.
+Keep the same pairing within a run. Curved remeshing is unverified.
+
+曲面背座限一圈玻璃接触带，同时给 radial_bands 和 sector_splits。
+每扇区独立计算平面和法向，首扇区后为可选侧套，再接其余扇区。
+合计各背座分片面积和反力。背筒底面或接触面均可按实际面积均布
+热源，适用一阶和二阶。test_curved_heater 合成六扇区 12 对 18 片，
+玻璃 0.23 W 加背筒 0.1 W，另计摩擦热。曲面换网格尚未验证。
 
 ### Remesh between P2 steps / 步间重网格
 

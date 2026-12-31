@@ -184,8 +184,9 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
                     optical.update(mid_edges=model["thermal_edges"],
                                    mid_displacement_m=[fields["mid_displacement_m"][i] for i in glass_edges])
                 combined = resolved["structure"]
-                names = [name for name, patch in zip(("barrel", "sleeve"), resolved["patches"])
-                         if "other" in patch]
+                names = ["barrel"] if seat.get("barrel") is not None else []
+                if (seat.get("sleeve") or {}).get("shell") is not None:
+                    names.append("sleeve")
                 blocks = {name: [] for name in names}
                 for cell, mat in zip(combined["tetrahedra"][len(cells):], combined["material_ids"][len(cells):]):
                     blocks[names[mat-1]].append(cell)
