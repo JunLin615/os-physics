@@ -53,7 +53,7 @@ def _transient(incidence, relative, resistance, heads, curves, inertia, steps, i
     loss = np.empty_like(flow)
     for j, dt in enumerate(steps):
         extra = inertia/dt
-        slope = resistance+extra
+        slope = resistance[:,j]+extra
         driving = heads[:, j]+extra*previous
         p = pressure[:, j]
         source = incidence[:k].T @ p[:k]+driving
@@ -123,7 +123,7 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
         heads.append(_schedule(pump["head_Pa"], intervals, "head_Pa", zero=True))
         curves.append(_schedule(pump["curve_Pa_s2_m6"], None, "curve_Pa_s2_m6", zero=True)[0])
         nodes[branch["a"]] = nodes[branch["b"]] = None
-        resistance.append(_schedule(branch["resistance_Pa_s_m3"], None, "resistance_Pa_s_m3")[0])
+        resistance.append(_schedule(branch["resistance_Pa_s_m3"], intervals, "resistance_Pa_s_m3"))
     if not all(isinstance(k, str) and k for k in nodes):
         raise ValueError("give nonempty node names")
     index = {name: i for i, name in enumerate(nodes)}
@@ -132,7 +132,8 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
         incidence[index[branch["a"]], i] = 1.
         incidence[index[branch["b"]], i] = -1.
     # Reference each component to one of its ports for exact isobaric stops.
-    laplace = (incidence/resistance) @ incidence.T
+    resistance = np.asarray(resistance)
+    laplace = (incidence/resistance[:,0]) @ incidence.T
     k = len(ports)
     _, labels = connected_components(laplace != 0, directed=False)
     refs = {label: j for j, label in enumerate(labels[:k])}
@@ -145,28 +146,34 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
     relative = fixed-datum[:k]
     heads = np.asarray(heads)
     curves = np.asarray(curves)
-    resistance = np.asarray(resistance)
     diagnostics = {}
-    if any(inertia):
-        if intervals is None or dt_s is None:
-            raise ValueError("give intervals and dt_s for fluid inertia")
-        steps = _schedule(dt_s, intervals, "dt_s")
-        pressure, flow, diagnostics = _transient(incidence, relative, resistance, heads, curves,
-                                                  np.asarray(inertia), steps, initial_flow_m3_s)
-    else:
-        if dt_s is not None or initial_flow_m3_s is not None:
-            raise ValueError("give positive branch inertance_Pa_s2_m3 to use flow history")
+    if not any(inertia) and dt_s is None and initial_flow_m3_s is None and np.all(resistance == resistance[:,:1]):
+        # Retain the multiple-RHS solve for the common constant-resistance case.
+        fixed_r = resistance[:,0]
         try:
             free = np.linalg.solve(laplace[k:, k:], -laplace[k:, :k] @ relative
-                                   - (incidence[k:]/resistance) @ heads)
+                                   - (incidence[k:]/fixed_r) @ heads)
         except np.linalg.LinAlgError as exc:
             raise ValueError("connect each hydraulic component to a pressure port") from exc
         pressure = np.vstack((relative, free))
-        flow = (incidence.T @ pressure + heads)/resistance[:, None]
+        flow = (incidence.T @ pressure + heads)/fixed_r[:, None]
         if curves.any():
             for j in range(n):
-                flow[:, j] = _operating_point(incidence, pressure[:, j], k, resistance,
+                flow[:, j] = _operating_point(incidence, pressure[:, j], k, fixed_r,
                                               heads[:, j], curves)
+    else:
+        if any(inertia):
+            if intervals is None or dt_s is None:
+                raise ValueError("give intervals and dt_s for fluid inertia")
+            steps = _schedule(dt_s, intervals, "dt_s")
+        else:
+            if dt_s is not None or initial_flow_m3_s is not None:
+                raise ValueError("give positive branch inertance_Pa_s2_m3 to use flow history")
+            steps = np.ones(n)
+        pressure, flow, diagnostics = _transient(incidence, relative, resistance, heads, curves,
+                                                  np.asarray(inertia), steps, initial_flow_m3_s)
+        if not any(inertia):
+            diagnostics = {}
     pump_rise = heads - curves[:, None]*flow*abs(flow)
 
     # Ideal head source in series with passive pump drag. The drive can
@@ -177,7 +184,7 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
                                              -ideal*(1.-efficiency))
     drag = curves[:, None]*abs(flow)**3
     powers = dict(pressure_power_W=(incidence.T @ pressure)*flow,
-                  resistance_heat_W=resistance[:, None]*flow**2,
+                  resistance_heat_W=resistance*flow**2,
                   pump_drag_W=drag, drive_loss_W=drive_loss,
                   pump_heat_W=drag+drive_loss, drive_input_W=ideal+drive_loss)
 
@@ -222,3 +229,59 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
                 net_supply_m3_s={name: pack(q.tolist()) for name, q in zip(ports, incidence[:k] @ flow)
                                  if name in temperatures},
                 coolant_streams=streams, **diagnostics)
+
+
+def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
+           max_iterations=30, relaxation=1., initial_flow_m3_s=None):
+    """Iterate the complete wall history against branch temperature tables."""
+    from . import layer_contact
+
+    if (not 0 < tolerance_K < np.inf or type(max_iterations) is not int or max_iterations < 1
+            or not 0 < relaxation <= 1 or len(laws) != len(branches)
+            or "coolant_streams" in layer["thermal"] or "travel_m" in layer):
+        raise ValueError("give one law per fixed branch, positive iteration controls and no existing streams")
+    dt = np.diff(layer["thermal"]["times_s"])
+    settings = dict(intervals=len(dt),initial_flow_m3_s=initial_flow_m3_s)
+    if any(branch.get("inertance_Pa_s2_m3") for branch in branches):
+        settings["dt_s"] = dt.tolist()
+    guess = np.empty((len(branches),len(dt)))
+    tables = []
+    for i,(branch, law) in enumerate(zip(branches,laws)):
+        if (set(law)-{"drive_efficiency"} != {"temperature_K","resistance_Pa_s_m3","seed_K"}
+                or "resistance_Pa_s_m3" in branch or ("drive_efficiency" in law and
+                ("pump" not in branch or "drive_efficiency" in branch["pump"]))):
+            raise ValueError("put resistance and any variable pump efficiency only in the law")
+        t = np.asarray(law["temperature_K"],float)
+        if (t.ndim != 1 or len(t)<2 or min(t)<=0 or not np.isfinite(t).all()
+                or min(np.diff(t))<=0 or not t[0] <= law["seed_K"] <= t[-1]):
+            raise ValueError("give increasing positive temperature_K covering seed_K")
+        values = {}
+        for key in law.keys()-{"temperature_K","seed_K"}:
+            v = np.asarray(law[key],float)
+            if (v.shape != t.shape or not np.isfinite(v).all() or min(v)<=0
+                    or (key=="drive_efficiency" and max(v)>1)):
+                raise ValueError("align positive table values and bound efficiency by one")
+            values[key] = v
+        tables.append((t,values))
+        guess[i] = law["seed_K"]
+    residuals = []
+    for _ in range(max_iterations):
+        network = deepcopy(branches)
+        for i,(t,values) in enumerate(tables):
+            for key,v in values.items():
+                dest = network[i] if key=="resistance_Pa_s_m3" else network[i]["pump"]
+                dest[key] = np.interp(guess[i],t,v).tolist()
+        net = solve(ports,network,heat_capacity_J_m3K,**settings)
+        job = dict(layer,thermal=dict(layer["thermal"],coolant_streams=net["coolant_streams"]))
+        wall = layer_contact.solve(**job)
+        measured = np.array([[s["outlet_K"] for s in row["coolant_streams"]]
+                             for row in wall["result"]["history"]]).T
+        for i,(t,_) in enumerate(tables):
+            if not np.all((t[0]<=measured[i]) & (measured[i]<=t[-1])):
+                raise ValueError("branch outlet outside temperature_K table")
+        residuals.append(float(np.max(abs(measured-guess))))
+        if residuals[-1] <= tolerance_K:
+            return dict(hydraulic=net, layer=wall, branches=network, evaluated_K=guess.tolist(),
+                        outlet_K=measured.tolist(), residuals_K=residuals)
+        guess += relaxation*(measured-guess)
+    raise ValueError(f"unresolved hydraulic feedback, maximum mismatch {residuals[-1]} K")

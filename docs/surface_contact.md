@@ -5674,3 +5674,21 @@ endpoint based. Friction heat uses interval work.
 提前离开和中途转向需加密 travel_substeps。热传导仍取末态，回热按区间功。
 合成 test_partial_normal 在半步分离、次步中点正交再闭合时分别核对
 29.09091 和 28.8 µJ，test_entry_derivative 以差分核对黏滑切线。
+
+### Thermal feedback to flow / 温度反馈流量
+
+`hydraulic.solve` accepts resistance_Pa_s_m3 per interval.
+Use `hydraulic.couple(layer, ports, branches, heat_capacity_J_m3K, laws, tolerance_K=1e-7)`
+for fixed layer_contact geometry without preassigned streams. Move each
+branch resistance into its corresponding law. Give temperature_K knots,
+positive resistance_Pa_s_m3 values, seed_K and optionally positive pump
+drive_efficiency values up to one instead of a pump setting. Each pass
+interpolates at the branch outlet for that interval, solves all flows
+and replays the wall history from the original state. Inspect evaluated_K,
+outlet_K and residuals_K. No extrapolation. The bound controls the
+temperature mismatch only. The outlet is a lumped proxy for the branch.
+
+固定几何、未指定流路时可按支路出口温度反馈。每支路给温度表、阻力表、
+迭代初温，可把泵效率也移入表中。逐轮从初态重算流量和壁温，越界或超预算
+明确报错。出口仅代表集中温度，容差仅约束温度迭代差。
+test_feedback 用合成 100 Pa 泵和换向压差核对流量、正向驱动及反向回收。

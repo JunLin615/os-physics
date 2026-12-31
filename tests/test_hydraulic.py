@@ -250,3 +250,30 @@ class Hydraulic(unittest.TestCase):
         a["heat_to_segments"]["pump"] = [.6, .5]
         with self.assertRaisesRegex(ValueError, "fractions"):
             hydraulic.solve(dict(left=dict(pressure_Pa=0.)), [a, b], 2e6, intervals=4, dt_s=1.)
+
+    def test_feedback(self):
+        a = dict(self.branches[0], a="left", pump=dict(head_Pa=100.,curve_Pa_s2_m6=0.),
+                 heat_to_segments=dict(pump=[1.], resistance=[1.]))
+        a.pop("resistance_Pa_s_m3")
+        law = dict(temperature_K=[290.,310.], seed_K=300., resistance_Pa_s_m3=[2e9,1e9],
+                   drive_efficiency=[.5,.9])
+        job = examples.load("analysis/layer_contact")
+        job["stages"] = job["stages"][:2]
+        job["thermal"]["times_s"] = [0,1,2]
+        for port in self.ports.values():
+            port["pressure_Pa"] = port["pressure_Pa"][:2]
+        def run(**kw):
+            return hydraulic.couple(job,self.ports,[a],2e6,[law],tolerance_K=1e-7,**kw)
+        r = run()
+        self.assertGreater(len(r["residuals_K"]),1)
+        for i,row in enumerate(r["layer"]["result"]["history"]):
+            t = row["coolant_streams"][0]["outlet_K"]
+            pressure = self.ports["left"]["pressure_Pa"][i]-self.ports["right"]["pressure_Pa"][i]+100
+            q = pressure/(2e9-5e7*(t-290))
+            self.assertAlmostEqual(q,r["hydraulic"]["flow_m3_s"][0][i],14)
+            eff = .5+.02*(t-290)
+            power = 100*q*(1/eff if q>0 else eff)
+            self.assertAlmostEqual(power,r["hydraulic"]["drive_input_W"][0][i],11)
+            self.assertAlmostEqual(row["imbalance_J"],0.)
+        with self.assertRaisesRegex(ValueError,"unresolved"):
+            run(max_iterations=1)
