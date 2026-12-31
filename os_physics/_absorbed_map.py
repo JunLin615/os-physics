@@ -39,7 +39,7 @@ def _moments(image, axes, plane, x, y):
 def absorbed_map(spec, face, frame, shape, area, times, origin, spacing, positions, *, signed=False):
     required = {"frame", "source", "axes", "flux_W_m2", "total_W"}
     if (not isinstance(spec, dict) or not required <= spec.keys()
-            or spec.keys()-required-{"max_abs_error_W", "edges_m", "allow_spill"}):
+            or spec.keys()-required-{"max_abs_error_W", "edges_m", "allow_spill", "times_s", "law"}):
         raise ValueError("face map needs frame, source, axes, flux_W_m2 and total_W")
     if (spec["frame"] != frame or not isinstance(spec["source"], str)
             or not spec["source"].strip()):
@@ -61,7 +61,18 @@ def absorbed_map(spec, face, frame, shape, area, times, origin, spacing, positio
         size = rows.shape[1], cols.shape[1]
     elif "allow_spill" in spec:
         raise ValueError("allow_spill requires edges_m")
-    if image.shape == size:
+    weights = None
+    if "times_s" in spec or "law" in spec:
+        from ._generation import log_clock, mean_weights
+        times = np.asarray(times, float)
+        if (times.ndim != 1 or len(times) < 2 or not np.isfinite(times).all()
+                or np.any(np.diff(times) <= 0) or not {"times_s", "law"} <= spec.keys()):
+            raise ValueError("a clocked face map needs times_s and law on a transient grid")
+        clock, law, count = log_clock(times, spec)
+        if image.shape != (count, *size):
+            raise ValueError(f"face heat log needs {count} maps of shape {size}")
+        weights = mean_weights(times, clock, law, count)
+    elif image.shape == size:
         image = image[None, ...]
     elif times is None or image.shape != (len(times)-1, *size):
         raise ValueError(f"face map needs a {size} map or one such map per interval")
@@ -108,6 +119,20 @@ def absorbed_map(spec, face, frame, shape, area, times, origin, spacing, positio
             raise ValueError("use a finite nonnegative max_abs_error_W")
         if np.any(abs(mismatch) > limit) or (raster and np.any(abs(source-declared) > limit)):
             raise ValueError(f"face power mismatch on {face} exceeds max_abs_error_W")
+    if weights is not None:
+        dt = np.diff(times)
+        power = weights @ power
+        mean = power.sum(axis=1)
+        extra.update(times_s=clock.tolist(), law=law,
+                     interval_mean_W=mean.tolist(),
+                     interval_J=(dt*mean).tolist(),
+                     interval_declared_J=(dt*(weights @ declared)).tolist(),
+                     interval_mapped_moment_J_m=(dt[:, None]*(weights @ mapped)).tolist(),
+                     interval_source_moment_J_m=(dt[:, None]*(weights @ full)).tolist(),
+                     interval_covered_moment_J_m=(dt[:, None]*(weights @ covered)).tolist())
+        if raster:
+            extra.update(interval_source_J=(dt*(weights @ source)).tolist(),
+                         interval_outside_J=(dt*(weights @ outside)).tolist())
     return power, dict(source=spec["source"], frame=frame, axes=axes,
                        integrated_W=total.tolist(), declared_W=declared.tolist(),
                        difference_W=mismatch.tolist(), **extra)
