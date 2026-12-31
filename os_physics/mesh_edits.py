@@ -63,6 +63,32 @@ def _loads(grid, anchors, fixed_axes, forces, heat, volumes):
     return dict(fixed=sorted(fixed), loads_N=loads.tolist(), cell_power_W=power.tolist())
 
 
+def _patch_check(original, grid, name, role, shift, change, tolerance, rtol):
+    if set(change)-{"rotation", "footprint_m"}:
+        raise ValueError("use rotation and/or footprint_m")
+    R = np.asarray(change.get("rotation", np.eye(3)), float)
+    if (R.shape != (3,3) or not np.allclose(R.T@R, np.eye(3), atol=1e-12, rtol=0)
+            or not np.linalg.det(R) > 0):
+        raise ValueError("use a proper rotation about the frame origin")
+    target = dict(original, nodes_m=np.asarray(original["nodes_m"])@R.T+shift)
+    options = dict(tolerance_m=tolerance, coverage_tolerance=rtol)
+    check = gmsh.compare_patch(target, grid, name, **options)
+    identity = check
+    if "footprint_m" in change:
+        # Independent outward triangles in final frame coordinates.
+        tris = np.asarray(change["footprint_m"], float)
+        if (tris.ndim != 3 or tris.shape[1:] != (3,3) or not len(tris)
+                or not np.isfinite(tris).all()):
+            raise ValueError("give finite outward footprint_m triangles")
+        xyz, ids = np.unique(tris.reshape(-1,3), axis=0, return_inverse=True)
+        expected = dict(frame=grid["frame"], nodes_m=xyz, faces={name:ids.reshape(-1,3)})
+        identity = gmsh.compare_patch(expected, grid, name, **options)
+        check["expected_coverage"] = identity
+    if not identity["within"]:
+        raise ValueError(f"changed {role} footprint at {name}")
+    return check
+
+
 def compile_history(*, source, frame, layers, assignments, materials, capacity_J_m3K,
                     conductivity_W_mK, reference_K, fixed_axes, force_N=None,
                     power_W=None, interfaces=(), initial_K=None, baths=None,
@@ -93,14 +119,16 @@ def compile_history(*, source, frame, layers, assignments, materials, capacity_J
                                   coverage_rtol, False)
         if not i:
             original, owners = grid, anchors
-        patch_audit = {}
+        patch_audit, by_role = {}, {}
         offsets = layer.get("offsets_m", {})
-        if not offsets.keys() <= roles.keys():
+        changes_by_role = layer.get("patch_changes", {})
+        if not (offsets.keys() | changes_by_role.keys()) <= roles.keys():
             raise ValueError("unknown patch role")
         for role, names in roles.items():
             moves = offsets.get(role, {})
-            if not moves.keys() <= names or (not i and moves):
-                raise ValueError("declare translations from the first layer for active patches")
+            specs = changes_by_role.get(role, {})
+            if not (moves.keys() | specs.keys()) <= names or (not i and (moves or specs)):
+                raise ValueError("declare patch changes from the first layer for active patches")
             for name in sorted(names):
                 if anchors[name]["region"] != owners[name]["region"]:
                     raise ValueError(f"changed supporting region at {name}")
@@ -108,12 +136,9 @@ def compile_history(*, source, frame, layers, assignments, materials, capacity_J
                 if shift.shape != (3,) or not np.isfinite(shift).all():
                     raise ValueError("give finite xyz offsets_m")
                 if i:
-                    target = dict(original, nodes_m=np.asarray(original["nodes_m"])+shift)
-                    check = gmsh.compare_patch(target, grid, name, tolerance_m=tolerance_m,
-                                               coverage_tolerance=coverage_rtol)
-                    if not check["within"]:
-                        raise ValueError(f"changed {role} footprint at {name}")
-                    patch_audit[name] = check
+                    patch_audit[name] = _patch_check(original, grid, name, role, shift,
+                        specs.get(name, {}), tolerance_m, coverage_rtol)
+                    by_role.setdefault(role, {})[name] = patch_audit[name]
         if not i and initial_K is not None and set(initial_K) != set(volumes):
             raise ValueError("give initial_K for every original region")
         changes = _changes(previous if i else volumes, volumes, layer["retained_m3"], coverage_rtol)
@@ -139,7 +164,9 @@ def compile_history(*, source, frame, layers, assignments, materials, capacity_J
                             patches=patch_audit, fixed_axes=fixed_axes, force_N=force_N,
                             power_W=power_W, selections=layer["layer"]["selections"],
                             region_ids=layer["layer"]["regions"])
-        if offsets or baths or gauge_patches or drive_patches:
+        if changes_by_role:
+            registration.update(patch_changes=changes_by_role, coverage_by_role=by_role)
+        if changes_by_role or offsets or baths or gauge_patches or drive_patches:
             registration.update(offsets_m=offsets, roles={k:sorted(v) for k,v in roles.items()},
                                 baths=baths or {})
         edit = dict(time_s=t, rebuilt=mesh, fill=fill, registration=registration)
