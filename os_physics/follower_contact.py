@@ -66,7 +66,7 @@ def _lanes(options):
     return [(1.,options)]
 
 
-def _step(skins, search, previous, *, friction=None, split=False, replay=None):
+def _step(skins, search, previous, *, friction=None, split=False, replay=None, opening_areas=None):
     if type(split) is not bool or split and any(
             law.get("competition")!="minimum_gap"
             for options in search.values() for law in options.values()):
@@ -131,6 +131,10 @@ def _step(skins, search, previous, *, friction=None, split=False, replay=None):
             from ._contact_envelope import remap
             state = remap(state,samples)
             trial["panels"] = panels
+        if opening_areas is not None:
+            from ._partition_joint import opening
+            state,ledger = opening(skins,search,samples,state,opening_areas,dt)
+            extra.update(openings=ledger,released_J=sum(r["released_J"] for r in ledger))
         memory, work = apply(skins, search, samples, state, dt)
         trial.update(memory)
         extra.update(slip_work_J=work, cumulative_slip_J=memory["cumulative_slip_J"])
@@ -152,7 +156,7 @@ def _step(skins, search, previous, *, friction=None, split=False, replay=None):
     residual = {k:np.sum([r[k] for r in bodies.values()],axis=0).tolist()
                 for k in ("force_N","moment_Nm","heat_W")}
     if friction is not None:
-        residual["heat_W"] -= work/dt
+        residual["heat_W"] -= (work+extra.get("released_J",0.))/dt
     return dict(bodies=bodies,samples=samples,residual=residual,**extra,
                 unmapped_m2=sum(s["area_m2"] for s in samples if s["target"] is None),
                 closed_m2=sum(s["area_m2"] for s in samples if s.get("gap_m",np.inf)<=0)),active

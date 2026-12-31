@@ -280,3 +280,70 @@ two-sided example with a journal restart between cuts.
 对材料侧温度、位移与局部外法向位移取均值，不含基座运动。平面探测器
 仍限单材料。正压向内，仿射牵引按材料轴和参考坐标一致积分，热通量
 按面积加到邻层单元。各通道累加，异步切换只替换指明的通道。
+
+## Joint contact correction and opening heat / 热力联立与开离放热
+
+```python
+from os_physics import partition_contact, project
+f = job["edits"][1]["advance"]["follower"]
+f.update(release_heat=True, joint=dict(step_m=1e-7, step_K=.001, report=True))
+result = project.run(job, "partition_history")
+step = result["history"][1]["interval"]["contact_steps"][-1]
+watts = [0.] * len(step["temperature_K"])
+watts[0] = 1.
+delta = partition_contact.linear_response(step, trace_W=watts)
+```
+
+These independent options default off. With release_heat, opening or
+switching away from an active friction partner or its material destroys
+the old tangential spring. Its stored energy is ½ times stiffness per area
+times previous current area times squared extension. The source point and
+the old target anchor receive this energy over the step, using the old
+pair's split evaluated at the endpoint temperatures. Inspect
+contact.openings, contact.released_J and interval.released_J. This adds
+to the thermal balance and contact_J. Slip work, wear and cumulative
+friction histories count sliding only. The assumption of complete local
+thermalization requires independent justification. It precludes later
+recovery of that spring. No heat is assumed for energy changes on mesh
+projection, for disappearing material at edits or for normal unloading.
+Subdivide for events inside a step. Split quadrature uses the incoming
+spring reconstructed on the refined panels.
+
+Joint Newton uses the full endpoint residual at frozen incoming history,
+time increment, loads and prescribed base motion. Elasticity, expansion,
+consistent inertia, transport of heat and Maxwell heating use analytic
+blocks. Contact force and heat use two fresh searches per skin degree of
+freedom with centered perturbations in metres and kelvin. This includes
+shape, area, lever arm, slip, table dependence and release heat. The cost
+can be high. Select increments for your lengths and temperatures and
+repeat with different increments. A detected change of partner, target
+facet, contact state, friction branch or table slope across these probes
+stops the calculation. Stability at discrete probes cannot exclude a
+switch between them. No differentiability is assumed at a switch.
+
+With report enabled, jacobian is the full CSR derivative of mechanical
+residual in N followed by thermal residual in W against nodal xyz in
+material axes (m) then the ordered temperature traces (K). Fixed rows
+include reactions. trace_nodes maps traces to geometric nodes, including
+duplicates on material interfaces. linear_response applies loads_N and
+prescribed_m shaped like displacement_m (prescribe on fixed axes only)
+and trace_W shaped like temperature_K. Omitted increments are zero.
+Results are first-order **increments** in material axes for this one step.
+They include support reaction changes. They do not propagate history or
+recompute a time path. See tests/test_partition_joint.py for a complete
+two-sided perturbation check with a different nonlinear correction.
+
+两个选项默认关闭，互相独立。release_heat 在开离、换伴或切换对侧材料
+时销毁原活动切簧。按上一步当前面积和弹性伸长计算储能，假设全转热，
+按旧配对及步末温度分给源点和旧锚点。释放量另列，计入接触总热，
+不重复计入滑功、磨损及其累计量。该假设须另行论证，释放后不能再
+恢复该弹簧。网格投影、切除材料和法向卸载不作此放热。分片积分使用
+细分后的来簧重建，步内事件仍需加密。
+
+joint 对固定入步历史、基座运动和时间步的步末热力残差联立校正。实体
+刚度、热胀、一致质量、导热和黏弹热用解析块，接触按皮层自由度以米、
+开尔文为单位双向扰动重搜，含面积、力臂、滑移与分热。计算量较高，
+步幅须按模型复核。检测到差分跨支路即拒绝，有限采点不能保证中间无
+切换。report 输出 CSR，行依次为材料轴力残差和热功率残差，列为节点
+位移和各材料温度迹。linear_response 返回单步一阶增量及支承反力增量，
+不传播前后时步。约束位移增量只可施加在固定自由度。

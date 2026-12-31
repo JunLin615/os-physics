@@ -104,7 +104,16 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, duration, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
          friction_tables=None, load_changes=None, supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
-         max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
+         joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
+    if type(release_heat) is not bool:
+        raise ValueError("release_heat must be boolean")
+    if joint is not None:
+        from . import _partition_joint
+        if (not isinstance(joint,dict) or set(joint)-{"step_m","step_K","report"}
+                or type(joint.get("report",False)) is not bool
+                or any(type(joint.get(key)) not in (int,float) or not 0<joint[key]<np.inf
+                       for key in ("step_m","step_K"))):
+            raise ValueError("joint needs positive step_m and step_K, optional boolean report")
     actual = registration(mesh, fixed=fixed, skins=skins, loads_N=loads_N,
                           cell_power_W=cell_power_W,identities=identities,history_axes=history_axes,load_changes=load_changes)
     if history_axes and not (carry and skin_history):
@@ -248,6 +257,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     initial_u = U if dynamic else _partition_skin.bonded(groups,fields,x,fixed)
     initial_position = world(basis,x+initial_u)+prior if spin else x+prior+initial_u
     initial_base = world(basis,x)+prior-x if spin else prior
+    previous_position = initial_position
     start_time = state["time_s"]
     for k, command in enumerate(translations_m):
         elapsed = (k+1)*dt
@@ -297,21 +307,31 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         if law:
             previous_strain = strain()
             rhs = rhs+law.preload(records,x.size)
-        for iteration in range(1, max_iterations+1):
-            current = world(basis,x+U)+offset if spin else placed+U
+        opening_areas = None
+        if release_heat:
+            opening_areas = {a:follower_contact._skin(tri,previous_position[ids],old)["area"]
+                             for a,tri in rows.items()}
+
+        def evaluate(u,t):
+            current = world(basis,x+u)+offset if spin else placed+u
             corners = current[cells]
             if np.any(signed*np.linalg.det(corners[:,1:]-corners[:,:1]) <= 0):
                 raise ValueError("inverted cell during follower iteration")
-            surfaces = {a:follower_contact._skin(tri,current[ids],T) for a,tri in rows.items()}
-            if carry or split or identities:
+            surfaces = {a:follower_contact._skin(tri,current[ids],t) for a,tri in rows.items()}
+            if carry or split or identities or release_heat:
                 for name, surface in surfaces.items():
                     surface["material"] = tracked[name]
             trial = {}
-            contact, _ = follower_contact._step(surfaces, search, {}, friction=(state,dt,trial),split=split)
+            contact, _ = follower_contact._step(surfaces, search, {}, friction=(state,dt,trial),
+                                                split=split,opening_areas=opening_areas)
             power = sum(s["power"] for s in surfaces.values())
             force = P.T @ sum(s["forces"] for s in surfaces.values()).ravel()
             if spin:
                 force = local(basis,force.reshape(-1,3)).ravel()
+            return current,surfaces,contact,trial,power,force
+
+        for iteration in range(1, max_iterations+1):
+            current,surfaces,contact,trial,power,force = evaluate(U,T)
             R = K @ U.ravel()-H @ (T-datum)-rhs-force
             Q = C*(T-old)/dt+L @ T-F-power
             if law:
@@ -320,18 +340,26 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                 np.add.at(Q,trace,-heat[:,None]/(4*dt))
             err = float(np.max(abs(R[free]), initial=0.))
             flux = float(max(abs(Q)))
-            if err <= tolerance_N and flux <= tolerance_W:
+            done = err <= tolerance_N and flux <= tolerance_W
+            if joint and (not done or joint.get("report")):
+                tangent = _partition_joint.matrix(K,H,A,law,records,strain() if law else None,
+                    alpha,trace,dt,U,T,rows,ids,evaluate,contact,joint)
+            if done:
                 break
-            J, G = follower_solid._tangents(contact["samples"],parts,surfaces,search,len(C))
-            if friction_tables:
-                G -= _partition_friction.tangent(contact["samples"],surfaces,search,dt,len(C))
-            dT = _sparse.factor(A+G, "thermal correction")(-Q)
-            dU = follower_solid._correction(K+P.T @ J @ P,H @ dT-R,free)
+            if joint:
+                dU,dT = _partition_joint.correct(tangent,R,Q,free)
+            else:
+                J, G = follower_solid._tangents(contact["samples"],parts,surfaces,search,len(C))
+                if friction_tables:
+                    G -= _partition_friction.tangent(contact["samples"],surfaces,search,dt,len(C))
+                dT = _sparse.factor(A+G, "thermal correction")(-Q)
+                dU = follower_solid._correction(K+P.T @ J @ P,H @ dT-R,free)
             T += relaxation*dT
             U += relaxation*dU.reshape(-1,3)
         else:
             raise ValueError(f"unresolved partition contact after {iteration} searches: {err} N, {flux} W")
         state = dict(trial,time_s=start_time+elapsed)
+        previous_position = current
         base_velocity = new_base
         if law:
             stress = [row["stress_Pa"] for row in response]
@@ -391,6 +419,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             contact=contact, state=state, trace_nodes=ids.tolist(), temperature_K=T.tolist(),
             structure=structure, registration=actual)
 
+        if joint and joint.get("report"):
+            record["jacobian"] = _partition_joint.pack(tangent,U.size)
         if load_changes:
             record.update(dt_s=dt,input_J=float(dt*F.sum()),changed=sorted(set(change)-{"time_s"}))
         if k==0:
@@ -407,3 +437,40 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                 record["skin_history"].update(rotations=orientation,previous_rotations=old_orientation,
                                               rotation_dt_s=dt)
         yield T.copy(), dt*power, structure, record, F
+
+
+def linear_response(record, *, loads_N=None, trace_W=None, prescribed_m=None):
+    """One accepted endpoint's incremental solve at fixed prior history and poses."""
+    from ._partition_joint import correct
+
+    jac = record.get("jacobian")
+    if not jac:
+        raise ValueError("request joint report on this contact step")
+    n = jac["mechanical_dofs"]
+    m = len(record["temperature_K"])
+    if n!=3*len(record["structure"]["displacement_m"]) or jac["shape"]!=[n+m]*2:
+        raise ValueError("inconsistent step and joint dimensions")
+    tangent = sparse.csr_matrix((jac["data"],jac["indices"],jac["indptr"]),shape=(n+m,n+m))
+    tangent.check_format(full_check=True)
+    if not np.all(np.isfinite(tangent.data)):
+        raise ValueError("nonfinite Jacobian")
+    fixed = record["registration"]["fixed"]
+    free = np.setdiff1d(np.arange(n),fixed)
+    def vector(values,shape,key):
+        return np.zeros(shape) if values is None else _array(values,shape,key)
+    force = vector(loads_N,(n//3,3),"loads_N").ravel()
+    power = vector(trace_W,(m,),"trace_W")
+    base = vector(prescribed_m,(n//3,3),"prescribed_m").ravel()
+    if np.any(base[free]):
+        raise ValueError("prescribe increments on fixed axes only")
+    rhs = np.r_[force,power]
+    initial = tangent[:,:n] @ base-rhs
+    u,t = correct(tangent,initial[:n],initial[n:],free)
+    u += base
+    residual = tangent @ np.r_[u,t]-rhs
+    reaction = np.zeros(n)
+    reaction[fixed] = residual[fixed]
+    return dict(displacement_m=u.reshape(-1,3).tolist(),temperature_K=t.tolist(),
+                reaction_N=reaction.reshape(-1,3).tolist(),
+                residual_N=float(np.max(abs(residual[free]),initial=0.)),
+                residual_W=float(max(abs(residual[n:]))))
