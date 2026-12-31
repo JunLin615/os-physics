@@ -189,3 +189,19 @@ class TravelPath(unittest.TestCase):
         self.assertGreater(last["seats"][1]["exit_work_J"], 0.)
         self.assertAlmostEqual(sum(out["stages"][-1]["material_work_J"]["upper"]),
                                last["seats"][1]["cumulative_slip_work_J"])
+
+    def test_rotating_shear_moments(self):
+        job = crossing()
+        job.update(project_shear=True, travel_substeps=None, stages=[{}, {}, {}],
+                   travel_m=[{}, {"cap":[.001,0]}, {"cap":[0,.001]}],
+                   yaw_rad=[{}, {}, dict(base=np.pi/2, pad=np.pi/2, cap=np.pi/2)])
+        job["thermal"]["times_s"] = [0,1,2,3]
+        job["footprints"]["cap"].update(size_m=[.02,.02], origin_m=[.01,.01])
+        row = layer_contact.solve(**job)["summary"][-1]
+        audit = row["friction_history"][1]["projection"]
+        self.assertEqual(audit["coordinates"], "current_world_xy")
+        np.testing.assert_allclose(audit["retained_N"], [0.,-8.], atol=1e-12)
+        np.testing.assert_allclose(audit["retained_first_Nm"],
+                                   [[0.,-.16], [0.,-.168]], atol=1e-12)
+        np.testing.assert_allclose(audit["error_first_Nm"], 0., atol=1e-13)
+        self.assertAlmostEqual(row["seats"][1]["slip_work_J"], 0., places=12)
