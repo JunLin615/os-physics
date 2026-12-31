@@ -52,3 +52,21 @@ class PulseHeat(unittest.TestCase):
         job["vibration"]["transient"]["heat"]["max_coupling"] = 1
         with self.assertRaisesRegex(RuntimeError, "pulse heat unresolved"):
             run(job, "import_contact")
+
+    def test_heater_clocks(self):
+        job = examples.load("analysis/mount_supports")
+        heat = job["vibration"]["transient"]["heat"]
+        heat["heaters"] = [
+            dict(face=["hot", "mount"], times_s=[3e-6, 9e-6], increment_W=[-1]),
+            dict(face=["cold", "mount"], times_s=[2e-6, 10e-6, 14e-6], increment_W=[2, 3])]
+        report = run(job, "import_contact")["vibration"]
+        rows = report["transient"]
+        self.assertEqual(len(rows), 15)
+        ledger = report["pulse_heat"]
+        np.testing.assert_allclose(ledger["heater_increment_J"], [-6e-6, 28e-6])
+        self.assertAlmostEqual(ledger["input_J"]-ledger["friction_J"], 42e-6, places=15)
+        self.assertAlmostEqual(ledger["stored_J"], ledger["input_J"], places=12)
+        self.assertEqual(rows[1]["heat"]["heater_increment_W"], [0., 0.])
+        self.assertEqual(rows[2]["heat"]["heater_increment_W"], [0., 2.])
+        self.assertEqual(rows[3]["heat"]["heater_increment_W"], [-1., 2.])
+        self.assertEqual(rows[-1]["heat"]["heater_increment_W"], [0., 0.])

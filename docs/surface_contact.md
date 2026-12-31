@@ -4100,6 +4100,31 @@ steps before interpreting heat or force peaks.
 合成 20 微秒内，1 W 外热源输入 20 微焦，摩擦另增约 0.470 微焦。
 步末法可能漏掉开离前滑动，未计阻尼热或重新追光，热量和力峰需缩步复核。
 
+#### Switching heaters during vibration / 振动期间切换加热
+
+```python
+from os_physics import examples
+from os_physics.project import run
+
+job = examples.load("analysis/mount_supports")
+job["vibration"]["transient"]["heat"]["heaters"] = [
+    dict(face=["hot", "mount"], times_s=[3e-6, 9e-6], increment_W=[-1]),
+    dict(face=["cold", "mount"], times_s=[2e-6, 10e-6, 14e-6], increment_W=[2, 3])]
+print(run(job, "import_contact")["vibration"]["pulse_heat"])
+```
+
+Each face receives a signed uniform power increment (total W per interval,
+zero outside) over its own increasing mechanical times_s. Switches insert
+new mechanical and thermal steps. The synthetic example turns off the
+held 1 W heater for 6 µs and adds 28 µJ on the other side. The resulting
+42 µJ plus friction enters input_J. Compare against stored_J and rejected_J.
+Changes in time grid also affect the dynamic response.
+
+各面按各自递增的机械时刻切换，逐段给有符号总功率增量，面内均布，
+区间外增量为零。切换点插入热与力两场求解。合成例暂停原 1 W 热源
+6 微秒，另一面增加 28 微焦。input_J 共计 42 微焦加摩擦热，另见
+储热与排热分项。时间网格变化也影响动力响应。
+
 ## Local coating response / 局部膜系响应
 
 ```sh
