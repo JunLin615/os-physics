@@ -5,6 +5,7 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "raw_motion": "raw_motion",
     "specimen_motion": "specimen_motion",
     "bracket_frontier": "frontier",
     "beam_face": "beam_face",

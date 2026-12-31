@@ -90,3 +90,29 @@ class Holdout(unittest.TestCase):
         self.assertIsNone(result["rmse_m"])
         self.assertEqual(result["folds"]["a"]["excluded_runs"],["c1"])
         self.assertEqual(result["folds"]["c"]["paired"],0)
+
+    def test_raw_motion(self):
+        from os_physics import examples
+        r = examples.solve("analysis/raw_motion")
+        a = r["converted"]["a"]
+        np.testing.assert_allclose(a["motion_m"], [[.5,1e-6],[1,2e-6],[2,4e-6]])
+        for row in a["registration"]:
+            np.testing.assert_allclose(row["check_error_m"], [0,0,1e-6], atol=1e-14)
+            self.assertLess(row["fit_rms_m"],1e-14)
+        self.assertAlmostEqual(r["rmse_m"]*1e6,np.sqrt(1.75))
+
+    def test_tracker_missing_and_epoch(self):
+        from os_physics import examples, metrology
+        raw = examples.load("analysis/raw_motion")["runs"]["a"]
+        tracker = raw["tracker"]
+        tracker["samples"][1] = None
+        tracker["ticks"] = [10**18+i for i in [1,2,3]]
+        tracker["sync"] = [[10**18,0],[10**18+3,3]]
+        row = metrology.register(raw,[1,0,0])
+        self.assertEqual(row["motion_m"][1],[2.,None])
+        tracker["samples"][0]["marks"] = [[0,0,0],[1,0,0],[2,0,0]]
+        with self.assertRaisesRegex(ValueError,"noncollinear"):
+            metrology.register(raw,[1,0,0])
+        tracker["ticks"][-1] += 1
+        with self.assertRaisesRegex(ValueError,"bracketed"):
+            metrology.register(raw,[1,0,0])
