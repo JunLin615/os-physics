@@ -2968,3 +2968,49 @@ individual budgets even if totals/imbalance_J is small.
 净储能变化单列 intervening_J，其中也可能含外部误差。总账闭合不能替代
 逐步核验。另一个合成算例用约 24 nL 的实际切量检查磨损与重搜，详见
 [材料和磨损说明](docs/follower_solid.md)。
+
+### Solve between two edits / 两次改形之间求解
+
+```python
+from os_physics import examples, project
+job = examples.load("analysis/partition_history")
+advance = dict(source="synthetic",substeps=4,conductivity_W_mK=dict(A=1,B=3),
+    interfaces=[dict(sides=[["bar","A"],["bar","B"]],W_m2K=2)],
+    material={m:dict(E_Pa=1e8,nu=.25,alpha_per_K=1e-5) for m in "AB"},
+    cell_power_W=[1,0],fixed=[0,1,2,4,5,8])
+job["edits"][1]["advance"] = advance
+r = project.run(job,"partition_history")
+step = r["history"][1]["interval"]
+print(step["materials"],step["interfaces"],r["totals"])
+```
+
+Instead of solved, specify advance on a later edit. This acts on the
+previous rebuilt mesh over the difference in edit times. Recheck all
+indices on that mesh. Give power in W per tetrahedron, loads_N in N per
+global xyz node, and fixed as global xyz DOFs. Substeps hold forces and
+heating constant. Exterior boundaries are insulated. Each distinct pair
+of touching [body,material] labels across a conforming face needs exactly
+one interface in W/(m² K), including zero for insulation. Changing a
+label pair without revisiting the interfaces fails the solve. The order
+of sides in the result follows the cells, independently of input order.
+
+Lumped P1 heat capacity, isotropic conduction and a consistent triangular
+contact operator advance independent temperatures by backward Euler.
+At the end solve P1 static equilibrium using each cell's mean thermal
+strain. Displacement is continuous on shared nodes, including across
+different bodies. Use bonded meshes only. Imported displacement remains
+in the edit history. It is superseded by static equilibrium, with no
+velocity, stored preload memory or sliding at this internal interface.
+Inspect interval.materials and interval.interfaces in each receiving
+history entry before interpreting totals. In this synthetic example A
+stores 3.442245 J, including 2.442245 J received from B and 1 J external
+heat. Check time and mesh sensitivity separately.
+
+第二次及以后可用 advance 替代 solved。索引均按上次新网格填写，时间取
+两次改形之差。每个四面体给总功率 W，节点力为全局 xyz 牛顿，固定约束为
+全局自由度编号。外表绝热。共面相邻单元的不同 [体,材料] 组合各报一次
+热导 W/(m² K)，绝热也要显式填零，左右按实际输出顺序判读。恒载下分等步
+后向欧拉解集总热容和各向同性导热，三角面一致积分，保留两侧独立温度。
+末态按单元均温重解静力平衡，共节点位移连续，跨体也按粘结处理。历史保留
+投影位移，静力更新不延续速度或预载记忆，内界面不滑移。合成例 A 区外加
+1 J，B 区向 A 区传 2.442245 J。查各材热账与界面方向，另验网格和时间步。
