@@ -237,7 +237,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
             raise ValueError("choose a rebuilt mesh or wear retreat")
         if "retreat" in step:
             from . import _partition_wear
-            retreat = _partition_wear.retreat(reference,step["retreat"],interval)
+            retreat = _partition_wear.retreat(reference,step["retreat"],interval,surfaces)
             rebuilt = retreat["rebuilt"]
         else:
             rebuilt = step["rebuilt"]
@@ -259,7 +259,13 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
             _partition_wear.audit(result,retreat)
             result["retreat"] = retreat
         if surfaces is not None:
-            result["surfaces"] = partition_surfaces.trace(reference,rebuilt,surfaces,step)
+            from ._partition_facets import measure
+            result["surfaces"] = partition_surfaces.trace(reference,rebuilt,surfaces,step,result.get("retreat"))
+            measure(rebuilt,result["fields"],result["surfaces"])
+            if interval and "skin_history" in interval and "surface_loads" in step["advance"]:
+                columns = {r["pair"][0]:r["columns"] for r in result["surfaces"].values() if "columns" in r}
+                if columns:
+                    interval["skin_history"]["columns"] = columns
             rebuilt = partition_surfaces.attach(rebuilt,result["surfaces"])
         change = result["totals"]["before_J"]-previous["totals"]["after_J"] if previous is not None else 0.
         history.append(dict(result,time_s=t,intervening_J=change,
