@@ -278,8 +278,69 @@ def _align(layer, ports, branches, flow_times_s):
                                        stage_index=(np.searchsorted(stage, times[1:])-1).tolist())
 
 
+def _tanks(specs, ports, count):
+    if not isinstance(specs, dict):
+        raise ValueError("give return_tanks keyed by closed gauge port")
+    tanks = {}
+    for name, spec in specs.items():
+        if name not in ports or "temperature_K" in ports[name]:
+            raise ValueError("connect each return tank at a closed gauge port")
+        if not isinstance(spec, dict) or set(spec) not in (
+                {"capacity_J_K", "initial_K"},
+                {"capacity_J_K", "initial_K", "bath_K", "conductance_W_K"}):
+            raise ValueError("give tank capacity_J_K, initial_K and optional bath_K with conductance_W_K")
+        def scalar(key, default=None):
+            return _schedule(spec.get(key, default), None, key)[0]
+        initial = scalar("initial_K")
+        ua = scalar("conductance_W_K") if "bath_K" in spec else 0.
+        tanks[name] = (scalar("capacity_J_K"), initial, ua, scalar("bath_K", initial),
+                       np.full(count, initial, float))
+    return tanks
+
+
+def _feed_tanks(tanks, streams):
+    # Break the thermal loop at the tank only. Keep the hydraulic gauge and
+    # its closed-component continuity constraint in solve().
+    for stream in streams:
+        for side, node in enumerate(stream["junctions"]):
+            if node in tanks:
+                stream["junctions"][side] = None
+                for j, reverse in enumerate(stream["reverse"]):
+                    if side == int(reverse):
+                        stream["inlet_K"][j] = float(tanks[node][-1][j])
+
+
+def _tank_history(name, tank, network, rows, steps):
+    capacity, initial, ua, bath, supply = tank
+    records = []
+    old = previous_target = initial
+    for j, (row, dt) in enumerate(zip(rows, steps)):
+        returning = []
+        for branch, stream in zip(network, row["coolant_streams"]):
+            downstream = branch["a" if stream.get("reverse") else "b"]
+            if downstream == name and stream["capacity_rate_W_K"]:
+                returning.append((stream["capacity_rate_W_K"], stream["outlet_K"]))
+        rate = fsum(w for w, _ in returning)
+        enthalpy = fsum(w*t for w, t in returning)
+        target = (capacity*previous_target + dt*(enthalpy+ua*bath))/(capacity+dt*(rate+ua))
+        # Report the temperature actually used by the wall solve. Any remaining
+        # fixed-point mismatch stays visible in the discrete energy ledger.
+        t = float(supply[j])
+        storage = capacity*(t-old)
+        cooling = dt*ua*(t-bath)
+        gain = dt*fsum(w*(temp-t) for w, temp in returning)
+        records.append(dict(supply_K=t, target_K=float(target),
+                            return_K=enthalpy/rate if rate else None,
+                            capacity_rate_W_K=rate, storage_J=storage,
+                            bath_out_J=float(cooling), return_gain_J=float(gain),
+                            imbalance_J=float(gain-cooling-storage)))
+        old, previous_target = t, target
+    return records
+
+
 def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
-           max_iterations=30, relaxation=1., initial_flow_m3_s=None, flow_times_s=None):
+           max_iterations=30, relaxation=1., initial_flow_m3_s=None, flow_times_s=None,
+           return_tanks=None):
     """Iterate the complete wall history against branch temperature tables."""
     from . import layer_contact
 
@@ -290,9 +351,12 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
     timing = {}
     if "coolant_times_s" in layer:
         raise ValueError("set flow_times_s on couple instead of coolant_times_s")
+    if return_tanks and flow_times_s is None and layer.get("travel_m") is not None:
+        flow_times_s = layer["thermal"]["times_s"]
     if flow_times_s is not None:
         layer, ports, branches, timing = _align(layer, ports, branches, flow_times_s)
     dt = np.diff(timing.get("times_s", layer["thermal"]["times_s"]))
+    tanks = _tanks({} if return_tanks is None else return_tanks, ports, len(dt))
     settings = dict(intervals=len(dt),initial_flow_m3_s=initial_flow_m3_s)
     if any(branch.get("inertance_Pa_s2_m3") for branch in branches):
         settings["dt_s"] = dt.tolist()
@@ -343,6 +407,7 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
                 reading = g[0 if sensor is None else sensor+1]
                 branch["pump"]["drive_efficiency"] = np.interp(reading, t, efficiency).tolist()
         net = solve(ports, network, heat_capacity_J_m3K, **settings)
+        _feed_tanks(tanks, net["coolant_streams"])
         job = dict(layer, thermal=dict(layer["thermal"], coolant_streams=net["coolant_streams"]))
         wall = layer_contact.solve(**job)
         rows = [row for row in wall["summary"] if timing or row.get("stage_fraction", 1.) == 1.]
@@ -359,13 +424,19 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
             if not np.all((t[0] <= m) & (m <= t[-1])):
                 raise ValueError("branch outlet or segment outside temperature_K table")
             measured.append(m)
-        residuals.append(float(max(np.max(abs(m-g)) for m, g in zip(measured, guess))))
+        histories = {name: _tank_history(name, tank, network, rows, dt)
+                     for name, tank in tanks.items()}
+        updates = list(zip(measured, guess))
+        for name, records in histories.items():
+            updates.append((np.array([r["target_K"] for r in records]), tanks[name][-1]))
+        residuals.append(float(max(np.max(abs(m-g)) for m, g in updates)))
         if residuals[-1] <= tolerance_K:
             return dict(hydraulic=net, layer=wall, branches=network, residuals_K=residuals,
                         evaluated_K=[g[0].tolist() for g in guess],
                         outlet_K=[m[0].tolist() for m in measured],
                         evaluated_segments_K=[g[1:].tolist() for g in guess],
-                        segment_resistance_Pa_s_m3=local, **timing)
-        for g, m in zip(guess, measured):
+                        segment_resistance_Pa_s_m3=local, **timing,
+                        **({"return_tanks": histories} if tanks else {}))
+        for m, g in updates:
             g += relaxation*(m-g)
     raise ValueError(f"unresolved hydraulic feedback, maximum mismatch {residuals[-1]} K")
