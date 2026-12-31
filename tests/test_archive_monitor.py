@@ -198,3 +198,28 @@ class Monitor(unittest.TestCase):
         self.assertEqual(mem["known"],[k for t,v,k in rows[1:]])
         self.assertIsNone(rows[2][1])
         self.assertEqual(mem["known"][-3:],[False,True,False])
+
+    def test_missing_trajectory_edges(self):
+        pair = dict(A=dict(path=self.mount),B=dict(path=self.mount))
+        for windows in ([[0,.5],[1,3],[11,12]],[[12,13],[14,15]]):
+            job = dict(self.job,windows_s=windows,trajectory="bounds",limit_rad=1,
+                       draws=[dict(probability=1,designs=pair)])
+            def run(path):
+                return archive_monitor.compare(**job,_spool=path)["draws"][0]["designs"]["A"]
+            memory,disk = run(None),run(self.path)
+            trace = memory["trajectory"]
+            rows = [json.loads(r) for r in Path(disk["trajectory"]["jsonl"]).read_text().splitlines()]
+            self.assertFalse(trace["complete"])
+            self.assertFalse(disk["trajectory"]["complete"])
+            self.assertEqual(trace["times_s"],[r["time_s"] for r in rows])
+            self.assertEqual(trace["reading_rad"],[r["reading_rad"] for r in rows])
+            self.assertEqual(trace["known"],[r["known_from_previous"] for r in rows[1:]])
+            for i in (0,-1):
+                self.assertEqual(trace["times_s"][i],windows[i][i])
+                self.assertIsNone(trace["delta_rad"][i])
+                self.assertFalse(trace["known"][i])
+            if len(windows)==3:
+                self.assertTrue(memory["exposures"][1]["complete"])
+                self.assertTrue(any(trace["known"]))
+            else:
+                self.assertEqual(trace["known"],[False])

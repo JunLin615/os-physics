@@ -313,8 +313,15 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                             if all(p["status"]=="hit" for p in planes):
                                 diff = np.subtract(planes[1]["shift_m"],planes[0]["shift_m"])
                                 angle = np.arctan2(diff,detector["baseline_m"]).tolist()
+                            if trajectory=="bounds" and "first" not in g and t>g["start_s"]:
+                                if knot_sink is None:
+                                    g["times"].insert(0,g["start_s"])
+                                    g["samples"].append(None)
+                                else:
+                                    knot_sink(g["start_s"],None,True)
+                                g["missing"] = True
                             g.setdefault("first",t)
-                            known = (g["count"]==1 or t==g.get("sample_time") or
+                            known = ((g["count"]==1 and t==g["start_s"]) or t==g.get("sample_time") or
                                      (not (disconnected and t==lo) and angle is not None
                                       and not g.get("missing")))
                             g["sample_time"] = t
@@ -342,8 +349,10 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
         rows.append(row)
     result = dict(contact=info,translation=pos,rotation=rot,exposures=rows)
     if identity_paths is not None:
-        if partition is not None or not isinstance(identity_paths,dict) or not identity_paths:
-            raise ValueError("give named physical input paths for a contact case")
+        if not isinstance(identity_paths,dict) or not identity_paths:
+            raise ValueError("give named physical input paths")
+        if partition is not None:
+            case = _monitor_sources.partition_inputs(path,info,identity_paths.values())
         witness = {}
         for name,route in identity_paths.items():
             if not isinstance(route,list) or not route:
@@ -360,19 +369,28 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                 raise ValueError(f"missing physical input {name}")
             witness[name] = dict(path=route,value=value)
         result["identity_inputs"] = witness
-    if knot_sink is not None:
+    if trajectory:
         g = gates[-1]
-        if (g.get("first")!=g["start_s"] or g["cursor"]!=g["end_s"]):
-            raise ValueError("need contact span endpoints")
-        result["trajectory"] = dict(complete=not g["gap"] and not g.get("weak"))
-    elif trajectory:
-        g = gates[-1]
-        valid = (not g["gap"] and g["cursor"]==g["end_s"]
-                 and None not in g["samples"])
-        result["trajectory"] = dict(complete=valid,times_s=g["times"],reading_rad=g["samples"])
-        if (trajectory=="bounds" and g["times"] and g["times"][0]==g["start_s"]
-                and g["cursor"]==g["end_s"]):
-            result["trajectory"].update(known=g["known"],bounded=True)
+        valid = not g["gap"] and g["cursor"]==g["end_s"] and not g.get("weak",False)
+        trace = dict(complete=valid)
+        if trajectory=="bounds":
+            # Explicit null endpoints preserve the requested span even when
+            # the clocks have no simultaneous coverage at all.
+            absent = "first" not in g
+            for t in ([g["start_s"]] if absent else [])+(
+                    [g["end_s"]] if g["cursor"]!=g["end_s"] else []):
+                if knot_sink is not None:
+                    knot_sink(t,None,t==g["start_s"])
+                else:
+                    if g["samples"]:
+                        g["known"].append(False)
+                    g["times"].append(t)
+                    g["samples"].append(None)
+            if knot_sink is None:
+                trace.update(known=g["known"],bounded=True)
+        if knot_sink is None:
+            trace.update(times_s=g["times"],reading_rad=g["samples"])
+        result["trajectory"] = trace
     if observed is not None:
         result["validation"] = _check(rows,observed,detector)
     return result

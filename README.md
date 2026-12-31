@@ -4519,3 +4519,27 @@ a paraxial approximation. Check grid size, pitch and subcells independently.
 配准，有限遮挡按裁剪区域算，未返回的光不加热遮挡物。间隙功差含
 截光及离散误差。仅近轴薄片模型，非实测。与 facet_paths 的几何
 分支分别求解，后者的路径截断仍见 #2860。
+
+### Preserve missing ends of a mounting history / 保留轨迹首尾缺测
+
+~~~sh
+python benchmarks/archive_monitor.py study121
+jq '.windows_s=[[-2,0]]+.windows_s+[[601,605]]|.reference_index=1|.trajectory="bounds"' study121/study.json > clocks.json
+python -m os_physics.archive_monitor clocks.json > clocks.out
+~~~
+
+For contact and partition archives, bounds now include the whole requested
+span in memory and on disk. Null end readings enclose unknown intervals,
+even when there is no common time. Keep an independently valid reference
+exposure or absolute target. Include these extra knots in discrepancy
+coefficients. Partition identity_paths can address the original case or
+explicit edit rows, e.g. {"capacity":["capacity_J_m3K"],"end":["edits",2,"time_s"]}.
+The latter verifies the full journal plan. Select physically corresponding
+properties on each level. Indices and paths must agree across levels.
+
+接触、改形存档首尾缺测用空读数标记，保留完整未知时段，不外推。
+例中第 1 号窗作基准，从 −2 到 605 秒。逐点系数须含缺测端点。
+可从改形日志的初始输入或指定编辑抽取物性、时刻跨层核对，仍需
+自行确认未选属性、测区和材料的对应关系。
+
+[Cut history · 切削](docs/geo121.md) · [Stage memory · 台体历史](docs/dyn121.md) · [Tank transport · 罐间输运](docs/flow121.md)
