@@ -89,6 +89,12 @@ def _split(case, bindings, old_u, refine_edges):
     if children:
         raise ValueError("unbound wear facets")
     mesh.update(tetrahedra=cells, material_ids=materials)
+    return _fixtures(case, bindings, faces, displacement)
+
+
+def _fixtures(case, bindings, faces, displacement):
+    mesh, heat, meta = case["structure"], case["thermal"], case["metadata"]
+    cells, materials = mesh["tetrahedra"], mesh["material_ids"]
     restraints = {}
     case["foundations"] = []
     for fixture in bindings["fixtures"]:
@@ -113,7 +119,57 @@ def _split(case, bindings, old_u, refine_edges):
     return faces, restraints, displacement
 
 
-def resume(stage, times, stages, travel, rate, tolerance, yaw, refine_edges):
+def _replace(case, bindings, old_u, replacements, tolerance):
+    from . import rebuild_p1
+
+    mesh, heat, meta = case["structure"], case["thermal"], case["metadata"]
+    ranges = meta.pop("layer_nodes")
+    names = sorted(ranges,key=ranges.get)
+    if not isinstance(replacements,dict) or not replacements or set(replacements)-set(names):
+        raise ValueError("give replacement meshes keyed by layer")
+    if any(heat["nodal_power_W"]):
+        raise ValueError("replace nodal power with named stage heaters before remeshing")
+    labels = meta["material_names"]
+    cv = dict(zip(labels,heat["capacity_J_m3K"],strict=True))
+    xyz, cells, materials, temp, disp = [], [], [], [], []
+    faces, layers, audit = {}, {}, {}
+    original = np.asarray(mesh["tetrahedra"])
+    for name in names:
+        a,b = ranges[name]
+        mask = (original[:,0]>=a) & (original[:,0]<b)
+        groups = {"/".join(map(str,key[1:])):(tuple(key),tri)
+                  for key,tri in bindings["faces"] if key[0]==name}
+        old = dict(frame=mesh["frame"], nodes_m=mesh["nodes_m"][a:b],
+                   tetrahedra=(original[mask]-a).tolist(),
+                   cell_regions=[labels[i] for i in np.asarray(mesh["material_ids"])[mask]],
+                   faces={k:(np.asarray(tri)-a).tolist() for k,(_,tri) in groups.items()})
+        new = replacements.get(name,old)
+        if name in replacements:
+            row = rebuild_p1.solve(reference=old,rebuilt=new,temperature_K=heat["initial_K"][a:b],
+                                   displacement_m=old_u[a:b],capacity_J_m3K=cv,
+                                   reference_K=heat["reference_K"],coverage_rtol=tolerance)
+            audit[name] = row
+            temp.extend(row["initial_K"])
+            disp.extend(row["displacement_m"])
+        else:
+            temp.extend(heat["initial_K"][a:b])
+            disp.extend(old_u[a:b])
+        start = len(xyz)
+        xyz.extend(np.asarray(new["nodes_m"],float).tolist())
+        layers[name] = list(range(start,len(xyz)))
+        cells.extend((np.asarray(new["tetrahedra"],int)+start).tolist())
+        materials.extend(labels.index(v) for v in new["cell_regions"])
+        for label,tri in new["faces"].items():
+            faces[groups[label][0]] = (np.asarray(tri,int)+start).tolist()
+    for patch,lower,upper in zip(case["patches"],names[:-1],names[1:],strict=True):
+        patch.update(faces=faces[upper,"z-"],other=faces[lower,"z+"])
+    meta.update(layer_node_ids=layers,rebuild=audit)
+    mesh.update(nodes_m=xyz,tetrahedra=cells,material_ids=materials)
+    heat.update(initial_K=temp,nodal_power_W=[0.]*len(xyz),fixed_K={})
+    return _fixtures(case,bindings,faces,disp)
+
+
+def resume(stage, times, stages, travel, rate, tolerance, yaw, refine_edges, meshes):
     bindings = stage.get("wear_bindings")
     if bindings is None:
         raise ValueError("rerun with wear_m3_J to record named wear bindings")
@@ -138,8 +194,12 @@ def resume(stage, times, stages, travel, rate, tolerance, yaw, refine_edges):
         raise ValueError("worn_path requires fixture baths without cavities or Robin faces")
     previous = deepcopy(stage["result"])
     row = previous["history"][0]
-    faces, restraints, row["structure"]["displacement_m"] = _split(
-        template, bindings, row["structure"]["displacement_m"], refine_edges)
+    if meshes is not None and refine_edges:
+        raise ValueError("choose meshes or refine_edges")
+    args = template, bindings, row["structure"]["displacement_m"]
+    replacement = (_split(*args, refine_edges) if meshes is None
+                   else _replace(*args, meshes, tolerance))
+    faces, restraints, row["structure"]["displacement_m"] = replacement
     layers = template["metadata"]["layer_node_ids"]
     names = list(layers)
     saved = {n:bindings["footprints"][n].get("yaw",0.) for n in names}

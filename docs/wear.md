@@ -271,3 +271,5 @@ wear_bindings.off_seat。多边形按上体材料轴、相对中心给米坐标�
 worn_path 一次重建，仍有边界采样差。test_restart_off_seat 用合成零磨损
 隔离续算影响，离场一秒后存档，再经一秒重入，网格分边且共同转过 90°，
 剪力从 −32 N 沿 x 变为 −16 N 沿 y，累计松弛损失 2.4 µJ。
+
+[Replace P1 solids on restart / 续算时替换一次实体网格](rebuild_p1.md)

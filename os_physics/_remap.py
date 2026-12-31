@@ -30,7 +30,7 @@ def _invert(linear, quadratic, energy):
     return 2*energy/(linear+np.sqrt(disc))
 
 
-def project(old, new, initial, capacity, reference, tolerance, law=None, bearings=()):
+def project(old, new, initial, capacity, reference, tolerance, law=None, bearings=(), *, displacement=None):
     src, left, dv = _cells(old)
     dst, right, volume = _cells(new)
     n = len(new["nodes_m"])
@@ -69,6 +69,9 @@ def project(old, new, initial, capacity, reference, tolerance, law=None, bearing
     before = sum(v*fields[k][ids].mean() for v, k, ids in zip(dv, old["cell_regions"], src))
     energy, mass, slope = np.zeros((3, n))
     ledger = []
+    if displacement is not None:
+        used = np.zeros_like(dv)
+        mapped = np.full((n, 3), np.nan)
     for ids, tet, region, size in zip(dst, right, new["cell_regions"], volume):
         temp = fields[region]
         center = (tet.min(axis=0)+tet.max(axis=0))/2
@@ -86,10 +89,14 @@ def project(old, new, initial, capacity, reference, tolerance, law=None, bearing
             basis = planes(left[i])
             v, moment = _integrate([target, basis])
             covered += v*np.prod(span)
+            if displacement is not None:
+                used[i] += v*np.prod(span)
             total += temp[src[i]] @ basis @ np.r_[moment, v]*np.prod(span)
             w = np.column_stack(((tet-center)/span, np.ones(4))) @ basis.T
             hit = w.min(axis=1) >= -1e-10
             guess[hit] = w[hit] @ temp[src[i]]
+            if displacement is not None:
+                mapped[ids[hit]] = w[hit] @ displacement[src[i]]
         if abs(covered/size-1) > tolerance or not np.isfinite(guess).all():
             raise ValueError("incomplete local P1 coverage")
         # Shift the interpolant to the exact cell mean. Limit deviations to
@@ -130,7 +137,14 @@ def project(old, new, initial, capacity, reference, tolerance, law=None, bearing
                  for v, ids, k in zip(volume, dst, new["cell_regions"])]
     if abs(after-before) > max(tolerance, 1e-12)*float(mass.sum())*max(1., max(abs(values))):
         raise ValueError("transfer failed energy check")
-    return dict(initial_K=result.tolist(), before_J=before, after_J=after,
+    extra = {}
+    if displacement is not None:
+        error = np.max(abs(used/dv-1))
+        if not error <= tolerance or not np.isfinite(mapped).all():
+            raise ValueError("incomplete source P1 coverage")
+        extra = dict(displacement_m=mapped.tolist(), source_max_relative_error=float(error),
+                     source_volume_m3=float(dv.sum()), target_volume_m3=float(volume.sum()))
+    return dict(**extra, initial_K=result.tolist(), before_J=before, after_J=after,
                 difference_J=after-before, intersection_J=ledger,
                 assembled_J=assembled, tie_before_J=float(tie_before),
                 tie_after_J=float(tie_mass @ change))

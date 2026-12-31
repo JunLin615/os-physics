@@ -1004,10 +1004,10 @@ def worn_case(stage, duration_s, *, refine=False, coverage_rtol=1e-8):
 
 
 def worn_path(stage, *, times_s, stages, travel_m=None, reentry_rate_per_s=None,
-              coverage_rtol=1e-8, yaw_rad=None, refine_edges=False):
+              coverage_rtol=1e-8, yaw_rad=None, refine_edges=False, meshes=None):
     """Recede once, refine both seat surfaces and resume with new loads, shifts and turns."""
     from ._wear_path import resume
-    return resume(stage, times_s, stages, travel_m, reentry_rate_per_s, coverage_rtol, yaw_rad, refine_edges)
+    return resume(stage, times_s, stages, travel_m, reentry_rate_per_s, coverage_rtol, yaw_rad, refine_edges, meshes)
 
 
 def wear_study(continuation, *, seed=None, stage=None):
