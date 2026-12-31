@@ -129,8 +129,64 @@ def trace(observation, index, origins_m, directions, power_W, absorptance, *,
                 return_heat=heat, balance_error_W=float(watts.sum()-escaped-reflected-heat["mapped_W"]))
 
 
+def trace_path(observations, observation, index, bundle, path, *, backend="physics", tolerance_m=1e-9):
+    """Trace a prescribed sequence of opaque mirrors ending on a black detector."""
+    if not isinstance(path, list) or not path:
+        raise ValueError("end path with a detector")
+    names = [observation]
+    for k, item in enumerate(path):
+        key = "responsivity_A_W" if k == len(path)-1 else "absorptance"
+        if (not isinstance(item, dict) or set(item) != {"observation", key}
+                or not isinstance(item["observation"], str) or item["observation"] not in observations
+                or type(item[key]) not in (int, float) or not 0 <= item[key] < np.inf
+                or (key == "absorptance" and item[key] > 1)):
+            raise ValueError(f"path needs a named observation and valid {key}")
+        name = item["observation"]
+        if observations[name]["face"] == observations[names[-1]]["face"]:
+            raise ValueError("separate consecutive path surfaces")
+        names.append(name)
+
+    current = bundle
+    ids = list(range(len(bundle["power_W"])))
+    hops = []
+    missed = absorbed = detected = 0.
+    centroid = None
+    for k, name in enumerate(names):
+        face = observations[name]
+        hop = trace(face, index, **current, backend=backend, tolerance_m=tolerance_m)
+        if hops and (face["frame"] != observations[observation]["frame"]
+                     or hop["time_s"] != hops[0]["time_s"]):
+            raise ValueError("align optical path frames and times")
+        hop.update(observation=name, nodes=face["nodes"], missed=[ids[i] for i in hop["missed"]])
+        hops.append(hop)
+        missed += hop["missed_W"]
+        for hit in hop["hits"]:
+            hit["ray"] = ids[hit["ray"]]
+        power = hop["return_heat"]["mapped_W"]
+        if k == len(path):
+            detected = power
+            if detected:
+                centroid = np.average([h["point_m"] for h in hop["hits"]], axis=0,
+                                      weights=[h["absorbed_W"] for h in hop["hits"]]).tolist()
+            break
+        absorbed += power
+        reflected = [h for h in hop["hits"] if h["reflected_W"] > 0]
+        if not reflected:
+            break
+        ids = [h["ray"] for h in reflected]
+        current = dict(origins_m=[h["point_m"] for h in reflected],
+                       directions=[h["reflected_direction"] for h in reflected],
+                       power_W=[h["reflected_W"] for h in reflected],
+                       absorptance=path[k].get("absorptance", 1.))
+    incident = hops[0]["incident_W"]
+    return dict(index=index, time_s=hops[0]["time_s"], hops=hops, incident_W=incident,
+                missed_W=missed, mirror_absorbed_W=absorbed, detected_W=detected,
+                current_A=detected*path[-1]["responsivity_A_W"], centroid_m=centroid,
+                balance_error_W=incident-missed-absorbed-detected)
+
+
 def couple(case, surfaces, observations, *, packet, pick, observation, source, frame,
-           schedule, tolerance_W, max_iterations=20, tolerance_m=1e-9, backend="physics"):
+           schedule, tolerance_W, max_iterations=20, tolerance_m=1e-9, backend="physics", path=None):
     """Re-solve the complete contact path from the same initial state after each update."""
     if (frame != case["structure"]["frame"] or not isinstance(source, str) or not source.strip()
             or observation not in (observations or {}) or "times_s" not in case.get("thermal", {})
@@ -148,7 +204,9 @@ def couple(case, surfaces, observations, *, packet, pick, observation, source, f
         for step, power in zip(case["steps"], baseline+applied):
             step["extra_power_W"] = power.tolist()
         result = model(case)
-        optic = observe(xyz, surfaces, result, {observation: observations[observation]})[observation]
+        fields = observe(xyz, surfaces, result, observations if path is not None
+                         else {observation: observations[observation]})
+        optic = fields[observation]
         if iteration == 0:
             registration = register(packet, pick, optic, tolerance_m)
         target = np.zeros_like(applied)
@@ -156,14 +214,28 @@ def couple(case, surfaces, observations, *, packet, pick, observation, source, f
         for i, bundle in enumerate(schedule):
             if bundle is None:
                 continue
-            audit = trace(optic, i, **bundle, backend=backend, tolerance_m=tolerance_m)
-            target[i, optic["nodes"]] = audit["return_heat"]["nodal_power_W"]
+            if path is None:
+                audit = trace(optic, i, **bundle, backend=backend, tolerance_m=tolerance_m)
+                nodes = optic["nodes"]
+                target[i, nodes] = audit["return_heat"]["nodal_power_W"]
+            else:
+                audit = trace_path(fields, observation, i, bundle, path,
+                                   backend=backend, tolerance_m=tolerance_m)
+                for hop in audit["hops"]:
+                    target[i, hop["nodes"]] += hop["return_heat"]["nodal_power_W"]
+                nodes = slice(None)
+                audit["charge_C"] = float(audit["current_A"]*dt[i])
             audit.update(applied_W=float(applied[i].sum()), applied_J=float(dt[i]*applied[i].sum()),
-                         applied_nodal_W=applied[i, optic["nodes"]].tolist())
+                         applied_nodal_W=applied[i, nodes].tolist())
             records.append(audit)
         residuals.append(float(np.abs(applied-target).sum(axis=1).max()))
         if iteration and residuals[-1] <= tolerance_W:
-            return result, dict(source=source, registration=registration, backend=backend,
+            integrated = {}
+            if path is not None:
+                integrated.update(path=path, charge_C=sum(r["charge_C"] for r in records))
+                for key in ("incident", "missed", "mirror_absorbed", "detected", "balance_error"):
+                    integrated[key+"_J"] = sum(float(dt[r["index"]])*r[key+"_W"] for r in records)
+            return result, dict(source=source, registration=registration, backend=backend, **integrated,
                                 optics_version=version("os-optics") if backend == "optics" else None,
                                 stages=records, residuals_W=residuals, tolerance_W=tolerance_W,
                                 applied_J=sum(r["applied_J"] for r in records))
