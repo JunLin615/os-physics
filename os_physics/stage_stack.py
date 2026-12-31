@@ -82,7 +82,70 @@ def _harmonic(drive, M, K, C, pads, readings, names, centres, offsets):
                 input_W=float(source), loss_W=float(loss), imbalance_W=float(source-loss))
 
 
-def _position(stages, travel, gravity, probes, sight, harmonic):
+def _history(history, M, K, C, pads, readings, names, centres, travel, frame, F):
+    """Integrate linearly interpolated floor motion per interval, including dashpots."""
+    from scipy.linalg import expm
+
+    _spec(history, {"times_s", "floor_m"}, {"restart"}, "history")
+    times = history["times_s"]
+    if not isinstance(times, list) or len(times) < 2:
+        raise ValueError("provide two or more times_s")
+    t = _numbers(times, (len(times),), "times_s")
+    if (np.diff(t) <= 0).any():
+        raise ValueError("times_s must increase")
+    floor = history["floor_m"]
+    keys = {key for i, key, *_ in pads if i == 0}
+    if not isinstance(floor, dict) or set(floor) != keys:
+        raise ValueError("history floor_m must cover all first-stage pads")
+    base = {key: _numbers(v, (len(t), 3), "floor_m") for key, v in floor.items()}
+    size = len(M)
+    # Augment with the generalized forcing and its slope. Both reset at
+    # velocity corners, where physical translation and velocity are continuous.
+    A = np.zeros((4*size, 4*size))
+    A[:size, size:2*size] = np.eye(size)
+    A[size:2*size, :3*size] = np.linalg.solve(M, np.hstack((-K, -C, np.eye(size))))
+    A[2*size:3*size, 3*size:] = np.eye(size)
+    elastic = np.zeros((len(t), size))
+    viscous = np.zeros_like(elastic)
+    for i, key, p, J, k, c in pads:
+        if not i:
+            elastic += (base[key]*k) @ J
+            viscous += (base[key]*c) @ J
+
+    def boundary(index):
+        return dict(frame=frame, order=names, centres_m=np.array(centres).tolist(),
+                    travel_m=travel.tolist(), time_s=float(t[index]),
+                    floor_m={key: v[index].tolist() for key, v in base.items()},
+                    M=M.tolist(), K=K.tolist(), C=C.tolist(), F=F.tolist(),
+                    mounts={key: [p.tolist(), k.tolist(), c.tolist()]
+                            for i, key, p, J, k, c in pads if i == 0})
+
+    state = np.zeros(2*size)
+    if "restart" in history:
+        saved = history["restart"]
+        _spec(saved, {"boundary", "state"}, set(), "restart")
+        if saved["boundary"] != boundary(0):
+            raise ValueError("restart mismatch in clock, supports or stack configuration")
+        state = _numbers(saved["state"], (2*size,), "restart state")
+
+    def sample(index):
+        return dict(time_s=float(t[index]), **readings(state[:size]),
+                    velocity_m_rad_s=state[size:].reshape(-1, 6).tolist())
+
+    rows = [sample(0)]
+    previous_step = None
+    for j, h in enumerate(np.diff(t)):
+        if h != previous_step:
+            propagate = expm(h*A)[:2*size]
+            previous_step = h
+        force = elastic[j] + (viscous[j+1]-viscous[j])/h
+        slope = (elastic[j+1]-elastic[j])/h
+        state = propagate @ np.concatenate((state, force, slope))
+        rows.append(sample(j+1))
+    return dict(samples=rows, restart=dict(boundary=boundary(-1), state=state.tolist()))
+
+
+def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
     n = len(stages)
     travel = _numbers(travel, (n,), "travel_m")
     offsets = [np.zeros(3)]
@@ -174,21 +237,25 @@ def _position(stages, travel, gravity, probes, sight, harmonic):
     for i, key, p, J, k, c in pads:
         reactions[names[i]][key] = dict(point_m=p.tolist(), relative_m=(J @ u).tolist(),
                                         force_on_child_N=(-k*(J @ u)).tolist())
-    return dict(travel_m=travel.tolist(), centres_m=np.array(centres).tolist(),
-                points_m={key: p.tolist() for key, p in points.items()},
-                static=dict(**readings(u), pads=reactions,
-                            residual_N_Nm=(K @ u - F).reshape(n, 6).tolist()),
-                natural_Hz=(np.sqrt(frequencies)/(2*np.pi)).tolist(),
-                harmonic=[_harmonic(d, M, K, C, pads, readings, names, centres, offsets)
-                          for d in harmonic])
+    result = dict(travel_m=travel.tolist(), centres_m=np.array(centres).tolist(),
+                  points_m={key: p.tolist() for key, p in points.items()},
+                  static=dict(**readings(u), pads=reactions,
+                              residual_N_Nm=(K @ u - F).reshape(n, 6).tolist()),
+                  natural_Hz=(np.sqrt(frequencies)/(2*np.pi)).tolist(),
+                  harmonic=[_harmonic(d, M, K, C, pads, readings, names, centres, offsets)
+                            for d in harmonic])
+    if history is not None:
+        result["history"] = _history(history, M, K, C, pads, readings, names, centres, travel, frame, F)
+    return result
 
 
-def solve(*, frame, stages, travel_m, gravity_m_s2, probes, sight=None, harmonic=()):
+def solve(*, frame, stages, travel_m, gravity_m_s2, probes, sight=None, harmonic=(), history=None):
     """Compare settled positions, ordered from the grounded guide to the payload."""
     if not isinstance(stages, list) or not stages or not isinstance(probes, dict):
         raise ValueError("provide ordered stages and named probes")
     if not isinstance(travel_m, list) or not travel_m:
         raise ValueError("travel_m needs one or more rows")
     gravity = _numbers(gravity_m_s2, (3,), "gravity_m_s2")
-    rows = [_position(stages, row, gravity, probes, sight, harmonic) for row in travel_m]
+    rows = [_position(stages, row, gravity, probes, sight, harmonic, history, frame)
+            for row in travel_m]
     return dict(frame=_name(frame), order=[stage["name"] for stage in stages], positions=rows)

@@ -98,3 +98,52 @@ class OpticalTable(unittest.TestCase):
         self.job["harmonic"][0]["frequency_Hz"] = np.sqrt(120000/120)/(2*np.pi)
         with self.assertRaisesRegex(ValueError, "resonance"):
             solve(self.job)
+
+
+class TablePulse(unittest.TestCase):
+    def setUp(self):
+        self.job = examples.load("table_pulse")
+
+    def test_undamped_uniform_ramp(self):
+        t = np.array([0., .003, .01, .07, .09])
+        for pad in self.job["stages"][0]["pads"].values():
+            del pad["damping_Ns_m"]
+        v = 1e-4
+        history = self.job["history"]
+        history["times_s"] = t.tolist()
+        for key in history["floor_m"]:
+            history["floor_m"][key] = [[0, 0, v*x] for x in t]
+        w = np.sqrt(120000/120)
+        for x, row in zip(t, solve(self.job)["positions"][0]["history"]["samples"]):
+            self.assertAlmostEqual(row["pose_m_rad"][0][2], v*(x-np.sin(w*x)/w), places=16)
+            self.assertAlmostEqual(row["velocity_m_rad_s"][0][2], v*(1-np.cos(w*x)), places=15)
+            np.testing.assert_allclose(row["sight_rotation_rad"], 0, atol=1e-18)
+
+    def test_rejoin_at_corner(self):
+        import json
+
+        full = solve(self.job)["positions"][0]["history"]
+        original = self.job["history"]
+
+        def segment(s):
+            return dict(times_s=original["times_s"][s],
+                        floor_m={key: v[s] for key, v in original["floor_m"].items()})
+
+        self.job["history"] = segment(slice(0, 2))
+        first = solve(self.job)["positions"][0]["history"]
+        self.job["history"] = dict(segment(slice(1, None)),
+                                   restart=json.loads(json.dumps(first["restart"])))
+        second = solve(self.job)["positions"][0]["history"]
+        self.assertEqual(full["samples"], first["samples"][:-1]+second["samples"])
+        self.assertEqual(full["restart"], second["restart"])
+        self.job["history"]["floor_m"]["SW"][0][2] = 0
+        with self.assertRaisesRegex(ValueError, "restart mismatch"):
+            solve(self.job)
+
+    def test_changed_stack(self):
+        history = self.job["history"]
+        history["restart"] = solve(self.job)["positions"][0]["history"]["restart"]
+        history["times_s"] = [.16, .17, .18, .19, .20, .21, .22]
+        self.job["stages"][0]["mass_kg"] += 1
+        with self.assertRaisesRegex(ValueError, "restart mismatch"):
+            solve(self.job)
