@@ -231,8 +231,14 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                         **_parts("tie_tension", "N", links.k*(extension > 0)*dl),
                         **_parts("pressure", "Pa", dp), **_parts("shear", "Pa", ds))
 
+        excitation = dict(harmonic)
+        stress_cells = excitation.pop("stress_cells", None)
         report["harmonic"] = _response(x, surfaces, restraints, M, K, free, springs, modes, w2,
-                                       assess, **harmonic)
+                                       assess, **excitation)
+        if stress_cells is not None:
+            from ._base_stress import mount_stress
+            mount_stress(dict(s, materials=materials), stress_cells, row["structure"]["stress_Pa"],
+                         report["harmonic"]["responses"])
     return report
 
 
