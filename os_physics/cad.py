@@ -88,9 +88,42 @@ def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
     return dict(mesh=mesh, audit=audit)
 
 
+def _pulse(case, times_s, initial_K, capacity_J_m3K, power_scale=None, snapshot_indices=None):
+    sources = case["additional_sources"]
+    for name, factors in (power_scale or {}).items():
+        if name not in sources:
+            raise ValueError(f"power_scale needs an existing powered group: {name}")
+        sources[name]["power_scale"] = factors
+    if type(initial_K) in (int, float):
+        initial_K = [initial_K]*len(case["structure"]["nodes_m"])
+    if snapshot_indices is None:
+        snapshot_indices = list(range(len(times_s)))
+    if not snapshot_indices:
+        raise ValueError("select at least one snapshot")
+    case.update(times_s=times_s, initial_K=initial_K, capacity_J_m3K=[capacity_J_m3K],
+                snapshot_indices=snapshot_indices)
+
+
+def _digest(packet):
+    encoded = json.dumps(packet, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def bind(step, packet, *, instance):
+    """Record an operator-reviewed STEP and Mech observation pair."""
+    parts = [part for part in packet["instances"] if part["id"] == instance]
+    if len(parts) != 1 or not packet.get("observation_id"):
+        raise ValueError("select one observed instance")
+    return dict(step_sha256=hashlib.sha256(Path(step).read_bytes()).hexdigest(),
+                packet_sha256=_digest(packet),
+                observation_id=packet["observation_id"], instance=instance,
+                design_id=parts[0].get("design_id"))
+
+
 def solve(step, *, geometry, source, material, fixed_axes, fixed_K, reference_K,
           conductivity_W_mK, datum, observe, power_W=None, baths=None,
-          pressure_Pa=None, traction_Pa=None, gravity_m_s2=(0, 0, 0)):
+          pressure_Pa=None, traction_Pa=None, gravity_m_s2=(0, 0, 0),
+          transient=None, binding=None):
     """Apply whole CAD group loads and return physical P1 face motion."""
     groups = geometry["groups"]
     used = (set(fixed_axes) | set(fixed_K) | set(power_W or {}) | set(baths or {})
@@ -120,16 +153,24 @@ def solve(step, *, geometry, source, material, fixed_axes, fixed_K, reference_K,
                 observe=imported["node_sets"][datum], additional_sources=sources, report_cost=True,
                 thermal_baths=[dict(faces=faces[name], **bath) for name,bath in (baths or {}).items()],
                 metadata=dict(**metadata, cad=prepared["audit"]))
+    if binding is not None:
+        if binding["step_sha256"] != prepared["audit"]["step_sha256"]:
+            raise ValueError("review changed STEP before binding")
+        case["metadata"]["binding"] = binding
+    if transient is not None:
+        _pulse(case, **transient)
     result = model(case)
+    history = [result] if transient is None else [
+        dict(row, temperature_K=result["history_K"][row["index"]]) for row in result["snapshots"]]
     frame = structure["frame"]
     surfaces = fit_faces(np.array(structure["nodes_m"]), {("body", k): v for k,v in faces.items()},
-                         dict(frame=frame, history=[result]),
+                         dict(frame=frame, history=history),
                          {k: dict(face=["body", k], datum=["body", datum]) for k in observe})
     return dict(case=case, result=result, surfaces=surfaces, faces=faces)
 
 
 def return_face(solved, group, packet, *, observation_id, instance, face,
-                tolerance_m, max_angle_deg):
+                tolerance_m, max_angle_deg, index=0):
     """Check a Mech observation in the solved frame before releasing deformation."""
     from ._instrument import sample
     from .transfer import _project
@@ -138,8 +179,14 @@ def return_face(solved, group, packet, *, observation_id, instance, face,
             or packet.get("units") != "mm" or packet.get("coordinates") != "world"
             or packet.get("winding") != "ccw_outward"):
         raise ValueError("require the selected outward world-space Mech observation in mm")
+    metadata = solved["case"]["metadata"]
+    binding = metadata.get("binding")
+    if binding is not None:
+        if (binding["instance"] != instance or binding["step_sha256"] != metadata["cad"]["step_sha256"]
+                or binding["packet_sha256"] != _digest(packet)):
+            raise ValueError("review changed observation or STEP binding")
     surface = solved["surfaces"][group]
-    mapped = sample(surface["frame"], packet, instance, face, surface, 0, tolerance_m)
+    mapped = sample(surface["frame"], packet, instance, face, surface, index, tolerance_m)
     part = next(item for item in packet["instances"] if item["id"] == instance)
     cad_nodes = np.asarray(part["vertices_mm"])/1000
     cad_faces = np.asarray(part["triangles"])[np.asarray(part["triangle_faces"]) == face]
@@ -163,7 +210,7 @@ def return_face(solved, group, packet, *, observation_id, instance, face,
     complete = not any(row["uncovered_indices"] for row in (mapped["mapping"], forward, reverse))
     if not complete:
         mapped.update(render=None, optics=None)
-    return dict(**mapped, complete=complete, frame=surface["frame"], group=group,
+    return dict(**mapped, complete=complete, binding=binding, frame=surface["frame"], group=group,
                 step_sha256=solved["case"]["metadata"]["cad"]["step_sha256"],
                 versions=packet.get("versions"), design_id=part.get("design_id"),
                 max_angle_deg=max_angle_deg, cad_centers=forward, mesh_centers=reverse)

@@ -85,3 +85,37 @@ class Step(unittest.TestCase):
         packet["observation_id"] = "other"
         with self.assertRaisesRegex(ValueError, "observation"):
             cad.return_face(out, "wall", packet, **options)
+
+    def test_pulse_return_and_binding(self):
+        import json
+        prepared = cad.prepare(self.path, groups=self.groups, size_mm=3)
+        mesh = cad.gmsh.read(**prepared["mesh"])
+        part = dict(id="probe", design_id="cylinder", vertices_mm=(1000*np.array(mesh["nodes_m"])).tolist(),
+                    triangles=mesh["faces"]["end"], triangle_faces=[0]*len(mesh["faces"]["end"]))
+        packet = dict(schema="os-mech/observation/1", observation_id="cycle",
+                      units="mm", coordinates="world", winding="ccw_outward", instances=[part])
+        binding = cad.bind(self.path, packet, instance="probe")
+        job = dict(geometry=dict(groups=self.groups, size_mm=3), source="synthetic",
+                   material=dict(E_Pa=1e10, nu=.25, alpha_per_K=1e-5),
+                   fixed_axes=dict(base=[0,1,2]), fixed_K={}, reference_K=300,
+                   conductivity_W_mK=100, datum="base", observe=["end"], power_W=dict(end=2),
+                   transient=dict(times_s=[0, .5, 1], initial_K=300, capacity_J_m3K=2e6,
+                                  power_scale=dict(end=[1, 0]), snapshot_indices=[0, 2]))
+        out = cad.solve(self.path, binding=binding, **job)
+        r = out["result"]
+        volume = prepared["audit"]["mesh_volume_m3"]
+        rise = np.average(np.subtract(r["temperature_K"], 300), weights=r["capacity_J_K"])
+        self.assertAlmostEqual(rise, 1/(2e6*volume))
+        for row, joules in zip(r["intervals"], [1, 0]):
+            self.assertAlmostEqual(row["stored_J"], joules)
+        self.assertEqual(solve(json.loads(json.dumps(out["case"]))), r)
+        args = dict(instance="probe", face=0, observation_id="cycle", tolerance_m=1e-9, max_angle_deg=5)
+        returned = cad.return_face(out, "end", packet, index=1, **args)
+        self.assertTrue(returned["complete"])
+        self.assertEqual(returned["time_s"], 1)
+        self.assertGreater(min(returned["mapping"]["temperature_K"]), 300)
+        part["design_id"] = "other"
+        with self.assertRaisesRegex(ValueError, "binding"):
+            cad.return_face(out, "end", packet, **args)
+        with self.assertRaisesRegex(ValueError, "STEP"):
+            cad.solve(self.path, binding=dict(binding, step_sha256="bad"), **job)
