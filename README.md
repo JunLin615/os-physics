@@ -3398,6 +3398,48 @@ python -m os_physics.parallel_cycle nozzle.json > nozzle-out.json
 python -m unittest test_manifold_nozzles
 ~~~
 
+### Moving end columns and vent admission / 端柱惯性与动态进气
+
+On a motion branch add attached with a positive stub_m3 (effective
+flooded entrance volume at **each** end), velocity_m_s (one rightward
+speed when full, otherwise two speeds positive **into** the line) and
+admissions (a queue of extra vent objects using the vents schema).
+The stubs add inertia only, with no additional swept heat capacity.
+Initial gaps, vents and detached speeds may all be empty. Command
+admit_m3 inside attached liquid or exposure_taps_m3 on a full line
+consumes one charged gas stub, already connected to the plenum at its
+assigned conductance. Each daughter inherits the splitting velocity.
+Opening from rest needs positive relative acceleration. The vent follows
+the new gap. It keeps its dead volume when liquid reconnects.
+
+The moving mass m obeys m du/dt = A Δp − ρ A max(u,0) u at an open end,
+including hydrostatic, valve, header and nozzle effects in Δp. A full
+line uses |u| in place of max(u,0). Each tank crossing dissipates half
+the transported mass times speed squared in addition to line resistance.
+Inelastic reunion conserves axial momentum including the end stubs.
+A closed valve, empty seat or exposed pickup arrests prohibited motion
+at the **start** of the following stroke. Inspect gas_network for
+column_stop_N_s, column_exchange_loss_J, column_impulse_error_N_s
+(in branch then end order), capture_J including stops, and net support
+impulse positive to the right. Resolve short reversals and thermal steps
+separately. No water hammer, cavitation or transient gas-feed inertia.
+
+倾斜支路可选 attached。stub_m3 为两端各自的等效入口惯性容积，不增
+换热容积。velocity_m_s 满管给向右一项，否则给双端向内两项。
+admissions 为预充气支管队列，格式同 vents，初始即与共腔按气导相连。
+满管可从空隙表起步。指令在端柱内或露口在满管时按序接通支管，
+子柱继承速度，静止开隙需相对加速度为正。吸入静液、排出随流动量，
+每端按过流动能计耗散。重接按含端管的质量守动量。阀关、排空及露口
+在下一步起点制停禁止方向并计支承冲量与损失。未解水锤、气蚀或气路
+惯性。合成对称算例约 47.571 ms 换向、72.708 ms 接回，耗散
+654.408 µJ。仓外非编辑安装，按下节设置测试路径。
+
+~~~sh
+python -c 'from test_manifold_columns import column; import json; print(json.dumps(column()))' > column.json
+python -m os_physics.parallel_cycle column.json > columns-out.json
+python -m unittest test_manifold_columns
+~~~
+
 ### Inclined liquid plugs / 倾斜冷却支路的孤塞
 
 From a noneditable installation outside the checkout, add its tests directory
@@ -3410,17 +3452,17 @@ python -m unittest test_manifold_inertia
 ~~~
 
 In manifold.slugs add a motion list, one entry per branch. Use null to
-retain the horizontal common-pressure model. Otherwise start with one
+retain the horizontal common-pressure model. Without attached, start with one
 or more gaps. Supply area_m2 (constant bore), rise_m (right minus left,
 left datum zero), density_kg_m3, linear drag_per_s and velocity_m_s
 for each detached plug in order, positive to the right. Each vents entry
 describes a gap with positive dead_m3, gas_Pa, gas_K and nonnegative
 conductance_J_K_s_Pa to the plenum. A vent follows its gap then retains
 its dead volume after closure. Gas arrays order tanks, vents, plenum.
-Use preinstalled gaps only on motion lines. No new admission there.
+Without attached, only preinstalled gaps are supported here.
 
 The detached mass obeys axial pressure force, gravity and viscous drag.
-Attached columns retain quasistatic hydraulics with a moving hydrostatic
+By default attached columns retain quasistatic hydraulics with a moving hydrostatic
 head. Free plugs merge inelastically. An end capture arrests the plug
 and passes its momentum to the support. Inspect gas_network for signed
 impulse_to_support_N_s by branch and quadrature impulse_error_N_s
@@ -3432,8 +3474,8 @@ resolution. No water hammer, surface tension or entrapped bubbles.
 manifold.slugs.motion 逐支给定，null 沿用水平等压模型。倾斜支路从
 左端零高程起按均匀截面、全长高差、密度、线性阻尼和孤塞向右初速
 求解。每个初始气隙配独立死容积和通往共腔的气导，闭合后保留死腔。
-气体表顺序为双箱、气隙引管、共腔。此类支路不支持中途再进气。
-端柱准静态，孤塞沿程换热，自由碰并守动量，接回时支座接收冲量。
+气体表顺序为双箱、气隙引管、共腔。未配 attached 时不支持中途再进气。
+默认端柱准静态，孤塞沿程换热，自由碰并守动量，接回时支座接收冲量。
 阻尼与捕获耗散按支路分热，本步内摊入壁面。合成例约 16.713 ms 碰并、
 132.890 ms 接回，另有封闭绝热气室独立数值对照。须核事件和热步，
 未模拟水锤、毛细和夹气。原换向和湿润误差保留于 #2781、#2714。

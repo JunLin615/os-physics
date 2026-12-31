@@ -101,6 +101,10 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
         G[np.all(B != 0, axis=0)] = 0.
     if dry:
         G[seats & np.any(B[dry] != 0, axis=0)] = 0.
+    from ._manifold_columns import Columns, capture
+    attached = Columns(network, columns if slug_state else None, taps, G, head, seats, dry)
+    ix = attached.idx
+    nd = count+len(ix)
     resistance = .5*header*(B.T@B)
     mobility = {}
 
@@ -164,9 +168,17 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
         if lanes.items:
             drive += lanes.offset(B@y[:n])
         active = G.copy()
+        if len(ix):
+            active[ix] = 0.
+            fixed = np.zeros(n)
+            fixed[ix] = y[-len(ix):]
+            drive -= resistance@fixed
         while True:
             mobility_matrix = rates_for(active)
-            q = mobility_matrix@drive
+            free_flow = mobility_matrix@drive
+            if len(ix):
+                free_flow += fixed
+            q = free_flow
             if lanes.items:
                 q = lanes.solve(q, mobility_matrix)
             # A shared dry nozzle spends rho*v²/2 on the incoming jet.
@@ -183,15 +195,15 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
                         # Nonlinear velocity heads on the opposite wet port
                         # change this shared nozzle's incremental response.
                         root = brentq(lambda d: d-coeff*max(0., -B[i]@lanes.solve(
-                            mobility_matrix@drive+response*d,mobility_matrix))**2,
+                            free_flow+response*d,mobility_matrix))**2,
                             0.,coeff*free**2*(1+1e-12))
-                        q = lanes.solve(mobility_matrix@drive+response*root,mobility_matrix)
+                        q = lanes.solve(free_flow+response*root,mobility_matrix)
                         drops[i] = root
                         continue
                     drops[i] = coeff*rate**2
                     q += response*drops[i]
             if count:
-                q[base:] = y[-count:]
+                q[base:] = y[-nd:][:count]
             if not dry and not seats.any():
                 return q
             # Removing a wrong-way leg raises the return backpressure.
@@ -200,9 +212,20 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
             if not blocked.any():
                 if diagnostic:
                     # Detect reseating after priming even when q is clipped at zero.
-                    q[seats] = (G*(drive+B.T@drops-resistance@q))[seats]
+                    # Include seated algebraic legs removed from the active set.
+                    free_seats = seats.copy()
+                    free_seats[ix] = False
+                    q[free_seats] = (G*(drive+B.T@drops-resistance@(q-fixed if len(ix) else q)))[free_seats]
                 return q
             active[blocked] = 0.
+
+    def column_forces(x, q, drive):
+        net = drive-resistance@q
+        if lanes.items:
+            net += lanes.offset(B@x)-lanes.coeff*np.abs(q)*q
+        for i,port in shared.items():
+            net += B[i]*(.5*port["density_kg_m3"]*(max(0.,-B[i]@q)/port["area_m2"])**2)
+        return attached.forces(x,q,net)
 
     def rhs(_, y):
         _, p, temp, heat = state(y)
@@ -213,6 +236,10 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
         drive = drive_head(y,p)
         power = q[:base]@drive[:base]+drag@(q[base:]**2)
         acceleration = (drive[base:]-drag*q[base:])/mass
+        if len(ix):
+            masses, forces = column_forces(y[:n],q,drive)
+            acceleration = np.r_[acceleration,forces/masses]
+            power -= q[ix]@forces+.5*(attached.r*attached.variable)@q[ix]**3
         return np.concatenate([q, -p*(D@q), ua*(walls-heat/cw-temp[:2]),
                                change, enthalpy, [power], acceleration])
 
@@ -235,7 +262,15 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
         opening = (np.abs(initial) <= scales*1e-12) & np.array(
             [kind != "empty" for j, kind, tap, v in boundaries])
         initial[opening] = 0.
-        speed = slopes@flow(np.r_[np.zeros(n),q0], pv/volumes)
+        start = np.r_[np.zeros(n),q0,attached.q0]
+        initial_flow = flow(start,pv/volumes)
+        speed = slopes@initial_flow
+        if len(ix):
+            masses, forces = column_forces(start[:n],initial_flow,drive_head(start,pv/volumes))
+            acceleration = np.zeros(n)
+            acceleration[ix] = forces/masses
+            acceleration[base:] = (drive_head(start,pv/volumes)[base:]-drag*q0)/mass
+            speed = np.where(speed==0,slopes@acceleration,speed)
         if np.any(speed[opening] <= 0):
             raise ValueError("gas admission needs positive opening velocity")
 
@@ -252,8 +287,8 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
     size = min(volumes)
     scale = size*max(heads)
     atol = np.array([size]*n+[scale]*(m+2)+[min(nr)]*(m-1)+[scale]*m)
-    initial_state = np.r_[np.zeros(len(atol)), q0]
-    atol = np.r_[atol, np.maximum(np.abs(q0), size)]
+    initial_state = np.r_[np.zeros(len(atol)), q0, attached.q0]
+    atol = np.r_[atol, np.maximum(np.abs(initial_state[len(atol):]), size)]
     sol = solve_ivp(rhs, (0., duration), initial_state, method="Radau",
                     events=limit, dense_output=True, rtol=1e-10, atol=atol*1e-13)
     if not sol.success:
@@ -269,6 +304,7 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
     event = "seal" if sol.status else None
     tolerance = G*max(heads)*1e-12
     tolerance[base:] = np.maximum(np.abs(q0),size)*1e-11
+    tolerance[ix] = np.maximum(np.abs(attached.q0),size)*1e-11
     signs = np.zeros(n)
     last = np.zeros(n)
     for t in sol.t:
@@ -328,7 +364,7 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
     inventory = p*z/temp-nr
     audit = dict(event=event, stored_J=stored.tolist(), wall_in_J=heat.tolist(),
                  gas_nR_in_J_K=inventory.tolist(), inventory_error_J_K=fsum(inventory),
-                 vent_enthalpy_in_J=y[-m-count:-1-count].tolist(), piston_work_in_J=y[n:n+m].tolist(),
+                 vent_enthalpy_in_J=y[-m-nd:-1-nd].tolist(), piston_work_in_J=y[n:n+m].tolist(),
                  energy_error_J=fsum(stored)-fsum(y[n:n+m+2]))
     if network.get("return_checks"):
         if slug_state is not None:
@@ -342,6 +378,8 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
     jet_heat, jet_impulse, vent_time = np.zeros((3,2))
     common = np.zeros(2)
     impulse = np.zeros(count)
+    column_impulse = np.zeros(len(ix))
+    crossing = np.zeros(len(ix))
     for lo, hi in zip(sol.t, sol.t[1:]):
         if lo >= end:
             break
@@ -365,6 +403,12 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
                 sample = sol.sol(t)
                 drive = drive_head(sample, state(sample)[1])
                 impulse += half*weight*(drive[base:]-drag*q[base:])
+            if len(ix):
+                sample = sol.sol(t)
+                drive = drive_head(sample,state(sample)[1])
+                _, forces = column_forces(sample[:n],q,drive)
+                column_impulse += half*weight*(forces+attached.r*attached.variable*q[ix]**2)
+                crossing += half*weight*.5*attached.r*(2-attached.variable)*abs(q[ix])**3
             losses[:base] += half*weight*q[:base]**2/np.where(G[:base], G[:base], 1.)
             losses[base:] += half*weight*drag*q[base:]**2
             common += half*weight*.5*header*(B@q)**2
@@ -379,12 +423,16 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
                      tank_conductance_J_K_s_Pa=(vent_time/end).tolist())
     def trajectory(t):
         return taps@sol.sol(t)[:n]
+    losses[ix] += crossing
     per_line = (factor > 0)@losses
-    loss = float(y[-1-count])
+    loss = float(y[-1-nd])
     if network.get("motion"):
         potential = float(y[:n]@(head+.5*gradient*y[:n]))
         final = velocity(end)[base:]
         kinetic = float(.5*mass@(final**2-q0**2))
+        if len(ix):
+            kinetic += attached.finish(network,velocity(end),y[:n],column_impulse,audit)
+            audit["column_exchange_loss_J"] = crossing.tolist()
         impact = np.zeros(len(g))
         trajectory.moving = [[] for _ in g]
         areas = np.array([network["motion"][j]["area_m2"] for j in branches])
@@ -404,9 +452,23 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
                 trajectory.moving[j].append(path)
             spec["velocity_m_s"] = speeds
             if closed[j]:
-                events, impact[j] = inertia.collide(spec, network["islands"][j], closed[j])
+                islands = network["islands"][j]
+                if j in attached.rows:
+                    # Reuse the topology event order. Capture itself includes
+                    # both variable end masses at this instant.
+                    from ._manifold_slugs import size as volume
+                    events = inertia.contacts(spec["ids"],islands,closed[j])
+                    volumes_now = [volume(col)+d for col,d in zip(columns[j],trajectory(end)[j])]
+                    impact[j] = capture(spec,islands,closed[j],volumes_now)
+                    spec["ids"] = [node for k,node in enumerate(spec["ids"]) if k not in closed[j]]
+                else:
+                    events, impact[j] = inertia.collide(spec,islands,closed[j])
+                    reaction[j] = spec.pop("support_impulse_N_s")
                 branch_events.extend(dict(e, branch=j) for e in events)
-                reaction[j] = spec.pop("support_impulse_N_s")
+            if j in attached.rows:
+                ids = attached.rows[j]
+                impact[j] += sum(attached.stop_heat[ids])
+                reaction[j] += sum((-1)**i*attached.stop_impulse[k] for i,k in enumerate(ids))
         loss += sum(impact)
         per_line += impact
         audit.update(momentum_before_capture_N_s=momentum.tolist(),

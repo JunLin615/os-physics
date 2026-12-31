@@ -88,8 +88,21 @@ def admit(network, columns, capacities, command, index, tanks):
             x = network["exposure_taps"][j]
         if x is None:
             continue
-        if network.get("motion") and network["motion"][j]:
-            raise ValueError("motion lines require preinstalled vents, no admission")
+        spec = network.get("motion") and network["motion"][j]
+        if spec:
+            cfg = spec.get("attached")
+            if not cfg or not cfg["admissions"]:
+                raise ValueError("motion admission needs an unused charged stub")
+            node = cfg["admissions"].pop(0)
+            left = network["full"][j] or x < size(col[0])
+            spec["ids"].insert(0 if left else len(spec["ids"]),node)
+            v = cfg["velocity_m_s"]
+            if network["full"][j]:
+                cfg["velocity_m_s"] = [v[0],-v[0]]
+            elif left:
+                spec["velocity_m_s"].insert(0,v[0])
+            else:
+                spec["velocity_m_s"].append(-v[1])
         if not 0 < x < c:
             raise ValueError("admit gas strictly inside the jacket")
         if network["full"][j]:
