@@ -120,7 +120,7 @@ class Medium:
                 report = dict(segments=records, optical_path_m=float(y[7]),
                               transverse_basis=basis.tolist(), exit_basis=frame.tolist())
                 if self.quadratic:
-                    report.update(temperature="quadratic_recovery",
+                    report.update(temperature=self.quadratic.temperature,
                                   displacement=self.quadratic.displacement)
                 return hit, direction, operator, report, n
             others = [k for k in self.adjacent[face] if k != i]
