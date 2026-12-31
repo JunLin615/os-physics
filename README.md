@@ -852,3 +852,31 @@ the same contact history. A numerical failure stops the comparison.
 75%。保持 40 秒且满足 0.05 K 和 1 微弧度的采样判据。至少一次超期的条件
 概率，整体接杆为 100%，直装为 25%。缺测角分别按可能达标和打断保持处理，
 保留温度与已观测角差约束。未把两个周期当成独立抽样，未计模型或离散误差。
+
+### Is the same phase repeatable? / 同相位曝光能否重复？
+
+```python
+from os_physics import posts, bench
+job = posts.periodic()
+result = bench.solve(**job)
+print(result["periodic"]["first_confirmed_cycle"], result["repetition"]["failed_fraction"])
+```
+
+Set phase_check.windows_s relative to seating and repeat each common gate
+every cycle. Integrate linearly interpolated currents and first moments.
+Require consecutive adjacent pairs within limit_rad (two-axis norm in
+every gate) and limit_K (all sampled nodes and bolt cores). Each current
+gate must detect and meet max_far_loss_J. Missing interpolation endpoints
+break confirmation but remain possible unless another check fails. Use
+observed_rad for available readings, reading_rad for the simulated signal.
+deadline_failed and deadline_unconfirmed bound failure at the final nominal
+cycle, even after earlier success. Static recovery and pulse triggering
+are independent. signed_run counts consecutive changes per axis above
+drift_floor_rad with the same sign, resetting on missing or small changes.
+
+合成开离台架芯温从 310 K 起算，冷热阶段各取最后 60 秒同窗积分。
+每窗远端漏光 0.06 J，收集 0.09 C。各窗角差不超过 0.1 微弧度，
+全周期采样温差不超过 0.05 K，漏光不超过 0.065 J，连续两对符合才确认。
+第五轮首次确认，但热窗第二轴仍连续四次同向变化超过 1 nrad。
+这只能提示可观测累积漂移，不能证明塑性棘变或无限期收敛。
+缺测插值端点中断确认，保留模拟值与可能达标的上界。静态恢复和触发判据独立。

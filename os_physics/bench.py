@@ -119,7 +119,7 @@ def _extend(case, result, extension_s):
 
 
 def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
-          extension_s, max_extensions, missing_s=(), trigger=None, cycles=1):
+          extension_s, max_extensions, missing_s=(), trigger=None, cycles=1, phase_check=None):
     """Hold the final stage through bounded cooling extensions. Retain accepted friction states."""
     if (any(type(x) not in (int, float) or not 0 <= x < np.inf
             for x in [switch_s, limit_K, limit_rad, dwell_s, extension_s, *missing_s])
@@ -127,6 +127,8 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
         raise ValueError("use nonnegative limits and count, positive extension_s")
     if type(cycles) is not int or cycles < 1:
         raise ValueError("cycles must be a positive integer")
+    if phase_check is not None and (cycles < 2 or not detector.get("spot")):
+        raise ValueError("phase_check requires multiple cycles and a spot")
     case = deepcopy(assembly)
     clock = case["thermal"]["times_s"]
     stages = case["stages"]
@@ -140,14 +142,14 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
         if static:
             for face in (a, b):
                 face["history"][0]["time_s"] = 0.
-        return ray_monitor.solve(near=a, far=b, **detector)["samples"]
+        return ray_monitor.solve(near=a, far=b, **detector)
 
     steady = {k: case["thermal"][k] for k in ("conductivity_W_mK", "reference_K", "conductivity_law") if k in case["thermal"]}
     targets = {}
     for name, stage in (("warm", stages[i]), ("cool", stages[-1])):
         field = import_contact.solve(**dict(case, thermal=steady, stages=[stage]))
         step = field["result"]["history"][0]
-        targets[name] = dict(reading_rad=measure(field["observations"], True)[0]["reading_rad"],
+        targets[name] = dict(reading_rad=measure(field["observations"], True)["samples"][0]["reading_rad"],
                              **{k: step[k] for k in ("input_W", "balance_W", "residual_W",
                                                      "temperature_K", "mismatch_K")})
         if "tie_cores" in step:
@@ -168,7 +170,8 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
     result = model(compiled)
     history = result["history"]
     fitted = observe(xyz, surfaces, result, observations)
-    samples = measure(fitted)
+    monitor = measure(fitted)
+    samples = monitor["samples"]
     attempts = []
     for count in range(max_extensions+1):
         phases = {name: _phase(samples[s], history[s], targets[name], limit_rad,
@@ -186,13 +189,17 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
             row["index"] = len(history)-1
             fitted[name]["history"].append(row)
         if any(detector.get(k) is not None for k in ("criteria", "exposures", "opaque")):
-            samples = measure(fitted)
+            samples = measure(fitted)["samples"]
         else:
-            samples.extend(measure(current))
+            samples.extend(measure(current)["samples"])
     extra = {}
     if cycles > 1:
         extra["repetition"] = _cycles(samples, history, targets, width, i, cycles,
                                       limit_rad, limit_K, dwell_s, missing_s)
+    if phase_check is not None:
+        from ._cycle_gates import evaluate
+        extra["periodic"] = evaluate(samples, monitor["reference"], detector["baseline_m"],
+                                     width, extra["repetition"], missing_s, **phase_check)
     vibration = None
     if trigger is not None:
         if "stage" in trigger or "transient" not in trigger:

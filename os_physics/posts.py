@@ -69,3 +69,13 @@ def lift_off(offset_m=.001, gap_m=1e-7, guide_N_m3=1e10, lift_N=.5,
                 stage.setdefault("loads", []).append(dict(face=seat["a"], force_N=[0, 0, lift_N]))
     job["max_extensions"] = 0
     return job
+
+
+def periodic(**settings):
+    """Observe the last minute of heating and cooling after each release."""
+    case = lift_off(**settings)
+    case["assembly"]["ties"][0]["core_initial_K"] = 310.
+    case.update(cycles=5, phase_check=dict(
+        windows_s=[[240, 300], [540, 600]], consecutive=2, limit_K=.05,
+        limit_rad=1e-7, drift_floor_rad=1e-9, max_far_loss_J=.065))
+    return case
