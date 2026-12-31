@@ -10,7 +10,7 @@ from scipy.sparse import diags
 from scipy.sparse.linalg import splu
 
 from . import _sparse
-from ._base_stress import CellStress
+from ._base_stress import CellStress, HarmonicStress
 from ._nodal_history import HarmonicLoads, NodalLoads, reactions
 from .frame import _array, _indices
 from .solid_modes import _check_count, _harmonic_drive, _partition_system
@@ -75,7 +75,7 @@ def _check_undamped_response(operator, m, u, wi, frequency):
 
 
 def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, observe,
-                 *, base_imag_m_s2=None, nodal_loads=None, support_nodes=None):
+                 *, base_imag_m_s2=None, nodal_loads=None, support_nodes=None, stress_cells=None):
     """Direct complex sparse sweep with only selected nodes retained."""
     a, b = _settings(source, mass_per_s, stiffness_s)
     frequencies, base = _harmonic_drive(drive_Hz, base_m_s2, base_imag_m_s2)
@@ -97,6 +97,7 @@ def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s
     support = reactions(support_nodes, structure["nodes_m"], free, K, mass, loads)
     del K
     w = 2*np.pi*frequencies
+    stress = HarmonicStress(structure, stress_cells) if stress_cells is not None else None
     selected = np.empty((len(w), len(ids), 3), complex)
     displacement = np.zeros(3*n, complex)
     errors = []
@@ -108,9 +109,13 @@ def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s
         if support is not None:
             support.append(0, base, u, 1j*wi*u, -wi*wi*u, a, b)
         displacement[free] = u
+        if stress is not None:
+            stress.append(displacement)
         selected[i] = displacement.reshape(n, 3)[ids]
         errors.append(float(np.max(abs(operator @ u - force))))
     direct = _fields(selected, base, w)
+    if stress is not None:
+        direct["cell_stress"] = stress.phasors(frequencies)
     if support is not None:
         direct.update(support.phasors())
     return dict(frame=structure["frame"], source=source, mass_kg=total,
@@ -121,7 +126,7 @@ def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s
 
 
 def sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, counts,
-          *, base_imag_m_s2=None, nodal_loads=None, support_nodes=None):
+          *, base_imag_m_s2=None, nodal_loads=None, support_nodes=None, stress_cells=None):
     """Rayleigh damping on relative motion, all positive-frequency modes available."""
     a, b = _settings(source, mass_per_s, stiffness_s)
     frequencies, base = _harmonic_drive(drive_Hz, base_m_s2, base_imag_m_s2)
@@ -148,6 +153,11 @@ def sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, count
 
     def fields(displacements, truncated=False):
         result = _fields(displacements, base, w)
+        if stress_cells is not None:
+            stress = HarmonicStress(structure, stress_cells)
+            for row in displacements:
+                stress.append(row)
+            result["cell_stress"] = stress.phasors(frequencies)
         support = reactions(support_nodes, structure["nodes_m"], free, K, M, loads, truncated)
         if support is not None:
             for wi, row in zip(w, displacements):
