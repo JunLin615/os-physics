@@ -53,6 +53,7 @@ def solve(case, result, surfaces, *, stage, count=None, harmonic=None, transient
         from ._mount_transient import integrate
         report["transient"] = integrate(x, surfaces, K, M, free, springs, B, area, normal,
                                          params, links, extension, row, **transient)
+        recover(s, materials, row["structure"], report["transient"])
     if not report["linearizable"] or count is None:
         return report
 
@@ -145,3 +146,18 @@ def _response(x, surfaces, M, K, free, springs, modes, w2, assess, *,
             **_parts("drag", "N", (-1j*w*mass_per_s*(M @ u)).reshape(-1, 3)),
             **assess(u)))
     return dict(loads_N=force.tolist(), responses=responses)
+
+
+def recover(structure, materials, initial, samples):
+    """Add incremental strain stresses to the frozen thermoelastic field."""
+    from ._base_stress import CellStress
+    cells = list(range(len(structure["tetrahedra"])))
+    stress = CellStress(dict(structure, materials=materials), cells)
+    preload = np.asarray(initial["stress_Pa"])
+    for sample in samples:
+        incremental, _ = stress._fields(np.asarray(sample["relative_m"]).ravel())
+        total = preload + incremental
+        normal = total[:, :3]
+        differences = normal-np.roll(normal, 1, axis=1)
+        vm = np.hypot.reduce(np.column_stack((differences/np.sqrt(2), total[:, 3:]*np.sqrt(3))), axis=1)
+        sample.update(stress_Pa=total.tolist(), von_mises_Pa=vm.tolist())

@@ -45,3 +45,33 @@ class Exchange(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.solid(indices=[0, 0])
         self.assertFalse(self.path.exists())
+
+    def test_pulse(self):
+        import numpy as np
+        exchange.write(self.path, examples.load("analysis/mount_modes"), analysis="import_contact",
+                       pulse=True, indices=[0, 7], source="synthetic", revision="trial",
+                       readings={"vibration/transient/7/von_mises_Pa/0":
+                                 dict(unit="Pa", absolute=1e-5)})
+        self.assertTrue(exchange.check(self.path)["within"])
+        with ZipFile(self.path) as archive:
+            lines = archive.read("solid-7.vtk").decode().splitlines()
+            self.assertIn("VECTORS absolute_accel_m_s2 double", lines)
+            self.assertIn("SCALARS state_id double 1",
+                          archive.read("contact-7.vtk").decode().splitlines())
+            fields = project.loads(archive.read("exchange.json"))["project"]["fields"]
+        initial = fields["result"]["history"][1]["structure"]
+        samples = fields["vibration"]["transient"]
+        self.assertEqual(samples[0]["stress_Pa"], initial["stress_Pa"])
+        index = lines.index("TENSORS stress_Pa double")+1
+        stress = np.loadtxt(lines[index:index+3])
+        # Recover the incremental gradient on the first tetrahedron independently.
+        mesh = fields["case"]["structure"]
+        nodes = mesh["tetrahedra"][0]
+        x = np.asarray(mesh["nodes_m"])[nodes]
+        u = np.asarray(samples[7]["relative_m"])[nodes]
+        grad = np.linalg.solve(x[1:]-x[0], u[1:]-u[0])
+        increment = 1e9*(grad+grad.T)/2  # nu=0
+        a,b,c,d,e,f = initial["stress_Pa"][0]
+        np.testing.assert_allclose(stress, increment+[[a,d,f],[d,b,e],[f,e,c]], atol=1e-7)
+        deviator = stress-np.eye(3)*np.trace(stress)/3
+        self.assertAlmostEqual(samples[7]["von_mises_Pa"][0], np.linalg.norm(deviator)*np.sqrt(1.5))

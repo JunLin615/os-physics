@@ -9,7 +9,40 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from . import export, project
 
 
-def _views(record, step, indices, display_scale):
+def _pulse(fields):
+    """Present base-frame total fields on the mechanical clock."""
+    import numpy as np
+    case, result = fields["case"], fields["result"]
+    vibration = fields.get("vibration", {})
+    if not vibration.get("transient"):
+        raise ValueError("pulse views require import_contact with vibration.transient")
+    stage = vibration["stage"]
+    initial = result["history"][stage]
+    solid = initial["structure"]
+    xyz = np.asarray(case["structure"]["nodes_m"])
+    history = []
+    for sample in vibration["transient"]:
+        total = np.asarray(solid["displacement_m"])+sample["relative_m"]
+        reaction = np.asarray(solid["reaction_N"])+sample["reaction_N"]
+        structure = dict(frame=solid["frame"], displacement_m=total.tolist(),
+                         deformed_m=(xyz+total).tolist(), reaction_N=reaction.tolist(),
+                         stress_Pa=sample["stress_Pa"], von_mises_Pa=sample["von_mises_Pa"],
+                         relative_velocity_m_s=sample["relative_velocity_m_s"],
+                         absolute_accel_m_s2=sample["absolute_accel_m_s2"])
+        if "foundation_loads_N" in solid:
+            load = np.asarray(solid["foundation_loads_N"])+sample["foundation_N"]
+            structure["foundation_loads_N"] = load.tolist()
+        state = dict(sample, structure=structure, force_N=sample["contact_force_N"])
+        if "temperature_K" in initial:
+            state["temperature_K"] = initial["temperature_K"]
+        history.append(state)
+    meta = dict(case["metadata"], vibration_stage=stage, equilibrium_time_s=initial.get("time_s"),
+                clock="pulse_s", coordinates="translating base")
+    return (dict(case, metadata=meta, steps=[{} for _ in history]),
+            dict(result, history=history, metadata=meta))
+
+
+def _views(record, step, indices, display_scale, pulse=False):
     analysis = record.get("analysis")
     case, fields = record["case"], record["fields"]
     if analysis == "workflow":
@@ -19,7 +52,11 @@ def _views(record, step, indices, display_scale):
         case, fields, analysis = row["case"], row["fields"], row["analysis"]
     elif step is not None:
         raise ValueError("step requires workflow")
-    if analysis == "import_contact":
+    if type(pulse) is not bool or (pulse and analysis != "import_contact"):
+        raise ValueError("pulse requires import_contact")
+    if pulse:
+        case, fields = _pulse(fields)
+    elif analysis == "import_contact":
         case, fields = fields["case"], fields["result"]
     elif analysis is not None:
         raise ValueError("choose a solid, parts, assembly, surface_contact or import_contact")
@@ -42,11 +79,11 @@ def _views(record, step, indices, display_scale):
 
 
 def write(path, case, *, source, revision, readings, analysis=None, step=None,
-          indices=None, display_scale=0.):
+          indices=None, display_scale=0., pulse=False):
     """Solve once. Store all inputs and fields with views of one selected result."""
     record = project.record(case, source=source, revision=revision, readings=readings,
                             analysis=analysis)
-    options = dict(step=step, indices=indices, display_scale=display_scale)
+    options = dict(pulse=pulse, step=step, indices=indices, display_scale=display_scale)
     data = dict(format="os-physics/exchange-1", options=options, project=record)
     stream = BytesIO()
     with ZipFile(stream, "w", compression=ZIP_DEFLATED) as archive:
