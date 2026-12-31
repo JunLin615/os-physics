@@ -1,4 +1,8 @@
 """Nonlinear average acceleration increments from a tagged equilibrium."""
+from copy import deepcopy
+from hashlib import sha256
+import json
+
 import numpy as np
 from scipy.sparse import csr_matrix, diags
 from scipy.sparse.linalg import spsolve
@@ -74,9 +78,45 @@ def _drives(times, restraints, supports):
     return union, records
 
 
+def _digest(data):
+    return sha256(json.dumps(data, sort_keys=True, allow_nan=False,
+                             separators=(",", ":")).encode()).hexdigest()
+
+
+class PulseCheckpoint:
+    """Restart only on the original grid, between completed adaptive intervals."""
+    def __init__(self, case, stage, pulse, geometric, stop, resume):
+        self.job = _digest([case, stage, pulse, geometric])
+        self.stop = stop
+        self.saved = None
+        self.state = None
+        if resume is not None:
+            if (not isinstance(resume, dict) or resume.get("job") != self.job
+                    or resume.get("digest") != _digest([self.job, resume.get("state")])):
+                raise ValueError("pulse checkpoint or source changed")
+            self.state = deepcopy(resume["state"])
+
+    def grid(self, union):
+        start = self.state["sample"]["time_s"] if self.state else 0.
+        if self.stop is not None:
+            if (type(self.stop) not in (float, int) or self.stop not in union
+                    or not start < self.stop < union[-1]):
+                raise ValueError("stop_s must be a later interior pulse grid time")
+            union = union[union <= self.stop]
+        return union[union > start] if self.state else union
+
+    def save(self, sample, acceleration, anchors, offset):
+        record = deepcopy(sample)
+        if "_thermal_correction" in record:
+            record["_thermal_correction"] = record["_thermal_correction"].tolist()
+        state = dict(sample=record, acceleration=acceleration.tolist(),
+                     anchors=anchors.tolist(), offset=np.asarray(offset).tolist())
+        self.saved = dict(job=self.job, state=state, digest=_digest([self.job, state]))
+
+
 def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, params, links, extension,
               row, coupling, update, *, times_s, mass_per_s, loads=None, base_m_s2=None, tolerance_N=1e-8,
-              max_iterations=30, supports=(), event_step_s=None, dashpots=()):
+              max_iterations=30, supports=(), event_step_s=None, dashpots=(), checkpoint=None):
     if event_step_s is not None and (type(event_step_s) not in (int, float)
                                      or not 0 < event_step_s < np.inf):
         raise ValueError("use a finite positive event_step_s")
@@ -114,6 +154,28 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
     union, records = _drives(times, restraints, supports)
     if coupling is not None:
         union = coupling.grid(union)
+    if checkpoint is not None:
+        union = checkpoint.grid(union)
+        if checkpoint.state:
+            saved = checkpoint.state
+            sample = saved["sample"]
+            sample.update(changed_samples=[], changed_ties=[])
+            if devices:
+                sample["dashpot_loss_J"] = np.zeros_like(devices.c).tolist()
+            if coupling is not None:
+                coupling.previous = np.asarray(sample["temperature_K"])
+                links.commit(sample.pop("heat").get("tie_cores", []))
+                sample["_thermal_correction"] = np.asarray(sample["_thermal_correction"])
+            samples.append(sample)
+            previous = np.asarray(sample["state"])
+            taut = np.asarray(sample["tie_tension_N"]) > 0
+            anchors = np.asarray(saved["anchors"])
+            u = np.ravel(sample["relative_m"])
+            v = np.ravel(sample["relative_velocity_m_s"])
+            a = np.asarray(saved["acceleration"])
+            offset = np.asarray(saved["offset"])
+            if update is not None:
+                K = update(u, sample)
     pending = union[::-1].tolist()
     while pending:
         i = len(samples)
@@ -271,4 +333,6 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 links.commit(ledger.get("tie_cores", []))
         samples.append(sample)
         previous, taut = state, tension > 0
+    if checkpoint is not None and checkpoint.stop is not None:
+        checkpoint.save(sample, a, anchors, offset)
     return samples
