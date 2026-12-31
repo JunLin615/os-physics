@@ -20,7 +20,7 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                   relaxation=relaxation,laminate=laminate,spatial=spatial)
 
 
-def advance(case, *, budget, checkpoint=None, rounds=False):
+def advance(case, *, budget, checkpoint=None, rounds=False, accepted=None):
     """Budget outer iterations or innermost optical rounds. Return newly accepted steps."""
     import hashlib
     import json
@@ -42,7 +42,7 @@ def advance(case, *, budget, checkpoint=None, rounds=False):
         if state["case_sha256"]!=key or digest(state)!=checkpoint["digest"]:
             raise ValueError("optical heating case or checkpoint changed")
     meter = Rounds(budget,dict((state or {}).get("optical",{}))) if rounds else None
-    page = _solve(**case,budget=None if rounds else budget,state=state,meter=meter)
+    page = _solve(**case,budget=None if rounds else budget,state=state,meter=meter,accepted=accepted)
     if rounds:
         page.update(used=budget-meter.remaining,unit="round")
     next_state = page.pop("pending",None)
