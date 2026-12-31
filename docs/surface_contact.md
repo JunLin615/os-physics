@@ -5719,3 +5719,33 @@ for renewed contact, changing pressure and the lower heat footprint.
 需加密 travel_substeps。合成 test_departure_heat 对照 20 kPa × 1600 mm² ×
 (20 mm − 0.2 µm) = 0.6399936 J，test_depart_partial_and_empty_seat 验算
 起始半搭接、相邻座为空、沿负 y 离开及 1∶3 分热。
+
+### Prescribed layer rotation / 规定平面转动
+
+In `layer_contact.solve`, pair `travel_m=[{}, {"cap":[.001,0]}]` with
+`yaw_rad=[{}, {"cap":.5, "pad":-.2}]` for two stages. Angles are absolute,
+unwrapped radians about +z through each translated outer rectangle center.
+An omitted name has zero yaw at that stage. Hole walls and named faces
+follow the mesh. Constraint axes, loads and elastic displacement vectors
+use the common frame. The first pose seats the assembly. Subsequent poses
+pull upper samples back to their original sites, carrying tangent springs
+with the lower layer frame. Each sample slips along its own relative
+chord. Use carry_friction, trace_entry, trace_normal and trace_exit to
+include entry, separation and departure heat. Initial charts and
+project_shear are unavailable with yaw.
+
+With yaw maps, travel_substeps divides each interval uniformly in center
+translation and angle. There are no automatic edge cuts. Refine for
+arc length, changing directions and brief contacts. One unresolved
+full revolution can produce a zero chord. End forces and conduction
+use the rotated mesh, with the original small-strain solid assumptions.
+
+在两阶段移动层中可同时给出上述 travel_m 和 yaw_rad。每层绕平移后外矩形
+中心沿 +z 转动，角度为不折返的绝对弧度，省略取零。孔壁和面名随网格动，
+约束轴、力和弹性位移仍按公共坐标给定。首姿态就位，此后反查上层材料点，
+切向弹簧随下层转动，逐点按相对弦向滑移。可同时开启进入、法向和退出追踪，
+暂不接初始图表和剪力投影。给出转角表时 travel_substeps 均分位移和角度，
+无自动切边。弧长、换向和短暂接触需细分，一步整圈会漏算行程。末态力和
+导热按转后网格求解，沿用小应变假设。合成 test_shared_turn_and_relative_chord
+核对同心共转零功和相对转角 0.2 rad 的逐点弦长功，test_partial_turn 核对
+正方形转 45° 后的搭接比例 2(√2−1)、退出功及累计量。

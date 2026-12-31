@@ -160,3 +160,32 @@ class TravelPath(unittest.TestCase):
         start, end = step["case"]["metadata"]["layer_nodes"]["cap"]
         self.assertAlmostEqual(4*sum(row["friction_nodal_W"][start:end]), .25*expected)
         self.assertAlmostEqual(4*sum(row["friction_nodal_W"]), expected)
+
+    def test_shared_turn_and_relative_chord(self):
+        job = crossing()
+        job.update(trace_entry=True, trace_exit=True, trace_normal=True, travel_substeps=None,
+                   travel_m=[{}, {}], yaw_rad=[{}, dict(base=.31, pad=.31, cap=.31)])
+        job["footprints"]["cap"].update(size_m=[.02,.02], origin_m=[.01,.01])
+        step = layer_contact.solve(**job)["stages"][-1]
+        self.assertAlmostEqual(step["summary"][0]["seats"][1]["slip_work_J"], 0.)
+        job["yaw_rad"][1]["cap"] = .51
+        step = layer_contact.solve(**job)["stages"][-1]
+        result = step["result"]
+        top = np.array(result["patch_index"]) == 1
+        radii = np.linalg.norm(np.array(result["sample_m"])[top,:2]-.02, axis=1)
+        lengths = 2*np.sin(.1)*radii
+        work = 2e4*np.array(result["weight_m2"])[top] @ np.maximum(0., lengths-2e-7)
+        self.assertAlmostEqual(step["summary"][0]["seats"][1]["slip_work_J"], work)
+        self.assertAlmostEqual(4*sum(result["history"][0]["friction_nodal_W"]), work)
+
+    def test_partial_turn(self):
+        job = crossing()
+        job.update(trace_entry=True, trace_exit=True, travel_m=[{}, {}],
+                   yaw_rad=[{}, dict(cap=np.pi/4)])
+        out = layer_contact.solve(**job)
+        self.assertAlmostEqual(out["summary"][1]["yaw_rad"]["cap"], np.pi/8)
+        last = out["summary"][-1]
+        self.assertAlmostEqual(last["overlap_m2"][1], .0016*2*(np.sqrt(2)-1))
+        self.assertGreater(last["seats"][1]["exit_work_J"], 0.)
+        self.assertAlmostEqual(sum(out["stages"][-1]["material_work_J"]["upper"]),
+                               last["seats"][1]["cumulative_slip_work_J"])

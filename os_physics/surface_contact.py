@@ -772,7 +772,8 @@ def _travel_law(old, residence, relative, anchors, normals, params, area, conver
     return (p, shear, jac, state, updated, opening), slip, work
 
 
-def _departing(structure, patches, nodes_m, sample_m, overlap_m2, displacement_m, anchor_m, shift_m, fraction):
+def _departing(structure, patches, nodes_m, sample_m, overlap_m2, displacement_m,
+               anchor_m, fraction, shift_m=None, sample_shift_m=None, spins=()):
     """Bind old face pairs once. Departed sites supply heat but no endpoint force."""
     shape = (len(structure["nodes_m"]), 3)
     old = _array(nodes_m, shape, "departure nodes_m")
@@ -787,7 +788,14 @@ def _departing(structure, patches, nodes_m, sample_m, overlap_m2, displacement_m
     jump = G[select]
     start = jump @ _array(displacement_m, shape, "departure displacement_m")
     anchors = _array(anchor_m, points.shape, "departure anchor_m")[select]
-    shift = _array(shift_m, (len(patches), 3), "departure shift_m")[ids]
+    if sample_shift_m is None:
+        shift = _array(shift_m, (len(patches), 3), "departure shift_m")[ids]
+    else:
+        shift = _array(sample_shift_m, points.shape, "departure sample_shift_m")[select]
+    if spins:
+        rotation = _array(spins, (len(patches), 2, 2), "departure spins")[ids]
+        for vector in (start, anchors):
+            vector[:, :2] = np.einsum("ij,ijk->ik", vector[:, :2], rotation)
 
     def evaluate(u, share):
         end = start + f[select, None]*(jump @ u.reshape(shape) + shift - start)
