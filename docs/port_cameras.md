@@ -134,8 +134,8 @@ python -m os_physics.port_history moving.json --pixels frames.jsonl > summary.js
 
 Use a new JSONL path or pass pixel_sink(record) to solve. Each closed
 window emits one record per arm keyed by index, in processing order.
-Check for successful completion before using the prefix. No random
-trials or restart in this mode. The summary omits traces and per-window
+Check for successful completion before using the prefix. Random
+trials and restart can be combined. The summary omits traces and per-window
 pixel arrays. Thermal steps, scalar gate summaries and final rates remain.
 collected_e caps **mean** signal plus dark at full well and lost_e gives
 the total excess. These diagnostics differ from mean clipped random
@@ -145,5 +145,23 @@ counts. Saturation still invalidates the centroid.
 线性插值，旋转走短弧。角响应沿标称轴按弧度线性插值，可逐像素给定，
 仅衰减量子效率。合成例末窗约 (−0.756,0.367) µrad。满阱按含暗电荷
 的期望值削顶，超出量单列，饱和仍不取质心。新文件逐窗逐臂写出，
-中断时仅为前缀。流式模式不保留轨迹及每窗像素阵列，不支持试验抽样和
-断点。热步与读数摘要仍随历程增长。另核步长与补零误差。
+中断时仅为前缀。流式模式不保留轨迹及每窗像素阵列，支持试验抽样和
+断点。可对热步与读数摘要分页。另核步长与补零误差。
+
+With --pixels and --budget, use a fresh pixel path on **each** call.
+Pass --previous the last successful summary. Concatenate thermal steps,
+drift and each arm's exposures in page order. first_window indexes the
+first returned shutter, possibly with zero shutters this page. The
+checkpoint preserves lag, partial charge, random generator, reference
+samples and covariance. Its size is independent of completed shutters.
+Only commit the paired files after success. A failed page may have written
+pixels. Discard that page before retrying. Keep the same inputs and runtime.
+
+每页新建文件，成功后才接受该页像素与摘要。失败时丢弃当页，从上次成功
+的摘要重试。按页拼接热步、各臂读数与漂移，first_window 从零计，可为空页。
+断点保存延迟、未闭窗电荷、随机状态与参考样本。工况、模式和运行环境保持一致。
+
+~~~sh
+python -m os_physics.port_history moving.json --pixels a.jsonl --budget 1 > a.json
+python -m os_physics.port_history moving.json --pixels b.jsonl --budget 100 --previous a.json > b.json
+~~~

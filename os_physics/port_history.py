@@ -91,20 +91,28 @@ def _arm(spec, gates, saved=None, emit=None):
     times = [p["time_s"] for p in knots]
     if times and (times[0]!=0 or any(not a<b<math.inf for a,b in zip(times,times[1:]))):
         raise ValueError("give increasing pose times starting at zero")
-    counts = [0.]*len(gates)
+    counts = [0.]*len(gates) if emit is None else []
+    partial = 0.
     rate = 0.
     trace = []
     if saved is not None:
         rate = np.asarray(saved["rate"],float)
-        counts = [np.asarray(c,float) for c in saved["counts"]]
+        if emit is None:
+            counts = [np.asarray(c,float) for c in saved["counts"]]
+        else:
+            partial = np.asarray(saved["partial"],float)
         trace = list(saved["trace"])
 
-    def add(start, stop, request, impedance, factor):
-        nonlocal rate
+    last = None
+    source = None
+
+    def add(start, stop, request, impedance, factor, *, new_step=True):
+        nonlocal rate,partial,last,source
         from bisect import bisect_right
         cuts = sorted({start,stop,*times[bisect_right(times,start):bisect_right(times,stop)],
                        *edges[bisect_right(edges,start):bisect_right(edges,stop)]})
-        last = None
+        if new_step:
+            last = None
         for left,right in zip(cuts,cuts[1:]):
             i = bisect_right(times,left)-1
             moving = step is not None and 0<=i<len(times)-1
@@ -137,14 +145,20 @@ def _arm(spec, gates, saved=None, emit=None):
                     last = i
                 amount,rate = _lag(source,rate,b-a,tau)
                 if j>=0 and b<=gates[j][1]:
-                    counts[j] = counts[j]+amount
-                    if emit is not None and b==gates[j][1]:
-                        row = _read(counts[j],detector,b-gates[j][0])
+                    if emit is None:
+                        counts[j] = counts[j]+amount
+                        continue
+                    partial = partial+amount
+                    if b==gates[j][1]:
+                        row = _read(partial,detector,b-gates[j][0])
+                        partial = 0.
                         emit(j,dict(row))
-                        counts[j] = {k:v for k,v in row.items() if k not in
-                                     ("signal_e","variance_e2","collected_e")}
+                        counts.append({k:v for k,v in row.items() if k not in
+                                     ("signal_e","variance_e2","collected_e")})
 
     def finish(pending=False):
+        if pending and emit is not None:
+            return dict(rate=np.asarray(rate).tolist(),trace=[],partial=np.asarray(partial).tolist())
         if pending:
             return dict(rate=np.asarray(rate).tolist(),trace=trace,
                         counts=[np.asarray(c).tolist() for c in counts])
@@ -171,27 +185,52 @@ def _sample(row, detector, rng, count, bias_adu):
     return (net@xy)/np.where(valid,total,1)[:,None],valid,int(clipped.sum())
 
 
-def _trials(cameras, specs, matrix, finite, *, count, seed, bias_adu):
-    if type(count)!=int or count<=0 or type(seed)!=int or seed<0:
-        raise ValueError("give a positive trial count and nonnegative seed")
-    rng = np.random.default_rng(seed)
-    results = []
-    for j in range(len(cameras["reflected"]["exposures"])):
-        pairs = [_sample(cameras[k]["exposures"][j],specs[k]["detector"],rng,count,bias_adu)
-                 for k in ("reflected","transmitted")]
+def _reader(specs, matrix, finite_axes, trials, state):
+    """Reduce one synchronized pair. Persist only the shared reference and RNG."""
+    if trials is not None:
+        count,seed,bias = (trials[k] for k in ("count","seed","bias_adu"))
+        if type(count)!=int or count<=0 or type(seed)!=int or seed<0:
+            raise ValueError("give a positive trial count and nonnegative seed")
+        rng = np.random.default_rng(seed)
+        if "rng" in state:
+            rng.bit_generator.state = state["rng"]
+
+    def read(j,window,rows):
+        reference = state.get("reference")
+        result = dict(window_s=window,status="unavailable")
+        if all(r["status"]=="ok" for r in rows):
+            y = matrix@np.concatenate([r["centroid_m"] for r in rows])
+            cov = sum(m@r["covariance_m2"]@m.T for m,r in zip(np.hsplit(matrix,2),rows))
+            if finite_axes:
+                scale = 1/(1+y*y)
+                cov = scale[:,None]*cov*scale
+                y = np.arctan(y)
+            if j==0:
+                reference = state["reference"] = [y.tolist(),cov.tolist()]
+            if reference is not None:
+                result.update(status="ok",drift_rad=(y-reference[0]).tolist(),
+                              covariance_rad2=(cov+reference[1] if j else 0*cov).tolist())
+
+        if trials is None:
+            return result
+        pairs = [_sample(row,spec["detector"],rng,count,bias)
+                 for row,spec in zip(rows,specs)]
+        state["rng"] = rng.bit_generator.state
         y = np.hstack([p[0] for p in pairs])@matrix.T
-        if finite:
+        if finite_axes:
             y = np.arctan(y)
         ok = pairs[0][1]&pairs[1][1]
         if j==0:
-            reference,valid = y,ok
+            state["samples"] = [y.tolist(),ok.tolist()]
+        reference,valid = state["samples"]
         use = valid&ok
         row = dict(usable=int(use.sum()),clipped=[p[2] for p in pairs],
                    nonpositive=[count-p[2]-int(p[1].sum()) for p in pairs])
         if use.any():
             row["quantiles_rad"] = np.quantile((y-reference)[use],[.025,.5,.975],axis=0).tolist()
-        results.append(row)
-    return results
+        return dict(result,trials=row)
+
+    return read
 
 
 def _digest(data):
@@ -200,13 +239,12 @@ def _digest(data):
 
 def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
           finite_axes=False, trials=None, budget=None, checkpoint=None, pixel_sink=None):
-    if pixel_sink is not None and (budget is not None or trials is not None):
-        raise ValueError("stream pixels in one run without random trials")
+    stream = pixel_sink is not None
     if type(finite_axes)!=bool:
         raise ValueError("finite_axes must be boolean")
     saved = {}
     if budget is not None:
-        key = _digest(["pixel1",case,reflected,transmitted,windows_s,calibration_rad_m,finite_axes,trials])
+        key = _digest(["stream1" if stream else "pixel1",case,reflected,transmitted,windows_s,calibration_rad_m,finite_axes,trials])
         if checkpoint is not None:
             saved = checkpoint["state"]
             if saved["job"]!=key or checkpoint["digest"]!=_digest(saved):
@@ -225,9 +263,21 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
         stop = b
     if not windows_s or stop>sum(s["dt_s"] for s in case["steps"]):
         raise ValueError("shutters must fit the thermal history")
+    state = dict(saved.get("reader",{}))
+    read = _reader((reflected,transmitted),matrix,finite_axes,trials,state)
+    drift = []
+    pair = []
+
     def writer(name):
         if pixel_sink is not None:
-            return lambda j,row: pixel_sink(dict(arm=name,index=j,window_s=windows_s[j],pixels=row))
+            def emit(j,row):
+                pair.append(row)
+                if len(pair)==2:
+                    drift.append(read(j,windows_s[j],pair))
+                    for arm,pixels in zip(arms,pair):
+                        pixel_sink(dict(arm=arm,index=j,window_s=windows_s[j],pixels=pixels))
+                    pair.clear()
+            return emit
 
     arms = {k:_arm(v,windows_s,saved.get("arms",{}).get(k),writer(k)) for k,v in
             (("reflected",reflected),("transmitted",transmitted))}
@@ -235,46 +285,44 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
 
     def accept(index,row,wave):
         nonlocal start
-        for name,(add,_) in arms.items():
-            add(start,row["time_s"],wave[name]["request"],wave["waves"]["impedance_ohm"],
-                case["steps"][index].get("power_factor",1.))
-        start = row["time_s"]
+        from bisect import bisect_right
+        begin = start
+        stop = row["time_s"]
+        # Keep the two arms within a single shutter even across a long heat step.
+        ends = closes[bisect_right(closes,start):bisect_right(closes,stop)] if stream else []
+        for end in [*ends,stop]:
+            if end>start:
+                for name,(add,_) in arms.items():
+                    add(start,end,wave[name]["request"],wave["waves"]["impedance_ohm"],
+                        case["steps"][index].get("power_factor",1.),new_step=start==begin)
+                start = end
 
+    closes = [b for _,b in windows_s]
     if budget is None:
         data = hot_etalon._solve(**case,accepted=accept)
     else:
         data = hot_etalon.advance(case,budget=budget,checkpoint=saved.get("heat"),accepted=accept)
         if not data["complete"]:
-            state = dict(job=key,time_s=start,heat=data.pop("checkpoint"),
-                         arms={k:f(True) for k,(_,f) in arms.items()})
-            return dict(thermal=data,complete=False,checkpoint=dict(state=state,digest=_digest(state)))
+            pending = dict(job=key,time_s=start,heat=data.pop("checkpoint"),
+                           arms={k:f(True) for k,(_,f) in arms.items()})
+            if stream:
+                pending["reader"] = state
+            checkpoint = dict(state=pending,digest=_digest(pending))
+            if not stream:
+                return dict(thermal=data,complete=False,checkpoint=checkpoint)
     cameras = {k:finish() for k,(_,finish) in arms.items()}
-    drift = []
-    reference = None
-    for j,window in enumerate(windows_s):
-        rows = [c["exposures"][j] for c in cameras.values()]
-        result = dict(window_s=window,status="unavailable")
-        if all(r["status"]=="ok" for r in rows):
-            y = matrix@np.concatenate([r["centroid_m"] for r in rows])
-            cov = sum(m@r["covariance_m2"]@m.T for m,r in zip(np.hsplit(matrix,2),rows))
-            if finite_axes:
-                scale = 1/(1+y*y)
-                cov = scale[:,None]*cov*scale
-                y = np.arctan(y)
-            if j==0:
-                reference = y,cov
-            if reference is not None:
-                result.update(status="ok",drift_rad=(y-reference[0]).tolist(),
-                              covariance_rad2=(cov+reference[1] if j else 0*cov).tolist())
-        drift.append(result)
-    if trials is not None:
-        samples = _trials(cameras,dict(reflected=reflected,transmitted=transmitted),
-                          matrix,finite_axes,**trials)
-        for row,sample in zip(drift,samples):
-            row["trials"] = sample
-    return dict(thermal=data,cameras=cameras,drift=drift,
-                **({} if budget is None else dict(complete=True,checkpoint=None)),
-                shared_reference_rad2=None if reference is None else reference[1].tolist())
+    if not stream:
+        drift = [read(j,window,[c["exposures"][j] for c in cameras.values()])
+                 for j,window in enumerate(windows_s)]
+    reference = state.get("reference")
+    page = {}
+    if budget is not None:
+        page.update(complete=data["complete"],checkpoint=None if data["complete"] else checkpoint)
+        if stream:
+            from bisect import bisect_right
+            page["first_window"] = bisect_right(closes,saved.get("time_s",0.))
+    return dict(thermal=data,cameras=cameras,drift=drift,**page,
+                shared_reference_rad2=None if reference is None else reference[1])
 
 
 if __name__=="__main__":
