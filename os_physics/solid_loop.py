@@ -215,9 +215,18 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
             raise ValueError("give nonnegative area resistance and positive area")
         patches.append((a, axis, int(i), int(j), float(area), r, b))
 
-    def jacket(face, node, h_W_m2K, window_m=None):
+    def jacket(node, h_W_m2K, face=None, window_m=None, body=None, vertices_m=None):
         if not 0 < h_W_m2K < np.inf:
             raise ValueError("give positive jacket film coefficient")
+        if body is not None or vertices_m is not None:
+            if body not in solids or face is not None or window_m is not None:
+                raise ValueError("give body and vertices_m for an embedded jacket sheet")
+            a = solids[body]
+            cells, areas = _triangle(a, vertices_m)
+            # Effective cell-to-fluid h already includes any conduction to the sheet.
+            for i, area in zip(cells, areas):
+                add(a, None, i, fluid(node), area, 1/h_W_m2K)
+            return
         a, side = get(face)
         axis, cells, areas, window = _surface(a, side, window_m)
         reserve(face, window)
@@ -269,7 +278,9 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
                 edges.extend(body.update(guess))
             first = len(edges)
             for a, axis, i, j, area, r, b in patches:
-                resistance = r+a.half(axis, i)+(0 if b is None else b.half(axis, j))
+                resistance = r if axis is None else r+a.half(axis, i)
+                if b is not None:
+                    resistance += b.half(axis, j)
                 edges.append([a.start+i, j if b is None else b.start+j, float(area/resistance)])
             heat, flow = lens_cooling.solve(dict(trial, links=edges), power, auxiliary_offset, **selected)
             actual = np.asarray(heat["temperature_K"])
@@ -289,7 +300,8 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
                              journal=journal, budget=budget, timer=timer)
     out.update(bodies={k: dict(b.geometry, offset=b.start, temperature_K=out["temperature_K"][b.cells])
                        for k, b in solids.items()}, auxiliary_offset=offset, heaters=sources,
-               surfaces=mapping, patch_area_m2=[p[4] for p in patches])
+               surfaces=mapping, patch_nodes=[[p[0].start+p[2], p[3] if p[6] is None else p[6].start+p[3]]
+                                             for p in patches], patch_area_m2=[p[4] for p in patches])
     return out
 
 
