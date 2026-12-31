@@ -60,3 +60,39 @@ class MountModes(unittest.TestCase):
         link = report["result"]["history"][1]["structure"]["ties"][0]
         self.assertAlmostEqual(result["tie_extension_m"][0]*1e7, link["tension_N"])
         self.assertEqual(len(result["frequency_Hz"]), 6)
+
+    def test_force_response(self):
+        # Equal outward 5 N forces in stage 1. At DC the increment on the
+        # loaded branch must match the difference between static solutions.
+        drive = dict(drive_Hz=[0], mass_per_s=0, loads=self.job["stages"][1]["loads"])
+        self.job["vibration"].update(count=6, harmonic=drive)
+        data = run(self.job, "import_contact")
+        dc = data["vibration"]["harmonic"]["responses"][0]
+        self.assertEqual(dc["branch"], "within")
+        a, b = [h["structure"] for h in data["result"]["history"][:2]]
+        np.testing.assert_allclose(dc["relative_real_m"],
+            np.subtract(b["displacement_m"], a["displacement_m"]), atol=1e-17)
+        self.assertAlmostEqual(dc["tie_tension_real_N"][0], 5*10/(5+10+10/3))
+        drive["loads"][0]["force_N"][0] = -500
+        self.assertEqual(self.solve()["harmonic"]["responses"][0]["branch"], "switch")
+
+    def test_support_balance(self):
+        self.job["bodies"]["hot"]["fixed_axes"]["mount"] = [0, 1, 2]
+        drive = dict(drive_Hz=[4100], mass_per_s=400, base_m_s2=[1,2,3],
+                     base_imag_m_s2=[0,-1,0])
+        self.job["vibration"].update(count=6, harmonic=drive)
+        data = run(self.job, "import_contact")
+        row = data["vibration"]["harmonic"]["responses"][0]
+        self.assertEqual(row["branch"], "within")
+        tets = np.asarray(data["case"]["structure"]["tetrahedra"])
+        for part in ("real","imag"):
+            total = sum(np.sum(row[f"{field}_{part}_N"], axis=0)
+                        for field in ("reaction","foundation","drag"))
+            acceleration = np.asarray(row[f"absolute_accel_{part}_m_s2"])
+            np.testing.assert_allclose(total, .0054*acceleration[tets].mean(axis=(0,1)),
+                                       atol=1e-13)
+
+    def test_invalid_response(self):
+        self.job["vibration"]["harmonic"] = dict(drive_Hz=[50], mass_per_s=-1)
+        with self.assertRaisesRegex(ValueError, "mass_per_s"):
+            self.solve()

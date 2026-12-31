@@ -7,7 +7,7 @@ from . import _sparse, solid, solid_modes, surface_contact
 from ._axial_ties import Ties
 
 
-def solve(case, result, *, stage, count):
+def solve(case, result, surfaces, *, stage, count, harmonic=None):
     history = result["history"]
     if type(stage) is not int or not 0 <= stage < len(history):
         raise ValueError("choose a zero-based vibration stage in the equilibrium history")
@@ -22,6 +22,7 @@ def solve(case, result, *, stage, count):
     free = np.setdiff1d(np.arange(x.size), s["fixed"]).astype(int)
     if type(count) is not int or not 1 <= count <= len(free):
         raise ValueError("use a positive vibration count up to the free DOF count")
+    springs = None
     if "foundations" in case:
         springs = solid._foundation(x, np.asarray(cells), None, case["foundations"], x.size)
         K += springs
@@ -69,4 +70,73 @@ def solve(case, result, *, stage, count):
     report.update(frequency_Hz=(np.sqrt(w2[:count])/(2*np.pi)).tolist(),
                   mass_normalized_modes=phi.T.reshape(count, -1, 3).tolist(),
                   max_free_residual=np.max(abs(residual[free]), axis=0).tolist())
+    if harmonic is not None:
+        def assess(u):
+            jump = (B @ u).reshape(-1, 3)
+            dg = np.sum(normal*jump, axis=1)
+            dp = -closed.astype(float)*kn*dg
+            ds = -(friction*kt)[:, None]*(jump-dg[:, None]*normal)
+            dl = links.B @ u
+            # The complex vector norm bounds the norm of its real part at
+            # every phase. Pressure and elongation are scalar sinusoids.
+            lower = margin-mu*abs(dp)-np.linalg.norm(ds, axis=1)
+            touching = np.flatnonzero(abs(dg) >= abs(gap)).tolist()
+            switching = np.flatnonzero(abs(dl) >= abs(extension)).tolist()
+            # Explicit witnesses at both quadratures (sufficient, not exhaustive).
+            violation = np.zeros_like(friction)
+            for phase in (1, -1, 1j, -1j):
+                limit = mu*(row["pressure_Pa"]+(phase*dp).real)
+                trial = np.linalg.norm(shear+(phase*ds).real, axis=1)
+                violation |= friction & (trial >= limit)
+            sliding = np.flatnonzero(violation).tolist()
+            uncertain = np.flatnonzero(friction & ~violation & (lower <= 0)).tolist()
+            status = ("switch" if touching or switching or sliding else
+                      "unresolved" if uncertain else "within")
+            return dict(branch=status, contact_switch_samples=touching,
+                        tie_switch_indices=switching, friction_limit_samples=sliding,
+                        friction_risk_samples=uncertain,
+                        friction_margin_lower_Pa=lower.tolist(),
+                        **_parts("tie_tension", "N", links.k*(extension > 0)*dl),
+                        **_parts("pressure", "Pa", dp), **_parts("shear", "Pa", ds))
+
+        report["harmonic"] = _response(x, surfaces, M, K, free, springs, modes, w2,
+                                       assess, **harmonic)
     return report
+
+
+def _parts(field, unit, values):
+    return {f"{field}_real_{unit}": values.real.tolist(),
+            f"{field}_imag_{unit}": values.imag.tolist()}
+
+
+def _response(x, surfaces, M, K, free, springs, modes, w2, assess, *,
+              drive_Hz, mass_per_s, loads=(), base_m_s2=(0., 0., 0.), base_imag_m_s2=None):
+    from .import_contact import _step
+
+    freq, base = solid_modes._harmonic_drive(drive_Hz, base_m_s2, base_imag_m_s2)
+    if type(mass_per_s) not in (int, float) or not 0 <= mass_per_s < np.inf:
+        raise ValueError("provide finite nonnegative mass_per_s")
+    force = np.asarray(_step(x, {}, surfaces, loads=loads)["loads_N"])
+    drive = force.ravel()-M @ np.tile(base, len(x))
+    generalized = modes.T @ drive[free]
+    responses = []
+    for hz in freq:
+        w = 2*np.pi*hz
+        if not mass_per_s and np.isclose(w2, w*w, atol=0, rtol=1e-12).any():
+            raise ValueError("undamped resonance, change drive_Hz or supply mass_per_s")
+        factor = -w*w+1j*w*mass_per_s
+        u = np.zeros(x.size, complex)
+        u[free] = modes @ (generalized/(w2+factor))
+        residual = K @ u + factor*(M @ u) - drive
+        error = float(np.max(abs(residual[free])))
+        residual[free] = 0.
+        foundation = -(springs @ u) if springs is not None else np.zeros_like(u)
+        responses.append(dict(
+            drive_Hz=float(hz), max_free_residual_N=error,
+            **_parts("relative", "m", u.reshape(-1, 3)),
+            **_parts("absolute_accel", "m_s2", base-w*w*u.reshape(-1, 3)),
+            **_parts("reaction", "N", residual.reshape(-1, 3)),
+            **_parts("foundation", "N", foundation.reshape(-1, 3)),
+            **_parts("drag", "N", (-1j*w*mass_per_s*(M @ u)).reshape(-1, 3)),
+            **assess(u)))
+    return dict(loads_N=force.tolist(), responses=responses)
