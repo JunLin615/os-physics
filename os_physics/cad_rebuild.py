@@ -69,7 +69,7 @@ def _cylinder(x, triangles, spec, tol):
 
 
 def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_groups=None, solid=None,
-           size_mm=None, placement=None, expected=None, cylinders=None, partitions=None, tolerance_m=1e-10, coverage_tolerance=1e-10):
+           size_mm=None, placement=None, expected=None, cylinders=None, partitions=None, conformal=False, tolerance_m=1e-10, coverage_tolerance=1e-10):
     """Return new selectors only after verifying every role in a prepared STEP mesh.
 
     The target inherits the reference placement unless overridden. Apply row axes
@@ -79,6 +79,10 @@ def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_
         raise ValueError("check tolerances")
     old = gmsh.read(**reference["mesh"])
     audit = reference["audit"]
+    if "imprint" in audit:
+        raise ValueError("use the original reference for conformal rebuilds")
+    if conformal and not partitions:
+        raise ValueError("conformal rebuild requires partitions")
     roles = dict(audit["groups"])
     if partitions:
         labels = dict(audit["labels"])
@@ -210,6 +214,23 @@ def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_
     if (not report["conflicts"] and "proposal_error" not in report
             and all(r["within"] for r in report["roles"].values())):
         groups = {name: [faces[k] for k in r["selected"]] for name, r in report["roles"].items()}
+        if conformal:
+            patches = {}
+            for group,parts in partitions.items():
+                role = report["roles"][group]
+                registered = gmsh._place(np.asarray(old["nodes_m"]),old["frame"],
+                                         role["rotation_axes"],role["translation_m"])
+                for part in parts:
+                    faces_old = old["faces"][part]
+                    ids = np.unique(faces_old)
+                    patches[part] = dict(group=group, frame=old["frame"],
+                                         nodes_m=registered[ids].tolist(),
+                                         faces={part:np.searchsorted(ids,faces_old).tolist()})
+            options["imprint"] = dict(patches=patches, tolerance_m=tolerance_m,
+                                      coverage_tolerance=coverage_tolerance)
+            # Union checks were made above. Only child names survive in the mesh.
+            if expected:
+                expected = {k:v for k,v in expected.items() if k not in partitions}
         report.update(within=True, geometry=dict(options, groups=groups, expected=expected))
     return report
 
@@ -361,7 +382,12 @@ def review_assembly(*, frame, instances, materials, **job):
     for name, audit in placed.items():
         if audit["step_sha256"] != audits[name]["rebuilt_sha256"]:
             raise ValueError(f"STEP changed during review of {name}")
-        if "partitions" in audits[name]:
+        if "imprint" in audit:
+            instance = bodies[name]
+            required = set(instance["fixed_axes"]) | set(instance.get("fixed_K") or {})
+            if required-set(audit["mesh_groups"]):
+                raise ValueError("use the individual imprinted groups for restraints")
+        elif "partitions" in audits[name]:
             audits[name]["restored"] = _restore_partitions(
                 instances[name]["reference"],audits[name],bodies[name]["mesh"])
     if job.get("stages") and any("restored" in a for a in audits.values()):

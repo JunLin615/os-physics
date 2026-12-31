@@ -243,7 +243,7 @@ class Rebuild(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"approval"):
             run()
 
-    def test_restore_partition(self):
+    def partition_job(self):
         gmsh.initialize([],readConfigFiles=False,interruptible=False)
         try:
             gmsh.option.setNumber("General.Terminal",0)
@@ -268,13 +268,18 @@ class Rebuild(unittest.TestCase):
                         translation_m=dict.fromkeys(["clamp","port"],[0,0,.004])))
         stage = dict(loads=[dict(face=["b","left"],force_N=[0,0,-1])],
                      heaters=[dict(face=["b","right"],power_W=2)])
-        packet = cad_rebuild.review_assembly(frame="part",instances=dict(a=base,b=cap),
+        return dict(frame="part",instances=dict(a=base,b=cap),
             materials=dict(alloy=dict(E_Pa=1e9,nu=0)),
             pairs=[dict(a=["a","port"],b=["b","clamp"],kn_Pa_m=1e11,kt_Pa_m=1e10,
                         preload_Pa=1e4,mu=.3,slope_W_KN=.01,background_W_m2K=100)],
             thermal=dict(conductivity_W_mK=dict(alloy=10),reference_K=300,
                          times_s=[0,.1],initial_K=dict(a=300,b=300),capacity_J_m3K=dict(alloy=2e6)),
             stages=[stage])
+
+    def test_restore_partition(self):
+        job = self.partition_job()
+        stage = job["stages"][0]
+        packet = cad_rebuild.review_assembly(**job)
         self.assertEqual(stage["loads"][0]["face"],["b","left"])
         out = cad_rebuild.run_assembly(dict.fromkeys("ab",self.path),packet,approved_sha256=packet["sha256"])
         nodes = np.asarray(out["case"]["structure"]["nodes_m"])
@@ -284,3 +289,62 @@ class Rebuild(unittest.TestCase):
         fields = out["result"]
         self.assertAlmostEqual(np.dot(fields["capacity_J_K"],
                                np.subtract(fields["history"][-1]["temperature_K"],300)),.2)
+
+    def test_conformal(self):
+        job = self.partition_job()
+        cap = job["instances"]["b"]
+        cap["registration"]["conformal"] = True
+        cap.update(fixed_axes={"left":[0,1,2]},fixed_K={"left":300})
+        packet = cad_rebuild.review_assembly(**job)
+        marks = packet["placed"]["b"]["imprint"]
+        self.assertAlmostEqual(marks["left"]["common_m2"]*1e6,4)
+        self.assertAlmostEqual(marks["right"]["common_m2"]*1e6,12)
+        out = cad_rebuild.run_assembly(dict.fromkeys("ab",self.path),packet,approved_sha256=packet["sha256"])
+        case = out["case"]
+        xyz = np.asarray(case["structure"]["nodes_m"])
+        top = np.isclose(xyz[:,2],.008)
+        left = top & (xyz[:,0] <= .0010000001)
+        right = top & ~left
+        self.assertEqual(set(map(int,case["thermal"]["fixed_K"])),set(np.flatnonzero(left)))
+        fields = out["result"]["history"][0]
+        disp = np.asarray(fields["structure"]["displacement_m"])
+        temp = np.asarray(fields["temperature_K"])
+        np.testing.assert_allclose(disp[left],0,atol=1e-14)
+        np.testing.assert_allclose(temp[left],300)
+        self.assertGreater(temp[right].max(),300)
+        self.assertGreater(np.linalg.norm(disp[right]),0)
+        packet["inputs"]["bodies"]["b"]["fixed_axes"] = {"port":[0,1,2]}
+        with self.assertRaisesRegex(ValueError,"approval"):
+            cad_rebuild.run_assembly(dict.fromkeys("ab",self.path),packet,approved_sha256=packet["sha256"])
+
+    def test_conformal_contact(self):
+        job = self.partition_job()
+        cap,base = job["instances"]["b"],job["instances"]["a"]
+        base.update(reference=cap["reference"],registration=dict(conformal=True,
+                     partitions={"port":["left","right"]}))
+        axes = np.diag([1,-1,-1]).tolist()
+        offset = [0,.004,.008]
+        cap.update(fixed_axes={"clamp":[0,1,2]})
+        cap["registration"].update(conformal=True,rotation_axes=dict.fromkeys(["port","clamp"],axes),
+                translation_m=dict.fromkeys(["port","clamp"],offset),
+                placement=dict(local_frame="cap",axes=axes,origin_m=offset))
+        job["stages"] = [{}]
+        job["pairs"] = [dict(job["pairs"][0],a=["a",name],b=["b",name],overlap_m2=area,preload_Pa=p)
+                        for name,area,p in [("left",4e-6,1e4),("right",12e-6,2e4)]]
+        packet = cad_rebuild.review_assembly(**job)
+        out = cad_rebuild.run_assembly(dict.fromkeys("ab",self.path),packet,approved_sha256=packet["sha256"])
+        for i in range(2):
+            self.assertAlmostEqual(out["result"]["overlap"][str(i)]["uncovered_b_m2"]*1e6,0)
+
+    def test_conformal_single(self):
+        cap = self.partition_job()["instances"]["b"]
+        job = dict(source="synthetic",material=dict(E_Pa=1e9,nu=0),fixed_axes={"left":[0,1,2]},
+                   fixed_K={"left":300},reference_K=300,conductivity_W_mK=10,
+                   datum="left",observe=["right"],pressure_Pa={"right":1e4},power_W={"right":2})
+        packet = cad_rebuild.review(cap["reference"],self.path,{"load":job},conformal=True,
+                                    **cap["registration"])
+        output = cad_rebuild.batch(self.path,packet,approved_sha256=packet["sha256"])["cases"]["load"]["output"]
+        xyz = np.asarray(output["case"]["structure"]["nodes_m"])
+        force = output["result"]["structure"]["reaction_N"]
+        np.testing.assert_allclose(np.sum(force,axis=0),[0,0,.12],atol=1e-10)
+        np.testing.assert_allclose(np.cross(xyz,force).sum(axis=0),[.00024,-.0003,0],atol=1e-11)

@@ -34,9 +34,55 @@ def _match(faces, groups, tolerance_mm, tolerance_mm2):
     return {t: assigned.get(t, f"unused_{t}") for t in faces}
 
 
+def _imprint(kernel, solid, labels, groups, region, placement, patches):
+    """Split the solid boundary by registered planar tools before meshing."""
+    occ = kernel.model.occ
+    tools, owners = [], []
+    names = set(groups)
+    for name, spec in patches.items():
+        if (not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*", name)
+                or name in groups or name == region or name.startswith("unused_")):
+            raise ValueError("give distinct partition names")
+        parent = spec["group"]
+        if parent not in groups:
+            raise ValueError("unknown imprint parent")
+        names.discard(parent)
+        names.add(name)
+        points = np.asarray(spec["nodes_m"])
+        if placement is not None:
+            points = (points-placement["origin_m"]) @ np.asarray(placement["axes"]).T
+        tags = [occ.addPoint(*point) for point in points*1000]
+        edges = {}
+        for tri in spec["faces"][name]:
+            loop = []
+            for i,j in zip(tri,tri[1:]+tri[:1]):
+                if (i,j) not in edges:
+                    edges[i,j] = occ.addLine(tags[i],tags[j])
+                    edges[j,i] = -edges[i,j]
+                loop.append(edges[i,j])
+            tools.append((2,occ.addPlaneSurface([occ.addCurveLoop(loop)])))
+            owners.append((parent,name))
+    objects = [solid]+[(2,t) for t in labels]
+    _, mapped = occ.fragment(objects,tools)
+    occ.synchronize()
+    volumes = kernel.model.getEntities(3)
+    if len(volumes) != 1 or mapped[0] != volumes:
+        raise ValueError("partition tools must preserve one solid")
+    boundary = set(kernel.model.getBoundary(volumes,oriented=False))
+    split = {face:labels[t] for t,children in zip(labels,mapped[1:]) for face in children}
+    for (parent,name),children in zip(owners,mapped[len(objects):]):
+        for face in children:
+            if split.get(face) != parent:
+                raise ValueError(f"partition {name} leaves or overlaps its parent")
+            split[face] = name
+    if set(split) != boundary or set(split.values()) != (set(labels.values())-set(groups)) | names:
+        raise ValueError("incomplete partition boundary")
+    return volumes[0], {t:name for (_,t),name in split.items()}, names
+
+
 def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
             tolerance_mm=1e-5, tolerance_mm2=1e-5, expected=None, region="body",
-            selected_only=False, solid=None):
+            selected_only=False, solid=None, imprint=None):
     """Inspect STEP solids, or select one by signature and mesh its bound faces."""
     import gmsh as kernel
 
@@ -94,9 +140,16 @@ def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
             if len(solids) > 1:
                 occ.remove([entity for i, entity in enumerate(solids) if i != index], recursive=True)
                 occ.synchronize()
-            kernel.model.addPhysicalGroup(3, [solids[index][1]], name=region)
+            volume, active = solids[index], groups
+            if imprint:
+                original_labels = labels
+                volume, labels, active = _imprint(kernel, volume, labels, groups, region,
+                                                  placement, imprint["patches"])
+                audit["mesh_groups"] = sorted(active)
+                audit["mesh_labels"] = {str(t):v for t,v in labels.items()}
+            kernel.model.addPhysicalGroup(3, [volume[1]], name=region)
             for name in sorted(set(labels.values())):
-                if selected_only and name not in groups:
+                if selected_only and name not in active:
                     continue
                 kernel.model.addPhysicalGroup(2, [t for t in labels if labels[t] == name], name=name)
             kernel.option.setNumber("Mesh.MeshSizeMax", size_mm)
@@ -109,10 +162,21 @@ def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
     finally:
         kernel.finalize()
     geo = gmsh.read(**mesh)
+    if imprint:
+        checks = audit["imprint"] = {}
+        for name,spec in imprint["patches"].items():
+            check = gmsh.compare_patch(spec,geo,name,tolerance_m=imprint["tolerance_m"],
+                                       coverage_tolerance=imprint["coverage_tolerance"])
+            if not check["within"]:
+                raise ValueError(f"incomplete imprint of {name}")
+            checks[name] = dict(check,group=spec["group"],
+                                node_tags=np.asarray(geo["node_tags"])[geo["node_sets"][name]].tolist())
     if geo["unlabelled_faces"] and not selected_only:
         raise ValueError("incomplete STEP boundary coverage")
     audit["unlabelled_faces"] = geo["unlabelled_faces"]
     cells = np.asarray(geo["nodes_m"])[geo["tetrahedra"]]
+    if imprint:
+        labels = original_labels
     audit.update(labels={str(k): v for k,v in labels.items()}, size_mm=size_mm,
                  groups=groups, tolerance_mm=tolerance_mm, tolerance_mm2=tolerance_mm2,
                  mesh_volume_m3=float(np.linalg.det(cells[:, 1:]-cells[:, :1]).sum()/6),
@@ -324,7 +388,7 @@ def _resolve(prepared, *, source, material, fixed_axes, fixed_K, reference_K,
              conductivity_W_mK, datum, observe, power_W=None, baths=None,
              pressure_Pa=None, traction_Pa=None, gravity_m_s2=(0, 0, 0),
              transient=None, binding=None, windows=None):
-    groups = prepared["audit"]["groups"]
+    groups = prepared["audit"].get("mesh_groups", prepared["audit"]["groups"])
     used = (set(fixed_axes) | set(fixed_K) | set(power_W or {}) | set(baths or {})
             | set(pressure_Pa or {}) | set(traction_Pa or {}) | {datum} | set(observe))
     if not isinstance(observe, list) or not observe or used-set(groups):
