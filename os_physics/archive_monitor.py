@@ -338,7 +338,9 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
     return result
 
 
-def _design(spec, detector, windows_s):
+def _design(spec, detector, windows_s, spool=None):
+    if spool is not None and ("pulse" not in spec or spec.get("trajectory")!="bounds"):
+        raise ValueError("disk replay needs inertial pulse archives with trajectory=bounds")
     if "pulse" not in spec:
         return expose(**spec,windows_s=windows_s,detector=detector)
     options = dict(spec)
@@ -347,7 +349,25 @@ def _design(spec, detector, windows_s):
     if set(options)-{"near","far","opaque","trajectory"}:
         raise ValueError("inertial pulse faces already include the base")
     gates = [dict(near_s=w,far_s=w) for w in windows_s]
-    result = segment_store.expose(path,dict(detector,exposures=gates),**options)
+    if spool is None:
+        result = segment_store.expose(path,dict(detector,exposures=gates),**options)
+    else:
+        import hashlib
+        from tempfile import NamedTemporaryFile
+        digest = hashlib.sha256()
+        complete = True
+        if not isinstance(spool,Path):
+            raise ValueError("internal replay directory required")
+        with NamedTemporaryFile(dir=spool,delete=False) as stream:
+            def emit(t,value,known):
+                nonlocal complete
+                complete &= value is not None
+                line = json.dumps(dict(time_s=t,reading_rad=value,known_from_previous=known),
+                                  allow_nan=False).encode()+b"\n"
+                stream.write(line)
+                digest.update(line)
+            result = segment_store.expose(path,dict(detector,exposures=gates),knot_sink=emit,**options)
+            result["trajectory"] = dict(jsonl=stream.name,sha256=digest.hexdigest(),complete=complete)
     for gate,w in zip(result["exposures"],windows_s,strict=True):
         gate.update(window_s=w,complete=True,covered_s=w[1]-w[0])
     if observed is not None:
@@ -355,7 +375,7 @@ def _design(spec, detector, windows_s):
     return result
 
 
-def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference_index=None, dwell_s=None, **settings):
+def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference_index=None, dwell_s=None, _spool=None, **settings):
     """Paired discrete risk of exceeding a pointing limit in any common shutter."""
     if reference_index is not None and (target_rad is not None or type(reference_index)!=int
                                         or not 0<=reference_index<len(windows_s)):
@@ -377,11 +397,14 @@ def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference
             raise ValueError("pair every design with nonnegative weights")
         results = {}
         for name, spec in d["designs"].items():
-            result = _design(dict(**settings, **d.get("base",{}), **spec), detector, windows_s)
+            result = _design(dict(**settings, **d.get("base",{}), **spec), detector, windows_s, _spool)
             origin = (target if reference_index is None else
                       result["exposures"][reference_index]["reading_rad"])
             trace = result.get("trajectory")
-            if trace and (trace["complete"] or trace.get("bounded")) and origin is not None:
+            if trace and "jsonl" in trace:
+                if origin is not None:
+                    trace["origin_rad"] = np.asarray(origin).tolist()
+            elif trace and (trace["complete"] or trace.get("bounded")) and origin is not None:
                 trace["delta_rad"] = [None if v is None else np.subtract(v,origin).tolist()
                                       for v in trace["reading_rad"]]
             observed = []

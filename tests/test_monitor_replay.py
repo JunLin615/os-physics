@@ -83,3 +83,9 @@ class Replay(unittest.TestCase):
             self.assertEqual(trace["projection_s"],[.01])
             self.assertEqual(trace["known"],[True,True,False,False])
             self.assertEqual(trace["missing_indices"],[3,4])
+            knots = []
+            streamed = segment_store.expose(path,detector,near="a",far="b",trajectory="bounds",
+                                           knot_sink=lambda *row:knots.append(row))
+            self.assertNotIn("trajectory",streamed)
+            self.assertEqual(streamed["exposures"],out["exposures"])
+            self.assertEqual(knots,list(zip(trace["times_s"],trace["reading_rad"],[True]+trace["known"])))

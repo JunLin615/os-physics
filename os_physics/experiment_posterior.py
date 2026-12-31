@@ -74,7 +74,12 @@ def _disk_intervals(spec, factors, z, shift, limit, passing):
             row = project.loads(raw)
             t = row["time_s"]
             known = row.get("known_from_previous",True)
+            if "origin_rad" in spec:
+                reading = row["reading_rad"]
+                row["delta_rad"] = None if reading is None else np.subtract(reading,spec["origin_rad"])
             missing = row["delta_rad"] is None
+            if "origin_rad" in spec and spec["complete"] and (missing or not known):
+                raise ValueError("incomplete archived trace")
             base = np.asarray([0.,0.] if missing else row["delta_rad"],float)
             coeff = row.get("factors_rad",{})
             if (type(t) not in (float,int) or not np.isfinite(t) or type(known)!=bool
@@ -148,7 +153,9 @@ def _continuous(request, factors, ids, weights, z, shifts, limit, dwell):
 
     span,nominal = evaluate(request["scenarios"])
     def incomplete(cases):
-        return any("jsonl" in c or not all(c.get("known",[])) or any(v is None for v in c["delta_rad"]) for c in cases.values())
+        return any((not c.get("complete",False) if "origin_rad" in c else True)
+                   if "jsonl" in c else not all(c.get("known",[])) or any(v is None for v in c["delta_rad"])
+                   for c in cases.values())
 
     def limits(cases,initial):
         if not incomplete(cases):
@@ -256,6 +263,11 @@ def _paths(paths, ids, factors, selected, signatures, weights, shifts, gain, A, 
                 cases = {}
                 for sid,draw in zip(ids,selected[key]):
                     trace = draw["designs"][design].get("trajectory",{})
+                    if "jsonl" in trace:
+                        if "origin_rad" not in trace or request["archive_factors_rad"][sid]:
+                            raise ValueError("streamed journals require a valid reference and no knot factors")
+                        cases[sid] = dict(trace,factors_rad=[])
+                        continue
                     if not (trace.get("complete") or (trace.get("bounded") and "known" in trace)) or "delta_rad" not in trace:
                         raise ValueError("require complete archived instantaneous deltas")
                     cases[sid] = dict(trace,factors_rad=request["archive_factors_rad"][sid])
@@ -269,8 +281,17 @@ def _paths(paths, ids, factors, selected, signatures, weights, shifts, gain, A, 
     return dict(count=n,seed=seed,series=results,any_failure=estimate(joint))
 
 
-def predict(*, experiments, scenarios, observations, targets, noise_rad2, source, paths=None, replay=None):
+def predict(*, experiments, scenarios, observations, targets, noise_rad2, source, paths=None, replay=None, stream_trajectories=False):
     """Each named factor is one independent standard-normal latent variable."""
+    if stream_trajectories:
+        from tempfile import TemporaryDirectory
+        if not replay:
+            raise ValueError("stream trajectories during replay")
+        with TemporaryDirectory() as root:
+            jobs = {k:dict(study=dict(v["study"],_spool=Path(root))) if "study" in v else v
+                    for k,v in experiments.items()}
+            return predict(experiments=jobs,scenarios=scenarios,observations=observations,
+                           targets=targets,noise_rad2=noise_rad2,source=source,paths=paths,replay=replay)
     if replay is not None:
         from copy import deepcopy
         from .archive_monitor import refinement

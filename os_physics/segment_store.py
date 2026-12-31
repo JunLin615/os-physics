@@ -322,7 +322,7 @@ def _projected_faces(faces, projection):
     return updated
 
 
-def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=None, trajectory=False):
+def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=None, trajectory=False, knot_sink=None):
     """Integrate asynchronous shutters from archived inertial faces, one segment at a time."""
     import numpy as np
     from . import ray_monitor
@@ -354,7 +354,10 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
     traced = 0
     if trajectory and (budget is not None or checkpoint is not None):
         raise ValueError("request the pulse trajectory in one pass")
+    if knot_sink is not None and trajectory!="bounds":
+        raise ValueError("use bounds for streamed pulse knots")
     times,angles,jumps = [],[],[]
+    previous = None
     with _open(path) as db:
         db.execute("BEGIN")
         spec,key = _header(db)
@@ -396,7 +399,8 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
                     if trajectory!="bounds":
                         raise ValueError(f"displacement jump in segment {i}, refine or change the gate")
                     faces = _projected_faces(faces,result["steps"][0]["projection_m"])
-                    jumps.append(a)
+                    if knot_sink is None:
+                        jumps.append(a)
                 physical,rigid = ray_monitor._trace_faces(**faces,criteria=settings,**calibration)
                 traced += 1
                 endpoints = {}
@@ -429,7 +433,13 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
                         if all(p["status"]=="hit" for p in pair):
                             diff = np.subtract(pair[1]["shift_m"],pair[0]["shift_m"])
                             angle = np.arctan2(diff,physical["baseline_m"]).tolist()
-                        if not times or t!=times[-1] or angle!=angles[-1] or (t==a and jumps and jumps[-1]==a):
+                        if knot_sink is not None:
+                            if previous!=(t,angle) or (t==a and np.any(result["steps"][0]["projection_m"])):
+                                known = previous is None or previous[0]==t or (
+                                    previous[1] is not None and angle is not None)
+                                knot_sink(float(t),angle,bool(known))
+                                previous = t,angle
+                        elif not times or t!=times[-1] or angle!=angles[-1] or (t==a and jumps and jumps[-1]==a):
                             times.append(float(t))
                             angles.append(angle)
             if last>=bounds.max():
@@ -467,7 +477,7 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
             difference = (np.array(row["reading_rad"])-fit["reading_rad"]).tolist()
         rows.append(dict(row,rigid_reading_rad=fit["reading_rad"],shape_contribution_rad=difference))
     extra = {}
-    if trajectory:
+    if trajectory and knot_sink is None:
         extra["trajectory"] = dict(times_s=times,reading_rad=angles,complete=None not in angles)
         if trajectory=="bounds":
             known = [bool(a==b or (p is not None and q is not None))
