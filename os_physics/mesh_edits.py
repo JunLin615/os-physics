@@ -1,0 +1,138 @@
+"""Compile tagged engineering meshes into an auditable partition_history."""
+import argparse
+import json
+
+import numpy as np
+
+from . import gmsh, mesh_project as mp
+from .field_store import _box_index, _integrals
+
+
+def _changes(old, new, expected, rtol):
+    names = old.keys() | new.keys()
+    if set(expected) != names:
+        raise ValueError("declare retained_m3 for every previous and current physical region")
+    result = {}
+    for name in sorted(names):
+        before = float(old[name][2].sum()) if name in old else 0.
+        after = float(new[name][2].sum()) if name in new else 0.
+        common = 0.
+        row = result[name] = {}
+        if before and after:
+            src, left, dv = old[name]
+            dst, right, weights = new[name]
+            sent = np.zeros_like(dv)
+            find = _box_index(left.min(axis=1), left.max(axis=1))
+            _, got = _integrals(src, left, np.empty((len(src), 0)), "cells",
+                                find, sent, dst, right)
+            common = float(got.sum())
+            for side, fraction in (("old", sent/dv), ("new", got/weights)):
+                if not np.all(fraction <= 1+rtol):
+                    raise ValueError(f"multiple coverage in {name}")
+                row[side+"_max_uncovered_fraction"] = max(0., float(1-fraction.min()))
+        row.update(retained_m3=common, removed_m3=max(0., before-common),
+                   added_m3=max(0., after-common))
+        if not (0 <= expected[name] <= min(before, after)*(1+rtol)
+                and abs(common-expected[name]) <= rtol*(min(before, after) or max(before, after))):
+            raise ValueError(f"unexpected retained volume for {name}: {row}")
+    return result
+
+
+def _loads(grid, anchors, fixed_axes, forces, heat, volumes):
+    fixed = set()
+    for patch, axes in fixed_axes.items():
+        if not axes or any(type(i) is not int or i not in range(3) for i in axes):
+            raise ValueError("use xyz support indices")
+        fixed.update(3*j+i for j in anchors[patch]["nodes"] for i in axes)
+    x = np.asarray(grid["nodes_m"])
+    loads = np.zeros_like(x, dtype=float)
+    for patch, value in forces.items():
+        f = np.asarray(value, float)
+        if f.shape != (3,) or not np.isfinite(f).all():
+            raise ValueError("give finite total xyz force in N")
+        tri = np.asarray(anchors[patch]["triangles"])
+        a, b, c = x[tri].transpose(1, 0, 2)
+        area = np.linalg.norm(np.cross(b-a, c-a), axis=1)
+        np.add.at(loads, tri, area[:, None, None]*f/(3*area.sum()))
+    power = np.zeros(len(grid["tetrahedra"]))
+    for name, watts in heat.items():
+        if name not in volumes or not np.isfinite(watts):
+            raise ValueError("name a present heated region and finite total watts")
+        dv = volumes[name][2]
+        power[np.asarray(grid["cell_regions"]) == name] = watts*dv/dv.sum()
+    return dict(fixed=sorted(fixed), loads_N=loads.tolist(), cell_power_W=power.tolist())
+
+
+def compile_history(*, source, frame, layers, assignments, materials, capacity_J_m3K,
+                    conductivity_W_mK, reference_K, fixed_axes, force_N=None,
+                    power_W=None, interfaces=(), tolerance_m=1e-10, coverage_rtol=1e-8):
+    """Start stress free at reference_K. Advance on the previous grid before each edit."""
+    if (not mp._names([source, frame, *assignments, *materials]) or not layers
+            or set(assignments.values()) != set(materials)
+            or set(materials) != set(capacity_J_m3K) or set(materials) != set(conductivity_W_mK)
+            or not 0 <= tolerance_m < np.inf or not 0 <= coverage_rtol < 1
+            or not 0 < reference_K < np.inf or not fixed_axes):
+        raise ValueError("check source, frame, material tables, datum, supports and tolerances")
+    force_N, power_W = force_N or {}, power_W or {}
+    patches = fixed_axes.keys() | force_N.keys()
+    edits, initial, seen = [], {}, set()
+    for i, layer in enumerate(layers):
+        t = layer["time_s"]
+        if not (t == 0 if not i else edits[-1]["time_s"] < t < np.inf):
+            raise ValueError("start at zero and increase time_s")
+        grid, anchors = mp._resolve(**layer["layer"])
+        volumes = dict(mp._volumes(grid))
+        seen.update(volumes)
+        if (grid["frame"] != frame or not volumes.keys() <= assignments.keys()
+                or not patches <= anchors.keys() or layer["expected_regions"] is None):
+            raise ValueError("check physical regions, load selections, frame and SI dimensions")
+        audit = mp._audit_regions(grid, None, layer["expected_regions"], tolerance_m,
+                                  coverage_rtol, False)
+        if not i:
+            original, owners = grid, anchors
+        patch_audit = {}
+        for name in sorted(patches):
+            if anchors[name]["region"] != owners[name]["region"]:
+                raise ValueError(f"changed supporting region at {name}")
+            if i:
+                check = gmsh.compare_patch(original, grid, name, tolerance_m=tolerance_m,
+                                           coverage_tolerance=coverage_rtol)
+                if not check["within"]:
+                    raise ValueError(f"changed load footprint at {name}")
+                patch_audit[name] = check
+        changes = _changes(previous if i else volumes, volumes, layer["retained_m3"], coverage_rtol)
+        mesh = dict(frame=frame, nodes_m=grid["nodes_m"], tetrahedra=grid["tetrahedra"],
+                    cell_bodies=grid["cell_regions"], faces=grid["faces"],
+                    cell_regions=[assignments[k] for k in grid["cell_regions"]])
+        fill = {}
+        for name, (cells, _, _) in volumes.items():
+            material = assignments[name]
+            fill[name] = {material: dict(temperature_K=reference_K, displacement_m=[0.]*3)}
+            if not i:
+                nodes = np.unique(cells).tolist()
+                initial[name] = {material: dict(nodes=nodes, temperature_K=[reference_K]*len(nodes),
+                                                displacement_m=[[0.]*3 for _ in nodes])}
+        registration = dict(source=source, frame=frame, assignments=assignments,
+                            length_m=grid["length_m"], regions=audit, changes=changes,
+                            patches=patch_audit, fixed_axes=fixed_axes, force_N=force_N,
+                            power_W=power_W, selections=layer["layer"]["selections"],
+                            region_ids=layer["layer"]["regions"])
+        edit = dict(time_s=t, rebuilt=mesh, fill=fill, registration=registration)
+        if i:
+            edit["advance"] = advance
+        edits.append(edit)
+        advance = dict(source=source, material=materials, conductivity_W_mK=conductivity_W_mK,
+                       interfaces=layer.get("interfaces", interfaces),
+                       substeps=layer.get("substeps", 1),
+                       **_loads(grid, anchors, fixed_axes, force_N, power_W, volumes))
+        previous = volumes
+    if seen != set(assignments):
+        raise ValueError("unused physical region")
+    return dict(reference=edits[0]["rebuilt"], fields=initial, reference_K=reference_K,
+                capacity_J_m3K=capacity_J_m3K, coverage_rtol=coverage_rtol, edits=edits)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("job", type=argparse.FileType("r", encoding="utf-8"))
+    print(json.dumps(compile_history(**json.load(parser.parse_args().job)), allow_nan=False))

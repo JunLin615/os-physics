@@ -153,3 +153,36 @@ units and gap policy separately. The scorer does not verify provenance.
 的平方根，曝光均值等于中点值。预测按线性插值，缺测和越界分别保留。
 独立实测须另核许可、独立试件和来源、基准、坐标、符号、时标、单位和
 缺测规则，先在外部冻结协议与预测再接触目标。评分程序不认证来源。
+
+### Cut and refill / 改形与补料
+
+~~~sh
+python benchmarks/mesh_edits.py > job.json
+python -m os_physics.mesh_edits job.json > edits.json
+os-physics --analysis partition_history edits.json --fields totals
+python -m os_physics.segment_store start bar.db edits.json --analysis partition_history --source synthetic --revision demo --budget 1
+python -m os_physics.segment_store --help
+~~~
+
+Use mesh_edits.compile_history(**job) to create a regular partition_history
+input. Each layer wraps the mesh_project layer under layer, with time_s,
+independent expected_regions and retained_m3 over the union of old and new
+region names (zero on appearance or loss). At zero the mesh overlaps itself.
+A region ID becomes the partition body ID. Distinct regions can share a
+material. Supply interfaces between adjacent pairs as in partition_history,
+optionally per layer. Each interval uses the **preceding** mesh, interfaces
+and substeps, with total region power_W by volume and total selection force_N
+by area. Supports and loaded patches must keep the original planar footprint
+and adjacent region. A heated region must stay present. Other faces may move.
+All new material starts at reference_K with zero displacement. No heat baths,
+prestress or moving load patches. Use internally disjoint conforming meshes.
+Registration records the compiler checks, not subsequent manual edits to
+the compiled file. Regenerate after changing inputs.
+
+合成绝热杆初温 300 K，每秒输入 1 J。首秒切去一半带走 0.5 J，次秒后补回
+冷料，余热 1.5 J。各阶段 history 内 registration 记录源、坐标系、米制比例、
+材料映射、载荷与各区域相交、切除、新增体积。每层按独立质心和体积核对，
+保留量覆盖前后区域并集，首次取全体积。各物理区对应一个分区体，可共用材料。
+相邻区间需指定界面热导。各时间段先按旧网格推进，再改形。力按面面积、
+功率按区体积分配。支承与受力面须保持平面足迹与邻区。补料零位移，
+不含热浴与预紧。编译后手改输入应重新生成，存档沿用 partition_history 接口。
