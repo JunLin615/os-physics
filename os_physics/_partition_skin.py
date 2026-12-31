@@ -1,4 +1,5 @@
 """Material-labelled follower histories on cut, thermally split skins."""
+import json
 import numpy as np
 
 from . import follower_contact, follower_remesh
@@ -31,11 +32,21 @@ def bonded(groups, fields, x, fixed):
     return U
 
 
-def snapshot(rows, labels, ids, x, current, pairs, poses, speed, state):
-    return dict(patches={name:dict(material=labels[name],
+def tracked(labels,identities,name):
+    # One scalar string per face for dormant-site matching. Encode both
+    # fields even on old snapshots, where the optional identity is null.
+    names = identities.get(name,[None]*len(labels))
+    return [json.dumps([m,k]) for m,k in zip(labels,names,strict=True)]
+
+
+def snapshot(rows, labels, ids, x, current, pairs, poses, speed, state,identities):
+    result = dict(patches={name:dict(material=labels[name],
         reference_m=x[ids[tri]].tolist(),current_m=current[ids[tri]].tolist())
         for name,tri in rows.items()}, pairs=pairs, translations_m=poses,
         base_velocity_m_s=speed, state=state)
+    if identities:
+        result["identities"] = identities
+    return result
 
 
 def _skins(data, key):
@@ -43,7 +54,7 @@ def _skins(data, key):
     for name,patch in data["patches"].items():
         points = np.asarray(patch[key]).reshape(-1,3)
         skin = follower_contact._skin(np.arange(len(points)).reshape(-1,3),points,np.ones(len(points)))
-        skin["material"] = patch["material"]
+        skin["material"] = tracked(patch["material"],data.get("identities",{}),name)
         result[name] = skin
     return result
 
@@ -58,7 +69,13 @@ def carry(old, new):
     start = old["state"]
     split = "panels" in start
     previous = follower_contact._step(before,search,{},split=split,replay=start.get("panels"))[0]
-    current = follower_contact._step(after,updated,{},split=split)[0]
+    # Retagging a stationary skin preserves each original quadrature point,
+    # including the previously split seam. Avoid re-intersecting coincident
+    # panels or averaging the field over an unchanged panel.
+    replay = (split and (old.get("identities") or new.get("identities"))
+              and old["patches"]==new["patches"] and old["pairs"]==new["pairs"])
+    current = follower_contact._step(after,updated,{},split=split,
+        replay=start["panels"] if replay else None)[0]
     state = dict(time_s=start["time_s"],cumulative_slip_J=start["cumulative_slip_J"],anchors=[])
     if split:
         state["panels"] = current["panels"]
@@ -77,10 +94,14 @@ def carry(old, new):
         a,b = original[source]["material"],revised[source]["material"]
         if split:
             from . import _contact_envelope as envelope
-            rows = envelope.overlap(original[source],revised[source],
-                                    start["panels"][source],current["panels"][source])
             donors,receivers = [[s for s in out["samples"] if s["source"]==source]
                                 for out in (previous,current)]
+            if replay:
+                rows = [{i:float(original[source]["area"][s["face"]]*s["fraction"])}
+                        if a[s["face"]]==b[s["face"]] else {} for i,s in enumerate(donors)]
+            else:
+                rows = envelope.overlap(original[source],revised[source],
+                                        start["panels"][source],current["panels"][source])
         else:
             rows = follower_remesh._overlaps(original[source],revised[source],partial=True)
             rows = [{i+lane*3*len(a):area*fraction for i,area in row.items() if a[i//3]==b[j//3]}
@@ -96,10 +117,15 @@ def carry(old, new):
         state["anchors"].extend(anchors)
         report["materials"] = {}
         for j,site in enumerate(report["sites"]):
-            label = b[receivers[j]["face"] if split else (j//3)%len(b)]
-            totals = report["materials"].setdefault(label,dict.fromkeys(site,0.))
-            for key,value in site.items():
-                totals[key] += value
+            index = receivers[j]["face"] if split else (j//3)%len(b)
+            label = new["patches"][source]["material"][index]
+            groups = [report["materials"].setdefault(label,dict.fromkeys(site,0.))]
+            if source in new.get("identities",{}):
+                name = new["identities"][source][index]
+                groups.append(report.setdefault("identities",{}).setdefault(name,dict.fromkeys(site,0.)))
+            for totals in groups:
+                for key,value in site.items():
+                    totals[key] += value
         reports[source] = report
     if memory or wear:
         raise ValueError("unmapped partition history")
