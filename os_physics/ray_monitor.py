@@ -41,7 +41,7 @@ def _hit(nodes, reference, faces, origin, direction, axes):
 
 
 def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
-          near, far, snapshots=None, base_response=None):
+          near, far, snapshots=None, base_response=None, criteria=None):
     """Project calibrated material coordinates onto two common readout axes."""
     if not all(isinstance(s, str) and s.strip() for s in (frame, source)):
         raise ValueError("name the frame and source")
@@ -56,6 +56,7 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
         if snapshots is not None or base_response is not None:
             raise ValueError("supply only near and far observations for separate meshes")
         return _observations(near, far, frame=frame, source=source, origin_m=origin.tolist(),
+                             criteria=criteria,
                              direction=ray.tolist(), axes=axes.tolist(), baseline_m=baseline_m)
     reference = _xyz(nodes_m, "nodes_m")
     patches = [_faces(f, len(reference)) for f in (near, far)]
@@ -108,6 +109,7 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
             angles = np.arctan2(delta, baseline_m).tolist()
         rows.append(dict(index=i, time_s=time, reading_rad=angles, **row))
     return dict(frame=frame, source=source, base_relative=base_response is not None,
+                summary=_summary(rows, **({} if criteria is None else criteria)),
                 baseline_m=baseline_m, axes=axes.tolist(),
                 direction=ray.tolist(), origin_m=origin.tolist(), reference=zero, samples=rows)
 
@@ -151,3 +153,43 @@ def _observations(near, far, **calibration):
         if row["detected"] and fit["detected"]:
             row["shape_contribution_rad"] = (np.array(row["reading_rad"])-fit["reading_rad"]).tolist()
     return output
+
+
+def _summary(samples, *, target_rad=(0., 0.), limit_rad=None, dwell_s=0.):
+    target = np.asarray(target_rad, float)
+    if target.shape != (2,) or not np.isfinite(target).all():
+        raise ValueError("provide two finite target_rad components")
+    if (type(dwell_s) not in (int, float) or not np.isfinite(dwell_s) or dwell_s < 0
+            or (dwell_s and limit_rad is None)):
+        raise ValueError("use nonnegative dwell_s with a limit_rad")
+    if limit_rad is not None and (type(limit_rad) not in (int, float)
+                                  or not np.isfinite(limit_rad) or limit_rad < 0):
+        raise ValueError("use nonnegative finite limit_rad")
+    rows = sorted(samples, key=lambda s: s["time_s"])
+    if any(a["time_s"] == b["time_s"] for a,b in zip(rows, rows[1:])):
+        raise ValueError("use distinct detector sample times")
+    missed, outside = [], []
+    peak = peak_time = start = None
+    for row in rows:
+        t = row["time_s"]
+        if not row["detected"]:
+            missed.append(row["index"])
+            start = None
+            row["error_rad"] = None
+            continue
+        error = float(np.hypot(*(np.asarray(row["reading_rad"])-target)))
+        row["error_rad"] = error
+        if peak is None or error > peak:
+            peak, peak_time = error, t
+        if limit_rad is not None:
+            if error > limit_rad:
+                outside.append(row["index"])
+                start = None
+            elif start is None:
+                start = t
+    end = rows[-1]["time_s"]
+    settled = start if start is not None and end-start >= dwell_s else None
+    return dict(target_rad=target.tolist(), limit_rad=limit_rad, dwell_s=dwell_s,
+                detected_count=len(rows)-len(missed), missed_indices=missed,
+                outside_indices=outside, sampled_peak_rad=peak, sampled_peak_s=peak_time,
+                settled_sample_s=settled, end_s=end)

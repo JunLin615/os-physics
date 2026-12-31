@@ -1,0 +1,27 @@
+{
+  "name":"compare", "analysis":"variants",
+  "case":{
+    "analysis":"workflow", "base":null,
+    "variants":{
+      "softer_mount":{
+        "inputs/assembly/bodies/hot/foundations/mount/stiffness_N_m3":50000000000,
+        "inputs/assembly/bodies/cold/foundations/mount/stiffness_N_m3":50000000000
+      },
+      "lower_conductance":{"inputs/assembly/pairs/0/slope_W_KN":0.005},
+      "both":{
+        "inputs/assembly/bodies/hot/foundations/mount/stiffness_N_m3":50000000000,
+        "inputs/assembly/bodies/cold/foundations/mount/stiffness_N_m3":50000000000,
+        "inputs/assembly/pairs/0/slope_W_KN":0.005
+      }
+    },
+    "metrics":{
+      "sampled_peak_rad":"steps/detector/fields/summary/sampled_peak_rad",
+      "detected":"steps/detector/fields/summary/detected_count",
+      "settled_sample_s":"steps/detector/fields/summary/settled_sample_s",
+      "tension_N":"steps/mount/fields/result/history/1/structure/ties/0/tension_N",
+      "hot_K":"steps/mount/fields/result/history/1/structure/ties/0/bearings_K/0",
+      "shape_u_rad":"steps/detector/fields/samples/1/shape_contribution_rad/0"
+    }
+  },
+  "bind":{"base":"inputs/design"}
+}
