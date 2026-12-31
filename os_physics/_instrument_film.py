@@ -17,6 +17,8 @@ def _film_request(law, temperature, angle, frame, point, watts):
     if not films:
         raise ValueError("provide at least one coating layer")
     stack = dict(substrate_n=law["substrate_n"], layers=films)
+    if "incident_n" in law:
+        stack["incident_n"] = law["incident_n"]
     ray = dict(point_m=point, power_W=watts, band="incident", angle_deg=angle,
                wavelength_nm=law["wavelength_nm"], polarization=law["polarization"])
     return dict(task="beam", frame=frame, source=law["source"], stack=stack, rays=[ray])
@@ -35,7 +37,8 @@ def coat(face, index, hit, direction, watts, law):
     triangle = face["triangles"][hit["triangle"]]
     a, b, c = np.add(face["points_m"], row["displacement_m"])[triangle]
     normal = np.cross(b-a, c-a)
-    cosine = float(-normal @ direction / np.linalg.norm(normal))
+    normal = normal / np.linalg.norm(normal)
+    cosine = float(-normal @ direction)
     if cosine <= 0:
         raise ValueError("coating requires a front-facing hit")
     angle = float(np.degrees(np.arccos(min(1., cosine))))
@@ -52,7 +55,11 @@ def coat(face, index, hit, direction, watts, law):
         if fractions.shape != knots.shape or not ((0 <= fractions) & (fractions <= 1)).all():
             raise ValueError("give absorptance in [0,1] at each temperature")
         alpha = float(np.interp(temp, knots, fractions))
-        hit.update(absorbed_W=watts*alpha, reflected_W=watts*(1-alpha), transmitted_W=0.)
+        transmission = np.asarray(law.get("transmittance", np.zeros_like(knots)), float)
+        if transmission.shape != knots.shape or not ((0 <= transmission) & (transmission+fractions <= 1)).all():
+            raise ValueError("give passive transmittance at each temperature")
+        tau = float(np.interp(temp, knots, transmission))
+        hit.update(absorbed_W=watts*alpha, reflected_W=watts*max(0., 1-alpha-tau), transmitted_W=watts*tau)
     elif law["model"] == "photonics":
         request = _film_request(law, temp, angle, face["frame"], hit["point_m"], watts)
         calculation = _calculate(request)
@@ -64,3 +71,15 @@ def coat(face, index, hit, direction, watts, law):
                    transmitted_W=band["transmitted_W"], calculation=calculation)
     else:
         raise ValueError("choose table or photonics coating model")
+
+    if law.get("reenter") and hit["transmitted_W"] > 0:
+        n = law.get("incident_n", 1.)
+        substrate = law.get("substrate_n", n)
+        if any(type(x) not in (int, float) or not 0 < x < np.inf for x in (n, substrate)):
+            raise ValueError("reentry requires real positive indices")
+        tangent = (direction+cosine*normal)*(n/substrate)
+        remainder = 1-float(tangent @ tangent)
+        if remainder <= 0:
+            raise ValueError("no forward propagating transmission for these indices")
+        hit.update(transmitted_direction=(tangent-np.sqrt(remainder)*normal).tolist(),
+                   transmitted_n=substrate)

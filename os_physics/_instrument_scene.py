@@ -24,10 +24,13 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
     rays = dict(bundle)
     del rays["absorptance"]
     ids = list(range(len(bundle["power_W"])))
-    hops, missed, signals = [], [], []
+    branches = [("", 1.) for _ in ids]
+    if any(type(law.get("reenter", False)) is not bool for law in coatings.values()):
+        raise ValueError("use boolean reenter")
+    hops, missed, signals, exits = [], [], [], []
     mirrors = blocked = escaped = transmitted = 0.
     for depth in range(scene["max_hits"]+1):
-        # Shift only after reflection to reject self intersections at the launch point.
+        # Shift only after scattering to reject self intersections at the launch point.
         options = [[] for _ in ids]
         for name in surfaces:
             face = observations[name]
@@ -44,9 +47,12 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
                 distance = np.linalg.norm(np.subtract(hit["point_m"], rays["origins_m"][i]))
                 options[i].append((distance, name, hit))
         groups = {}
-        reflected = []
+        outgoing = []
         for i, choices in enumerate(options):
+            route, medium = branches[i]
+            watts = rays["power_W"][i]
             if not choices:
+                exits.append(dict(ray=ids[i], route=route, power_W=watts, incident_n=medium))
                 missed.append(ids[i])
                 escaped += rays["power_W"][i]
                 continue
@@ -56,18 +62,23 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
             if depth == scene["max_hits"]:
                 raise ValueError("scene traversal unresolved at max_hits")
             _, name, hit = choices[0]
-            hit["ray"] = ids[i]
+            hit.update(ray=ids[i], route=route, incident_n=medium, incident_W=watts)
             groups.setdefault(name, []).append(hit)
             if name == detector:
                 signals.append(hit)
             elif name in absorption:
-                if name in coatings and rays["power_W"][i] > 0:
-                    coat(observations[name], index, hit, rays["directions"][i],
-                         rays["power_W"][i], coatings[name])
-                    transmitted += hit["transmitted_W"]
+                if name in coatings and watts > 0:
+                    law = coatings[name]
+                    if medium != law.get("incident_n", 1.):
+                        raise ValueError("coating incident_n differs from incoming medium")
+                    coat(observations[name], index, hit, rays["directions"][i], watts, law)
+                    if "transmitted_direction" in hit:
+                        outgoing.append((hit, "transmitted", route+"T", hit["transmitted_n"]))
+                    else:
+                        transmitted += hit["transmitted_W"]
                 mirrors += hit["absorbed_W"]
                 if hit["reflected_W"] > 0:
-                    reflected.append(hit)
+                    outgoing.append((hit, "reflected", route+"R", medium))
             else:
                 blocked += hit["absorbed_W"]
         for name, hits in groups.items():
@@ -80,17 +91,18 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
                 raise ValueError("uncovered scene hit")
             hops.append(dict(depth=depth, observation=name, nodes=face["nodes"],
                              hits=hits, return_heat=heat))
-        if not reflected:
+        if not outgoing:
             break
-        ids = [h["ray"] for h in reflected]
-        directions = np.array([h["reflected_direction"] for h in reflected])
-        origins = np.array([h["point_m"] for h in reflected]) + tolerance_m*directions
+        ids = [h["ray"] for h, *_ in outgoing]
+        branches = [(route, n) for _, _, route, n in outgoing]
+        directions = np.array([h[k+"_direction"] for h, k, *_ in outgoing])
+        origins = np.array([h["point_m"] for h, *_ in outgoing]) + tolerance_m*directions
         rays = dict(origins_m=origins.tolist(), directions=directions.tolist(),
-                    power_W=[h["reflected_W"] for h in reflected])
+                    power_W=[h[k+"_W"] for h, k, *_ in outgoing])
     weights = [h["absorbed_W"] for h in signals]
     detected = sum(weights)
     centroid = np.average([h["point_m"] for h in signals], weights=weights, axis=0).tolist() if detected else None
     return dict(index=index, time_s=time, hops=hops, incident_W=incident, missed=missed,
-                missed_W=escaped, blocked_W=blocked, mirror_absorbed_W=mirrors, detected_W=detected,
+                exits=exits, missed_W=escaped, blocked_W=blocked, mirror_absorbed_W=mirrors, detected_W=detected,
                 current_A=detected*path[-1]["responsivity_A_W"], centroid_m=centroid,
                 transmitted_W=transmitted, balance_error_W=incident-escaped-mirrors-blocked-detected-transmitted)

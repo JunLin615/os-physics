@@ -585,3 +585,29 @@ environment, ending at 2.68e−10 W.
 工况，不查软件版本。只在收敛后返回场。仍受原 max_iterations 总限
 约束，耗尽未收敛即报错。同环境合成例分 3+4 轮与连续计算全部字段
 相等，末差 2.68e−10 W。
+
+### Transmitted paths / 透射再入
+
+Run `os-physics --run-example workflow/instrument_splitter`. A scene
+coating may set `reenter: true` to follow both positive-power branches.
+Table laws accept optional transmittance at every temperature, with
+A + T ≤ 1. Photonics supplies T directly. Rays start in air (index 1).
+Use matching incident_n (default 1) and real positive substrate_n
+(default incident_n for tables) at each coating. Snell refraction uses
+the deformed normal. Provide all relevant interfaces explicitly, with
+front incidence on coatings. Bulk loss, scattering and interference
+between branches are omitted. Trace cost can double per hit. The same
+tolerance shift applies to both branches. Follow original ray ID and
+route (R or T at each split) through hops and escaped exits. Per-hit
+transmitted_W includes routed power. Stage transmitted_W and integrated
+transmitted_J count only terminal transmission. In 3 synthetic seconds
+1.8 J reaches the rear detector, .9 J the stop and .3 J the splitter.
+
+运行上述安装例。scene 膜系设 reenter 为真后追踪正功率反射与透射分支。
+表格可逐温度给 transmittance，吸收率与透射率之和至多为一。Photonics
+直接提供透射率。光从空气出发，各膜 incident_n（默认 1）须匹配入射介质，
+substrate_n 为实正数（表格默认同入射）。按变形法线折射。显式列明各界面，
+膜限正面入射。无体损耗、散射和分支间干涉。每跳成本可翻倍，两支均按
+容差前移。按原光线编号与 route 的 R、T 序列查询交点与逃逸 exits。
+交点透射量含继续追迹部分，阶段与积分透射量只计直接退出部分。
+合成 3 秒后端探测器吸收 1.8 J，挡片 0.9 J，分光片 0.3 J。

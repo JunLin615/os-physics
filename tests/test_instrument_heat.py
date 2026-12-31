@@ -204,3 +204,35 @@ class InstrumentCheckpoint(unittest.TestCase):
         state = instrument.advance(job, 1)
         with self.assertRaisesRegex(ValueError, "unresolved"):
             instrument.advance(job, 1, state["checkpoint"])
+
+
+class Splitter(unittest.TestCase):
+    def test_reentry(self):
+        fields = examples.solve("workflow/instrument_splitter")["steps"]["mount"]["fields"]
+        audit = fields["case"]["metadata"]["instrument"]
+        for key, value in dict(applied_J=3, blocked_J=.9, detected_J=1.8, mirror_absorbed_J=.3,
+                               transmitted_J=0, balance_error_J=0, charge_C=.9).items():
+            self.assertAlmostEqual(audit[key], value)
+        self.assertAlmostEqual(sum(r["stored_J"] for r in fields["result"]["history"]), 7.)
+        for stage in audit["stages"]:
+            hits = {h["observation"]: h["hits"][0] for h in stage["hops"]}
+            self.assertEqual(hits["reference"]["route"], "T")
+            self.assertEqual(hits["reference"]["incident_n"], 1.5)
+            self.assertEqual(hits["baffle"]["route"], "R")
+
+    def test_snell(self):
+        from os_physics._instrument_film import coat
+        face = dict(frame="bench", points_m=[[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                    triangles=[[0, 1, 2]], history=[dict(temperature_K=[310]*3,
+                    displacement_m=[[0, 0, 0]]*3)])
+        hit = dict(triangle=0, point_m=[.5, .25, 0])
+        law = dict(model="table", source="synthetic", temperature_K=[300, 320],
+                   absorptance=[.1, .2], transmittance=[.6, .4], reenter=True, substrate_n=1.5)
+        args = face, 0, hit, [.6, 0, -.8], 2
+        coat(*args, law)
+        self.assertAlmostEqual(hit["transmitted_direction"][0], .4)
+        self.assertAlmostEqual(hit["transmitted_W"], 1.)
+        with self.assertRaisesRegex(ValueError, "passive"):
+            coat(*args, dict(law, transmittance=[.91, 0]))
+        with self.assertRaisesRegex(ValueError, "propagating"):
+            coat(*args, dict(law, substrate_n=.5))
