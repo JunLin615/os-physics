@@ -1,0 +1,7 @@
+{
+  "scan": {
+    "source": "Synthetic relative absorbed fraction at fixed incidence, normalized at 300 K",
+    "temperature_K": [290, 300, 320],
+    "relative_absorption": [0.9, 1, 1.4]
+  }
+}
