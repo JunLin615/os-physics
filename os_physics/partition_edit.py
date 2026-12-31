@@ -199,7 +199,7 @@ def sequence(*, reference, fields, capacity_J_m3K, reference_K, edits,
 
 
 def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
-              coverage_rtol=1e-8,previous=None,surfaces=None,gauges=None):
+              coverage_rtol=1e-8,previous=None,surfaces=None,gauges=None,_sweep=None):
     from . import partition_surfaces
     from math import fsum
     from .history_compare import material_history, _number
@@ -223,7 +223,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
                 inputs = partition_surfaces.compile_loads(reference,surfaces,inputs)
             interval = advance(reference,fields,capacity_J_m3K,reference_K,
                                t-previous["time_s"],skin_history=previous.get("skin_history"),
-                               **inputs)
+                               _sweep=_sweep,**inputs)
             state = dict(fields=interval["fields"],source=interval["source"])
         if state is not None:
             if (previous is None or set(state)!={"fields","source"} or

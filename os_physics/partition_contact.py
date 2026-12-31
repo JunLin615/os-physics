@@ -104,7 +104,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, duration, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
          friction_tables=None, load_changes=None, supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
-         joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
+         _sweep=None, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     if type(release_heat) is not bool:
         raise ValueError("release_heat must be boolean")
     if joint is not None:
@@ -330,7 +330,10 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                 force = local(basis,force.reshape(-1,3)).ravel()
             return current,surfaces,contact,trial,power,force
 
-        for iteration in range(1, max_iterations+1):
+        replay = _sweep is not None and _sweep.replay
+        if replay:
+            U,T = _sweep.start(actual,ids,elapsed)
+        for iteration in range(1, 3 if replay else max_iterations+1):
             current,surfaces,contact,trial,power,force = evaluate(U,T)
             R = K @ U.ravel()-H @ (T-datum)-rhs-force
             Q = C*(T-old)/dt+L @ T-F-power
@@ -341,7 +344,15 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             err = float(np.max(abs(R[free]), initial=0.))
             flux = float(max(abs(Q)))
             done = err <= tolerance_N and flux <= tolerance_W
-            if joint and (not done or joint.get("report")):
+            if replay:
+                _sweep.check(contact)
+                if iteration==1:
+                    dU,dT = _sweep.increment(R,Q,free)
+                    U += dU.reshape(-1,3)
+                    T += dT
+                    continue
+                break
+            if joint and (not done or joint.get("report") or _sweep is not None):
                 tangent = _partition_joint.matrix(K,H,A,law,records,strain() if law else None,
                     alpha,trace,dt,U,T,rows,ids,evaluate,contact,joint)
             if done:
@@ -366,6 +377,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             law.z = np.asarray([row["viscous_strain"] for row in response])
         else:
             stress = [rec[2] @ e for rec,e in zip(records,strain())]
+        if _sweep is not None and not replay:
+            _sweep.save(actual,ids,elapsed,contact,U,T,R,Q,tangent)
         R[free] = 0.
         structure = dict(displacement_m=U.tolist(), current_m=current.tolist(),
                          stress_Pa=np.asarray(stress).tolist(), reaction_N=R.reshape(-1,3).tolist())
@@ -419,7 +432,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             contact=contact, state=state, trace_nodes=ids.tolist(), temperature_K=T.tolist(),
             structure=structure, registration=actual)
 
-        if joint and joint.get("report"):
+        if joint and joint.get("report") and not replay:
             record["jacobian"] = _partition_joint.pack(tangent,U.size)
         if load_changes:
             record.update(dt_s=dt,input_J=float(dt*F.sum()),changed=sorted(set(change)-{"time_s"}))

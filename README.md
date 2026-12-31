@@ -3389,6 +3389,33 @@ shell and a two-material gauge.
 约束和随新露面移动的探头仍用 surfaces。共边退移面无公共外向轴时按
 共享子面的关系拆区，各区仍需投影单值，按投影核查覆盖与历史损失。
 
+### Sensitivity across edits / 改形前后灵敏度
+
+Run `python -m os_physics.partition_response response.json` or
+`partition_response.solve(**job)`. Supply complete partition_history
+inputs nominal, plus and minus at p, p+h and p−h and positive step h.
+Use joint on every advance with fixed quadrature (split off). Keep the
+same time grid, constraints, mesh connectivity and contact branches.
+Provide consistently registered perturbations of one scalar parameter.
+
+Each signed replay redoes material and spring transfer and applies one
+nominal joint Jacobian solve per accepted endpoint to the residual change
+at fixed endpoint state. It carries the corrected state into the next
+step. The centered derivative includes support reactions and discarded
+spring energy per parameter unit. Check replay residuals, vary h and
+compare independent full solves. Only selected branch changes are checked.
+linear_openings estimates elapsed time within an edit by a linear gap
+root between consecutive accepted samples on the same target facet. It
+does not split the heat step or find hidden openings. Storage grows with
+the sum of the step Jacobians.
+
+给出同一参数的标称、正负扰动三份完整输入及正步幅 step。各段用 joint、
+固定样点和相同时间网格、约束、网格拓扑与接触分支。每步在标称末态
+重算扰动残差，用标称联合雅可比修正一次，再沿改形和切簧历史向前传递。
+按参数单位给出反力与切簧损失等导数。需核对回放残差、扰动步幅和完整
+重算，分支检查有限。开离时间仅在同一目标片相邻样点之间按间隙线性
+插值，未拆热步，可能漏掉步内短暂开离。复算见 tests/test_partition_response.py。
+
 ### Drive a seated instrument from a stage / 台体驱动已就位的仪器
 
 ```python

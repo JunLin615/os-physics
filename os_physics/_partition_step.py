@@ -11,7 +11,7 @@ from ._remap import _cells
 
 
 def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
-            material,fixed,source,substeps=1,cell_power_W=None,loads_N=None,follower=None,skin_history=None):
+            material,fixed,source,substeps=1,cell_power_W=None,loads_N=None,follower=None,skin_history=None,_sweep=None):
     """Independent thermal traces and a common displacement at bonded nodes."""
     if (type(substeps)!=int or substeps<1 or not isinstance(source,str) or not source.strip()
             or not 0<duration<np.inf):
@@ -89,7 +89,7 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
     else:
         from .partition_contact import _run
         run = _run(mesh,trace,lookup,C,L,F,temperature,datum,material,fixed,loads_N,
-                   cell_power_W,dt,substeps,groups,initial,duration,skin_history=skin_history,**follower)
+                   cell_power_W,dt,substeps,groups,initial,duration,skin_history=skin_history,_sweep=_sweep,**follower)
         extra["contact_steps"] = []
     scheduled = follower and follower.get("load_changes")
     supplied = duration*F
