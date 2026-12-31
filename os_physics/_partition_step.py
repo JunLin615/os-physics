@@ -93,7 +93,7 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         options = dict(follower,skin_history=skin_history,_sweep=_sweep)
         if "opening_time_s" in options:
             from ._partition_clock import resolve
-            run = resolve(_run,args,options)
+            run = resolve(_run,args,options,duration,substeps)
         else:
             run = _run(*args,**options)
         extra["contact_steps"] = []

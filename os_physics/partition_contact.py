@@ -448,7 +448,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             if _cuts is not None:
                 first = {a:follower_contact._skin(tri,initial_position[ids],initial)
                          for a,tri in rows.items()}
-                record["initial"]["samples"] = follower_contact._step(first,search,{})[0]["samples"]
+                record["initial"]["samples"] = follower_contact._step(first,search,{},split=split)[0]["samples"]
         if law:
             record["constitutive"] = response
         if transfer and k==0:

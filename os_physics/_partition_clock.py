@@ -58,20 +58,43 @@ def _gaps(samples):
             for s in samples if "gap_m" in s}
 
 
-def resolve(run,args,options):
+def _face_gaps(samples):
+    # Quadrature indices change on every subdivision. Use the last
+    # compressed sample per source facet for the complete lift-off event.
+    gaps = {}
+    for s in samples:
+        if "gap_m" in s:
+            key = s["source"],s["face"]
+            gaps[key] = min(gaps.get(key,np.inf),s["gap_m"])
+    return gaps
+
+
+def resolve(run,args,options,duration,count):
     """Replay accepted prefixes from the edit checkpoint to isolate openings."""
     tol = options.pop("opening_time_s")
-    if (type(tol) not in (int,float) or not 0<tol<np.inf or options.get("split")
+    scan = options.pop("opening_scan",1)
+    if type(scan) is not int or scan<1:
+        raise ValueError("opening_scan requires a positive subdivision count")
+    gaps_at = _face_gaps if options.get("split") else _gaps
+    if (type(tol) not in (int,float) or not 0<tol<np.inf
             or options.get("_sweep") is not None or not options.get("release_heat")):
-        raise ValueError("positive opening_time_s requires release_heat and fixed sites without replay sensitivity")
-    cuts,events = {},{}
+        raise ValueError("positive opening_time_s requires release_heat without replay sensitivity")
+    gap_tol = options.pop("opening_gap_m",1e-8)
+    if type(gap_tol) not in (float,int) or not 0<gap_tol<np.inf:
+        raise ValueError("give positive opening_gap_m")
+    knots = sorted({i*(duration/count) for i in range(count)} | {duration} |
+                   {t for t,_ in events(options.get("load_changes") or [],duration)})
+    cuts = {a+(b-a)*(i/scan):set() for a,b in zip(knots,knots[1:]) for i in range(1,scan)}
+    if len(cuts)!=(len(knots)-1)*(scan-1) or cuts.keys() & set(knots):
+        raise ValueError("opening scan below time resolution")
+    roots = {}
 
     def trial(end,sites):
         # Hold left-side conductance until the opening while allowing the
         # mechanical return map to destroy the spring on the open side.
         for item in run(*args,**options,_cuts={**cuts,end:sites}):
             if item[3]["elapsed_s"]==end:
-                gap = _gaps(item[3]["contact"]["samples"])
+                gap = gaps_at(item[3]["contact"]["samples"])
                 if not sites<=gap.keys():
                     raise ValueError("target changed inside opening bracket")
                 return max(gap[k] for k in sites),gap
@@ -83,14 +106,20 @@ def resolve(run,args,options):
         for item in run(*args,**options,_cuts=cuts):
             record = item[3]
             if not accepted:
-                previous = _gaps(record["initial"]["samples"])
+                previous = gaps_at(record["initial"]["samples"])
             right = record["elapsed_s"]
-            current = _gaps(record["contact"]["samples"])
+            current = gaps_at(record["contact"]["samples"])
             sites = {k for k in previous.keys() & current.keys() if previous[k]<0<=current[k]}
-            if right in cuts:
+            if right in roots:
                 if sites!=cuts[right]:
                     raise ValueError("inconsistent opening after heat replay")
-                record["opening_root"] = events[right]
+                if gaps_at is _face_gaps:
+                    distances = [abs(s["gap_m"]) for s in record["contact"]["samples"]
+                                 if "gap_m" in s and (s["source"],s["face"]) in sites]
+                    if max(distances)>gap_tol:
+                        raise ValueError("split lift-off needs a common face root within opening_gap_m")
+                    roots[right]["max_gap_m"] = max(distances)
+                record["opening_root"] = roots[right]
             elif sites:
                 lo,hi = left,right
                 positive,gaps = trial(hi,sites)
@@ -110,7 +139,7 @@ def resolve(run,args,options):
                         lo,negative = t,value
                 crossed = {k for k in sites if gaps[k]>=0}
                 cuts[hi] = crossed
-                events[hi] = dict(bracket_s=[lo,hi],sites=[list(k) for k in sorted(crossed)],
+                roots[hi] = dict(bracket_s=[lo,hi],sites=[list(k) for k in sorted(crossed)],
                                   end_gap_m=[gaps[k] for k in sorted(crossed)])
                 break
             accepted.append(item)
