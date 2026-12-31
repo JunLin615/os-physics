@@ -35,3 +35,26 @@ class Frontier(unittest.TestCase):
         self.assertEqual(result["inputs"]["ports"]["payload"]["force_N"][2],-10)
         self.assertTrue(project.replay(data)["within"])
         self.assertEqual(project.run(result["inputs"]),result["fields"])
+
+    def test_mesh_disagreement(self):
+        job = dict(base=examples.load("thermal"), designs={"default":{}}, scenarios={"on":{}},
+                   meshes={"a":{}, "b":{"links/1/2":1}},
+                   ranges={"power_W/0":[3,6,2],"links/0/2":[3,6,3]},
+                   metrics={"peak":dict(path="fields/temperature_K/0",unit="K",goal="min",max=307)})
+        result = project.run(job,"frontier")
+        row = result["designs"]["default"]
+        self.assertTrue(row["mesh_disagreement"])
+        self.assertEqual(row["status"], "unresolved")
+        self.assertEqual(result["frontier"],[])
+        worst = row["worst"]["peak"]
+        self.assertEqual(worst["select"],["default","on","b",0,1])
+        direct = project.run(dict(job,select=worst["select"]),"frontier")
+        self.assertAlmostEqual(direct["fields"]["temperature_K"][0],308)
+        self.assertEqual(direct["parameters"],{"links/0/2":3,"power_W/0":6})
+        job["ranges"]["links/0/2"] = [-3,3,3]
+        job["metrics"]["peak"]["max"] = 305
+        row = project.run(job,"frontier")["designs"]["default"]
+        self.assertEqual(row["status"],"violated")
+        self.assertTrue(row["incomplete"])
+        self.assertIn("error", row["cases"]["on"]["samples"][0])
+        self.assertAlmostEqual(row["observed_worst"]["peak"]["value"],308)

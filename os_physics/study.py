@@ -59,10 +59,15 @@ def compare(base, variants, metrics, *, analysis=None):
     return output
 
 
-def frontier(base, designs, scenarios, metrics, *, analysis=None, select=None):
+def frontier(base, designs, scenarios, metrics, *, analysis=None, select=None, meshes=None, ranges=None):
     """Compare feasible designs on worst-case objectives across named scenarios."""
-    from .project import run
+    grid = _Grid(base, designs, scenarios, metrics, analysis, meshes, ranges)
+    if select is not None:
+        return grid.solve(grid.index(select))
+    return grid.report(grid.evaluate(i) for i in range(grid.size))
 
+
+def _validate(designs, scenarios, metrics, analysis):
     if not designs or not scenarios or not metrics or analysis=="frontier":
         raise ValueError("provide designs, scenarios, metrics and a non-frontier solver")
     directions = {}
@@ -81,57 +86,147 @@ def frontier(base, designs, scenarios, metrics, *, analysis=None, select=None):
             raise ValueError("inverted metric bounds")
     if not directions:
         raise ValueError("give at least one objective")
-    if select is not None:
-        if (not isinstance(select,(tuple,list)) or len(select)!=2 or
-                select[0] not in designs or select[1] not in scenarios):
-            raise ValueError("select a [design, scenario] pair")
-        designs = {select[0]: designs[select[0]]}
-        scenarios = {select[1]: scenarios[select[1]]}
-    reports = {}
-    for design,edits in designs.items():
-        cases = {}
-        incomplete = failed = False
-        for name,loads in scenarios.items():
-            case = deepcopy(base)
-            paths = [*edits,*loads]
-            for i,path in enumerate(paths):
-                if any((path+"/").startswith(p+"/") or (p+"/").startswith(path+"/")
-                       for p in paths[:i]):
-                    raise ValueError(f"overlapping edits for {design}/{name}: {path}")
-                if any(p.isdecimal() and p!=str(int(p)) for p in path.split("/")):
-                    raise ValueError("use canonical decimal path indices")
-                head,sep,tail = path.rpartition("/")
-                parent = read(case,head) if sep else case
-                parent[_key(parent,tail)] = deepcopy((edits if i<len(edits) else loads)[path])
-            if select is not None:
-                return dict(design=design,scenario=name,inputs=case,analysis=analysis,
-                            fields=run(case,analysis))
+    return directions
+
+
+def _edited(base, *groups):
+    case = deepcopy(base)
+    seen = []
+    for edits in groups:
+        for path, value in edits.items():
+            if any((path+"/").startswith(p+"/") or (p+"/").startswith(path+"/")
+                   for p in seen):
+                raise ValueError(f"overlapping edits at {path}")
+            if any(p.isdecimal() and p != str(int(p)) for p in path.split("/")):
+                raise ValueError("use canonical decimal path indices")
+            seen.append(path)
+            head, sep, tail = path.rpartition("/")
+            parent = read(case, head) if sep else case
+            parent[_key(parent, tail)] = deepcopy(value)
+    return case
+
+
+class _Grid:
+    """Mixed-radix indexing avoids constructing the Cartesian product."""
+
+    def __init__(self, base, designs, scenarios, metrics, analysis=None, meshes=None, ranges=None):
+        self.directions = _validate(designs, scenarios, metrics, analysis)
+        self.base, self.designs, self.scenarios = base, designs, scenarios
+        self.metrics, self.analysis = metrics, analysis
+        self.expanded = meshes is not None or ranges is not None
+        self.meshes = {"base": {}} if meshes is None else meshes
+        self.ranges = {} if ranges is None else dict(sorted(ranges.items()))
+        if not self.meshes or any(not isinstance(k,str) or not k
+                                  for d in (self.meshes,designs,scenarios) for k in d):
+            raise ValueError("provide named meshes, designs and scenarios")
+        self.axes = [list(d) for d in (designs, scenarios)]
+        if self.expanded:
+            self.axes.append(list(self.meshes))
+        for path, (low, high, count) in self.ranges.items():
+            if (type(count) is not int or count < 2 or not low < high or
+                    any(type(x) not in (int,float) or not math.isfinite(x) for x in (low,high))):
+                raise ValueError(f"{path} requires increasing finite bounds and sample count >= 2")
+            self.axes.append(range(count))
+        self.size = math.prod(map(len,self.axes))
+        self.width = self.size // len(designs) // len(scenarios)
+
+    def index(self, selection):
+        if not isinstance(selection,(tuple,list)) or len(selection) != len(self.axes):
+            raise ValueError("select design, scenario and any mesh and range indices")
+        i = 0
+        for axis, key in zip(self.axes, selection):
+            if isinstance(axis,range) and type(key) is not int:
+                raise ValueError("select integer range indices")
+            i = i*len(axis)+axis.index(key)
+        return i
+
+    def point(self, i):
+        if not 0 <= i < self.size:
+            raise IndexError(i)
+        keys = []
+        for axis in reversed(self.axes):
+            i, pos = divmod(i,len(axis))
+            keys.append(axis[pos])
+        keys.reverse()
+        params = {}
+        for (path,(low,high,count)), k in zip(self.ranges.items(),keys[3:]):
+            t = k/(count-1)
+            params[path] = low*(1-t)+high*t
+        return dict(select=keys, parameters=params)
+
+    def inputs(self, point):
+        design, scenario, *rest = point["select"]
+        return _edited(self.base,self.designs[design],self.scenarios[scenario],
+                       self.meshes[rest[0]] if rest else {},point["parameters"])
+
+    def solve(self, i):
+        from .project import run
+        point = self.point(i)
+        case = self.inputs(point)
+        design, scenario = point["select"][:2]
+        return dict(design=design,scenario=scenario,inputs=case,analysis=self.analysis,
+                    fields=run(case,self.analysis),**(point if self.expanded else {}))
+
+    def evaluate(self, i):
+        from .project import run
+        point = self.point(i)
+        case = self.inputs(point)
+        row = point if self.expanded else {}
+        try:
+            result = run(case,self.analysis)
+        except (KeyError, IndexError, TypeError, ValueError, RuntimeError, ArithmeticError) as exc:
+            return dict(row,error=str(exc),error_type=type(exc).__name__)
+        values, violations, missing = {}, [], []
+        for key,spec in self.metrics.items():
             try:
-                result = run(case,analysis)
-            except (ValueError,RuntimeError,ArithmeticError) as exc:
-                cases[name] = dict(error=str(exc),error_type=type(exc).__name__)
-                incomplete = True
-                continue
-            values,violations,missing = {},[],[]
-            for key,spec in metrics.items():
                 v = read(dict(inputs=case,fields=result),spec["path"])
-                values[key] = v
-                if v is None:
-                    missing.append(key)
-                elif type(v) not in (int,float) or not math.isfinite(v):
-                    raise ValueError(f"{key} needs a scalar or null")
-                elif not spec.get("min",-math.inf)<=v<=spec.get("max",math.inf):
-                    violations.append(key)
-            cases[name] = dict(values=values,violations=violations,missing=missing)
-            incomplete |= bool(missing)
-            failed |= bool(violations)
-        status = "violated" if failed else "unresolved" if incomplete else "feasible"
-        row = reports[design] = dict(status=status,incomplete=incomplete,cases=cases)
-        if not incomplete:
-            row["worst"] = {}
-            for key,sign in directions.items():
-                worst = max(cases,key=lambda name:sign*cases[name]["values"][key])
-                row["worst"][key] = dict(scenario=worst,value=cases[worst]["values"][key])
+            except ValueError as exc:
+                row.setdefault("metric_errors",{})[key] = str(exc)
+                v = None
+            values[key] = v
+            if v is None:
+                missing.append(key)
+            elif type(v) not in (int,float) or not math.isfinite(v):
+                raise ValueError(f"{key} needs a scalar or null")
+            elif not spec.get("min",-math.inf) <= v <= spec.get("max",math.inf):
+                violations.append(key)
+        return dict(row,values=values,violations=violations,missing=missing)
+
+    def report(self, rows):
+        reports = {}
+        rows = iter(rows)
+        for design in self.designs:
+            cases, worst = {}, {}
+            incomplete = failed = split = False
+            for name in self.scenarios:
+                samples = [next(rows) for _ in range(self.width)]
+                cases[name] = dict(samples=samples) if self.expanded else samples[0]
+                for start in range(self.width // len(self.meshes)):
+                    group = samples[start::self.width // len(self.meshes)]
+                    bad = sum(bool(r.get("violations")) for r in group)
+                    failed |= bad == len(group)
+                    split |= 0 < bad < len(group)
+                for sample in samples:
+                    incomplete |= "error" in sample or bool(sample.get("missing"))
+                    for key,sign in self.directions.items():
+                        v = sample.get("values",{}).get(key)
+                        if v is not None and (key not in worst or sign*v > sign*worst[key]["value"]):
+                            worst[key] = dict(scenario=name,value=v)
+                            if self.expanded:
+                                worst[key]["select"] = sample["select"]
+            status = "violated" if failed else "unresolved" if incomplete or split else "feasible"
+            row = reports[design] = dict(status=status,incomplete=incomplete,cases=cases)
+            if self.expanded:
+                row.update(mesh_disagreement=split, observed_worst=worst)
+            if not incomplete:
+                row["worst"] = worst
+        result = _pareto(reports,self.metrics,self.directions)
+        if self.expanded:
+            result.update(meshes=self.meshes,ranges=self.ranges)
+        return result
+
+
+def _pareto(reports, metrics, directions):
     feasible = {name:row for name,row in reports.items() if row["status"]=="feasible"}
     front = []
     for name,row in feasible.items():
