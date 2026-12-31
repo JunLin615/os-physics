@@ -66,3 +66,42 @@ class Store(unittest.TestCase):
                          ["unit","frame"])
         with self.assertRaisesRegex(ValueError, "range"):
             list(field_store.blocks(other, "u", stop=2))
+
+    def test_record_diagnostics(self):
+        left = {"a/b": [1, True, "slip", None, 1e-22, 10., 0, 2**63, None]}
+        right = {"a/b": [True, False, "open", 0., 0., 11., 0., -2**63]}
+        g = field_store.compare_json(left, right, limit=1)["groups"]
+        self.assertEqual(g["discrete"], dict(count=2, examples=[
+            dict(path=["a/b", 1], left=True, right=False)]))
+        self.assertEqual(g["type"]["count"], 3)
+        self.assertEqual(g["float"]["largest"]["path"], ["a/b", 5])
+        self.assertEqual(g["float"]["examples"][0]["left"], 1e-22)
+        self.assertEqual(g["integer"]["largest"]["absolute"], 2**64)
+        self.assertEqual(g["missing"]["examples"][0]["side"], "right")
+        self.assertTrue(field_store.compare_json(left, left)["equal"])
+        huge = field_store.compare_json([1e308], [-1e308])
+        self.assertTrue(huge["groups"]["float"]["largest"]["overflow"])
+        with self.assertRaises(ValueError):
+            field_store.compare_json({}, {"extra": float("nan")})
+
+    def test_verified_registration(self):
+        from copy import deepcopy
+        a = dict(frame="bench", nodes_m=[[0,0,0], [1,0,0], [0,1,0], [0,0,1], [0,0,-1]],
+                 tetrahedra=[[0,1,2,3], [0,2,1,4]])
+        b = dict(a, nodes_m=a["nodes_m"][::-1], tetrahedra=[[0,3,4,2], [3,2,1,4]])
+        for key, data in (("cells", [3.,7.]), ("nodes", [1.,2.,3.,4.,5.])):
+            x = dict(mesh=a, name="temperature", unit="K", values=data)
+            y = dict(x, mesh=b, values=data[::-1])
+            r = field_store.compare_registered(x, y, location=key)
+            self.assertTrue(r["equal"])
+            y["values"][0] += .1
+            r = field_store.compare_registered(x, y, location=key)
+            self.assertEqual(r["groups"]["float"]["largest"]["path"], [len(data)-1])
+        b["tetrahedra"][0][1] = 1
+        with self.assertRaisesRegex(ValueError, "unmatched cells"):
+            field_store.register(a, b)
+        pair = examples.load("analysis/chart_pair")["solid_path"]["structure"]
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            field_store.register(pair, pair)
+        pair["node_ids"] = list(map(str, range(16)))
+        self.assertEqual(field_store.register(pair, deepcopy(pair))["nodes"], list(range(16)))

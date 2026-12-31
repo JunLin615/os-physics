@@ -430,3 +430,37 @@ JSON 行。比较按零基索引逐标量计数，同时给首个及最大绝对
 浮点差溢出时最大值为空并标记。缺字段或路径、单位、类型、形状、坐标系
 不同会报告，来源与修订另列。仅适用可信本地数据，不做配准、容差判定，
 不改变严格回放。流式步目录只比较已导出的数组，完整性另用 --audit。
+
+### Compare full records / 全记录差异
+
+Run `python -m os_physics.field_store old.json --compare-json new.json --limit 8`
+or call `field_store.compare_json(left, right, limit=8)` on decoded JSON.
+Both records must fit in memory. Compare lists by index and objects by key.
+Paths retain strings and integer indices separately. Count a missing subtree
+or type change once at its root. Strings and booleans form the discrete
+group. Check integer changes separately for indices and branch codes.
+Each group retains the first limit examples. Float and integer groups also
+retain the largest absolute change without comparing across units for a
+decision. Signed zeros compare equal. Replay criteria are unchanged.
+
+完整读入两份 JSON，按键和列表下标比较，路径区分字符串和整数。
+缺失子树或类型改变只计根一次。字符串和布尔值归离散组，索引和分支
+编号需另查整数组。每组保留前 limit 项，整数和浮点另列最大绝对差。
+异量纲不可按大小判定影响，正负零相等。原复算判据不变。
+
+### Verify a mesh permutation / 核实网格重编号
+
+Use `field_store.register(left_mesh, right_mesh)` for right node and cell
+indices in left order. Give frame, nodes_m and tetrahedra in both meshes.
+Exact coordinates and unordered tetrahedron vertex sets must match.
+At coincident nodes supply stable unique string node_ids on both sides.
+Use `field_store.compare_registered(left, right, location="nodes")` or
+`location="cells"` with each input containing mesh, name, unit and values.
+Each value must already use the common frame and be independent of local
+vertex order. This checks connectivity and alignment only. Verify material
+IDs, boundary labels, loads and orientation-dependent data separately.
+
+两侧给出相同坐标系、米制节点及四面体。按坐标精确匹配，核对无序顶点集，
+重合节点须给稳定唯一字符串编号。返回按左侧顺序排列的右侧节点与单元下标。
+同名同单位场按节点或单元重排后比较，限共用坐标系且不依赖单元局部顶点顺序
+的值。另查材料、边界、载荷和定向数据，不含插值或近邻配准。

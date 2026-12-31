@@ -132,6 +132,105 @@ def compare(left, right, *, block_rows=65536):
                 left=origin(a), right=origin(b))
 
 
+def register(left, right):
+    """Verify a pure reindexing of P1 tetrahedra, returning right indices in left order."""
+    def keys(mesh):
+        points = mesh["nodes_m"]
+        if not points or any(len(p) != 3 or any(type(x) not in (float, int)
+                             or not np.isfinite(float(x)) for x in p) for p in points):
+            raise ValueError("give finite xyz vertices")
+        labels = mesh.get("node_ids")
+        if labels is not None and (len(labels) != len(points)
+                                   or any(type(k) is not str or not k for k in labels)
+                                   or len(set(labels)) != len(labels)):
+            raise ValueError("give unique node_ids")
+        nodes = [(tuple(p), labels[i] if labels is not None else None)
+                 for i, p in enumerate(points)]
+        if len(set(nodes)) != len(nodes):
+            raise ValueError("ambiguous coincident nodes require node_ids")
+        cells = []
+        for tet in mesh["tetrahedra"]:
+            if (len(tet) != 4 or any(type(i) is not int or not 0 <= i < len(nodes) for i in tet)
+                    or len(set(tet)) != 4):
+                raise ValueError("expected four distinct vertex indices")
+            cells.append(frozenset(nodes[i] for i in tet))
+        if not cells or len(set(cells)) != len(cells):
+            raise ValueError("give distinct tetrahedra")
+        return nodes, cells
+
+    if left["frame"] != right["frame"]:
+        raise ValueError("different mesh frames")
+    result = {}
+    for key, a, b in zip(("nodes", "cells"), keys(left), keys(right)):
+        lookup = {entry: i for i, entry in enumerate(b)}
+        if set(a) != set(b):
+            raise ValueError(f"unmatched {key}")
+        result[key] = [lookup[entry] for entry in a]
+    return result
+
+
+def compare_registered(left, right, *, location, limit=8):
+    """Compare one JSON field after verifying its reference geometry and topology."""
+    if location not in ("nodes", "cells"):
+        raise ValueError("choose nodes or cells")
+    if left["unit"] != right["unit"] or left["name"] != right["name"]:
+        raise ValueError("different field names or units")
+    mapping = register(left["mesh"], right["mesh"])
+    order = mapping[location]
+    if any(len(obj["values"]) != len(order) for obj in (left, right)):
+        raise ValueError("one value per entity required")
+    report = compare_json(left["values"], [right["values"][i] for i in order], limit=limit)
+    return dict(report, right_indices=mapping, location=location, name=left["name"], unit=left["unit"])
+
+
+def compare_json(left, right, *, limit=8):
+    """Locate exact differences in two decoded JSON trees with typed path components."""
+    import math
+    if type(limit) is not int or limit < 1:
+        raise ValueError("give positive integer limit")
+    groups = {key: dict(count=0, examples=[]) for key in
+              ("missing", "type", "discrete", "integer", "float")}
+
+    def record(category, path, **detail):
+        group = groups[category]
+        group["count"] += 1
+        if len(group["examples"]) < limit:
+            group["examples"].append(dict(path=path, **detail))
+
+    def visit(a, b, path):
+        if type(a) is not type(b):
+            record("type", path, left=type(a).__name__, right=type(b).__name__)
+        elif isinstance(a, dict):
+            for k in sorted(a.keys() | b.keys()):
+                if k in a and k in b:
+                    visit(a[k], b[k], path+[k])
+                else:
+                    record("missing", path+[k], side="right" if k in a else "left")
+        elif isinstance(a, list):
+            for i, (x, y) in enumerate(zip(a, b)):
+                visit(x, y, path+[i])
+            for i in range(min(len(a), len(b)), max(len(a), len(b))):
+                record("missing", path+[i], side="right" if i < len(a) else "left")
+        elif a != b:
+            if type(a) in (int, float):
+                category = "integer" if type(a) is int else "float"
+                absolute = abs(a-b)
+                overflow = category == "float" and not math.isfinite(absolute)
+                group = groups[category]
+                prior = group.get("largest")
+                if prior is None or (not prior["overflow"] and absolute > prior["absolute"]):
+                    group["largest"] = dict(path=path, left=a, right=b, overflow=overflow,
+                                            absolute=None if overflow else absolute)
+            else:
+                category = "discrete"
+            record(category, path, left=a, right=b)
+
+    for obj in (left, right):
+        json.dumps(obj, allow_nan=False)
+    visit(left, right, [])
+    return dict(equal=not any(g["count"] for g in groups.values()), groups=groups)
+
+
 def _digest(path):
     import hashlib
     with path.open("rb") as stream:
@@ -376,6 +475,8 @@ def main():
     select.add_argument("--create", type=Path, help="JSON case, optional analysis and write options")
     select.add_argument("--field")
     select.add_argument("--compare", type=Path)
+    select.add_argument("--compare-json", type=Path, help="compare two complete JSON files")
+    parser.add_argument("--limit", type=int, default=8, help="examples per JSON difference category")
     select.add_argument("--blocks", help="field name for JSON lines")
     parser.add_argument("--block-rows", type=int, default=65536)
     select.add_argument("--stream", type=Path, help="JSON case, source, revision and stream options")
@@ -394,7 +495,11 @@ def main():
             print(json.dumps(dict(field=args.blocks, frame=info["frame"], start=i,
                                   spec=info["fields"][args.blocks], rows=rows.tolist()), allow_nan=False))
         return
-    if args.compare:
+    if args.compare_json:
+        output = compare_json(project.loads(args.directory.read_text(encoding="utf8")),
+                              project.loads(args.compare_json.read_text(encoding="utf8")),
+                              limit=args.limit)
+    elif args.compare:
         output = compare(args.directory, args.compare, block_rows=args.block_rows)
     elif args.observe:
         output = observe(args.directory, start=args.start, stop=args.stop)
