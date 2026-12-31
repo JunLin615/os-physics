@@ -1337,3 +1337,31 @@ select to project.record and replay, e.g. using the reading
 `fields/summary/peak_final_K`. Solver exceptions propagate for inspection.
 给 select 后仅算指定组合，返回修改后输入与完整场，错误直接报告。
 复算路径可选温度或应力，源文件与基准方案不变。
+
+### Which designs survive mesh and material changes? / 换网格与物性后仍能通过吗？
+
+```python
+from os_physics import examples, study
+job = examples.load("analysis/bracket_frontier")
+job["designs"] = {"4mm":job["designs"]["4mm"]}
+job["meshes"] = {"original":{}, "fine":{"shape":[8,4],"layers/0/count":4,"leg/shape":[4,10]}}
+job["ranges"] = {"thermal/conductivity_W_mK/alloy":[130,170,3]}
+row = study.frontier(**job)["designs"]["4mm"]
+print(row["status"], row["mesh_disagreement"], row["cases"]["heavy"])
+full = study.frontier(**job, select=row["observed_worst"]["peak"]["select"])
+```
+
+Use disjoint edits. Each range gives low, high and a count including
+both endpoints. Samples cross every mesh with the full Cartesian product.
+Select by design, scenario, mesh (default base) and zero-based indices
+in sorted range path order. A design fails when all meshes violate at
+one common parameter point and load. A partial violation or missing
+reading alone leaves it unresolved. Only complete designs passing every
+sample enter worst-case ranking. The observed extrema exclude missing
+values. No bounds between samples or claim of mesh convergence.
+
+合成例按路径排序取区间等距样本的零基序号，端点计入总数。修改路径互斥。
+重载下热导率 150 W/(m K) 时，两网格应力 2.964 和 3.760 MPa 分居
+3 MPa 两侧，单此点未决。130 时两者均超限，故整案超限，仍保留分歧。
+缺测不进前沿，观察到的极值可按 select 复算。离散抽样不保证区间内部
+或网格收敛，夹角应力需另查。
