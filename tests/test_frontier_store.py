@@ -327,3 +327,18 @@ class Storage(unittest.TestCase):
         self.assertEqual(store.screen(self.path,provisional=True)["completed"],20)
         self.assertEqual(store.resume(self.path,revision="v1")["added"],16)
         self.assertEqual(store.report(self.path)["frontier"],[])
+
+    def test_adaptive_surface(self):
+        spec = dict(self.spec,designs=dict(a={},b={}),groups={"sink":{"x":{},"y":{}}},
+                    ranges={"power_W/0":[0,8,9],"fixed_K/2":[300,302,3]})
+        spec["metrics"]["P"] = dict(path="inputs/power_W/0",unit="W",max=6)
+        store.advance(self.path,interleave=True,budget=0,**spec)
+        r = store.refine(self.path,revision="v1",budget=17)
+        self.assertEqual([p["level"] for p in r["proposals"]],
+                         [[0,0],[0,8],[2,0],[2,8],[0,4]])
+        self.assertEqual(r["proposals"][-1]["reason"],"limit_crossing")
+        r = store.refine(self.path,revision="v1",budget=100)
+        self.assertEqual(r["proposals"][0],dict(level=[0,4],reason="complete_peers",added=3))
+        self.assertEqual(r["completed"],108)
+        self.assertEqual(store.report(self.path),study.frontier(**{k:v for k,v in spec.items()
+                          if k not in ("source","revision")}))
