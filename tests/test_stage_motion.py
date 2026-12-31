@@ -303,3 +303,61 @@ class StageMotion(unittest.TestCase):
         self.assertAlmostEqual(row["brakes"]["left"]["slip_m_s"], 0., places=13)
         self.assertGreater(row["brakes"]["right"]["loss_J"], 0.)
         self.assertLess(abs(result["imbalance_J"]), 1e-12)
+
+    def lock_job(self):
+        job = self.brake_job()
+        job["motion"].pop("brake")
+        for pad in job["stages"][0]["pads"].values():
+            pad.update(lock=dict(static_mu=.25, kinetic_mu=.1), gap_z_m=0.)
+        return job
+
+    def test_load_dependent_locks(self):
+        job = self.lock_job()
+        job["motion"]["thermal"] = dict(initial_K=300., capacity_J_K=.01,
+            baths=dict(base=dict(temperature_K=300., conductance_W_K=10.)))
+        result = solve(job)["motion"]
+        held, released = result["samples"][1:]
+        self.assertEqual({e["pad"] for e in result["events"]}, set("0123"))
+        for event in result["events"]:
+            self.assertEqual(event["event"], "breakaway")
+            self.assertAlmostEqual(event["time_s"], .0005, places=12)
+        for pad in held["pads"]["X"].values():
+            self.assertTrue(pad["lock"]["sticking"])
+            self.assertAlmostEqual(pad["lock"]["force_N"], -.4)
+        for pad in released["pads"]["X"].values():
+            self.assertAlmostEqual(pad["lock"]["static_N"], .625)
+            self.assertAlmostEqual(pad["lock"]["force_N"], -.25)
+            self.assertAlmostEqual(pad["lock"]["loss_J"], released["loss_J"]/4, places=13)
+        self.assertAlmostEqual(released["loss_J"], 1e-6+released["pose_m_rad"][0][0], places=13)
+        self.assertLess(abs(released["thermal_imbalance_J"]), 1e-12)
+        self.assertLess(abs(result["imbalance_J"]), 1e-12)
+        job["motion"].update(restart=json.loads(json.dumps(result["restart"], sort_keys=True)),
+                             times_s=[.001, .0012], velocity_m_s=[[.002], [.002]])
+        job["travel_m"] = [[1e-6], [1.4e-6]]
+        self.assertEqual(released, solve(job)["motion"]["samples"][0])
+
+    def test_lock_open_rebound(self):
+        job = self.lock_job()
+        job["motion"].update(times_s=[0, .0013, .0025], max_step_s=.00002, velocity_m_s=[[0]]*3,
+            initial=dict(pose_m_rad=[[0, 0, 5e-6, 0, 0, 0]], velocity_m_rad_s=[[0]*6]))
+        job["travel_m"] = [[0]]*3
+        result = solve(job)["motion"]
+        self.assertEqual([e["event"] for e in result["events"]], ["impact"]*4+["lift_off"]*4)
+        for sample, closed in zip(result["samples"], [False, True, False]):
+            for pad in sample["pads"]["X"].values():
+                self.assertEqual(pad["lock"]["sticking"], closed)
+                self.assertEqual(pad["lock"]["slip_m_s"] is None, not closed)
+                self.assertAlmostEqual(pad["lock"]["static_N"], .25*pad["force_on_child_N"][2])
+        self.assertLess(abs(result["imbalance_J"]), 1e-11)
+
+    def test_mixed_locks(self):
+        job = examples.load("stage_motion")
+        job["motion"]["brake"] = dict(stage="X", point_m=[0, 0, .015], static_N=2.5, kinetic_N=1.)
+        for pad in job["stages"][1]["pads"].values():
+            pad["lock"] = dict(static_mu=.25, kinetic_mu=.1)
+        result = solve(job)["motion"]
+        self.assertTrue(any(e["event"] == "stick" and "pad" in e for e in result["events"]))
+        end = result["samples"][-1]
+        total = sum(p["loss_J"] for group in end["pads"].values() for p in group.values())
+        self.assertAlmostEqual(end["loss_J"], total + end["brake"]["loss_J"], places=13)
+        self.assertLess(abs(result["imbalance_J"]), 1e-10)

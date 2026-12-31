@@ -299,7 +299,10 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
             raise ValueError("each stage needs named guide pads")
         for name, pad in stage["pads"].items():
             _spec(pad, {"point_m", "stiffness_N_m"}, {"rides", "damping_Ns_m", "rail",
-                  "child_fraction", "gap_z_m", "sliding"}, "pad")
+                  "child_fraction", "gap_z_m", "sliding", "lock"}, "pad")
+            if "lock" in pad and (not moving or "axis" not in stage or axis[2]
+                                  or "gap_z_m" not in pad or "sliding" in pad):
+                raise ValueError("lock requires horizontal motion, gap_z_m and no sliding law")
             if "sliding" in pad and (not moving or "gap_z_m" not in pad or axis[2]):
                 raise ValueError("sliding requires motion, gap_z_m and horizontal travel")
             rides = pad.get("rides", "child")
