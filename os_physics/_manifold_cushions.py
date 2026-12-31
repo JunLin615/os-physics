@@ -1,0 +1,236 @@
+"""Two-ended liquid accumulators, through legs and a finite pneumatic manifold."""
+from math import fsum
+
+import numpy as np
+from scipy.integrate import solve_ivp
+from scipy.optimize import brentq
+
+
+def initial(config, columns, capacities):
+    """Truncate the two liquid columns independently at their specified fronts."""
+    plenum = dict(config["plenum"])
+    ports = config["ends"]
+    if (set(config) != {"plenum", "ends", "tank_conductance_J_K_s_Pa"}
+            or set(plenum) != {"volume_m3", "gas_Pa", "gas_K"}
+            or not all(0 < x < np.inf for x in plenum.values())
+            or len(ports) != len(columns) or not any(ports)):
+        raise ValueError("give a finite common plenum and one ends entry per jacket")
+    conductance = list(config["tank_conductance_J_K_s_Pa"])
+    if len(conductance) != 2 or any(not 0 <= x < np.inf for x in conductance):
+        raise ValueError("give two nonnegative tank gas conductances")
+    nodes = []
+    for j, pair in enumerate(ports):
+        if pair is None:
+            continue
+        if len(pair) != 2:
+            raise ValueError("give two independent jacket ends or null for a full line")
+        source = columns[j][0]
+        columns[j] = [[], []]
+        for i, a in enumerate(pair):
+            if (set(a) != {"gas_Pa", "gas_K", "liquid_m3", "conductance_J_K_s_Pa"}
+                    or not all(0 < x < np.inf for x in a.values())
+                    or a["liquid_m3"] >= capacities[j]/2):
+                raise ValueError("each half needs positive liquid and gas volumes, gas state and conductance")
+            remaining = a["liquid_m3"]
+            for v, temp in (reversed(source) if i else source):
+                columns[j][i].append((min(v, remaining), temp))
+                remaining -= v
+                if remaining <= 0:
+                    break
+            nodes.append(dict(a, branch=j, end=i, volume_m3=capacities[j]/2-a["liquid_m3"]))
+            conductance.append(a["conductance_J_K_s_Pa"])
+    return dict(nodes=nodes, plenum=plenum, conductance=conductance)
+
+
+def stroke(tanks, network, pump, g, header, gamma, duration):
+    """Use one hydraulic unknown per independent column or full through line.
+
+    D maps liquid strokes to increases of gas volume. D.T maps absolute gas
+    pressures to driving heads. A shared hydraulic resistance acts on each
+    tank's net withdrawal, while each leg can transport in either direction.
+    """
+    cells = network["nodes"]
+    gases = tanks + cells + [network["plenum"]]
+    m = len(gases)
+    n = len(g) + len(cells)//2
+    D = np.zeros((m, n))
+    factor = np.zeros((len(g), n))
+    taps = np.zeros((len(g), 2, n))
+    k = 0
+    cell = 2
+    split = {a["branch"] for a in cells}
+    for j, conductance in enumerate(g):
+        if j in split:
+            for i in range(2):
+                D[i, k] = 1.
+                D[cell, k] = -1.
+                cell += 1
+                factor[j, k] = 2*conductance
+                taps[j, i, k] = 1.
+                k += 1
+        else:
+            D[:2, k] = [1., -1.]
+            taps[j, :, k] = D[:2, k]
+            factor[j, k] = conductance
+            k += 1
+    G = factor.sum(axis=0)
+    B = D[:2]
+    mobility = np.linalg.solve(np.eye(n) + .5*header*(G[:, None]*B.T)@B,
+                               np.diag(G))
+    slope = np.array([a["hydro_Pa_m"]/a["area_m2"] for a in tanks])
+    gravity = np.array([a["hydro_Pa_m"]*a["base_m"] for a in tanks])
+    liquid = np.array([a["liquid_m3"] for a in tanks])
+    gravity += slope*liquid
+    volumes = np.array([a["capacity_m3"]-a["liquid_m3"] for a in tanks]
+                       + [a["volume_m3"] for a in gases[2:]])
+    pv = volumes*np.array([a["gas_Pa"] for a in gases])
+    nr = pv/np.array([a["gas_K"] for a in gases])
+    rates = np.array(network["conductance"])
+    walls = np.array([a.get("wall_K", 0.) for a in tanks])
+    ua = np.array([a.get("gas_wall_W_K", 0.) for a in tanks])
+    cw = np.array([a.get("wall_capacity_J_K", 1.) for a in tanks])
+    heads = pv[:2]/volumes[:2]+gravity+pump
+    if np.min(heads) <= 0:
+        raise ValueError("nonpositive tank head")
+
+    def state(y):
+        x, work, heat, change, enthalpy, _ = np.split(y, [n, n+m, n+m+2, n+2*m+1, n+3*m])
+        z = volumes+D@x
+        mass = nr+np.r_[change, -change.sum()]
+        energy = work+np.r_[enthalpy, -enthalpy.sum()]
+        energy[:2] += heat
+        u = pv+(gamma-1)*energy
+        return z, u/z, u/mass, heat
+
+    def flow(y, p):
+        return mobility@(D.T@p+B.T@(gravity+pump-slope*(B@y[:n])))
+
+    def rhs(_, y):
+        _, p, temp, heat = state(y)
+        q = flow(y, p)
+        change = rates*(p[-1]-p[:-1])
+        enthalpy = gamma/(gamma-1)*change*np.where(change > 0, temp[-1], temp[:-1])
+        # Independent power from the sum of pressure drops, including both headers.
+        power = q@(D.T@p+B.T@(gravity+pump-slope*(B@y[:n])))
+        return np.concatenate([q, -p*(D@q), ua*(walls-heat/cw-temp[:2]),
+                               change, enthalpy, [power]])
+
+    # No continuation past loss of a liquid seal. Gas cushions must survive.
+    margins = np.array([a["liquid_m3"]-a["expose_m3"] for a in tanks]
+                       + [a["liquid_m3"] for a in cells])
+
+    def limit(_, y):
+        return min(np.min(margins-D[:-1]@y[:n]), np.min(volumes+D@y[:n]))
+
+    limit.terminal = True
+    size = min(volumes)
+    scale = size*max(heads)
+    atol = np.array([size]*n+[scale]*(m+2)+[min(nr)]*(m-1)+[scale]*m)
+    sol = solve_ivp(rhs, (0., duration), np.zeros(len(atol)), method="Radau",
+                    events=limit, dense_output=True, rtol=1e-10, atol=atol*1e-13)
+    if not sol.success:
+        raise ValueError("unresolved two-ended gas network")
+
+    def velocity(t):
+        y = sol.sol(t)
+        return flow(y, state(y)[1])
+
+    # Split at the first resolved reversal, including when another leg keeps
+    # the net header flow on the same side of zero.
+    end = float(sol.t[-1])
+    event = "seal" if sol.status else None
+    tolerance = G*max(heads)*1e-12
+    signs = np.zeros(n)
+    last = np.zeros(n)
+    for t in sol.t:
+        q = velocity(t)
+        active = np.abs(q) > tolerance
+        for i in np.flatnonzero(active & (signs*q < 0)):
+            root = brentq(lambda s: velocity(s)[i], last[i], t, xtol=1e-15)
+            if root < end:
+                end, event = float(root), "reverse"
+        if event == "reverse":
+            break
+        signs[active] = np.sign(q[active])
+        last[active] = t
+
+    y = sol.sol(end)
+    z, p, temp, heat = state(y)
+    dv = D@y[:n]
+    if (not np.all((z > 0) & (p > 0) & (temp > 0))
+            or np.min(margins-dv[:-1]) < -size*1e-10):
+        raise ValueError("invalid gas cushion state")
+    meters = []
+    for i, a in enumerate(gases):
+        a.update(gas_Pa=float(p[i]), gas_K=float(temp[i]))
+        if i < 2:
+            if ua[i]:
+                a["wall_K"] -= float(heat[i]/cw[i])
+            grav = dv[i]*(gravity[i]-.5*slope[i]*dv[i])
+            work = y[n+i]
+            meters.append(dict(gravity_out_J=grav, gas_work_in_J=work, pump_work_J=pump[i]*dv[i],
+                               head_work_J=pump[i]*dv[i]+grav-work))
+        elif i < m-1:
+            a.update(liquid_m3=float(a["liquid_m3"]-dv[i]), volume_m3=float(z[i]))
+    stored = (p*z-pv)/(gamma-1)
+    inventory = p*z/temp-nr
+    audit = dict(event=event, stored_J=stored.tolist(), wall_in_J=heat.tolist(),
+                 gas_nR_in_J_K=inventory.tolist(), inventory_error_J_K=fsum(inventory),
+                 vent_enthalpy_in_J=y[-m:-1].tolist(), piston_work_in_J=y[n:n+m].tolist(),
+                 energy_error_J=fsum(stored)-fsum(y[n:n+m+2]))
+    nodes, weights = np.polynomial.legendre.leggauss(6)
+    losses = np.zeros(n)
+    common = np.zeros(2)
+    for lo, hi in zip(sol.t, sol.t[1:]):
+        if lo >= end:
+            break
+        half = .5*(min(hi, end)-lo)
+        for node, weight in zip(nodes, weights):
+            q = velocity(lo+half*(1+node))
+            losses += half*weight*q*q/np.where(G, G, 1.)
+            common += half*weight*.5*header*(B@q)**2
+    audit.update(header_J=common.tolist(), evaluations=sol.nfev)
+    def trajectory(t):
+        return taps@sol.sol(t)[:n]
+    return (end, trajectory(end).tolist(), trajectory, float(y[-1]), heads.tolist(), meters,
+            audit, fsum(common), ((factor > 0)@losses).tolist())
+
+
+def potential(tank):
+    """Integrate density times g*z, taking the horizontal jackets at z=0."""
+    v, base, area = tank["liquid_m3"], tank["base_m"], tank["area_m2"]
+    moment = v*(base+.5*v/area)
+    beta = tank.get("expansion_per_K", 0.)
+    if beta:
+        low = tank["lower_m3"]
+        lower = low*(base+.5*low/area)
+        ref = tank["density_reference_K"]
+        moment -= beta*((tank["lower_K"]-ref)*lower+(tank["upper_K"]-ref)*(moment-lower))
+    return tank["hydro_Pa_m"]*moment
+
+
+def refill(tank, out, new, feed, flux, dt, cv, work, return_layer, stratify):
+    """Withdraw from the lower layer then deposit all returns at the top."""
+    v = tank["liquid_m3"]
+    old = potential(tank)
+    mixing = 0.
+    if "lower_m3" in tank:
+        if out:
+            stratify(tank, v-out, out, out*feed, 0., cv)
+        mixing = return_layer(tank, new, min(0., v-out-new), flux-out*feed, dt, cv, stratify)
+    else:
+        tank.update(liquid_m3=new, temperature_K=(v*tank["temperature_K"]-flux)/new)
+    # Return the difference between frozen hydrostatic work and actual
+    # potential release as heat. Include the potential of the correction itself.
+    beta = tank.get("expansion_per_K", 0.)
+    derivative = -beta*tank["hydro_Pa_m"]*new*(tank["base_m"]+.5*new/tank["area_m2"])
+    if cv*new+derivative <= 0:
+        raise ValueError("nonpositive effective heat capacity")
+    delta = (old-potential(tank)-work+mixing)/(cv*new+derivative)
+    for key in ("temperature_K", "upper_K", "lower_K"):
+        if key in tank:
+            tank[key] += float(delta)
+            if not 0 < tank[key] < np.inf:
+                raise ValueError("unresolved return temperature")
+    tank.update(potential_change_J=potential(tank)-old, advection_heat_J=float(delta*cv*new))
+    return mixing
