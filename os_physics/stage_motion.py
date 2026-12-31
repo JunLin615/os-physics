@@ -230,7 +230,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     for name in sorted(_name(k) for k in pad_brakes):
         law = pad_brakes[name]
         settings = {"lock"} if isinstance(law, dict) and "lock" in law else {"mu", "transition_m_s"}
-        _spec(law, {"stage", "pads", "command"} | settings, {"half_capacity_J"}, "pad brake")
+        _spec(law, {"stage", "pads", "command"} | settings, {"half_capacity_J", "prior_work_J"}, "pad brake")
         on = law["pads"]
         if law["stage"] not in names or not isinstance(on, list) or not on:
             raise ValueError("pad brake needs a stage and nonempty pad list")
@@ -280,7 +280,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     directions, projection, slopes = [], [], []
     for key in labels:
         brake = brakes[key]
-        _spec(brake, {"stage", "point_m", "static_N", "kinetic_N"}, {"direction", "half_capacity_J", "thermal_fade"}, "brake")
+        _spec(brake, {"stage", "point_m", "static_N", "kinetic_N"}, {"direction", "half_capacity_J", "prior_work_J", "thermal_fade"}, "brake")
         if brake["stage"] not in names or "axis" not in stages[names.index(brake["stage"])]:
             raise ValueError("brake needs a named stage with a travel axis")
         b = names.index(brake["stage"])
@@ -359,19 +359,40 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     wear = {a: half_capacity(pad_brakes[name]) for name, (_, members, _) in brake_groups.items()
             if "half_capacity_J" in pad_brakes[name] for a in members}
+    prior_pad = {}
+    for name, (_, members, _) in brake_groups.items():
+        law = pad_brakes[name]
+        if "prior_work_J" in law and "half_capacity_J" not in law:
+            raise ValueError("prior_work_J requires half_capacity_J")
+        if "half_capacity_J" in law:
+            values = _numbers(law.get("prior_work_J", [0.]*len(members)),
+                              (len(members),), "prior_work_J")
+            if np.any(values < 0):
+                raise ValueError("negative prior_work_J")
+            prior_pad.update(zip(members, values))
+    prior = {}
     devices = [[a, b] for a, b in pairs] + [[h] for h in range(len(labels)) if h not in paired]
     fading = []
     for device in devices:
         scales = {half_capacity(brakes[labels[h]]) for h in device}
         if len(scales) != 1:
             raise ValueError("paired brakes require identical half_capacity_J")
+        first = brakes[labels[device[0]]]
+        if any("prior_work_J" in brakes[labels[h]] for h in device[1:]):
+            raise ValueError("give shared prior_work_J on the first brake in the pair")
+        if "prior_work_J" in first and None in scales:
+            raise ValueError("prior_work_J requires half_capacity_J")
         if None not in scales:
+            previous = float(_numbers(first.get("prior_work_J", 0.), (), "prior_work_J"))
+            if previous < 0:
+                raise ValueError("negative prior_work_J")
+            prior[device[0]] = previous
             fading.append((device, scales.pop()))
 
     def pad_level(a, time, y):
         command = np.interp(time, t, pad_commands[a])
         if a in wear:
-            command /= 1 + max(0., y[heat_index[a]])/wear[a]
+            command /= 1 + max(0., prior_pad[a]+y[heat_index[a]])/wear[a]
         return command
 
     def utilization(load, mode, limits):
@@ -951,7 +972,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 limits[device] *= factor
                 kinetic[device] *= factor
             for device, scale in fading:
-                dissipated = sum(state[-2-brake_count+h] for h in device)
+                dissipated = prior[device[0]] + sum(state[-2-brake_count+h] for h in device)
                 factor = 1/(1 + max(0., dissipated)/scale)
                 limits[device] *= factor
                 kinetic[device] *= factor
@@ -1011,6 +1032,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             track.work = end
             end += 1 + int(track.elastic.tangential is not None)
     state = np.zeros(end+2+brake_count)
+
+    for track in tracks.values():
+        if track.plastic:
+            state[track.section][track.anchor] = track.initial_plastic.ravel()
 
     def zone_rates(y, info, friction):
         for i, (key, (cap, temp, link, sources)) in enumerate(zones.items()):
@@ -1384,10 +1409,17 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     moment_Nm=moment.tolist(), yaw_Nm=float(moment[2]),
                     loss_W=float(sum(friction[a][2] for a in members)),
                     loss_J=float(sum(state[heat_index[a]] for a in members)))
+                if members[0] in wear:
+                    row["pad_brakes"][name]["cumulative_work_J"] = [
+                        float(prior_pad[a]+state[heat_index[a]]) for a in members]
         if servos:
             row["servos"] = control
             row["servo_work_J"] = sum(item["work_J"] for item in control.values())
         if brake_count:
+            for device, _ in fading:
+                h = device[0]
+                info[labels[h]]["cumulative_work_J"] = prior[h] + sum(
+                    info[labels[j]]["loss_J"] for j in device)
             for device, *_ in [*fading, *thermal_fade]:
                 for h in device:
                     item = info[labels[h]]

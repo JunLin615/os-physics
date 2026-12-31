@@ -91,6 +91,7 @@ def _trajectory(case, ends, count, fields):
     rows = []
     events = []
     previous_branch = previous_face = previous_ties = None
+    prior_track = {}
     memory = "shear_tangent_Pa" in (case["mount"].get("initial") or {})
     if result["pulse"].get("invalid_since_s") is not None:
         raise ValueError("preload branch changed, cannot form a frozen cycle response")
@@ -109,6 +110,15 @@ def _trajectory(case, ends, count, fields):
             if index == 0 or branch != previous_branch:
                 events.append((("brake_branch",branch),interval["start_s"]))
             previous_branch = branch
+        for point in stage["samples"]:
+            for name, track in sorted(point.get("brake_tracks", {}).items()):
+                face = track.get("elastic", {})
+                if "plastic_m" in face:
+                    branch = tuple(tuple((np.ravel(face[key]) > 0).tolist())
+                                   for key in ("pressure_Pa", "capped", "cell_loss_W"))
+                    if prior_track.get(name) != branch:
+                        events.append((("plastic_track", name, branch), point["time_s"]))
+                        prior_track[name] = branch
         identity, times = _events(stage)
         events.extend(zip(identity, times.tolist()))
         steps = result["pulse"]["steps"][2*index:2*index+2]
