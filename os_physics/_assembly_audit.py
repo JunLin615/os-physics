@@ -89,9 +89,14 @@ def audit(reference, rebuilt, tolerance_m, coverage_tolerance, solve_fields, int
         if isinstance(value, list) and name in meshes["reference"] and name in meshes["rebuilt"]:
             if meshes["reference"][name]["nodes_m"] != meshes["rebuilt"][name]["nodes_m"]:
                 unmapped.append(name)
-    geometry = bool(patches) and all(row["within"] for row in patches)
+    from ._region_audit import audit as regions
+    volumes = {name: regions({k: v[name] for k, v in meshes.items() if name in v},
+                             cases, coverage_tolerance, name)
+               for name in sorted(meshes["reference"].keys() | meshes["rebuilt"].keys())}
+    geometry = all(r["within"] for body in volumes.values() for r in body.values())
+    geometry = geometry and bool(patches) and all(row["within"] for row in patches)
     within = geometry and not unmapped and not unused and all(c["intended"] for c in changes.values())
-    result = dict(frame=frame, within=within, geometry_within=geometry, patches=patches,
+    result = dict(frame=frame, within=within, geometry_within=geometry, regions=volumes, patches=patches,
                   changes=changes, unused_intent=unused, unmapped_initial_K=unmapped,
                   tolerance_m=tolerance_m, coverage_tolerance=coverage_tolerance, solved=False)
     if within and solve_fields:

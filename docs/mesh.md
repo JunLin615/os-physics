@@ -5334,3 +5334,36 @@ intended 用确切路径和预期新值声明主动变更，删除项请指定�
 列表按顺序核对。未用声明、意外修改、面域失配、节点坐标改变后仍用逐点初温
 都会阻止可选的两次求解。合成例仅将一侧弹性地基刚度减半。只检查已引用
 的 P1 边界，不验证内部材料分布、光线命中或接触收敛。
+
+## Region coverage and gravity / 材料域与重力
+
+```sh
+os-physics --run-example analysis/remesh --fields regions/glass
+os-physics --run-example workflow/assembly_audit --fields steps/audit/fields/regions
+```
+
+remesh compares P1 cells of the same material group in registered metres,
+per body for assemblies. Both relative volume errors compare the shared
+volume with the corresponding side. coverage_tolerance applies to each.
+The check uses bounding boxes and convex intersections of barycentric
+half spaces, assuming valid nonoverlapping tetrahedra. This can be
+quadratic for changed meshes. tolerance_m still applies to surface
+registration. A declared property change in an assembly does not waive
+volume coverage. Inspect centroid_m, mass_kg and weight_N (null without
+density) alongside the load settings.
+
+Each import_contact stage also accepts volume_loads, for example
+`[{"body":"cold","region":"pad","force_N_m3":[0,0,100000],"power_W_m3":500000}]`.
+Each constant density integrates equally to the four P1 vertices per
+cell, in addition to gravity, surface loads and beams. Inspect
+case/metadata/volume_loads by zero-based stage. The 10 mm cube receives
+0.1 N and 0.5 W. Loads follow the region when changing its subdivision.
+No transfer of spatially varying initial state is implied.
+
+按体和材料组在注册坐标系内求四面体凸交集，共同体积相对两侧的误差
+均须满足 coverage_tolerance。仅适用于无重叠的有效 P1 网格，改网后
+最坏为平方复杂度。tolerance_m 仍用于面定位。声明材料参数变化不能
+跳过体积核对。查看质心、质量和重力合力，无密度时后两者为空。
+上例逐阶段增加均匀体力和功率密度，每个单元均分给四顶点，和重力、
+面载荷、光热叠加。10 毫米立方体共受 0.1 牛、0.5 瓦。按零起始阶段
+查看体载荷记录。重新剖分后仍按区域积分，不转移逐点初场。

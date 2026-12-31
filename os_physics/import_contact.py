@@ -102,10 +102,45 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
                         for tie in ties]
         case["metadata"]["ties"] = ties
     xyz = np.asarray(nodes)
+    def volumes(step, volume_loads=(), **stage):
+        result = _step(xyz, restraints, surfaces, **stage)
+        if not volume_loads:
+            return result
+        force = np.asarray(result["loads_N"])
+        power = np.asarray(result.get("extra_power_W", np.zeros(len(nodes))))
+        ledger = []
+        for load in volume_loads:
+            if (set(load)-{"body", "region", "force_N_m3", "power_W_m3"}
+                    or not {"force_N_m3", "power_W_m3"} & load.keys()):
+                raise ValueError("give volume force_N_m3 or power_W_m3")
+            report = reports[load["body"]]
+            region = load["region"]
+            if region not in report["cell_regions"]:
+                raise ValueError("unknown volume load region")
+            ids = np.flatnonzero(np.asarray(report["cell_regions"]) == region)
+            indices = np.asarray(cells)[report["cell_offset"]+ids]
+            vertices = xyz[indices]
+            dv = abs(np.linalg.det(vertices[:, 1:]-vertices[:, :1]))/6
+            f = np.array(_vector(load.get("force_N_m3", [0, 0, 0])), float)
+            q = load.get("power_W_m3", 0)
+            if (type(q) not in (int, float) or not np.isfinite(q)
+                    or ("power_W_m3" in load and thermal is None)):
+                raise ValueError("volume power needs finite power_W_m3 and thermal data")
+            weights = np.repeat(dv/4, 4)
+            np.add.at(force, indices.ravel(), weights[:, None]*f)
+            np.add.at(power, indices.ravel(), weights*q)
+            ledger.append(dict(**load, volume_m3=float(dv.sum()), force_N=(dv.sum()*f).tolist(),
+                               power_W=float(dv.sum()*q)))
+        result["loads_N"] = force.tolist()
+        if thermal is not None:
+            result["extra_power_W"] = power.tolist()
+        case["metadata"].setdefault("volume_loads", {})[str(step)] = ledger
+        return result
+
     if stages is not None:
         if not isinstance(stages, list) or not stages:
             raise ValueError("supply nonempty stages")
-        case["steps"] = [_step(xyz, restraints, surfaces, **stage) for stage in stages]
+        case["steps"] = [volumes(i, **stage) for i, stage in enumerate(stages)]
     case["metadata"].update(pairs=[dict(a=p["a"], b=p["b"]) for p in pairs],
                             fixed_axes={name:b["fixed_axes"] for name,b in bodies.items()})
     if beams is not None:
