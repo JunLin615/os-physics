@@ -504,3 +504,37 @@ nR/(gamma−1)。液体密度和体积热容恒定，气、液、壁各自均温
 排空事件和壁面柔度。假设单一工作点。合成首秒气压 110685.38 Pa，
 液面升至 107.491 mm，次秒反流。去惯性后与连续积分独立核对，
 首秒 8 步至 64 步气温绝对差从 0.5045 K 降至 0.0660 K，须检查时间步。
+
+### Bottom manifold in a thermal network / 热网密闭底部总管
+
+```sh
+os-physics --analysis thermal_loop studies/sealed_loop.json --fields steps/0/cooling/sealed,steps/1/cooling/sealed
+```
+
+In thermal_loop or solid_loop add cooling.sealed using sealed_tank inputs.
+Replace lines with a port name shared by any number of branches. Exclude
+that name from ports. Supply absolute reservoir pressures. Reuse the circuit
+source and heat_capacity_J_m3K. Schedule wall_power_W and bath_K on thermal
+intervals. Each combined step solves bottom pressure against the whole
+network, iterating the mixed supply temperature with the cooling controls.
+The synthetic tee fills through two branches at 36.776 mL/s each, reaching
+110467.94 Pa gas pressure. The second command reverses both branches.
+The journal restores liquid, gas and wall states with branch inertia.
+
+Positive sealed.flow_m3_s enters the tank, in branch_indices order. Network
+totals still exclude the tank. Add the three tank storage terms to stored_J
+and add external_J, gas_work_in_J separately to external input. Advective
+transfer across the manifold is internal. Inspect supply_error_J (tank
+discharge energy minus supplied energy), junction residuals and pressure
+error. One well-mixed tank, always submerged bottom connections, no phase
+change or cavitation test. Check sensitivity to steps (#2608) and scaling
+(#2612). Trial states can fail material or iteration limits.
+
+thermal_loop 和 solid_loop 可在 cooling.sealed 给密闭箱参数，用 port 替代
+lines，分支共用此口，勿再列进 ports。水库给绝对压力，沿用回路来源和体积
+热容，壁功率及浴温按热钟给。两钟并集逐步联解底压、全网流量和混合供温，
+断点保留气液壁状态和管路惯性。合成三通每支流入 36.776 mL/s，首秒气压
+110467.94 Pa，次秒均反流。按 branch_indices 顺序列流量，入箱为正。
+网络总账另加气液壁储能、外热与压缩功，箱口平流属内部交换。检查供液
+能差、混合残差及压力误差。限单混合箱、底口始终浸没，无相变或气蚀检查。
+步长和量级问题见 #2608、#2612，试探态仍可能超物性表或不收敛。
