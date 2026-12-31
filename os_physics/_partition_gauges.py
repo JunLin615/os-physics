@@ -53,7 +53,7 @@ def _prism(tri,n,target,m,center):
     return float(value)
 
 
-def _gross(tri,n,target,m,center):
+def _gross(tri,n,target,m,center,parts,group,fragment):
     """Separate retreat and advance on each ray before adding radial routes."""
     from ._contact_envelope import _split
 
@@ -65,7 +65,11 @@ def _gross(tri,n,target,m,center):
         if poly is not None:
             for j in range(1,len(poly)-1):
                 patch = poly[[0,j,j+1]] @ target
-                value += abs(_prism(tri,n,patch,m,center))
+                volume = abs(_prism(tri,n,patch,m,center))
+                value += volume
+                if parts is not None and volume:
+                    from ._partition_sweeps import wedge
+                    parts.append(wedge(group,fragment,name,tri,n,patch,m,center))
         yield name,value
 
 
@@ -86,6 +90,7 @@ def track(reference,rebuilt,fields,gauges,step,previous):
         atlas = isinstance(origin,dict)
         if atlas:
             lookup = {tuple(sorted(t)):k for t,k in zip(reference["faces"][name],origin["before"])}
+            parts = [] if len(origin["centers_m"])>1 else None
             targets_by_group = {}
             for t,k in zip(rebuilt["faces"][name],origin["after"]):
                 targets_by_group.setdefault(k,[]).append(tuple(sorted(t)))
@@ -144,7 +149,8 @@ def track(reference,rebuilt,fields,gauges,step,previous):
                         if atlas:
                             check = _prism(tri,n,shape @ t,m,center)
                             account["prism_m3"] = account.get("prism_m3",0.)+check
-                            for key,value in _gross(tri,n,shape @ t,m,center):
+                            for key,value in _gross(tri,n,shape @ t,m,center,parts,
+                                                    group,len(fragments)-1):
                                 account[key] = account.get(key,0.)+value
                             key = "sum_abs_volume_difference_m3"
                             account[key] = account.get(key,0.)+abs(check-float(volume))
@@ -164,5 +170,7 @@ def track(reference,rebuilt,fields,gauges,step,previous):
             mean_displacement_m=mean[1:4].tolist() if total else None,
             mean_normal_m=float(mean[4]) if total else None)
         if atlas:
+            from ._partition_sweeps import audit
             reports[name]["radial_atlas"] = origin
+            reports[name]["sweep_overlap"] = audit(parts)
     return reports

@@ -221,6 +221,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
         if (set(step)-{"time_s","identity","registration","rebuilt","fill","solved","advance","energy","retreat","replace","replace_cells","radial_origins_m"} or
                 previous is not None and t<=previous["time_s"]):
             raise ValueError("use ordered partition edit times and known keys")
+        sweep_limits = {}
         if "radial_origins_m" in step:
             from .overlap import _array
             caps = {(step.get("advance",{}).get("follower") or {}).get("skins",{}).get(body)
@@ -230,6 +231,11 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
                     raise ValueError("name a gauge or retreat patch for radial mapping")
                 if not isinstance(origin,dict):
                     _array(origin,(3,),"radial origin")
+                elif "max_sweep_pair_sum_m3" in origin:
+                    limit = _number(origin["max_sweep_pair_sum_m3"])
+                    if name not in (gauges or {}) or limit<0:
+                        raise ValueError("give nonnegative max_sweep_pair_sum_m3 for a gauge")
+                    sweep_limits[name] = limit
         state = step.get("solved")
         interval = None
         if "advance" in step:
@@ -262,7 +268,9 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
         if step.get("radial_origins_m"):
             from ._partition_radial import resolve
             step = dict(step,radial_origins_m={
-                name:resolve(reference,rebuilt,name,value,retreat if "retreat" in step else None)
+                name:resolve(reference,rebuilt,name,
+                             {k:v for k,v in value.items() if k!="max_sweep_pair_sum_m3"},
+                             retreat if "retreat" in step else None)
                 if isinstance(value,dict) else value
                 for name,value in step["radial_origins_m"].items()})
         energy = step.get("energy")
@@ -285,6 +293,14 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
         if gauges is not None:
             from ._partition_gauges import track
             result["gauges"] = track(reference,rebuilt,result["fields"],gauges,step,previous)
+            for name,limit in sweep_limits.items():
+                audit = result["gauges"][name]["sweep_overlap"]
+                audit["max_sweep_pair_sum_m3"] = limit
+                if audit["unresolved"]:
+                    raise ValueError(f"unresolved sweep overlap on {name}, inspect gauge without limit")
+                if audit["pair_sum_m3"]>limit:
+                    raise ValueError(f"sweep overlap on {name} sums to {audit['pair_sum_m3']} m3, "
+                                     f"exceeds {limit} m3, check radial centers")
         if surfaces is not None:
             from ._partition_facets import measure
             result["surfaces"] = partition_surfaces.trace(reference,rebuilt,surfaces,step,result.get("retreat"))
