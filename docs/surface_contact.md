@@ -5679,7 +5679,7 @@ endpoint based. Friction heat uses interval work.
 
 `hydraulic.solve` accepts resistance_Pa_s_m3 per interval.
 Use `hydraulic.couple(layer, ports, branches, heat_capacity_J_m3K, laws, tolerance_K=1e-7)`
-for fixed layer_contact geometry without preassigned streams. Move each
+for layer_contact without preassigned streams. Move each
 branch resistance into its corresponding law. Give temperature_K knots,
 positive resistance_Pa_s_m3 values, seed_K and optionally positive pump
 drive_efficiency values up to one instead of a pump setting. Each pass
@@ -5688,7 +5688,7 @@ and replays the wall history from the original state. Inspect evaluated_K,
 outlet_K and residuals_K. No extrapolation. The bound controls the
 temperature mismatch only. The outlet is a lumped proxy for the branch.
 
-固定几何、未指定流路时可按支路出口温度反馈。每支路给温度表、阻力表、
+未指定流路时可按支路出口温度反馈。每支路给温度表、阻力表、
 迭代初温，可把泵效率也移入表中。逐轮从初态重算流量和壁温，越界或超预算
 明确报错。出口仅代表集中温度，容差仅约束温度迭代差。
 test_feedback 用合成 100 Pa 泵和换向压差核对流量、正向驱动及反向回收。
@@ -5797,3 +5797,20 @@ use the rotated mesh, with the original small-strain solid assumptions.
 导热按转后网格求解，沿用小应变假设。合成 test_shared_turn_and_relative_chord
 核对同心共转零功和相对转角 0.2 rad 的逐点弦长功，test_partial_turn 核对
 正方形转 45° 后的搭接比例 2(√2−1)、退出功及累计量。
+
+### Distributed hydraulic feedback / 分段水力反馈
+
+In hydraulic.couple replace a law's resistance_Pa_s_m3 with
+segment_resistance_Pa_s_m3, one table per physical segment on the same
+temperature_K grid. Series resistances add at each interval end. An
+optional zero-based pump_segment selects the local temperature for
+drive_efficiency. Otherwise efficiency follows the outlet, which swaps
+ends on reversal. Inspect evaluated_segments_K and segment_resistance_Pa_s_m3
+by branch, segment and interval. Heat routing still uses explicit
+heat_to_segments shares. With travel_m the flow and sources are held over
+travel_substeps and the temperature iteration uses only stage endpoints.
+
+每段用自身混合温度查表，串联相加。换向时保持原段序，泵效率可指定从零开始
+的固定测温段，省略按流向出口。阻力热仍按显式比例分配。移动子步内流量和
+热源保持，按输入阶段末温度反馈。合成 test_moving_series 以两段不同斜率
+核对正向、换向、停流、重启的压差除以总阻力、固定测温效率和每个子步热账。

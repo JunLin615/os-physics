@@ -277,3 +277,28 @@ class Hydraulic(unittest.TestCase):
             self.assertAlmostEqual(row["imbalance_J"],0.)
         with self.assertRaisesRegex(ValueError,"unresolved"):
             run(max_iterations=1)
+
+    def test_moving_series(self):
+        a, b, c = self.branches
+        a.update(a="left", pump=dict(head_Pa=[100., 100., 0., 100.], curve_Pa_s2_m6=0.))
+        a.pop("resistance_Pa_s_m3")
+        a["segments"].append(dict(c["segments"][0], initial_K=310.))
+        law = dict(temperature_K=[290., 320.], seed_K=300.,
+                   segment_resistance_Pa_s_m3=[[2e9, 1.4e9], [1e9, 1.3e9]],
+                   drive_efficiency=[.5, .8], pump_segment=0)
+        job = examples.load("analysis/layer_contact")
+        job.update(carry_friction=True, travel_substeps=2,
+                   travel_m=[{"cap": [x, 0.]} for x in (0., .001, .002, .001)])
+        out = hydraulic.couple(job, self.ports, [a], 2e6, [law], tolerance_K=1e-8)
+        rows = out["layer"]["summary"]
+        self.assertGreater(len(rows), 4)
+        ends = [r for r in rows if r["stage_fraction"] == 1.]
+        for j, row in enumerate(ends):
+            stream = row["coolant_streams"][0]
+            x, y = [cell["outlet_K"]-290 for cell in stream["segments"]]
+            q = [400., -200., 0., 400.][j]/(3e9-2e7*x+1e7*y)
+            self.assertAlmostEqual(q, out["hydraulic"]["flow_m3_s"][0][j], 15)
+            self.assertAlmostEqual(.5+.01*x, out["branches"][0]["pump"]["drive_efficiency"][j])
+            self.assertAlmostEqual(out["outlet_K"][0][j], 290+(x if q < 0 else y))
+        for step in out["layer"]["stages"]:
+            self.assertAlmostEqual(step["result"]["history"][0]["imbalance_J"], 0.)
