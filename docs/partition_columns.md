@@ -260,7 +260,13 @@ parents, including on a named subset of the wear skin. Inspect facet_m2,
 materials, parent_cells and incident_faces. An edge or vertex may have
 several incident facets. These are candidates for ancestry. Actual history
 overlap is in the next skin_transfer chart. Auto columns follow connected
-components sharing edges and use their old area-weighted outward normals.
+components sharing edges. columns.methods reports mean for the old
+area-weighted outward direction. If this fails on either mesh, hemisphere
+maximizes the minimum outward dot product with all old and new unit
+normals subject to a unit box bound. Any component along a common tangent
+is removed before normalization. This checks orientation only. Actual
+projected overlaps are still checked on carry. Inspect the selected axes
+and compare against independent material directions.
 Each component must remain a single-valued graph. Missing faces,
 ambiguous seams and undeclared exposures stop the run. Newly exposed
 materials cannot borrow springs from a different material. For more
@@ -275,7 +281,9 @@ two-sided example with a journal restart between cuts.
 连续退移各段都用 carry 和 surface_loads。允许露出的材料逐项列明。
 基于切边端点与原单元追踪表面和子测区。新片在棱边、顶点可能有多个
 候选父面，实际同材继承量见下一段 skin_transfer。以共边连通片的旧面
-面积加权外法向建立投影，每片组须保持单值。拒绝缺片、测区归属歧义
+面积加权外法向建立投影。若新旧片组有反向或掠射面，则在单位盒内
+最大化对新旧单位法向的最小内积，去掉公共切向分量后归一化。该方向
+仍须与实际材料连续方向核对，每片组须保持单值。拒绝缺片、测区归属歧义
 和意外露料。显式重建仍要求足迹不变。曲面测区按退移后分片参考面积
 对材料侧温度、位移与局部外法向位移取均值，不含基座运动。平面探测器
 仍限单材料。正压向内，仿射牵引按材料轴和参考坐标一致积分，热通量

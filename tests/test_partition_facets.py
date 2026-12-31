@@ -69,3 +69,60 @@ class Facets(unittest.TestCase):
         # Integral of 12*x times each basis on a unit right triangle.
         np.testing.assert_allclose(np.array(compiled["loads_N"])[5:8],
                                    [[.5,0,-1/3],[1,0,-1/3],[.5,0,-1/3]])
+
+
+class Fold(unittest.TestCase):
+    def test_common_direction(self):
+        from os_physics._partition_facets import direction
+        before = np.array([[0.,0.,-10.],[.8,0.,.6]])
+        after = np.array([[0.,0.,-1.],[.6,0.,.8]])
+        self.assertLess(before.sum(axis=0) @ before[1],0.)
+        axis,mode = direction(before,after)
+        self.assertEqual(mode,"hemisphere")
+        self.assertAlmostEqual(axis[1],0.,13)
+        self.assertGreater(np.min(np.vstack((before,after)) @ axis),0.)
+        with self.assertRaisesRegex(ValueError,"common outward"):
+            direction(before,[[0.,0.,1.]])
+
+    def test_shared_edge(self):
+        from test_partition_contact import case
+        j = case()
+        m = j["reference"]
+        m["nodes_m"][3:5] = [[.5,.5,.5],[1,1,.0005]]
+        m["nodes_m"][5:8] = [[-1,-1,-.01],[4,-1,-.01],[-1,4,-.01]]
+        m["tetrahedra"][1] = [1,4,2,3]
+        m["cell_regions"][1] = "A"
+        m["faces"].update(top=[[0,1,2],[1,4,2]],side=[[0,1,3]],base2=[[6,7,8]],gauge=[[1,4,2]])
+        j["surfaces"] = dict(top=["bar","A"],side=["bar","A"],gauge=["bar","A"],base=["seat","C"],base2=["seat","C"])
+        j["fields"]["bar"].pop("B")
+        for k in ['nodes','temperature_K','displacement_m']:
+            j["fields"]["bar"]["A"][k].append(4 if k=='nodes' else j["fields"]["bar"]["A"][k][0])
+        j["edits"][0]["fill"]["bar"].pop("B")
+        s = j["edits"][1]
+        s.pop('rebuilt')
+        s.update(retreat=['bar'])
+        a = s['advance']
+        a.pop('fixed')
+        a.update(interfaces=[],surface_loads=dict(fixed=dict.fromkeys(j["surfaces"],"xyz")))
+        f = a["follower"]
+        f.pop("expected")
+        f["pairs"][0]["friction"]["wear_m3_J"] = .001
+        f.update(carry=True)
+        step = deepcopy(s)
+        step["time_s"] = 2.
+        step["advance"]["follower"]["translations_m"] = [dict(bar=[x,0,-.011]) for x in (.006,.007)]
+        j["edits"].append(step)
+        rows = project.run(j,"partition_history")["history"]
+        areas = []
+        for row in rows[1:]:
+            gauge = row["surfaces"]["gauge"]
+            skin = row["surfaces"]["top"]
+            self.assertEqual(skin["columns"]["before"],["0","0"])
+            self.assertEqual(gauge["parent_cells"],[1])
+            p,q,r = np.asarray(row["retreat"]["rebuilt"]["nodes_m"])[gauge["triangles"][0]]
+            # Heron's formula on the edited gauge.
+            lengths = np.linalg.norm([q-p,r-q,p-r],axis=1)
+            h = lengths.sum()/2
+            self.assertAlmostEqual(gauge["area_m2"],np.sqrt(h*np.prod(h-lengths)),13)
+            areas.append(gauge["area_m2"])
+        self.assertGreater(areas[0],areas[1])
