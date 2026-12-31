@@ -6,7 +6,7 @@ import numpy as np
 from scipy.optimize import brentq
 from scipy.sparse import block_diag, csr_matrix
 
-from . import _manifold_cushions, _manifold_vents, _line_gas, _line_wet, line_cycle
+from . import _manifold_slugs, _manifold_cushions, _manifold_vents, _line_gas, _line_wet, line_cycle
 
 
 def _initial(a,cv):
@@ -56,8 +56,11 @@ def _return_layer(tank,new,d,flux,dt,cv,stratify):
     upper = new-lower
     contrast = tank["upper_K"]-tank["lower_K"]
     rate = tank["overturn_m3_s"] if contrast<0 else 0.
+    jet = max(-d, 0.)*tank.get("jet_entrainment", 0.)
+    if "jet_entrainment" in tank:
+        tank["jet_exchange_m3"] = jet
     exchange = rate+tank.get("mix_W_K",0.)/cv
-    change = contrast*expm1(-dt*exchange*(1/lower+1/upper))
+    change = contrast*expm1(-(dt*exchange+jet)*(1/lower+1/upper))
     # Integrate the density anomaly times height over both layers. A uniform
     # temperature correction does not alter this mean-subtracted potential.
     potential = -tank["hydro_Pa_m"]*tank["expansion_per_K"]*lower*upper*change/(2*tank["area_m2"])
@@ -71,7 +74,7 @@ def _return_layer(tank,new,d,flux,dt,cv,stratify):
 
 
 def _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts,
-               losses,flows,through,filled,deposit,trajectory=None,two_ended=False):
+               losses,flows,through,filled,deposit,trajectory=None,two_ended=False,islands=None):
     def clock(j,i,f):
         if f==0 or f==1:
             return f*dt
@@ -84,21 +87,40 @@ def _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts
     def energy(col):
         return cv*fsum(v*t for part in col for v,t in part)
 
+    if islands is None:
+        islands = [[] for _ in lines]
+    def inventory(j):
+        return energy(columns[j])+cv*fsum(v*t for _, part in islands[j] for v,t in part)
     blocks,rhs,finish = zip(*[
         _line_wet.prepare(col,a["segments"],w,a["wall_capacity_J_K"],a["h_W_m2K"],
-                          cv,dt,flow,feeds,is_full,done,lambda i,f:clock(j,i,f))
+                          cv,dt,flow,feeds,is_full,done,lambda i,f:clock(j,i,f),islands[j])
         for j,(a,col,w,flow,is_full,done) in enumerate(zip(lines,columns,walls,flows,through,filled))])
     x = _line_wet._couple(solid,state,k,dt,block_diag([csr_matrix(m) for m in blocks]),
                            np.concatenate(rhs)+deposit)
     rows = []
     for j,(a,w,accept,solution,f) in enumerate(zip(lines,walls,finish,np.split(x,cuts),shares)):
-        old = energy(columns[j])
+        old = inventory(j)
         col,flux,heat,exposure = accept(solution)
         columns[j],stations = line_cycle._exchange(col,a["segments"],w,a["wall_capacity_J_K"],
                                                     a["h_W_m2K"],cv,0.)
         for s,m,q,e in zip(stations,a["segments"],heat,exposure):
             s.update(wall_to_liquid_J=q,wet_m2_s=e*m["wall_m2"]/m["volume_m3"])
-        change = energy(columns[j])-old
+        if islands[j]:
+            x = 0.
+            for station, segment in zip(stations,a["segments"]):
+                stop = x+segment["volume_m3"]
+                v = station["wet_m3"]
+                vt = v*(station["liquid_K"] or 0.)
+                for start,part in islands[j]:
+                    for volume,temp in part:
+                        width = max(0., min(stop,start+volume)-max(x,start))
+                        v += width
+                        vt += width*temp
+                        start += volume
+                station.update(wet_m3=v,capacity_J_K=cv*v,liquid_K=vt/v if v else None,
+                               wet_m2=v/segment["volume_m3"]*segment["wall_m2"])
+                x = stop
+        change = inventory(j)-old
         rows.append(dict(segments=stations,share=f,port_in_m3=flows[j],
                          port_in_J=[cv*y for y in flux],stored_J=change,resistance_J=losses[j],
                          imbalance_J=change-fsum(heat)-cv*fsum(flux)))
@@ -106,7 +128,7 @@ def _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts
 
 
 def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gamma,commands,
-        header_Pa_s_m3=0.,gas_bypass=False,loss_to_liner=None,vents=None,cushions=None):
+        header_Pa_s_m3=0.,gas_bypass=False,loss_to_liner=None,vents=None,cushions=None,slugs=None):
     from .parallel_cycle import _check_layers, resistance, stratify, tank_feed
     cv = lines[0]["heat_capacity_J_m3K"]
     columns = [_initial(a,cv) for a in lines]
@@ -126,19 +148,29 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         if not gas_bypass:
             raise ValueError("finite vents require gas_bypass")
         vents = _manifold_vents.initial(vents,len(lines),commands)
-    dual = cushions is not None
+    mobile = slugs is not None
+    if mobile and cushions is not None:
+        raise ValueError("choose slugs or sealed cushions")
+    dual = cushions is not None or mobile
+    state_key = "slugs" if mobile else "cushions"
     if dual:
         if gas_bypass or any(a.get("convective_adjustment") for a in tanks):
-            raise ValueError("use sealed cushions without gas_bypass or instant adjustment")
-        network = _manifold_cushions.initial(cushions,columns,capacities)
-        if cushions.get("return_checks"):
+            raise ValueError("use slugs or sealed cushions without gas_bypass or instant adjustment")
+        if mobile:
+            network = _manifold_slugs.initial(slugs,columns,capacities)
+        else:
+            network = _manifold_cushions.initial(cushions,columns,capacities)
+            full = [a is None for a in cushions["ends"]]
+        if mobile or cushions.get("return_checks"):
             if any(not a["expose_m3"]<a["immerse_m3"]<=a["liquid_m3"] for a in tanks):
                 raise ValueError("return checks need a reset level above exposure at or below initial level")
             network["return_checks"] = True
-        full = [a is None for a in cushions["ends"]]
     _check_layers(tanks)
     finite_mixing = any("overturn_m3_s" in a for a in tanks)
     for a in tanks:
+        if "jet_entrainment" in a and ("overturn_m3_s" not in a or
+                not 0 <= a["jet_entrainment"] < np.inf):
+            raise ValueError("jet_entrainment needs nonnegative ratio and finite overturn model")
         if "overturn_m3_s" in a and (not 0<=a["overturn_m3_s"]<np.inf
                 or "expansion_per_K" not in a or a.get("convective_adjustment")):
             raise ValueError("finite overturn requires nonnegative overturn_m3_s, density layers and no instant adjustment")
@@ -163,7 +195,7 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         columns,walls = last["columns"],last["walls"]
         exposed = any(not a["wet"] for a in tanks)
         if dual:
-            network = last["cushions"]
+            network = last[state_key]
             sealed = last["gas_network"]["event"] != "seal"
         if gas_bypass:
             gaps = [b["gas_m3"] for b in last["branches"]]
@@ -175,7 +207,8 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         k = int(loads.searchsorted(t+8*np.spacing(t),side="right"))-1
         j = int(stops.searchsorted(t+8*np.spacing(t),side="right"))
         cmd = commands[j]
-        if set(cmd)-({"vent_mode"} if vents is not None else set())-{"duration_s","pump_Pa","conductance_fraction"}:
+        extra = {"admit_m3"} if mobile else ({"vent_mode"} if vents is not None else set())
+        if set(cmd)-extra-{"duration_s","pump_Pa","conductance_fraction"}:
             raise ValueError("use duration_s, pump_Pa and optional conductance_fraction")
         valves = cmd.get("conductance_fraction",[1.]*len(lines))
         if len(valves)!=len(lines) or any(not 0<=f<=1 for f in valves):
@@ -183,7 +216,12 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         pump = dict(head_Pa=[None,None],purge=False,pump_Pa=cmd["pump_Pa"])
         _line_gas.validate(tanks,pump)
         g = []
-        for a,col,f in zip(lines,columns,valves):
+        if mobile:
+            splits = _manifold_slugs.admit(network,columns,capacities,cmd,j,tanks)
+            full = network["full"]
+        for idx,(a,col,f) in enumerate(zip(lines,columns,valves)):
+            if mobile:
+                col = [col[0]+[p for _,part in network["islands"][idx] for p in part],col[1]]
             r,_ = resistance([a["resistance_Pa_s_m3"]],col,tanks,dict(
                 slope=a.get("log_resistance_per_K",0.),reference=a.get("reference_K",300.)))
             g.append(f/r[0])
@@ -241,7 +279,10 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         if dual:
             heads_in = [h if a["wet"] else 0. for a,h in zip(tanks,heads_in)]
             dt,flows,trajectory,loss,heads,meters,audit,header,losses = _manifold_cushions.stroke(
-                hydraulic,network,heads_in,g,header_Pa_s_m3,gamma,horizon)
+                hydraulic,network,heads_in,g,header_Pa_s_m3,gamma,horizon,
+                (columns,capacities) if mobile else None)
+            if mobile:
+                audit["admissions"] = splits
             sealed = audit["event"] != "seal"
             dv = [fsum(flow[i] for flow in flows) for i in range(2)]
             shares = [None]*len(lines)
@@ -320,10 +361,13 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         deposit = dissipation@routing if loss_to_liner is not None else np.zeros(len(capacity))
         branches = _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts,losses,
                               flows,full if dual else through,full if dual else [not gap for gap in gaps],
-                              deposit,trajectory,dual)
-        if dual:
-            for j,(branch,c) in enumerate(zip(branches,capacities)):
-                gas_m3 = fsum(a["volume_m3"] for a in network["nodes"] if a["branch"]==j)
+                              deposit,trajectory,dual,network["islands"] if mobile else None)
+        if mobile:
+            audit["volume_error_m3"] = _manifold_slugs.settle(
+                network,columns,capacities,branches,audit["branch_events"])
+        elif dual:
+            for idx,(branch,c) in enumerate(zip(branches,capacities)):
+                gas_m3 = fsum(a["volume_m3"] for a in network["nodes"] if a["branch"]==idx)
                 branch.update(gas_m3=gas_m3,liquid_m3=c-gas_m3,
                     volume_error_m3=fsum(s["wet_m3"] for s in branch["segments"])-(c-gas_m3))
         if gas_bypass:
@@ -395,7 +439,8 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         if dual:
             potential = fsum(a["potential_change_J"] for a in tanks)
             correction = fsum(a["advection_heat_J"] for a in tanks)
-            row.update(cushions=deepcopy(network),potential_change_J=potential,
+            row[state_key] = deepcopy(network)
+            row.update(potential_change_J=potential,
                        advection_heat_J=correction,withdrawn_m3=out,
                        returned_m3=[v-d for v,d in zip(out,ports)],
                        thermal_error_J=row["thermal_error_J"]+correction,

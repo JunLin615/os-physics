@@ -393,3 +393,91 @@ python -m os_physics.parallel_cycle returns.json > result.json
 Right then left exposure / 右、左露口 0.709, 0.838 ms. First left reset /
 左侧首次复位 1.393 ms after / 回灌量 3 µL. This is a level balance
 check, not experimental validation. 只核对液量，未做实测。
+
+## Unpartitioned jackets and return jets / 无隔板夹套与回灌射流
+
+With the package installed, run outside the checkout with its tests on
+PYTHONPATH. 安装后在仓外运行，将检出目录的 tests 加入 PYTHONPATH。
+
+```sh
+python -c 'from test_manifold_slugs import train; import json; print(json.dumps(train()))' > train.json
+python -m os_physics.parallel_cycle train.json > result.json
+python -m unittest test_manifold_slugs
+```
+
+Choose one manifold layout from the actual plumbing. 按真实管路选一项。
+
+| Input / 输入 | Equipment / 设备 |
+|---|---|
+| gas_bypass, optional vents | Exposed tank supplies gas, refill interlock waits for all full. 露口箱供气，全部补满才解锁。 |
+| cushions | Partitioned half jackets with separate gas pressures, stop on seal loss. 隔板两侧独立气压，失封停止。 |
+| slugs | Horizontal unpartitioned lines. Every gas gap vents freely to one finite common volume. Separate submerged returns stay available. 水平无隔板，各气隙无阻连同一有限共腔，另有常浸没回液口。 |
+
+For manifold.slugs supply the same plenum and two tank_conductance_J_K_s_Pa
+as cushions. Input plenum.volume_m3 is rigid space alone. The initial
+gaps_m3 is one list per line, each a sequence of separated increasing
+[start, end] volume intervals measured from the left in m³. Use [] for a
+full line and [[0, capacity]] for an empty one. Liquid takes station_K.
+Output slugs.plenum.volume_m3 includes all gaps. Gas arrays list left,
+right and plenum. Compare gas_network.volume_error_m3 with branch
+volume_error_m3 and inspect both power and energy residuals.
+
+manifold.slugs 沿用气垫的 plenum 和两项 tank_conductance_J_K_s_Pa。
+输入 plenum.volume_m3 只含刚性空间。gaps_m3 逐支给有序且分离的
+气隙 [起点,终点] 列表，坐标为从左端累计体积（立方米），满管 []，
+空管 [[0,容量]]，液温取 station_K。输出共腔容积已含全部气隙，
+气态数组依次为左箱、右箱、共腔。分查 gas_network 与各支路的
+volume_error_m3 及功热余差。
+
+Each port restrictor takes half the line resistance, independent of
+liquid length. Both ends can drain into the tanks, seat when empty,
+then prime again. Gas pressure is uniform between gaps. An isolated
+liquid slug therefore stays still while exchanging heat with the walls.
+An advancing end captures it in parcel order. The last gap closing
+restores through flow. Event rows list admissions at the **start** and
+branch_events (empty, join, fill) at the **end** under gas_network.
+The journal preserves the command latch, gaps, liquid parcels and gas state.
+
+每端节流器取一半支路阻力，与液长无关。两端都可排液入箱、排空止回、
+重新引液。孤立液塞两侧等压，静止并与内衬换热。端柱追上时按原序接回，
+最后气隙闭合即恢复贯流。gas_network.admissions 是步初引气，
+branch_events 是步末排空 empty、接回 join 或充满 fill。
+逐步日志保留指令是否执行、气隙、液塞与气态。
+
+* A command may give admit_m3, one interior coordinate or null per line.
+  It cuts a full line or an attached column once at command entry. The
+  new gap starts at zero volume and must open under the solved heads.
+  Admission in a detached slug or a nonopening cut is unsupported.
+* 指令可给 admit_m3，逐支填内部体积坐标或 null。在指令开始时一次性
+  切开满管或端柱，新气隙从零体积按压差张开。不支持切开孤立液塞
+  或压差不足以张开的引气。
+* In slugs, optional float_conductance_J_K_s_Pa adds a bypass per exposed
+  tank. When leaving the both-wet state, optional exposure_taps_m3 triggers
+  the same admission on specified full lines. Use null to skip a line.
+  Like return_checks, exposure blocks that tank's supply and immersion
+  restores it independently. See float_vent() for a synthetic left trip,
+  jacket fill and level reset at 7.968, 15.106 and 16.307 ms.
+* slugs 可给 float_conductance_J_K_s_Pa，逐箱露口时叠加旁通气导。
+  从两端浸没转为露口时，exposure_taps_m3 可对指定满管触发同样引气，
+  null 跳过。按独立止回规则逐端停供、再浸复位。合成 float_vent()
+  左端露口、充满与复位时刻依次为 7.968、15.106、16.307 毫秒。
+* For tanks with finite overturn, jet_entrainment ≥ 0 adds equal exchange
+  in both directions after top return. jet_exchange_m3 is the prescribed
+  ratio times gross returned volume. Contrast gains the factor
+  exp(−jet_exchange_m3 × (1/L + 1/U)). The same potential and sensible
+  heat balance applies, including advection corrections in slugs and cushions.
+* 有限翻层箱可给非负 jet_entrainment，顶部回灌后双向等量交换。
+  jet_exchange_m3 为该系数乘总回液量，层温差额外乘上式的指数因子。
+  沿用势能与显热账，slugs 与 cushions 包括平流修正。
+
+Synthetic train() drains the first jacket at 109.337 ms and refills both
+by 232.144 ms. A separate symmetric case checks 53.14353336 ms against
+independent integration of resistance divided by the adiabatic head
+difference. Refine max_step_s for thermal splitting and possible missed
+paired reversals. No measured entrainment, local jet trajectory, inertia,
+capillarity, bubble transport, or water hammer.
+
+合成 train() 首支在 109.337 毫秒排空，232.144 毫秒两支均充满。
+另一对称例按阻力除以绝热压头差独立积分核对 53.14353336 毫秒。
+需细化 max_step_s 检查热分步误差和成对换向漏检。无实测卷吸系数，
+未解局部射流轨迹、惯性、毛细、气泡输运或水锤。
