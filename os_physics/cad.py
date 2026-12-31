@@ -120,7 +120,8 @@ def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
     return dict(mesh=mesh, audit=audit)
 
 
-def window(nodes_m, faces, lower_m, upper_m, *, ray_direction=None, opaque_faces=None, allow_dark=False):
+def window(nodes_m, faces, lower_m, upper_m, *, ray_direction=None, opaque_faces=None, allow_dark=False,
+           pressure_Pa=None, traction_Pa=None):
     """Integrate P1 area weights inside a target-frame box on faceted surfaces."""
     from ._halfplane import clip
     from .base_probe_patch import _pieces
@@ -144,6 +145,18 @@ def window(nodes_m, faces, lower_m, upper_m, *, ray_direction=None, opaque_faces
         projected = np.zeros(len(x))
     elif opaque_faces is not None:
         raise ValueError("opaque_faces require ray_direction")
+    forces = None
+    if pressure_Pa is not None or traction_Pa is not None:
+        if ray_direction is not None or (pressure_Pa is not None and traction_Pa is not None):
+            raise ValueError("choose one mechanical load on a nondirectional window")
+        if pressure_Pa is not None:
+            if type(pressure_Pa) not in (int, float) or not np.isfinite(pressure_Pa):
+                raise ValueError("give finite pressure_Pa")
+        else:
+            traction = np.asarray(traction_Pa, float)
+            if traction.shape != (3,) or not np.isfinite(traction).all():
+                raise ValueError("give finite xyz traction_Pa")
+        forces = np.zeros_like(x)
     weights = np.zeros(len(x))
     areas = []
     for tri in ids:
@@ -152,6 +165,8 @@ def window(nodes_m, faces, lower_m, upper_m, *, ray_direction=None, opaque_faces
         jacobian = np.linalg.norm(np.cross(u, v))
         if jacobian <= 0:
             raise ValueError("degenerate window triangle")
+        if pressure_Pa is not None:
+            traction = -pressure_Pa*np.cross(u, v)/jacobian
         polygon = [(0., 0.), (1., 0.), (0., 1.)]
         for offset, du, dv in ((a-lo, u, v), (hi-a, -u, -v)):
             for plane in zip(offset, du, dv):
@@ -168,6 +183,8 @@ def window(nodes_m, faces, lower_m, upper_m, *, ray_direction=None, opaque_faces
                 piece = measure*jacobian
                 nodal = piece*np.array([1-r-t, r, t])
                 weights[tri] += nodal
+                if forces is not None:
+                    forces[tri] += nodal[:, None]*traction
                 if ray_direction is not None:
                     projected[tri] += cosine*nodal
                 area += piece
@@ -180,6 +197,9 @@ def window(nodes_m, faces, lower_m, upper_m, *, ray_direction=None, opaque_faces
     if not total > 0:
         raise ValueError("window misses the selected surface")
     illumination = {}
+    if forces is not None:
+        illumination.update(nodal_force_N=forces.tolist(), force_N=forces.sum(axis=0).tolist(),
+                            moment_Nm=np.cross(x, forces).sum(axis=0).tolist())
     if ray_direction is not None:
         illumination = dict(ray_direction=ray.tolist(), projected_area_m2=float(projected.sum()),
                             projected_centroid_m=(projected @ x/projected.sum()).tolist(),
@@ -334,6 +354,13 @@ def _resolve(prepared, *, source, material, fixed_axes, fixed_K, reference_K,
     if windows:
         records = case["metadata"]["windows"] = {}
         for name, spec in windows.items():
+            mechanical = {k:spec[k] for k in ("traction_Pa","pressure_Pa") if k in spec}
+            if any(v is None for v in mechanical.values()):
+                raise ValueError("give a finite mechanical window load")
+            spec = {k:v for k,v in spec.items() if k not in mechanical}
+            heating = "irradiance_W_m2" in spec or "power_W" in spec
+            if mechanical and not heating:
+                spec["power_W"] = 0.
             field = "irradiance_W_m2" if "irradiance_W_m2" in spec else "power_W"
             if (set(spec)-{"ray_direction"} != {"group", "lower_m", "upper_m", field}
                     or type(spec[field]) not in (float, int) or not np.isfinite(spec[field])):
@@ -350,7 +377,11 @@ def _resolve(prepared, *, source, material, fixed_axes, fixed_K, reference_K,
                 illumination = dict(ray_direction=spec["ray_direction"],
                                     opaque_faces=[f for patch in faces.values() for f in patch])
             row = window(structure["nodes_m"], faces[group], spec["lower_m"], spec["upper_m"],
-                         **illumination)
+                         **illumination, **mechanical)
+            if mechanical:
+                forces = np.asarray(row["nodal_force_N"])
+                structure["loads_N"] = (forces+structure.get("loads_N", 0.)).tolist()
+                row.update(mechanical)
             area = row.get("projected_area_m2", row["area_m2"])
             nodal = row.get("nodal_projected_area_m2", row["nodal_area_m2"])
             if field == "irradiance_W_m2":
@@ -361,6 +392,8 @@ def _resolve(prepared, *, source, material, fixed_axes, fixed_K, reference_K,
                 power = spec[field]
                 loads = np.asarray(nodal)*(power/area)
             records[name] = dict(row, group=group, power_W=power)
+            if not heating:
+                continue
             sources[name] = dict(integrated_surface=dict(faces=faces[group], source=source,
                                                          nodal_power_W=loads.tolist()))
     if binding is not None:

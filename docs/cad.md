@@ -497,3 +497,37 @@ loaded sectors merged into one face.
 按三角面积分摊总功率，共用压力定律。展开面积只作覆盖审核，求解仍按弦面。
 不支持局部壁、开孔、重叠实体或独立受载扇区合面。test_cylinder 核对
 24π mm² 展开面积，1 W 下按弦面面积 A 复核 300 + 1/(1000 A) K。
+
+### Sector registration and partition loads / 扇区配准与分区载荷
+
+Add `start_radial=[1,0,0], span_rad=1.5*np.pi` to a cylinder in
+cad_rebuild.rebind or review. Specify the first unit radius in placed
+axes and sweep by the right hand rule around the oriented axis. Both
+meshes must cover the declared rectangular chart. Free edges may lie
+on either rim or either generator. A shifted sector with the same area
+fails. See test_sector in tests/test_cad_rebuild.py for 18π mm².
+
+For a merged CAD face, register its union as one role and place separate
+nondirectional windows on it in cad.solve or cad_rebuild.review jobs.
+
+```python
+windows = dict(left=dict(group="port", lower_m=[0,0,.003], upper_m=[.001,.004,.005],
+                         pressure_Pa=1e4, power_W=.25),
+               right=dict(group="port", lower_m=[.001,0,.003], upper_m=[.004,.004,.005],
+                          traction_Pa=[0,0,1e4], power_W=.75))
+```
+
+Use pressure inward on each facet or a traction vector in the placed
+frame. Power is optional. Clip on the reference mesh, integrate P1
+forces and check each window's force_N and moment_Nm about the placed
+origin. Group loads and overlapping windows add. Inspect the areas,
+centroids and bounds before approval. No automatic inference of lost
+partitions. The 4 mm cube in test_partition_loads gives 302.5 K and
+reaction moment (−0.16,0.28,0) mN m on two meshes.
+
+按放置后坐标给圆柱扇区的起始单位径向和右手转角。两网格展开后须覆盖
+整块指定区域，允许端部和两条母线为自由边。相同面积错角仍拒绝。合面
+先按联合面配准，再按上例设置不同窗口。各窗给沿分片内法向的压力或
+装配轴牵引向量，可另加总功率。按参考网格裁剪并积分一次形函数，
+力矩关于装配原点。组载荷与重叠窗口相加，审核时逐窗查面积、形心、
+边界和力矩。原有分区需手动指定。两种网格反力矩与解析值一致。
