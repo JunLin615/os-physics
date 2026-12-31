@@ -1270,3 +1270,57 @@ width. A particular harmonic response may exist even on an unstable branch.
 直流的频率。阶跃从全零扰动开始，含队列和保持值，交付时刻用新值。
 保持力按 servo_order 排列，取饱和前的请求。长延迟增加稠密矩阵规模。
 即使存在谐特解，也不能由此断言稳定。
+
+### Closed-loop poles and initial offsets / 闭环极点与初始偏差
+
+Use `motion.perturbation = {"poles": true}` in JSON, adding
+`"sampled_at_tick": true` with a sampled controller. Drives are optional.
+For continuous dynamics inspect `poles.real_per_s`, `imag_per_s` and
+`max_real_per_s`. A positive real part implies growth on the local branch.
+For sampled control inspect `real`, `imag` and `spectral_radius` of the
+one-period map, including command history and held force. A multiplier
+outside the unit circle implies growth. The imposed drive oscillator and
+passive ledger entries are excluded. Locked directions, energy coordinates
+used for thermal or fade feedback, and inactive anchors can contribute
+neutral modes. A redundant hold may add a zero multiplier. Near zero growth
+or unit radius, inspect the physical mode, refine difference_scale and check
+the trajectory. These are local linear results. Branch changes, changing
+operating conditions and nonnormal transient growth require separate checks.
+
+On a drive with times_s, `initial` accepts per-carriage pose_m_rad and
+velocity_m_rad_s perturbations compatible with sticking constraints.
+The perturbation queue starts empty. A clocked harmonic drive can include
+increasing `phase_s` offsets in [0, period_s) for `within_tick` samples
+referenced to the phase at the start of the period. Include the delivery
+offset for right-limit acceleration.
+
+```python
+from test_stage_perturbation import release
+from os_physics import solve
+for period, lag in [(4e-4, 1.5e-4), (5e-5, 1.5e-5)]:
+    rows = solve(release(period, lag))["motion"]["samples"]
+    local = rows[0]["perturbation"]
+    print(local["poles"]["spectral_radius"], rows[-1]["pose_m_rad"][0][0],
+          local["drives"][0]["step"][-1]["pose_m_rad"][0][0])
+```
+
+This synthetic check applies the same 1 nm initial offset in two independent
+runs of the equations, the full nominal time integration and the local
+homogeneous response about the initial sample. Compare their changes from
+the unperturbed zero x trajectory. Do not add these two offsets. Over twelve
+ticks the first case reaches −18.885 nm (radius 1.413511). The second reaches
+0.28455 nm in x with other undamped modes at unit radius. The tests also
+compare exact oscillator maps with fractional delay and a two-sample queue.
+
+仅查极点可用 poles，不必指定扰动驱动。连续系统局部极点实部为正表示增长。
+采样系统检查含队列与保持的周期乘子，模大于一表示增长。排除外驱振荡器及
+被动分账，保留锁定方向、参与反馈的热量或衰减变量、未激活锚点等中性坐标。
+多余保持坐标可能引入零乘子。临界附近需检查实际模态、加密差分并复核时域。
+局部极点不能排除分支切换、运行状态改变和非正规系统瞬态放大。
+
+阶跃驱动可加兼容静锁的初始位姿与速度偏差，扰动队列初始为空。采样谐响应
+可用 phase_s 在一个周期内递增采样，相位相对周期起点，交付时刻取右极限。
+合成例将同一 1 nm 初偏分别送入完整瞬态与局部齐次响应，两者均与零偏基线
+比较，不可叠加。12 周期后首例 −18.885 nm，谱半径 1.413511；次例 x 向
+0.28455 nm，其余无阻尼模态仍在单位圆上。另有含分数延迟和两拍队列的
+解析振子周期矩阵对照。
