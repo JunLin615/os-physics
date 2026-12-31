@@ -2255,3 +2255,28 @@ for propagation with the other engines.
 0.191727 mW，返回面近法向相干接收约 0.4 mW。模式按返回坐标逐点给
 复数实虚部。检查未覆盖点、反向通量和重建误差。离线命令不另行传播，
 实际跨仓传播见 benchmarks/hot_return.py，补零敏感性见 #2619。
+
+### Freeze a separate evaluation / 冻结独立评估计划
+
+```sh
+os-physics --run-example analysis/freeze_motion --fields record/coefficient_m_K,sha256
+os-physics --run-example analysis/score_motion --fields rmse_m,zero_rmse_m,specimens
+```
+
+Before opening held readings, run holdout.freeze_motion on thermal_motion
+training runs and planned run IDs with source and specimen labels only.
+Use disjoint sources and specimens. Specify the registration, channel and
+datum rules, data license and missingness policy in protocol. Archive
+the full returned record and digest externally with a timestamp and code
+revision. Supply the published pair to holdout.score_motion with all
+evaluation runs. No refit. Check paired counts. RMSE pools pairs within
+specimens and weights specimens equally. A wholly unpaired specimen
+makes overall scores null. The digest checks record consistency. Labels
+and a local digest alone cannot establish independence or timing.
+
+先固定数据许可、配准、通道、基准、缺失处理和代码版本。读取留出观测
+前仅按训练轮拟合并登记待测轮、试件和来源，保存带时间凭据的完整返回值。
+之后给原记录及其已登记摘要和全体评估轮，一次评分不重拟合。来源和试件
+标签均不得与训练重叠，真实性及登记时间由外部核验。按件汇总再等权，
+整件无配对则总分为空。两个示例使用既有合成数据演示，热位移预测
+RMSE 2.108 µm，差于零基线 1.581 µm。未新增实测或盲测。

@@ -98,7 +98,11 @@ def thermal_motion(training, evaluation, *, max_gap_s, allow_empty_runs=False):
         raise ValueError("provide training and evaluation runs and a positive gap limit")
     if set(training) & set(evaluation):
         raise ValueError("keep run IDs disjoint")
-    channels = sorted(next(iter(training.values()))["temperatures"])
+    return _motion(training,evaluation,max_gap_s,allow_empty_runs)
+
+
+def _motion(training,evaluation,max_gap_s,allow_empty_runs=False,frozen=None):
+    channels = frozen["channels"] if frozen else sorted(next(iter(training.values()))["temperatures"])
     if not channels:
         raise ValueError("provide temperature channels")
     sources = set()
@@ -161,11 +165,16 @@ def thermal_motion(training, evaluation, *, max_gap_s, allow_empty_runs=False):
         weight = np.sqrt(len(pairs))
         x.extend(np.asarray(r["delta_K"])/weight for r in pairs)
         y.extend(r["observed_m"]/weight for r in pairs)
-    if not y:
-        raise ValueError("no paired training observations")
-    beta,_,rank,singular = np.linalg.lstsq(x,y,rcond=None)
-    if rank != len(channels):
-        raise ValueError("temperature coefficients not identifiable")
+    if frozen:
+        beta = np.asarray(frozen["coefficient_m_K"],float)
+        singular = np.asarray(frozen["singular_values_K"],float)
+        sources.update(frozen["training_sources"])
+    else:
+        if not y:
+            raise ValueError("no paired training observations")
+        beta,_,rank,singular = np.linalg.lstsq(x,y,rcond=None)
+        if rank != len(channels):
+            raise ValueError("temperature coefficients not identifiable")
     results = {}
     for name,run in evaluation.items():
         report = results[name] = prepare(name,run)
@@ -222,3 +231,63 @@ def specimen_motion(runs, *, max_gap_s, frame, axis, datum):
     return dict(frame=frame,axis=axis,datum=datum,channels=fit["channels"],folds=folds,
                 all_specimens_paired=complete,rmse_m=balanced("rmse_m"),
                 zero_rmse_m=balanced("zero_rmse_m"))
+
+
+def _digest(value):
+    from hashlib import sha256
+    import json
+    raw = json.dumps(value,allow_nan=False,sort_keys=True,separators=(",",":"))
+    return sha256(raw.encode()).hexdigest()
+
+
+def freeze_motion(training, planned, *, max_gap_s, frame, axis, datum, revision, protocol):
+    """Fit once. Declare evaluation identities without supplying their readings."""
+    def label(value):
+        return isinstance(value,str) and value.strip()
+    if (not training or not planned or not all(map(label,(frame,axis,datum,revision,protocol)))
+            or type(max_gap_s) not in (int,float) or not 0<max_gap_s<np.inf):
+        raise ValueError("provide training, plan, positive gap, geometry, protocol and revision")
+    if any(set(row)!={"specimen","source"} for row in planned.values()):
+        raise ValueError("plan only run IDs, specimens and sources")
+    for group in (training,planned):
+        if any(not all(map(label,(key,row["specimen"],row["source"]))) for key,row in group.items()):
+            raise ValueError("give stable run, specimen and source identifiers")
+    if set(training)&set(planned):
+        raise ValueError("keep evaluation runs separate")
+    for key in ("specimen","source"):
+        if {r[key] for r in training.values()} & {r[key] for r in planned.values()}:
+            raise ValueError(f"held {key} already used for training")
+    fit = _motion(dict(sorted(training.items())),{},max_gap_s)
+    record = dict(format="os-physics/motion-plan-1",frame=frame,axis=axis,datum=datum,
+                  protocol=protocol,revision=revision,max_gap_s=max_gap_s,planned=planned,
+                  training_sha256=_digest(training),training_pairs=fit["training_pairs"],
+                  training_sources=sorted({r["source"] for r in training.values()}),
+                  training_specimens=sorted({r["specimen"] for r in training.values()}),
+                  training_runs=sorted(training),channels=fit["channels"],
+                  coefficient_m_K=fit["coefficient_m_K"],singular_values_K=fit["singular_values_K"])
+    return dict(record=record,sha256=_digest(record))
+
+
+def score_motion(record, sha256, evaluation):
+    """Use the previously published digest and frozen coefficients without refitting."""
+    if record.get("format")!="os-physics/motion-plan-1" or _digest(record)!=sha256:
+        raise ValueError("motion plan or digest changed")
+    if set(record["planned"])!=set(evaluation):
+        raise ValueError("score every registered run exactly once")
+    groups = {}
+    for key,expected in sorted(record["planned"].items()):
+        if any(evaluation[key][k]!=v for k,v in expected.items()):
+            raise ValueError(f"unregistered evaluation identity for {key}")
+        groups.setdefault(expected["specimen"],[]).append(key)
+    reports = _motion({},evaluation,record["max_gap_s"],frozen=record)["evaluation"]
+    scores = {}
+    for name,keys in groups.items():
+        rows = [r for k in keys for r in reports[k]["rows"] if "error_m" in r]
+        def rms(field):
+            return float(np.sqrt(np.mean([r[field]**2 for r in rows]))) if rows else None
+        scores[name] = dict(paired=len(rows),rmse_m=rms("error_m"),zero_rmse_m=rms("observed_m"))
+    def balanced(field):
+        if all(s["paired"] for s in scores.values()):
+            return float(np.sqrt(np.mean([s[field]**2 for s in scores.values()])))
+    return dict(plan_sha256=sha256,evaluation_sha256=_digest(evaluation),evaluation=reports,
+                specimens=scores,rmse_m=balanced("rmse_m"),zero_rmse_m=balanced("zero_rmse_m"))
