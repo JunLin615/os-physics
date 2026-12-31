@@ -463,6 +463,7 @@ def _feedback(coupling, rows):
             input_J=fsum(h["input_J"] for h in ledger),
             stored_J=fsum(h["stored_J"] for h in ledger),
             rejected_J=fsum(h["rejected_J"] for h in ledger),
+            substep_peak_K=float(temperatures[k,node]), continuous_peak_K=None,
             peak_K=float(temperatures[k, node]), peak_time_s=segment[k]["time_s"],
             peak_node_index=int(node), end_max_K=float(temperatures[-1].max())))
         first = i

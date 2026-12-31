@@ -5828,3 +5828,20 @@ re-entry across holes to resolve loss of contact between endpoints.
 需核对 error_N 与 error_first_Nm。目标为两端共域且在摩擦返回之前，
 穿孔再进入需细分。合成 test_moments_and_departures 同查进入、退出功、
 力矩和热账，test_rotated_chart_seed 核对共转后初始锚点积分。
+
+### Predict motion during optical sweeps / 扫斑步内形变预报
+
+In the example above add shape_slices=2 inside inertial. With crossings,
+integrate the linearly interpolated endpoint velocities backwards from
+the current Newmark trial position. Freeze relative deformation at each
+slice midpoint and integrate the base and blade motions within the slice.
+Each projection sample records shape_fraction. The temperature remains
+the implicit trial endpoint. Refine both slice count and feedback clock.
+A short crossing between midpoint shapes can still be missed.
+
+在上述 inertial 增加 shape_slices=2。由试步末位置和线性插值速度回推
+各小段中点形变，再积分段内基座和挡片运动。温度仍用隐式末态，短暂穿越
+可能漏采。合成例 16 个接受步，输入 12.882076 µJ。substep_peak_K
+为含端点的节点采样峰，兼容旧 peak_K。continuous_peak_K 为空，
+表示未确定连续峰。The sampled peak includes both ends. A null
+continuous_peak_K means the continuous maximum is unresolved.
