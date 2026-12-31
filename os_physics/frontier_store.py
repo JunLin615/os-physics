@@ -191,6 +191,52 @@ def resume(path, *, revision, budget=None):
                    resume=True,budget=budget,**data["job"])
 
 
+def paired(path, reference):
+    """Compare objectives at identical loads, meshes and material samples."""
+    with _open(path) as db:
+        data,key,count = _header(db)
+        if count != data["total"]:
+            raise ValueError("incomplete study")
+        grid = _Grid(**data["job"])
+        if reference not in grid.designs:
+            raise ValueError("choose a stored reference design")
+        width = count // len(grid.designs)
+        start = list(grid.designs).index(reference)*width
+        reports = {}
+        for number, design in enumerate(grid.designs):
+            if design == reference:
+                continue
+            summaries = reports[design] = {}
+            for name in grid.directions:
+                summaries[name] = dict(unit=grid.metrics[name]["unit"],better=0,worse=0,
+                                       tied=0,missing=0,minimum=None,maximum=None)
+            baseline = _rows(db,key,start,start+width)
+            trial = _rows(db,key,number*width,(number+1)*width)
+            for a,b in zip(baseline,trial,strict=True):
+                if a["select"][1:] != b["select"][1:]:
+                    raise ValueError("unaligned comparison")
+                for name,sign in grid.directions.items():
+                    row = summaries[name]
+                    x,y = (item["result"].get("values",{}).get(name) for item in (a,b))
+                    witness = dict(indices=[a["index"],b["index"]],select=b["select"],
+                                   reference=x,candidate=y)
+                    if x is None or y is None:
+                        row["missing"] += 1
+                        row.setdefault("first_missing",witness)
+                        continue
+                    gain = sign*(x-y)
+                    witness["gain"] = gain
+                    row["better" if gain>0 else "worse" if gain<0 else "tied"] += 1
+                    if row["minimum"] is None or gain < row["minimum"]["gain"]:
+                        row["minimum"] = witness
+                    if row["maximum"] is None or gain > row["maximum"]["gain"]:
+                        row["maximum"] = witness
+            for row in summaries.values():
+                row["reversal"] = bool(row["better"] and row["worse"])
+                row["complete"] = not row["missing"]
+        return dict(reference=reference,designs=reports,source=data["source"],revision=data["revision"])
+
+
 def main():
     import argparse
     import sys
@@ -199,7 +245,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action",required=True)
-    for action in ("start","resume","page","screen","recover"):
+    for action in ("start","resume","page","screen","recover","paired"):
         command = commands.add_parser(action)
         command.add_argument("path",help="local SQLite study")
         if action == "start":
@@ -209,6 +255,8 @@ def main():
             command.add_argument("--revision",required=True)
         if action in ("start","resume"):
             command.add_argument("--budget",type=int)
+        if action == "paired":
+            command.add_argument("reference")
         if action == "page":
             command.add_argument("--start",type=int,default=0)
             command.add_argument("--limit",type=int,default=100)
@@ -216,7 +264,7 @@ def main():
             command.add_argument("--metrics",help="replacement metrics JSON or - for stdin")
         if action == "recover":
             command.add_argument("index",type=int)
-        if action in ("page","screen","recover"):
+        if action in ("page","screen","recover","paired"):
             command.add_argument("--fields",help="comma-separated output paths")
 
     def load(name):
@@ -235,7 +283,7 @@ def main():
         else:
             if options.get("metrics"):
                 options["metrics"] = load(options["metrics"])
-            output = {"resume":resume,"page":page,"screen":screen,"recover":recover}[action](**options)
+            output = {"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
         if fields:
             output = {key:read(output,key) for key in fields.split(",")}
         print(_dump(output))

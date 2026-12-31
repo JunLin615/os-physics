@@ -1437,3 +1437,22 @@ local files and the same software environment for recovery.
 用新路径。开始前可编辑网格与区间，此处索引仅适用于原例。编辑后先分页查索引。
 重筛可用 --metrics 单给指标对象。续算读取库内输入并核对版本标记，
 使用可信本地文件，保持求解环境一致。
+
+### Does a change help at the same operating point? / 同工况下改善吗？
+
+```sh
+python -m os_physics.frontier_store paired bracket.sqlite 4mm --fields designs/5mm/peak
+```
+
+Call frontier_store.paired(path, reference) on a complete study. Pair each
+candidate with the reference at identical scenario, mesh and range indices.
+Positive gain means lower for a min goal or higher for a max goal. Extremes
+include both readings and [reference, candidate] indices. Reversal means
+both signs were observed. Missing pairs count separately. These raw comparisons
+include infeasible designs and use exact ties. Check screen before choosing.
+Counts carry no probability model.
+
+按同一工况、网格和区间序号配对，正值表示改善。极值给两读数及基准、候选索引。
+反转须两种符号均已出现，缺测单列。比较包含超限方案，仅完全相等计平手。
+选型另查 screen。合成热网络将热导 3 加至 6 W/K，同时浴温升高 0.5 K。
+功率从 1 到 6 W 时降温收益由 −1/3 变为 +1/2 K，解析式为 P/6 − 0.5。
