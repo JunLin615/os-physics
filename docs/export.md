@@ -561,3 +561,34 @@ are counted repeatedly. Block order can affect floating point sums.
 一阶矩 [4999970000,10000,10000] W·m。按单元区间读取，节点场按线性
 形函数积分，单元场按常量积分。读侧内存映射，示例写入前构造完整输入。
 重叠单元会重复计数，分块顺序可能影响浮点和。
+
+### Generate and write in blocks / 分块生成和直接写入
+
+```python
+from os_physics import field_store
+from tempfile import TemporaryDirectory
+import numpy as np
+n = 100000
+def produce():
+    for i in range(0, n, 4096):
+        j = min(n, i+4096)
+        x = np.vstack((np.zeros(3),np.eye(3))) + np.arange(i,j)[:,None,None]*[2.,0.,0.]
+        yield "x", 4*i, x.reshape(-1,3)
+        yield "t", i, np.arange(4*i,4*j).reshape(-1,4)
+        yield "q", 4*i, np.tile([0.,12.,0.,0.], j-i)
+fields = {k:dict(path=k, unit=u, shape=s, dtype="int64" if k=="t" else "float64")
+          for k,u,s in [("x","m",[4*n,3]),("t","index",[n,4]),("q","W/m3",[4*n])]}
+with TemporaryDirectory() as root:
+    folder = root+"/direct"
+    field_store.write_blocks(folder, fields, produce(), frame="lab", source="synthetic", revision="local")
+    print(field_store.integrate_volume(folder, "x", "t", "q", "nodes", block_rows=4096))
+```
+
+Declare final shapes. Interleave fields freely but advance each field
+from row zero with no gaps or rewrites. The producer chooses block sizes.
+Use a new directory. An interrupted producer may leave partial arrays
+without a manifest. Readers require the manifest written after completion.
+
+预报最终形状，逐字段从第零行连续写入，字段可交错，块长自定。使用新目录。
+合成十万四面体不构造完整输入，积分仍为 50000 W。生成中断可留下部分数组，
+不会发布完成清单。沿用原只读接口。求解器自身的内存需求另计。
