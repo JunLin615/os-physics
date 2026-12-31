@@ -84,3 +84,52 @@ Synthetic results / 合成结果
   Retain [#2829](https://github.com/JunLin615/os-physics/issues/2829).
 * 罐回放 0.6 秒余 1.52660e−15 kg。另施 40 微秒脉冲，末端扰动压
   1329.94 Pa。步能量差见上，端点振荡仍待查。无实测。
+
+## Two-way thermal feedback / 快波与慢热双向耦合
+
+~~~sh
+python -c 'from test_coolant_jacket import circuit; import json; print(json.dumps(circuit()))' > jacket.json
+python -m os_physics.coolant_waves jacket.json > jacket.out
+python -m unittest test_coolant_jacket
+~~~
+
+In coolant_waves.history add jacket with a thermal network (initial_K,
+capacity_J_K, power_W, optional links and convection in thermal.solve
+units, constant inputs), reference_K and log_drag_per_K per node, and
+nodes mapping each pipe's reaches in order to zero-based thermal nodes.
+One node may collect multiple reaches. For each command split into equal
+windows no longer than jacket.max_step_s. At each window start multiply
+each reach's nominal resistance by exp(log_drag_per_K × (T−reference_K)).
+Within each window take equal midpoint steps no longer than max_step_s.
+Deposit all drag losses at the assigned nodes as mean powers over that
+window and advance thermal.solve by sparse exponential. The next window
+uses the resulting temperatures. Only the last sample per window carries
+a non-null jacket with block energy totals. system_error_J compares
+port work plus independent heater energy to acoustic and thermal storage
+changes plus bath export. Count drag heat only once.
+
+在 coolant_waves.history 加 jacket，按 thermal.solve 的单位给初温、热容、
+恒功率、可选导热连接与恒定对流。逐热节点给参考温度和阻力对数温度斜率。
+nodes 逐管逐格映到从零起的热节点，允许共用。每条指令按慢热步上限等分，
+窗初按上式更新管阻，窗内按原快步上限等分，用中点法算耗散，按该窗平均功率
+注入热节点，以稀疏指数法更新温度供下一窗使用。仅窗末输出非空 jacket，
+列出该窗能量收支。端口功及外加热等于波场和热场储能变化加对外散热，
+阻力热只计一次。
+
+Synthetic fast limit 2 µs, independent continuous DOP853 right pressure
+−3617.74 Pa and first node 302.633243 K. With slow limits 500, 100, 20 µs
+obtain −3487.05, −3566.20, −3607.34 Pa and 302.665770, 302.635337,
+302.633543 K. Block residuals ≤1.17e−19 J. Tiny thermal masses illustrate
+feedback. No measurements. First-order lag, fixed acoustic compliance
+and inertia, no mean-flow enthalpy transport or feedback to tank levels.
+Refine both clocks. With unchanged resistance, a different command split
+changed the actual step count from 2002 to 2040 and left pressure by
+0.00509 Pa, failing rtol 1e−7, atol 1e−8. Retain
+[#2844](https://github.com/JunLin615/os-physics/issues/2844). The mapping
+test compares equal clocks with those same tolerances.
+
+合成例用极小热容显示反馈。快步上限 2 微秒，慢步 500、100、20 微秒
+下的右端压和首节点温度及独立连续解见上。分窗能差不超过 1.17e−19 J。
+一阶滞后，顺应性和惯性固定，无平均流焓输运、罐液位反馈或实测。
+需分别加密两钟。等阻力不同指令分段使实际步数由 2002 变为 2040，
+左端差 0.00509 Pa，保留原失败，对照另用同一时钟和原判据。
