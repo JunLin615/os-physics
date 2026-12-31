@@ -97,3 +97,37 @@ class Wear(unittest.TestCase):
             first = segment_store.advance(db,revision="a",budget=2)
             segment_store.advance(db,revision="a",checkpoint=first["checkpoint"])
             self.assertEqual(segment_store.sample(db,2)["result"]["history"],rows[2:])
+
+    def test_same_material_replacement(self):
+        job = history()
+        mesh = job["reference"]
+        step = job["edits"][1]
+        step.pop("retreat")
+        step["rebuilt"] = mesh
+        resume = deepcopy(step)
+        resume["time_s"] = 2.
+        f = resume["advance"]["follower"]
+        f.pop("start_m")
+        f.pop("start_rotations")
+        drive(resume,mesh,2)
+        job["edits"].append(resume)
+        for piece,name in zip((step,resume),("original","replacement")):
+            a = piece["advance"]
+            f = a["follower"]
+            f["identities"] = dict(right=[name],bar=["pad"])
+            f["expected"] = partition_contact.registration(mesh,fixed=a["fixed"],skins=f["skins"],
+                                                            identities=f["identities"])
+        s = project.run(job,"partition_history")["history"][2]["interval"]["contact_steps"][0]
+        report = s["skin_transfer"]["bar"]
+        self.assertAlmostEqual(report["identities"]["pad"]["carried_m2"],.5*(1-.71**2),11)
+        self.assertAlmostEqual(report["discarded_J"],.5*.69**2*.002,11)
+        self.assertAlmostEqual(report["spring_after_J"],.5*(1-.71**2)*.002,11)
+        f["identities"]["bar"][0] = "new pad"
+        with self.assertRaisesRegex(ValueError,"registration"):
+            project.run(job,"partition_history")
+        f["expected"] = partition_contact.registration(mesh,fixed=a["fixed"],skins=f["skins"],
+                                                        identities=f["identities"])
+        s = project.run(job,"partition_history")["history"][2]["interval"]["contact_steps"][0]
+        report = s["skin_transfer"]["bar"]
+        self.assertAlmostEqual(report["spring_after_J"],0.,11)
+        self.assertAlmostEqual(report["wear"]["retained"]["wear_m3"],0.,11)

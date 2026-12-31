@@ -9,7 +9,7 @@ from .overlap import _array
 from ._partition_spin import frames, world, local, matrix
 
 
-def registration(mesh, *, fixed, skins, loads_N=None, cell_power_W=None):
+def registration(mesh, *, fixed, skins, loads_N=None, cell_power_W=None, identities=None):
     """Record locations and incident material labels before accepting an indexed load case."""
     x = np.asarray(mesh["nodes_m"], float)
     cells = np.asarray(mesh["tetrahedra"])
@@ -34,9 +34,19 @@ def registration(mesh, *, fixed, skins, loads_N=None, cell_power_W=None):
         for i in cell:
             if i in owners:
                 owners[i].add(label)
-    return dict(frame=mesh["frame"], fixed=sorted(fixed), loaded=loaded, powered=powered, patches=patches,
+    result = dict(frame=mesh["frame"], fixed=sorted(fixed), loaded=loaded, powered=powered, patches=patches,
                 nodes=[[int(i), x[i].tolist(), list(map(list, sorted(owners[i])))]
                        for i in sorted(selected)])
+    if identities is not None:
+        if not isinstance(identities,dict) or identities.keys()-skins.keys():
+            raise ValueError("name registered skins for local identities")
+        for name,values in identities.items():
+            if (not isinstance(values,list) or len(values)!=len(patches[name][1]) or
+                    any(not isinstance(v,str) or not v.strip() for v in values)):
+                raise ValueError("one nonempty identity per skin face")
+        if identities:
+            result["identities"] = {name:values.copy() for name,values in identities.items()}
+    return result
 
 
 def _patches(mesh, skins, lookup, cells, x):
@@ -65,10 +75,10 @@ def _patches(mesh, skins, lookup, cells, x):
 def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
-         supports=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
+         supports=None, identities=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
          max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     actual = registration(mesh, fixed=fixed, skins=skins, loads_N=loads_N,
-                          cell_power_W=cell_power_W)
+                          cell_power_W=cell_power_W,identities=identities)
     if actual != expected:
         raise ValueError("check rebuilt load, support and contact registration")
     if (not pairs or not 0 < relaxation <= 1 or type(max_iterations) != int or max_iterations < 1
@@ -123,6 +133,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     if free.size and not dynamic:
         _sparse.factor(K[free][:, free], "restrain every disconnected part")
     rows,labels = _patches(mesh, skins, lookup, cells, x)
+    tracked = {n:_partition_skin.tracked(v,identities or {},n) for n,v in labels.items()}
     # Duplicate bonded displacements onto thermal traces for skin evaluation.
     ids = np.empty(len(C), dtype=int)
     ids[trace] = cells
@@ -158,7 +169,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         if not dynamic:
             U = _partition_skin.bonded(groups,fields,x,fixed)
         position = world(basis,x+U)+prior if spin else x+prior+U
-        incoming = _partition_skin.snapshot(rows,labels,ids,x,position,pairs,poses,speed,None)
+        incoming = _partition_skin.snapshot(rows,labels,ids,x,position,pairs,poses,speed,None,identities)
         state,transfer = _partition_skin.carry(skin_history,incoming)
     def strain():
         return [B @ U.ravel()[dofs]-a*(T[t].mean()-datum)-e
@@ -206,9 +217,9 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             if np.any(signed*np.linalg.det(corners[:,1:]-corners[:,:1]) <= 0):
                 raise ValueError("inverted cell during follower iteration")
             surfaces = {a:follower_contact._skin(tri,current[ids],T) for a,tri in rows.items()}
-            if carry or split:
+            if carry or split or identities:
                 for name, surface in surfaces.items():
-                    surface["material"] = labels[name]
+                    surface["material"] = tracked[name]
             trial = {}
             contact, _ = follower_contact._step(surfaces, search, {}, friction=(state,dt,trial),split=split)
             power = sum(s["power"] for s in surfaces.values())
@@ -301,7 +312,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             record["skin_transfer"] = transfer
         if carry and k==count-1:
             record["skin_history"] = _partition_skin.snapshot(
-                rows,labels,ids,x,current,pairs,poses,speed,state)
+                rows,labels,ids,x,current,pairs,poses,speed,state,identities)
             if spin:
                 record["skin_history"].update(rotations=orientation,previous_rotations=old_orientation,
                                               rotation_dt_s=dt)

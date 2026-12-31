@@ -109,3 +109,37 @@ follower_contact.solve 仍为给定构形无摩擦。参见 tests/test_partition
 切簧还核对伙伴、对侧材料、旧锚点保留和摩擦律。查看 skin_transfer 的弃置能、
 投影能变和磨耗。部分切除时旧点保留力矩为估计值，粘滑边缘仿射投影可能过冲。
 分别加密空间和时间。多次交越会增加历史量，薄片及等间隙歧义可能阻止延续。
+
+### Replace only part of a skin / 仅更换部分表面
+
+A geometry group selects triangles. A separate identity marks the piece
+of surface material occupying each triangle. For example, after fitting
+a new insert of the same material in the same location, set
+`advance.follower.identities={"seat":["original","insert-2"]}` for
+a two-face seat. Pass the same identities to partition_contact.registration
+when reviewing the new expected record. Supply one nonempty string per face
+in mesh patch order on each listed body. Repeat a string for all faces of
+one continuous piece. Omission is a separate unlabelled identity.
+
+Use carry across edits. Matching still requires geometric and material
+survival. A new source identity discards that area's spring and located
+wear history. A new target identity discards the spring and preserves
+source wear. Unchanged labelled geometry and pair definitions reuse split
+quadrature during transfer. Check skin_transfer[source].identities and
+discarded_J. This describes the surface history only. A bulk replacement
+also needs a material edit or separately sourced fields. See
+tests/test_partition_wear.py for changing a seat and then a source
+independently. An unlabelled coincident seam can still fail the panel
+coverage check.
+
+面组用于选择三角形，另用身份标签标出各片实物。同材原位更换两片座面
+中的第二片，可按网格面组次序设置
+`advance.follower.identities={"seat":["original","insert-2"]}`，
+复核新 expected 时也传给 partition_contact.registration。
+列出的体每面给一个非空字符串，连续同一实物多面可共用标记。省略算独立
+无标记身份。两段启用 carry，仍须核几何及材料存续。换源面丢弃对应切簧
+及定位磨耗，换目标面丢弃对应切簧并保留源面磨耗。有身份标记且构形、
+材料和接触对完全不变时，转移沿用原分片样点。查看
+skin_transfer[source].identities 和 discarded_J。标签仅管表面历史，
+更换体材料另用分材改形或有来源的场。无标签的重合细缝仍可能超出分片
+覆盖判据。见 tests/test_partition_wear.py。
