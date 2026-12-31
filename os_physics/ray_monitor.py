@@ -86,7 +86,7 @@ def _hit(nodes, reference, faces, origin, direction, axes, deviation=None):
 
 
 def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
-          near, far, snapshots=None, base_response=None, criteria=None, spot=None):
+          near, far, snapshots=None, base_response=None, criteria=None, spot=None, exposures=None):
     """Project calibrated material coordinates onto two common readout axes."""
     if not all(isinstance(s, str) and s.strip() for s in (frame, source)):
         raise ValueError("name the frame and source")
@@ -101,7 +101,7 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
         if snapshots is not None or base_response is not None:
             raise ValueError("supply only near and far observations for separate meshes")
         return _observations(near, far, frame=frame, source=source, origin_m=origin.tolist(),
-                             criteria=criteria, spot=spot,
+                             criteria=criteria, spot=spot, exposures=exposures,
                              direction=ray.tolist(), axes=axes.tolist(), baseline_m=baseline_m)
     reference = _xyz(nodes_m, "nodes_m")
     patches = [_faces(f, len(reference)) for f in (near, far)]
@@ -173,7 +173,12 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
     if spot is not None:
         summary["partial_indices"] = [r["index"] for r in sorted(rows, key=lambda r: r["time_s"])
                                       if any(r[k]["partial"] for k in ("near", "far"))]
-    return dict(frame=frame, source=source, base_relative=base_response is not None,
+    extra = {}
+    if exposures is not None:
+        if spot is None or not isinstance(exposures, list) or not exposures:
+            raise ValueError("use a nonempty exposures list with a spot")
+        extra["exposures"] = _expose(rows, zero, baseline_m, exposures)
+    return dict(frame=frame, source=source, base_relative=base_response is not None, **extra,
                 summary=summary,
                 baseline_m=baseline_m, axes=axes.tolist(),
                 direction=ray.tolist(), origin_m=origin.tolist(), reference=zero, samples=rows)
@@ -229,6 +234,47 @@ def _bundle(pair, origin, axes, patches, *, offsets_m, power_W, near, far):
     return measure
 
 
+def _expose(samples, reference, baseline, windows):
+    """Integrate piecewise linear power, photocurrent and signed first moments."""
+    rows = sorted(samples, key=lambda r: r["time_s"])
+    times = np.array([r["time_s"] for r in rows], float)
+
+    def gate(key, interval):
+        bounds = np.asarray(interval)
+        if (bounds.shape != (2,) or bounds.dtype.kind not in "iuf"
+                or not times[0] <= bounds[0] < bounds[1] <= times[-1]):
+            raise ValueError("keep both exposure intervals increasing inside the sample history")
+        start, end = bounds.astype(float)
+        inside = (times > start) & (times < end)
+        knots = np.r_[start, times[inside], end]
+        # A weak sample still deposits charge. With no signal the first moment is zero.
+        data = []
+        for row in rows:
+            r = row[key]
+            moment = r["current_A"] * np.asarray(r["uv_m"] or [0., 0.])
+            data.append([r["captured_W"], r["missed_W"], r["current_A"], *moment])
+        values = np.array([np.interp(knots, times, col) for col in np.array(data).T])
+        captured, lost, charge, u, v = (values[:, :-1]+values[:, 1:]) @ (np.diff(knots)/2)
+        mean = charge/(end-start)
+        threshold = reference[key]["minimum_A"]
+        status = "miss" if captured == 0 else "weak" if charge == 0 or mean < threshold else "hit"
+        uv = np.array([u,v])/charge if charge else None
+        return dict(interval_s=bounds.tolist(), captured_J=float(captured), missed_J=float(lost),
+                    charge_C=float(charge), mean_A=float(mean), minimum_A=threshold, status=status,
+                    uv_m=uv.tolist() if charge else None,
+                    shift_m=(uv-reference[key]["uv_m"]).tolist() if status == "hit" else None)
+
+    def expose(*, near_s, far_s):
+        near, far = gate("near", near_s), gate("far", far_s)
+        detected = near["status"] == far["status"] == "hit"
+        angle = None
+        if detected:
+            angle = np.arctan2(np.asarray(far["shift_m"])-near["shift_m"], baseline).tolist()
+        return dict(near=near, far=far, detected=detected, reading_rad=angle)
+
+    return [expose(**window) for window in windows]
+
+
 def _observations(near, far, **calibration):
     """Combine local face histories, keeping physical and rigid-only readings separate."""
     frame = calibration["frame"]
@@ -262,7 +308,8 @@ def _observations(near, far, **calibration):
                                 structure=dict(frame=frame, displacement_m=np.vstack(values))))
     output = solve(**calibration, **geometry, snapshots=actual)
     comparison = solve(**calibration, **geometry, snapshots=fitted)
-    for row, fit in zip(output["samples"], comparison["samples"]):
+    for row, fit in zip(output["samples"]+output.get("exposures", []),
+                        comparison["samples"]+comparison.get("exposures", [])):
         row["rigid_reading_rad"] = fit["reading_rad"]
         row["shape_contribution_rad"] = None
         if row["detected"] and fit["detected"]:
