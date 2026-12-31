@@ -79,6 +79,7 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         L += _sparse.matrix(ids,blocks,n)
     dt = duration/substeps
     contact_energy = np.zeros(n)
+    dissipation = np.zeros(n)
     extra = {}
     dynamic = any("memory" in row for row in initial.values())
     if dynamic and follower is None:
@@ -98,6 +99,9 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         else:
             temperature,energy,mechanics,record = next(run)
             contact_energy += energy
+            if "constitutive" in record:
+                heat = np.asarray([r["dissipated_J"] for r in record["constitutive"]])
+                np.add.at(dissipation,trace,heat[:,None]/4)
             if "skin_history" in record:
                 extra["skin_history"] = record.pop("skin_history")
             extra["contact_steps"].append(record)
@@ -123,6 +127,13 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         if dynamic:
             result[body][name]["memory"] = dict(initial[body,name]["memory"],
                 velocity_m_s=np.asarray(mechanics["velocity_m_s"])[nodes].tolist())
+            if name in (follower.get("relaxation_laws") or {}):
+                from ._partition_relax import KEYS
+                internal = initial[body,name]["memory"]["internal"].copy()
+                rows = [record["constitutive"][i] for i in groups[body,name]["cells"]]
+                for j,key in enumerate(KEYS):
+                    internal[key] = [r["viscous_strain"][j] for r in rows]
+                result[body][name]["memory"]["internal"] = internal
         change,load,out = (float(a[sl].sum()) for a in (stored,duration*F,exchange))
         budgets.setdefault(body,{})[name] = dict(stored_J=change,input_J=load,net_out_J=out,
                                                   imbalance_J=change-load+out)
@@ -130,8 +141,14 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
             value = float(contact_energy[sl].sum())
             budgets[body][name]["contact_J"] = value
             budgets[body][name]["imbalance_J"] -= value
+            if "constitutive" in record:
+                loss = float(dissipation[sl].sum())
+                budgets[body][name]["dissipated_J"] = loss
+                budgets[body][name]["imbalance_J"] -= loss
     if follower is not None:
         extra["contact_J"] = float(contact_energy.sum())
+        if "constitutive" in record:
+            extra["dissipated_J"] = float(dissipation.sum())
     return dict(fields=result,materials=budgets,interfaces=faces,structure=mechanics,
                 duration_s=duration,substeps=substeps,source=source,input_J=float(duration*power.sum()),
-                imbalance_J=float(stored.sum()-duration*power.sum()-contact_energy.sum()),**extra)
+                imbalance_J=float(stored.sum()-duration*power.sum()-contact_energy.sum()-dissipation.sum()),**extra)

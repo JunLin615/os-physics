@@ -63,7 +63,7 @@ def _patches(mesh, skins, lookup, cells, x):
 
 def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, *, skins, pairs, expected, translations_m=None,
-         carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
+         relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
          max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     actual = registration(mesh, fixed=fixed, skins=skins, loads_N=loads_N,
                           cell_power_W=cell_power_W)
@@ -86,8 +86,14 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     search = follower_contact._search(skins, pairs, allow_friction=True)
     names = mesh["cell_regions"]
     cells = np.asarray(mesh["tetrahedra"])
+    materials = [material[m] for m in names]
+    law = None
+    if relaxation_laws is not None:
+        from ._partition_relax import Relaxation
+        law = Relaxation(relaxation_laws,names,groups,fields,dt)
+        materials = [law.tangent(i,m) for i,m in enumerate(materials)]
     x, K, f, free, records, _ = solid._assemble(
-        mesh["nodes_m"], cells, [material[m] for m in names], list(range(len(names))),
+        mesh["nodes_m"], cells, materials, list(range(len(names))),
         fixed, mesh["frame"], loads_N=loads_N)
     dynamic = any("memory" in row for row in fields.values())
     if free.size and not dynamic:
@@ -127,6 +133,10 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             U = _partition_skin.bonded(groups,fields,x,fixed)
         incoming = _partition_skin.snapshot(rows,labels,ids,x,x+prior+U,pairs,poses,speed,None)
         state,transfer = _partition_skin.carry(skin_history,incoming)
+    def strain():
+        return [B @ U.ravel()[dofs]-a*(T[t].mean()-datum)-e
+                for (dofs,B,D,_,_),a,t,e in zip(records,alpha,trace,eigenstrain)]
+
     start_time = state["time_s"]
     for k, command in enumerate(translations_m):
         offset = _partition_skin.translate(mesh,command)
@@ -141,6 +151,9 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         if dynamic:
             last = U.copy()
             rhs = f+inertia_K @ (last+dt*(velocity+base_velocity-new_base)).ravel()
+        if law:
+            previous_strain = strain()
+            rhs = rhs+law.preload(records,x.size)
         for iteration in range(1, max_iterations+1):
             current = placed+U
             corners = current[cells]
@@ -156,6 +169,10 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             force = P.T @ sum(s["forces"] for s in surfaces.values()).ravel()
             R = K @ U.ravel()-H @ (T-datum)-rhs-force
             Q = C*(T-old)/dt+L @ T-F-power
+            if law:
+                response = law.trial(records,strain(),previous_strain)
+                heat = np.asarray([row["dissipated_J"] for row in response])
+                np.add.at(Q,trace,-heat[:,None]/(4*dt))
             err = float(np.max(abs(R[free]), initial=0.))
             flux = float(max(abs(Q)))
             if err <= tolerance_N and flux <= tolerance_W:
@@ -169,8 +186,11 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             raise ValueError(f"unresolved partition contact after {iteration} searches: {err} N, {flux} W")
         state = dict(trial,time_s=start_time+(k+1)*dt)
         base_velocity = new_base
-        stress = [D @ (B @ U.ravel()[dofs]-a*(T[t].mean()-datum)-e)
-                  for (dofs,B,D,_,_),a,t,e in zip(records,alpha,trace,eigenstrain)]
+        if law:
+            stress = [row["stress_Pa"] for row in response]
+            law.z = np.asarray([row["viscous_strain"] for row in response])
+        else:
+            stress = [rec[2] @ e for rec,e in zip(records,strain())]
         R[free] = 0.
         structure = dict(displacement_m=U.tolist(), current_m=current.tolist(),
                          stress_Pa=np.asarray(stress).tolist(), reaction_N=R.reshape(-1,3).tolist())
@@ -185,6 +205,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             contact=contact, state=state, trace_nodes=ids.tolist(), temperature_K=T.tolist(),
             structure=structure, registration=actual)
 
+        if law:
+            record["constitutive"] = response
         if transfer and k==0:
             record["skin_transfer"] = transfer
         if carry and k==count-1:
