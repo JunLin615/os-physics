@@ -1,0 +1,14 @@
+{
+  "scan": {
+    "source": "Synthetic s-polarized local two-film example with constant lossless exit medium",
+    "wavelength_nm": 532,
+    "ambient_n": 1,
+    "substrate_n": 1.52,
+    "range_K": [290, 320],
+    "reference_K": 300,
+    "layers": [
+      {"n": [1.45, 0], "thickness_nm": 84, "dn_per_K": 0.0001, "alpha_per_K": 0.00002},
+      {"n": [2.1, 0.18], "thickness_nm": 110, "dk_per_K": 0.002, "alpha_per_K": 0.00001}
+    ]
+  }
+}

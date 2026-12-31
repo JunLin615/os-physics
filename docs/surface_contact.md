@@ -4063,3 +4063,32 @@ and tie state. The stiffness excludes initial stress geometry.
 公共基座的速度。合成例两支承在 20 微秒末速度分别为 ±0.3 m/s。
 观测保留机械 time_s 与冻结的 thermal_time_s（无热时刻时为空）。
 预紧影响接触和连接状态，未计初应力几何刚度。
+
+## Local coating response / 局部膜系响应
+
+```sh
+os-physics --run-example workflow/stack_scan --fields steps/mount/fields/case/metadata/retrace/projections/0/hits/0/stack,steps/mount/fields/case/metadata/beams/scan/absorbed_J
+```
+
+In import_contact, retrace.stacks maps each chosen beam to an independent
+monochromatic s-polarized stack, mutually exclusive with absorption on that
+beam. The audited reference powers initialize iteration. At every hit the
+incident watts drive a coherent plane-wave calculation using the deformed
+outward normal and local temperature. Enter layers from ambient to substrate
+with n = [real, extinction], exp(−iωt), vacuum wavelength and thickness in nm.
+Apply linear dn_per_K, dk_per_K and fractional thickness slope alpha_per_K
+relative to reference_K inside range_K. The recursion sums internal reflections
+and deposits 1−R−T entirely on the face. Exterior indices are real, the exit
+wave must propagate. No roughness, multiple bodies in the ray path, stress
+optics, film thermal resistance or rerouting of outgoing light. Each beam
+uses a single wavelength and coating regardless of reference band names.
+The synthetic example gives 0.38525, 0.77793 and 0 J. See test_stack_scan
+for a separate characteristic-matrix check. No external optical engine needed.
+
+retrace.stacks 按束设置独立单色 s 偏振膜系，同束不能再设吸收倍率。
+原始吸收功率只作迭代初值。逐射线用入射功率、变形面外法线和交点温度，
+从入射介质到基底给各层折射率实部、消光系数与纳米厚度。相对参考温度
+分别线性修改两项光学常数与厚度。递推计入膜内多次反射，把剩余吸收热
+全部加在表面。外介质无损，基底须有传播波。每束独立指定单一波长与膜系，
+不沿用原波段标签。未计粗糙度、多体遮挡、应力光学、膜热阻与出射光再追迹。
+合成输入与独立矩阵核对均非实测，也未调用外部引擎。
