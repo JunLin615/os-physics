@@ -239,3 +239,32 @@ interior_level，沿顶点径向挤出 height_m，外壁按指定运动夹持并
 侧套热浴，检查入射遮挡。可独立选用弹性背筒，两者之间无接触，限小位移
 固定配对。合成例侧套 x 向力为 2.020、0、−1.993 N，第一条光线光程为
 6.523308、6.523218、6.523106 mm，另两条分别被背筒和侧套遮挡。
+
+### Reflected fields at the two interfaces / 双界面反射场
+
+```python
+from os_physics import examples, solve
+job = examples.load("lens_seat")
+job["refraction"].update(reflections=True, quadratic=True)
+for step in solve(job)["optical_history"]:
+    ray = step["refraction"]["displaced"][0]
+    print([h["reflection"]["unpolarized_fraction"] for h in ray["hits"]],
+          ray["transmission"]["unpolarized_fraction"])
+```
+
+For each resolved dielectric hit, reflection gives a unit direction and
+a power-normalized complex 3×3 map from launch polarization in assembly
+axes to the reflected wave at point_m. The front reflection remains
+inside the lens and includes entry transmission and any modeled interior
+retardance. As in transmission, add common propagation phase separately.
+Total internal reflection retains relative phase with positive imaginary
+transmitted cosine. No coatings, return tracing or repeated bounces.
+The first synthetic step splits incident power into 0.04000277,
+0.03840427 and 0.92159297. A plane plate at normal incidence with
+index 1.5 in air gives 0.04, 0.0384 and 0.9216 analytically.
+
+在各已解析介质界面返回反射方向及功率归一的三维复矩阵，将装配轴入射偏振
+映至交点处反射场。前表面反射仍在镜片内部，已含入射透射及所选应力延迟，
+共同传播相位需另计。全反射保留相对相位。不含镀膜、回程追迹和多次反射。
+合成首步两处反射及直透份额如上，空气中折射率 1.5 平板正入射解析结果
+分别为 4%、3.84% 和 92.16%。
