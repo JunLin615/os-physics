@@ -173,3 +173,33 @@ class MountHarmonic(unittest.TestCase):
         h["rebalance"] = False
         with self.assertRaisesRegex(ValueError, "requires rebalance"):
             import_contact.solve(**job)
+
+    def test_retraced_slow_beam(self):
+        job = examples.load("analysis/mount_drift")
+        del job["vibration"]["transient"]
+        scan = examples.load("workflow/absorbing_scan")["inputs"]["assembly"]
+        job.update(frame=scan["frame"], beams=scan["beams"], retrace=scan["retrace"])
+        h = job["vibration"]["harmonic"]["heat"]
+        h.update(retrace=True, friction_heat_to_faces=[.3])
+        data = import_contact.solve(**job)
+        heat = data["vibration"]["harmonic"]["responses"][0]["heat"]
+        self.assertEqual(heat["status"], "complete")
+        previous = data["case"]["metadata"]["beams"]["scan"]["absorbed_W"][1]
+        for step in heat["history"]:
+            tracking = step["retrace"]
+            beam = tracking["projections"]["scan"]
+            self.assertGreater(tracking["maximum_l1_W"][0], 1e-3)
+            self.assertLessEqual(beam["residual_W"], 1e-11)
+            # Fixed oblique rays, local absorption and spatial moments on the
+            # deformed mesh. The original 1 W heater is still present.
+            q = np.array(beam["applied_W"])
+            self.assertGreater(q.sum(), previous)
+            previous = q.sum()
+            xyz = np.array(step["equilibrium"]["structure"]["deformed_m"])
+            watts = [h["reference_W"]*(1+.02*(h["temperature_K"]-300)) for h in beam["hits"]]
+            self.assertAlmostEqual(q.sum(), sum(watts), places=10)
+            self.assertAlmostEqual(q @ xyz[:, 2], .007*q.sum(), places=13)
+            self.assertAlmostEqual(q @ (xyz[:, 1]-.75*xyz[:, 0]), np.dot(watts, [.003, .004]), places=13)
+            self.assertAlmostEqual(beam["absorbed_J"], .1*q.sum(), places=14)
+            self.assertAlmostEqual(step["stored_J"], .1+beam["absorbed_J"]+step["deposited_J"]
+                                   +step["friction_J"], places=11)
