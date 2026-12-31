@@ -1,19 +1,27 @@
-"""Projection events for a rotating source and translating receivers."""
+"""Projection events for a rotating source and moving receivers."""
 from itertools import combinations
 from math import acos, atan2, cos, fsum, hypot, pi, sin
 
 import numpy as np
+from numpy.polynomial import chebyshev as cheb
 from scipy.optimize import brentq
 from scipy.spatial.transform import Rotation
 
 
 def _value(row, angle, t):
+    if angle is None:
+        return float(cheb.chebval(2*t-1,row))
     a,b,c,d = row
     return fsum((a,b*t,-2*c*sin(.5*angle*t)**2,d*sin(angle*t)))
 
 
 def mean(row, angle, lo, hi):
     """Average the harmonic terms over a fractional knot interval."""
+    if angle is None:
+        # Gauss integration is exact for the fitted polynomial. Avoid
+        # differencing antiderivatives at nearly coincident cuts.
+        x,w = np.polynomial.legendre.leggauss((len(row)+1)//2)
+        return float(.5*(w @ cheb.chebval((lo+hi-1)+(hi-lo)*x,row)))
     _,_,c,d = row
     mid = .5*(lo+hi)
     half = .5*angle*(hi-lo)
@@ -25,6 +33,11 @@ def mean(row, angle, lo, hi):
 
 
 def _roots(row, angle):
+    if angle is None:
+        for z in cheb.chebroots(row):
+            if z.imag==0 and -1<=z.real<=1:
+                yield float((1+z.real)/2)
+        return
     # b + angle*(d*cos - c*sin) vanishes at the monotonicity breaks.
     _,b,c,d = row
     size = angle*hypot(c,d)
@@ -52,7 +65,11 @@ def _curve(x, axis):
     return np.stack((x,np.zeros(3),x-axis*(axis@x),np.cross(axis,x)))
 
 
-def history(point, normal, node, receivers, ids, a, b, before, after, left, right, area, laws):
+def history(point, normal, node, receivers, ids, a, b, before, after, left, right, area, laws, order=None):
+    if order is not None:
+        from ._partition_turn import curves
+        fitted = curves(order,point,normal,node,receivers,ids,a,b,before,after,laws)
+        return _events(fitted,None,left,right,area,laws)
     vector = Rotation.from_matrix(after[node] @ before[node].T).as_rotvec()
     angle = float(np.linalg.norm(vector))
     if angle>=pi-1e-12:
@@ -61,9 +78,6 @@ def history(point, normal, node, receivers, ids, a, b, before, after, left, righ
     source = _curve(before[node] @ point,axis)
     facing = _curve(before[node] @ normal,axis)
     curves = {}
-    cuts = {0.,1.}
-    zeros = {}
-    ties = {}
     # Upper bounds on the basis magnitudes for a broad phase rejection.
     extent = np.array([1.,2*sin(.5*angle)**2,min(1.,angle)])
     unit = np.array([1.,0.,0.,0.])
@@ -87,22 +101,32 @@ def history(point, normal, node, receivers, ids, a, b, before, after, left, righ
                 continue
             key = name,j
             curves[key] = gap,checks
-            # Preserve the defining equality at the approximate root.
-            # A tiny signed residual must not flip a resolved event.
-            for index,row in enumerate((gap,*checks)):
-                for t in _roots(row,angle):
-                    cuts.add(t)
-                    zeros.setdefault((key,t),[]).append(index-1)
+    return _events(curves,angle,left,right,area,laws)
+
+
+def _events(curves,angle,left,right,area,laws):
+    cuts = {0.,1.}
+    zeros = {}
+    ties = {}
+    for key,(gap,checks) in curves.items():
+        # Preserve the defining equality at the approximate root.
+        # A tiny signed residual must not flip a resolved event.
+        for index,row in enumerate((gap,*checks)):
+            for t in _roots(row,angle):
+                cuts.add(t)
+                zeros.setdefault((key,t),[]).append(index-1)
     for (p,(g,_)),(q,(h,_)) in combinations(curves.items(),2):
         for t in _roots(g-h,angle):
             cuts.add(t)
             ties.setdefault(t,[]).append((p,q))
 
     def valid(t):
-        basis = np.array([1.,t,-2*sin(.5*angle*t)**2,sin(angle*t)])
+        if angle is not None:
+            basis = np.array([1.,t,-2*sin(.5*angle*t)**2,sin(angle*t)])
         result = set()
         for key,(_,checks) in curves.items():
-            margins = checks @ basis
+            margins = (checks @ basis if angle is not None else
+                       cheb.chebval(2*t-1,checks.T))
             for i in zeros.get((key,t),()):
                 if i>=0:
                     margins[i] = 0.
@@ -154,6 +178,8 @@ def history(point, normal, node, receivers, ids, a, b, before, after, left, righ
         if key is not None:
             row = curves[key][0]
             span["arc"] = dict(coefficients_m=row.tolist(),angle_rad=angle,fraction=[u,v])
+            if angle is None:
+                span["arc"]["basis"] = "chebyshev_2t_minus_1"
             span["mean_gap_m"] = mean(row,angle,u,v)
             span["normal_impulse_Ns"] = area*dt*laws[key[0]]["kn_Pa_m"]*max(0.,-span["mean_gap_m"])
         spans.append(span)

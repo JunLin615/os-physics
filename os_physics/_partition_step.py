@@ -96,14 +96,39 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
             raise ValueError("projection_windows must be boolean")
         if "projection_step_s" in options and not projection:
             raise ValueError("projection_step_s requires projection_windows")
+        elastic = options.get("elastic_substeps")
+        if "elastic_substeps" in options and (
+                type(elastic) is not int or elastic<2 or "projection_step_s" not in options):
+            raise ValueError("elastic_substeps needs at least two steps and projection_step_s")
+        if "projection_order" in options and not projection:
+            raise ValueError("projection_order requires projection_windows")
         if projection:
             from ._partition_projection import audit
             extra["projection_windows"] = audit(args,options,duration,substeps)
+            options.pop("projection_order",None)
+            options.pop("elastic_substeps",None)
         if "projection_step_s" in options:
             from ._partition_projection import schedule
             windows = schedule(extra["projection_windows"],options,duration,substeps,
                                options.pop("projection_step_s"))
-            run = _run(*args,**options,_cuts=dict.fromkeys(windows,()),_windows=windows)
+            if elastic:
+                # Use the undeformed windows only as predictors. Search
+                # deformed surfaces anew during every equilibrium iteration.
+                ticks = [0.,*windows]
+                cuts = {}
+                for a,b in zip(ticks,ticks[1:]):
+                    last = a
+                    for j in range(1,elastic):
+                        t = a+(b-a)*(j/elastic)
+                        if not last<t<b:
+                            raise ValueError("elastic_substeps below time resolution")
+                        cuts[t] = ()
+                        last = t
+                    cuts[b] = ()
+                extra["projection_windows"]["predictor_only"] = True
+                run = _run(*args,**options,_cuts=cuts)
+            else:
+                run = _run(*args,**options,_cuts=dict.fromkeys(windows,()),_windows=windows)
         elif "opening_time_s" in options:
             from ._partition_clock import resolve
             run = resolve(_run,args,options,duration,substeps)
@@ -134,6 +159,10 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
                 np.add.at(dissipation,trace,heat[:,None]/4)
             if "skin_history" in record:
                 extra["skin_history"] = record.pop("skin_history")
+            if elastic:
+                contact = record["contact"]
+                contact["normal_impulse_Ns"] = dt*sum(
+                    s.get("pressure_Pa",0.)*s["area_m2"] for s in contact["samples"])
             extra["contact_steps"].append(record)
         if not np.isfinite(temperature).all() or min(temperature)<=0:
             raise ValueError("invalid updated temperature")
