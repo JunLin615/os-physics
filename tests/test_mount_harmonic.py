@@ -203,3 +203,38 @@ class MountHarmonic(unittest.TestCase):
             self.assertAlmostEqual(beam["absorbed_J"], .1*q.sum(), places=14)
             self.assertAlmostEqual(step["stored_J"], .1+beam["absorbed_J"]+step["deposited_J"]
                                    +step["friction_J"], places=11)
+
+    def test_cycle_illumination(self):
+        job = examples.load("analysis/mount_drift")
+        del job["vibration"]["transient"]
+        scan = examples.load("workflow/absorbing_scan")["inputs"]["assembly"]
+        job.update(frame=scan["frame"], beams=scan["beams"], retrace=scan["retrace"])
+        job["beams"]["scan"]["placement"]["translation_m"][1] = .005
+        drive = job["vibration"]["harmonic"]
+        drive.update(drive_Hz=[5], base_m_s2=[0, 0, 0], base_imag_m_s2=[0, 2, 0])
+        for frame in ("base", "inertial"):
+            drive["heat"].update(retrace=True, cycle_frame=frame, cycle_samples=8, times_s=[0, .2])
+            result = import_contact.solve(**job)
+            step, = result["vibration"]["harmonic"]["responses"][0]["heat"]["history"]
+            beam = step["retrace"]["projections"]["scan"]
+            phases = beam["phases"]
+            self.assertEqual(len(phases), 8)
+            self.assertEqual(len({p["hits"][1]["triangle"] for p in phases}),
+                             1 if frame == "base" else 2)
+            np.testing.assert_allclose(np.mean([p["nodal_W"] for p in phases], axis=0),
+                                       beam["applied_W"], atol=1e-11, rtol=0)
+            self.assertAlmostEqual(step["stored_J"], .2+beam["absorbed_J"]+step["deposited_J"], places=11)
+            # Reconstruct absolute translation from prescribed base motion and
+            # relative response. The projected moment must stay on the two rays.
+            u = phasor(step["response"], "relative", "m")
+            if frame == "inertial":
+                u[:, 1] -= 2j/(10*np.pi)**2
+            for j, phase in enumerate(phases):
+                xyz = np.array(step["equilibrium"]["structure"]["deformed_m"])
+                xyz += (u*np.exp(2j*np.pi*j/8)).real
+                q = np.array(phase["nodal_W"])
+                watts = [h["target_W"] for h in phase["hits"]]
+                self.assertAlmostEqual(q @ (xyz[:, 1]-.75*xyz[:, 0]), np.dot(watts, [.005, .006]), places=14)
+        drive["heat"]["cycle_samples"] = 2
+        with self.assertRaisesRegex(ValueError, "cycle_samples"):
+            import_contact.solve(**job)

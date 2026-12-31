@@ -5052,6 +5052,44 @@ tolerance_W。applied_W 是实际热输入，target_W 与 hits 是最后一次�
 blocked.retrace 中的最后尝试。光照保持预紧步设置，未解析单周期内
 振动对光斑的影响。合成例中每 0.1 秒吸热从 46.5523 增至 46.6814 mJ。
 
+### Beam motion within a harmonic cycle / 单周期内运动扫斑
+
+In the illuminated mount_drift Python example above, insert these lines
+before solving. 上述带光照的 mount_drift 例在求解前插入以下设置。
+
+```python
+job["beams"]["scan"]["placement"]["translation_m"][1] = .005
+drive = job["vibration"]["harmonic"]
+drive.update(drive_Hz=[5], base_m_s2=[0,0,0], base_imag_m_s2=[0,2,0])
+drive["heat"].update(cycle_samples=16, cycle_frame="inertial")
+```
+
+With rebalance and retrace, choose at least three equally spaced phases
+of a positive-frequency drive. At each slow iteration add the real part
+of the starting displacement phasor times exp(i phase) to the trial end
+geometry of all bodies. Rays stay fixed relative to the moving base by
+default (cycle_frame="base"). For "inertial" use absolute displacement,
+including base translation. Each projection has phases with phase_rad,
+nodal_W and hits. Their mean nodal load is target_W. The applied map
+after coupling feeds the thermal balance. With cycle_samples omitted
+the original end-only projection remains.
+
+The synthetic inertial sweep crosses the face diagonal. First-step
+absorption for 8, 16 and 32 phases is 46.95675, 46.95755 and 46.95776 mJ.
+This is a full-cycle mean at every slow step, even for a partial period
+on the thermal clock. Use it when thermal ripple is negligible. Refine
+both clocks, especially near moving screens. Narrow occlusions can be
+missed. Rays still need a receiving face or blade at every sampled phase.
+
+开启 rebalance 和 retrace 后，对正频驱动每周至少等距取三点。段首位移
+相量乘 exp(i 相位) 后取实部，叠加到各体慢步试算末态。光束默认固定在
+基座上，inertial 则按含基座平移的绝对位移追迹。每束 phases 列出弧度、
+节点瓦数和交点，逐节点均值为 target_W，耦合后按 applied_W 回热。
+不设 cycle_samples 时保持原来的段末投影。合成惯性系扫斑跨过三角形
+对角线，8、16、32 相位首段分别吸热 46.95675、46.95755、46.95776 mJ。
+即使慢步不足一周也用整周平均，限温度纹波可忽略。慢步与相位均须
+加密检查，短暂遮挡可能漏采。每个采样相位仍需命中接收面或挡片。
+
 ### Re-equilibrate material pieces on a solid / 分片历史接实体重平衡
 
 `os-physics --run-example analysis/chart_solid --fields solid/bulk_transfer,solid/history/1/resultants`

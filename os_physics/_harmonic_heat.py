@@ -87,11 +87,23 @@ def _equilibrate(case, stage, previous, source, dt, friction_heat_to_faces):
                                     friction_heat_to_faces=friction_heat_to_faces, restart=previous)["history"][0]
 
 
-def _tracked(case, heat, previous, source, dt, friction_heat_to_faces, applied):
+def _cycle_motion(sample, frame):
+    if sample["drive_Hz"] <= 0:
+        raise ValueError("cycle_samples requires positive drive_Hz")
+    if frame == "base":
+        return np.asarray(sample["relative_real_m"])+1j*np.asarray(sample["relative_imag_m"])
+    acceleration = (np.asarray(sample["absolute_accel_real_m_s2"])
+                    + 1j*np.asarray(sample["absolute_accel_imag_m_s2"]))
+    return -acceleration/(2*np.pi*sample["drive_Hz"])**2
+
+
+def _tracked(case, heat, previous, source, dt, friction_heat_to_faces, applied,
+             sample, cycle_samples, cycle_frame):
     """Recompute the same slow step until every beam agrees with the applied map."""
     from ._retrace import project
 
     settings = heat.settings
+    motion = _cycle_motion(sample, cycle_frame) if cycle_samples else None
     residuals = []
     for _ in range(settings.get("max_iterations", 20)):
         power = heat.extra + source + sum(applied.values())
@@ -100,13 +112,26 @@ def _tracked(case, heat, previous, source, dt, friction_heat_to_faces, applied):
         temperature = np.asarray(end["temperature_K"])
         projections = {}
         for name, (faces, calc) in heat.beams.items():
-            target, hits = project(
-                heat.xyz, moved, temperature, heat.stage, name, faces,
-                np.asarray(settings["directions"][name]), calc, settings["upstream_m"],
-                settings.get("absorption") or {}, settings.get("stacks") or {},
-                (settings.get("blades") or {}).get(name), heat.surfaces)
+            def trace(nodes):
+                return project(
+                    heat.xyz, nodes, temperature, heat.stage, name, faces,
+                    np.asarray(settings["directions"][name]), calc, settings["upstream_m"],
+                    settings.get("absorption") or {}, settings.get("stacks") or {},
+                    (settings.get("blades") or {}).get(name), heat.surfaces)
+
+            if motion is None:
+                target, hits = trace(moved)
+                details = dict(hits=hits)
+            else:
+                phases = []
+                target = np.zeros(len(moved))
+                for angle in 2*np.pi*np.arange(cycle_samples)/cycle_samples:
+                    power, hits = trace(moved+(np.exp(1j*angle)*motion).real)
+                    target += power/cycle_samples
+                    phases.append(dict(phase_rad=float(angle), nodal_W=power.tolist(), hits=hits))
+                details = dict(cycle_frame=cycle_frame, phases=phases)
             difference = target-applied[name]
-            projections[name] = dict(hits=hits, applied_W=applied[name].tolist(),
+            projections[name] = dict(**details, applied_W=applied[name].tolist(),
                                      target_W=target.tolist(), absorbed_J=float(dt*applied[name].sum()),
                                      residual_W=float(np.abs(difference).sum()))
             applied[name] += settings.get("relaxation", 1.)*difference
@@ -119,13 +144,17 @@ def _tracked(case, heat, previous, source, dt, friction_heat_to_faces, applied):
 
 def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds, response,
             refresh, *, times_s, mass_fraction=0., rebalance=False, friction_heat_to_faces=None,
-            retrace=False):
+            retrace=False, cycle_samples=None, cycle_frame="base"):
     if type(rebalance) is not bool:
         raise ValueError("use boolean rebalance")
     if friction_heat_to_faces is not None and not rebalance:
         raise ValueError("slow friction_heat_to_faces requires rebalance")
     if type(retrace) is not bool or (retrace and not rebalance):
         raise ValueError("use boolean retrace with rebalance")
+    if cycle_samples is not None and (not retrace or type(cycle_samples) is not int or cycle_samples < 3):
+        raise ValueError("cycle_samples requires retrace and an integer count of at least three")
+    if cycle_frame not in ("base", "inertial") or (cycle_frame != "base" and cycle_samples is None):
+        raise ValueError("cycle_frame must be base or inertial with cycle_samples")
     s = case["structure"]
     links = Ties(x, s["tetrahedra"], case.get("ties", []), True)
     heat = PulseHeat(case, stage, row, x, links, index, area, params, baths, G, surfaces,
@@ -162,7 +191,8 @@ def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds,
         source += devices
         if rebalance:
             if retrace:
-                end, tracking = _tracked(case, heat, equilibrium, source, dt, friction_heat_to_faces, applied)
+                end, tracking = _tracked(case, heat, equilibrium, source, dt, friction_heat_to_faces,
+                                         applied, sample, cycle_samples, cycle_frame)
                 if end is None:
                     return dict(status="unresolved", history=history,
                                 blocked=dict(time_s=float(t), retrace=tracking))
