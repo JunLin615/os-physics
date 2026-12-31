@@ -627,8 +627,8 @@ def lens_port(refraction, ray, *, jones_xyz, power_W, plane_z_m=None, return_ind
 
 
 def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
-                 optical_offsets_m=None, coherence=None):
-    """Propagate scalar envelopes and Jones correlations on a periodic transverse grid."""
+                 optical_offsets_m=None, coherence=None, finite=False):
+    """Propagate scalar envelopes with periodic diffraction or finite pixel shifts."""
     from ._instrument_jones import initial
 
     n = len(hits)
@@ -659,9 +659,11 @@ def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
     fx = np.fft.fftfreq(p.shape[2],pitch[0])
     fy = np.fft.fftfreq(p.shape[1],pitch[1])[:,None]
     results = []
-    absorbed = 0.
+    if type(finite) is not bool:
+        raise ValueError("finite must be boolean")
+    absorbed = escaped = reflected = 0.
     for stage in stages:
-        if set(stage)-{"unitary","path_m","walkoff_m","fresnel_m","absorptance"} or "unitary" not in stage:
+        if set(stage)-{"unitary","path_m","walkoff_m","fresnel_m","absorptance","reflectance"} or "unitary" not in stage:
             raise ValueError("give a unitary coupler and optional path_m, walkoff_m, fresnel_m, absorptance")
         pairs = np.asarray(stage["unitary"],float)
         path = np.asarray(stage.get("path_m",np.zeros(n)),float)
@@ -673,23 +675,53 @@ def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
         u = pairs[...,0]+1j*pairs[...,1]
         if not np.allclose(u.conj().T @ u,np.eye(n),atol=1e-10,rtol=0):
             raise ValueError("unitary stage required")
-        # Keep the carrier independent of envelope diffraction distance.
-        cycles = ((path % wavelength_m)[:,None,None]/wavelength_m
-                  -shift[:,0,None,None]*fx-shift[:,1,None,None]*fy
-                  -.5*wavelength_m*z[:,None,None]*(fx**2+fy**2))
-        spectra = np.fft.fft2(field)*np.exp(2j*np.pi*cycles)[:,None,None,:,:]
-        incoming = np.fft.ifft2(spectra)
         details = {}
-        if "absorptance" in stage:
-            mask = np.asarray(stage["absorptance"],float)
-            if (mask.shape != envelope.shape or not np.isfinite(mask).all()
-                    or mask.min()<0 or mask.max()>1):
-                raise ValueError("give absorptance in [0,1] per input port, y and x")
-            heat = mask*np.sum(abs(incoming)**2,axis=(1,2))
+        if finite:
+            pixels = shift/pitch
+            if np.any(z) or not np.allclose(pixels,np.rint(pixels),atol=1e-9,rtol=0):
+                raise ValueError("finite window needs integer pixel shifts and zero fresnel_m")
+            incoming = np.zeros_like(field)
+            ny,nx = field.shape[-2:]
+            losses = []
+            for port,(dx,dy) in enumerate(np.rint(pixels)):
+                dx,dy = int(dx),int(dy)
+                keep = np.zeros((ny,nx),bool)
+                if abs(dx)<nx and abs(dy)<ny:
+                    keep[max(0,-dy):min(ny,ny-dy),max(0,-dx):min(nx,nx-dx)] = True
+                    phase = np.exp(2j*np.pi*(path[port]%wavelength_m)/wavelength_m)
+                    incoming[port] = phase*np.roll(field[port]*keep,(dy,dx),axis=(-2,-1))
+                losses.append(float(np.sum(abs(field[port]*(~keep))**2)))
+            escaped += sum(losses)
+            details.update(escaped_W=losses,cumulative_escaped_W=escaped)
+        else:
+            # Keep the carrier independent of envelope diffraction distance.
+            cycles = ((path % wavelength_m)[:,None,None]/wavelength_m
+                      -shift[:,0,None,None]*fx-shift[:,1,None,None]*fy
+                      -.5*wavelength_m*z[:,None,None]*(fx**2+fy**2))
+            spectra = np.fft.fft2(field)*np.exp(2j*np.pi*cycles)[:,None,None,:,:]
+            incoming = np.fft.ifft2(spectra)
+        if "absorptance" in stage or "reflectance" in stage:
+            masks = []
+            for key in ("absorptance","reflectance"):
+                mask = np.asarray(stage.get(key,np.zeros(envelope.shape)),float)
+                if (mask.shape != envelope.shape or not np.isfinite(mask).all() or mask.min()<0):
+                    raise ValueError("give nonnegative absorptance and reflectance per port, y and x")
+                masks.append(mask)
+            a,r = masks
+            if (a+r).max()>1:
+                raise ValueError("absorptance plus reflectance exceeds unity")
+            incident = np.sum(abs(incoming)**2,axis=(1,2))
+            heat = a*incident
             absorbed += float(heat.sum())
             details.update(absorbed_pixel_W=heat.tolist(), absorbed_W=heat.sum(axis=(1,2)).tolist())
-            incoming *= np.sqrt(1-mask)[:,None,None,:,:]
-        if absorbed or details:
+            if "reflectance" in stage:
+                back = r*incident
+                reflected += float(back.sum())
+                details.update(reflected_pixel_W=back.tolist(), reflected_W=back.sum(axis=(1,2)).tolist())
+            incoming *= np.sqrt(1-(a+r))[:,None,None,:,:]
+        if reflected or "reflectance" in stage:
+            details["cumulative_reflected_W"] = reflected
+        if absorbed or "absorbed_W" in details:
             details["cumulative_absorbed_W"] = absorbed
         field = np.einsum("oi,ipmyx->opmyx",u,incoming)
         power = np.sum(abs(field)**2,axis=(1,2))
@@ -697,7 +729,7 @@ def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
         results.append(dict(source=source, wavelength_m=wavelength_m, pitch_m=pitch.tolist(),
             pixel_W=power.tolist(), port_W=power.sum(axis=(1,2)).tolist(),
             cross_xyz_W=np.stack((cross.real,cross.imag),axis=-1).tolist(),
-            balance_error_W=float(watts.sum()-power.sum()-absorbed), **details))
+            balance_error_W=float(watts.sum()-power.sum()-absorbed-escaped-reflected), **details))
     return results
 
 
@@ -768,8 +800,8 @@ def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream):
     return dict(result, incident_W=watts, interference_W=watts-incoherent)
 
 
-def guided_cascade(report, orders, power_W, stages, *, source, lengths_m=None, coherence=None):
-    """Launch normalized OS Photonics slab modes into a scalar periodic +z relay."""
+def guided_cascade(report, orders, power_W, stages, *, source, lengths_m=None, coherence=None, finite=False):
+    """Launch normalized OS Photonics slab modes into a scalar +z relay."""
     pol = report["polarization"]
     dx = float(report["spacing_nm"])*1e-9
     wavelength = float(report["wavelength_nm"])*1e-9
@@ -809,7 +841,7 @@ def guided_cascade(report, orders, power_W, stages, *, source, lengths_m=None, c
         audit.append(dict(order=order, power_W_m=power, n_eff=mode["n_eff"],
                           optical_path_m=hits[-1]["optical_path_m"]))
     rows = grid_cascade(hits,stages,profiles=profiles,pitch_m=[dx,dx],source=source,
-                        wavelength_m=wavelength,coherence=coherence)
+                        wavelength_m=wavelength,coherence=coherence,finite=finite)
     return dict(polarization=pol, x_nm=x.tolist(), launch=audit, stages=rows,
                 warnings=report["warnings"])
 
