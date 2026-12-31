@@ -1,0 +1,255 @@
+{
+  "junction_m3_Pa": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "max_step_s": 0.001,
+  "tanks": [
+    {
+      "capacity_m3": 2e-06,
+      "liquid_m3": 1e-06,
+      "gas_Pa": 100000.0,
+      "liquid_K": 310,
+      "suspended_kg": [
+        5e-09,
+        0.0
+      ]
+    },
+    {
+      "capacity_m3": 2e-06,
+      "liquid_m3": 1e-06,
+      "gas_Pa": 120000.0,
+      "liquid_K": 290,
+      "suspended_kg": [
+        3.0000000000000004e-09,
+        0.0
+      ]
+    },
+    {
+      "capacity_m3": 2e-06,
+      "liquid_m3": 1e-06,
+      "gas_Pa": 100000.0,
+      "liquid_K": 300,
+      "suspended_kg": [
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "pipes": [
+    {
+      "ends": [
+        0,
+        2
+      ],
+      "cells": 1,
+      "area_m2": 1e-05,
+      "length_m": 0.1,
+      "speed_m_s": 1000.0,
+      "density_kg_m3": 1000.0,
+      "mixture": {
+        "cell_kg": [
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "gas_R_J_kgK": 287.0,
+        "gamma": 1.4
+      }
+    },
+    {
+      "ends": [
+        2,
+        1
+      ],
+      "cells": 1,
+      "area_m2": 1e-05,
+      "length_m": 0.1,
+      "speed_m_s": 1000.0,
+      "density_kg_m3": 1000.0,
+      "mixture": {
+        "cell_kg": [
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "gas_R_J_kgK": 287.0,
+        "gamma": 1.4
+      }
+    },
+    {
+      "ends": [
+        2,
+        0
+      ],
+      "cells": 1,
+      "area_m2": 1e-05,
+      "length_m": 0.1,
+      "speed_m_s": 1000.0,
+      "density_kg_m3": 1000.0,
+      "mixture": {
+        "cell_kg": [
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "gas_R_J_kgK": 287.0,
+        "gamma": 1.4
+      }
+    }
+  ],
+  "jacket": {
+    "nodes": [
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        2
+      ]
+    ],
+    "max_step_s": 0.002,
+    "initial_K": [
+      300.0,
+      300.0,
+      300.0
+    ],
+    "power_W": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "capacity_J_K": [
+      4.0,
+      4.0,
+      4.0
+    ],
+    "reference_K": [
+      300.0,
+      300.0,
+      300.0
+    ],
+    "log_drag_per_K": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "transport": [
+    {
+      "cp_J_kgK": 4000.0,
+      "collision_m3_kg_s": 0.0,
+      "separation_s_inv": [
+        0.0,
+        0.0
+      ],
+      "max_step_s": 0.001,
+      "source": "synthetic"
+    },
+    {
+      "cp_J_kgK": 4000.0,
+      "collision_m3_kg_s": 0.0,
+      "separation_s_inv": [
+        0.0,
+        0.0
+      ],
+      "max_step_s": 0.001,
+      "source": "synthetic"
+    },
+    {
+      "cp_J_kgK": 4000.0,
+      "collision_m3_kg_s": 0.0,
+      "separation_s_inv": [
+        0.0,
+        0.0
+      ],
+      "max_step_s": 0.001,
+      "source": "synthetic"
+    }
+  ],
+  "commands": [
+    {
+      "duration_s": 0.004,
+      "injection_m3_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "streams": [
+        {
+          "mean_drag_Pa_s_m3": 1000000000.0,
+          "quadratic_Pa_s2_m6": 100000000000000.0,
+          "pump_curve": [
+            [
+              -3e-05,
+              38000.0,
+              0.5
+            ],
+            [
+              0.0,
+              30000.0,
+              1.0
+            ],
+            [
+              3e-05,
+              12000.0,
+              2.0
+            ]
+          ]
+        },
+        {
+          "mean_drag_Pa_s_m3": 500000000.0
+        },
+        {}
+      ]
+    },
+    {
+      "duration_s": 0.004,
+      "injection_m3_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "streams": [
+        {
+          "mean_drag_Pa_s_m3": 1000000000.0,
+          "quadratic_Pa_s2_m6": 100000000000000.0
+        },
+        {
+          "mean_drag_Pa_s_m3": 500000000.0
+        },
+        {}
+      ]
+    }
+  ],
+  "initial_mean_m3_s": [
+    0.0,
+    1e-06,
+    0.0
+  ],
+  "continuous_mean": {
+    "max_step_s": 0.0001,
+    "valves": [
+      {
+        "position_m": 0.0001,
+        "speed_m_s": 0.2,
+        "mass_kg": 0.005,
+        "travel_m": 0.0005,
+        "overlap_m": 0.00015,
+        "piston_m2": 1e-05,
+        "leak_m2": 1e-06,
+        "port_m2": 3e-06,
+        "restitution": 0.5,
+        "capture_m_s": 1e-05
+      },
+      null,
+      null
+    ]
+  }
+}
