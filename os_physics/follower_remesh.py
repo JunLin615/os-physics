@@ -135,7 +135,7 @@ def _mixed(source, old, new, memory, original, revised, before, after, search, t
     prior, sites = [], {}
     left, right = np.zeros((len(a),3)), np.zeros((len(b),3))
     def reference_area(samples, parts):
-        return np.array([parts[source]["area"][s["face"]]*s.get("area_fraction",1.)/3
+        return np.array([parts[source]["area"][s["face"]]*s.get("fraction",s.get("area_fraction",1.)/3)
                          for s in samples])
     area_a, area_b = reference_area(a,original),reference_area(b,revised)
     spring = np.zeros(len(a))

@@ -55,10 +55,13 @@ def carry(old, new):
                        for data in (old,new))
     if search.keys()!=updated.keys():
         raise ValueError("retain source identities across skin history")
-    previous, current = (follower_contact._step(parts,laws,{})[0]
-                         for parts,laws in ((before,search),(after,updated)))
     start = old["state"]
+    split = "panels" in start
+    previous = follower_contact._step(before,search,{},split=split,replay=start.get("panels"))[0]
+    current = follower_contact._step(after,updated,{},split=split)[0]
     state = dict(time_s=start["time_s"],cumulative_slip_J=start["cumulative_slip_J"],anchors=[])
+    if split:
+        state["panels"] = current["panels"]
     memory = {tuple(k):v for k,v in start["anchors"]}
     wear = {tuple(k):v for k,v in start.get("wear",[])}
     if "wear" in start:
@@ -71,18 +74,29 @@ def carry(old, new):
                 and any("area_fraction" in v for v in (*options.values(),*updated[source].values()))):
             raise ValueError("retain partner fractions across edits")
         lanes = follower_contact._lanes(options)
-        rows = follower_remesh._overlaps(original[source],revised[source],partial=True)
         a,b = original[source]["material"],revised[source]["material"]
-        rows = [{i+lane*3*len(a):area*fraction for i,area in row.items() if a[i//3]==b[j//3]}
-                for lane,(fraction,_) in enumerate(lanes) for j,row in enumerate(rows)]
+        if split:
+            from . import _contact_envelope as envelope
+            rows = envelope.overlap(original[source],revised[source],
+                                    start["panels"][source],current["panels"][source])
+            donors,receivers = [[s for s in out["samples"] if s["source"]==source]
+                                for out in (previous,current)]
+        else:
+            rows = follower_remesh._overlaps(original[source],revised[source],partial=True)
+            rows = [{i+lane*3*len(a):area*fraction for i,area in row.items() if a[i//3]==b[j//3]}
+                    for lane,(fraction,_) in enumerate(lanes) for j,row in enumerate(rows)]
         anchors, report = follower_remesh._mixed(source,previous,current,memory,original,revised,
             before,after,search,state["time_s"],updated,keep,rows,True)
         if "wear" in state:
-            report["wear"] = follower_remesh._wear(source,original,rows,wear,state,lanes)
+            if split:
+                report["wear"] = envelope.carry_wear(source,original[source],donors,receivers,
+                                                     rows,wear,state)
+            else:
+                report["wear"] = follower_remesh._wear(source,original,rows,wear,state,lanes)
         state["anchors"].extend(anchors)
         report["materials"] = {}
         for j,site in enumerate(report["sites"]):
-            label = b[(j//3)%len(b)]
+            label = b[receivers[j]["face"] if split else (j//3)%len(b)]
             totals = report["materials"].setdefault(label,dict.fromkeys(site,0.))
             for key,value in site.items():
                 totals[key] += value

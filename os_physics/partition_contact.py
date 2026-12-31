@@ -72,8 +72,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     if (not pairs or not 0 < relaxation <= 1 or type(max_iterations) != int or max_iterations < 1
             or not 0 < tolerance_N < np.inf or not 0 < tolerance_W < np.inf):
         raise ValueError("give contact pairs and valid iteration controls")
-    if carry and split:
-        raise ValueError("split quadrature has no material sample history")
+    if carry and skin_history is not None and split != ("panels" in skin_history["state"]):
+        raise ValueError("retain split setting across skin history")
     if type(carry) is not bool:
         raise ValueError("use boolean carry")
     if carry and skin_history is not None:
@@ -162,7 +162,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             if np.any(signed*np.linalg.det(corners[:,1:]-corners[:,:1]) <= 0):
                 raise ValueError("inverted cell during follower iteration")
             surfaces = {a:follower_contact._skin(tri,current[ids],T) for a,tri in rows.items()}
-            if carry:
+            if carry or split:
                 for name, surface in surfaces.items():
                     surface["material"] = labels[name]
             trial = {}

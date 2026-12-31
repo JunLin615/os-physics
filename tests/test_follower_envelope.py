@@ -55,8 +55,8 @@ class Envelope(unittest.TestCase):
         f = advance["follower"]
         f.update(split=True)
         f["pairs"][0]["competition"] = "minimum_gap"
-        with self.assertRaisesRegex(ValueError,"frictionless"):
-            project.run(job,"partition_history")
+        result = project.run(job,"partition_history")["history"][1]["interval"]
+        self.assertAlmostEqual(result["contact_J"],.5*.995**2*20*.0048)
         f["pairs"][0].pop("friction")
         advance["fixed"].remove(2)
         f["expected"] = partition_contact.registration(job["reference"],fixed=advance["fixed"],skins=f["skins"])
