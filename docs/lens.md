@@ -469,10 +469,25 @@ Coulomb friction, gap film and contact flux share samples. Signed shape
 functions distribute each side's heat separately. Reported closed area
 is sampled, without front clipping. Thermal loads integrate P2 temperature
 against affine strain. Stress is cell averaged. Small motions and fixed
-material pairing only. No remapping, rail, ties, cavity, coolant or restart.
+material pairing only. No remapping, rail, ties, cavity or coolant.
 
 两面共用每个子三角形六点四次求积，默认不细分，可用 interior_level 每级
 四分。压力、库仑摩擦、间隙膜与热交换共点，两侧热源分别用有符号形函数
 分配。接触面积由采样估计，不裁切接触前沿。热载荷积分二次温度与仿射应变
 乘积，应力按单元平均。限小位移和固定材料配对，不支持重映射、导轨、拉杆、
-辐射腔、冷却流路或续算。
+辐射腔、冷却流路。
+
+### Restart a P2 seat / 二阶镜座续算
+
+For the quadratic moving example above use the resolved surface_contact
+case from `solve(job)["case"]`. Call `field_store.stream(folder, case,
+source="lens", revision="local", stop=1)`, then replace stop with
+`resume=True`. Replay the whole history with `replay_from=0` instead.
+Read mid_temperature and mid_displacement on each step in mid_edges order.
+`field_store.audit(folder, start=1)` integrates endpoint temperature changes
+with tetrahedral weights −1/20 per vertex and 1/5 per edge midpoint.
+
+取已解析的接触输入，首步后中断，保持同一网格、载荷序列和版本续算，
+保留温度与位移中点、摩擦锚点及累计滑功。可从零回放逐步比对。
+区间热账用两端温差按顶点 −1/20、边中点 1/5 积分。此入口仅续算接触，
+光学历史仍由镜片入口整程求出。见 test_quadratic_contact 的 test_stream_lens。
