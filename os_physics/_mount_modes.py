@@ -123,8 +123,12 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                         after="taut" if right["tie_tension_N"][index] > 0 else "slack"))
             report["reintegration"] = dict(event_step_s=pulse["event_step_s"],
                                            transitions=transitions, accepted_steps=len(rows)-1)
+        from math import fsum
+        if pulse.get("dashpots"):
+            report["dashpot_loss_J"] = [
+                fsum(sample["dashpot_loss_J"][j] for sample in report["transient"])
+                for j in range(len(pulse["dashpots"]))]
         if coupling is not None:
-            from math import fsum
             rows = report["transient"]
             ledger = [sample["heat"] for sample in rows[1:]]
             totals = {key: fsum(step[key] for step in ledger) for key in
@@ -136,6 +140,9 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
             for key in ("opening_J", "damping_J"):
                 if key in ledger[0]:
                     totals[key] = fsum(step[key] for step in ledger)
+            if pulse.get("dashpots"):
+                totals["dashpot_J"] = [fsum(step["dashpot_J"][j] for step in ledger)
+                                       for j in range(len(pulse["dashpots"]))]
             if coupling.straps:
                 totals["strap_J"] = [fsum(step["strap_J"][j] for step in ledger)
                                      for j in range(len(coupling.straps))]

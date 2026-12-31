@@ -117,7 +117,8 @@ class PulseHeat:
         correction = np.einsum("ijk,ik->ij", self.elastic, strain)
         return force, correction
 
-    def update(self, t, dt, law, anchors, displacement, temperature, previous, velocity, drag):
+    def update(self, t, dt, law, anchors, displacement, temperature, previous, velocity, drag,
+               devices=None):
         pressure, shear, _, state, updated, _ = law
         slip = np.where(state == "slip", np.linalg.norm(updated-anchors, axis=1), 0.)
         work = self.area*np.linalg.norm(shear, axis=1)*slip
@@ -130,6 +131,12 @@ class PulseHeat:
         deposit = self.deposit @ work
         conductance = self.area*(self.params[5]+self.params[6]*pressure)
         source = self.extra+deposit/dt
+        if devices:
+            loss = devices.loss(velocity, dt)
+            nodal = devices.deposit @ loss
+            source += nodal/dt
+            details.update(dashpot_J=(np.asarray(devices.deposit.sum(axis=0)).ravel()*loss).tolist(),
+                           dashpot_nodal_J=nodal.tolist())
         if self.damping is not None:
             heating = _drag_distribution(velocity, self.cells, self.mass, dt*drag*self.damping)
             source += heating/dt
