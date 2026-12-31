@@ -118,7 +118,8 @@
         0.6
       ],
       "source": "Synthetic black shell enclosing a gray heater",
-      "power": 9
+      "power": 9,
+      "geometry": "deformed"
     }
   ],
   "baths": [
@@ -151,6 +152,19 @@
             "skin"
           ],
           "power_W": 1
+        }
+      ],
+      "moves": [
+        {
+          "face": [
+            "heater",
+            "mount"
+          ],
+          "translation_m": [
+            0.015,
+            0,
+            0
+          ]
         }
       ]
     }
