@@ -62,6 +62,8 @@ def scatter(face, index, hit, direction, watts, law):
                          absorbed_W=hit["absorbed_W"]/watts, transmitted_W=0.)
         else:
             probe = dict(triangle=hit["triangle"], point_m=hit["point_m"])
+            if "coating_side" in hit:
+                probe["coating_side"] = hit["coating_side"]
             channel = dict(law, polarization=pol)
             if law["model"] == "table" and "channels" in law:
                 values = law["channels"][pol]

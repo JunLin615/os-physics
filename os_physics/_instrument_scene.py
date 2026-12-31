@@ -6,9 +6,24 @@ from ._instrument_film import coat
 from ._instrument_jones import initial, scatter
 
 
+def _side(face, index, hit, direction, front, back):
+    """Choose the incident-side stack using the current oriented triangle."""
+    triangle = face["triangles"][hit["triangle"]]
+    a, b, c = np.add(face["points_m"], face["history"][index]["displacement_m"])[triangle]
+    if np.cross(b-a, c-a) @ direction > 0:
+        if back is None:
+            raise ValueError("coating requires a front-facing hit or explicit back_coatings")
+        hit["coating_side"] = "back"
+        return back
+    if front is None:
+        raise ValueError("front hit requires explicit coatings")
+    hit["coating_side"] = "front"
+    return front
+
+
 def scene_trace(observations, index, names, bundle, path, scene, backend, tolerance_m):
     from .instrument import trace
-    if (not isinstance(scene, dict) or set(scene)-{"coatings"} != {"stops", "max_hits"}
+    if (not isinstance(scene, dict) or set(scene)-{"coatings", "back_coatings"} != {"stops", "max_hits"}
             or type(scene["max_hits"]) is not int or scene["max_hits"] < 1
             or not isinstance(scene["stops"], list)
             or any(not isinstance(s, str) or s not in observations for s in scene["stops"])):
@@ -20,17 +35,23 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
     absorption = {item["observation"]: item["absorptance"] for item in path[:-1]}
     absorption[names[0]] = bundle["absorptance"]
     coatings = scene.get("coatings", {})
-    if not isinstance(coatings, dict) or not coatings.keys() <= absorption.keys():
+    back = scene.get("back_coatings", {})
+    if any(not isinstance(side, dict) or not side.keys() <= absorption.keys()
+           or any(not isinstance(law, dict) for law in side.values()) for side in (coatings, back)):
         raise ValueError("coatings require named mirrors")
+    laws = [*coatings.values(), *back.values()]
     rays = dict(bundle)
+    start_n = rays.pop("incident_n", 1.)
+    if type(start_n) not in (int, float) or not 0 < start_n < np.inf:
+        raise ValueError("use a positive real incident_n for this bundle")
     del rays["absorptance"]
     state = "coherency_xyz" if "coherency_xyz" in rays else "jones_xyz"
     fields = initial(rays)
-    if fields is None and any("channels" in law for law in coatings.values()):
+    if fields is None and any("channels" in law for law in laws):
         raise ValueError("use jones_xyz or coherency_xyz for polarized channels")
     ids = list(range(len(bundle["power_W"])))
-    branches = [("", 1.) for _ in ids]
-    if any(type(law.get("reenter", False)) is not bool for law in coatings.values()):
+    branches = [("", start_n) for _ in ids]
+    if any(type(law.get("reenter", False)) is not bool for law in laws):
         raise ValueError("use boolean reenter")
     hops, missed, signals, exits = [], [], [], []
     mirrors = blocked = escaped = transmitted = 0.
@@ -75,8 +96,12 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
             if name == detector:
                 signals.append(hit)
             elif name in absorption:
-                if watts > 0 and (name in coatings or fields is not None):
-                    law = coatings.get(name)
+                coated = name in coatings or name in back
+                if watts > 0 and (coated or fields is not None):
+                    law = None
+                    if coated:
+                        law = _side(observations[name], index, hit, rays["directions"][i],
+                                    coatings.get(name), back.get(name))
                     if law is not None and medium != law.get("incident_n", 1.):
                         raise ValueError("coating incident_n differs from incoming medium")
                     interact = coat if fields is None else scatter
