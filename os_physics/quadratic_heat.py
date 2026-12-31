@@ -27,10 +27,11 @@ def _moments(n, *, triple=False):
     return mass, mixed
 
 
-def _cylinder(a, b, spec, tolerance):
+def _cylinder(a, b, spec, tolerance, full):
     """Develop two cylindrical boundary triangulations onto one metric chart."""
     if not isinstance(spec, dict) or set(spec) != {"origin_m", "axis", "radial", "radius_m"}:
         raise ValueError("cylinder requires origin_m, axis, radial and radius_m")
+    from . import overlap
     origin, axis, radial = (np.asarray(spec[k], float) for k in ("origin_m", "axis", "radial"))
     radius = spec["radius_m"]
     if (any(v.shape != (3,) or not np.isfinite(v).all() for v in (origin, axis, radial))
@@ -38,17 +39,50 @@ def _cylinder(a, b, spec, tolerance):
             or max(abs(axis @ axis-1), abs(radial @ radial-1), abs(axis @ radial)) > 1e-12):
         raise ValueError("give positive radius_m, orthonormal axis and radial directions")
     error = 0.
+    period = np.array([2*np.pi*radius, 0.])
+    charts = []
     for mesh in (a, b):
         x = mesh["nodes_m"] - origin
         u, v = x @ radial, x @ np.cross(axis, radial)
         error = max(error, float(np.max(abs(np.hypot(u, v)-radius))))
         if error > tolerance:
             raise ValueError("contact vertices outside cylinder tolerance_m")
-        angle = np.arctan2(v, u)
-        if np.any(np.ptp(angle[mesh["triangles"]], axis=1) >= np.pi):
-            raise ValueError("triangle crosses cylinder seam or spans half a turn, split patch")
-        mesh["nodes_m"] = np.column_stack((radius*angle, x @ axis, np.zeros(len(x))))
-    return dict(radius_m=radius, radial_error_m=error)
+        ids = mesh["triangles"]
+        angle = np.arctan2(v, u)[ids]
+        # Lift each short triangle independently. Choose its first vertex
+        # as the anchor, then put its leftmost corner in [-pi, pi).
+        angle -= 2*np.pi*np.rint((angle-angle[:, :1])/(2*np.pi))
+        if np.any(np.ptp(angle, axis=1) >= np.pi):
+            raise ValueError("split cylinder triangles spanning half a turn or more")
+        angle -= 2*np.pi*np.floor((angle.min(axis=1, keepdims=True)+np.pi)/(2*np.pi))
+        tri = np.stack((radius*angle, (x @ axis)[ids]), axis=2)
+        if not charts:
+            winding = np.sign(overlap._cross(tri[0, 1]-tri[0, 0], tri[0, 2]-tri[0, 0]))
+        # Include periodic neighbours when checking for duplicate coverage.
+        copies = np.concatenate((tri, tri+period))
+        _, inv, areas = overlap._surface(copies.reshape(-1, 2),
+                                         np.arange(6*len(tri)).reshape(-1, 3),
+                                         -winding if charts else winding)
+        charts.append((tri, inv[:len(tri)], areas[:len(tri)]))
+
+    (ta, inva, aa), (tb, invb, ab) = charts
+    ca, cb = np.zeros_like(aa), np.zeros_like(ab)
+    samples = []
+    for shift in (-period, np.zeros(2), period):
+        shifted = tb+shift
+        for i, j in overlap._pairs(ta, shifted):
+            for area, part in overlap._clip(ta[i], shifted[j]):
+                points = overlap.TRIANGLE_RULE @ part
+                samples.append(dict(a_face=i, b_face=j, weight_m2=area/3,
+                                    a_shape=overlap._shape(ta[i], inva[i], points),
+                                    b_shape=overlap._shape(shifted[j], invb[j], points)))
+                ca[i] += area
+                cb[j] += area
+    left, right = overlap._coverage(aa, ca, 1e-10), overlap._coverage(ab, cb, 1e-10)
+    if full and (left["uncovered_faces"] or right["uncovered_faces"]):
+        raise ValueError("incomplete coverage, specify overlap_m2 for partial contact")
+    report = dict(area_m2=float(ca.sum()), plane_error_m=0., samples=samples, a=left, b=right)
+    return report, dict(radius_m=radius, radial_error_m=error)
 
 
 def _pressure_mass(surface, areas, corners, signed_Pa, slope_W_m2K_Pa, background_W_m2K=0.):
@@ -88,9 +122,12 @@ def _common(patch, expand, surface, spec, node_count):
     tolerance = spec.get("tolerance_m", 1e-10)
     details = {}
     if "cylinder" in spec:
-        details.update(_cylinder(a, b, spec["cylinder"], tolerance))
-    report = overlap.solve("mesh", a, b, tolerance_m=tolerance,
-                           samples=True, require_full=expected is None)
+        if not 0 <= tolerance < np.inf:
+            raise ValueError("check tolerance_m")
+        report, details = _cylinder(a, b, spec["cylinder"], tolerance, expected is None)
+    else:
+        report = overlap.solve("mesh", a, b, tolerance_m=tolerance,
+                               samples=True, require_full=expected is None)
     if expected is not None and (type(expected) not in (float, int) or not 0 < expected < np.inf
                                  or abs(report["area_m2"]-expected) > 1e-9*expected):
         raise ValueError(f"check overlap_m2, resolved {report['area_m2']} m²")
