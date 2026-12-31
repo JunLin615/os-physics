@@ -67,3 +67,40 @@ class Selection(unittest.TestCase):
         result = fields["selection"]["conditioning"]
         self.assertEqual(result["missing"], ["a"])
         self.assertEqual(result["covariance"], fields["covariance"])
+
+    def test_censor_given_shared_calibration(self):
+        import math
+        self.case["selection"].update(channels=dict(a=self.channel, b=self.channel),
+                                      observed=dict(a=dict(below=306), b=304))
+        result = run(self.case, "ensemble")["selection"]["conditioning"]
+        # State two has covariance [[5,4],[4,5]]. Given b=304, a has
+        # mean 308-16/5 and variance 5-16/5.
+        p = .5*math.erfc(-2/math.sqrt(2))
+        q = .5*math.erfc(-1.2/math.sqrt(2*1.8))
+        self.assertAlmostEqual(result["censored"]["log_probability"][1], math.log(q))
+        self.assertAlmostEqual(result["probabilities"][0], p/(p+q*math.exp(-8/5)/math.sqrt(5)))
+        self.assertAlmostEqual(result["squared_mahalanobis"][1], 16/5)
+        self.assertEqual(result["used"], ["a", "b"])
+
+    def test_tail_and_invalid_censor(self):
+        spec = self.case["selection"]
+        spec.update(observed=dict(a=dict(above=500)))
+        result = run(self.case, "ensemble")["selection"]["conditioning"]
+        self.assertLess(result["censored"]["log_probability"][1], -1000)
+        self.assertAlmostEqual(result["probabilities"][1], 1.)
+        spec["channels"]["b"] = self.channel
+        for invalid in [dict(a=dict(below=305, above=304)),
+                        dict(a=dict(above=304), b=dict(below=306)), dict(a=dict(above=True))]:
+            spec["observed"] = invalid
+            with self.assertRaises(ValueError):
+                run(self.case, "ensemble")
+
+    def test_exposure_decision(self):
+        import math
+        fields = examples.solve("workflow/sensor_censor")["steps"]["choose"]["fields"]
+        effect = fields["comparison"]["effects"][0]
+        self.assertEqual([r[-2] for r in fields["samples"]], [2e-8, 1e-8, 1e-8, 1e-8])
+        tail = .5*math.erfc(2.5/math.sqrt(2))
+        self.assertEqual(effect["exceed_a"], .75)
+        self.assertAlmostEqual(effect["conditional"]["exceed_a"], 3*tail/(1+2*tail))
+        self.assertEqual(effect["conditional"]["exceed_b"], 0.)

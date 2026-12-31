@@ -4418,3 +4418,49 @@ thermal.baths 局部热浴和压敏导热接触。命名装配在顶层用 cavit
 顺序。剔除接触和黏接面。遮挡和角系数始终按参考构型计算。每步按腔、按
 原三角形列出向外为正的 cavity_out_W，流式区间积分为 cavity_out_J，
 属于内部交换。合成黑壁、局部热浴和跨断点热账见 tests/test_contact_cavity.py。
+
+## Multiple blades and specular collection / 多挡片与反射回收
+
+Use an ordered list of opaque faces per beam. The nearest positive or
+zero distance wins, with the last blade winning ties. After a blade hit,
+trace its specular reflection to the nearest other listed blade and stop.
+Keep the reflected path clear of the receiver and any unlisted geometry.
+No diffuse scatter, self-reflection or further bounces are modeled.
+For two or more blades, supply one translation vector per blade per knot,
+in list order, on a common pulse clock. Use disjoint nodes. Each sweep
+splits at projected edge, origin and depth crossings on both paths.
+The search enumerates triangle pairs and depth comparisons, so keep
+face sets small. Elastic displacement stays frozen within each step.
+
+```python
+from copy import deepcopy
+from os_physics import examples, workflow
+
+flow = examples.load("workflow/swept_pulse")
+a = flow["inputs"]["assembly"]
+catch = a["bodies"]["catch"] = deepcopy(a["bodies"]["blade"])
+catch["mesh"]["placement"]["origin_m"] = [-.006, .002, 0]
+a["thermal"]["initial_K"]["catch"] = 300
+blades = a["retrace"]["blades"]
+blades["scan"] = [blades["scan"], dict(face=["catch", "mount"],
+                                      absorptance=.5, source="Synthetic catcher")]
+s = a["vibration"]["transient"]["heat"]["blade_sweeps"]["scan"]
+s["translation_m"] = [[offset, [0,0,0]] for offset in s["translation_m"]]
+v = workflow.solve(**flow)["steps"]["mount"]["fields"]["vibration"]
+print(v["pulse_heat"])
+```
+
+In this synthetic pulse 14.626 µJ reaches blades. The collector absorbs
+1.463 µJ of the first reflection. This secondary_J is included in blade_J
+(13.164 µJ) and absorbed_J (14.885 µJ). The remaining reflected_blade_J
+leaves the model. Per-ray reflected_W is local to each hit. Inspect
+hits/.../secondary for the second intersection.
+
+按束传入挡片列表，最近非负交点优先，同距时后列挡片优先。一次镜面反射仅
+追到其他已列挡片中最近的一块，不含漫散射、自反射或后续追迹。反射路径须
+避开接收面与未列物体。多挡片各自使用独立节点，按列表顺序逐时刻提供平移
+向量。步内冻结弹性变形，两段光路均按跨边、过原点及深度次序变化分段。
+逐对比较适于小面组。合成脉冲截获 14.626 微焦，二次吸收 1.463 微焦已
+计入挡片吸收 13.164 微焦及总光热 14.885 微焦。逐次反射功率见 reflected_W，
+未继续吸收的能量见 reflected_blade_J。解析对照见 tests/test_multiblade.py，
+倾斜平面把光折回至横向，2 秒内有 0.8 秒落在移动收集面，二次吸收 0.08 焦。

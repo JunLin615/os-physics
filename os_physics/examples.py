@@ -8,6 +8,7 @@ _ANALYSES = {
     "beam_face": "beam_face",
     "remesh": "remesh",
     "recovery_pulse": "bench",
+    "thermal_cycles": "bench",
     "beam_series": "beam_series",
     "mount_variants": "variants",
     "base_pulse": "base_history", "nodal_history": "base_history", "base_sweep": "base_sweep",
@@ -51,6 +52,7 @@ def _entries():
     yield "workflow/post_mount", studies/"post_mount.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
+    yield "workflow/sensor_censor", studies/"sensor_selection.json", "workflow", None
     yield "workflow/sensor_update", studies/"sensor_selection.json", "workflow", None
     yield "workflow/sensor_selection", studies/"sensor_selection.json", "workflow", None
     yield "workflow/scan_design", studies/"scan_design.json", "workflow", None
@@ -165,6 +167,9 @@ def _lookup(name):
                         comparison["metrics"][f"{sensor}_{time}s_K"] = (
                             f"steps/mount/fields/observations/{sensor}/history/{i}/area_mean_K")
                 data = job
+            if key == "workflow/sensor_censor":
+                from ._sensor_selection import exposure_example
+                data = exposure_example(load("workflow/sensor_selection"))
             if key == "workflow/sensor_update":
                 data = load("workflow/sensor_selection")
                 data["steps"][0]["case"]["selection"]["observed"] = dict(

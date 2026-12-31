@@ -763,3 +763,26 @@ a thermal strap, opening slip, damping heat and updated initial stress.
 按末步预紧和温场模拟脉冲，光斑相对平移基座固定，局部时间从零起算。
 设 max_extensions 为零则不触发，保留冷却读数。第二例独立联用扫边、
 导热带、开离滑动功、阻尼生热和初应力更新。仅合成模拟。
+
+### Does the mount return after each cycle? / 每轮都能复位吗？
+
+```sh
+os-physics --run-example analysis/thermal_cycles --fields repetition
+```
+
+Set bench cycles above one to seat once and repeat all later stages on
+one clock. Only the final recovery can extend or trigger a pulse. phases
+describes that last cycle including extensions. repetition checks each
+nominal cooling deadline against the same static target before extensions.
+unconfirmed_fraction counts cycles without confirmed recovery, including
+missing readings. This is a frequency on one path. Compare paired with
+total before using the largest observed norm between matching phases.
+The signed change of each friction anchor includes opening resets. It
+can reveal accumulating offsets but cannot establish plastic strain.
+
+合成例就位一次，重复三轮加热减预紧、冷却恢复预紧。每轮输入 30 J，
+滑功约 6.76、6.41、6.39 nJ（不计就位）。后两轮相对上一轮同相位的
+最大节点温差分别为 0.469 和 0.017 K，最大读数差仍有 8.40 和 3.21 微弧度。
+三次原定冷却期限均未确认恢复。缺测也计入未确认，需核对配对数。
+这是同一路径的频次，不能推断总体失效概率。摩擦锚点的有符号变化包含
+开离重置，只作棘变线索。仅最后一轮可展期和触发，原期限记录保留。

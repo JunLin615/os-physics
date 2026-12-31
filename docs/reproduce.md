@@ -2313,3 +2313,39 @@ still describes the original experiment before observations.
 按通道单位输入 observed，缺项或 null 假定与装配无关。按每个工况的
 独立高斯读出噪声和共用高斯标定误差积分。检查马氏距离，离散候选可能
 全部不适用。两方案共享抽样参数才可解释 conditional。选点排名仍用先验。
+
+### Thresholded exposure / 曝光删失
+
+```sh
+os-physics --run-example workflow/sensor_censor --fields steps/choose/fields/selection/conditioning,steps/choose/fields/comparison/effects
+```
+
+Use one event such as `"leak":{"above":1.5e-8}` or
+`"current":{"below":0.001}` in selection.observed, in channel units.
+Provide numeric predictions in every draw, even for a lost spot. Use
+missed energy or integrated charge when the angle is unavailable.
+The event describes a noisy scalar threshold report. Include it only
+when the detection mechanism supports that model. Other channels may
+be exact reports or absent. The squared Mahalanobis distance uses only
+numeric reports. Given those reports and shared calibration, censored.log_probability
+is the log Gaussian tail per draw, included once in the posterior.
+Prior channel rankings still assume uncensored analog acquisition.
+
+A synthetic 1 mW core and 10 nW satellite illuminate passive planes.
+The satellite grazes the near edge. Integrating linearly interpolated
+power and current moments from 1 to 3 s gives 20, 10, 10 and 10 nJ missed
+at the near plane. A separate leak monitor reports above 15 nJ with
+2 nJ Gaussian noise. For a 4 µrad first-axis exposure limit the estimated
+risk falls from 75% to 1.84% after this report. Moving the satellite
+200 nm inward gives no exceedance among the four draws. The crossing
+time is unresolved between snapshots. These are synthetic conditional
+risks, sensitive to edge position and time sampling.
+
+在 selection.observed 可给一个 above 或 below 事件，单位同通道。
+所有工况都要提供数值预测，失光时可选漏光能量或电荷，勿把缺失角填零。
+马氏距离仅计数值报告。给定这些报告并考虑共用标定后，各工况阈值事件
+对数概率见 censored.log_probability。先验排名仍假设能读出连续值。
+合成双光点在 1 至 3 秒曝光，按采样间线性插值积功率和电流矩。独立漏光计
+噪声标准差 2 nJ，报告超过 15 nJ。首轴曝光角超过 4 微弧度的概率从
+75% 降至 1.84%，将弱光点向内移 200 nm 后四案均未超限。未解析步内
+越边时刻，结果受边缘定位和采样影响，无实测依据。

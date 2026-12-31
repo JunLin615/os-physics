@@ -150,6 +150,10 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                           for name in coupling.beams if "blade_J" in ledger[0]["projections"][name]}
                 if blades:
                     totals["blade_J"] = blades
+                    secondary = {name: fsum(step["projections"][name]["secondary_J"] for step in ledger)
+                                 for name in blades if "secondary_J" in ledger[0]["projections"][name]}
+                    if secondary:
+                        totals["secondary_J"] = secondary
             report["pulse_heat"] = totals
     if not report["linearizable"] or count is None:
         return report
