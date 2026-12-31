@@ -180,6 +180,7 @@ def _recover_shear(xy, upper, lower, seat, stages, rate, time, turns, travel):
         center = _center(turns[upper])-travel.get(upper,[0.,0.])
         xy = (xy-center) @ _spin(-turns[upper]["yaw"])
     traction = np.zeros_like(xy)
+    undecayed = np.zeros_like(xy)
     missing = np.ones(len(xy),bool)
     recovered = np.zeros(len(xy),bool)
     for age,stage in enumerate(reversed(stages)):
@@ -207,8 +208,9 @@ def _recover_shear(xy, upper, lower, seat, stages, rate, time, turns, travel):
         if age:
             hit = (source>=0) & active[source]
             recovered[indices[hit]] = True
+            undecayed[indices[hit]] = values[hit]
             traction[indices[hit]] = values[hit]*np.exp(-rate*(time-summary["time_s"]))
-    return traction,recovered
+    return traction,recovered,undecayed
 
 
 def _carry(case, names, travel, previous, charts, project_shear, entry, trace_normal, turns,
@@ -297,11 +299,18 @@ def _carry(case, names, travel, previous, charts, project_shear, entry, trace_no
             anchors[ids[keep], :2] = values[keep]-delta[keep]
         if previous and memory is not None:
             stages, rate, time = memory
-            traction, restored = _recover_shear(
+            traction, restored, undecayed = _recover_shear(
                 xy-travel.get(b,[0.,0.]), b, a, j, stages, rate, time, turns, travel)
             restored &= ~keep
             anchors[ids[restored],:2] += traction[restored]/case["patches"][j]["kt_Pa_m"]
-            audit["reentered_m2"] = float(weights[ids[restored]].sum())
+            area = weights[ids[restored]]
+            audit["reentered_m2"] = float(area.sum())
+            # Compare both energies on the same returning quadrature area.
+            factor = area/(2*case["patches"][j]["kt_Pa_m"])
+            before = float(factor @ np.sum(undecayed[restored]**2,axis=1))
+            after = float(factor @ np.sum(traction[restored]**2,axis=1))
+            audit.update(reentry_initial_J=before, reentry_stored_J=after,
+                         reentry_relaxation_J=before-after)
         if previous and trace_normal:
             residence[ids] = fraction
             old_jump[ids, :2] -= delta
@@ -983,7 +992,7 @@ def worn_case(stage, duration_s, *, refine=False, coverage_rtol=1e-8):
 
 
 def worn_path(stage, *, times_s, stages, travel_m=None, reentry_rate_per_s=None,
-              coverage_rtol=1e-8):
-    """Recede once, refine both seat surfaces and resume with new loads and xy shifts."""
+              coverage_rtol=1e-8, yaw_rad=None, refine_edges=False):
+    """Recede once, refine both seat surfaces and resume with new loads, shifts and turns."""
     from ._wear_path import resume
-    return resume(stage, times_s, stages, travel_m, reentry_rate_per_s, coverage_rtol)
+    return resume(stage, times_s, stages, travel_m, reentry_rate_per_s, coverage_rtol, yaw_rad, refine_edges)
