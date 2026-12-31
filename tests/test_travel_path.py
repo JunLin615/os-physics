@@ -70,3 +70,32 @@ class TravelPath(unittest.TestCase):
         self.assertAlmostEqual(p["retained_N"][0], -16.)
         np.testing.assert_allclose(p["error_first_Nm"], 0., atol=1e-14)
         self.assertAlmostEqual(row["seats"][1]["slip_work_J"], .16)
+
+    def test_entry_work(self):
+        job = crossing()
+        job.update(trace_entry=True, travel_substeps=None,
+                   travel_m=[{"cap":[-.04,0]}, {"cap":[-.02,0]}])
+        out = layer_contact.solve(**job)
+        row = out["summary"][-1]
+        history = row["friction_history"][1]
+        self.assertAlmostEqual(history["entered_m2"], .0008)
+        self.assertEqual(history["carried_m2"], 0.)
+        work = .0008*2e4*(.01-2e4/1e11)
+        self.assertAlmostEqual(row["seats"][1]["slip_work_J"], work)
+        last = out["stages"][-1]
+        self.assertAlmostEqual(4*sum(last["result"]["history"][0]["friction_nodal_W"]), work)
+        for field in last["material_work_J"].values():
+            self.assertAlmostEqual(sum(field), work)
+        with self.assertRaisesRegex(ValueError, "trace_entry"):
+            layer_contact.solve(**job, project_shear=True)
+
+    def test_last_entry(self):
+        footprint = dict(origin_m=[0.,0.], size_m=[1.,1.], holes=[[[.25,.25],[.75,.75]]])
+        for sign in (-1,1):
+            xy = np.array([[.9,.9],[.9,.1],[.9,.25]])
+            if sign < 0:
+                xy = 1-xy
+            np.testing.assert_allclose(layer_contact._residence(xy, [sign*.8,0], footprint),
+                                       [1,1,1])
+            np.testing.assert_allclose(layer_contact._residence(xy[:1], [sign*.8]*2, footprint),
+                                       [.15/.8])

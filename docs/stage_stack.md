@@ -768,3 +768,19 @@ kinetic_N/√2 反向阻滑，另一轴仍可在静力圆剩余弦长内保持�
 方向性模型使用固定额定力，与垫正压力无关。brake_pairs 报实验台坐标
 合力、静力额度占比和联合锁止状态。耗散仍按各 brakes 分列。合成对照
 额定 5 N 时可同时承受 3 N、4 N，第二轴增至 4.5 N 时该轴释放。
+
+### Winding storage / 绕组储热
+
+Set `motor.winding = {"capacity_J_K": 0.001, "conductance_W_K": 1.0}`
+to route all copper and idle heat into a separate lump per drive, starting at
+thermal.initial_K. Resistance follows winding_K while the encoder follows
+the stage. Positive to_stage_W heats the stage, zero conductance isolates
+the coil. stored_J is stage storage alone. The balance also subtracts each
+servo's winding_stored_J, retained on restart. Resolve the fastest thermal
+time scale with the motion integrator. Without winding the shared model applies.
+
+每个电机可按上例单设绕组热容和到平台的热导，初温与平台相同。铜损与
+待机热先进入绕组，电阻随绕组温度变化，编码器仍随平台温度变化。
+to_stage_W 为正表示平台吸热，零热导表示隔热。stored_J 仅为平台储热，
+热平衡另计各绕组 winding_stored_J，支持续算。时间步应分辨最快热过程。
+省略 winding 沿用共温模型。
