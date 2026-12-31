@@ -59,3 +59,49 @@ class Projection(unittest.TestCase):
         self.assertGreater(pairs[1]["tension_Pa"], 0)
         self.assertGreater(pairs[1]["shear_excess_Pa"], 0)
         self.assertGreaterEqual(min(new["history"][0]["pressure_Pa"]), 0)
+
+
+class Coulomb(unittest.TestCase):
+    def test_symmetric(self):
+        from os_physics._face_projection import constrain
+        # With zero net shear and torque, a radial shear pattern clips symmetrically.
+        x = np.array([[1,0,0], [0,1,0], [-1,0,0], [0,-1,0]], float)
+        area = np.full(4, .25)
+        data = np.column_stack((3*x, np.full(4, 2.), 2*x))
+        report = constrain(x, area, np.array([0.,0.,1.]), data, .5, 2.)
+        np.testing.assert_allclose(data[:, 3], 2.)
+        np.testing.assert_allclose(data[:, 4:], x, atol=1e-12)
+        np.testing.assert_allclose(data[:, :3], 2.5*x, atol=1e-12)
+        self.assertAlmostEqual(report["shear_correction_J"], -.75)
+
+    def test_unresolved(self):
+        from os_physics._face_projection import constrain
+        # A nonzero net shear is impossible without friction.
+        with self.assertRaisesRegex(ValueError, "unresolved Coulomb"):
+            constrain(np.eye(3) * [1,1,0], np.ones(3), np.array([0.,0.,1.]),
+                      np.tile([0.,0.,0.,1.,1.,0.,0.], (3,1)), 0., 2.)
+
+    def test_bench(self):
+        from os_physics import remesh
+        case = examples.load("analysis/remesh_contact")
+        case["transfer"] = "coulomb"
+        result = remesh.solve(**case)
+        old, new = [result["fields"][k]["result"] for k in ("reference", "rebuilt")]
+        transfer = new["contact_transfer"]
+        self.assertGreaterEqual(min(transfer["pressure_Pa"]), 0)
+        for i, pair in enumerate(transfer["pairs"]):
+            choice = np.array(new["patch_index"]) == i
+            cap = case["reference"]["pairs"][i]["mu"]*np.array(transfer["pressure_Pa"])[choice]
+            shear = np.array(transfer["shear_Pa"])[choice]
+            np.testing.assert_array_less(np.linalg.norm(shear, axis=1), cap+1e-10)
+            np.testing.assert_allclose(pair["after_N"], pair["before_N"], atol=1e-12)
+            np.testing.assert_allclose(pair["after_Nm"], pair["before_Nm"], atol=1e-14)
+            self.assertAlmostEqual(pair["coulomb"]["shear_before_J"],
+                                   old["history"][-1]["resultants"][i]["shear_elastic_J"], places=17)
+
+    def test_infeasible_coarsening(self):
+        from os_physics import remesh
+        case = examples.load("analysis/remesh_contact")
+        # Hot-seat pressure center x = 8.667 mm exceeds the last sample at 8.5 mm.
+        with self.assertRaisesRegex(ValueError, "pressure center outside"):
+            remesh.solve(case["rebuilt"], case["reference"], transfer="coulomb", solve_fields=True)

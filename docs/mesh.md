@@ -5474,3 +5474,42 @@ which enforces contact again and may change both force and moment.
 开离附近可能出现拉应力或超库仑限的切应力，查看 tension_Pa 和
 shear_excess_Pa。投影牵引仅用于诊断。重平衡继承摩擦锚点和累计滑功，
 重新施加接触律，合力和力矩可变。
+
+### Compressive transfer / 受压与摩擦约束
+
+```python
+from os_physics import examples, remesh
+case = examples.load("analysis/remesh_contact")
+case["transfer"] = "coulomb"
+r = remesh.solve(**case)
+print(r["fields"]["rebuilt"]["result"]["contact_transfer"]["pairs"][1])
+```
+
+The optional coulomb mode adjusts the signed projection with the smallest
+area-weighted squared traction change that retains each pair's force and
+moment while enforcing compression and the Coulomb disk at every sample.
+Six dual variables shift traction by a uniform vector plus a rotation
+field before projection onto each cone. The solver checks the normalized
+force and moment residual against 1e-10 using total area, its square root
+and peak projected traction. A pressure center beyond the target sample
+bounds is infeasible. Other unresolved solves need a different mesh or
+signed projection. Swapping the two example meshes gives a hot seat
+center at x = 8.667 mm beyond the last coarse sample at 8.5 mm.
+
+tension_Pa and shear_excess_Pa describe the uncorrected projection.
+Adjust anchors by the shear correction divided by tangential stiffness
+to keep the projected relative tangential motion. Inspect coulomb for
+peak correction, original and final shear storage, and the energy change
+from the cone correction alone. Remapping energy changes are separate
+from slip heating. Re-equilibration can still change the loads.
+
+coulomb 模式在有符号投影后逐点施加非负压力和库仑圆盘约束，保持每对
+合力和力矩，最小化按面积加权的牵引平方改变量。以六个对偶变量叠加
+平移和转动场，再逐点投影到摩擦锥。按总面积、其平方根及原投影牵引峰值
+归一化，检查合力与矩残差不超过 1e−10。若压力中心超过目标积分点范围，
+受压解不可行。如对调上例两网格，热端压力中心 x 为 8.667 毫米，粗网格
+积分点最远仅 8.5 毫米。其他未解情况可换网或单独检查有符号投影。
+
+拉应力和超限量仍指修正前。锚点增加切应力修正值除以切向刚度，保留投影
+切向相对位移。coulomb 列出修正峰值、原网与新网切向储能以及单独施加锥
+约束的能量变化。搬移能量差不计入滑动发热，重平衡后载荷仍可变。
