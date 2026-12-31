@@ -379,6 +379,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     servos = {}
     motors = {}
+    windings = {}
     raw = motion.get("servos", {})
     if not isinstance(raw, dict):
         raise ValueError("provide named servos")
@@ -403,12 +404,20 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             if "thermal" not in motion:
                 raise ValueError("motor needs thermal")
             motor = spec["motor"]
-            _spec(motor, {"force_N_A", "resistance_ohm"}, {"alpha_K_inv", "idle_W"}, "motor")
+            _spec(motor, {"force_N_A", "resistance_ohm"}, {"alpha_K_inv", "idle_W", "winding"}, "motor")
             constant, resistance, alpha, idle = (
                 float(_numbers(motor.get(f, 0.), (), f))
                 for f in ("force_N_A", "resistance_ohm", "alpha_K_inv", "idle_W"))
             if min(constant, resistance) <= 0 or idle < 0:
                 raise ValueError("motor needs positive force_N_A and resistance_ohm, nonnegative idle_W")
+            if "winding" in motor:
+                node = motor["winding"]
+                _spec(node, {"capacity_J_K", "conductance_W_K"}, set(), "winding")
+                cap = float(_numbers(node["capacity_J_K"], (), "capacity_J_K"))
+                link = float(_numbers(node["conductance_W_K"], (), "conductance_W_K"))
+                if cap <= 0 or link < 0:
+                    raise ValueError("winding needs positive capacity and nonnegative conductance")
+                windings[key] = len(windings), cap, link
             motors[key] = len(motors), constant, resistance, alpha, idle
         servos[key] = i, jac, kp, kd, limit, trim, bias
 
@@ -459,7 +468,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         return sorted(cuts.items()), ticks
 
     def temperature_change(y):
-        if baths:
+        if baths or windings:
             return y[storage]/capacity
         # Insulated: friction integrals duplicate a subset of pad loss.
         heat = sum(y[2*size:heat_end]) + sum(y[wall_start:storage]) + sum(y[-2-brake_count:-2])
@@ -549,7 +558,15 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             if key in motors:
                 index, constant, resistance, alpha, idle = motors[key]
                 current = applied/constant
-                winding = resistance*(1+alpha*temperature_change(state))
+                rise = temperature_change(state)
+                if key in windings:
+                    node, cap, link = windings[key]
+                    stored = state[motor_end+node]
+                    flow = link*(stored/cap-rise)
+                    rise = stored/cap
+                    control[key].update(winding_K=float(initial+rise), winding_stored_J=float(stored),
+                                        to_stage_W=float(flow))
+                winding = resistance*(1+alpha*rise)
                 if winding <= 0:
                     raise ValueError("motor resistance out of range, check alpha_K_inv and temperature")
                 control[key].update(current_A=float(current), resistance_ohm=float(winding),
@@ -595,10 +612,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     heat_index = {a: heat_end+b for b, a in enumerate([*sliding, *locks])}
     wall_start = heat_end+len(heat_index)
     storage = wall_start+len(walls)
-    servo_start = storage+len(baths)+int(bool(baths))
+    servo_start = storage+len(baths)+int(bool(baths or windings))
     motor_start = servo_start+len(servos)
     motor_end = motor_start+len(motors)
-    state = np.zeros(motor_end+2+brake_count)
+    state = np.zeros(motor_end+len(windings)+2+brake_count)
 
     def exchange(y):
         temperature = initial + y[storage]/capacity
@@ -729,12 +746,13 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             if motors:
                 row["motor_loss_J"] = float(sum(state[motor_start:motor_end]))
                 generated += row["motor_loss_J"]
-            stored = float(state[storage]) if baths else generated
+            stored = float(state[storage]) if baths or windings else generated
             row["temperature_K"] = initial + stored/capacity
-            if baths:
+            if baths or windings:
+                coil_energy = sum(state[motor_end:motor_end+len(windings)])
                 rejected = {k: float(state[storage+1+i]) for i, k in enumerate(baths)}
                 row.update(bath_out_W=exchange(state), bath_out_J=rejected, stored_J=stored,
-                           thermal_imbalance_J=generated-stored-sum(rejected.values()))
+                           thermal_imbalance_J=float(generated-stored-coil_energy-sum(rejected.values())))
         if sight is not None:
             a, b = sight
             chord = p[b]-p[a]
@@ -761,14 +779,17 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             heat.extend(w["loss_W"] for w in contacts.values())
             brake_heat = [info[k]["loss_W"] for k in labels[:brake_count]]
             motor_heat = [control[k]["loss_W"] for k in motors]
-            if baths:
+            coil_power = [control[k]["loss_W"]-control[k]["to_stage_W"] for k in windings]
+            if baths or windings:
                 # Pad loss already includes the friction channels.
                 power = sum(loss) + sum(w["loss_W"] for w in contacts.values())
-                power += sum(brake_heat) + sum(motor_heat)
+                power += sum(brake_heat) + sum(control[k].get("to_stage_W", control[k]["loss_W"])
+                                               for k in motors)
                 out = list(exchange(y).values())
                 heat.extend([power-sum(out), *out])
             heat.extend(item["power_W"] for item in control.values())
             heat.extend(motor_heat)
+            heat.extend(coil_power)
             heat.extend(brake_heat)
             return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
 

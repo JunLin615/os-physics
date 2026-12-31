@@ -195,3 +195,31 @@ class StageServo(unittest.TestCase):
         motion["controller"]["delay_steps"] = -1
         with self.assertRaisesRegex(ValueError, "delay_steps"):
             solve(job)
+
+    def test_winding(self):
+        job = carriage()
+        motion = job["motion"]
+        servo = motion["servos"]["x"]
+        coil = dict(capacity_J_K=.001, conductance_W_K=1.)
+        servo.update(limit_N=4., motor=dict(force_N_A=2., resistance_ohm=1., winding=coil))
+        motion.update(brake=dict(stage="X", point_m=servo["point_m"], static_N=7., kinetic_N=1.),
+                      thermal=dict(initial_K=300., capacity_J_K=.001))
+        result = solve(job)["motion"]
+        for row in result["samples"]:
+            # Equal capacities, 4 W into the winding, 1 W/K to the stage.
+            t = row["time_s"]
+            half_gap = -np.expm1(-2000*t)
+            self.assertAlmostEqual(row["temperature_K"], 300+2000*t-half_gap, places=10)
+            self.assertAlmostEqual(row["servos"]["x"]["winding_K"], 300+2000*t+half_gap, places=10)
+            self.assertLess(abs(row["thermal_imbalance_J"]), 1e-15)
+        motion.update(times_s=[.001, .00125, .002], restart=json.loads(json.dumps(result["restart"])))
+        self.assertEqual(solve(job)["motion"]["samples"][0], result["samples"][-1])
+        del motion["restart"]
+        coil.update(conductance_W_K=0.)
+        servo["motor"]["alpha_K_inv"] = .004
+        end = solve(job)["motion"]["samples"][-1]
+        self.assertEqual(end["temperature_K"], 300.)
+        self.assertAlmostEqual(end["servos"]["x"]["resistance_ohm"], np.exp(.016))
+        coil.update(capacity_J_K=0.)
+        with self.assertRaisesRegex(ValueError, "winding"):
+            solve(job)
