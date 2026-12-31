@@ -125,3 +125,33 @@ class WearPath(unittest.TestCase):
         self.assertAlmostEqual(a["away_J"], .002*away, places=16)
         self.assertAlmostEqual(b["returned_J"], .002*away, places=16)
         self.assertEqual(b["cumulative_relaxation_J"], 0.)
+
+    def test_restart_off_seat(self):
+        job = examples.load("analysis/wear_study")["seed"]
+        rate = float(np.log(2)/2)
+        job.update(allow_detach=True, reentry_rate_per_s=rate,
+                   travel_m=[{}, dict(cap=[.08, 0])], stages=[move(1e-5)]*2,
+                   wear_m3_J=dict(upper=0., lower=0.))
+        job["thermal"]["times_s"] = [0, 1, 2]
+        saved = json.loads(json.dumps(layer_contact.solve(**job)["stages"][-1]))
+        # Return with a common quarter turn and a refined surface. The second
+        # interval of decay acts on shear already reduced in the archive.
+        angle = float(np.pi/2)
+        turn = {name:angle for name in ("base","pad","cap")}
+        rotated = move(0.)
+        for m in rotated["moves"]:
+            m["translation_m"][1] = 1e-5
+        opts = dict(times_s=[0,1], stages=[rotated], yaw_rad=[turn],
+                    travel_m=[dict(cap=[-.08,0])], refine_edges=True, reentry_rate_per_s=rate)
+        step, = layer_contact.worn_path(saved, **opts)["stages"]
+        summary, = step["summary"]
+        seat = summary["seats"][1]
+        np.testing.assert_allclose(seat["force_N"][:2], [0.,-16.], atol=1e-8)
+        self.assertAlmostEqual(seat["slip_work_J"], 0., places=12)
+        domain = summary["friction_history"][1]["domain"]
+        self.assertAlmostEqual(domain["prior_away_J"], 1.6e-6, places=14)
+        self.assertAlmostEqual(domain["returned_J"], .8e-6, places=14)
+        self.assertAlmostEqual(domain["cumulative_relaxation_J"], 2.4e-6, places=14)
+        saved["wear_bindings"]["off_seat"][1]["kt_Pa_m"] *= 2
+        with self.assertRaisesRegex(ValueError, "stiffness changed"):
+            layer_contact.worn_path(saved, **opts)

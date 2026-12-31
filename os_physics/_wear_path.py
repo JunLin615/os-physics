@@ -146,8 +146,13 @@ def resume(stage, times, stages, travel, rate, tolerance, yaw, refine_edges):
     history = [dict(result=previous, summary=[dict(time_s=0., travel_m={}, yaw_rad=saved)])]
     if rate is not None:
         from ._wear_domain import Domain, update
-        domains = [Domain(previous, j, bindings["footprints"][upper], patch["kt_Pa_m"], 0.)
+        domains = [Domain(previous, j, bindings["footprints"][upper], bindings["footprints"][names[j]],
+                          patch["kt_Pa_m"], 0.)
                    for j, (upper, patch) in enumerate(zip(names[1:], template["patches"]))]
+        if "off_seat" in bindings:
+            for domain, snapshot in zip(domains, bindings["off_seat"], strict=True):
+                domain.restore(snapshot)
+            history[0]["restart_bindings"] = bindings
     for i,(loads, shifts) in enumerate(zip(stages,travel)):
         if not isinstance(shifts,dict) or set(shifts)-set(names):
             raise ValueError("key travel_m by layer name")

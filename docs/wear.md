@@ -154,8 +154,8 @@ at zero here. Cumulative seat work retains the old total.
 
 Optional travel_m gives one absolute xy offset map per interval **relative
 to the saved placement**. Unlisted layers return to that placement. By default hold yaw
-fixed. reentry_rate_per_s reuses sampled history starting at the supplied
-stage only. Refine the input clock to resolve crossings. Endpoint friction,
+fixed. reentry_rate_per_s reuses sampled history and any saved off-seat
+regions. Refine the input clock to resolve crossings. Endpoint friction,
 fixed recession throughout, constant heat capacities, fixture temperatures
 only for baths, no cavities or coolant streams. The default subdivision leaves
 original edges intact and does not establish mesh convergence.
@@ -166,7 +166,7 @@ original edges intact and does not establish mesh convergence.
 载荷，自定面权重须更新。恢复定温后与投影热量的差值含舍入误差，见
 metadata.restart_adjustment_J。逐座查重平衡前保留区剪力合力与一阶矩。
 材料功只累计续算增量，座账延续旧累计功。可给相对存档位置的逐步绝对
-平移，未列层回存档位置，默认保持原转角。重入回查始于存档步。端点模型须
+平移，未列层回存档位置，默认保持原转角。重入可恢复已存场外历史。端点模型须
 自行细化时钟，续算内不再退移，限常热容和夹具定温，不接腔体或冷却流。
 默认原边未细分，不能据此认定网格收敛。上例为合成弹性导向，移开后上座
 法向力为零，压回约 69.47 N。test_wear_path 另核对双侧不同剖分的
@@ -222,7 +222,7 @@ print(r["summary"][0]["friction_history"][1]["domain"])
 
 Both layer_contact.solve and worn_path populate domain per seat when
 reentry_rate_per_s is given. Initialize at the first accepted stage or the
-supplied restart stage. Earlier uncovered history is unavailable. Track
+supplied restart stage. Earlier uncovered history needs the saved regions below. Track
 the median cells of previously compressed upper material in its own frame.
 Subtract the current lower footprint, retaining cells over holes. Covered
 but unloaded regions clear memory. away_m2 counts remembered area including
@@ -247,3 +247,27 @@ sampling differences can persist (#2597). Long paths can fragment polygons.
 这里只核场外收支，不含保持接触区投影及外力功。长历程可能产生细片，须查
 步长和空间分辨率。上例合成方片转 45°，离场 274.5166 mm²，初储能
 0.549033 µJ，半秒后仍在场外 0.333005 µJ，松弛损失 0.216028 µJ。
+
+### Restart during separation / 离场期间存档
+
+Set reentry_rate_per_s on both the travelling wear seed and the continuation.
+Save a complete seed stage as JSON, including wear_bindings.off_seat.
+Each polygon uses metres in upper material axes relative to the footprint
+center. Its remaining shear uses lower material axes in Pa. Preserve ordering,
+fixtures and stiffness. The new rate applies from restart time zero. A more
+recent geometric visit supersedes the saved polygon even if unloaded.
+reentry_initial_J on an archived return uses the already relaxed shear at
+restart. domain.cumulative_relaxation_J includes losses before restart.
+Older stages without off_seat start with no outside memory. Omitting the
+continuation rate resets off-seat memory. This supports one restart from
+the original travelling stack into worn_path. It does not enable recursive
+recession or eliminate quadrature error at polygon boundaries.
+
+在行程磨损输入与续算中均设 reentry_rate_per_s，保存原行程完整步及
+wear_bindings.off_seat。多边形按上体材料轴、相对中心给米坐标，已衰减
+剪力按下体材料轴给帕。保持座序、夹具和刚度，续算速率从新零时刻生效。
+较新覆盖优先，即使已卸载。重入初储能采用存档时已衰减剪力，累计松弛
+包含之前损失。无此字段的旧档或续算未给速率时无场外记忆。限原行程至
+worn_path 一次重建，仍有边界采样差。test_restart_off_seat 用合成零磨损
+隔离续算影响，离场一秒后存档，再经一秒重入，网格分边且共同转过 90°，
+剪力从 −32 N 沿 x 变为 −16 N 沿 y，累计松弛损失 2.4 µJ。
