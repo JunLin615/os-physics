@@ -183,6 +183,74 @@ def compare_registered(left, right, *, location, limit=8):
     return dict(report, right_indices=mapping, location=location, name=left["name"], unit=left["unit"])
 
 
+def transfer_cells(source, target, *, location, coverage_rtol=1e-8):
+    """Integrate source P0/P1 fields over arbitrary straight target tetrahedra."""
+    from .voxel import _integrate
+    from ._remap import _cells
+
+    mesh = source["mesh"]
+    if not mesh["frame"] or mesh["frame"] != target["frame"]:
+        raise ValueError("use a common mesh frame")
+    if location not in ("nodes", "cells") or not 0 <= coverage_rtol < 1:
+        raise ValueError("use nodes or cells and coverage_rtol in [0,1)")
+    for obj in (mesh, target):
+        register(obj, obj)
+    src, left, dv = _cells(mesh)
+    dst, right, volume = _cells(target)
+    if min(dv.min(), volume.min()) <= 0:
+        raise ValueError("degenerate tetrahedron")
+    values = np.asarray(source["values"])
+    count = len(src) if location == "cells" else len(mesh["nodes_m"])
+    if (values.dtype.kind not in "iuf" or not values.size or len(values.shape) < 1
+            or len(values) != count or not np.isfinite(values).all()):
+        raise ValueError("one finite scalar or array per source entity")
+    data = values.astype(float).reshape(count, -1)
+    means = data if location == "cells" else data[src].mean(axis=1)
+    lo, hi = left.min(axis=1), left.max(axis=1)
+    covered = np.zeros(len(src))
+    mapped = np.zeros((len(dst), data.shape[1]))
+    received = np.zeros(len(dst))
+    for j, tet in enumerate(right):
+        low, high = tet.min(axis=0), tet.max(axis=0)
+        center, span = (low+high)/2, high-low
+
+        def planes(points):
+            return np.linalg.inv(np.column_stack(((points-center)/span, np.ones(4)))).T
+
+        face = planes(tet)
+        for i in np.flatnonzero(((hi >= low) & (lo <= high)).all(axis=1)):
+            basis = planes(left[i])
+            v, moment = _integrate([face, basis])
+            if not v:
+                continue
+            weight = v*np.prod(span)
+            covered[i] += weight
+            received[j] += weight
+            if location == "nodes":
+                mapped[j] += np.prod(span)*(np.r_[moment, v] @ basis.T @ data[src[i]])
+            else:
+                mapped[j] += weight*data[i]
+
+    outgoing, incoming = covered/dv, received/volume
+    if max(outgoing.max(), incoming.max()) > 1+coverage_rtol:
+        raise ValueError("excess coverage, check overlapping cells or geometry scale")
+    missing = np.flatnonzero(abs(incoming-1) > coverage_rtol).tolist()
+    unused = np.flatnonzero(abs(outgoing-1) > coverage_rtol).tolist()
+
+    def restore(row):
+        return row.reshape(values.shape[1:]).tolist()
+
+    # Keep partial integrals for auditing, never invent values for holes.
+    averages = [restore(row/v) if abs(f-1) <= coverage_rtol else None
+                for row, v, f in zip(mapped, volume, incoming)]
+    total, sent = dv @ means, mapped.sum(axis=0)
+    return dict(mesh=target, name=source["name"], unit=source["unit"], location="cells",
+                values=averages, source_fraction=outgoing.tolist(), target_fraction=incoming.tolist(),
+                incomplete_target=missing, incomplete_source=unused,
+                source_integral=restore(total), overlap_integral=restore(sent),
+                unmapped_integral=restore(total-sent), overlap_by_cell=list(map(restore, mapped)))
+
+
 def compare_json(left, right, *, limit=8):
     """Locate exact differences in two decoded JSON trees with typed path components."""
     import math
@@ -475,6 +543,7 @@ def main():
     select.add_argument("--create", type=Path, help="JSON case, optional analysis and write options")
     select.add_argument("--field")
     select.add_argument("--compare", type=Path)
+    select.add_argument("--transfer-cells", type=Path, help="target mesh JSON for a source field JSON")
     select.add_argument("--compare-json", type=Path, help="compare two complete JSON files")
     parser.add_argument("--limit", type=int, default=8, help="examples per JSON difference category")
     select.add_argument("--blocks", help="field name for JSON lines")
@@ -495,7 +564,11 @@ def main():
             print(json.dumps(dict(field=args.blocks, frame=info["frame"], start=i,
                                   spec=info["fields"][args.blocks], rows=rows.tolist()), allow_nan=False))
         return
-    if args.compare_json:
+    if args.transfer_cells:
+        source = project.loads(args.directory.read_text(encoding="utf8"))
+        target = project.loads(args.transfer_cells.read_text(encoding="utf8"))
+        output = transfer_cells(source, target, location=source["location"])
+    elif args.compare_json:
         output = compare_json(project.loads(args.directory.read_text(encoding="utf8")),
                               project.loads(args.compare_json.read_text(encoding="utf8")),
                               limit=args.limit)
