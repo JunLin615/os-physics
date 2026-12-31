@@ -890,3 +890,71 @@ def absorber_flux(stage, port, *, nodes_m, faces, origin_m):
     if np.any(abs(covered[pixels>0]-1)>1e-9):
         raise ValueError("require full single coverage of absorbing pixels")
     return fluxes
+
+
+def solid_stop(stage, port, *, nodes_m, faces, absorptance, origin_m, frame,
+               max_hits, samples=1, displacement_m=None):
+    """Terminate a +z grid port on opaque triangles and return P2 reference fluxes."""
+    from ._retrace import reflection
+
+    xyz = _xyz(nodes_m,"nodes_m")
+    moved = xyz if displacement_m is None else xyz+_xyz(displacement_m,"displacement_m")
+    if displacement_m is not None and len(displacement_m)!=len(xyz):
+        raise ValueError("align displacement_m with nodes_m")
+    tri = np.asarray(faces)
+    a = np.asarray(absorptance,float)
+    origin = np.asarray(origin_m,float)
+    pitch = np.asarray(stage["pitch_m"],float)
+    pixels = np.asarray(stage["pixel_W"],float)
+    if (not isinstance(frame,str) or not frame.strip() or
+            type(samples) is not int or samples<1 or type(max_hits) is not int or max_hits<1
+            or tri.ndim!=2 or tri.shape[1]!=3 or tri.dtype.kind not in "iu" or not len(tri)
+            or tri.min()<0 or tri.max()>=len(xyz) or a.shape!=(len(tri),)
+            or not np.isfinite(a).all() or min(a)<0 or max(a)>1
+            or origin.shape!=(3,) or not np.isfinite(origin).all()
+            or pitch.shape!=(2,) or not np.isfinite(pitch).all() or min(pitch)<=0
+            or pixels.ndim!=3 or type(port) is not int or not 0<=port<len(pixels)
+            or not np.isfinite(pixels).all() or np.any(pixels<0)):
+        raise ValueError("check grid, frame, triangles, per-face absorptance and ray counts")
+    u,v,w = xyz[tri].transpose(1,0,2)
+    area = np.linalg.norm(np.cross(v-u,w-u),axis=1)/2
+    if min(area)<=0 or len(np.unique(np.sort(tri,axis=1),axis=0))!=len(tri):
+        raise ValueError("give distinct nondegenerate reference triangles")
+    ids = np.arange(len(tri))
+    heat = np.zeros(len(tri))
+    escaped = unresolved = 0.
+    paths = []
+    for y,x in np.argwhere(pixels[port]>0):
+        for j,i in np.ndindex(samples,samples):
+            point = origin+np.r_[pitch*[x+(i+.5)/samples,y+(j+.5)/samples],0.]
+            direction = np.array([0.,0.,1.])
+            power = float(pixels[port,y,x])/samples**2
+            hits = []
+            active = ids
+            for _ in range(max_hits):
+                hit = _hit(moved,xyz,tri[active],point,direction,np.eye(3)[:2]) if len(active) else {}
+                if hit.get("status")!="hit":
+                    escaped += power
+                    break
+                face = int(active[hit["triangle"]])
+                if hit["distance_m"]<=0:
+                    raise ValueError("ambiguous zero-distance hit, refine or offset grid")
+                absorbed = a[face]*power
+                heat[face] += absorbed
+                power -= absorbed
+                point = np.asarray(hit["point_m"])
+                direction = reflection(moved[tri[face]],direction)
+                hits.append(dict(face=face,point_m=point.tolist(),absorbed_W=float(absorbed),
+                                 reflected_W=float(power),direction=direction.tolist()))
+                if not power:
+                    break
+                active = ids[ids!=face]
+            else:
+                unresolved += power
+            paths.append(dict(pixel_xy=[int(x),int(y)],sample_xy=[i,j],hits=hits))
+    fluxes = [dict(faces=[tri[k].tolist()],inward_W_m2=float(heat[k]/area[k]))
+              for k in np.flatnonzero(heat)]
+    total = float(pixels[port].sum())
+    return dict(source=stage["source"],frame=frame,port=port,incident_W=total,paths=paths,
+                absorbed_W=heat.tolist(),escaped_W=float(escaped),unresolved_W=float(unresolved),
+                balance_error_W=float(total-escaped-unresolved-heat.sum()),fluxes=fluxes)
