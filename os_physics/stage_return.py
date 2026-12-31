@@ -99,7 +99,7 @@ def _coordinates(job, units):
     return scales
 
 
-def solve(*, job, cycles, epsilon, scales=None, full_scales=None):
+def solve(*, job, cycles, epsilon, scales=None, full_scales=None, event_times=False):
     """Perturb each physical initial coordinate once, then carry all state forward."""
     if type(cycles) is not int or cycles < 1 or not 0 < epsilon < np.inf:
         raise ValueError("give positive cycles and epsilon")
@@ -126,15 +126,22 @@ def solve(*, job, cycles, epsilon, scales=None, full_scales=None):
         sample = np.array([[row["values"][f] for f in fields]
                            for row in rows if row["phase"] == count])
         sequence = [[event[0] for event in row["events"]] for row in rows]
-        return sample/units, sequence, count
+        return sample/units, sequence, count, [[t for _,t in row["events"]] for row in rows]
 
-    nominal, order, count = run({},0.)
+    nominal, order, count, times = run({},0.)
+    clocks = [[dict(time_s=t, identity=key, forward_s=[], backward_s=[])
+               for key,t in zip(keys, row)] for keys,row in zip(order,times)]
     matched = np.ones(len(order),bool)
     left, right = [], []
     for path, scale in scales.items():
-        low, minus, _ = run({path:scale},-epsilon)
-        high, plus, _ = run({path:scale},epsilon)
+        low, minus, _, early = run({path:scale},-epsilon)
+        high, plus, _, late = run({path:scale},epsilon)
         matched &= [a==b==c for a,b,c in zip(minus, order, plus, strict=True)]
+        if event_times:
+            for i in np.flatnonzero(np.logical_and.accumulate(matched)):
+                for j, entry in enumerate(clocks[i]):
+                    entry["forward_s"].append(float((late[i][j]-times[i][j])/epsilon))
+                    entry["backward_s"].append(float((times[i][j]-early[i][j])/epsilon))
         left.append((nominal-low)/epsilon)
         right.append((high-nominal)/epsilon)
     history = np.logical_and.accumulate(matched)[count-1::count]
@@ -145,6 +152,9 @@ def solve(*, job, cycles, epsilon, scales=None, full_scales=None):
                    scaled_state=nominal[cycle-1].tolist(),
                    forward=b.tolist(),backward=a.tolist(),
                    directional_split=float(np.linalg.norm(a-b,2)), transition=None)
+        if event_times:
+            row["events"] = [event for clock in clocks[(cycle-1)*count:cycle*count]
+                             for event in clock] if ok else None
         if ok:
             values = np.linalg.eigvals(matrix)
             gain = float(np.linalg.norm(matrix,2))

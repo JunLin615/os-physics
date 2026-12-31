@@ -17,10 +17,10 @@ def solve(*, mass_kg, stiffness_N_m, damping_Ns_m, times_s, force_N, normals,
     """Advance the nominal state and a fixed-clock variation between stop roots."""
     n, m, count = len(mass_kg), len(gaps_m), len(times_s)
     times = _numbers(times_s, (count,), "times_s")
-    if (not n or not m or count < 2 or times[0] != 0 or min(np.diff(times)) <= 0
+    if (not n or count < 2 or times[0] != 0 or min(np.diff(times)) <= 0
             or not 0 < scan_s < np.inf):
-        raise ValueError("give coordinates, stops and an increasing clock from zero with positive scan_s")
-    G = _numbers(normals, (m,n), "normals")
+        raise ValueError("give coordinates and an increasing clock from zero with positive scan_s")
+    G = _numbers(normals, (m,n), "normals") if m else _numbers(normals, (0,), "normals").reshape(0,n)
     if np.any(np.linalg.norm(G, axis=1) == 0):
         raise ValueError("nonzero stop rows required")
     seeds = dict(direction)
@@ -54,7 +54,7 @@ def solve(*, mass_kg, stiffness_N_m, damping_Ns_m, times_s, force_N, normals,
     if seeds or not direction:
         raise ValueError("give a nonempty direction on mechanical data with fixed clock and normals")
     if (not np.array_equal(M,M.T) or not np.array_equal(dM,dM.T)
-            or min(np.linalg.eigvalsh(M)) <= 0 or min(k) < 0 or restitution is None and min(k) == 0):
+            or min(np.linalg.eigvalsh(M)) <= 0 or np.any(k < 0) or restitution is None and np.any(k == 0)):
         raise ValueError("require symmetric positive definite mass and positive penalty stiffness")
 
     y, dy = np.r_[q,v,1.], np.r_[dq,dv,0.]
@@ -104,7 +104,7 @@ def solve(*, mass_kg, stiffness_N_m, damping_Ns_m, times_s, force_N, normals,
                 return np.flatnonzero(~safe).tolist()
 
             left, hit = 0., None
-            while left < end-t:
+            while m and left < end-t:
                 right = min(end-t, left+scan_s)
                 if not left < right:
                     raise ValueError("scan clock unresolved")
