@@ -721,6 +721,33 @@ class CoherentPorts(unittest.TestCase):
                 run()
 
 
+    def test_absorber_heat(self):
+        from os_physics import mesh, quadratic_heat
+        import numpy as np
+        splitter = dict(unitary=self.spec.pop("unitary"))
+        mask = dict(unitary=splitter["unitary"],absorptance=[[[0,0]],[[1,.5]]])
+        profiles = [[[[1,0],[1,0]]]]*2
+        first,last = instrument.grid_cascade([self.hit,dict(self.hit,incident_W=0.)],
+            [mask,splitter],profiles=profiles,pitch_m=[.5,1],**self.spec)
+        self.assertEqual(first["absorbed_W"],[0.,0.])
+        first,last,after = instrument.grid_cascade([self.hit,dict(self.hit,incident_W=0.)],
+            [splitter,mask,splitter],profiles=profiles,pitch_m=[.5,1],**self.spec)
+        np.testing.assert_allclose(last["absorbed_pixel_W"][1],[[.5,.25]])
+        self.assertAlmostEqual(sum(last["port_W"]),1.25)
+        self.assertAlmostEqual(last["balance_error_W"],0.)
+        self.assertAlmostEqual(after["balance_error_W"],0.)
+        self.assertAlmostEqual(after["cumulative_absorbed_W"],.75)
+        block = mesh.solve([1,1,1],[1,1,1],"lab")
+        screen = dict(nodes_m=block["nodes_m"],faces=block["faces"]["z-"],origin_m=[0,0])
+        fluxes = instrument.absorber_flux(last,1,**screen)
+        np.testing.assert_allclose(sorted(f["inward_W_m2"] for f in fluxes),[.625,.875])
+        heat = quadratic_heat.solve(block["nodes_m"],block["tetrahedra"],[0]*6,[1],300,
+            fluxes=fluxes,initial_K=300,times_s=[0,2],capacity_J_m3K=[1])
+        self.assertAlmostEqual(heat["history"][0]["storage_W"]*2,1.5)
+        with self.assertRaisesRegex(ValueError,"coverage"):
+            instrument.absorber_flux(last,1,**dict(screen,origin_m=[.1,0]))
+
+
 class Receiver(unittest.TestCase):
     def test_displacement_only(self):
         from unittest.mock import patch
