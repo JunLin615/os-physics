@@ -1,0 +1,59 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+import numpy as np
+
+from os_physics import archive_monitor, bench, field_store, ray_monitor
+
+
+class Monitor(unittest.TestCase):
+    def setUp(self):
+        work = TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.path = Path(work.name)
+        j = bench.example()
+        case = j["assembly"]
+        case["stages"] = case["stages"][:4]
+        case["thermal"]["times_s"] = [0,1,3,6,11]
+        self.mount = self.path/"mount"
+        field_store.stream(self.mount,case,analysis="import_contact",source="synthetic",revision="1")
+        self.job = dict(near=j["near"],far=j["far"],detector=j["detector"],windows_s=[[1,11]])
+        self.job.update(translation=self.channel("m",[[0,0,0]]*2),
+                        rotation=self.channel("rad",[[0,0,0]]*2))
+
+    def channel(self, unit, values):
+        path = self.path/(unit+".jsonl")
+        with path.open("w") as stream:
+            print(json.dumps(dict(frame="mount",source="synthetic",revision="1",
+                                  fields=dict(base=dict(unit=unit,site="foot")))),file=stream)
+            for t,v in zip(np.linspace(-1,9,len(values)),values):
+                print(json.dumps(dict(time_s=t,base=v)),file=stream)
+        return dict(path=str(path),unit=unit,field="base",site="foot",offset_s=2)
+
+    def test_original(self):
+        faces = field_store.observe(self.mount)
+        ref = ray_monitor.solve(**self.job["detector"],near=faces["optic"],far=faces["reference"],
+                                exposures=[dict(near_s=[1,11],far_s=[1,11])])["exposures"][0]
+        r = archive_monitor.expose(self.mount,**self.job)["exposures"][0]
+        for key in ("reading_rad","shape_contribution_rad","rigid_reading_rad"):
+            np.testing.assert_allclose(r[key],ref[key],atol=1e-14)
+        self.assertGreater(np.linalg.norm(r["mean_shear_Pa"]),0)
+
+    def test_known_spin(self):
+        self.job["rotation"] = self.channel("rad",[[0,0,x] for x in (0,1e-5,1e-5,0)])
+        r = archive_monitor.expose(self.mount,**self.job)["exposures"][0]
+        self.assertEqual(len(r["knots_s"]),6)
+        np.testing.assert_allclose(r["base_reading_rad"],[-2e-5/3,0],atol=1e-14)
+        np.testing.assert_allclose(np.sum([r[k] for k in
+            ("base_reading_rad","mount_rigid_rad","shape_contribution_rad")],axis=0),r["reading_rad"])
+
+    def test_unresolved(self):
+        self.job["rotation"] = self.channel("rad",[[0,0,0],None,[0,0,0]])
+        pair = dict(a=dict(path=self.mount),b=dict(path=self.mount))
+        result = archive_monitor.compare(draws=[dict(probability=1,designs=pair,base={})],
+                                         **self.job,reference_index=0,limit_rad=0)
+        self.assertEqual(result["risk"]["a"],[0,1])
+        with self.assertRaises(ValueError):
+            archive_monitor.expose(self.mount,**dict(self.job,rotation=self.job["translation"]))

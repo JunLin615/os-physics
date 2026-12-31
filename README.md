@@ -3127,3 +3127,51 @@ temperature difference across the four probes is 3.2631 µK. This compares
 discretizations with synthetic two-sided coupons. It supplies no accuracy
 bound. 双边合成磨损例绕中心转网格改变对角线，四点最大差 3.2631 µK，
 两原表面都只覆盖 1 秒。该差值不能当作误差界。
+
+### Compare fixed-beam drift from asynchronous archives / 异钟存档的固定束漂移对照
+
+```sh
+python benchmarks/archive_monitor.py trial
+python -m os_physics.archive_monitor trial/study.json > readings.json
+```
+
+Install first and use a new directory. In Python call archive_monitor.compare
+with the exported arguments or expose for one design. Each draw shares two
+history_compare point inputs across designs. Supply translation of pivot_m in
+metres and a rotation vector in radians, registered to the initial frame.
+Use P1 field_store.stream import_contact archives in base coordinates. The
+external base moves the loaded mesh once for optical tracing only. Gravity,
+inertia, contact and heating are not recalculated. Use separate solves for
+changed loads. Inspect source, revision and site registration independently.
+
+Within each simultaneous shutter, interpolate displacement and both base
+vectors on the union of clocks, including shutter edges. Integrate linear
+photocurrents and moments. The base-only reading plus mount_rigid_rad plus
+shape_contribution_rad reconstructs the full angle when all three exist.
+end_pose includes the base, relative datum fit and residuals. Mean shear
+and anchors use linear interpolation in mount axes. Split slip energy at
+constant rate per contact step. Check step refinement at slip transitions.
+Keep files static. Memory includes each window's sampled fields. Missing
+time, a base jump inside a window or a miss leaves its angle unavailable.
+
+Compare two-axis drift from reference_index, or omit it to use an absolute
+target_rad (default zero). risk gives lower and upper weights of any window
+exceeding limit_rad, treating missing errors as possible failures. In the
+synthetic example, both feet share conductance 250 or 2000 W/(m² K) with
+weights ¼ and ¾. At an illustrative 6 µrad drift limit the post exceeds
+in both draws and direct mounting only in the first. The post has smaller
+absolute errors from zero in all six comparisons. No measured probabilities
+or continuum error bounds.
+
+先安装，另建新目录。每次联合抽样共用两条异钟记录，平移以支点为准，
+转角为初始坐标系旋转向量。按各自偏移配准，取双面同窗和各钟并集，
+插值基座向量与一次元位移。基座运动只在光学追迹时施加一次，不回算
+重力、惯性及接触。另核实测点身份、来源和模型版本。电流及一阶矩线性
+积分，基座、安装刚体增量和残余面形贡献可逐轴相加。切簧锚点和剪应力
+在安装系线性求均，滑功按步内匀速率分摊，须查切换步长。静止库只读，
+内存随窗内采样场增长。缺测、窗内基座突跳或漏光使该窗读数未决。
+
+合成例首窗作零位，接杆与直装在低热导下最大漂移为 8.783 与 8.066 µrad，
+高热导下为 6.181 与 4.177 µrad。按示例 6 µrad 门槛与假设权重，任一窗
+超限的风险分别为 1 与 0.25，缺测按可能超限给上下值。若关心对零的绝对
+指向误差，接杆六次均较小。门槛和概率由使用者给定，未做实测验证。
