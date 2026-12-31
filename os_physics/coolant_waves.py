@@ -42,8 +42,14 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jac
         from ._coolant_tanks import Tanks
         tanks = Tanks(tanks, junction_m3_Pa, pipes, transport, jacket, initial_mean_m3_s)
         if cell_carrier is not None:
-            from ._coolant_cells import Cells
-            tanks.phases = Cells(tanks, jacket, transport, cell_carrier)
+            if isinstance(cell_carrier, dict):
+                if set(cell_carrier) not in ({"mobile"}, {"mobile", "valves"}):
+                    raise ValueError("give mobile lines and optional valves")
+                from ._coolant_mobile import Mobile
+                tanks.phases = Mobile(tanks, jacket, transport, **cell_carrier)
+            else:
+                from ._coolant_cells import Cells
+                tanks.phases = Cells(tanks, jacket, transport, cell_carrier)
         elif phases is not None:
             from ._coolant_phases import Phases
             tanks.phases = Phases(tanks, jacket, **phases)
