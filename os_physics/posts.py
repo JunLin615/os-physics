@@ -107,3 +107,27 @@ def periodic_risk():
     return dict(source="Synthetic paired gap, lift, baseline and spot power on released seats.",
                 analysis="bench", model=design(50.), parameters=parameters, readings=readings,
                 samples=draws, comparison=dict(model=design(200.), criteria=criteria))
+
+
+def sequenced(first="hot", clamp_m=1e-6):
+    """Seat once, tighten two post ties in order, then cycle the instrument."""
+    if first not in ("hot", "cold"):
+        raise ValueError("choose hot or cold first")
+    job = periodic()
+    a = job["assembly"]
+    for pad in ("hot", "cold"):
+        a["ties"].append(dict(a=[pad, "foot"], b=[pad+"_post", "foot"],
+                              stiffness_N_m=1e6, mass_kg=.001))
+    for step in a["stages"]:
+        step["shortening_m"].extend([clamp_m, clamp_m])
+    start = a["stages"][0]
+    start["shortening_m"][1:] = [-5e-6, -5e-6]
+    for pad in (first, "cold" if first == "hot" else "hot"):
+        start = deepcopy(start)
+        start["shortening_m"][1 if pad == "hot" else 2] = clamp_m
+        a["stages"].insert(1 if pad == first else 2, start)
+    clock = a["thermal"]["times_s"]
+    clock[2:] = [2, 3] + [t+2 for t in clock[2:]]
+    job["switch_s"] += 2
+    job["seating_steps"] = 3
+    return job
