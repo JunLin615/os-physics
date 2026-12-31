@@ -56,15 +56,16 @@ def _impact(spec, stops, x, state, free, factor, response, condensed, velocity):
     return -dv @ impulses, -du @ impulses, info
 
 
-def apply(stage, mount, previous, i, index, load):
+def apply(stage, mount, previous, i, index, load, travel_speed=None):
     """Eliminate free solid velocities before the six-axis impulse solve."""
     motion = stage["motion"]
-    if {"brake", "brakes", "pad_brakes"} & motion.keys():
-        raise ValueError("impulse requires unconstrained stage velocities")
+    # Brakes have finite force and therefore zero impulse. Their branch
+    # is determined again by stage_motion from the post-jump velocity.
     if previous is None and "initial" not in motion:
         raise ValueError("give explicit initial stage state for first impulse")
-    if mount.get("preload") is not None:
-        raise ValueError("impulse currently requires a mount without preload")
+    preload = mount.get("preload")
+    if isinstance(mount.get("stops"), (dict,str)):
+        raise ValueError("impulses require nodal stops, use frozen preload tangents")
     stages = stage["stages"]
     zeros = np.zeros(len(stages))
     matrix = stage_stack._position(stages, zeros, np.array(stage["gravity_m_s2"]),
@@ -80,7 +81,7 @@ def apply(stage, mount, previous, i, index, load):
                         [np.cross(e, r).ravel() for e in np.eye(3)])
     temp = np.array(mount["thermal"]["initial_K"])
     model = solid_pulse._model(structure, mount.get("links", ()), x, temp,
-                           mount["thermal"]["reference_K"], None, temp, True)
+                           mount["thermal"]["reference_K"], preload, temp, True)
     M, capacity = model[1], model[5]
     fixed = solid_pulse._indices(load.get("fixed", structure.get("fixed", [])), x.size, "fixed")
     free = np.setdiff1d(np.arange(x.size), fixed)
@@ -122,7 +123,8 @@ def apply(stage, mount, previous, i, index, load):
         velocities = np.array(motion["initial"]["velocity_m_rad_s"], float).ravel()
     axes = np.array([s.get("axis", [0.]*3) for s in stages[:i+1]])
     twist = velocities[block].copy()
-    twist[:3] += motion["velocity_m_s"][index][:i+1] @ axes
+    travel = motion["velocity_m_s"][index] if travel_speed is None else travel_speed
+    twist[:3] += travel[:i+1] @ axes
     velocities[block] += dv
     updated = dict(state, velocity_m_s=(relative+du).reshape(x.shape).tolist())
     if info:
@@ -135,14 +137,14 @@ def apply(stage, mount, previous, i, index, load):
         initial = dict(motion["initial"], velocity_m_rad_s=velocities.reshape(-1,6).tolist())
         stage = dict(stage, motion=dict(stage["motion"], initial=initial))
         if info:
-            if set(state) - {"relative_m", "velocity_m_s"}:
+            if set(state) - {"relative_m", "velocity_m_s", "temperature_K"}:
                 raise ValueError("give relative initial position and velocity")
             updated["speed_m_s"] = (B @ (twist+dv)).reshape(x.shape).tolist()
         else:
             mount = dict(mount, initial=updated)
     if previous or info:
         key = solid_pulse._model_key(structure, mount["thermal"], mount.get("links", ()),
-                                     stages[i]["centre_m"], None, mount.get("sparse_modes"),
+                                     stages[i]["centre_m"], preload, mount.get("sparse_modes"),
                                      mount.get("stops", ()))
         if previous and saved["sha256"] != solid_pulse._digest([key, state]):
             raise ValueError("invalid pre-impulse mount state")

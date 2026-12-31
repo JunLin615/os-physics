@@ -74,3 +74,33 @@ class Hybrid(unittest.TestCase):
         self.assertEqual(len(result["events"]),2)
         self.assertAlmostEqual(result["events"][0]["time_s"],np.arcsin(.9999),11)
         self.assertFalse(result["uncertain_windows"])
+
+
+def structure_case():
+    from test_stage_exchange import guided
+    case = guided()
+    model = hybrid()
+    loads = [[[0]*3]*3+[[0,0,f[1]]] for f in model["force_N"]]
+    support = dict(axis=[0,0,1], mass_kg=1.,stiffness_N_m=2e7,damping_Ns_m=0.,force_N=[0.]*3)
+    options = {key:model[key] for key in ("scan_s","direction","audit_s","controller","restitution")}
+    return dict(assembly=dict(case["mount"],loads_N=loads,times_s=model["times_s"],support=support),
+                options=options)
+
+
+class Structure(unittest.TestCase):
+    def test_assembled(self):
+        from os_physics.structure_continuous import solve
+        data = solve(**structure_case())
+        self.assertEqual(data["relative_dofs"],[11])
+        self.assertEqual(data["support_dofs"],1)
+        np.testing.assert_allclose(data["model"]["mass_kg"],[[2,.25],[.25,.1]])
+        np.testing.assert_allclose(data["samples"][-1]["v_m_s"],independent(0)[5:7],rtol=1e-9,atol=0)
+
+    def test_fixed(self):
+        from os_physics.structure_continuous import solve
+        job = structure_case()
+        del job["assembly"]["support"]
+        job["options"] = dict(direction=dict(gaps_m=[1e-8]), scan_s=1e-5)
+        result = solve(**job)
+        self.assertEqual(result["support_dofs"],0)
+        np.testing.assert_allclose(result["events"][0]["time_s"],np.arccos(.75)/np.sqrt(5e7))

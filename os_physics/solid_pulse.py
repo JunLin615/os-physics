@@ -412,7 +412,7 @@ def solve(
             raise ValueError("restart requires matching model, intact state and no initial")
     else:
         state = {} if initial is None else initial
-        if set(state) - {"relative_m", "velocity_m_s", "base_velocity_m_rad_s"}:
+        if set(state) - {"relative_m", "velocity_m_s", "base_velocity_m_rad_s", "temperature_K"}:
             raise ValueError("give relative initial position and velocity")
     time = state.get("time_s", 0.0)
     T0 = _array(thermal["initial_K"], (n,), "initial_K")

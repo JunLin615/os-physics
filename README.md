@@ -3613,14 +3613,32 @@ The unilateral solve uses the coupled consistent mass. Check closing
 velocities, contact impulses, loss and heat in intervals[].impulse.
 The lumped stage and solid nodes receive the heat before integration.
 Use nonnegative unit-sum weights. Thermal strain changes from this jump
-are outside the instantaneous kinetic ledger. Excludes preload, stage
-brakes, moving restraint capture and automatic impact detection.
+are outside the instantaneous kinetic ledger. Brake forces are finite:
+they carry no impulse and select a new branch after the velocity jump.
+A frozen preload tangent contributes tie inertia and heat capacity.
+Check pulse.invalid_since_s. Moving restraint capture is excluded.
 
 在原指令起点指定同时碰撞的限位编号和间隙容差。先施加外冲量，再按共同
 恢复系数解非负法向冲量。分热比例给台体，余量按节点权重分给实体。
-须显式台体初态和热容，不含预紧、台体制动、运动约束捕获和自动碰撞定位。
-跳温热应变另核。合成例 tests/test_stage_impact.py 中双惯量解析接触冲量
+须显式台体初态和热容。制动力有限，速度跳变后重判粘滑。预紧采用冻结
+切线，包含拉杆惯性和热容，不含运动约束捕获。跳温热应变另核。合成例 tests/test_stage_impact.py 中双惯量解析接触冲量
 1.3125 mN s，动能损失 4.176136 µJ。
+
+For automatic isolated impacts, move impact to the top level of the
+stage_reaction job as auto_impact, omit indices and use positive
+restitution. The first interval starting on the compressed side of
+a bracket applies the reset to seated nodal stops before continuing.
+The command boundary sample is pre-reset. At a final boundary extend
+the schedule to observe the jump. Refine event_s and max_exchange_s.
+The gap tolerance limits overshoot, with a small penalty contribution
+inside the bracket. Same-side excursions between samples can escape
+detection. Avoid sustained contact and rebound accumulation.
+
+自动模式见 tests/test_stage_auto.py 的 automatic()。同一时刻外冲量
+优先，恢复系数大于零。上页末点保留碰前态，下页首区间按压入侧和闭合
+速度施加冲量与分热。检查 impulse.indices、solid_bracket_s、功热残差
+和预紧有效时刻。超出 gap_tolerance_m 时拒绝。两次采样间可能漏根，
+须加密交换步和事件容差。仅支持节点限位，不适用持续接触。
 
 ### Map mechanical, thermal and sampled states / 热机与采样状态周期映射
 
@@ -3635,11 +3653,14 @@ one row per queued sample from oldest to newest, columns in sorted servo
 order. For a nonzero extra_delay_s, give the held vector separately.
 Stored energies are relative to the stage thermal reference initial_K.
 Explicit energy seeds require power_W (defaults to zero for full_scales).
-Restrict full maps to constant restraints without preload or brakes.
+Use constant restraints, optionally frozen preload and memoryless
+brakes. No fading, brake tracks, auxiliary zones or active face memory.
+For a preloaded solid, mount.initial.temperature_K selects the actual
+initial temperature independently of the preload datum thermal.initial_K.
 
 全态模式 full_scales 按组给尺度。队列取起点采样后状态，从旧至新，
 列按伺服名排序，额外延迟时另给当前保持力。台体和绕组初始储热相对
-初温计。固定约束，不含预紧和制动。每个方向正负各完整重算一次，
+初温计。固定约束，可带冻结预紧和无记忆制动。每个方向正负各完整重算一次，
 输出从首态到各轮末态的矩阵。仅比较事件顺序相同的轨迹，检查双侧差，
 半径与增益不能证明非周期轨迹的稳定性。22 维合成例另核热桥温差与队列移位。
 
@@ -3682,6 +3703,20 @@ An event at a command edge or exceeding max_events raises an error.
 或累计达到 10000 次探测后停止加密。查看 uncertain_windows 中的试算
 时间窗与法向编号，无审计时空表无证明意义。浮点无向外舍入，后续结果
 以未漏根为前提。合成振子 6.3 s 单次扫描漏掉的两根经加密检出。
+
+Run `python -m os_physics.structure_continuous case.json` with
+structure_case() from tests/test_stage_hybrid.py. The assembly takes a
+solid_pulse P1 structure, frozen initial temperature, nodal stops,
+times_s and external nodal loads_N per interval. Optionally add one
+translating support with unit axis, bare mass, spring, damping and
+external forces. Its zero-initialized displacement precedes the free
+relative_dofs in node-major xyz order. Supply options in those assembled
+coordinates. The output includes the dense continuous model for inspection.
+
+一般结构在给定初温上组装一致质量、弹性、粘性、热应变与节点限位。
+可接单轴平动支承，外力做共同平移功，内热应力仅作用于相对自由度。
+适合小规模连续参考，碰撞损失单列，无温度演化。合成四面体双惯量
+质量矩阵首行 2、0.25 kg，次行 0.25、0.1 kg，另核独立积分。
 
 For event_pulse closure sweeps, each projected topology interval now
 uses nine interior samples to predict extrema of individual quadrature

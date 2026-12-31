@@ -42,11 +42,27 @@ def _ledger(stage, pulse, wrench, i, axes):
                 input_J=total("input_J"), thermal_residual_J=total("thermal_residual_J"))
 
 
-def _entry(stage, mount, previous, i, index, load, a):
+def _entry(stage, mount, previous, i, index, load, a, automatic=None, travel_speed=None):
     keys = {"impulse_N_s", "impulse_Ns_Nms", "impact"}
     jump = None
-    if keys & load.keys() and a == stage["motion"]["times_s"][index]:
-        stage, mount, previous, jump = _stage_jump.apply(stage, mount, previous, i, index, load)
+    command = a == stage["motion"]["times_s"][index]
+    applied = load if command else {k:v for k,v in load.items() if k not in keys}
+    if automatic is not None:
+        state = mount["restart"]["state"] if previous else mount.get("initial", {})
+        n = len(mount["structure"]["nodes_m"])
+        stops = solid_pulse._Stops(mount["stops"], n)
+        depth = stops.depth(np.ravel(state.get("relative_m", np.zeros(3*n))))
+        speed = stops.B @ np.ravel(state.get("velocity_m_s", np.zeros(3*n)))
+        if np.any(depth > automatic["gap_tolerance_m"]):
+            raise ValueError("automatic impact overrun, reduce event_s and max_exchange_s")
+        seated = np.flatnonzero(depth >= 0)
+        if len(seated) and (np.any(speed[seated] > 0) or keys & applied.keys()):
+            applied = dict(applied, impact=dict(automatic, indices=seated.tolist()))
+    if keys & applied.keys():
+        stage, mount, previous, jump = _stage_jump.apply(
+            stage, mount, previous, i, index, applied, travel_speed)
+        if automatic is not None and "impact" in applied:
+            jump["indices"] = applied["impact"]["indices"]
     return stage, mount, previous, {k:v for k,v in load.items() if k not in keys}, jump
 
 
@@ -98,7 +114,7 @@ def _trial(stage, name, mount, load, path, previous, i, a, b, w, bridge=None):
 
 def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
             tolerance_N=1e-8, tolerance_Nm=1e-10, max_calls=60, max_exchange_s=None,
-            budget=None, checkpoint=None, bridge=None, tolerance_W=1e-8):
+            budget=None, checkpoint=None, bridge=None, tolerance_W=1e-8, auto_impact=None):
     """Return exchange intervals, stage states and a continuous pulse history."""
     if {"restart", "segments", "pivot_m", "readout"} & mount.keys():
         raise ValueError("use a fresh mount without an embedded readout")
@@ -109,6 +125,14 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
     motion = stage["motion"]
     if "entry_heat_J" in motion:
         raise ValueError("use impact to deposit instantaneous energy")
+    if auto_impact is not None:
+        if (not isinstance(mount.get("stops"), list) or not mount["stops"]
+                or any("impact" in row for row in loads or ())
+                or set(auto_impact) != {"restitution","gap_tolerance_m","stage_fraction","weights"}
+                or not 0 < auto_impact["restitution"] <= 1
+                or not 0 <= auto_impact["gap_tolerance_m"] < np.inf):
+            raise ValueError("give nodal stops and isolated auto_impact rebounds without manual impacts")
+        stage = _stage_jump.powered(stage)
     if loads and any("impact" in row for row in loads):
         stage = _stage_jump.powered(stage)
     if {"restart", "variation", "spectrum", "perturbation", "wrench_N_Nm"} & motion.keys():
@@ -136,7 +160,8 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
     axes = np.array([s.get("axis", [0.]*3) for s in stage["stages"][:i+1]])
     request = solid_pulse._digest([stage, name, mount, loads, event_s,
                                    tolerance_N, tolerance_Nm, max_calls, max_exchange_s]
-                                   + ([] if bridge is None else [bridge, tolerance_W]))
+                                   + ([] if bridge is None else [bridge, tolerance_W])
+                                   + ([] if auto_impact is None else [auto_impact]))
     if checkpoint is not None:
         state = checkpoint["state"]
         if checkpoint["digest"] != solid_pulse._digest([request, state]):
@@ -149,7 +174,8 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
 
     for index, (end, command) in enumerate(zip(times[1:], loads)):
         while a < end:
-            current, mount, previous, load, jump = _entry(stage, mount, previous, i, index, command, a)
+            current, mount, previous, load, jump = _entry(
+                stage, mount, previous, i, index, command, a, auto_impact, path(a,1))
             b = float(end)
             if max_exchange_s is not None and b-a > max_exchange_s:
                 # Equal subdivisions avoid a tiny final remainder.
@@ -228,6 +254,10 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
                 raise ValueError("event alignment unresolved")
             wrench = fitted
             pulse = trial["pulse"]
+            if auto_impact is not None:
+                stop = pulse["steps"][-1]["stops"]
+                if min(stop["gap_m"]) < -auto_impact["gap_tolerance_m"]:
+                    raise ValueError("automatic impact overrun, reduce event_s and max_exchange_s")
             steps.extend(pulse["steps"])
             intervals.append(dict(start_s=a,end_s=b,wrench_N_Nm=wrench[:6].tolist(),
                                   residual_N_Nm=(scale*error)[:6].tolist(),calls=calls,

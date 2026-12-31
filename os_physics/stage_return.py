@@ -11,7 +11,7 @@ from .stage_cycle_response import _trajectory, _case
 
 
 def _field(path):
-    if path.startswith("mount/thermal/initial_K/") and path.split("/")[-1].isdecimal():
+    if path.startswith(("mount/thermal/initial_K/", "mount/initial/temperature_K/")) and path.split("/")[-1].isdecimal():
         return "solid/temperature_K/"+path.split("/")[-1]
     prefix = "stage/motion/initial/"
     if path.startswith(prefix):
@@ -35,12 +35,16 @@ def _field(path):
 
 
 def _coordinates(job, units):
-    """Enumerate dynamic coordinates for a fixed-restraint, unpreloaded mount."""
+    """Enumerate dynamic coordinates for a fixed-restraint, memoryless-contact mount."""
     stage, mount = job["stage"], job["mount"]
     motion = stage["motion"]
-    if ({"brake", "brakes", "pad_brakes"} & motion.keys() or mount.get("preload") is not None
+    brakes = [motion.get("brake", {}), *motion.get("brakes", {}).values(),
+              *motion.get("pad_brakes", {}).values()]
+    if (any("half_capacity_J" in b for b in brakes)
+            or {"brake_zones", "brake_tracks"} & motion.get("thermal", {}).keys()
+            or isinstance(mount.get("stops"), (dict,str))
             or any("fixed" in load for load in job.get("loads") or ())):
-        raise ValueError("full coordinates require fixed restraints, no brakes or preload")
+        raise ValueError("full coordinates require fixed restraints and no extra brake or face memory")
     initial = motion["initial"]
     structure = mount["structure"]
     n = len(structure["nodes_m"])
@@ -66,8 +70,12 @@ def _coordinates(job, units):
         for i in range(3*n):
             if i not in fixed:
                 include(f"mount/initial/{key}/{i//3}/{i%3}",key)
+    temperature = "mount/thermal/initial_K"
+    if mount.get("preload") is not None or "temperature_K" in mount["initial"]:
+        mount["initial"].setdefault("temperature_K", list(mount["thermal"]["initial_K"]))
+        temperature = "mount/initial/temperature_K"
     for i in range(n):
-        include(f"mount/thermal/initial_K/{i}", "temperature_K")
+        include(f"{temperature}/{i}", "temperature_K")
     if "thermal" in motion:
         motion.setdefault("power_W", 0.)
         initial.setdefault("stored_J", 0.)
