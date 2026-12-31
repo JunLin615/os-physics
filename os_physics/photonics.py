@@ -68,6 +68,15 @@ def with_beam(case, calculation, *, tolerance_W=1e-10, tolerance_m=1e-9):
     """Replace the absorption input after verifying the optical energy ledger."""
     if case["kind"] != "assembly" or calculation["input"]["task"] != "beam":
         raise ValueError("expected an assembly and a Photonics beam calculation")
+    heat, metadata = _checked_beam(calculation, tolerance_W, tolerance_m)
+    if heat["frame"] != case["structure"]["frame"]:
+        raise ValueError("transform optical and thermal coordinates into one frame first")
+    return dict(case, absorption=heat, metadata=dict(case.get("metadata", {}), **metadata))
+
+
+def _checked_beam(calculation, tolerance_W, tolerance_m):
+    if calculation["input"]["task"] != "beam":
+        raise ValueError("expected a Photonics beam calculation")
     if min(tolerance_W, tolerance_m) < 0 or not np.isfinite([tolerance_W, tolerance_m]).all():
         raise ValueError("use finite nonnegative optical tolerances")
     result = calculation["result"]
@@ -100,11 +109,68 @@ def with_beam(case, calculation, *, tolerance_W=1e-10, tolerance_m=1e-9):
         if (centroid.shape != (3,) or not np.isfinite(centroid).all()
                 or np.linalg.norm(np.average(points,axis=0,weights=watts)-centroid)>tolerance_m):
             raise ValueError("check optical centroid")
-    if heat["frame"] != case["structure"]["frame"]:
-        raise ValueError("transform optical and thermal coordinates into one frame first")
-    metadata = dict(case.get("metadata", {}), beam_input=calculation["input"], optical_audit=audit,
+    metadata = dict(beam_input=calculation["input"], optical_audit=audit,
                     optical_balance_W=result["balance_error_W"], optical_centroid_m=result["centroid_m"])
-    return dict(case, absorption=heat, metadata=metadata)
+    return heat, metadata
+
+
+def beam_face(*, case, calculation, face, tolerance_W=1e-10, tolerance_m=1e-9):
+    """Deposit checked point powers into containing surface cells of a thermal grid."""
+    if case.get("kind") != "thermal" or face not in ("x-", "x+", "y-", "y+", "z-", "z+"):
+        raise ValueError("choose a Cartesian thermal grid face")
+    grid = case["grid"]
+    faces = grid["faces"]
+    bc = faces[face]
+    if "absorption" in bc or "emissivity" not in bc or "surroundings_K" not in bc:
+        raise ValueError("choose a radiating face without existing absorption")
+    heat, audit = _checked_beam(calculation, tolerance_W, tolerance_m)
+    if heat["frame"] != grid.get("frame", "local"):
+        raise ValueError("register the beam in the grid frame first")
+    shape = grid["shape"]
+    d = np.asarray(grid["spacing_m"], float)
+    origin = np.asarray(grid.get("origin_m", [0]*3), float)
+    if (len(shape) != 3 or any(type(n) is not int or n < 1 for n in shape)
+            or origin.shape != (3,) or d.shape != (3,) or not np.isfinite([d, origin]).all()
+            or min(d) <= 0):
+        raise ValueError("check grid dimensions, spacing and origin")
+    normal = "xyz".index(face[0])
+    plane = origin[normal] + (shape[normal]*d[normal] if face[1] == "+" else 0.)
+    points = np.asarray(heat["points_m"], float)
+    powers = np.asarray(heat["power_W"], float)
+    gap = np.abs(points[:, normal]-plane)
+    if np.any(gap > tolerance_m):
+        raise ValueError("beam points off the selected plane")
+    centers = points.copy()
+    centers[:, normal] = plane
+    axes = "xyz".replace(face[0], "")
+    indices = []
+    dims = []
+    area = 1.
+    for name in axes:
+        i = "xyz".index(name)
+        edges = origin[i]+np.arange(shape[i]+1)*d[i]
+        if not np.isfinite(edges).all() or np.any(np.diff(edges) <= 0):
+            raise ValueError("grid edges must be finite and distinct")
+        if np.any((points[:, i] < edges[0]) | (points[:, i] > edges[-1])):
+            raise ValueError("beam points outside the selected face")
+        cell = np.minimum(np.searchsorted(edges, points[:, i], side="right")-1, shape[i]-1)
+        indices.append(cell)
+        centers[:, i] = origin[i]+(cell+.5)*d[i]
+        dims.append(shape[i])
+        area *= d[i]
+    watts = np.zeros(dims)
+    np.add.at(watts, tuple(indices), powers)
+    flux = watts/area
+    if not np.isfinite(flux).all() or abs(math.fsum((flux*area).flat)-heat["total_W"]) > tolerance_W:
+        raise ValueError("check deposited power against optical absorption")
+    absorption = dict(axes=axes, frame=heat["frame"], source="Photonics beam point binning",
+                      flux_W_m2=flux.tolist(), total_W=heat["total_W"], max_abs_error_W=tolerance_W)
+    updated = dict(grid, faces={**faces, face: dict(bc, absorption=absorption)})
+    shifted = np.average(centers-points, axis=0, weights=powers) if powers.sum() else None
+    mapping = dict(face=face, axes=axes, patch_indices=np.column_stack(indices).tolist(),
+                   normal_distance_m=gap.tolist(), mapped_W=math.fsum(watts.flat),
+                   centroid_shift_m=None if shifted is None else shifted.tolist())
+    return dict(case=dict(case, grid=updated), mapping=mapping, optical=audit)
 
 
 def with_pulse(case, calculation, *, width_m, counts, layer_nodes, source, tolerance_J_m):

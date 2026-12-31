@@ -50,6 +50,7 @@ def fixtures(generate):
         calorimetry=(study("calorimetry"), "coolant_J/0", "J"),
         exchanger=(study("exchanger"), "exchanged_W", "W"),
         import_solid=(study("import_solid"), "case/metadata/patches/clamp/area_m2", "m²"),
+        beam_face=(study("beam_face"), "mapping/mapped_W", "W"),
         import_contact=(generate("import_pads"), "result/history/0/resultants/0/force_N/0", "N"),
         import_loads=(generate("import_loads"), "result/temperature_K/1", "K"),
         panel_partition=(study("panel_partition"), "fractions/bead/0", "1"),

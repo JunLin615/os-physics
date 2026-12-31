@@ -5,6 +5,7 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "beam_face": "beam_face",
     "base_pulse": "base_history", "nodal_history": "base_history", "base_sweep": "base_sweep",
     "angle_shared": "angle_stability", "angle_stability": "angle_stability",
     "calibration": "calibrate", "correlation": "correlate", "quality": "quality",
@@ -35,6 +36,7 @@ def _entries():
         yield "analysis/"+name, studies/(name+".json"), "analysis", analysis
     yield "workflow/assembly", studies/"assembly_workflow.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
+    yield "workflow/beam", studies/"beam_face.json", "workflow", None
 
 
 def catalog():
@@ -54,6 +56,10 @@ def _lookup(name):
     for key, path, mode, analysis in _entries():
         if key == name:
             data = loads(path.read_text(encoding="utf8"))
+            if key == "workflow/beam":
+                data = dict(source=data["calculation"]["input"]["source"], inputs=dict(job=data), steps=[
+                    dict(name="beam", analysis="beam_face", case="inputs/job"),
+                    dict(name="heat", case="steps/beam/fields/case")])
             if key == "workflow/coupon":
                 data = dict(source=data["source"], inputs=dict(part=data), steps=[
                     dict(name="mesh", analysis="import_solid", case="inputs/part"),
