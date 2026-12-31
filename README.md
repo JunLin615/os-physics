@@ -4603,3 +4603,21 @@ and history still occupy memory. Old jobs default to transverse power.
 0.339512 mW。局部入射功率为负时停止，不裁零。出射功率基于薄片
 近似，未包含角度相关膜系与驻波吸收。配准仍为指定值。按目标行分块，
 首轮中断续算与整算输出逐字节一致，仍需保留全场和历史。仅合成复算。
+
+### Separate absolute and relative paths / 绝对与相对读数分开保界
+
+In experiment_posterior paths.series, request two named paths on the same
+archive design. Add "absolute_target_rad":[0,0] to one path to compare raw
+two-axis readings with a fixed target. Supply its own absolute discrepancy
+coefficients. The other path uses archive deltas. With trajectory="bounds"
+and continuous.archive_factors_rad, a missing reference makes all relative
+intervals unknown while absolute readings keep their original coverage.
+Condition only on available gates. Shared factor names retain correlation.
+Unknown intervals give conservative envelopes, without fitting a missing
+reference or asserting that every endpoint combination is attainable.
+
+同一设计分两条路径，绝对路径给 absolute_target_rad 和独立定义的误差
+系数，另一条沿用存档基准。缺基准不补零。0 至 11 秒合成算例中，
+首秒缺测，后十秒绝对读数合格，绝对超限时长界为 0 至 1 秒，相对界
+为 0 至 11 秒。磁盘与内存复算见 test_archive_monitor。观测和条件
+预测仍须选完整读数，逐段界仅针对分段线性轨迹。
