@@ -66,8 +66,16 @@ def _contact(step):
     return changed, branch, topology
 
 
+def _core_branch(face):
+    axial = face.get("axial", {})
+    if "cores" in axial:
+        return tuple(tension > 0 for tension in axial["tension_N"])
+
+
 def _switch(step, memory):
     contact = _contact(step)
+    if _core_branch(step.get("entry_stops", {})) is not None:
+        contact += (_core_branch(step["entry_stops"]), _core_branch(step["stops"]))
     if memory:
         return (*contact,step["stops"]["state"],step["entry_stops"].get("initial_return"))
     return contact
@@ -82,7 +90,7 @@ def _trajectory(case, ends, count, fields):
     result = stage_reaction.coupled(**case)
     rows = []
     events = []
-    previous_branch = previous_face = None
+    previous_branch = previous_face = previous_ties = None
     memory = "shear_tangent_Pa" in (case["mount"].get("initial") or {})
     if result["pulse"].get("invalid_since_s") is not None:
         raise ValueError("preload branch changed, cannot form a frozen cycle response")
@@ -104,7 +112,15 @@ def _trajectory(case, ends, count, fields):
         identity, times = _events(stage)
         events.extend(zip(identity, times.tolist()))
         steps = result["pulse"]["steps"][2*index:2*index+2]
+        entry_s = interval["start_s"]
         for step in steps:
+            for label, at in (("entry_stops", entry_s),
+                              ("stops", step["time_s"])):
+                ties = _core_branch(step.get(label, {}))
+                if ties is not None and ties != previous_ties:
+                    events.append((("tie_tension", ties), at))
+                    previous_ties = ties
+            entry_s = step["time_s"]
             if memory:
                 face = step["stops"]
                 branch = tuple(face["state"])

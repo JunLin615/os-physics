@@ -11,6 +11,16 @@ from .stage_cycle_response import _trajectory, _case
 
 
 def _field(path):
+    prefix = "mount/initial/tie_core_K/"
+    if path.startswith(prefix) and path[len(prefix):].isdecimal():
+        return f"solid/tie_cores/{path[len(prefix):]}/core_K"
+    prefix = "stage/motion/thermal/brake_tracks/"
+    if path.startswith(prefix):
+        name, key, *indices = path[len(prefix):].split("/")
+        if (len(indices) == {"field_K":3, "centre_m":1}.get(key)
+                and all(i.isdecimal() for i in indices)):
+            output = "temperature_K" if key == "field_K" else key
+            return f"stage/brake_tracks/{name}/{output}/" + "/".join(indices)
     prefix = "mount/initial/shear_tangent_Pa/"
     if path.startswith(prefix):
         keys = path[len(prefix):].split("/")
@@ -48,7 +58,8 @@ def _coordinates(job, units):
     brakes = [motion.get("brake", {}), *motion.get("brakes", {}).values(),
               *motion.get("pad_brakes", {}).values()]
     if (any("half_capacity_J" in b for b in brakes)
-            or "brake_tracks" in motion.get("thermal", {})
+            or any("plastic" in track.get("elastic", {}) for track in
+                   motion.get("thermal", {}).get("brake_tracks", {}).values())
             or (isinstance(mount.get("stops"), dict) and mount["stops"].get("search"))
             or any("fixed" in load for load in job.get("loads") or ())):
         raise ValueError("full coordinates require fixed restraints and no extra brake or face memory")
@@ -79,9 +90,11 @@ def _coordinates(job, units):
                 include(f"mount/initial/{key}/{i//3}/{i%3}",key)
     if isinstance(mount.get("stops"), (dict,str)):
         face = _pulse_faces.Faces(mount["preload"],structure,np.asarray(structure["nodes_m"],float))
-        if isinstance(mount["stops"],dict) and face.ties.cores:
-            raise ValueError("full coordinates exclude evolving tie cores")
         start = mount["initial"]
+        if isinstance(mount["stops"],dict) and face.ties.cores:
+            start.setdefault("tie_core_K", [v[-1] for v in face.ties.cores.values()])
+            for j in range(len(face.ties.cores)):
+                include(f"mount/initial/tie_core_K/{j}", "tie_core_K")
         if "shear_tangent_Pa" not in start:
             u = np.ravel(start["relative_m"])
             shear = face.trial(u,np.zeros_like(u),face.q0)[1]
@@ -104,6 +117,14 @@ def _coordinates(job, units):
         for key in sorted(motion["thermal"].get("brake_zones", {})):
             initial.setdefault("zone_J", {}).setdefault(key, 0.)
             include(prefix+"zone_J/"+key, "zone_J")
+        for name, track in sorted(motion["thermal"].get("brake_tracks", {}).items()):
+            base = f"stage/motion/thermal/brake_tracks/{name}/"
+            if "field_K" not in track:
+                track["field_K"] = np.full(track["shape"], track["initial_K"]).tolist()
+            for axis in range(2):
+                include(base+f"centre_m/{axis}", "track_centre_m")
+            for i,j,k in np.ndindex(*track["shape"]):
+                include(base+f"field_K/{i}/{j}/{k}", "track_K")
         for key, servo in motion.get("servos", {}).items():
             if "winding" in servo.get("motor", {}):
                 initial.setdefault("winding_J", {}).setdefault(key, 0.)
