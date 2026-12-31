@@ -186,3 +186,33 @@ fixed 按每点 xyz 零基自由度固定为零。常物性见 Curved.case。各
 体积分每轴至少五点，仅检查顶点和积分点雅可比行列式。展开配准不保证
 两侧多项式位置相同。检查最大采样错距及由此产生的净接触力偶，另需加密
 周向网格。粗例半径 2 m 时错距 16.2 mm，传热结果仅说明耦合流程。
+
+## Multiple patches and exterior baths / 多接触区与外热浴
+
+```python
+job = Curved().split()  # synthetic fixture in tests/test_cylindrical_heat.py
+job["baths"] = [dict(faces=[[4, 0, 1]], h_W_m2K=2., bath_K=[310., 290.])]
+job["steps"] = [dict(preload_Pa=[1., 2.]), dict(preload_Pa=1., gap_m=[0., 1e-5])]
+for s in curved_contact.solve(**job)["history"]:
+    print(s["contacts"], s["bath_W"], s["imbalance_W"])
+```
+
+Append dictionaries to additional_contacts, each with faces, other, cylinder,
+kn_Pa_m, slope_W_m2K_Pa and optional background_W_m2K and overlap_m2.
+Each exterior triangle can occur only once across all contacts and baths.
+Shared contact edges must project consistently. Gap and preload are either
+uniform or ordered by contact, original first. contact_samples gives lengths
+in the concatenated sample arrays. Each step reports individual contacts
+and totals, including the algebraic sum of A-to-B flows. Baths use constant
+positive h, a constant or per-interval temperature and P2 surface area
+quadrature at volume_order. Positive bath_W leaves the solids. Unspecified
+exteriors remain insulated. The synthetic two-zone case heats then cools,
+with bath powers −12.553669 and +14.975498 W as the second zone opens.
+
+在 additional_contacts 中逐项给出 faces、other、cylinder、kn_Pa_m、
+slope_W_m2K_Pa，可选 background_W_m2K 和 overlap_m2。各外三角面在
+接触与热浴中只能使用一次，共边投影须一致。间隙和预压可统一或逐区给出，
+原接触居首。contact_samples 给出拼接采样数组的各段长度。各步输出分区和
+汇总值，传热按各区 A 到 B 代数相加。热浴系数为正常数，浴温统一或逐段给，
+按 volume_order 对二次曲面求积。bath_W 正值表示流出实体，未指定外表绝热。
+合成双区算例先升温后降温，第二接触区开离，热浴功率 −12.553669、+14.975498 W。
