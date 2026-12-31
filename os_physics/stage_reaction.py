@@ -7,7 +7,7 @@ import numpy as np
 from scipy.interpolate import CubicHermiteSpline
 from scipy.optimize import root
 
-from . import project, solve, solid_pulse, stage_base
+from . import project, solve, solid_pulse, stage_base, _stage_jump
 
 
 def _ledger(stage, pulse, wrench, i, axes):
@@ -42,7 +42,15 @@ def _ledger(stage, pulse, wrench, i, axes):
                 input_J=total("input_J"), thermal_residual_J=total("thermal_residual_J"))
 
 
-def _trial(stage, name, mount, load, path, previous, i, a, b, w):
+def _entry(stage, mount, previous, i, index, load, a):
+    keys = {"impulse_N_s", "impulse_Ns_Nms"}
+    jump = None
+    if keys & load.keys() and a == stage["motion"]["times_s"][index]:
+        stage, mount, previous, jump = _stage_jump.apply(stage, mount, previous, i, index, load)
+    return stage, mount, previous, {k:v for k,v in load.items() if k not in keys}, jump
+
+
+def _trial(stage, name, mount, load, path, previous, i, a, b, w, bridge=None):
     """One held-wrench evaluation from fixed entry states."""
     motion = stage["motion"]
     times = motion["times_s"]
@@ -58,19 +66,39 @@ def _trial(stage, name, mount, load, path, previous, i, a, b, w):
             for k,law in motion["pad_brakes"].items()}
     job = dict(stage,travel_m=path(pair).tolist(),motion=m)
     held = np.zeros((n,6))
-    held[i] = w
+    held[i] = w[:6]
+    if bridge is not None:
+        weights = np.asarray(bridge["weights"], float)
+        nnode = len(mount["structure"]["nodes_m"])
+        if (weights.shape != (nnode,) or np.min(weights) < 0
+                or not abs(weights.sum()-1) < 1e-12
+                or not 0 < bridge["conductance_W_K"] < np.inf
+                or set(bridge) != {"weights", "conductance_W_K"}):
+            raise ValueError("bridge needs unit-sum nonnegative weights and positive conductance")
+        m["power_W"] = motion.get("power_W", 0.) - w[6]
+        power = np.asarray(load.get("power_W", np.zeros(nnode)), float)
+        if power.shape != (nnode,):
+            raise ValueError("one power_W per mount node")
+        load = dict(load, power_W=(power+weights*w[6]).tolist())
     m["wrench_N_Nm"] = held.tolist()
     response = solve(job)
     case = stage_base._drive(job,name,mount,[load],response)
     pulse = solid_pulse.solve(**dict(case,base_impulse=True))
     impulse = np.sum([s["on_base_N_s"]+s["on_base_Nm_s"]
                       for s in pulse["steps"]],axis=0)
-    return w-impulse/(b-a), response["motion"], pulse
+    residual = w[:6]-impulse/(b-a)
+    if bridge is not None:
+        hot = response["motion"]["samples"][-1]["temperature_K"]
+        cold = weights @ pulse["steps"][-1]["temperature_K"]
+        if min(hot, cold) <= 0:
+            raise ValueError("nonpositive bridge temperature")
+        residual = np.r_[residual, w[6]-bridge["conductance_W_K"]*(hot-cold)]
+    return residual, response["motion"], pulse
 
 
 def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
             tolerance_N=1e-8, tolerance_Nm=1e-10, max_calls=60, max_exchange_s=None,
-            budget=None, checkpoint=None):
+            budget=None, checkpoint=None, bridge=None, tolerance_W=1e-8):
     """Return exchange intervals, stage states and a continuous pulse history."""
     if {"restart", "segments", "pivot_m", "readout"} & mount.keys():
         raise ValueError("use a fresh mount without an embedded readout")
@@ -91,15 +119,20 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
     if len(loads) != len(times)-1:
         raise ValueError("one load per original interval")
     scale = np.repeat([tolerance_N,tolerance_Nm],3)
+    if bridge is not None:
+        if not 0 < tolerance_W < np.inf or "thermal" not in motion:
+            raise ValueError("bridge needs stage thermal capacity and positive tolerance_W")
+        scale = np.r_[scale,tolerance_W]
     intervals, steps = [], []
     previous = None
-    wrench = np.zeros(6)
+    wrench = np.zeros(len(scale))
     clock = motion.get("controller")
     a = 0.
 
     axes = np.array([s.get("axis", [0.]*3) for s in stage["stages"][:i+1]])
     request = solid_pulse._digest([stage, name, mount, loads, event_s,
-                                   tolerance_N, tolerance_Nm, max_calls, max_exchange_s])
+                                   tolerance_N, tolerance_Nm, max_calls, max_exchange_s]
+                                   + ([] if bridge is None else [bridge, tolerance_W]))
     if checkpoint is not None:
         state = checkpoint["state"]
         if checkpoint["digest"] != solid_pulse._digest([request, state]):
@@ -110,8 +143,9 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
         wrench = np.array(state["wrench_N_Nm"])
         a = state["time_s"]
 
-    for end, load in zip(times[1:], loads):
+    for index, (end, command) in enumerate(zip(times[1:], loads)):
         while a < end:
+            current, mount, previous, load, jump = _entry(stage, mount, previous, i, index, command, a)
             b = float(end)
             if max_exchange_s is not None and b-a > max_exchange_s:
                 # Equal subdivisions avoid a tiny final remainder.
@@ -135,7 +169,7 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
                 def residual(w):
                     trial["calls"] += 1
                     mismatch, trajectory, pulse = _trial(
-                        stage,name,mount,load,path,previous,i,a,b,w)
+                        current,name,mount,load,path,previous,i,a,b,w,bridge)
                     trial.update(stage=trajectory,pulse=pulse)
                     return mismatch/scale
 
@@ -147,7 +181,7 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
                                             for d,step in zip(np.diag(h),h)])
 
                 fit = root(residual,wrench,jac=jacobian,
-                           options={"diag":np.ones(6),"xtol":1e-12,"maxfev":max_calls})
+                           options={"diag":np.ones(len(scale)),"xtol":1e-12,"maxfev":max_calls})
                 error = residual(fit.x)
                 if not np.all(np.abs(error)<=1):
                     raise ValueError(f"reaction unresolved at {a} s, scaled residual {error}")
@@ -191,11 +225,16 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
             wrench = fitted
             pulse = trial["pulse"]
             steps.extend(pulse["steps"])
-            intervals.append(dict(start_s=a,end_s=b,wrench_N_Nm=wrench.tolist(),
-                                  residual_N_Nm=(scale*error).tolist(),calls=calls,
+            intervals.append(dict(start_s=a,end_s=b,wrench_N_Nm=wrench[:6].tolist(),
+                                  residual_N_Nm=(scale*error)[:6].tolist(),calls=calls,
                                   solid_bracket_s=bracket,
-                                  energy=_ledger(trajectory,pulse,wrench,i,axes),
+                                  energy=_ledger(trajectory,pulse,wrench[:6],i,axes),
                                   refinements=attempt+refinements,stage=trajectory))
+            if jump is not None:
+                intervals[-1]["impulse"] = jump
+            if bridge is not None:
+                intervals[-1].update(to_mount_W=float(wrench[6]), residual_W=float(scale[6]*error[6]))
+                intervals[-1]["energy"]["to_mount_J"] = float(wrench[6]*(b-a))
             previous = trajectory["restart"]
             mount = dict(mount,restart=pulse["restart"])
             mount.pop("initial",None)

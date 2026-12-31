@@ -742,7 +742,7 @@ is stable. Repeat for the bisector. Enclose signed gaps using all relative
 vertex controls and the bisector error times their length. Skip uniformly
 open or closed arcs when endpoint samples agree, conditional on projected
 overlap throughout the window. Subdivide the remaining arcs breadth first,
-up to 257 samples per window before switch bisection. Inspect
+until the sample count reaches 257 before switch bisection. Inspect
 `uncertain_windows` for all unresolved arcs including those at tolerance.
 These floating-point tests depend on the computed overlap and valid,
 nondegenerate faces. They do not certify clipping topology.
@@ -761,8 +761,7 @@ of tolerance_s and inspect actual event brackets and work.
 17 点作为初样。局部二次曲线上以两边控制向量的九种叉积包围未归一
 法向，按归一前向量的变化球估计法向及平分方向变化。用顶点差的控制值
 与方向变化包围间隙。以计算的投影交叠窗连续有效、面不退化为前提，
-间隙同号且端点相符时跳过，否则逐层对半细分。每窗最多 257 个初样与
-加密点，切换二分另计。uncertain_windows 含预算耗尽或达到时间容差
+间隙同号且端点相符时跳过，否则逐层对半细分。每窗初样与加密点合计达到 257 后停止加密，切换二分另计。uncertain_windows 含预算耗尽或达到时间容差
 仍不能排除切换的区间。解析间隙 (u−0.53125)²−0.0002² 两根都在原样点
 之间，62 点定位两根，各区间宽度小于 1e−8，u 为试步时间比例。
 各采样点重新裁剪并按面积求解的三点规则检查含预载的法向间隙，任一点
@@ -773,3 +772,19 @@ of tolerance_s and inspect actual event brackets and work.
 时间容差，核查实际事件和能账。合成法向往返例中，投影始终重叠，
 40 ms 首次试步报两次切换，重解后约 9.879 ms 闭合、30.571 ms 打开。
 安装后按上节方法运行 `python -m unittest test_pulse_closure`。
+
+Projected edge-side sign changes inside continuous overlap are saved in
+candidate topology. Closure also seeds those cuts and intervening midpoints
+before subdivision, so initial samples can exceed 257. first_mixed and
+partial_switches track mixed versus fully compressed quadrature in addition
+to any-load detection. Two mixed/full transitions can shorten the trial to
+an interior witness. Edge-side changes include possible changes on extended
+lines. Inspect actual clipped sets, unresolved intervals and energy after
+re-solving. Run test_pulse_partial for synthetic continuous overlap and
+local unloading without full separation.
+
+连续交叠内部的投影边侧符号变化写入候选 topology。闭合搜索先加入这些
+分点及段中点，初样可超过 257。first_mixed 和 partial_switches 另记
+全压紧和部分压紧之间的变化。两次变化可取内部见证时刻重求。延长线也
+可能产生候选，仍须核查实际裁剪集合、未决区间和重求能账。合成检验见
+test_pulse_partial。

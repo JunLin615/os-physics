@@ -50,22 +50,30 @@ def _arc(path, a, b):
     return np.array([point(a,a), point(a,b), point(b,b)])
 
 
-def probe(path, normal, offset, window, resolution):
+def probe(path, normal, offset, window, resolution, topology=()):
     """Find loaded/unloaded witnesses on the same clipped rule as Area.map."""
     start, control, end = path
     patch = dict(faces=[[0,1,2]], other=[[3,4,5]])
 
-    def loaded(u):
+    def regime(u):
         x = (1-u)**2*start + 2*u*(1-u)*control + u**2*end
+        compressed, open_point = False, False
         for _, _, _, n, _, left, right in _pieces(x, [patch], [normal]):
             gap = TRIANGLE_RULE @ (left @ x[:3] - right @ x[3:]) @ n + offset
-            if np.min(gap) < 0:
-                return True
-        return False
+            compressed |= bool(np.min(gap) < 0)
+            open_point |= bool(np.max(gap) >= 0)
+        return 0 if not compressed else (1 if open_point else 2)
+
+    def loaded(u):
+        return regime(u) > 0
 
     lo, hi = window
     samples = np.linspace(lo, hi, 17).tolist()
-    states = {u: loaded(u) for u in samples}
+    if topology:
+        cuts = [lo,*topology,hi]
+        samples = sorted(set(samples+list(topology)+[(a+b)/2 for a,b in zip(cuts,cuts[1:])]))
+    phases = {u: regime(u) for u in samples}
+    states = {u: value>0 for u,value in phases.items()}
     todo = deque(zip(samples, samples[1:]))
     unresolved = []
     # Breadth first so a mixed contact region cannot spend the whole
@@ -85,7 +93,8 @@ def probe(path, normal, offset, window, resolution):
         if b-a <= resolution or len(states) >= 257 or not a < mid < b:
             unresolved.append([a,b])
             continue
-        states[mid] = loaded(mid)
+        phases[mid] = regime(mid)
+        states[mid] = phases[mid]>0
         todo.extend(((a,mid),(mid,b)))
 
     samples = sorted(states)
@@ -103,7 +112,23 @@ def probe(path, normal, offset, window, resolution):
             else:
                 b = mid
         switches.append(dict(bracket=[a,b], loaded=after))
-    return dict(first_loaded=values[0], samples=len(samples),
+    # A fully compressed patch can unload locally without ever losing
+    # its resultant. Track this second threshold independently.
+    partial = []
+    for a,b in zip(samples,samples[1:]):
+        full = phases[a]==2
+        if full == (phases[b]==2) or 1 not in (phases[a],phases[b]):
+            continue
+        while b-a > resolution:
+            mid = (a+b)/2
+            if not a < mid < b:
+                raise ValueError("partial closure time unresolved")
+            if (regime(mid)==2) == full:
+                a = mid
+            else:
+                b = mid
+        partial.append(dict(bracket=[a,b], fully_loaded=not full))
+    return dict(partial_switches=partial, first_mixed=phases[lo]==1, first_loaded=values[0], samples=len(samples),
                 max_unsampled_fraction=max((b-a for a,b in zip(samples,samples[1:])), default=0.),
                 uncertain_windows=sorted(unresolved), switches=switches)
 
@@ -117,7 +142,13 @@ def restrict(candidates, patches, directions, start, end, step, resolution):
         ids = [*law["faces"][j], *law["other"][k]]
         path = [x[ids] for x in (start, control, end)]
         offset = law.get("gap_m", 0.) - law.get("preload_Pa", 0.)/law["kn_Pa_m"]
-        row["closure"] = report = probe(path, directions[i], offset, row["window"], resolution)
+        row["closure"] = report = probe(path, directions[i], offset, row["window"], resolution,
+                                        row.get("topology", ()))
+        partial = report["partial_switches"]
+        if len(partial)>=2:
+            witness = (partial[0]["bracket"][1]+partial[1]["bracket"][0])/2
+            if witness > resolution:
+                limit = min(limit,witness)
         changes = report["switches"]
         if len(changes) >= 2:
             # Witness a hidden excursion, then re-solve the shorter step.

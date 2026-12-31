@@ -41,7 +41,7 @@ def _case(job, cycles, direction, scale):
     case = deepcopy(job)
     for path, value in direction.items():
         keys = path.split("/")
-        if keys[0] not in {"stage","mount","loads"} or keys[:3] == ["stage","motion","times_s"]:
+        if keys[0] not in {"stage","mount","loads","bridge"} or keys[:3] == ["stage","motion","times_s"]:
             raise ValueError("perturb physical inputs on the same command clock")
         owner = case
         for name in keys[:-1]:
@@ -54,18 +54,34 @@ def _case(job, cycles, direction, scale):
     return case, ends, count
 
 
+def _contact(step):
+    stops = step.get("stops",{})
+    changed = tuple(stops.get("changed",()))
+    gaps = stops.get("gap_m")
+    topology = tuple(stops.get(k,[]) for k in ("entered_pairs","departed_pairs","transient_pairs"))
+    if isinstance(gaps,list) and all(type(k) is int and 0<=k<len(gaps) for k in changed):
+        branch = tuple(gaps[k]<0 for k in changed)
+    else:
+        branch = None
+    return changed, branch, topology
+
+
 def _trajectory(case, ends, count, fields):
     result = stage_reaction.coupled(**case)
     rows = []
     events = []
     for index, interval in enumerate(result["intervals"]):
+        if "impulse" in interval:
+            events.append((("impulse",),interval["start_s"]))
         stage = interval["stage"]
         identity, times = _events(stage)
         events.extend(zip(identity, times.tolist()))
-        for step in result["pulse"]["steps"][2*index:2*index+2]:
-            changed = step.get("stops",{}).get("changed",[])
-            if changed:
-                events.append((("solid", tuple(changed)),step["time_s"]))
+        steps = result["pulse"]["steps"][2*index:2*index+2]
+        for step in steps:
+            contact = _contact(step)
+            if contact[0]:
+                events.append((("solid", *contact),step["time_s"]))
+        interval["switches"] = (identity, [_contact(r) for r in steps])
         if interval["end_s"] == ends[len(rows)]:
             sample = dict(stage=stage["samples"][-1], solid=step,
                           controller=stage["restart"].get("controller"))
@@ -83,8 +99,8 @@ def _sample(stage, pulse, fields):
     return {path:_read(row,path) for path in fields}
 
 
-def _implicit(cases, intervals, ends, fields, delta):
-    """Differentiate the six residuals locally at each nominal interval."""
+def _implicit(cases, intervals, ends, fields, delta, grids=None):
+    """Differentiate the reaction and optional thermal residuals locally."""
     paths = []
     for case in cases:
         stage = case["stage"]
@@ -96,20 +112,41 @@ def _implicit(cases, intervals, ends, fields, delta):
     i = [s["name"] for s in cases[1]["stage"]["stages"]].index(cases[1]["name"])
     response = []
     directions = []
-    for interval in intervals:
+    for index, interval in enumerate(intervals):
         a,b = interval["start_s"], interval["end_s"]
         w = np.array(interval["wrench_N_Nm"])
+        if "to_mount_W" in interval:
+            w = np.r_[w, interval["to_mount_W"]]
         switched = False
+        aligned = [interval]*3
+        if grids is not None:
+            if any(index >= len(rows) for rows in grids):
+                break
+            aligned = [rows[index] for rows in grids]
+            if any(row["switches"] != interval["switches"] or
+                   (row["end_s"] == ends[len(response)]) != (b == ends[len(response)])
+                   for row in aligned):
+                break
+        entries = []
+        for j, case in enumerate(cases):
+            load = case["loads"][len(response)] if case.get("loads") is not None else {}
+            entries.append(stage_reaction._entry(case["stage"], mounts[j], previous[j],
+                                                  i, len(response), load, aligned[j]["start_s"]))
 
-        def trial(j, force):
+        def trial(j, force, *, accept=False):
             nonlocal switched
             case = cases[j]
-            load = case["loads"][len(response)] if case.get("loads") is not None else {}
+            current, mount, entry, load, _ = entries[j]
+            row = aligned[j]
             residual, stage, pulse = stage_reaction._trial(
-                case["stage"],case["name"],mounts[j],load,paths[j],previous[j],i,a,b,force)
-            if (stage["events"] or stage.get("rail_events")
-                    or any(step.get("stops",{}).get("changed") for step in pulse["steps"])):
-                switched = True
+                current,case["name"],mount,load,paths[j],entry,i,
+                row["start_s"],row["end_s"],force,case.get("bridge"))
+            switches = (_events(stage)[0],
+                        [_contact(step) for step in pulse["steps"]])
+            if grids is None:
+                switched |= bool(switches[0] or any(contact[0] for contact in switches[1]))
+            elif accept:
+                switched |= switches != row["switches"]
             return residual, stage, pulse
 
         # dR/dw dw = -dR/dε at held wrench. Each side includes all prior
@@ -123,7 +160,7 @@ def _implicit(cases, intervals, ends, fields, delta):
         dw = np.linalg.solve(jac,-source)
         values = []
         for j,sign in enumerate((-1,0,1)):
-            _,stage,pulse = trial(j,w+sign*delta*dw)
+            _,stage,pulse = trial(j,w+sign*delta*dw,accept=True)
             previous[j] = stage["restart"]
             mounts[j] = dict(mounts[j],restart=pulse["restart"])
             mounts[j].pop("initial",None)
@@ -131,8 +168,16 @@ def _implicit(cases, intervals, ends, fields, delta):
                 values.append(_sample(stage,pulse,fields))
         if switched:
             break
-        directions.append(dict(start_s=a,end_s=b,wrench_N_Nm=dw.tolist(),
-                               condition=float(np.linalg.cond(jac))))
+        item = dict(start_s=a,end_s=b,wrench_N_Nm=dw[:6].tolist(),
+                    condition=float(np.linalg.cond(jac)),
+                    start_shift_s=(aligned[2]["start_s"]-aligned[0]["start_s"])/(2*delta),
+                    end_shift_s=(aligned[2]["end_s"]-aligned[0]["end_s"])/(2*delta))
+        if len(dw)==7:
+            item["to_mount_W"] = float(dw[6])
+        if entries[1][-1] is not None:
+            item["impulse"] = {k:((np.asarray(entries[2][-1][k])-entries[0][-1][k])/(2*delta)).tolist()
+                               for k in entries[1][-1]}
+        directions.append(item)
         if values:
             response.append(dict(intervals=directions,
                                  fields={k:((values[2][k]-values[0][k])/(2*delta)).tolist()
@@ -141,7 +186,7 @@ def _implicit(cases, intervals, ends, fields, delta):
     return response
 
 
-def solve(*, job, cycles, direction, epsilon, fields, linear_step=None):
+def solve(*, job, cycles, direction, epsilon, fields, linear_step=None, track_events=False, scales=None):
     """Compare full minus, nominal and plus runs at each original command end."""
     if type(cycles) is not int or cycles < 1 or not 0 < epsilon < np.inf:
         raise ValueError("give positive cycles and epsilon")
@@ -149,6 +194,11 @@ def solve(*, job, cycles, direction, epsilon, fields, linear_step=None):
         raise ValueError("give output fields and a direction keyed by scalar input paths")
     if {"budget","checkpoint"} & job.keys():
         raise ValueError("use a fresh complete coupled job")
+    if type(track_events) is not bool or track_events and linear_step is None:
+        raise ValueError("track_events requires a linear_step")
+    if scales is not None and (not scales or set(scales)-set(fields)
+                               or any(not 0<v<np.inf for v in scales.values())):
+        raise ValueError("give positive scales for selected output fields")
     runs = [_trajectory(*_case(job, cycles, direction, sign*epsilon), fields)
             for sign in (-1,0,1)]
     minus, nominal, plus = [r[0] for r in runs]
@@ -159,9 +209,15 @@ def solve(*, job, cycles, direction, epsilon, fields, linear_step=None):
         if any(k.startswith("stage/motion/controller/") for k in direction):
             raise ValueError("linear_step requires fixed controller clocks")
         cases = [_case(job, cycles, direction, sign*linear_step)[0] for sign in (-1,0,1)]
+        grids = None
+        if track_events:
+            probes = [_trajectory(*_case(job,cycles,direction,sign*linear_step),fields)
+                      for sign in (-1,1)]
+            grids = [probes[0][1],runs[1][1],probes[1][1]]
         tangent = _implicit(cases,runs[1][1],cases[1]["stage"]["motion"]["times_s"][1:],
-                            fields,linear_step)
+                            fields,linear_step,grids)
     samples = []
+    previous_norm = {}
     matched = True
     for low,base,high in zip(minus, nominal, plus, strict=True):
         paths = [low,base,high]
@@ -175,10 +231,22 @@ def solve(*, job, cycles, direction, epsilon, fields, linear_step=None):
             response[field] = dict(central=((c-a)/(2*epsilon)).tolist(),
                                    forward=((c-b)/epsilon).tolist(),
                                    backward=((b-a)/epsilon).tolist())
+        shifts = None
+        if matched:
+            shifts = [(high_event[1]-low_event[1])/(2*epsilon)
+                      for low_event,high_event in zip(low["events"],high["events"])]
         samples.append(dict(nominal=base, minus=low, plus=high, response=response,
+                            event_shift_s=shifts,
                             matched_event_history=matched,
-                            implicit=tangent[len(samples)] if len(samples)<len(tangent) else None))
-    return dict(samples=samples, epsilon=epsilon, direction=direction, linear_step=linear_step)
+                            implicit=tangent[len(samples)] if matched and len(samples)<len(tangent) else None))
+        if scales:
+            norm = float(np.linalg.norm(np.concatenate([
+                np.ravel(response[k]["central"])/v for k,v in scales.items()])))
+            old = previous_norm.get(base["phase"])
+            samples[-1].update(scaled_norm=norm, cycle_gain=norm/old if matched and old else None)
+            previous_norm[base["phase"]] = norm
+    return dict(samples=samples, epsilon=epsilon, direction=direction, linear_step=linear_step,
+                scales=scales, track_events=track_events)
 
 
 if __name__ == "__main__":
