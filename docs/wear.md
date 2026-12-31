@@ -1,0 +1,60 @@
+# Moving seats with wear / 移动接触面磨损反馈
+
+Pass these options to `layer_contact.solve` with a timed stack and
+one absolute travel and yaw map per stage. For example, add the following
+to a four-stage job with a 40 mm square cap over a preloaded pad.
+
+在四阶段定时算例中，40 mm 方盖板位于预压垫片上方。向
+`layer_contact.solve` 传入以下选项。每步给绝对行程和转角。
+
+```python
+options = dict(carry_friction=True, allow_detach=True,
+               travel_m=[{}, {"cap":[.01,0]}, {"cap":[.08,0]}, {"cap":[0,.01]}],
+               yaw_rad=[{}, {}, {}, dict(base=1.5707963267948966,
+                                         pad=1.5707963267948966,
+                                         cap=1.5707963267948966)],
+               reentry_rate_per_s=0.5,
+               wear_m3_J=dict(upper=1e-12, lower=2e-12), wear_feedback=True)
+```
+
+Reentry searches the most recent coverage in upper material coordinates.
+Shear rotates with the lower body and decays over elapsed sample time.
+Unloaded coverage clears older shear. Unobserved motion adds no slip.
+Use unseeded history without entry tracing or projection for reentry.
+The optional site_memory replay remains separate and contributes no heat.
+
+重入按上体材料坐标回查最近覆盖，剪力随下体转动，按覆盖采样间隔衰减。
+撤压清空，未观测行程不补滑功。重入要求无种子、无入口追踪或剪力投影。
+材料点 site_memory 独立回放，不另加热。
+
+Each stage stores cumulative removed nodal volumes in material_wear_m3.
+With feedback enabled, divide each side by its lumped full face area
+(one third per triangle vertex) to obtain material_wear_depth_m.
+The next step interpolates both depths on the new overlap and adds
+their sum (history[0].wear_gap_m) to the gap. Departing samples use
+the same depths on the old overlap. Pressure, Coulomb limit and
+pressure-dependent conductance follow the new opening. An optional
+interface gap_film adds k_W_mK / (depth_m + positive opening) in
+parallel. Background conductance stays fixed. Only new slip heats the
+bodies. Use small increments and independently calibrated coefficients.
+This small-recession approximation preserves mesh, bulk properties,
+normals and nominal overlap. Check mesh and time refinement.
+
+每阶段将两侧累计节点磨损体积 material_wear_m3 除以完整表面节点面积
+（三角形各顶点分摊三分之一），得到 material_wear_depth_m。需启用反馈。
+下一步在新交叠面插值两侧深度并相加，作为附加隙 history[0].wear_gap_m。
+离场点使用相同深度和旧交叠面。压力、摩擦限值与压力热导随之变化。
+可选 gap_film 以导热系数除以膜厚加正开度，作为并联热导。背景热导固定，
+只回热新增滑功。小磨损近似保持网格、体物性、法线和名义交叠不变。
+系数需标定，检查空间和时间细化。
+
+Synthetic checks / 合成核对（tests/test_travel_path.py）
+
+- test_rotated_reentry — zero decay without wear, 90° return, −24 N
+  along y and no new slip work / 无磨损、无衰减，转动重入，沿 y 方向
+  −24 N，无新增滑功。
+- test_worn_pressure_and_film — 0.196 J/m² and total recession
+  0.294 or 0.882 µm give 41.2 or 0 kPa and 2.9504 or 1.189742 W/K
+  / 两侧总磨损分别为 0.294、0.882 µm，压力与薄膜并联总热导如上。
+- test_worn_departure — fully worn open before exit, zero departure
+  heating / 离场前已磨损张开，离场热为零。

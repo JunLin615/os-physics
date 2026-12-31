@@ -772,14 +772,26 @@ def _travel_law(old, residence, relative, anchors, normals, params, area, conver
     return (p, shear, jac, state, updated, opening), slip, work
 
 
+def _apply_wear(params, jump, depth_m):
+    # Each node belongs to at most one contact side in a layer stack.
+    depth = _array(depth_m, (jump.shape[1],), "wear_depth_m")
+    if np.any(depth < 0):
+        raise ValueError("give nonnegative wear_depth_m")
+    gap = abs(jump) @ depth
+    params[3] += gap
+    return gap
+
+
 def _departing(structure, patches, nodes_m, sample_m, overlap_m2, displacement_m,
-               anchor_m, fraction, shift_m=None, sample_shift_m=None, spins=()):
+               anchor_m, fraction, shift_m=None, sample_shift_m=None, spins=(), wear_depth_m=None):
     """Bind old face pairs once. Departed sites supply heat but no endpoint force."""
     shape = (len(structure["nodes_m"]), 3)
     old = _array(nodes_m, shape, "departure nodes_m")
     laws = [dict(p, overlap_m2=a) for p, a in zip(patches, overlap_m2, strict=True)]
     index, area, normals, params, _, G, points, _ = _interfaces(
         old, structure["tetrahedra"], laws, True, structure["frame"])
+    if wear_depth_m is not None:
+        _apply_wear(params, G, wear_depth_m)
     f = _array(fraction, (len(index),), "departure fraction")
     if points.tolist() != sample_m or np.any((f < 0) | (f > 1)):
         raise ValueError("departure needs matching samples and fractions in [0,1]")
@@ -1005,11 +1017,17 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             first_corner = np.full(len(area), -1)
     travel = departing = None
     cumulative = np.zeros(len(patches))
+    wear_gap = None
     if contact_state is not None:
         from ._remap import restore
         if checkpoint is not None or rail is not None or slip_rule != "endpoint" or slip_substeps != 1:
             raise ValueError("use endpoint fixed pairs for contact_state")
         if contact_state.get("ordered") is True:
+            depth = contact_state.get("wear_depth_m")
+            if depth is not None:
+                if quadratic or len(steps) != 1 or not all(p.get("nonmatching") for p in patches):
+                    raise ValueError("wear requires one P1 step on nonmatching faces")
+                wear_gap = _apply_wear(params, G, depth)
             if "previous_jump_m" in contact_state or "residence_fraction" in contact_state:
                 old = _array(contact_state.get("previous_jump_m"), (len(area), 3), "previous_jump_m")
                 residence = _array(contact_state.get("residence_fraction"), (len(area),), "residence_fraction")
@@ -1019,7 +1037,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             if "departure" in contact_state:
                 if quadratic or len(steps) != 1 or not all(p.get("nonmatching") for p in patches):
                     raise ValueError("departure requires one P1 step on nonmatching faces")
-                departing = _departing(structure, patches, **contact_state["departure"])
+                departing = _departing(structure, patches, wear_depth_m=depth, **contact_state["departure"])
             # Exact quadrature binding also admits seats with no current area.
             if (contact_state["frame"] != structure["frame"]
                     or contact_state["sample_m"] != positions.tolist()
@@ -1374,6 +1392,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                             resultants=totals, pressure_Pa=pressure.tolist(), shear_Pa=shear.tolist(),
                             force_N=nodal.tolist(), state=state.tolist(), anchor_m=anchors.tolist(),
                             effective_gap_m=opening.tolist(), iterations=iterations, **heat))
+        if wear_gap is not None:
+            history[-1]["wear_gap_m"] = wear_gap.tolist()
         if rail is not None:
             # Anchors belong to fixed material samples, independent of which
             # moving segment now receives the reaction and irreversible work.

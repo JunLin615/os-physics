@@ -28,7 +28,7 @@ def replay(stages, site, patch, upper, centers, rate):
     params = np.array([[law.get(k, 0.)] for k in
                        ("kn_Pa_m", "kt_Pa_m", "mu", "gap_m", "preload_Pa")], float)
 
-    def trace(step, initial=False):
+    def trace(step, initial=False, after=False):
         summary = step["summary"][0]
         yaw = summary.get("yaw_rad", {})
         offsets = summary["travel_m"]
@@ -42,6 +42,13 @@ def replay(stages, site, patch, upper, centers, rate):
         jump[:2] = jump[:2] @ axes
         if initial:
             jump[:] = 0.
+        elif "material_wear_depth_m" in step:
+            # The new depth applies from the next interval onward.
+            depth = (step["material_wear_depth_m"] if after else
+                     step["case"]["contact_state"].get("wear_depth_m"))
+            if depth is not None:
+                jump[2] += sum(_at(nodes, law[key], xy, np.asarray(depth))
+                               for key in ("faces", "other"))
         return (xy-bottom) @ axes, jump
 
     times = [0.] + [s["summary"][0]["time_s"] for s in stages]
@@ -51,7 +58,7 @@ def replay(stages, site, patch, upper, centers, rate):
         first, last = (int(np.argmin(np.abs(np.subtract(times, t)))) for t in (start, stop))
         if first >= last:
             raise ValueError("unresolved material visit on layer clock")
-        xy, jump = trace(stages[max(first-1, 0)], first == 0)
+        xy, jump = trace(stages[max(first-1, 0)], first == 0, after=True)
         gap = start-visits[-1]["end_s"] if visits else 0.
         prior = float(shear @ shear)/(2*kt)
         shear *= 0. if rate is None else math.exp(-rate*gap)
@@ -79,6 +86,6 @@ def replay(stages, site, patch, upper, centers, rate):
                                          slip_m=float(slip[0]), slip_work_J_m2=float(work[0])))
             visit["slip_m"] += float(slip[0])
             visit["slip_work_J_m2"] += float(work[0])
-            xy, jump = new_xy, new_jump
+            xy, jump = trace(stages[i], after=True) if "material_wear_depth_m" in stages[i] else (new_xy, new_jump)
     return dict(rate_per_s=rate, visits=visits,
                 slip_work_J_m2=sum(v["slip_work_J_m2"] for v in visits))

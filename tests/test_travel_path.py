@@ -371,3 +371,56 @@ class TravelPath(unittest.TestCase):
             for side,coeff in job["wear_m3_J"].items():
                 self.assertAlmostEqual(sum(field["material_wear_m3"][side])/coeff,
                                        24*(.01-2e-7)+added)
+
+    def test_rotated_reentry(self):
+        job = crossing()
+        turn = dict(cap=np.pi/2, base=np.pi/2, pad=np.pi/2)
+        job.update(travel_substeps=None, stages=[{}]*4, yaw_rad=[{}, {}, {}, turn],
+                   travel_m=[{}, dict(cap=[.01,0]), dict(cap=[.08,0]), dict(cap=[0,.01])])
+        job["thermal"]["times_s"] = list(range(5))
+        last = layer_contact.solve(**job, reentry_rate_per_s=0.)["summary"][-1]
+        self.assertAlmostEqual(last["friction_history"][1]["reentered_m2"], .0012)
+        seat = last["seats"][1]
+        np.testing.assert_allclose(seat["force_N"], [0., -24., 120.], atol=1e-11)
+        self.assertAlmostEqual(seat["slip_work_J"], 0.)
+        self.assertAlmostEqual(seat["cumulative_slip_work_J"], 24*(.01-2e-7))
+
+    def test_worn_pressure_and_film(self):
+        job = crossing()
+        move = dict(moves=[dict(face=["cap", side], translation_m=[1e-5,0,0])
+                           for side in ("z+", "z-")])
+        job.update(travel_substeps=2, travel_m=[{}, {}], stages=[move, move],
+                   residence_sites_m={"cap": [[.01,.02]]}, site_memory={},
+                   wear_feedback=True)
+        job["thermal"]["times_s"] = list(range(3))
+        job["interfaces"][1]["gap_film"] = dict(k_W_mK=.001, depth_m=1e-6)
+        for c in (1e-6, 3e-6):
+            out = layer_contact.solve(**job, wear_m3_J=dict(upper=c, lower=.5*c))
+            slide, hold, _ = out["stages"]
+            # Uniform work density over both complete but nonmatching faces.
+            work = 2e4*(1e-5-2e-7)
+            self.assertAlmostEqual(slide["summary"][0]["seats"][1]["slip_work_J"], .0016*work)
+            gap = 1.5*c*work
+            opening = gap-5e-7
+            pressure = max(0., -2e11*opening)
+            h = 20+.02*pressure+.001/(1e-6+max(0., opening))
+            row = hold["result"]["history"][0]
+            seat = np.asarray(hold["result"]["patch_index"]) == 1
+            np.testing.assert_allclose(np.asarray(row["wear_gap_m"])[seat], gap)
+            np.testing.assert_allclose(np.asarray(row["pressure_Pa"])[seat], pressure)
+            visit = out["residence"]["cap"][0]["memory"]["visits"][0]
+            self.assertAlmostEqual(visit["samples"][1]["pressure_Pa"], pressure)
+            self.assertAlmostEqual(hold["summary"][0]["conductance_W_K"][1], .0016*h)
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+
+    def test_worn_departure(self):
+        job = crossing()
+        job.update(travel_substeps=None, travel_m=[{}, dict(cap=[.01,0]), dict(cap=[.08,0])],
+                   stages=[{}]*3, wear_feedback=True, wear_m3_J=dict(upper=1e-6, lower=0.),
+                   trace_entry=True, trace_exit=True, trace_normal=True)
+        job["thermal"]["times_s"] = list(range(4))
+        last = layer_contact.solve(**job)["stages"][-1]
+        row = last["result"]["history"][0]
+        self.assertTrue(row["departure"]["previous_indices"])
+        self.assertAlmostEqual(sum(row["departure"]["slip_work_J"]), 0.)
+        self.assertAlmostEqual(sum(row["friction_nodal_W"]), 0.)
