@@ -1770,3 +1770,28 @@ See test_adaptive_surface in tests/test_frontier_store.py.
 跨限优先，再补各线端点，最后加密普通区间。宽度按各轴全长归一化，同宽按
 提议下标字典序取首项。每增加一维角点数翻倍。合成热网络的 3×9 格点、
 两方案两物性组共 108 项，中断后续算至完整报告与直接枚举一致。
+
+### Restore shear on reentry / 重入剪力与磨损
+
+For timed translational carry_friction, set `reentry_rate_per_s=0.5`
+in layer_contact.solve to restore shear on returning upper material
+samples before solving equilibrium. Search past steps in reverse until
+the last covered median region. An unloaded region clears memory.
+Decay by exp(−rate × elapsed seconds between covered samples). This
+sampled interval includes unsampled travel. No slip is imposed for that
+travel. Omit the rate to reset. Requires unseeded history without yaw,
+entry tracing or shear projection. Check friction_history.reentered_m2.
+Relaxation energy is excluded from heating. Only incremental slip work
+enters the usual heat split. Refine the time and overlap grids.
+
+Optional `wear_m3_J={"upper":1e-12,"lower":2e-12}` scales each side's
+accumulated new work into nodal removed volumes in material_wear_m3.
+Use independently calibrated energy wear factors. This diagnostic
+does not move surfaces, change pressure or consume additional heat.
+
+定时平移时沿上体材料坐标回查最近覆盖的中线区。撤压清空，重入按两次
+覆盖采样间隔指数衰减剪力，再求平衡。零速率保留，省略则重置。限无种子、
+无转角、无入口追踪与剪力投影。间隔包含未采样行程，期间不补滑功，不计
+松弛热。test_full_reentry 中 1200 mm² 重入，重置、半衰与保留分别得
+0、−12、−24 N。再次滑动仅新增功回热。两侧按各自能量磨损系数累计节点
+磨损体积，系数需独立标定，当前不回改几何和压力。
