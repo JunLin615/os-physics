@@ -59,6 +59,25 @@ def _scatter(direction, field, normal, matrix):
         yield mode,d,pair[0]*s+pair[1]*np.cross(d,s)
 
 
+def _probe_trace(point, direction, paths, clearance_m, intersect):
+    """Compare object identities down selected geometric R/T prefixes."""
+    pending = {"": (point, direction)}
+    labels = []
+    for path in paths:
+        if path not in pending:
+            continue
+        x,d = pending[path]
+        hit = intersect(x,d)
+        labels.append((path,hit["id"] if hit else None))
+        if hit:
+            p = np.asarray(hit["mesh_point_mm"])*.001
+            normal = _unit(hit["normal"])
+            reflected = _unit(d-2*(d@normal)*normal)
+            for mode,axis in (("R",reflected),("T",d)):
+                pending[path+mode] = p+clearance_m*axis,axis
+    return tuple(labels)
+
+
 def _pass(*,packet,source,stations,rays,wavelength_m,max_hits,ray_budget,clearance_m,
           previous=None, bases=None, adaptive=None):
     """Thin two-sided sheets in vacuum. Deposit incoherent powers on P2 solids."""
@@ -90,12 +109,30 @@ def _pass(*,packet,source,stations,rays,wavelength_m,max_hits,ray_budget,clearan
     objects = {o["id"]:i for i,o in enumerate(record["scene"]["objects"])}
     if adaptive:
         coherent,shadow = adaptive
-        def first(point,direction):
+        options = dict(shadow)
+        routes = options.pop("paths",[])
+        prefixes = {""}
+        for path in routes:
+            prefixes.update(path[:i] for i in range(1,len(path)+1))
+        paths = sorted(prefixes,key=lambda p:(len(p),p))
+        queries = 0
+        def intersect(point,direction):
+            nonlocal queries
+            queries += 1
             request = dict(origin=(1000*point).tolist(),direction=direction.tolist())
             hits = query(meshes,index,[request],1,lambda:None)[0]["hits"]
-            return hits[0]["id"] if hits else None
+            return hits[0] if hits else None
+
+        def first(point,direction):
+            if routes:
+                return _probe_trace(point,direction,paths,clearance_m,intersect)
+            hit = intersect(point,direction)
+            return hit["id"] if hit else None
+
         rays,overlay = coherent_launch(**coherent,wavelength_m=wavelength_m,ray_budget=ray_budget,
-                                       first_hit=first,**shadow)
+                                       first_hit=first,**options)
+        if routes:
+            overlay["shadow"].update(paths=paths,queries=queries)
     pending = deque()
     launched = 0.
     for i,ray in enumerate(rays):
@@ -269,7 +306,7 @@ def wave_rays(wave, center_m, axes):
     return rays
 
 def coherent_launch(branches, center_m, axes, order, wavelength_m, ray_budget, *,
-                    first_hit=None, levels=0, probe_budget=0):
+                    first_hit=None, levels=0, probe_budget=0, min_levels=0):
     """Overlay piecewise constant E,H cells on a common vacuum plane.
 
     Offsets are physical transverse centre displacements, independent of the
@@ -318,6 +355,8 @@ def coherent_launch(branches, center_m, axes, order, wavelength_m, ray_budget, *
     cells = 0
     if any(type(x)!=int or x<0 for x in (levels,probe_budget)) or (levels and first_hit is None):
         raise ValueError("check shadow levels, probe budget and first-hit callback")
+    if type(min_levels)!=int or not 0<=min_levels<=levels:
+        raise ValueError("require 0 <= min_levels <= levels")
     probes = splits = 0
     mixed = unchecked = 0.
 
@@ -333,7 +372,7 @@ def coherent_launch(branches, center_m, axes, order, wavelength_m, ray_budget, *
             labels = {first_hit(center+x*u+y*v,direction) for x,y in
                       ((x0,y0),(x1,y0),(x0,y1),(x1,y1),(xm,ym))}
             probes += 5
-            if len(labels)>1:
+            if len(labels)>1 or depth<min_levels:
                 if depth<levels and x0<xm<x1 and y0<ym<y1:
                     splits += 1
                     for l,r in ((x0,xm),(xm,x1)):
@@ -392,8 +431,15 @@ def solve(*,packet,source,stations,wavelength_m,max_hits,ray_budget,clearance_m,
     """Retrace a fixed launch on true-scale displacements after each steady solve."""
     if sum(x is not None for x in (rays,bundle,incident_wave,coherent))!=1:
         raise ValueError("choose one launch source")
-    if shadow is not None and (not coherent or not shadow.get("levels") or set(shadow)!={"levels","probe_budget"}):
+    if shadow is not None and (not coherent or not shadow.get("levels") or not {"levels","probe_budget"}<=set(shadow)
+            or set(shadow)-{"levels","probe_budget","paths","min_levels"}):
         raise ValueError("shadow requires coherent launch, levels and probe_budget")
+    if shadow:
+        routes = shadow.get("paths",[])
+        if (not isinstance(routes,list) or type(max_hits)!=int or
+                any(not isinstance(p,str) or not 0<len(p)<max_hits or set(p)-set("RT")
+                    for p in routes)):
+            raise ValueError("shadow paths need R/T strings shorter than max_hits")
     if coherent is not None:
         rays,overlay = coherent_launch(**coherent,wavelength_m=wavelength_m,ray_budget=ray_budget)
         if not rays:
