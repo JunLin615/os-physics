@@ -1011,6 +1011,48 @@ def absorber_flux(stage, port, *, nodes_m, faces, origin_m):
     return fluxes
 
 
+def _return_hit(tangent, deviation, weights, point, direction):
+    """Find the nearest distinct intersection on the same quadratic patch."""
+    # Expand exactly about the last hit. In barycentric increments h=(s,t),
+    # T h + Q(h) = distance * direction. Q has terms s², st, t².
+    a, b, c = tangent
+    u, v, w = deviation
+    matrix = np.column_stack((b-a, c-a, -direction))
+    if abs(np.linalg.det(matrix)) <= 1e-12*np.linalg.norm(b-a)*np.linalg.norm(c-a):
+        raise ValueError("same-face return requires a transverse ray")
+    coeff = np.linalg.solve(matrix, 4*np.column_stack((u, u-v+w, w)))
+    # No nonzero h in the unit triangle can equal a correction smaller
+    # than ||h||_inf (each |h_i| <= 1).
+    if np.linalg.norm(coeff[:2], ord=np.inf) < 1:
+        return None
+    best = None
+    # h = q*(1,z) or q*(z,1), |z|<=1. Cancel the launch root q=0,
+    # eliminate q, and solve the remaining cubic in both charts.
+    for i in (0, 1):
+        chart = coeff[:, ::-1] if i else coeff
+        polynomial = np.r_[chart[1-i], 0.] - np.r_[0., chart[i]]
+        if not polynomial.any():
+            raise ValueError("non-isolated quadratic roots, refine the face")
+        for root in np.roots(polynomial[::-1]):
+            if abs(root.imag) > 1e-10 or abs(root.real) > 1+1e-12:
+                continue
+            z = root.real
+            values = chart @ [1., z, z*z]
+            if abs(values[i]) < 1-1e-12:
+                continue
+            s, t, distance = values / values[i]**2
+            bary = weights + np.array([-s-t, s, t])
+            if min(bary) < -1e-12 or distance <= 0:
+                continue
+            residual = matrix @ [s,t,distance] - 4*(s*s*u+s*t*(u-v+w)+t*t*w)
+            if np.linalg.norm(residual) > 1e-10*np.linalg.norm(matrix[:,:2]):
+                raise ValueError("unresolved quadratic return, refine the face")
+            if best is None or distance < best["distance_m"]:
+                best = dict(status="hit", distance_m=float(distance), weights=bary.tolist(),
+                            point_m=(point+distance*direction).tolist())
+    return best
+
+
 def solid_stop(stage, port, *, nodes_m, faces, absorptance, origin_m, frame,
                max_hits, samples=1, displacement_m=None, mid_edges=None,
                mid_displacement_m=None):
@@ -1060,13 +1102,17 @@ def solid_stop(stage, port, *, nodes_m, faces, absorptance, origin_m, frame,
             power = float(pixels[port,y,x])/samples**2
             hits = []
             active = ids
-            for _ in range(max_hits):
+            returning = None
+            for bounce in range(max_hits):
                 hit = _hit(moved, xyz, tri[active], point, direction, np.eye(3)[:2],
                            None if deviation is None else deviation[active]) if len(active) else {}
-                if hit.get("status")!="hit":
+                if returning and returning["distance_m"] < hit.get("distance_m", np.inf):
+                    hit = returning  # Keep the previous face.
+                elif hit.get("status") == "hit":
+                    face = int(active[hit["triangle"]])
+                else:
                     escaped += power
                     break
-                face = int(active[hit["triangle"]])
                 if hit["distance_m"]<=0:
                     raise ValueError("ambiguous zero-distance hit, refine or offset grid")
                 absorbed = a[face]*power
@@ -1085,6 +1131,8 @@ def solid_stop(stage, port, *, nodes_m, faces, absorptance, origin_m, frame,
                 if not power:
                     break
                 active = ids[ids!=face]
+                if deviation is not None and bounce+1 < max_hits:
+                    returning = _return_hit(tangent, deviation[face], hit["weights"], point, direction)
             else:
                 unresolved += power
             paths.append(dict(pixel_xy=[int(x),int(y)],sample_xy=[i,j],hits=hits))
