@@ -23,6 +23,7 @@ select synthetic inputs. Export a copy before editing.
 
 ```sh
 os-physics --list-examples
+os-physics --example mesh_project | os-physics --inspect-input --fields materials/alloy
 os-physics --run-example thermal --fields temperature_K
 os-physics --run-example analysis/nodal_history --fields cell_stress/sampled_peak_Pa
 os-physics --run-example workflow/coupon --fields steps/vibration/fields/frequency_Hz
