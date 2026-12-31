@@ -129,8 +129,8 @@ def trace(observation, index, origins_m, directions, power_W, absorptance, *,
                 return_heat=heat, balance_error_W=float(watts.sum()-escaped-reflected-heat["mapped_W"]))
 
 
-def trace_path(observations, observation, index, bundle, path, *, backend="physics", tolerance_m=1e-9):
-    """Trace a prescribed sequence of opaque mirrors ending on a black detector."""
+def trace_path(observations, observation, index, bundle, path, *, scene=None, backend="physics", tolerance_m=1e-9):
+    """Trace sequential or nearest-hit mirror paths with a black detector."""
     if not isinstance(path, list) or not path:
         raise ValueError("end path with a detector")
     names = [observation]
@@ -145,6 +145,12 @@ def trace_path(observations, observation, index, bundle, path, *, backend="physi
         if observations[name]["face"] == observations[names[-1]]["face"]:
             raise ValueError("separate consecutive path surfaces")
         names.append(name)
+
+    if scene is not None:
+        from ._instrument_scene import scene_trace
+        if not 0 < tolerance_m < np.inf:
+            raise ValueError("use positive finite scene tolerance_m")
+        return scene_trace(observations, index, names, bundle, path, scene, backend, tolerance_m)
 
     current = bundle
     ids = list(range(len(bundle["power_W"])))
@@ -186,7 +192,7 @@ def trace_path(observations, observation, index, bundle, path, *, backend="physi
 
 
 def couple(case, surfaces, observations, *, packet, pick, observation, source, frame,
-           schedule, tolerance_W, max_iterations=20, tolerance_m=1e-9, backend="physics", path=None):
+           schedule, tolerance_W, max_iterations=20, tolerance_m=1e-9, backend="physics", path=None, scene=None):
     """Re-solve the complete contact path from the same initial state after each update."""
     if (frame != case["structure"]["frame"] or not isinstance(source, str) or not source.strip()
             or observation not in (observations or {}) or "times_s" not in case.get("thermal", {})
@@ -195,6 +201,8 @@ def couple(case, surfaces, observations, *, packet, pick, observation, source, f
     if (type(max_iterations) is not int or max_iterations < 2 or type(tolerance_W) not in (float, int)
             or not 0 < tolerance_W < np.inf):
         raise ValueError("use at least two solves and positive finite tolerance_W")
+    if scene is not None and path is None:
+        raise ValueError("scene requires an instrument path")
     xyz = np.asarray(case["structure"]["nodes_m"])
     baseline = np.array([s.get("extra_power_W", np.zeros(len(xyz))) for s in case["steps"]], float)
     applied = np.zeros_like(baseline)
@@ -219,7 +227,7 @@ def couple(case, surfaces, observations, *, packet, pick, observation, source, f
                 nodes = optic["nodes"]
                 target[i, nodes] = audit["return_heat"]["nodal_power_W"]
             else:
-                audit = trace_path(fields, observation, i, bundle, path,
+                audit = trace_path(fields, observation, i, bundle, path, scene=scene,
                                    backend=backend, tolerance_m=tolerance_m)
                 for hop in audit["hops"]:
                     target[i, hop["nodes"]] += hop["return_heat"]["nodal_power_W"]
@@ -233,6 +241,9 @@ def couple(case, surfaces, observations, *, packet, pick, observation, source, f
             integrated = {}
             if path is not None:
                 integrated.update(path=path, charge_C=sum(r["charge_C"] for r in records))
+                if scene is not None:
+                    integrated.update(scene=scene, blocked_J=sum(float(dt[r["index"]])*r["blocked_W"]
+                                                                 for r in records))
                 for key in ("incident", "missed", "mirror_absorbed", "detected", "balance_error"):
                     integrated[key+"_J"] = sum(float(dt[r["index"]])*r[key+"_W"] for r in records)
             return result, dict(source=source, registration=registration, backend=backend, **integrated,

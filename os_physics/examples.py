@@ -48,6 +48,7 @@ def _entries():
     studies = _directory("study_inputs", "studies")
     for name, analysis in _ANALYSES.items():
         yield "analysis/"+name, studies/(name+".json"), "analysis", analysis
+    yield "workflow/instrument_scene", studies/"instrument_heat.json", "workflow", None
     yield "workflow/instrument_path", studies/"instrument_heat.json", "workflow", None
     yield "workflow/instrument", studies/"instrument.json", "workflow", None
     yield "workflow/assembly", studies/"assembly_workflow.json", "workflow", None
@@ -291,6 +292,18 @@ def _lookup(name):
                     stage.pop("heaters")
                 job["source"] = "Synthetic beam on two clamped pads"
                 data = job
+            if key == "workflow/instrument_scene":
+                data = load("workflow/instrument_path")
+                assembly = data["inputs"]["assembly"]
+                job = assembly["instrument"]
+                job["source"] = data["source"] = "Synthetic nearest-hit scene with black baffle"
+                job["scene"] = dict(stops=["baffle"], max_hits=8)
+                from copy import deepcopy
+                body = assembly["bodies"]["baffle"] = deepcopy(assembly["bodies"]["cold"])
+                body["mesh"]["length_m"] = .0002
+                body["mesh"]["placement"]["origin_m"] = [-.003, .009, .005]
+                assembly["thermal"]["initial_K"]["baffle"] = 300
+                assembly["observations"]["baffle"] = dict(face=["baffle", "mount"], datum=["hot", "mount"])
             if key == "workflow/instrument_path":
                 from copy import deepcopy
                 for name, template, origin in (("relay", "cold", [-.01, .01, 0]),
