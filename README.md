@@ -1491,3 +1491,25 @@ violations. Other fields may differ. Use a new study to compare changed runs.
 拒绝这些项变化。旧库环境为空，仍由调用者管理。源码版本、可选库、BLAS
 另行记录。恢复严格比对原摘要含缺测与超限，未记录的场量无一致性保证。
 结果变化时另开新库对照。
+
+### Split work across processes / 多进程分片
+
+```sh
+os-physics --example analysis/bracket_frontier > input.json
+python -m os_physics.frontier_store start left.db input.json --source synthetic --revision demo --shard 0 3
+python -m os_physics.frontier_store start right.db input.json --source synthetic --revision demo --shard 3 8
+python -m os_physics.frontier_store merge combined.db right.db left.db
+python -m os_physics.frontier_store screen combined.db --fields frontier
+```
+
+Run the two starts independently with identical ordered inputs and runtime.
+Use half-open global intervals. Python uses advance(..., shard=[start,end])
+and merge(path, parts). Resume budgets and page cursors are local to each
+file. Row indices remain global. Finish all writers before merging. Merge
+checks each record and coverage without solving and publishes via a hard
+link to a new path on a local filesystem. Recover and rank on combined.db.
+
+两条 start 可并行，各自单写。按全局序号左闭右开分片。预算和分页游标在
+分片内计数，记录保留全局序号。输入顺序和环境须一致。全部写完后再归并，
+检查覆盖和记录校验和，无需重算。本地文件系统须支持硬链接，目标须为新路径。
+合并后再恢复全场、筛选或配对。

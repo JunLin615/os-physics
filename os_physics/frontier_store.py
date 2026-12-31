@@ -39,15 +39,22 @@ def _header(db):
     return data, key, count
 
 
-def advance(path, *, source, revision, resume=False, budget=None, **job):
+def advance(path, *, source, revision, resume=False, budget=None, shard=None, **job):
     """Commit at most budget additional evaluations, including failed solves."""
     if not all(isinstance(s,str) and s.strip() for s in (source,revision)):
         raise ValueError("provide source and revision")
     if budget is not None and (type(budget) is not int or budget < 0):
         raise ValueError("budget counts additional evaluations")
     grid = _Grid(**job)
+    start, end = 0, grid.size
+    extra = {}
+    if shard is not None:
+        start,end = shard
+        if type(start) is not int or type(end) is not int or not 0 <= start < end <= grid.size:
+            raise ValueError("give a nonempty half-open shard within the study")
+        extra["shard"] = [start,end]
     raw = _dump(dict(format="os-physics/frontier-1", source=source, revision=revision,
-                     job=job, total=grid.size, environment=_environment()))
+                     job=job, total=end-start, environment=_environment(), **extra))
     key = _digest(raw)
     if not resume:
         Path(path).touch(exist_ok=False)
@@ -67,13 +74,14 @@ def advance(path, *, source, revision, resume=False, budget=None, **job):
             raise ValueError("solver environment changed")
         if saved != key:
             raise ValueError("study, order, source or revision changed")
-        stop = grid.size if budget is None else min(grid.size,count+budget)
+        stop = end-start if budget is None else min(end-start,count+budget)
         for i in range(count,stop):
-            row = _dump(dict(index=i, **grid.point(i), result=grid.evaluate(i)))
+            j = start+i
+            row = _dump(dict(index=j, **grid.point(j), result=grid.evaluate(j)))
             with db:
                 db.execute("INSERT INTO samples VALUES (?,?,?)",(i,row,_digest(key+row)))
                 db.execute("UPDATE study SET completed=?", (i+1,))
-        return dict(completed=stop, added=stop-count, total=grid.size)
+        return dict(completed=stop, added=stop-count, total=end-start, **extra)
 
 
 def _rows(db, key, start, end):
@@ -96,14 +104,67 @@ def page(path, start=0, limit=100):
             raise ValueError("cursor past committed prefix")
         end = min(count,start+limit)
         return dict(source=data["source"], revision=data["revision"], completed=count,
-                    environment=data.get("environment"), total=data["total"], next=end, rows=list(_rows(db,key,start,end)))
+                    environment=data.get("environment"), shard=data.get("shard"),
+                    total=data["total"], next=end, rows=list(_rows(db,key,start,end)))
+
+
+def merge(path, parts):
+    """Publish a verified complete partition as a new ordinary journal."""
+    import os
+    from tempfile import TemporaryDirectory
+
+    target = Path(path).resolve()
+    if not parts or isinstance(parts,(str,bytes)):
+        raise ValueError("provide shard paths")
+    ranges = []
+    description = None
+    for part in parts:
+        with _open(part) as db:
+            data,key,count = _header(db)
+            if "shard" not in data or count != data["total"]:
+                raise ValueError("provide complete shards")
+            start,end = data.pop("shard")
+            if end-start != count:
+                raise ValueError("invalid shard length")
+            del data["total"]
+            if description is not None and _dump(data) != description:
+                raise ValueError("shard studies or environments differ")
+            description = _dump(data)
+            ranges.append((start,end,part,key))
+    position = 0
+    ranges.sort(key=lambda r:r[0])
+    for start,end,_,_ in ranges:
+        if start != position:
+            raise ValueError(f"gap or overlap at {position}")
+        position = end
+    grid = _Grid(**data["job"])
+    if position != grid.size or data["environment"] != _environment():
+        raise ValueError("incomplete partition or changed environment")
+    with TemporaryDirectory(dir=target.parent) as root:
+        tmp = Path(root)/"merged.sqlite"
+        advance(tmp,source=data["source"],revision=data["revision"],budget=0,**data["job"])
+        with _open(tmp,True) as out, out:
+            _,dest,_ = _header(out)
+            for start,end,part,expected in ranges:
+                with _open(part) as db:
+                    _,key,count = _header(db)
+                    if key != expected or count != end-start:
+                        raise ValueError("shard changed during merge")
+                    for i,row in enumerate(_rows(db,key,0,count),start):
+                        if row["index"] != i or row["select"] != grid.point(i)["select"]:
+                            raise ValueError(f"misaligned shard at {i}")
+                        raw = _dump(row)
+                        out.execute("INSERT INTO samples VALUES (?,?,?)",(i,raw,_digest(dest+raw)))
+            out.execute("UPDATE study SET completed=?", (position,))
+        os.link(tmp,target)
+    return dict(completed=position,total=position,shards=len(ranges))
 
 
 def report(path):
     """Verify and rank a complete study without solver calls."""
     with _open(path) as db:
         data, key, count = _header(db)
-        if count != data["total"]:
+        if "shard" in data or count != data["total"]:
             raise ValueError("incomplete study")
         grid = _Grid(**data["job"])
         return grid.report(r["result"] for r in _rows(db,key,0,count))
@@ -115,7 +176,7 @@ def recover(path, index, *, revision):
         raise ValueError("give a nonnegative index")
     with _open(path) as db:
         data,key,count = _header(db)
-        if index >= count or revision != data["revision"]:
+        if "shard" in data or index >= count or revision != data["revision"]:
             raise ValueError("select a committed sample with matching revision")
         if "environment" in data and data["environment"] != _environment():
             raise ValueError("solver environment changed")
@@ -138,7 +199,7 @@ def screen(path, *, metrics=None):
 
     with _open(path) as db:
         data,key,count = _header(db)
-        if count != data["total"]:
+        if "shard" in data or count != data["total"]:
             raise ValueError("incomplete study")
         job = data["job"]
         if metrics is None:
@@ -209,14 +270,14 @@ def resume(path, *, revision, budget=None):
     with _open(path) as db:
         data,_,_ = _header(db)
     return advance(path,source=data["source"],revision=revision,
-                   resume=True,budget=budget,**data["job"])
+                   resume=True,budget=budget,shard=data.get("shard"),**data["job"])
 
 
 def paired(path, reference):
     """Compare objectives at identical loads, meshes and material samples."""
     with _open(path) as db:
         data,key,count = _header(db)
-        if count != data["total"]:
+        if "shard" in data or count != data["total"]:
             raise ValueError("incomplete study")
         grid = _Grid(**data["job"])
         if reference not in grid.designs:
@@ -266,16 +327,19 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action",required=True)
-    for action in ("start","resume","page","screen","recover","paired"):
+    for action in ("merge","start","resume","page","screen","recover","paired"):
         command = commands.add_parser(action)
         command.add_argument("path",help="local SQLite study")
         if action == "start":
+            command.add_argument("--shard",nargs=2,type=int,metavar=("START","END"))
             command.add_argument("input",help="frontier JSON or - for stdin")
             command.add_argument("--source",required=True)
         if action in ("start","resume","recover"):
             command.add_argument("--revision",required=True)
         if action in ("start","resume"):
             command.add_argument("--budget",type=int)
+        if action == "merge":
+            command.add_argument("parts",nargs="+")
         if action == "paired":
             command.add_argument("reference")
         if action == "page":
@@ -304,7 +368,7 @@ def main():
         else:
             if options.get("metrics"):
                 options["metrics"] = load(options["metrics"])
-            output = {"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
+            output = {"merge":merge,"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
         if fields:
             output = {key:read(output,key) for key in fields.split(",")}
         print(_dump(output))
