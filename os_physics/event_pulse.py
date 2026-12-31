@@ -4,7 +4,7 @@ from . import solid_pulse
 
 
 def solve(*, model, segments, max_step_s, tolerance_s, max_substeps,
-          initial=None, restart=None):
+          initial=None, restart=None, follower_samples=None, coverage_fraction=None):
     """Return per-command ledgers and restartable substeps, including event brackets."""
     rows = []
     if not segments:
@@ -15,7 +15,8 @@ def solve(*, model, segments, max_step_s, tolerance_s, max_substeps,
         while True:
             piece,event,cursor,count = advance_piece(model=model, command=command,
                 initial=initial, restart=restart, cursor=cursor, max_step_s=max_step_s,
-                tolerance_s=tolerance_s, max_substeps=max_substeps)
+                tolerance_s=tolerance_s, max_substeps=max_substeps,
+                follower_samples=follower_samples, coverage_fraction=coverage_fraction)
             pieces.append(piece)
             if event is not None:
                 events.append(event)
@@ -27,7 +28,7 @@ def solve(*, model, segments, max_step_s, tolerance_s, max_substeps,
                   for key in ("drive_J","switch_J","parameter_work_J","damping_J",
                               "input_J","stored_J","rejected_J","thermal_residual_J",
                               "mechanical_residual_J")}
-        if "sweep_fraction" in command:
+        if "sweep_fraction" in command or follower_samples is not None or coverage_fraction is not None:
             ledger["slip_J"] = math.fsum(p["result"]["steps"][0]["slip_J"] for p in pieces)
         if command.get("sweep_curve") == "closure":
             audits = [p["result"]["steps"][0]["stops"]["closure_audit"] for p in pieces]
@@ -40,7 +41,7 @@ def solve(*, model, segments, max_step_s, tolerance_s, max_substeps,
 
 
 def advance_piece(*, model, command, max_step_s, tolerance_s, max_substeps,
-                  initial=None, restart=None, cursor=None):
+                  initial=None, restart=None, cursor=None, follower_samples=None, coverage_fraction=None):
     """Advance one accepted step. A null output cursor ends this command."""
     if (not model.get("stops") or {"initial","restart","segments"} & model.keys()
             or (initial is not None and restart is not None)):
@@ -59,8 +60,14 @@ def advance_piece(*, model, command, max_step_s, tolerance_s, max_substeps,
     if i>=max_substeps:
         raise ValueError("event subdivision unresolved within max_substeps")
     start = restart["state"]["time_s"] if restart is not None else 0.
-    step = solid_pulse.to_event(**model,initial=initial,restart=restart,
-        segment=dict(command,dt_s=left),tolerance_s=tolerance_s)
+    if follower_samples is not None or coverage_fraction is not None:
+        from ._follower_events import advance
+        step = advance(dict(model,initial=initial,restart=restart),dict(command,dt_s=left),
+                       tolerance_s,1 if follower_samples is None else follower_samples,
+                       1. if coverage_fraction is None else coverage_fraction)
+    else:
+        step = solid_pulse.to_event(**model,initial=initial,restart=restart,
+            segment=dict(command,dt_s=left),tolerance_s=tolerance_s)
     result = step["result"]
     row = result["steps"][0]
     if not start<row["time_s"]<math.inf:

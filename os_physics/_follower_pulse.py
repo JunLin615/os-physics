@@ -8,12 +8,15 @@ from .overlap import TRIANGLE_RULE
 
 def export(parts, bodies, pairs, row, step, frame, *, rho_kg_m3, segments,
            viscous_s=None, observations=None, sparse_modes=None, search=False, hold_fixed=False,
-           capacity_law=None, conductivity_law=None):
+           capacity_law=None, conductivity_law=None, reentry=False, current_area=False):
     from .follower_solid import _release
     from .import_contact import _step
 
     if type(search) is not bool:
         raise ValueError("use boolean follower search")
+    if (type(reentry) is not bool or type(current_area) is not bool
+            or (reentry or current_area) and not search):
+        raise ValueError("use boolean reentry and current_area with follower search")
     if not segments:
         raise ValueError("supply a nonempty pulse schedule")
     if set(rho_kg_m3) != set(parts) or set(viscous_s or {})-set(parts):
@@ -86,6 +89,10 @@ def export(parts, bodies, pairs, row, step, frame, *, rho_kg_m3, segments,
                   sparse_modes=sparse_modes, segments=drives)
     if search:
         result["stops"] = dict(preload_faces=True, search="follower")
+        if reentry:
+            result["stops"]["reentry"] = True
+        if current_area:
+            result["stops"]["current_area"] = True
     if type(hold_fixed) is not bool:
         raise ValueError("use boolean hold_fixed")
     if hold_fixed:
@@ -164,6 +171,7 @@ class Tracking:
     def __init__(self, faces, projection, x):
         from .follower_contact import _search
         self.x = x
+        self.current_area = False
         self.pairs = projection["pairs"]
         self.samples = projection["samples"]
         self.skins = {k:np.asarray(v) for k,v in projection["skins"].items()}
@@ -178,6 +186,41 @@ class Tracking:
         faces.q = faces.q0.copy()
         faces.q0 = np.zeros_like(faces.q)
 
+    def remember(self, faces, u, time):
+        self.entry_time = time
+        for i,depth in enumerate(faces.depth(u)):
+            if depth <= 0:
+                continue
+            pair = self.target[i][0]
+            law = self.pairs[pair].get("friction", {})
+            if law.get("reentry_rate_per_s") is not None:
+                self.memory[i] = dict(pair=pair,normal=faces.normal[i].tolist(),
+                                      shear=faces.q[i].tolist(),time_s=time)
+
+    def recover(self, faces, u, time):
+        restored = []
+        for i,depth in enumerate(faces.depth(u)):
+            old = self.memory[i]
+            if old is None or self.target[i] is None:
+                continue
+            if old["pair"] != self.target[i][0]:
+                self.memory[i] = None
+                continue
+            if depth <= 0:
+                continue
+            self.memory[i] = None
+            if old["time_s"] == self.entry_time:
+                continue
+            rate = self.pairs[old["pair"]]["friction"]["reentry_rate_per_s"]
+            a,b = np.asarray(old["normal"]),faces.normal[i]
+            if 1+a @ b < 1e-10:
+                raise ValueError("ambiguous reentry rotation, reduce dt_s")
+            q = np.asarray(old["shear"])
+            q = (q - (q @ b)/(1+a @ b)*(a+b))*np.exp(-rate*(time-old["time_s"]))
+            faces.q[i] = q
+            restored.append(i)
+        return restored
+
     def map(self, faces, u):
         from scipy.sparse import eye, kron
         from .follower_contact import _nearest, _skin
@@ -190,6 +233,8 @@ class Tracking:
             left = skins[source]
             face = sample["face"]
             nodes = left["rows"][face]
+            if self.current_area:
+                faces.area[i] = left["area"][face]*law.get("area_fraction",1.)/3
             w = sample["source_shape"]
             point = w @ left["tri"][face]
             positions.append(point)

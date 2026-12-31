@@ -14,9 +14,9 @@ def _vector(x, n, positive=False):
 
 
 class Cells:
-    def __init__(self, tanks, jacket, transport, lines):
+    def __init__(self, tanks, jacket, transport, lines, *, suspension=False):
         t = self.t = tanks
-        if (t.walls or t.mass.any() or len(lines) != len(t.pipes)
+        if (t.walls or (not suspension and t.mass.any()) or len(lines) != len(t.pipes)
                 or len(t.nodes) != len(lines)):
             raise ValueError("give one cell carrier per pipe and plain suspension-free tanks")
         self.n = len(t.volume)

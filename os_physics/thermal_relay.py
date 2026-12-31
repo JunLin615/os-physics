@@ -143,6 +143,14 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
         key = _digest([key,"normal_flux"])
     blocked = field_cache is not None and "source_rows" in field_cache
     receiver = (field_cache or {}).get("receiver_rows")
+    archive = None
+    tail = None
+    if field_cache is not None and "solution_rows" in field_cache:
+        from . import relay_archive as db
+        size = field_cache["solution_rows"]
+        if type(size)!=int or size<1 or not receiver:
+            raise ValueError("solution_rows requires positive row counts and receiver_rows")
+        archive = dict(size=size,kernel=db.kernel())
     if field_cache is not None and "receiver_rows" in field_cache:
         from . import relay_receiver
         if not blocked or type(receiver)!=int or receiver<1:
@@ -151,7 +159,7 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
     if field_cache is not None:
         from . import relay_field, relay_blocks
         if (not normal_flux or tile_rows is not None or tile_budget is not None or
-                set(field_cache)-{"root","revision","block_rows","launch","source_rows","receiver_rows"} or
+                set(field_cache)-{"root","revision","block_rows","launch","source_rows","receiver_rows","solution_rows"} or
                 not {"root","revision"} <= set(field_cache)):
             raise ValueError("field_cache requires normal_flux, root, revision and no tile budget")
         key = _digest([key, "relay-2", field_cache["revision"]])
@@ -167,6 +175,9 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
             key = _digest([key,"blocks-1",disk["source_rows"],disk["kernel_id"]])
     if not receiver and any("rear_depth_m" in sheet for sheet in sheets):
         raise ValueError("rear_depth_m requires receiver_rows")
+    if archive:
+        archive.update(revision=disk["revision"],relay=disk["kernel_id"])
+        key = _digest([key,archive,detector])
     wavelength = drives[0]["plane"]["wavelength_nm"]
     grids = [s["grid"] for s in sheets]
     if any(set(g)-{"frame","shape","dx_nm","dy_nm","subcells"} for g in grids):
@@ -204,6 +215,19 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
         history = list(state["history"])
         screens = list(state.get("screens",[]))
         completed = state.get("completed",len(history))
+        if archive:
+            tail = state["history_key"]
+            for record in db.history(root,tail):
+                if record["job"]!=key:
+                    raise ValueError("relay archive job changed")
+                for sheet in record["sheets"]:
+                    db.verify(root,db.load(root,sheet["solution_key"]))
+                    for direction in ("forward","reverse"):
+                        relay_blocks.load(root,sheet[direction]["rows_key"])
+                    for ref in sheet["receiver_keys"]:
+                        relay_blocks.load(root,ref,5)
+                for ref in record["heat_keys"]:
+                    relay_blocks.load(root,ref,1)
         if receiver:
             for record in history:
                 for ref,grid in zip(record["heat_keys"],grids,strict=True):
@@ -294,7 +318,7 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
                 raise ValueError("require passive scalar powers and finite coherent cells without mode export")
             if receiver:
                 row,loss = relay_receiver.receive(root,receiver,packet,source,spec,station,
-                                                  poses,(front,back),wavelength)
+                                                  poses,(front,back),wavelength,archive)
                 results.append(row)
                 losses.append(loss)
             else:
@@ -409,6 +433,14 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
         poses = updated
         incoming = next_fields
         converged = change<=tolerance_V_m and heat is not None and heat<=tolerance_W
+        if archive:
+            saved = [{k:v for k,v in result.items() if k!="solution"} for result in results]
+            record = dict(history[-1],job=key,previous=tail,completed=completed,
+                          sheets=saved,converged=converged,launched_W=power)
+            if detector is not None:
+                record["detector"] = readout(dict(sheets=results,source=source,
+                                                   converged=converged),**detector)
+            tail = db.store(root,record)
         if converged:
             break
     # Signed gap differences include clipping, discretization and any unfinished iteration.
@@ -424,14 +456,18 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
                          reverse_W=emitted(right,"reverse")-left["back_W"]))
     report = dict(gap_difference=gaps,source=source,branch_W=individual,launched_W=power,
                   interference_W=power-sum(individual),sheets=results,history=history,converged=converged)
+    if archive:
+        report.update(history_key=tail,completed=completed)
     if detector is not None:
-        report["detector"] = readout(report,**detector)
+        report["detector"] = record["detector"] if archive else readout(report,**detector)
     if normal_flux:
         report["normal_flux"] = True
     if history_limit:
         report["completed"] = completed
     if not converged:
         state = dict(job=key,history=history)
+        if archive:
+            state.update(history_key=tail,completed=completed)
         if blocked:
             state["incoming_keys"] = [[Path(x.filename).stem if isinstance(x,np.memmap) else None
                                        for x in pair] for pair in incoming]
@@ -475,7 +511,10 @@ if __name__=="__main__":
     parser.add_argument("--block-rows",type=int,default=32)
     parser.add_argument("--source-rows",type=int)
     parser.add_argument("--receiver-rows",type=int)
+    parser.add_argument("--solution-rows",type=int)
     args = parser.parse_args()
+    if args.solution_rows is not None and args.receiver_rows is None:
+        parser.error("--solution-rows requires --receiver-rows")
     if args.receiver_rows is not None and args.source_rows is None:
         parser.error("--receiver-rows requires --source-rows")
     state = project.loads(args.resume.read_text())["checkpoint"] if args.resume else None
@@ -490,6 +529,8 @@ if __name__=="__main__":
             case["field_cache"]["source_rows"] = args.source_rows
         if args.receiver_rows is not None:
             case["field_cache"]["receiver_rows"] = args.receiver_rows
+        if args.solution_rows is not None:
+            case["field_cache"]["solution_rows"] = args.solution_rows
         if args.launch:
             case["field_cache"]["launch"] = args.launch
     print(json.dumps(solve_cached(**case,checkpoint=state),allow_nan=False))

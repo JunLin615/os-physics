@@ -35,7 +35,7 @@ def delta(root, old, new, rows):
     return sum(float(abs(left[i:i+rows]-right[i:i+rows]).sum()) for i in range(0,len(left),rows))
 
 
-def receive(root, rows, packet, source, spec, station, poses, waves, wavelength):
+def receive(root, rows, packet, source, spec, station, poses, waves, wavelength, archive=None):
     from os_render.scene import compile_scene
     from os_render.spatial import prepare, query
 
@@ -77,13 +77,31 @@ def receive(root, rows, packet, source, spec, station, poses, waves, wavelength)
         opaque.extend(np.asarray(item["vertices_mm"])[item["triangles"]]/1000)
     blockers = [list(side)+opaque for side in sides]
     model = dict(mesh=mesh,thermal=thermal,mechanical=station["mechanical"])
-    base = instrument.heated_facets(packet,pick,**model)
+    def solve():
+        if archive is None:
+            return None,instrument.heated_facets(packet,pick,**model)
+        from . import relay_archive as db
+        def compute():
+            return db.pack(root,instrument.heated_facets(packet,pick,**model),archive["size"])
+        key,manifest = db.cached(root,["elastic",archive,packet,pick,model],compute)
+        db.verify(root,manifest)
+        fields = ["input_W"]
+        if "thermal_split" in model:
+            fields.extend(["temperature_K","mid_edges","mid_temperature_K"])
+        return key,db.restore(root,dict(selection=manifest["selection"],
+            max_vertex_error_m=manifest["max_vertex_error_m"],
+            thermal={k:manifest["thermal"][k] for k in fields}))
+
+    _,base = solve()
     obs = base["selection"]["observation"]
     faces = np.asarray(obs["nodes"])[obs["triangles"]]
     triangles = np.asarray(mesh["nodes_m"])[faces]
     cold = export.render_registered(packet,source=source,magnification=0,**base["selection"])
     meshes = compile_scene(cold["scene"],{})
     index,_ = prepare(None,meshes,{},lambda:None)
+
+    base_input = base["thermal"]["input_W"]
+    del base
 
     def strips():
         for i in range(0,shape[0],rows):
@@ -137,39 +155,53 @@ def receive(root, rows, packet, source, spec, station, poses, waves, wavelength)
     heat_key = relay_blocks.store(root,shape,heat(),1)
     model.update(thermal_split=(refined,parents),
                  thermal=dict(fields,fluxes=[*fields.get("fluxes",[]),*equivalent(totals)]))
-    solution = instrument.heated_facets(packet,pick,**model)
+    solution_key,solution = solve()
     hot = export.render_registered(packet,source=source,magnification=0,**solution["selection"])
 
-    def screen(k):
+    if archive:
+        from . import relay_archive as db
+        chart_key = db.digest(["probe",archive,packet,source,pick,solution_key,grid,station,
+                               blockers,depth,wavelength])
+
+    def sample(sl,k,watts):
         reference,basis,normal = charts[k]
+        probes = []
+        _,_,area = project(sl,k,watts,probes=probes)
+        rays = []
+        for _,_,i,b in probes:
+            p = b[:3] @ triangles[i]
+            start = p+normal*((reference-p)@normal+clearance)
+            rays.append(dict(origin=(1000*start).tolist(),direction=(-normal).tolist()))
+        found = query(meshes,index,rays,1,lambda:None) if rays else []
+        hits = [row["hits"][0] for row in found if row["hits"]]
+        if len(hits)!=len(rays):
+            raise ValueError("incomplete receiver quadrature ray coverage")
+        unit = _plane(np.broadcast_to([1+0j,0j],(*watts.shape,2)),grid,wavelength)
+        result = pupil_heat.coherent(hot,unit,probes,hits,basis,watts.shape)
+        probes = []
+        _,_,coverage = project(sl,k,watts,fine=True,probes=probes)
+        if abs(coverage-area).max()>1e-8 or coverage.max()>1+1e-8:
+            raise ValueError("unresolved projected coverage")
+        temp = pupil_heat.mean_temperature(solution["thermal"],skin,probes,watts.shape)
+        data = np.empty((*watts.shape,5))
+        data[...,0] = watts
+        data[...,1] = coverage
+        data[...,2:4] = result["plane"]["ex"]
+        data[...,4] = np.where(coverage>0,np.asarray(temp,float),0)
+        return data
+
+    def screen(k):
         for sl in strips():
             watts = inputs(sl,k)
             if len(sides)==1:
                 watts += inputs(sl,1)
-            probes = []
-            _,_,area = project(sl,k,watts,probes=probes)
-            rays = []
-            for _,_,i,b in probes:
-                p = b[:3] @ triangles[i]
-                start = p+normal*((reference-p)@normal+clearance)
-                rays.append(dict(origin=(1000*start).tolist(),direction=(-normal).tolist()))
-            found = query(meshes,index,rays,1,lambda:None) if rays else []
-            hits = [row["hits"][0] for row in found if row["hits"]]
-            if len(hits)!=len(rays):
-                raise ValueError("incomplete receiver quadrature ray coverage")
-            unit = _plane(np.broadcast_to([1+0j,0j],(*watts.shape,2)),grid,wavelength)
-            result = pupil_heat.coherent(hot,unit,probes,hits,basis,watts.shape)
-            probes = []
-            _,_,coverage = project(sl,k,watts,fine=True,probes=probes)
-            if abs(coverage-area).max()>1e-8 or coverage.max()>1+1e-8:
-                raise ValueError("unresolved projected coverage")
-            temp = pupil_heat.mean_temperature(solution["thermal"],skin,probes,watts.shape)
-            data = np.empty((*watts.shape,5))
-            data[...,0] = watts
-            data[...,1] = coverage
-            data[...,2:4] = result["plane"]["ex"]
-            data[...,4] = np.where(coverage>0,np.asarray(temp,float),0)
-            yield data
+            if not archive:
+                yield sample(sl,k,watts)
+                continue
+            def compute():
+                return relay_blocks.store(root,watts.shape,[sample(sl,k,watts)],5)
+            _,ref = db.cached(root,[chart_key,k,sl.start,sl.stop,watts.tolist()],compute)
+            yield relay_blocks.load(root,ref,5)
 
     keys = [relay_blocks.store(root,shape,screen(k),5) for k in range(len(sides))]
     maps = [relay_blocks.load(root,key,5) for key in keys]
@@ -184,12 +216,16 @@ def receive(root, rows, packet, source, spec, station, poses, waves, wavelength)
 
     forward,reverse,powers = relay_blocks.scatter(root,rows,*waves,a,r,Phase(maps[0]),
         maps[0][...,1],Phase(maps[1],-1 if depth else 1) if len(maps)==2 else None,maps[-1][...,1],grid,wavelength)
-    error = float(solution["thermal"]["input_W"]-base["thermal"]["input_W"]-absorbed.sum())
+    error = float(solution["thermal"]["input_W"]-base_input-absorbed.sum())
     report = dict(solution=solution,receiver_keys=keys,absorbed_W=float(absorbed.sum()),
         thermal_mapping_error_W=error,front_W=float(incident[0]),back_W=float(incident[1]),
         blocked_W=float(blocked.sum()),forward=forward,reverse=reverse,
         forward_W=float(powers[0]),reverse_W=float(powers[1]),
         unresolved_modes_W=float((incident-blocked).sum()*(1-a)-powers.sum()))
+    if archive:
+        report["solution_key"] = solution_key
+        report["solution"] = dict(selection=solution["selection"],
+                                  max_vertex_error_m=solution["max_vertex_error_m"])
     if depth:
         report["rear_chart"] = dict(origin_m=charts[1][0].tolist(),u=axes[0].tolist(),
             v=(-axes[1]).tolist(),reverse_rows=True,depth_m=depth)
