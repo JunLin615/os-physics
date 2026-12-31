@@ -207,6 +207,32 @@ def _carry(case, names, travel, previous, charts, project_shear, entry, trace_no
     return report, jump
 
 
+def _departures(case, previous, names, footprints, travel, report):
+    """Trace prior upper samples forward to the first lower edge or hole."""
+    old = previous["result"]
+    last = previous["summary"][0]["travel_m"]
+    labels = np.asarray(old["patch_index"], int)
+    xy = np.asarray(old["sample_m"]).reshape(-1, 3)[:, :2]
+    fractions = np.ones(len(labels))
+    shifts = []
+    for j, (a, b) in enumerate(zip(names, names[1:])):
+        upper = np.subtract(travel.get(b, [0.,0.]), last.get(b, [0.,0.]))
+        lower = np.subtract(travel.get(a, [0.,0.]), last.get(a, [0.,0.]))
+        shifts.append([*(upper-lower), 0.])
+        mask = labels == j
+        # Express the starting site in the final lower footprint's frame.
+        fractions[mask] = _residence(xy[mask]+lower, lower-upper, footprints[a])
+        report[j].update(exit_fraction=fractions[mask].tolist(),
+                         exited_m2=float(np.asarray(old["weight_m2"])[mask & (fractions < 1)].sum()))
+    if np.any(fractions < 1):
+        row = old["history"][0]
+        case["contact_state"]["departure"] = dict(
+            nodes_m=previous["case"]["structure"]["nodes_m"], sample_m=old["sample_m"],
+            overlap_m2=previous["summary"][0]["overlap_m2"],
+            displacement_m=row["structure"]["displacement_m"], anchor_m=row["anchor_m"],
+            shift_m=np.asarray(shifts).tolist(), fraction=fractions.tolist())
+
+
 def _path(job, names, travels, times, subdivisions):
     """Split relative affine motion at all changes of rectangle edge order."""
     if subdivisions is not None and (type(subdivisions) is not int or subdivisions < 2):
@@ -256,6 +282,8 @@ def _local_work(step, jump, previous):
     fields = {}
     for name, sign in (("upper", 1), ("lower", -1)):
         values = (sign*jump).maximum(0).T @ work
+        if "departure" in step["result"]["history"][0]:
+            values += step["result"]["history"][0]["departure"][name+"_J"]
         if previous:
             values += previous["material_work_J"][name]
         fields[name] = values.tolist()
@@ -263,7 +291,8 @@ def _local_work(step, jump, previous):
 
 
 def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_friction=False,
-          initial_charts=None, project_shear=False, trace_entry=False, trace_normal=False, **job):
+          initial_charts=None, project_shear=False, trace_entry=False, trace_normal=False,
+          trace_exit=False, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
     if type(carry_friction) is not bool or (carry_friction and travel_m is None):
         raise ValueError("carry_friction requires travel_m and a boolean")
@@ -273,6 +302,8 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
         raise ValueError("trace_entry needs carry_friction without project_shear")
     if type(trace_normal) is not bool or (trace_normal and not trace_entry):
         raise ValueError("trace_normal requires trace_entry")
+    if type(trace_exit) is not bool or (trace_exit and not trace_entry):
+        raise ValueError("trace_exit requires trace_entry")
     if initial_charts is not None and (not carry_friction or len(initial_charts) != len(job["interfaces"])):
         raise ValueError("provide one initial chart or null per seat with carry_friction")
     if type(allow_detach) is not bool or (allow_detach and travel_m is None):
@@ -333,6 +364,8 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             carry, jump = _carry(case, names, travel, results[-1] if i else None,
                                initial_charts or [None]*len(case["patches"]), project_shear,
                                footprints if trace_entry else None, trace_normal)
+            if trace_exit and i:
+                _departures(case, results[-1], names, footprints, travel, carry)
         step = _solve(case)
         if carry_friction:
             _local_work(step, jump, results[-1] if i else None)
