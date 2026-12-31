@@ -64,11 +64,13 @@ def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
 
 
 def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
-           coverage_rtol,energy,parents=None,replace=None, replace_cells=None):
+           coverage_rtol,energy,identity=False,parents=None,replace=None, replace_cells=None):
     frame = reference["frame"]
     if (frame != rebuilt["frame"] or not isinstance(frame,str) or not frame.strip()
             or not 0 < reference_K < np.inf or not 0 <= coverage_rtol < 1):
         raise ValueError("check frame, datum and tolerance")
+    if identity and (reference != rebuilt or replace or replace_cells or parents is not None):
+        raise ValueError("identity requires an unchanged mesh and stock")
     old, new = (_split(m, capacity_J_m3K) for m in (reference, rebuilt))
     if replace is None:
         replace = []
@@ -123,7 +125,14 @@ def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
             shift = _array(added[key]["displacement_m"], (3,), "fill displacement")
             if not 0 < temp < np.inf:
                 raise ValueError("require positive fill temperature")
-        if parents is not None:
+        if identity:
+            cells, _, volumes = _cells(a)
+            enthalpy = float(cap*(volumes @ (t[cells]-reference_K).mean(axis=1)))
+            row = dict(before_J=enthalpy, removed_J=0., retained_J=enthalpy, added_J=0.,
+                       after_J=enthalpy, imbalance_J=0., removed_m3=0.,
+                       retained_m3=float(volumes.sum()), added_m3=0.)
+            dest = dict(src)
+        elif parents is not None:
             from ._partition_wear import restrict
             if carry:
                 from ._partition_memory import _read
@@ -209,7 +218,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
     history = []
     for step in edits:
         t = _number(step["time_s"])
-        if (set(step)-{"time_s","registration","rebuilt","fill","solved","advance","energy","retreat","replace","replace_cells","radial_origins_m"} or
+        if (set(step)-{"time_s","identity","registration","rebuilt","fill","solved","advance","energy","retreat","replace","replace_cells","radial_origins_m"} or
                 previous is not None and t<=previous["time_s"]):
             raise ValueError("use ordered partition edit times and known keys")
         if "radial_origins_m" in step:
@@ -268,7 +277,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
         result = _solve(reference,rebuilt,fields=fields,fill=step["fill"],
                        capacity_J_m3K=capacity_J_m3K,reference_K=reference_K,
                        points=points,coverage_rtol=coverage_rtol,energy=energy,
-                       replace=step.get("replace"),replace_cells=step.get("replace_cells"),
+                       identity=step.get("identity", False), replace=step.get("replace"),replace_cells=step.get("replace_cells"),
                        parents=retreat["parent_cells"] if "retreat" in step else None)
         if "retreat" in step:
             _partition_wear.audit(result,retreat)

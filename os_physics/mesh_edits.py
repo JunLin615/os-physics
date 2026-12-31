@@ -65,8 +65,9 @@ def _loads(grid, anchors, fixed_axes, forces, heat, volumes):
 
 def compile_history(*, source, frame, layers, assignments, materials, capacity_J_m3K,
                     conductivity_W_mK, reference_K, fixed_axes, force_N=None,
-                    power_W=None, interfaces=(), tolerance_m=1e-10, coverage_rtol=1e-8):
-    """Start stress free at reference_K. Advance on the previous grid before each edit."""
+                    power_W=None, interfaces=(), initial_K=None, baths=None,
+                    gauge_patches=(), drive_patches=(), tolerance_m=1e-10, coverage_rtol=1e-8):
+    """Use reference_K as stress-free datum. Advance on the previous grid before each edit."""
     if (not mp._names([source, frame, *assignments, *materials]) or not layers
             or set(assignments.values()) != set(materials)
             or set(materials) != set(capacity_J_m3K) or set(materials) != set(conductivity_W_mK)
@@ -74,7 +75,9 @@ def compile_history(*, source, frame, layers, assignments, materials, capacity_J
             or not 0 < reference_K < np.inf or not fixed_axes):
         raise ValueError("check source, frame, material tables, datum, supports and tolerances")
     force_N, power_W = force_N or {}, power_W or {}
-    patches = fixed_axes.keys() | force_N.keys()
+    roles = dict(support=set(fixed_axes), load=set(force_N) | set(drive_patches),
+                 gauge=set(gauge_patches), bath=set(baths or {}))
+    patches = set.union(*roles.values())
     edits, initial, seen = [], {}, set()
     for i, layer in enumerate(layers):
         t = layer["time_s"]
@@ -91,15 +94,28 @@ def compile_history(*, source, frame, layers, assignments, materials, capacity_J
         if not i:
             original, owners = grid, anchors
         patch_audit = {}
-        for name in sorted(patches):
-            if anchors[name]["region"] != owners[name]["region"]:
-                raise ValueError(f"changed supporting region at {name}")
-            if i:
-                check = gmsh.compare_patch(original, grid, name, tolerance_m=tolerance_m,
-                                           coverage_tolerance=coverage_rtol)
-                if not check["within"]:
-                    raise ValueError(f"changed load footprint at {name}")
-                patch_audit[name] = check
+        offsets = layer.get("offsets_m", {})
+        if not offsets.keys() <= roles.keys():
+            raise ValueError("unknown patch role")
+        for role, names in roles.items():
+            moves = offsets.get(role, {})
+            if not moves.keys() <= names or (not i and moves):
+                raise ValueError("declare translations from the first layer for active patches")
+            for name in sorted(names):
+                if anchors[name]["region"] != owners[name]["region"]:
+                    raise ValueError(f"changed supporting region at {name}")
+                shift = np.asarray(moves.get(name, [0.,0.,0.]), float)
+                if shift.shape != (3,) or not np.isfinite(shift).all():
+                    raise ValueError("give finite xyz offsets_m")
+                if i:
+                    target = dict(original, nodes_m=np.asarray(original["nodes_m"])+shift)
+                    check = gmsh.compare_patch(target, grid, name, tolerance_m=tolerance_m,
+                                               coverage_tolerance=coverage_rtol)
+                    if not check["within"]:
+                        raise ValueError(f"changed {role} footprint at {name}")
+                    patch_audit[name] = check
+        if not i and initial_K is not None and set(initial_K) != set(volumes):
+            raise ValueError("give initial_K for every original region")
         changes = _changes(previous if i else volumes, volumes, layer["retained_m3"], coverage_rtol)
         mesh = dict(frame=frame, nodes_m=grid["nodes_m"], tetrahedra=grid["tetrahedra"],
                     cell_bodies=grid["cell_regions"], faces=grid["faces"],
@@ -110,21 +126,36 @@ def compile_history(*, source, frame, layers, assignments, materials, capacity_J
             fill[name] = {material: dict(temperature_K=reference_K, displacement_m=[0.]*3)}
             if not i:
                 nodes = np.unique(cells).tolist()
-                initial[name] = {material: dict(nodes=nodes, temperature_K=[reference_K]*len(nodes),
+                value = reference_K if initial_K is None else initial_K[name]
+                temp = np.asarray(value, float)
+                if not temp.ndim:
+                    temp = np.full(len(nodes), temp)
+                if temp.shape != (len(nodes),) or not np.all((temp > 0) & np.isfinite(temp)):
+                    raise ValueError("give positive initial_K in sorted regional node order")
+                initial[name] = {material: dict(nodes=nodes, temperature_K=temp.tolist(),
                                                 displacement_m=[[0.]*3 for _ in nodes])}
         registration = dict(source=source, frame=frame, assignments=assignments,
                             length_m=grid["length_m"], regions=audit, changes=changes,
                             patches=patch_audit, fixed_axes=fixed_axes, force_N=force_N,
                             power_W=power_W, selections=layer["layer"]["selections"],
                             region_ids=layer["layer"]["regions"])
+        if offsets or baths or gauge_patches or drive_patches:
+            registration.update(offsets_m=offsets, roles={k:sorted(v) for k,v in roles.items()},
+                                baths=baths or {})
         edit = dict(time_s=t, rebuilt=mesh, fill=fill, registration=registration)
         if i:
             edit["advance"] = advance
+        elif initial_K is not None:
+            edit["identity"] = True
         edits.append(edit)
         advance = dict(source=source, material=materials, conductivity_W_mK=conductivity_W_mK,
                        interfaces=layer.get("interfaces", interfaces),
                        substeps=layer.get("substeps", 1),
                        **_loads(grid, anchors, fixed_axes, force_N, power_W, volumes))
+        if baths:
+            from ._partition_step import bath_terms
+            bath_terms(mesh, baths, None, len(mesh["nodes_m"]))
+            advance["baths"] = baths
         previous = volumes
     if seen != set(assignments):
         raise ValueError("unused physical region")
