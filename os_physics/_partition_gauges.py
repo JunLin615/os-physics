@@ -47,7 +47,13 @@ def track(reference,rebuilt,fields,gauges,step,previous):
         source = (_seed(reference,old,name,pair) if previous is None
                   else previous["gauges"][name]["fragments"])
         origin = step.get("radial_origins_m",{}).get(name)
-        if origin is not None:
+        atlas = isinstance(origin,dict)
+        if atlas:
+            lookup = {tuple(sorted(t)):k for t,k in zip(reference["faces"][name],origin["before"])}
+            targets_by_group = {}
+            for t,k in zip(rebuilt["faces"][name],origin["after"]):
+                targets_by_group.setdefault(k,[]).append(tuple(sorted(t)))
+        elif origin is not None:
             from ._partition_radial import validate
             source = list(source)
             validate([np.asarray(p["vertices_m"]) for p in source],
@@ -71,13 +77,18 @@ def track(reference,rebuilt,fields,gauges,step,previous):
             plane = np.delete(tri-tri[0],axis,axis=1)
             tol = 1e-10*np.max(abs(plane))
             covered = mapped = 0.
+            center = origin
+            if atlas:
+                group = lookup[tuple(piece["face"])]
+                center = origin["centers_m"][group]
+                radial_keys = targets_by_group[group]
             targets = (radial_keys if origin is not None else
                        [keys[j] for j in sorted(candidates(tri.min(axis=0)-tol,tri.max(axis=0)+tol))])
             for face in targets:
                 cell,tag,t,m,size = new[face]
                 if tag!=label or cell in replaced:
                     continue
-                for donor,weight,shape in _pieces(tri,n,t,m,axis,plane,tol,origin):
+                for donor,weight,shape in _pieces(tri,n,t,m,axis,plane,tol,center):
                     if min(donor,weight)<=1e-12*min(area,size):
                         continue
                     if (body,material) not in tables:
@@ -103,4 +114,6 @@ def track(reference,rebuilt,fields,gauges,step,previous):
             mean_K=float(mean[0]) if total else None,
             mean_displacement_m=mean[1:4].tolist() if total else None,
             mean_normal_m=float(mean[4]) if total else None)
+        if atlas:
+            reports[name]["radial_atlas"] = origin
     return reports
