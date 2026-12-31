@@ -122,7 +122,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 raise ValueError("sliding needs nonnegative mu and positive transition_m_s")
             sliding[a] = (i, mu, transition)
 
-    # Axial projections annihilate lever changes parallel to travel.
+    def direction(spec, i):
+        if "direction" not in spec:
+            return axes[i], 1.
+        unit = _numbers(spec["direction"], (3,), "direction")
+        if abs(np.linalg.norm(unit)-1) > 1e-10:
+            raise ValueError("direction needs a unit vector")
+        return unit, unit @ axes[i]
+
     single = "brake" in motion
     brakes = motion.get("brakes", {})
     if single and "brakes" in motion:
@@ -134,9 +141,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     labels = sorted(_name(key) for key in brakes)
     centres = np.array([stage["centre_m"] for stage in stages])
     indices, rows, limits, kinetic = [], [], [], []
+    directions, projection, slopes = [], [], []
     for key in labels:
         brake = brakes[key]
-        _spec(brake, {"stage", "point_m", "static_N", "kinetic_N"}, set(), "brake")
+        _spec(brake, {"stage", "point_m", "static_N", "kinetic_N"}, {"direction"}, "brake")
         if brake["stage"] not in names or "axis" not in stages[names.index(brake["stage"])]:
             raise ValueError("brake needs a named stage with a travel axis")
         b = names.index(brake["stage"])
@@ -145,9 +153,16 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         if not 0 <= moving < limit:
             raise ValueError("brake requires 0 <= kinetic_N < static_N")
         point = _numbers(brake["point_m"], (3,), "point_m")
-        axial = axes[b] @ _point(centres, b, point)
+        unit, scale = direction(brake, b)
+        axial = unit @ _point(centres, b, point)
+        slope = np.zeros(size)
         if b:
-            axial -= axes[b] @ _point(centres, b-1, point)
+            axial -= unit @ _point(centres, b-1, point)
+            # Child-mounted brake sweeps the parent, changing its moment arm.
+            slope[6*b-3:6*b] = -np.cross(axes[b], unit)
+        slopes.append(slope)
+        directions.append(unit)
+        projection.append(scale)
         indices.append(b)
         rows.append(axial)
         limits.append(limit)
@@ -158,19 +173,29 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     brake_count = len(labels)
     groups = {}
     locks = {}
+    migration = {}
     for a, (i, key) in enumerate(keys):
         pad = stages[i]["pads"][key]
         if "lock" not in pad:
             continue
         law = pad["lock"]
-        _spec(law, {"static_mu", "kinetic_mu"}, set(), "lock")
+        _spec(law, {"static_mu", "kinetic_mu"}, {"direction"}, "lock")
         static = float(_numbers(law["static_mu"], (), "static_mu"))
         dynamic = float(_numbers(law["kinetic_mu"], (), "kinetic_mu"))
         if not 0 <= dynamic < static:
             raise ValueError("lock requires 0 <= kinetic_mu < static_mu")
-        axial = axes[i] @ pads[a][3]
-        h = next((h for h in groups if np.array_equal(rows[h], axial)), len(rows))
+        unit, scale = direction(law, i)
+        if unit[2]:
+            raise ValueError("lock direction must be horizontal")
+        axial = unit @ pads[a][3]
+        # Equal rows also need identical migration to stay collinear.
+        track = None if not np.cross(unit, axes[i]).any() else (pad.get("rides", "child"), pad.get("rail"))
+        h = next((h for h in groups if np.array_equal(rows[h], axial) and migration[h] == track),
+                 len(rows))
         if h == len(rows):
+            migration[h] = track
+            directions.append(unit)
+            projection.append(scale)
             labels.append((i, key))
             rows.append(axial)
             indices.append(i)
@@ -181,15 +206,37 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         locks[a] = (h, static, dynamic)
 
     if labels:
-        A = np.array(rows)
-        if np.linalg.matrix_rank(A) < len(A):
-            raise ValueError("brakes and distinct lock lines require independent axial constraints")
-        mobility = A @ inverse @ A.T
+        home_rows = np.array(rows)
+        projection = np.array(projection)
         base_limits, base_kinetic = np.array(limits), np.array(kinetic)
+        moving_rows = [h for h in groups if migration[h] is not None]
+        slopes = np.array(slopes).reshape(brake_count, size)
 
-    def reactions(net, velocity, mode, limits, kinetic):
-        # Nominal acceleration cancels the inertial contribution to slip.
-        free = A @ inverse @ net
+    def constraints(x, v, B=None, D=None):
+        A = home_rows.copy()
+        derivative = np.zeros_like(A)
+        if brake_count:
+            A[:brake_count] += slopes*x[indices[:brake_count], None]
+            derivative[:brake_count] = slopes*v[indices[:brake_count], None]
+        if moving_rows:
+            if B is None:
+                B, D, *_ = geometry(x, v)
+            for h in moving_rows:
+                a = groups[h][0]
+                A[h] = directions[h] @ B[a]
+                derivative[h] = directions[h] @ D[a]
+        return A, derivative, projection*v[indices]
+
+    def mobility_for(A):
+        if np.linalg.matrix_rank(A) < len(A):
+            raise ValueError("brakes and lock lines require independent axial or directional constraints")
+        return A @ inverse @ A.T
+
+    if labels:
+        initial_mobility = mobility_for(constraints(travel[0], speed[0])[0])
+        varying = bool(moving_rows or slopes.any())
+
+    def reactions(free, mobility, velocity, mode, limits, kinetic):
         choose = mode is None
         if choose:
             mode = np.where(abs(velocity) > 1e-12, np.sign(velocity), 0.)
@@ -352,14 +399,19 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                                 work_J=float(state[servo_start+a]))
         info = {}
         if labels:
-            velocity = v[indices] + A @ dq
+            A, derivative, nominal = constraints(x, v, B, D)
+            velocity = nominal + A @ dq
+            mobility = mobility_for(A) if varying else initial_mobility
+            # Nominal acceleration cancels inertial forcing. Material
+            # slip excludes migration, its derivative includes A_dot dq.
+            free = A @ inverse @ net + derivative @ dq
             limits, kinetic = base_limits.copy(), base_kinetic.copy()
             for a, (h, static, dynamic) in locks.items():
                 limits[h] += static*force[a, 2]
                 kinetic[h] += dynamic*force[a, 2]
-            reaction, demand, modes = reactions(net, velocity, mode, limits, kinetic)
+            reaction, demand, modes = reactions(free, mobility, velocity, mode, limits, kinetic)
             net += A.T @ reaction
-            drive -= reaction @ v[indices]
+            drive -= reaction @ nominal
             for h, key in enumerate(labels):
                 info[key] = dict(_mode=modes[h], _limit=limits[h],
                                  force_N=float(reaction[h]), hold_required_N=float(demand[h]),
@@ -371,7 +423,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     drag = -dynamic*force[a, 2]*modes[h] if modes[h] != 2 else 0.
                 else:
                     drag = reaction[h]*static*force[a, 2]/limits[h] if limits[h] else 0.
-                force[a] += axes[indices[h]]*drag
+                force[a] += directions[h]*drag
                 heat = -drag*velocity[h] if modes[h] else 0.
                 loss[a] += heat
                 friction[a] = (velocity[h], drag, heat)
@@ -546,7 +598,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     if engagement(g, time+dt, trial) <= 0:
                         mode[g] = 2.
                     elif mode[g] == 2:
-                        velocity = path(time, 1)[indices[g]] + A[g] @ state[size:2*size]
+                        A, _, nominal = constraints(path(time), path(time, 1))
+                        velocity = nominal[g] + A[g] @ state[size:2*size]
                         mode[g] = np.sign(velocity) if abs(velocity) > 1e-12 else 0.
 
             if groups:
@@ -557,7 +610,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     if mode[h] == 2:
                         return np.nextafter(-engagement(h, time, y), np.inf)
                     if mode[h]:
-                        slip = mode[h]*(path(time, 1)[indices[h]] + A[h] @ y[size:2*size])
+                        A, _, nominal = constraints(path(time), path(time, 1))
+                        slip = mode[h]*(nominal[h] + A[h] @ y[size:2*size])
                         return min(slip, engagement(h, time, y)) if h in groups else slip
                     need = evaluate(path(time), path(time, 1), y, region, mode)[-1]
                     item = need[labels[h]]
@@ -608,7 +662,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     # Remove root-finder roundoff without disturbing other locks.
                     mode[h] = 0.
                     locked = mode == 0
-                    error = (path(time, 1)[indices] + A @ state[size:2*size])[locked]
+                    A, _, nominal = constraints(path(time), path(time, 1))
+                    mobility = A @ inverse @ A.T
+                    error = (nominal + A @ state[size:2*size])[locked]
                     correction = np.linalg.solve(mobility[np.ix_(locked, locked)], error)
                     state[size:2*size] -= inverse @ A[locked].T @ correction
                 else:
