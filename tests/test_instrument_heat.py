@@ -593,3 +593,30 @@ class BulkRetardance(unittest.TestCase):
         for stage in audit["stages"]:
             self.assertAlmostEqual(sum(stage["bulk_nodal_W"]), stage["bulk_absorbed_W"])
             self.assertTrue(any("phase_matrix_rad" in s for s in stage["bulk_segments"]))
+
+
+class CoherentPorts(unittest.TestCase):
+    def setUp(self):
+        self.hit = dict(incident_direction=[0,0,1], incident_W=2.,
+                        jones_xyz=[[1,0],[0,0],[0,0]])
+        q = 2**-.5
+        self.spec = dict(source="matched synthetic modes", wavelength_m=532e-9,
+                         optical_offsets_m=[0,0], unitary=[[[q,0],[q,0]],[[q,0],[-q,0]]])
+
+    def test_phase_scan(self):
+        for shift, expected in [(0.,4.),(.25,2.),(.5,0.)]:
+            self.spec["optical_offsets_m"][1] = shift*532e-9
+            r = instrument.combine([self.hit]*2, **self.spec)
+            self.assertAlmostEqual(r["ports"][0]["incident_W"], expected)
+            self.assertAlmostEqual(r["ports"][1]["incident_W"], 4-expected)
+            self.assertAlmostEqual(r["balance_error_W"], 0.)
+
+    def test_distinguishable_and_invalid_ports(self):
+        other = dict(self.hit, jones_xyz=[[0,0],[0,1],[0,0]])
+        for port in instrument.combine([self.hit, other], **self.spec)["ports"]:
+            self.assertAlmostEqual(port["interference_W"], 0.)
+        with self.assertRaisesRegex(ValueError, "align"):
+            instrument.combine([self.hit, dict(other, incident_direction=[0,0,-1])], **self.spec)
+        self.spec["unitary"][0][0] = [0,0]
+        with self.assertRaisesRegex(ValueError, "unitary"):
+            instrument.combine([self.hit, other], **self.spec)
