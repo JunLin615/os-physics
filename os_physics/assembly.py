@@ -333,7 +333,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
           capacity_law=None, additional_sources=None, cavities=(), snapshot_indices=None,
           flux_jump_count=0, heat_sections=None, isothermal_groups=(), thermal_straps=None, stop_crossings=None, stop_feedback=None,
-          stop_windows=None, bonded_nodes=None):
+          stop_windows=None, bonded_nodes=None, report_cost=False):
     """Scalar or tensor conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -422,11 +422,21 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         for spec in radiation:
             radiators.append(_radiation.boundary(
                 x, exterior, 1 if times_s is None else len(times_s)-1, **spec))
-    baths = []
+    baths, variable_baths = [], []
     for spec in thermal_baths:
+        scale = None
+        if isinstance(spec["h_W_m2K"], list):
+            scale = np.asarray(spec["h_W_m2K"], float)
+            if (times_s is None or scale.shape != (len(times_s)-1,)
+                    or not np.isfinite(scale).all() or np.any(scale < 0)):
+                raise ValueError("h_W_m2K needs one nonnegative value per interval")
+            spec = dict(spec, h_W_m2K=1.)
         B, weights, temp, area = _bath(x, patch, 1 if times_s is None else len(times_s)-1, **spec)
-        H = H + B
-        baths.append((weights, temp, area))
+        if scale is None:
+            H = H + B
+        else:
+            variable_baths.append((B, scale))
+        baths.append((weights, temp, area, scale))
 
     feedback = None
     if stop_feedback is not None:
@@ -434,10 +444,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 or not isinstance(stop_feedback,dict)):
             raise ValueError("stop_feedback requires transient linear conduction without radiation")
     def bath_load(i):
-        return sum(w*t[i] for w, t, _ in baths)
+        return sum(w*t[i] if s is None else w*(t[i]*s[i]) for w, t, _, s in baths)
 
     def bath_flow(i):
-        return [float(w @ (T-t[i])) for w, t, _ in baths]
+        return [float(w @ (T-t[i]))*(1. if s is None else float(s[i])) for w, t, _, s in baths]
 
     for B, conductance, _ in interfaces:
         H = H + B.T @ diags(conductance) @ B
@@ -460,6 +470,11 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     controlled = np.array([int(key) for key in schedules], dtype=int)
     prescribed = np.array(list(schedules.values()))
     A = H[free][:,free]
+    if type(report_cost) is not bool:
+        raise ValueError("report_cost must be boolean")
+    operator_nnz = H.nnz
+    operator_bytes = H.data.nbytes + H.indices.nbytes + H.indptr.nbytes
+    builds = 0
     P = None
     if isothermal_groups:
         if radiators or closed or law or capacity_law is not None:
@@ -576,6 +591,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         temperatures = [T.tolist()]
         audit = []
         last_dt = None
+        base_operator = H
         for i, (dt, factor) in enumerate(zip(np.diff(times), scale)):
             # Solve increments to avoid subtracting large absolute storage terms.
             previous = T.copy()
@@ -584,6 +600,17 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if schedules:
                 T[controlled] = prescribed[:,i+1]
             q, rates = sources(i, factor)
+            if variable_baths and (i == 0 or any(s[i] != s[i-1] for _, s in variable_baths)):
+                # Rebuild from the fixed part to avoid drift during repeated on/off cycles.
+                H = base_operator
+                for B, s in variable_baths:
+                    if s[i]:
+                        H = H + B*s[i]
+                A = H[free][:,free]
+                last_dt = None
+                builds += 1
+                operator_nnz = max(operator_nnz, H.nnz)
+                operator_bytes = max(operator_bytes, H.data.nbytes + H.indices.nbytes + H.indptr.nbytes)
             applied = q + bath_load(i)
             iterations = 0
             if feedback:
@@ -737,6 +764,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if structure.get("energy_audit"):
                 from ._elastic_energy import intervals
                 history["mechanical_intervals"] = intervals(structure,history["snapshots"])
+    if report_cost:
+        history["operator_cost"] = dict(max_linear_nnz=operator_nnz, max_linear_csr_bytes=operator_bytes,
+                                        scheduled_bath_builds=builds)
     if stop_windows is not None:
         from ._area_time import observe as observe_windows
         if "stop_surface" not in history:
@@ -784,7 +814,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         history["thermal_baths"] = [
             dict(area_m2=area, heat_W=flow, bath_K=float(t[-1]),
                  mean_temperature_K=float(np.average(T, weights=w)))
-            for (w, t, area), flow in zip(baths, bath_flow(-1))]
+            for (w, t, area, _), flow in zip(baths, bath_flow(-1))]
     if interfaces:
         history["thermal_interfaces"] = []
         for B, g, summary in interfaces:
