@@ -3566,6 +3566,27 @@ brakes, moving restraint capture and automatic impact detection.
 跳温热应变另核。合成例 tests/test_stage_impact.py 中双惯量解析接触冲量
 1.3125 mN s，动能损失 4.176136 µJ。
 
+### Map mechanical, thermal and sampled states / 热机与采样状态周期映射
+
+Run `python -m os_physics.stage_return state.json` with the synthetic
+input returned by tests/test_stage_state.py function state(). Use
+full_scales to assign positive units to every active coordinate group,
+or scales to select scalar paths. The full option expands all stage poses
+and velocities, free relative coordinates and velocities, nodal temperatures,
+stage stored_J, motor winding_J by servo name, commands_N and delayed held_N.
+The last two are post-sample initial controller values in motion.initial,
+one row per queued sample from oldest to newest, columns in sorted servo
+order. For a nonzero extra_delay_s, give the held vector separately.
+Stored energies are relative to the stage thermal reference initial_K.
+Explicit energy seeds require power_W (defaults to zero for full_scales).
+Restrict full maps to constant restraints without preload or brakes.
+
+全态模式 full_scales 按组给尺度。队列取起点采样后状态，从旧至新，
+列按伺服名排序，额外延迟时另给当前保持力。台体和绕组初始储热相对
+初温计。固定约束，不含预紧和制动。每个方向正负各完整重算一次，
+输出从首态到各轮末态的矩阵。仅比较事件顺序相同的轨迹，检查双侧差，
+半径与增益不能证明非周期轨迹的稳定性。22 维合成例另核热桥温差与队列移位。
+
 ### Predict another specimen / 跨试件预测
 
 Run `python -m os_physics.experiment_posterior job.json` or use

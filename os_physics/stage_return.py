@@ -1,5 +1,6 @@
 """Projected finite-cycle state transition of a coupled stage and P1 mount."""
 import argparse
+from copy import deepcopy
 import json
 from pathlib import Path
 
@@ -10,6 +11,18 @@ from .stage_cycle_response import _trajectory, _case
 
 
 def _field(path):
+    if path.startswith("mount/thermal/initial_K/") and path.split("/")[-1].isdecimal():
+        return "solid/temperature_K/"+path.split("/")[-1]
+    prefix = "stage/motion/initial/"
+    if path.startswith(prefix):
+        key, *tail = path[len(prefix):].split("/")
+        if key == "stored_J" and not tail:
+            return "stage/stored_J"
+        if key == "winding_J" and len(tail) == 1:
+            return f"stage/servos/{tail[0]}/winding_stored_J"
+        if (len(tail) == {"commands_N":2, "held_N":1}.get(key)
+                and all(i.isdecimal() for i in tail)):
+            return "controller/"+path[len(prefix):]
     for initial, output, variables in [
         ("stage/motion/initial/", "stage/", ("pose_m_rad","velocity_m_rad_s")),
         ("mount/initial/", "solid/", ("relative_m","velocity_m_s"))]:
@@ -18,13 +31,78 @@ def _field(path):
             key, *indices = suffix.split("/")
             if key in variables and len(indices)==2 and all(i.isdecimal() for i in indices):
                 return output+suffix
-    raise ValueError("select individual initial pose, displacement or velocity coordinates")
+    raise ValueError("select individual mechanical, thermal or controller state coordinates")
 
 
-def solve(*, job, cycles, scales, epsilon):
+def _coordinates(job, units):
+    """Enumerate dynamic coordinates for a fixed-restraint, unpreloaded mount."""
+    stage, mount = job["stage"], job["mount"]
+    motion = stage["motion"]
+    if ({"brake", "brakes", "pad_brakes"} & motion.keys() or mount.get("preload") is not None
+            or any("fixed" in load for load in job.get("loads") or ())):
+        raise ValueError("full coordinates require fixed restraints, no brakes or preload")
+    initial = motion["initial"]
+    structure = mount["structure"]
+    n = len(structure["nodes_m"])
+    fixed = set(structure.get("fixed", []))
+    scales = {}
+    groups = set()
+
+    def include(path, group):
+        groups.add(group)
+        if group not in units:
+            raise ValueError(f"missing full scale for {group}")
+        scales[path] = units[group]
+
+    prefix = "stage/motion/initial/"
+    for i in range(len(stage["stages"])):
+        for axis in range(6):
+            for key in ("pose_m_rad", "velocity_m_rad_s"):
+                include(f"{prefix}{key}/{i}/{axis}", key)
+    for key in ("relative_m", "velocity_m_s"):
+        data = mount.setdefault("initial", {}).setdefault(key, np.zeros((n,3)).tolist())
+        if np.any(np.asarray(data).ravel()[list(fixed)]):
+            raise ValueError("fixed coordinates must start at zero")
+        for i in range(3*n):
+            if i not in fixed:
+                include(f"mount/initial/{key}/{i//3}/{i%3}",key)
+    for i in range(n):
+        include(f"mount/thermal/initial_K/{i}", "temperature_K")
+    if "thermal" in motion:
+        motion.setdefault("power_W", 0.)
+        initial.setdefault("stored_J", 0.)
+        include(prefix+"stored_J", "stored_J")
+        for key, servo in motion.get("servos", {}).items():
+            if "winding" in servo.get("motor", {}):
+                initial.setdefault("winding_J", {}).setdefault(key, 0.)
+                include(prefix+"winding_J/"+key, "winding_J")
+    if "controller" in motion:
+        clock = motion["controller"]
+        if "commands_N" not in initial:
+            raise ValueError("give post-sample initial commands_N for full coordinates")
+        for i in range(clock["delay_steps"]+1):
+            for j in range(len(motion["servos"])):
+                include(f"{prefix}commands_N/{i}/{j}", "commands_N")
+        if clock.get("extra_delay_s"):
+            for j in range(len(motion["servos"])):
+                include(f"{prefix}held_N/{j}", "held_N")
+    if set(units) != groups:
+        raise ValueError("unused full scales")
+    return scales
+
+
+def solve(*, job, cycles, epsilon, scales=None, full_scales=None):
     """Perturb each physical initial coordinate once, then carry all state forward."""
     if type(cycles) is not int or cycles < 1 or not 0 < epsilon < np.inf:
         raise ValueError("give positive cycles and epsilon")
+    if full_scales is not None:
+        if scales is not None:
+            raise ValueError("choose full_scales or selected scales")
+        job = deepcopy(job)
+        scales = _coordinates(job, full_scales)
+    if job["mount"].get("preload") is not None and any(
+            key.startswith("mount/thermal/") for key in scales or {}):
+        raise ValueError("use an unpreloaded mount for thermal perturbations")
     if not scales or any(not 0 < value < np.inf for value in scales.values()):
         raise ValueError("give positive finite coordinate scales")
     if {"budget","checkpoint"} & job.keys():
