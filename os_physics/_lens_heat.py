@@ -51,18 +51,18 @@ def evaluate(case, patches, *, sources, baths, **options):
     return motion, fields
 
 
-def supported(case, patches, thermal, guide, contact, moves_m, friction_fraction):
-    """P1 lens in a separate elastic guide, moving rigid rear seat and bath."""
+def supported(case, patches, thermal, guide, contact, moves_m, friction_fraction, barrel=None):
+    """P1 lens in a separate elastic guide, moving rear seat and bath."""
     from . import solve
 
     if set(thermal) != {"reference_K", "conductivity_W_mK", "sources", "times_s",
                         "initial_K", "capacity_J_m3K"}:
         raise ValueError("provide transient lens properties and sources, with bath on contact only")
     if not isinstance(moves_m, list) or not moves_m or len(moves_m)+1 != len(thermal["times_s"]):
-        raise ValueError("one rigid rear seat translation per thermal interval")
+        raise ValueError("one rear seat translation per thermal interval")
     if (set(guide) != {"normal_N_m3", "tangent_N_m3"} or "other" in contact
             or "faces" in contact or "bath_K" not in contact):
-        raise ValueError("give front guide stiffnesses and a rigid rear contact with bath_K")
+        raise ValueError("give front guide stiffnesses and a rear contact with bath_K")
     x = np.asarray(case["nodes_m"])
     surfaces = _patches(patches)
     heat = dict(thermal)
@@ -85,5 +85,52 @@ def supported(case, patches, thermal, guide, contact, moves_m, friction_fraction
                   patches=[dict(faces=surfaces["back_band"].tolist(), **contact)],
                   steps=[dict(support_m=[move]) for move in moves_m],
                   friction_heat_to_faces=[friction_fraction])
+    if barrel is not None:
+        _barrel(params, moves_m, **barrel)
     resolved = dict(kind="surface_contact", **params, metadata=dict(sources=sources))
     return resolved, solve(resolved)
+
+
+def _barrel(params, moves, *, height_m, layers, material, conductivity_W_mK,
+            capacity_J_m3K, initial_K, conductance_W_m2K):
+    """Extrude the rear band in -z. Pair separate, coincident surface nodes."""
+    if (type(layers) is not int or layers < 1 or not 0 < height_m < np.inf
+            or not 0 < initial_K < np.inf):
+        raise ValueError("give positive barrel height_m, integer layers and initial_K")
+    patch, = params["patches"]
+    if "interior_level" in patch:
+        raise ValueError("omit interior_level for a deformable barrel with paired nodes")
+    solid = params["structure"]
+    heat = params["thermal"]
+    x = np.asarray(solid["nodes_m"])
+    ids, inverse = np.unique(np.asarray(patch["faces"]).ravel(), return_inverse=True)
+    faces = inverse.reshape(-1,3)
+    top = len(x)+faces
+    patch["other"] = top.tolist()
+    count = len(ids)
+    offsets = np.linspace([0.,0.,0.], [0.,0.,height_m], layers+1)
+    xyz = (x[ids]-offsets[:,None,:]).reshape(-1,3)
+    cells = []
+    # Sorting fixes the same diagonal on every shared prism side.
+    for j in range(layers):
+        for a,b,c in np.sort(top,axis=1)+j*count:
+            d,e,f = a+count,b+count,c+count
+            cells.extend([[a,b,c,f],[a,b,e,f],[a,d,e,f]])
+    nodes = np.vstack((x,xyz))
+    cells = np.array(cells)
+    reverse = np.linalg.det(nodes[cells[:,1:]]-nodes[cells[:,:1]]) < 0
+    cells[reverse] = cells[reverse][:,[1,0,2,3]]
+    base = top+layers*count
+    fixed = (3*np.unique(base)[:,None]+np.arange(3)).ravel().tolist()
+    solid.update(nodes_m=nodes.tolist(), tetrahedra=solid["tetrahedra"]+cells.tolist(),
+                 materials=solid["materials"]+[material], fixed=fixed,
+                 material_ids=solid["material_ids"]+[1]*len(cells))
+    if np.shape(moves) != (len(moves),3):
+        raise ValueError("give one xyz barrel base translation per interval")
+    params["steps"] = [dict(prescribed_m=[[i,move[i%3]] for i in fixed]) for move in moves]
+    heat.update(initial_K=list(heat["initial_K"])+[initial_K]*len(xyz),
+                nodal_power_W=heat["nodal_power_W"]+[0.]*len(xyz),
+                conductivity_W_mK=list(heat["conductivity_W_mK"])+[conductivity_W_mK],
+                capacity_J_m3K=list(heat["capacity_J_m3K"])+[capacity_J_m3K],
+                baths=[dict(faces=base.tolist(),temperature_K=patch.pop("bath_K"),
+                            conductance_W_m2K=conductance_W_m2K)])

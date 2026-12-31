@@ -98,7 +98,7 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
     if separate:
         if order != 1 or thermal is None or delta_K is not None or pad_stops:
             raise ValueError("rear contact needs a heated P1 lens without front stops or delta_K")
-        if set(seat) != {"guide", "contact", "moves_m", "friction_fraction"}:
+        if set(seat)-{"barrel"} != {"guide", "contact", "moves_m", "friction_fraction"}:
             raise ValueError("give guide, contact, moves_m and friction_fraction")
     elif set(seat) != {"normal_N_m3","tangent_N_m3"} or min(seat.values()) <= 0:
         raise ValueError("bonded seat needs positive normal and tangent stiffness")
@@ -127,8 +127,9 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
         resolved, contact = supported(case, patches, thermal, **seat)
         last = contact["history"][-1]
         motion = last["structure"]
-        heat = dict(temperature_K=last["temperature_K"], reference_K=thermal["reference_K"],
-                    peak_K=max(last["temperature_K"]), minimum_K=min(last["temperature_K"]))
+        temperature = last["temperature_K"][:len(x)]
+        heat = dict(temperature_K=temperature, reference_K=thermal["reference_K"],
+                    peak_K=max(temperature), minimum_K=min(temperature))
         case["delta_K"] = (np.asarray(heat["temperature_K"])-heat["reference_K"]).tolist()
     elif thermal is None:
         case["delta_K"] = np.broadcast_to(0. if delta_K is None else delta_K, (len(x),)).tolist()
@@ -153,7 +154,14 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
             output["stress_optic"] = evaluate(model, fields, output["surfaces"], **stress_optic)
         if refraction is not None:
             from ._lens_trace import evaluate
-            output["refraction"] = evaluate(model, fields, output["surfaces"], **refraction)
+            # The barrel shares contact coordinates, but is a distinct material.
+            optical = dict(fields, displacement_m=fields["displacement_m"][:len(x)])
+            if separate and seat.get("barrel") is not None:
+                combined = resolved["structure"]
+                model = dict(model, barrel_cells=combined["tetrahedra"][len(cells):],
+                             assembly_nodes_m=combined["nodes_m"])
+                optical["assembly_deformed_m"] = fields["deformed_m"]
+            output["refraction"] = evaluate(model, optical, output["surfaces"], **refraction)
 
     optics(result, case, motion)
     if separate:
@@ -162,7 +170,7 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
             fields = row["structure"]
             report = dict(time_s=row["time_s"], surfaces={
                 key: figure(x, side["clear"], fields) for key, side in patches.items()})
-            delta = np.asarray(row["temperature_K"])-thermal["reference_K"]
+            delta = np.asarray(row["temperature_K"][:len(x)])-thermal["reference_K"]
             optics(report, dict(case, delta_K=delta.tolist()), fields)
             snapshots.append(report)
         snapshots.append(dict(time_s=last["time_s"], **{

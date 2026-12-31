@@ -322,3 +322,33 @@ class Lens(unittest.TestCase):
             self.assertEqual([r["status"] for r in rays], ["transmitted","blocked_back","miss"])
             paths.append(rays[0]["path"]["optical_path_m"])
         self.assertEqual(len(set(paths)), 3)
+
+    def test_elastic_barrel(self):
+        job = examples.load("lens_seat")
+        job["seat"]["contact"].pop("interior_level")
+        job["seat"]["barrel"] = dict(height_m=.006, layers=2, conductivity_W_mK=15.,
+            capacity_J_m3K=2e6, initial_K=300., conductance_W_m2K=500.,
+            material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+        job["refraction"]["quadratic"] = True
+        r = solve(job)
+        self.assertEqual(solve(r["case"]),r["contact"])
+        volume = 3*(.015**2-.01125**2)*.006
+        self.assertAlmostEqual(sum(r["fields"]["volume_m3"]),r["volume_m3"]+volume,places=15)
+        weight = 9.81*(2200*r["volume_m3"]+2000*volume)
+        n = len(r["thermal"]["temperature_K"])
+        for row, optical in zip(r["contact"]["history"],r["optical_history"]):
+            fields = row["structure"]
+            reaction = np.sum(fields["reaction_N"],axis=0)
+            guide = np.sum(fields["foundation_loads_N"],axis=0)
+            np.testing.assert_allclose(reaction+guide,[0.,0.,weight],atol=1e-8)
+            self.assertAlmostEqual(row["imbalance_J"],0.)
+            self.assertGreater(max(row["temperature_K"][n:]),300.)
+            for state in ("reference","displaced"):
+                self.assertEqual([b["status"] for b in optical["refraction"][state]],
+                                 ["transmitted","blocked_barrel","miss"])
+        first, opened, last = r["contact"]["history"]
+        self.assertEqual(set(opened["state"]),{"open"})
+        self.assertGreater(sum(opened["heat_out_W"]),0.)
+        for row in (first,last):
+            self.assertGreater(row["resultants"][0]["force_N"][2],0.)
+            self.assertLess(np.mean(row["structure"]["displacement_m"][n:n+24],axis=0)[2],1e-6)

@@ -162,3 +162,35 @@ shear stress and parabolic normal checks.
 直线探针不变。限光滑场、小应变、非掠入射，热点与接触边缘可能过冲，
 单初值牛顿法可能漏多根及相切点，需细化对比。上述合成三步光程约为
 6.523204、6.523217、6.523209 毫米。
+
+### Elastic barrel / 弹性镜筒
+
+```python
+from os_physics import examples, solve
+job = examples.load("lens_seat")
+job["seat"]["contact"].pop("interior_level")
+job["seat"]["barrel"] = dict(height_m=.006, layers=2, conductivity_W_mK=15.,
+    capacity_J_m3K=2e6, initial_K=300., conductance_W_m2K=500.,
+    material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+job["refraction"]["quadratic"] = True
+result = solve(job)
+for row in result["contact"]["history"]:
+    print(row["resultants"][0]["force_N"][2], sum(row["heat_out_W"]), row["imbalance_J"])
+```
+
+Extrude the faceted back band along −z by height_m in layers axial
+divisions. Apply moves_m to the clamped base and couple this base to
+contact.bath_K through conductance_W_m2K. Opposing nodes at the lens
+interface carry paired contact, heat flow and split friction heat.
+Omit interior_level. The barrel is opaque. Launch below its base.
+Inspect blocked_barrel in reference and displaced traces. Fields and
+contact history cover both bodies, glass first. Top-level thermal,
+volume_m3 and optical path fields refer to glass only. Use small
+displacements with fixed pairs. No radial sleeve or rolling contact.
+
+背面外环沿负 z 挤出，分 layers 层。筒底夹持，按 moves_m 移动，并按
+conductance_W_m2K 向 contact.bath_K 热浴散热。镜筒与玻璃对面节点配对，
+传递接触力、热流并分配摩擦热，需去掉 interior_level。从筒底下方发射，
+参考和变形时均检查镜筒遮挡。fields 与 contact 历史先玻璃后镜筒，
+顶层 thermal、体积与光程仅玻璃。限小位移固定配对，不含侧套及滚动。
+合成例接触轴力约 2.709、0、2.729 N，开离时经间隙向镜筒传热 0.07295 W。

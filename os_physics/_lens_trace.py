@@ -139,6 +139,15 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
         triangles = nodes[np.asarray(faces)]
         if max(origins[:,2]) >= min(nodes[:,2]):
             raise ValueError("launch upstream below the entire lens")
+        barrel = None
+        if "barrel_cells" in case:
+            skin = Counter(tuple(sorted(f)) for cell in case["barrel_cells"]
+                           for f in combinations(cell,3))
+            exterior = [f for f,count in skin.items() if count == 1]
+            assembly = motion["assembly_deformed_m"] if displaced else case["assembly_nodes_m"]
+            barrel = np.asarray(assembly)[np.asarray(exterior)]
+            if max(origins[:,2]) >= barrel[:,:,2].min():
+                raise ValueError("launch upstream of the barrel base")
         medium = None
         if displaced and gradient:
             from ._lens_gradient import Medium
@@ -158,6 +167,13 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                     hit = medium.quadratic.first(origin, ray, epsilon)
                 else:
                     hit = _first(triangles, origin, ray, epsilon)
+                if barrel is not None and not hits:
+                    stop = _first(barrel, origin, ray, epsilon)
+                    if stop and (hit is None or (stop[2]-hit[2]) @ ray <= epsilon):
+                        result["status"] = "blocked_barrel"
+                        hits.append(dict(point_m=stop[2].tolist(), patch="barrel",
+                                         facet=exterior[stop[0]], normal=stop[3].tolist()))
+                        break
                 if hit is None:
                     result["status"] = "miss" if not hits else "unresolved"
                     break
