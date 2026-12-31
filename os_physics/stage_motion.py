@@ -92,7 +92,7 @@ def _cuts(path, rails):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -142,6 +142,36 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             if mu < 0 or transition <= 0:
                 raise ValueError("sliding needs nonnegative mu and positive transition_m_s")
             sliding[a] = (i, mu, transition)
+
+    # Grouped guide brakes use the same material-slip and heat coordinates
+    # as sliding pads. Each pad has its own local velocity and normal load.
+    pad_brakes = motion.get("pad_brakes", {})
+    if not isinstance(pad_brakes, dict):
+        raise ValueError("pad_brakes needs named groups")
+    brake_groups, pad_commands = {}, {}
+    for name in sorted(_name(k) for k in pad_brakes):
+        law = pad_brakes[name]
+        _spec(law, {"stage", "pads", "mu", "transition_m_s", "command"}, set(), "pad brake")
+        on = law["pads"]
+        if law["stage"] not in names or not isinstance(on, list) or not on:
+            raise ValueError("pad brake needs a stage and nonempty pad list")
+        i = names.index(law["stage"])
+        command = _numbers(law["command"], (count,), "pad brake command")
+        mu = float(_numbers(law["mu"], (), "mu"))
+        transition = float(_numbers(law["transition_m_s"], (), "transition_m_s"))
+        if command.min() < 0 or command.max() > 1 or mu < 0 or transition <= 0:
+            raise ValueError("pad brake requires command in [0,1], nonnegative mu and positive transition_m_s")
+        members = []
+        for key in on:
+            if (i, key) not in keys or "axis" not in stages[i] or axes[i, 2]:
+                raise ValueError("pad brake needs named pads on a horizontal axis")
+            a = keys.index((i, key))
+            if not unilateral[a] or a in sliding or "lock" in stages[i]["pads"][key]:
+                raise ValueError("pad brake needs distinct unilateral pads without sliding or lock")
+            members.append(a)
+            sliding[a] = (i, mu, transition)
+            pad_commands[a] = command
+        brake_groups[name] = i, members, command
 
     def direction(spec, i):
         if "direction" not in spec:
@@ -520,9 +550,12 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         for option in ("brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs"):
             if option in motion:
                 result[option] = deepcopy(motion[option])
+        if brake_groups:
+            result["pad_brakes"] = {name: dict(deepcopy(law), command=float(brake_groups[name][2][j]))
+                                    for name, law in pad_brakes.items()}
         return result
 
-    def evaluate(x, v, state, region=None, mode=None):
+    def evaluate(time, x, v, state, region=None, mode=None):
         q, dq = state[:size], state[size:2*size]
         B, D, area, rate, mid = patch(x, v, state, region)
         deformation = B @ q
@@ -544,6 +577,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             # Material velocity excludes migration of the sample point Dq.
             nominal = axes[i, :2]*v[i]
             slip = nominal + B[a, :2] @ dq
+            if a in pad_commands:
+                mu *= np.interp(time, t, pad_commands[a])
             drag = -mu*force[a, 2]*slip/max(threshold, np.linalg.norm(slip))
             heat = -drag @ slip
             force[a, :2] += drag
@@ -716,7 +751,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     def sample(j):
         q, dq = state[:size], state[size:2*size]
-        _, force, loss, _, energy, sep, rate, area, mid, control, friction, contacts, info = evaluate(travel[j], speed[j], state)
+        _, force, loss, _, energy, sep, rate, area, mid, control, friction, contacts, info = evaluate(t[j], travel[j], speed[j], state)
         offsets = np.vstack((np.zeros(3), np.cumsum(axes*travel[j,:,None], axis=0)))
         position = locations(offsets, mid)
         reactions = {name: {} for name in names}
@@ -761,6 +796,18 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                    mechanical_J=float(.5*(dq @ M @ dq + q @ beam @ q)+energy),
                    loss_J=float(np.sum(state[2*size:heat_end])), effective_work_J=float(state[-2]),
                    guide_work_J=float(state[-1]))
+        if brake_groups:
+            row["pad_brakes"] = {}
+            for name, (i, members, command) in brake_groups.items():
+                centre = centres[i] + offsets[i+1]
+                drag = np.array([np.r_[friction[a][1], 0.] for a in members])
+                moment = np.cross(position[members]-centre, drag).sum(axis=0)
+                row["pad_brakes"][name] = dict(
+                    stage=names[i], command=float(command[j]), centre_m=centre.tolist(),
+                    normal_N=float(sum(force[members, 2])), force_N=drag.sum(axis=0).tolist(),
+                    moment_Nm=moment.tolist(), yaw_Nm=float(moment[2]),
+                    loss_W=float(sum(friction[a][2] for a in members)),
+                    loss_J=float(sum(state[heat_index[a]] for a in members)))
         if servos:
             row["servos"] = control
             row["servo_work_J"] = sum(item["work_J"] for item in control.values())
@@ -814,7 +861,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         path = CubicHermiteSpline(t[interval], travel[interval], speed[interval])
 
         def rhs(time, y):
-            net, _, loss, work, *_, control, friction, contacts, info = evaluate(path(time), path(time, 1), y, region, mode)
+            net, _, loss, work, *_, control, friction, contacts, info = evaluate(time, path(time), path(time, 1), y, region, mode)
             acceleration = np.zeros((n, 6))
             acceleration[:, :3] = np.cumsum(path(time, 2)[:, None]*axes, axis=0)
             inertia = M @ acceleration.ravel()
@@ -858,7 +905,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             region = path((left+right)/2)
             mode = None
             if labels:
-                info = evaluate(path(left), path(left, 1), state, region)[-1]
+                info = evaluate(left, path(left), path(left, 1), state, region)[-1]
                 mode = np.array([item["_mode"] for item in info.values()])
             monitored = dict(groups)
             for h, (support, _) in normal_links.items():
@@ -911,7 +958,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                         else:
                             slip = mode[h]*(nominal[h] + A[h] @ y[size:2*size])
                         return min(slip, engagement(h, time, y)) if h in monitored else slip
-                    need = evaluate(path(time), path(time, 1), y, region, mode)[-1]
+                    need = evaluate(time, path(time), path(time, 1), y, region, mode)[-1]
                     item = need[labels[h]]
                     if h in paired:
                         margin = np.nextafter(1., np.inf) - item["_ratio"]
@@ -939,7 +986,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 for a, times, states in zip(channels, result.t_events, result.y_events):
                     i, key = keys[a]
                     for time, y in zip(times, states):
-                        *_, relative, area, mid, _, _, _, _ = evaluate(path(time), path(time, 1), y, region)
+                        *_, relative, area, mid, _, _, _, _ = evaluate(time, path(time), path(time, 1), y, region)
                         rate = relative[a, 2]
                         if area[a] and rate and time > left:
                             events.append(dict(time_s=float(time), stage=names[i], pad=key,
@@ -966,7 +1013,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 time = result.t[-1]
                 h = next(i for i, ts in enumerate(result.t_events[first_switch:]) if len(ts))
                 before = mode.copy()
-                info = evaluate(path(time), path(time, 1), state, region, mode)[-1]
+                info = evaluate(time, path(time), path(time, 1), state, region, mode)[-1]
                 if monitored:
                     sync_contact(time)
                 if before[h] == 2 or mode[h] == 2:
@@ -990,7 +1037,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     release(h, load, mode)
                 # A switch can immediately overload other locks.
                 while True:
-                    info = evaluate(path(time), path(time, 1), state, region, mode)[-1]
+                    info = evaluate(time, path(time), path(time, 1), state, region, mode)[-1]
                     demand = np.array([item["hold_required_N"] for item in info.values()])
                     ratio = np.array([item["_ratio"] for item in info.values()])
                     if ratio.max() <= 1:
@@ -1017,7 +1064,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     raise ValueError("unresolved brake transition, refine the motion step")
                 left = time
             if edges:
-                separation = evaluate(path(right), path(right, 1), state)[5]
+                separation = evaluate(right, path(right), path(right, 1), state)[5]
                 for a, speed_in in edges:
                     i, key = keys[a]
                     kind = "edge_exit" if speed_in < 0 else "edge_entry"
@@ -1030,10 +1077,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 # Force jumps can release a stationary constraint without
                 # a continuous root in either adjacent ODE segment.
                 args = path(right), path(right, 1), state
-                before = evaluate(*args)[-1] if labels else {}
+                before = evaluate(right, *args)[-1] if labels else {}
                 latch()
                 if labels:
-                    after = evaluate(*args)[-1]
+                    after = evaluate(right, *args)[-1]
                     for h, key in enumerate(labels):
                         if before[key]["sticking"] and not after[key]["sticking"]:
                             entry = dict(time_s=float(right), stage=names[indices[h]], event="breakaway")
