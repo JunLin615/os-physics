@@ -58,3 +58,31 @@ class Shared(unittest.TestCase):
         path,bodies = self.geometry(True)
         with self.assertRaisesRegex(ValueError,"overlapping"):
             cad_shared.prepare(path,frame="fixture",bodies=bodies,size_mm=1)
+
+    def test_follower(self):
+        from os_physics.follower_solid import solve
+
+        path, names = self.geometry()
+        geometry = cad_shared.prepare(path, frame="fixture", bodies=names,
+                                      size_mm=1, cuts_mm=[1])
+        bodies = {}
+        for name, initial in (("core", 310.), ("sleeve", 300.)):
+            skin = [k for k,p in geometry["patches"].items() if len(p["bodies"]) == 2]
+            support, = [k for k,p in geometry["patches"].items()
+                        if p["bodies"] == [name] and p["band"] == 0]
+            bodies[name] = dict(skin=skin, fixed_axes={support:[0,1,2]},
+                                material=dict(E_Pa=1e9, nu=.25, alpha_per_K=1e-5),
+                                initial_K=initial, reference_K=300.,
+                                capacity_J_m3K=1e6, conductivity_W_mK=20.)
+        pair = dict(source="core", target="sleeve", kn_Pa_m=1e10,
+                    search_m=1e-5, h_W_m2K=100., slope_W_KN=.001)
+        step = dict(dt_s=.1, loads=dict(core=dict(translation_m=[1e-6,0,0])))
+        row, = solve(geometry=geometry, bodies=bodies, pairs=[pair], steps=[step])["history"]
+        contact = row["contact"]
+        core = contact["bodies"]["core"]
+        self.assertLess(core["force_N"][0], 0.)
+        self.assertLess(core["heat_W"], 0.)
+        self.assertGreater(contact["closed_m2"], 0.)
+        self.assertLess(contact["closed_m2"], 16*np.pi*1e-6)
+        self.assertAlmostEqual(sum(b["stored_J"] for b in row["bodies"].values()), 0.)
+        np.testing.assert_allclose(contact["residual"]["moment_Nm"], 0., atol=1e-14)

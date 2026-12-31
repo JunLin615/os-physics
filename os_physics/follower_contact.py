@@ -105,18 +105,7 @@ def solve(*, frame, bodies, pairs, steps):
     if (not isinstance(frame,str) or not frame.strip() or not bodies or not pairs or not steps
             or any(not isinstance(k,str) or not k.strip() for k in bodies)):
         raise ValueError("give a frame, named triangle arrays, directed pairs and configurations")
-    search, seen = {}, set()
-    for pair in pairs:
-        source,target = pair["source"],pair["target"]
-        key = frozenset((source,target))
-        if len(key)!=2 or not key <= bodies.keys() or key in seen:
-            raise ValueError("declare a distinct body pair in only one direction")
-        seen.add(key)
-        if (set(pair)-{"source","target","kn_Pa_m","h_W_m2K","slope_W_KN","search_m"}
-                or not 0 < pair["kn_Pa_m"] < np.inf or not 0 < pair["search_m"] < np.inf
-                or not 0 <= pair["h_W_m2K"] < np.inf or not 0 <= pair.get("slope_W_KN",0.) < np.inf):
-            raise ValueError("give positive search distance and stiffness, nonnegative conduction")
-        search.setdefault(source,{})[target] = pair
+    search = _search(bodies, pairs)
     history, previous = [], {}
     counts = None
     for state in steps:
@@ -130,3 +119,19 @@ def solve(*, frame, bodies, pairs, steps):
         result, previous = _step(skins,search,previous)
         history.append(result)
     return dict(frame=frame,history=history)
+
+
+def _search(bodies, pairs):
+    search, seen = {}, set()
+    for pair in pairs:
+        source,target = pair["source"],pair["target"]
+        key = frozenset((source,target))
+        if len(key)!=2 or not key <= bodies.keys() or key in seen:
+            raise ValueError("declare a distinct body pair in only one direction")
+        seen.add(key)
+        if (set(pair)-{"source","target","kn_Pa_m","h_W_m2K","slope_W_KN","search_m"}
+                or not 0 < pair["kn_Pa_m"] < np.inf or not 0 < pair["search_m"] < np.inf
+                or not 0 <= pair["h_W_m2K"] < np.inf or not 0 <= pair.get("slope_W_KN",0.) < np.inf):
+            raise ValueError("give positive search distance and stiffness, nonnegative conduction")
+        search.setdefault(source,{})[target] = pair
+    return search
