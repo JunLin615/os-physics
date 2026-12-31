@@ -76,6 +76,27 @@ def _surface(body, side, window=None):
 def solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(),
           tolerance_K=1e-9, max_iterations=50, relaxation=1.):
     """Return joint cell and fluid temperatures in one frame on the union clock."""
+    return _solve(**locals())
+
+
+def stream(directory, case, *, source, revision, resume=False, budget=None, time_budget_s=None):
+    """Commit a checked endpoint at each completed interval of the union clock."""
+    from inspect import signature
+    from .field_store import Journal
+    from .frontier_store import _Clock
+
+    timer = _Clock(time_budget_s)
+    signature(solve).bind(**case)
+    if type(resume) is not bool or budget is not None and (type(budget) is not int or budget < 0):
+        raise ValueError("give boolean resume and nonnegative interval budget")
+    fields = {"temperature_K": dict(path="temperature_K", unit="K", dtype="float64")}
+    journal = Journal(directory, fields, frame=case["frame"], source=source, revision=revision,
+                      case=dict(analysis="solid_loop", inputs=case), resume=resume)
+    return timer.report(**_solve(**case, journal=journal, budget=budget, timer=timer))
+
+
+def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(),
+           tolerance_K=1e-9, max_iterations=50, relaxation=1., journal=None, budget=None, timer=None):
     if (not bodies or not 0 < tolerance_K < np.inf or not 0 < relaxation <= 1
             or type(max_iterations) is not int or max_iterations < 1):
         raise ValueError("give bodies and positive iteration controls, relaxation <= 1")
@@ -209,7 +230,8 @@ def solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=()
             guess += relaxation*(actual-guess)
         raise ValueError(f"solid conductivity iteration unresolved, mismatch {mismatch} K")
 
-    out = lens_cooling._loop(case, circuit, offset, frame=frame, advance=advance)
+    out = lens_cooling._loop(case, circuit, offset, frame=frame, advance=advance,
+                             journal=journal, budget=budget, timer=timer)
     out.update(bodies={k: dict(b.geometry, offset=b.start, temperature_K=out["temperature_K"][b.cells])
                        for k, b in solids.items()}, auxiliary_offset=offset, heaters=sources,
                surfaces=mapping, patch_area_m2=[p[4] for p in patches])
