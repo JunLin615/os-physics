@@ -4336,3 +4336,32 @@ Positive strap_J leaves from_face. Internal transfer cancels in input_J.
 净热量，不计入外部输入。上述合成脉冲挡片吸收约 11.701 µJ，热带转移约
 28.413 µJ（含预热储能）。两端均漏过、步内遮挡 40% 的解析对照见
 tests/test_swept_heat.py。
+
+## Anisotropic pads / 各向异性垫块
+
+For partial or mismatched interfaces use `surface_contact` or
+`analysis/import_contact`. Each thermal.conductivity_W_mK entry can be
+a scalar, a symmetric positive definite matrix in the assembly frame or
+principal values with right-handed row axes and optional active rotvec_rad.
+Mesh placement does not rotate these entries. For affine material data
+supply conductivity_law or transient capacity_law as in assembly
+(reference_K, range_K, slope_W_mK2 or slope_J_m3K2 arrays per material).
+The import analysis takes the same fields grouped by material name.
+Newton solves heat at each contact iteration with the pressure held fixed.
+Read thermal_newton_iterations for the last pass, capacity_J_K at time
+zero and cell_flux_W_m2 at tetrahedron centroids for tensor or variable k.
+
+局部错位、非匹配、可开合的柔性接头使用上述两个入口。张量和主轴均按装配坐标，
+不会随网格摆放旋转。导热率及体热容可用温度一次函数，每种材料指定参考温度、
+有效范围与斜率。接触迭代中按当前压力解热方程。节点热容为初始值，体热容取
+步内温度中点积分，热流为单元中心值。以下为合成示例，保持小位移固定配对。
+
+```python
+from os_physics import examples
+from os_physics.project import run
+job = examples.load("analysis/import_contact")
+job["thermal"]["conductivity_W_mK"]["pad"] = dict(
+    axes=[[0,1,0],[-1,0,0],[0,0,1]], principal_W_mK=[5,20,8])
+for row in run(job, "import_contact")["result"]["history"]:
+    print(sum(row["heat_out_W"]), row["cell_flux_W_m2"][0])
+```

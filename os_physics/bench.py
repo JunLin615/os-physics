@@ -1,0 +1,104 @@
+"""Compare sampled bench readings with independently loaded thermal equilibria."""
+from copy import deepcopy
+
+import numpy as np
+
+from . import examples, import_contact, ray_monitor
+
+
+def example(post=True, conductance_W_m2K=250):
+    job = examples.load("workflow/bench_cycle")
+    design = job["inputs"]["design"]
+    assembly = design["inputs"]["assembly"]
+    if post:
+        edits = job["steps"][0]["case"]["variants"]["post"]
+        for name, body in assembly["bodies"].items():
+            body["mesh"]["text"] = edits[f"inputs/assembly/bodies/{name}/mesh/text"]
+    for bath in assembly["baths"]:
+        bath["conductance_W_m2K"] = conductance_W_m2K
+    sensor = design["steps"][1]["case"]
+    for key in ("kind", "near", "far", "criteria"):
+        del sensor[key]
+    return dict(assembly=assembly, detector=sensor, near="optic", far="reference",
+                switch_s=301, limit_rad=1e-6, limit_K=.05, dwell_s=40,
+                extension_s=60, max_extensions=12)
+
+
+def _phase(samples, history, target, limit_rad, limit_K, dwell_s, missing):
+    rows = []
+    start = None
+    for sample, step in zip(samples, history):
+        t = step["time_s"]
+        error = float(np.max(abs(np.subtract(step["temperature_K"], target["temperature_K"]))))
+        reading = sample["reading_rad"] if t not in missing else None
+        delta = None
+        if reading is not None and target["reading_rad"] is not None:
+            delta = float(np.linalg.norm(np.subtract(reading, target["reading_rad"])))
+        if delta is None or delta > limit_rad or error > limit_K:
+            start = None
+        elif start is None:
+            start = t
+        rows.append(dict(time_s=t, max_error_K=error, reading_rad=reading,
+                         error_rad=delta, unavailable=t in missing, detected=sample["detected"]))
+    settled = start is not None and t-start >= dwell_s
+    status = "settled" if settled else "unresolved"
+    if target["reading_rad"] is None:
+        status = "missing_reference"
+    return dict(status=status, samples=rows, elapsed_s=start-rows[0]["time_s"] if settled else None,
+                missed_s=[r["time_s"] for r in rows if r["reading_rad"] is None])
+
+
+def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
+          extension_s, max_extensions, missing_s=()):
+    """Hold the final stage through bounded cooling extensions. Replay friction from seating."""
+    if (any(type(x) not in (int, float) or not 0 <= x < np.inf
+            for x in [switch_s, limit_K, limit_rad, dwell_s, extension_s, *missing_s])
+            or not extension_s or type(max_extensions) is not int or max_extensions < 0):
+        raise ValueError("use nonnegative limits and count, positive extension_s")
+    case = deepcopy(assembly)
+    clock = case["thermal"]["times_s"]
+    stages = case["stages"]
+    if (switch_s not in clock[2:-1] or len(stages) != len(clock)-1
+            or {"beams", "retrace", "vibration"} & case.keys()):
+        raise ValueError("use staged heating and cooling separated by a sampled switch_s")
+    i = clock.index(switch_s)-1
+
+    def measure(result, static=False):
+        a, b = [deepcopy(result["observations"][name]) for name in (near, far)]
+        if static:
+            for face in (a, b):
+                face["history"][0]["time_s"] = 0.
+        return ray_monitor.solve(near=a, far=b, **detector)["samples"]
+
+    steady = {k: case["thermal"][k] for k in ("conductivity_W_mK", "reference_K")}
+    targets = {}
+    for name, stage in (("warm", stages[i]), ("cool", stages[-1])):
+        field = import_contact.solve(**dict(case, thermal=steady, stages=[stage]))
+        step = field["result"]["history"][0]
+        targets[name] = dict(reading_rad=measure(field, True)[0]["reading_rad"],
+                             **{k: step[k] for k in ("input_W", "balance_W", "residual_W",
+                                                     "temperature_K", "mismatch_K")})
+    attempts = []
+    for count in range(max_extensions+1):
+        field = import_contact.solve(**case)
+        samples = measure(field)
+        history = field["result"]["history"]
+        phases = {name: _phase(samples[s], history[s], targets[name], limit_rad,
+                               limit_K, dwell_s, missing_s)
+                  for name, s in (("warm", slice(None, i+1)), ("cool", slice(i, None)))}
+        cool = phases["cool"]
+        attempts.append(dict(end_s=clock[-1], status=cool["status"],
+                             last=cool["samples"][-1]))
+        if cool["status"] != "unresolved" or count == max_extensions:
+            break
+        stages.append(deepcopy(stages[-1]))
+        clock.append(clock[-1]+extension_s)
+    return dict(targets=targets, phases=phases, attempts=attempts, extensions=count,
+                end_s=clock[-1], mount=field, samples=samples)
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+    case = json.load(sys.stdin) if "-" in sys.argv else example()
+    print(json.dumps(case if "--emit" in sys.argv else solve(**case), allow_nan=False))

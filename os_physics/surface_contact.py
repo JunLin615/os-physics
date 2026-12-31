@@ -5,7 +5,7 @@ import numpy as np
 from scipy.sparse import coo_matrix, diags, eye, kron
 from scipy.sparse.linalg import splu
 
-from . import _sparse, assembly, solid
+from . import _capacity, _conductivity, _radiation, _sparse, assembly, solid
 
 
 def _array(values, shape, name):
@@ -274,14 +274,19 @@ def _front_exchange(patches, index, area, signed, params):
 
 
 def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_K,
-             times_s=None, initial_K=None, capacity_J_m3K=None, *, links=None, baths=()):
-    k = _array(conductivity_W_mK, (len(structure["materials"]),), "conductivity_W_mK")
-    if np.any(k <= 0) or reference_K <= 0 or "delta_K" in structure:
+             times_s=None, initial_K=None, capacity_J_m3K=None, *, links=None, baths=(),
+             conductivity_law=None, capacity_law=None):
+    k = _conductivity.field(conductivity_W_mK, len(structure["materials"]))
+    _conductivity.positive(k)
+    if not 0 < reference_K < np.inf or "delta_K" in structure:
         raise ValueError("need positive k, reference_K and no prescribed delta_K")
-    if times_s is None and (initial_K is not None or capacity_J_m3K is not None):
+    if times_s is None and (initial_K is not None or capacity_J_m3K is not None or capacity_law is not None):
         raise ValueError("provide times_s with heat capacity and initial temperature")
-    H, _, cap = assembly._conduction(x, np.asarray(structure["tetrahedra"]), structure["material_ids"],
-                                     k, times_s, capacity_J_m3K)
+    cells, ids = np.asarray(structure["tetrahedra"]), structure["material_ids"]
+    law = None if conductivity_law is None else _conductivity.Law(cells, ids, k, **conductivity_law)
+    H, operators, cap = assembly._conduction(x, cells, ids, k, times_s, capacity_J_m3K, law=law)
+    capacity = None if capacity_law is None else _capacity.Law(
+        x, cells, ids, capacity_J_m3K, **capacity_law)
     if links is not None and links.thermal:
         H = H+links.conduction(len(x))
     T, free = assembly._boundary(len(x), fixed_K)
@@ -315,6 +320,12 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         if np.any(initial <= 0) or np.any(initial[~free] != T[~free]) or np.any(cap <= 0):
             raise ValueError("check positive capacities, initial_K and fixed_K agreement")
 
+        if law:
+            law.check(initial)
+        if capacity:
+            capacity.check(initial)
+            cap = capacity.at(initial)
+
     def balance(G, baths, conductance, extra, previous, dt, earlier=None, exchange=None):
         q = baseline + extra
         prior_flow = 0. if earlier is None else earlier*(G @ previous-baths)
@@ -322,15 +333,29 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         supply = conductance*baths if exchange is None else exchange @ baths
         storage = cap if dt is None else cap/dt
         temp = T.copy() if dt is None else previous.copy()
-        if free.any():
+        iterations = 0
+        if dt is None and law:
+            temp[free] = reference_K
+            law.initialize(temp, free)
+        if free.any() and (law or capacity):
+            applied = q + supply_W + G.T @ (supply-prior_flow)
+            iterations = _radiation.advance([], A, temp, free, applied, 0, storage,
+                                             law=law, capacity=capacity, dt=dt)
+        elif free.any():
             direct = _sparse.factor(A[free][:, free] + diags(storage[free]), "check thermal paths to baths or fixed_K")
             temp[free] += direct((q + supply_W + G.T @ (supply-prior_flow) - A @ temp)[free])
         if not np.isfinite(temp).all() or np.any(temp <= 0):
             raise ValueError("check mesh, heat sources and temperature range")
         jump = G @ temp - baths
         flow = (conductance*jump if exchange is None else exchange @ jump) + prior_flow
+        if capacity:
+            capacity.check(temp)
+            storage = capacity.at((temp+previous)/2)/dt
         rate = storage*(temp-previous)
         sink = q + supply_W - H @ temp - G.T @ flow - rate
+        if law:
+            law.check(temp)
+            sink -= law.correction(temp, False) @ temp
         rejection = flow[baths > 0].sum() + sink[~free].sum()
         if reservoirs:
             losses = [float((R @ (temp-t)).sum()) for R, t in reservoirs]
@@ -338,6 +363,13 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         net = rejection + rate.sum() - q.sum()
         energy = {} if dt is None else dict(input_J=float(dt*q.sum()), rejected_J=float(dt*rejection),
                                             stored_J=float(dt*rate.sum()), imbalance_J=float(-dt*net))
+        if law or capacity:
+            energy["thermal_newton_iterations"] = iterations
+        if law or k.ndim > 1:
+            flux = np.einsum("ijk,ik->ij", operators, temp[cells])
+            if law:
+                flux += law.flux_change(temp)
+            energy["cell_flux_W_m2"] = flux.tolist()
         if reservoirs:
             energy["bath_out_W"] = losses
         return temp, dict(input_W=float(q.sum()), temperature_K=temp.tolist(), heat_out_W=flow.tolist(),
