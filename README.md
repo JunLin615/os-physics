@@ -4212,3 +4212,26 @@ first moments. Missing zero references prevent inference.
 网格与时间两组可独立替换层并重新条件化，保持物理抽样、零位规则与窗不变。
 示例仅一个情景，多情景解析权重见 tests/test_monitor_replay.py。
 仍须检查跨步漏峰、抽样误差及 #94、#78、#2806。
+
+### Integrate phase in clipped cells / 边缘像元内相干积分
+
+Set coherent_cells and finite together on each selected pupil_train station.
+Trace Render rays at polygon quadrature points. The centre may miss the
+skin. Integrate exp(i phase) over visible area divided by **full** cell
+area. The next gap receives only that constant mode. Inspect resolved_W,
+unresolved_W (reflected power outside that mode) and unreturned_W
+(shadow plus spill). No energy from discarded modes is added to heat.
+Phase and mean temperature are null on empty cells. Inspect seam_hits,
+which counts coincident edge queries returning the adjacent CAD triangle.
+The integration facet supplies the one-sided normal. Refine the pitch
+for rapid phase variation. No subcell propagation or error certification.
+
+~~~sh
+python benchmarks/pupil_train.py --job | jq '.first += {coherent_cells:true, finite:true, origin_m:[0.01,-0.0000005,0.00599925]} | .following=[]' > edge.json
+python -m os_physics.pupil_train edge.json > edge-out.json
+~~~
+
+合成圆柱第一排全覆盖，第二排中心在面外，仍各有 1/4 面积覆盖。
+吸收 13.27209 mW，未返回 398.16281 mW，反射中的常数模式为
+552.78270 mW，其余 97.54989 mW 单列。按同一位置的共边核验接缝，
+用积分侧法向。定相位时模式功率比例为覆盖率平方。保留 #2619。
