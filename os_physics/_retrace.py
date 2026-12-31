@@ -6,7 +6,7 @@ from .ray_monitor import _hit
 
 
 def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, max_iterations=20,
-          relaxation=1., absorption=None, stacks=None):
+          relaxation=1., absorption=None, stacks=None, blades=None):
     beams = case["metadata"].get("beams", {})
     if not beams or not isinstance(directions, dict) or set(directions) != set(beams):
         raise ValueError("give one direction per registered beam")
@@ -20,6 +20,15 @@ def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, ma
     stacks = {} if stacks is None else stacks
     if not isinstance(stacks, dict) or stacks.keys()-beams.keys() or stacks.keys() & laws.keys():
         raise ValueError("choose one absorption law or stack per registered beam")
+    blades = {} if blades is None else blades
+    if not isinstance(blades, dict) or blades.keys()-beams.keys():
+        raise ValueError("name registered beams for blades")
+    for name, blade in blades.items():
+        a = blade.get("absorptance")
+        if (set(blade) != {"face", "absorptance", "source"} or not isinstance(blade["source"], str)
+                or not blade["source"].strip() or type(a) not in (int, float) or not 0 <= a <= 1
+                or tuple(blade["face"]) not in surfaces or blade["face"] == beams[name]["face"]):
+            raise ValueError("give blade source, distinct registered face and absorptance in [0,1]")
     for law in laws.values():
         _validate(**law)
     xyz = np.asarray(case["structure"]["nodes_m"])
@@ -53,19 +62,28 @@ def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, ma
             state = result["history"][i]
             moved = np.asarray(state["structure"]["deformed_m"])
             target, hits = project(xyz, moved, np.asarray(state["temperature_K"]), i, name,
-                                   faces, d, calc, upstream_m, laws, stacks)
+                                   faces, d, calc, upstream_m, laws, stacks,
+                                   blades.get(name), surfaces)
             residual = float(np.abs(target-applied).sum())
             rows.append(dict(beam=name, stage=i, hits=hits, applied_W=applied.tolist(),
                              target_W=target.tolist(), residual_W=residual))
             applied += relaxation*(target-applied)
         residuals.append(max(row["residual_W"] for row in rows))
         if residuals[-1] <= tolerance_W:
-            for name in sorted(laws.keys() | stacks.keys()):
+            for name in sorted(laws.keys() | stacks.keys() | blades.keys()):
                 beam = beams[name]
                 values = [0.]*len(steps)
                 for row in rows:
                     if row["beam"] == name:
                         values[row["stage"]] = sum(row["applied_W"])
+                if name in blades:
+                    blocked = [0.]*len(steps)
+                    for row in rows:
+                        if row["beam"] == name:
+                            blocked[row["stage"]] = blade_power(row["hits"])
+                    beam["blade_target_W"] = blocked
+                    if "absorbed_J" in beam:
+                        beam["blade_target_J"] = (np.diff(case["thermal"]["times_s"])*blocked).tolist()
                 beam["reference_W"] = beam["absorbed_W"]
                 beam["absorbed_W"] = values
                 if "absorbed_J" in beam:
@@ -83,21 +101,44 @@ def _validate(source, temperature_K, relative_absorption):
         raise ValueError("give absorption source, increasing kelvin and nonnegative ratios")
 
 
-def project(xyz, moved, temperatures, i, name, faces, d, calc, upstream_m, laws, stacks):
+def blade_power(hits):
+    return sum(hit["target_W"] for hit in hits if "blade" in hit)
+
+
+def project(xyz, moved, temperatures, i, name, faces, d, calc, upstream_m, laws, stacks,
+            blade=None, surfaces=None):
     target = np.zeros(len(xyz))
     hits = []
     for j, (point, watts) in enumerate(zip(calc["points_m"], calc["power_W"])):
-        hit = _hit(moved, xyz, faces, np.asarray(point)-upstream_m*d, d, np.eye(3)[:2])
+        origin = np.asarray(point)-upstream_m*d
+        active = faces
+        hit = _hit(moved, xyz, faces, origin, d, np.eye(3)[:2])
+        if blade:
+            rays = calc["optical"]["beam_input"].get("rays")
+            if not rays:
+                raise ValueError("blade requires audited incident rays")
+            screen = np.asarray(surfaces[tuple(blade["face"])])
+            block = _hit(moved, xyz, screen, origin, d, np.eye(3)[:2])
+            if block["status"] == "hit" and (hit["status"] != "hit" or
+                                             block["distance_m"] <= hit["distance_m"]):
+                active, hit = screen, block
+                incident = rays[j]["power_W"]
+                absorbed = blade["absorptance"]*incident
+                hit.update(blade=blade["face"], incident_W=incident, reflected_W=incident-absorbed)
+                if "band" in rays[j]:
+                    hit["band"] = rays[j]["band"]
         if hit["status"] != "hit":
             raise ValueError(f"retrace missed {name} stage {i} ray {j}, check upstream and footprint")
         del hit["uv_m"]
         hits.append(hit)
         w = np.maximum(hit["weights"], 0.)
-        nodes = faces[hit["triangle"]]
+        nodes = active[hit["triangle"]]
         w /= w.sum()
         temperature = float(w @ temperatures[nodes])
         hit.update(temperature_K=temperature, reference_W=watts)
-        if name in stacks:
+        if "blade" in hit:
+            watts = absorbed
+        elif name in stacks:
             from ._coating import response
             rays = calc["optical"]["beam_input"].get("rays")
             if not rays:

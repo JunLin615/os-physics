@@ -4140,7 +4140,7 @@ with n = [real, extinction], exp(−iωt), vacuum wavelength and thickness in nm
 Apply linear dn_per_K, dk_per_K and fractional thickness slope alpha_per_K
 relative to reference_K inside range_K. The recursion sums internal reflections
 and deposits 1−R−T entirely on the face. Exterior indices are real, the exit
-wave must propagate. No roughness, multiple bodies in the ray path, stress
+wave must propagate. No roughness, stress
 optics, film thermal resistance or rerouting of outgoing light. By default each beam
 uses a single wavelength and coating regardless of reference band names.
 The synthetic example gives 0.38525, 0.77793 and 0 J. See test_stack_scan
@@ -4151,7 +4151,7 @@ retrace.stacks 按束设置独立膜系（默认单色 s 偏振），同束不�
 从入射介质到基底给各层折射率实部、消光系数与纳米厚度。相对参考温度
 分别线性修改两项光学常数与厚度。递推计入膜内多次反射，把剩余吸收热
 全部加在表面。外介质无损，基底须有传播波。默认每束独立指定单一波长与膜系，
-不沿用原波段标签。未计粗糙度、多体遮挡、应力光学、膜热阻与出射光再追迹。
+不沿用原波段标签。未计粗糙度、应力光学、膜热阻与出射光再追迹。
 合成输入与独立矩阵核对均非实测，也未调用外部引擎。
 
 ## Retrace during a pulse / 脉冲期间重追光线
@@ -4168,16 +4168,46 @@ stage's incident pattern, recompute stack or absorption law with current
 temperatures and displacements, and stop on the pulse temperature criterion.
 Each accepted endpoint saves heat.projections. pulse_heat.absorbed_J is
 already included in input_J. Default false holds the original distribution.
-No step-internal illumination changes or occlusion. The 20 µs synthetic
+No step-internal illumination changes. The 20 µs synthetic
 example stores 7.77976 µJ including 7.77928 µJ absorbed and 0.48745 nJ of
 friction heat. The common gate error is about 6.013 µrad.
 
 热预紧阶段须已照明并重追光线。开启上述选项后，每轮脉冲热迭代扣除原光源分布，
 保留其余热源，用预紧位移加增量重求交点，按当前温度更新膜系或吸收倍率。
 光源固定在平移基座系，保持该阶段入射图案。按脉冲温度判据停止，逐步末保存投影。
-总输入已含分束吸收热。默认关闭并保持原分布。未计步内光源改变、遮挡。
+总输入已含分束吸收热。默认关闭并保持原分布。未计步内光源改变。
 合成 20 微秒储热 7.77976 微焦，含光吸收约 7.77928 微焦和摩擦热约 0.48745 纳焦，
 同窗误差约 6.013 微弧度。
+
+## Heating an opaque blade / 挡片受热
+
+```sh
+os-physics --run-example workflow/blade_pulse --fields steps/mount/fields/case/metadata/beams/scan/blade_target_J,steps/mount/fields/vibration/pulse_heat
+```
+
+Set retrace.blades per registered beam. Give one face [body, group],
+a source and a constant absorptance in [0,1]. Start the audited rays
+upstream of both faces. At each preload iteration and each live pulse
+update the nearest forward intersection wins, with ties going to the blade.
+Both sides of the tagged triangles can intercept light. On a blade hit,
+deposit incident power times absorptance on its nodes, report the rest as
+reflected and skip the receiver stack. Native stack requests omit these
+hits. No other faces intercept light. Point samples can miss crossings
+between solves. There is no diffraction or secondary reflection tracing.
+
+The synthetic 1 mm thick blade catches green light only. Its stage targets
+blade_target_J are 0.2, 1.2 and 0 J. Compare target and applied powers in
+the projection residuals. The 20 µs pulse deposits 12 µJ on the blade,
+already included in 13.17179 µJ optical heat. Friction is separate.
+
+按束设置 retrace.blades，指定挡片面 [体名, 面组]、来源 source 与常数
+absorptance（0 到 1）。从两面上游发出已核对功率的射线，预热迭代和启用
+重追的脉冲更新均取最近正向交点，同距挡片优先。指定三角形双面不透光，
+按吸收率将热量分给挡片节点，其余记为反射。该射线跳过接收膜系与原生请求。
+其他面不参与遮挡，离散采样可能漏过步内扫边，未计衍射和反射光再追迹。
+合成 1 mm 厚挡片只截绿光，三阶段目标吸收 0.2、1.2、0 J，可查投影残差核对
+目标与实际施加功率。20 µs 脉冲中挡片吸收 12 µJ，已计入总光热约 13.17179 µJ，
+摩擦热另计。
 
 ## Spectral heating / 分谱段受热
 

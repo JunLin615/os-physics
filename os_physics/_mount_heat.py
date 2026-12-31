@@ -42,6 +42,7 @@ class PulseHeat:
         if retrace:
             meta = case["metadata"]
             tracking = meta.get("retrace") or {}
+            self.surfaces = surfaces
             self.xyz = x
             self.start = np.asarray(row["structure"]["deformed_m"])
             self.stage = stage
@@ -87,17 +88,20 @@ class PulseHeat:
         source = self.extra+deposit/dt
         projections = {}
         if self.beams:
-            from ._retrace import project
+            from ._retrace import blade_power, project
             moved = self.start + displacement.reshape(-1, 3)
             settings = self.settings
             for name, (faces, calc) in self.beams.items():
+                blade = (settings.get("blades") or {}).get(name)
                 power, hits = project(self.xyz, moved, temperature, self.stage, name,
                                       faces, np.asarray(settings["directions"][name]), calc,
                                       settings["upstream_m"], settings.get("absorption") or {},
-                                      settings.get("stacks") or {})
+                                      settings.get("stacks") or {}, blade, self.surfaces)
                 source += power
                 projections[name] = dict(nodal_W=power.tolist(), hits=hits,
                                          absorbed_J=float(power.sum()*dt))
+                if blade:
+                    projections[name]["blade_J"] = blade_power(hits)*dt
         increments = []
         for clock, power, unit in self.heaters:
             # Right endpoint of the accepted interval. Off outside the schedule.
