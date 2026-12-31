@@ -1045,3 +1045,38 @@ and check the window size. No apertures or vector diffraction.
 返回逐像素功率 pixel_W、端口总功率 port_W 和积分互相关 cross_xyz_W。
 周期边界会绕回，需自行补零并检查窗口与间距。合成 2 W 单端均分，
 错开一格再合束得各 1 W，反向移回再合束恢复 2、0 W。
+
+### Launch calculated slab modes / 计算模式跨段走离
+
+From the Physics checkout, set PHOTO to the OS Photonics checkout path
+(tested read-only at cdd9aaf). Node produces synthetic TM mode data.
+
+```sh
+node -e 'const f=require(process.env.PHOTO+"/os_photonics/fdfdmode.cjs"); console.log(JSON.stringify(f({wavelength_nm:1550,polarization:"TM",spacing_nm:10,count:3,index_profile:[...Array(100).fill(1.45),...Array(50).fill(3.48),...Array(100).fill(1.45)]})))' > modes.json
+```
+
+```python
+import json
+from os_physics import instrument
+with open("modes.json") as file:
+    r = json.load(file)
+q = 2**-.5
+s = dict(unitary=[[[q,0],[q,0]],[[q,0],[-q,0]]])
+shift = dict(unitary=[[[1,0],[0,0]],[[0,0],[1,0]]], walkoff_m=[[0,0],[1e-7,0]])
+out = instrument.guided_cascade(r,[0,0],[2,0],[s,shift,s],source="Photonics cdd9aaf")
+print(out["launch"], out["warnings"], out["stages"][-1]["port_W"])
+```
+
+Select orders from one lossless report. Verify transverse Poynting flux
+per unit width, use its square root with electric phase and scale to
+user-specified launch watts. lengths_m adds guide phase via effective index.
+Inspect the original mesh/window diagnostics and returned warnings. The
+relay is a scalar periodic one-row envelope along +z, invariant in y.
+It omits facet coupling, longitudinal fields and back-reflection.
+
+设置 PHOTO 指向只读 Photonics 检出。按单份报告选阶，核验正向单位宽度功率，
+以通量平方根和电场相位组成标量包络，再按指定瓦数归一，导波段长度按有效
+折射率计相位。沿 +z 传播，y 均匀，x 周期，不含端面耦合、纵场和反射。
+合成基模有效折射率 3.1586128，2 W 均分后走离 100 nm，两端
+1.88052944 和 0.11947056 W，与包络循环移十格的归一自相关 1±C 相符。
+注意原报告扩窗、网格和截止诊断。
