@@ -262,7 +262,8 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
           *, steps=None, background_W_m2K=0., interior_level=0, volume_order=5,
           tolerance_m=1e-10, overlap_m2=None, tolerance_N=1e-8, tolerance_K=1e-7,
           relaxation=1., max_iterations=50, additional_contacts=(), baths=(),
-          common_point=False, mu=0., kt_Pa_m=0., heat_fraction_a=.5, curved_edges=()):
+          common_point=False, mu=0., kt_Pa_m=0., heat_fraction_a=.5, curved_edges=(),
+          event_refinements=0, max_step_s=None):
     """Solve curved elastic bodies and heat jointly at each interval end."""
     nodes, cells, ids = np.asarray(nodes_m, float), np.asarray(tetrahedra), np.asarray(material_ids)
     clock = np.array(times_s, float)
@@ -279,6 +280,9 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
             or not all(0 < v < np.inf for v in (initial_K, reference_K, tolerance_N, tolerance_K, kn_Pa_m))
             or not all(0 <= v < np.inf for v in (slope_W_m2K_Pa, background_W_m2K, tolerance_m))):
         raise ValueError("check time, integration, temperature and contact parameters")
+    if (type(event_refinements) is not int or event_refinements < 0 or
+            (max_step_s is not None and not 0 < max_step_s < np.inf)):
+        raise ValueError("give nonnegative event_refinements and positive max_step_s")
     if steps is None:
         steps = [{} for _ in clock[1:]]
     if len(steps) != len(clock)-1:
@@ -350,7 +354,57 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
         sinks.append((weights, temp-reference_K))
     old = np.full(len(x), initial_K-reference_K, float)
     history = []
-    for index, (step, (start, end)) in enumerate(zip(steps, pairwise(clock))):
+    def advance(index, start, end, depth, prescribed, bias, loads, power, q):
+        nonlocal previous_u, previous_shear, previous_signed, old
+
+        guess = old.copy()
+        A = M/(end-start)
+        for iteration in range(1, max_iterations+1):
+            force = loads.ravel().copy()
+            np.add.at(force, dofs, np.einsum("ijk,ik->ij", expansion, guess[elements]))
+            u, reaction, signed, pressure, shear, slip = _balance(
+                K, free, prescribed, force, G, area, kn, bias, tolerance_N, max_iterations,
+                vector, previous_u, previous_shear, normals, mu, kt)
+            heat = area*mu*pressure*slip/(end-start)
+            h = area*(background+slope*pressure)
+            d = spsolve(H+A+J.T @ diags(h) @ J, power+A @ old+heat_map @ heat)
+            if not np.isfinite(d).all() or min(d)+reference_K <= 0:
+                raise RuntimeError("unresolved or nonpositive nodal temperature")
+            error = float(max(abs(d-guess)))
+            if error <= tolerance_K:
+                break
+            guess += relaxation*(d-guess)
+        else:
+            raise RuntimeError(f"curved feedback unresolved at {end} s")
+        closing = (previous_signed <= 0.) & (signed > 0.)
+        opening = (previous_signed > 0.) & (signed <= 0.)
+        if depth < event_refinements and (closing.any() or opening.any()):
+            # Trial fields are local. Neither history nor springs have advanced.
+            return False
+        stored = A @ (d-old)
+        losses = [float(weights @ (d-temp[index])) for weights, temp in sinks]
+        fields = area, pressure, normals, separation, h, J @ d, shear, heat, split
+        energy = _energy(area, kn, kt, signed, previous_signed, shear, previous_shear,
+                         trace @ (u-previous_u).reshape(-1, 3), heat*(end-start))
+        reports = [_report(*(v[r] for v in fields), {k: v[r] for k, v in energy.items()})
+                   for r in ranges]
+        history.append(dict(time_s=end, start_s=start, interval=index, refinement=depth,
+                            opening_samples=np.flatnonzero(opening).tolist(),
+                            closing_samples=np.flatnonzero(closing).tolist(),
+                            temperature_K=(d+reference_K).tolist(),
+                            mechanical_delta_K=guess.tolist(), displacement_m=u.reshape(-1, 3).tolist(),
+                            reaction_N=reaction.reshape(-1, 3).tolist(), signed_Pa=signed.tolist(),
+                            shear_on_b_Pa=shear.tolist(), slip_m=slip.tolist(),
+                            **_report(*fields, energy), contacts=reports, bath_W=losses,
+                            storage_W=float(stored.sum()), input_W=float(q @ volumes),
+                            imbalance_W=float(q @ volumes+heat.sum()-sum(losses)-stored.sum()),
+                            coupling_iterations=iteration, mismatch_K=error))
+        previous_u, previous_shear, previous_signed = u, shear, signed
+        old = d
+        return True
+
+    previous = np.zeros(x.size), np.zeros_like(area), np.zeros_like(x)
+    for index, (step, (begin, finish)) in enumerate(zip(steps, pairwise(clock))):
         if set(step)-{"generation_W_m3", "loads_N", "gap_m", "preload_Pa", "fixed_m"}:
             raise ValueError("unknown curved contact step input")
         def samples(name):
@@ -373,42 +427,26 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
         np.add.at(power, elements, q[:, None]*sources)
         for weights, temp in sinks:
             power += weights*temp[index]
-        guess = old.copy()
-        A = M/(end-start)
-        for iteration in range(1, max_iterations+1):
-            force = loads.ravel().copy()
-            np.add.at(force, dofs, np.einsum("ijk,ik->ij", expansion, guess[elements]))
-            u, reaction, signed, pressure, shear, slip = _balance(
-                K, free, prescribed, force, G, area, kn, bias, tolerance_N, max_iterations,
-                vector, previous_u, previous_shear, normals, mu, kt)
-            heat = area*mu*pressure*slip/(end-start)
-            h = area*(background+slope*pressure)
-            d = spsolve(H+A+J.T @ diags(h) @ J, power+A @ old+heat_map @ heat)
-            if not np.isfinite(d).all() or min(d)+reference_K <= 0:
-                raise RuntimeError("unresolved or nonpositive nodal temperature")
-            error = float(max(abs(d-guess)))
-            if error <= tolerance_K:
-                break
-            guess += relaxation*(d-guess)
-        else:
-            raise RuntimeError(f"curved feedback unresolved at {end} s")
-        stored = A @ (d-old)
-        losses = [float(weights @ (d-temp[index])) for weights, temp in sinks]
-        fields = area, pressure, normals, separation, h, J @ d, shear, heat, split
-        energy = _energy(area, kn, kt, signed, previous_signed, shear, previous_shear,
-                         trace @ (u-previous_u).reshape(-1, 3), heat*(end-start))
-        reports = [_report(*(v[r] for v in fields), {k: v[r] for k, v in energy.items()})
-                   for r in ranges]
-        history.append(dict(time_s=end, temperature_K=(d+reference_K).tolist(),
-                            mechanical_delta_K=guess.tolist(), displacement_m=u.reshape(-1, 3).tolist(),
-                            reaction_N=reaction.reshape(-1, 3).tolist(), signed_Pa=signed.tolist(),
-                            shear_on_b_Pa=shear.tolist(), slip_m=slip.tolist(),
-                            **_report(*fields, energy), contacts=reports, bath_W=losses,
-                            storage_W=float(stored.sum()), input_W=float(q @ volumes),
-                            imbalance_W=float(q @ volumes+heat.sum()-sum(losses)-stored.sum()),
-                            coupling_iterations=iteration, mismatch_K=error))
-        previous_u, previous_shear, previous_signed = u, shear, signed
-        old = d
+        target = prescribed, bias, loads
+        count = 1 if max_step_s is None else int(np.ceil((finish-begin)/max_step_s))
+        start = begin
+        for i in range(1, count+1):
+            stop = finish if i == count else begin+(finish-begin)*(i/count)
+            pending = [(stop, 0)]
+            while pending:
+                end, depth = pending.pop()
+                if end <= start:
+                    raise ValueError("time refinement below clock resolution")
+                trial = target
+                if end != finish:
+                    fraction = (end-begin)/(finish-begin)
+                    trial = tuple((1-fraction)*lo+fraction*hi for lo, hi in zip(previous, target))
+                if advance(index, start, end, depth, *trial, power, q):
+                    start = end
+                else:
+                    pending.append((end, depth+1))
+                    pending.append((start+(end-start)/2, depth+1))
+        previous = target
     return dict(frame=frame, nodes_m=x.tolist(), mid_edges=np.array(edges).tolist(),
                 contact_samples=[r.stop-r.start for r in ranges],
                 bath_conductance_W_K=[float(w.sum()) for w, _ in sinks],

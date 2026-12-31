@@ -380,3 +380,36 @@ class Curved(unittest.TestCase):
         self.assertAlmostEqual(last["energy"]["normal_defect_J"], 2.)
         self.assertAlmostEqual(last["energy"]["shear_reset_J"], .0005)
         self.assertAlmostEqual(last["friction_W"], 0.)
+
+    def test_switch_refinement(self):
+        from os_physics import curved_contact
+        model = self.split()
+        out = curved_contact.solve(**model)
+        left = np.r_[np.arange(5), 10+np.flatnonzero(np.array(out["mid_edges"])[:, 0] < 5)]
+        u = np.zeros_like(out["nodes_m"])
+        u[left, 2] = 4e-6
+        model.update(mu=.5, kt_Pa_m=1e9, times_s=[0., 1., 2., 3.],
+                     steps=[dict(preload_Pa=[p, 0.], fixed_m=i*u.ravel(), generation_W_m3=i)
+                            for i, p in enumerate((-2000., 2000., -2000.))])
+        bath = model["baths"][0]
+        bath["bath_K"] = [300., 310., 290.]
+        rows = curved_contact.solve(**model, event_refinements=4, max_step_s=.5)["history"]
+        for key, when in (("closing_samples", 1.5), ("opening_samples", 2.5)):
+            event, = [row for row in rows if row[key]]
+            self.assertEqual(len(event[key]), out["contact_samples"][0])
+            self.assertLessEqual(event["start_s"], when)
+            self.assertGreaterEqual(event["time_s"], when)
+            self.assertEqual(event["time_s"]-event["start_s"], .5/16)
+        self.assertGreater(sum(row["energy"]["friction_J"] for row in rows), 0.)
+        # Rebuild an explicit schedule without rejected trials.
+        model["times_s"] = [0.]+[r["time_s"] for r in rows]
+        model["steps"] = [dict(preload_Pa=[np.interp(t, [0,1,2,3], [0,-2000,2000,-2000]), 0.],
+                               generation_W_m3=r["interval"], fixed_m=max(0., t-1)*u.ravel())
+                          for r in rows for t in [r["time_s"]]]
+        bath["bath_K"] = [bath["bath_K"][r["interval"]] for r in rows]
+        replay = curved_contact.solve(**model)["history"]
+        for row, direct in zip(rows, replay, strict=True):
+            self.assertAlmostEqual(row["imbalance_W"], 0.)
+            self.assertAlmostEqual(row["energy"]["friction_J"], direct["energy"]["friction_J"])
+            np.testing.assert_allclose(row["temperature_K"], direct["temperature_K"], rtol=0., atol=1e-11)
+            np.testing.assert_allclose(row["shear_on_b_Pa"], direct["shear_on_b_Pa"], atol=1e-10)

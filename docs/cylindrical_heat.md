@@ -306,3 +306,36 @@ the interface, excluding bulk and fixture work.
 Synthetic test_spring_work / 合成测试。Over 1 m², 2 µm travel in 0.25 s
 gives 2 mJ shear work, 0.5 mJ stored, 1 mJ heat and 0.5 mJ defect.
 开离清零 0.5 mJ，未再计热。
+
+## Switching inside a step / 步内开闭
+
+`curved_contact.solve(**job, max_step_s=.5, event_refinements=4)` first
+divides each command interval uniformly into steps of at most 0.5 s.
+Whenever a sampled pressure changes between positive and nonpositive,
+discard the trial and solve both halves in order, up to four bisections
+per base step. Either option can be used alone. Defaults disable both.
+Mechanical loads, prescribed motion, gap and preload interpolate linearly
+from zero at the initial time through the commanded endpoints. Bath
+temperatures and generation remain constant per command interval.
+
+Each history row is an accepted substep. Use zero-based interval to match
+commands, and start_s and time_s for integration. opening_samples and
+closing_samples give zero-based indices into signed_Pa. Initial pressure
+is assumed zero. These brackets indicate discrete state changes and may
+miss switches with equal endpoint states. Refine max_step_s independently
+to check slip, thermal history and energy defects. Unresolved coupled
+trials still raise an error. Pairing remains fixed.
+
+上述选项先将每个指令区间等分为不超过 0.5 秒的小步。采样压力在正与非正间
+切换时，丢弃试算结果，依次重算前后半步，每个小步最多二分四层。两项可
+独立使用，默认均关闭。力、约束位移、间隙及预压从初值零起，依各端点指令
+线性插值。热浴与体热源在原指令区间内保持常值。
+
+history 每行对应一个接受子步，interval 为原指令零基下标，用 start_s 至
+time_s 积分。opening_samples 和 closing_samples 是 signed_Pa 的零基下标。
+初始压力取零。两端状态相同时可能漏检，须另行缩短基础步核对滑移、热历程
+及能量差额。耦合未解仍报错，接触配对保持固定。
+
+Synthetic test_switch_refinement / 合成测试。A −2 → +2 → −2 kPa ramp
+at 1, 2, 3 s brackets closure and opening at 1.5 and 2.5 s within
+31.25 ms. 重放显式子步核对温度、剪力与回热，拒绝步不重复计入。
