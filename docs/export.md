@@ -680,3 +680,17 @@ peak bound or power-loss durability guarantee.
 中断可从最后完整步的温差续算。重传原时序前缀并追加时刻，逐步校验文件、
 模型与来源。温度按顶点再按唯一边字典序排列，单元均温为 K，步末节点峰温与
 功率账见 row.json。限可信本地单写者，未保证掉电持久性和步内峰温。
+
+### Positive iterative projection / 非负迭代投影
+
+Use `nonnegative=True` with `nodal_steps` in volume_map.transfer for
+nonnegative source components. Each sweep projects onto the nonnegative
+simplex in the lumped mass norm, using repeated block passes to find a
+common offset per component. Total overlap is preserved even before
+convergence. Inspect last_max_change and compare sweep counts. No first
+moment constraint. In test_disk_positive, 72 sweeps on the 1 to 4 W/m³
+jump recover the small dense constrained solution and 5/12 W.
+
+分量非负时可逐遍约束节点值，每分量按集中质量加权，以分块扫描求共同偏移。
+迭代中也保持重合域总积分，不约束一阶矩。检查末遍变化与迭代次数敏感性。
+合成阶跃算例 72 遍后与小型稠密约束解相符，总功率 5/12 W。

@@ -180,3 +180,25 @@ class Projection(unittest.TestCase):
                                                atol=3e-12)
                 else:
                     self.assertGreater(q.min(), 0.)
+
+    def test_disk_positive(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store, volume_map
+        target = dict(self.split, nodes_m=self.mesh["nodes_m"]+[[0,.5,0]],
+                      tetrahedra=[[0,1,4,3],[4,1,2,3]])
+        field = dict(self.field, mesh=self.split, values=[[1,0],[4,0]])
+        dense = transfer_cells(field, target, location="cells", nodal=True, nonnegative="total")
+        with TemporaryDirectory() as root:
+            for name, mesh in [("/s", self.split), ("/d", target)]:
+                fields = dict(x=dict(path="nodes_m", unit="m", dtype="float64"),
+                              t=dict(path="tetrahedra", unit="index", dtype="int64"),
+                              q=dict(path="q", unit="W/m3", dtype="float64"))
+                field_store.write(root+name, dict(mesh, q=field["values"]),
+                                  fields, frame="lab", source=name, revision="local")
+            report = volume_map.transfer(root+"/s",root+"/d",root+"/out",field="q",
+                location="cells", provenance="test", revision="local", block_rows=2,
+                nodal_steps=72, nonnegative=True)
+            q = field_store.array(root+"/out","nodal")
+            self.assertGreaterEqual(q.min(),0.)
+            np.testing.assert_allclose(report["projected_integral"], [5/12,0])
+            np.testing.assert_allclose(q,dense["values"],atol=1e-7)
