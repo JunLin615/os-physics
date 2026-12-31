@@ -1365,3 +1365,28 @@ values. No bounds between samples or claim of mesh convergence.
 3 MPa 两侧，单此点未决。130 时两者均超限，故整案超限，仍保留分歧。
 缺测不进前沿，观察到的极值可按 select 复算。离散抽样不保证区间内部
 或网格收敛，夹角应力需另查。
+
+### Resume a large study / 分批续算
+
+```python
+from os_physics import frontier_store
+spec = dict(job, source="synthetic", revision="local-1")  # previous example
+path = "trade.sqlite"  # new file
+state = frontier_store.advance(path, budget=2, **spec)
+page = frontier_store.page(path, limit=2)
+state = frontier_store.advance(path, resume=True, **spec)
+more = frontier_store.page(path, start=page["next"])
+result = frontier_store.report(path)
+```
+
+One writer. Keep the ordered JSON input and solver revision unchanged.
+One SQLite transaction per sample, including solver failures. Resume at
+the first uncommitted index. Use page for indexed reads with local
+checksums. Only report reads and verifies all summaries in memory
+and ranks a complete run. Recompute fields from each row's select.
+The caller supplies provenance and controls software versions.
+
+单写者，新文件按项提交读数与错误。续算须保持 JSON 输入顺序、来源和
+版本标记一致，由调用者保证实际软件环境。预算仅计本次新增项。
+按 next 读取后续页，仅读取时核对所选记录。完整排名需读入并校验
+全部摘要，未完成时拒绝排名。完整场用 select 重算。
