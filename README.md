@@ -1871,3 +1871,20 @@ first. Different capture settings require separate studies.
 分片示例两次 start 传相同的 --capture capture.json。分片内 slice 也用
 全局索引。全部写完后再归并，逐块核验所选场，保留求解时环境并按合并库
 重建校验和。不同分块设置不能混合归并。
+
+### Sample near mesh disagreement / 跨网格分歧选点
+
+Use `refine --strategy mesh` or `refine(..., strategy="mesh")` with
+the star initialization. For each bound, compare observed pass and fail
+on different meshes at identical design, load and grouped properties.
+Bisect lines where this set of disagreements changes first (mesh_boundary),
+then persistent disagreements (mesh_split), then ordinary crossings.
+Otherwise use star coverage. Missing values provide no vote. This changes
+sample order only. Review provisional counts and the actual mesh fields.
+
+沿用上文双网格单个 4 mm 支架，热导率区间改为 [130,170,9]，交错库
+从零预算开始，用 mesh 策略追加 20 项。合成算例依次算 150、130、170、
+140、145 W/(m K)，10 个已算工况组合中 3 组共同超限，2 组分歧。
+逐限值固定设计、载荷和成组物性比较各网格，缺测不投票。优先二分
+分歧集合发生变化的轴线区间，其次持续分歧、普通跨限，余下同 star。
+仅调整次序，无网格收敛或未算点保证。

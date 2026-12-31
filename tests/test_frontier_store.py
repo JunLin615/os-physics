@@ -422,3 +422,26 @@ class Storage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"chunk checksum"):
             store.merge(self.path,[a])
         self.assertFalse(self.path.exists())
+
+    def test_mesh_boundary(self):
+        spec = dict(self.spec,designs={"a":{}},meshes={"x":{},"y":{"links/0/2":1}},
+                    ranges={"power_W/0":[0,8,9]})
+        spec["metrics"]["T"]["max"] = 309
+        store.advance(self.path,interleave=True,budget=0,**spec)
+        def run(n):
+            return store.refine(self.path,revision="v1",budget=n,strategy="mesh")["proposals"]
+        self.assertEqual(run(7)[-1],dict(level=6,reason="mesh_boundary",added=1))
+        self.assertEqual(run(3),[dict(level=6,reason="complete_peers",added=1),
+                                 dict(level=5,reason="mesh_boundary",added=2)])
+        self.assertEqual(run(2),[dict(level=7,reason="mesh_split",added=2)])
+        run(100)
+        self.assertEqual(store.report(self.path),study.frontier(**{k:v for k,v in spec.items()
+                          if k not in ("source","revision")}))
+
+    def test_mesh_matched_peers(self):
+        spec = dict(self.spec,designs={"a":{}},meshes={"x":{},"y":{}},
+                    groups={"sink":{"cold":{},"hot":{"fixed_K/2":320}}})
+        spec["metrics"]["T"]["max"] = 310
+        store.advance(self.path,interleave=True,budget=0,**spec)
+        rows = store.refine(self.path,revision="v1",budget=13,strategy="mesh")["proposals"]
+        self.assertEqual(rows[-1]["reason"],"spread")
