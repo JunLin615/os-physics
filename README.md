@@ -1001,3 +1001,29 @@ ports 绑定外露面，fractions 用其余两轴按 xyz 顺序的左下、右�
 温变热导与热容下第 30 秒采样峰温 305.305 K，120 秒时仍储热 12.196 J。
 完全粘结、线弹性、参考面积。夹持和尖角处需查网格与步长，单元应力
 最大值不包含单元内部未分辨的峰值。
+
+## Loaded circular lens / 圆镜片夹紧
+
+```sh
+os-physics --run-example lens_clamp --fields fields/foundation_force_N,surfaces/front/sag_rms_m
+```
+
+Specify signed curvatures towards +z for back and front, with vertices at
+0 and thickness_m. The mesh uses radial bands, sectors starting at +x
+towards +y and axial layers. seat_bands counts outer radial bands beyond
+clear_radius_m. Use a nonnegative force in N **per sector** (scalar
+repeats) acting towards −z there. The full rear annulus uses bilateral
+normal and tangential springs. Adjust forces when changing sector count.
+Each clear polygon fits its own rigid pose using reference area. Rebuild
+points as (samples_m + residual_m) @ rotation.T + translation_m.
+sag_m projects the local residual on outward facet normals. Check
+sampling, geometry and mesh convergence separately from this static
+small-strain result. No separation, friction or refraction.
+
+后、前顶点位于 0 和 thickness_m，曲率向 +z 为正。依次指定径向、
+周向和厚度分格，外侧 seat_bands 圈为夹持区，内界为 clear_radius_m。
+从 +x 朝 +y 排列，每扇区沿 −z 施力，标量逐区重复，加密时需重分总力。
+背面整圈双向弹簧，无开离摩擦。合成三处各 1 N 加自重，支承合力
+3.06025 N。前后通光多边形分别按面积拟合刚体运动，局部残差沿外法向
+投影，前表面 RMS 约 2.47 nm。小应变静力，无折射计算，需另查采样、
+曲面离散和网格误差。
