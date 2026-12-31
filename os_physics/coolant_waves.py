@@ -131,6 +131,15 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jac
         if not 0 < duration < np.inf:
             raise ValueError("give positive command duration")
         injection = np.pad(_vector(cmd["injection_m3_s"],n),(0,len(C)-n))
+        if tanks is not None:
+            tanks.ports = None
+            if any("ports" in stream for stream in cmd["streams"]):
+                from ._coolant_ports import Ports
+                streams = [dict(s) for s in cmd["streams"]]
+                if len(streams) != len(pipes):
+                    raise ValueError("give one tank stream per pipe")
+                tanks.ports = Ports(tanks, streams)
+                cmd = dict(cmd, streams=streams)
         if transport is not None and tanks is None:
             transport.prepare(cmd["streams"], jacket, duration)
         offset = 0.

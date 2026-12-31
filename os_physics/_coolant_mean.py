@@ -52,6 +52,8 @@ def advance(tanks, streams, dt, initial):
         head = np.array([0. if c is None else np.interp(v, c[0], c[1])
                          for c, v in zip(curves, q)])
         drag = (linear+quad*abs(q))*q
+        if tanks.ports:
+            drag += tanks.ports.drops(q).sum(axis=0)
         return mean[start]-mean[end], head, drag
 
     def residual(q):
@@ -81,4 +83,7 @@ def advance(tanks, streams, dt, initial):
                  impulse_N_s=(dt*area*(pressure+head-drag)).tolist(),
                  momentum_change_N_s=(area*inertia*(final-initial)).tolist(),
                  impulse_error_N_s=(area*dt*error).tolist())
+    if tanks.ports:
+        audit["ports"] = tanks.ports.constant(q, dt)
+        audit["drag_heat_J"] = (dt*(linear+quad*abs(q))*q**2).tolist()
     return final, audit, [dict(flow_m3_s=v, pump_loss_W=w) for v, w in zip(q, loss)]

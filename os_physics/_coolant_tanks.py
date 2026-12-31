@@ -10,7 +10,7 @@ class Tanks:
                 or transport is None or len(transport) != len(pipes)
                 or jacket is None or any(s is None for s in transport)):
             raise ValueError("give one tank per zero-compliance junction and transport on every pipe")
-        self.phases = None
+        self.phases = self.ports = None
         self.mean = initial_mean
         self.pipes = pipes
         self.nodes = jacket["nodes"]
@@ -89,6 +89,21 @@ class Tanks:
         if self.mean is not None:
             for nodes, heat in zip(self.nodes, self.audit["drag_heat_J"]):
                 np.add.at(power, nodes, heat/(dt*len(nodes)))
+        self.mixing = np.zeros_like(self.volume)
+        self.port_work = 0.
+        if self.ports:
+            if self.mean is None:
+                q = np.array([s["flow_m3_s"] for s in streams])
+                self.port_record = self.ports.constant(q, dt)
+            else:
+                self.port_record = self.audit["ports"]
+            self.port_work = fsum(self.port_record["total_J"])
+            for ids, (_, b, _), pair, jet in zip(self.nodes, self.routes,
+                                                  self.port_record["fitting_J"],
+                                                  self.port_record["mixing_J"]):
+                power[ids[0]] += pair[0]/dt
+                power[ids[-1]] += pair[1]/dt
+                self.mixing[b] += jet
         jacket.mean_power = power
         return feeds
 
@@ -97,7 +112,7 @@ class Tanks:
         # enthalpy gain. All simultaneous withdrawals use the old mixed state.
         remaining = self.volume-self.withdrawn
         new_volume = remaining.copy()
-        energy = self.heat*remaining*self.temp
+        energy = self.heat*remaining*self.temp + self.mixing
         mass = self.mass*(remaining/self.volume)[:, None]
         separated = np.zeros(2)
         for (a, b, v), row, gains in zip(self.routes, records, heat):
@@ -136,10 +151,12 @@ class Tanks:
                     suspended_kg=mass.tolist(), gas_Pa=pressure.tolist(),
                     compliance_m3_Pa=self.compliance().tolist(), separated_kg=separated.tolist(),
                     compression_J=work.tolist(), hydraulic_J=drive, pump_loss_J=self.losses,
-                    shaft_J=fsum(drive)+fsum(self.losses),
+                    shaft_J=fsum(drive)+fsum(self.losses)+self.port_work,
                     work_error_J=fsum(drive)-fsum(work), liquid_change_J=stored,
-                    heat_error_J=stored-fsum(map(fsum, heat)),
+                    heat_error_J=stored-fsum(map(fsum, heat))-fsum(self.mixing),
                     liquid_error_kg=self.rho*fsum(change), junction_gas_error_kg=gas_error)
+        if self.ports:
+            result.update(ports=self.port_record, mixing_J=self.mixing.tolist())
         if self.walls:
             result["walls"] = walls
             result["wall_to_liquid_J"] = fsum(w["to_liquid_J"] for w in walls if w)
@@ -150,6 +167,6 @@ class Tanks:
             actuator = fsum(self.audit.get("actuator_work_J", ()))
             result["shaft_J"] = pump + fsum(self.losses) + actuator
             result["mean_error_J"] = (pump - fsum(work) - fsum(self.audit["kinetic_change_J"])
-                                      - fsum(self.audit["drag_heat_J"]) + actuator
+                                      - fsum(self.audit["drag_heat_J"]) + actuator - self.port_work
                                       - fsum(self.audit.get("spool_change_J", ())))
         return result
