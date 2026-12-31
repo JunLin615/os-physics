@@ -50,6 +50,7 @@ def _entries():
     studies = _directory("study_inputs", "studies")
     for name, analysis in _ANALYSES.items():
         yield "analysis/"+name, studies/(name+".json"), "analysis", analysis
+    yield "workflow/instrument_mixed", studies/"instrument_heat.json", "workflow", None
     yield "workflow/instrument_jones", studies/"instrument_heat.json", "workflow", None
     yield "workflow/instrument_splitter", studies/"instrument_heat.json", "workflow", None
     yield "workflow/instrument_coating", studies/"instrument_heat.json", "workflow", None
@@ -310,6 +311,17 @@ def _lookup(name):
                     stage.pop("heaters")
                 job["source"] = "Synthetic beam on two clamped pads"
                 data = job
+            if key == "workflow/instrument_mixed":
+                data = load("workflow/instrument_jones")
+                job = data["inputs"]["assembly"]["instrument"]
+                job["source"] = data["source"] = "Synthetic partially polarized beam and splitter"
+                for beam in job["schedule"][:2]:
+                    beam.pop("jones_xyz")
+                    x, y, _ = beam["directions"][0]
+                    beam["coherency_xyz"] = [[
+                        [[y*y/4, 0], [-x*y/4, 0], [0, 0]],
+                        [[-x*y/4, 0], [x*x/4, 0], [0, 0]],
+                        [[0, 0], [0, 0], [.75, 0]]]]
             if key == "workflow/instrument_jones":
                 data = load("workflow/instrument_splitter")
                 job = data["inputs"]["assembly"]["instrument"]

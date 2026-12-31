@@ -5,6 +5,20 @@ from ._instrument_film import coat
 
 
 def initial(rays):
+    if "coherency_xyz" in rays:
+        if "jones_xyz" in rays:
+            raise ValueError("choose jones_xyz or coherency_xyz")
+        raw = np.asarray(rays.pop("coherency_xyz"), float)
+        directions = np.asarray(rays["directions"], float)
+        if raw.shape != (len(directions), 3, 3, 2) or not np.isfinite(raw).all():
+            raise ValueError("give a 3 by 3 matrix of finite real/imaginary pairs per ray")
+        c = raw[..., 0]+1j*raw[..., 1]
+        if (np.any(abs(c-c.conj().transpose(0, 2, 1)) > 1e-10)
+                or np.any(abs(c.trace(axis1=1, axis2=2)-1) > 1e-10)
+                or np.any(np.linalg.eigvalsh(c) < -1e-10)
+                or np.any(abs(c @ directions[..., None]) > 1e-10)):
+            raise ValueError("use transverse, Hermitian positive semidefinite coherency_xyz of trace one")
+        return raw.tolist()
     if "jones_xyz" not in rays:
         return None
     raw = np.asarray(rays.pop("jones_xyz"), float)
@@ -26,11 +40,19 @@ def scatter(face, index, hit, direction, watts, law):
     if np.linalg.norm(s) < 1e-12:
         s = np.cross(d, np.eye(3)[np.argmin(abs(d))])
     s /= np.linalg.norm(s)
-    raw = np.asarray(hit["jones_xyz"])
-    field = raw[:, 0]+1j*raw[:, 1]
-    components = np.array([s @ field, np.cross(s, d) @ field])
+    basis = np.array([s, np.cross(s, d)])
+    mixed = "coherency_xyz" in hit
+    if mixed:
+        raw = np.asarray(hit["coherency_xyz"])
+        c = basis @ (raw[..., 0]+1j*raw[..., 1]) @ basis.T
+        # Each column carries an independent field, scaled by sqrt(power fraction).
+        values, vectors = np.linalg.eigh((c+c.conj().T)/2)
+        components = vectors*np.sqrt(np.maximum(0., values))
+    else:
+        raw = np.asarray(hit["jones_xyz"])
+        components = basis @ (raw[:, :1]+1j*raw[:, 1:])
     components /= np.linalg.norm(components)
-    weights = abs(components)**2
+    weights = (abs(components)**2).sum(axis=1)
     hit.update(s_axis=s.tolist(), incident_s_fraction=float(weights[0]))
     probes = []
     phases = {"reflected": [], "transmitted": []}
@@ -69,7 +91,11 @@ def scatter(face, index, hit, direction, watts, law):
         if hit[key+"_W"] and key+"_direction" in hit:
             out = hit[key+"_direction"]
             p = np.cross(out, s) if key == "reflected" else np.cross(s, out)
-            a, b = components*np.sqrt(fractions)*np.exp(1j*np.array(phases[key]))
-            vector = a*s+b*p
-            vector /= np.linalg.norm(vector)
-            hit[key+"_jones_xyz"] = np.column_stack((vector.real, vector.imag)).tolist()
+            gains = np.sqrt(fractions)*np.exp(1j*np.array(phases[key]))
+            fields = np.column_stack((s, p)) @ (components*gains[:, None])
+            fields /= np.linalg.norm(fields)
+            if mixed:
+                c = fields @ fields.conj().T
+                hit[key+"_coherency_xyz"] = np.stack((c.real, c.imag), axis=-1).tolist()
+            else:
+                hit[key+"_jones_xyz"] = np.column_stack((fields.real, fields.imag)).tolist()

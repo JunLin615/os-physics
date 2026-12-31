@@ -282,3 +282,47 @@ class JonesPath(unittest.TestCase):
                 field = [complex(*x) for x in hit["jones_xyz"]]
                 self.assertAlmostEqual(abs(sum(a*b for a, b in zip(s, field)))**2, fraction)
                 self.assertAlmostEqual(abs(sum(a*b for a, b in zip(hit["incident_direction"], field))), 0.)
+
+    def test_mixed_splitter_heat(self):
+        fields = examples.solve("workflow/instrument_mixed")["steps"]["mount"]["fields"]
+        audit = fields["case"]["metadata"]["instrument"]
+        # 75% z polarized, 25% in plane. Allow small rotations of the hot face.
+        self.assertAlmostEqual(audit["detected_J"], 3*(.75*.8+.25*.2), places=6)
+        self.assertAlmostEqual(audit["blocked_J"], 3*(.75*.1+.25*.7), places=6)
+        self.assertAlmostEqual(audit["mirror_absorbed_J"], .3)
+        self.assertAlmostEqual(audit["applied_J"], 3.)
+        self.assertAlmostEqual(audit["balance_error_J"], 0.)
+        for stage in audit["stages"]:
+            first, transmitted, reflected = [hop["hits"][0] for hop in stage["hops"]]
+            for hit, z_power in ((transmitted, .6/.65), (reflected, .075/.25)):
+                c = hit["coherency_xyz"]
+                self.assertAlmostEqual(sum(c[i][i][0] for i in range(3)), 1.)
+                self.assertAlmostEqual(c[2][2][0], z_power, places=6)
+
+    def test_partial_retardance(self):
+        from os_physics._instrument_jones import initial, scatter
+        from math import pi
+        face = dict(frame="bench", points_m=[[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                    triangles=[[0, 1, 2]], history=[dict(temperature_K=[310]*3,
+                    displacement_m=[[0, 0, 0]]*3)])
+        law = dict(model="table", source="synthetic", temperature_K=[290, 320],
+                   absorptance=[0., 0.], transmittance=[1., 1.], reenter=True,
+                   channels=dict(s={}, p=dict(t_phase_rad=pi/2)))
+        # Equal mixture of unpolarized and 45-degree linear light.
+        c = [[[.5, 0], [.25, 0], [0, 0]], [[.25, 0], [.5, 0], [0, 0]], [[0, 0]]*3]
+        d = [0., 0., -1.]
+        fields = initial(dict(coherency_xyz=[c], directions=[d]))
+        hit = dict(triangle=0, point_m=[.5, .25, 0], coherency_xyz=fields[0],
+                   reflected_direction=[0., 0., 1.])
+        scatter(face, 0, hit, d, 2., law)
+        out = hit["transmitted_coherency_xyz"]
+        self.assertAlmostEqual(out[0][1][0], 0.)
+        self.assertAlmostEqual(out[0][1][1], .25)
+        self.assertAlmostEqual(out[1][0][1], -.25)
+        for i, j, value in [(0, 1, .4), (0, 0, .6), (0, 1, .8), (2, 2, .1)]:
+            bad = deepcopy(c)
+            bad[i][j] = [value, 0]
+            if value == .8:
+                bad[j][i] = [value, 0]
+            with self.assertRaisesRegex(ValueError, "coherency_xyz"):
+                initial(dict(coherency_xyz=[bad], directions=[d]))
