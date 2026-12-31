@@ -8,7 +8,7 @@ from .ensemble import _number
 
 
 def select(spec, readings, draws, probabilities):
-    optional = {"observed", "detection", "persistent"}
+    optional = {"observed", "detection", "persistent", "rounds", "correlation"}
     if not isinstance(spec, dict) or set(spec)-optional != {"target", "channels", "count"}:
         raise ValueError("selection needs target, channels and count")
     target, channels, count = spec["target"], spec["channels"], spec["count"]
@@ -21,6 +21,10 @@ def select(spec, readings, draws, probabilities):
 
     names, indices, sigma, shared, units = _channels(channels, readings, draws)
 
+    if "rounds" in spec and ("observed" in spec or "persistent" in spec):
+        raise ValueError("use rounds and correlation separately from observed and persistent")
+    if "correlation" in spec and "rounds" not in spec:
+        raise ValueError("correlation requires rounds")
     if "persistent" in spec:
         keys = spec["persistent"]
         if ("detection" not in spec or "observed" not in spec or not isinstance(keys, list)
@@ -58,6 +62,8 @@ def select(spec, readings, draws, probabilities):
     result = dict(target=target, unit=readings[target], mean=float(mean[list(readings).index(target)]),
                 prior_std=float(np.linalg.norm(y)), channel_units=units,
                 centers=dict(zip(names, mean[indices].tolist())), ranked=results)
+    if "rounds" in spec:
+        result["conditioning"] = _rounds(spec, names, readings, draws, probabilities)
     if "observed" in spec:
         result["conditioning"] = _condition(spec["observed"], names, draws[:, indices],
                                              sigma, shared, probabilities)
@@ -93,6 +99,50 @@ def _channels(channels, readings, draws):
     return names, indices, sigma, shared, units
 
 
+def _rounds(spec, names, readings, baseline, prior, future=None):
+    """One physical draw across clocks. Each calibration follows its own stationary AR(1)."""
+    rows = spec["rounds"]
+    if (not isinstance(rows, list) or not rows or
+            any(not isinstance(r, dict) or set(r)-set(names) for r in rows)):
+        raise ValueError("rounds needs a nonempty list of channel observations")
+    _, indices, sigma, shared, _ = _channels(spec["channels"], readings, baseline)
+    lag = spec.get("correlation", {})
+    if not isinstance(lag, dict) or set(lag)-set(shared) or any(abs(_number(r)) > 1 for r in lag.values()):
+        raise ValueError("correlation needs calibration keys with one-step values in [-1,1]")
+    observed = {(i, k): v for i, row in enumerate(rows) for k, v in row.items()}
+    predictions = [baseline[:, indices]]*len(rows)
+    blocks = [shared]*len(rows)
+    given = 0
+    if future is not None:
+        given = sum(isinstance(v, dict) for v in observed.values())
+        observed.update({(len(rows), k): v for k, v in spec["detection"].items()})
+        predictions.append(future[:, indices])
+        blocks.append(_channels(spec["channels"], readings, future)[3])
+    effects = {}
+    for key in shared:
+        rho = lag.get(key, 0.)
+        # The initial error has unit variance. Each later innovation
+        # contributes (1-rho**2) before propagation to subsequent rounds.
+        for j in range(len(blocks)):
+            scale = np.sqrt(1-rho**2) if j else 1.
+            if scale:
+                effects[key, j] = np.hstack([block[key]*(scale*rho**(i-j)) if i >= j
+                                             else np.zeros_like(block[key])
+                                             for i, block in enumerate(blocks)])
+    channels = [(i, k) for i in range(len(blocks)) for k in names]
+    result = _condition(observed, channels, np.hstack(predictions), sigma*len(blocks),
+                        effects, prior, given=given)
+    if prior is not None:
+        result.update(round_count=len(rows), correlation=lag)
+        for key in ("used", "missing"):
+            result[key] = [list(item) for item in result[key]]
+        detail = result.get("censored", {})
+        for event in detail.get("events", [detail]):
+            if "channel" in event:
+                event["channel"] = list(event["channel"])
+    return result
+
+
 def detection(spec, readings, draws, prior, posterior, baseline):
     """Probability of all gates passing on the next exposure."""
     gates = spec["detection"]
@@ -122,6 +172,12 @@ def detection(spec, readings, draws, prior, posterior, baseline):
                                  given=given)["censored"]
         report.update(persistent=list(spec["persistent"]),
                       conditional_log_probability=conditional["log_probability"])
+        if "log_change" in conditional:
+            report["conditional_log_change"] = conditional["log_change"]
+        success = np.exp(conditional["log_probability"])
+    if "rounds" in spec:
+        conditional = _rounds(spec, names, readings, baseline, None, draws)["censored"]
+        report["conditional_log_probability"] = conditional["log_probability"]
         if "log_change" in conditional:
             report["conditional_log_change"] = conditional["log_change"]
         success = np.exp(conditional["log_probability"])
