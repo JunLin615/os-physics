@@ -103,14 +103,22 @@ def _cycles(samples, history, targets, width, switch, cycles,
 
 def _extend(case, result, extension_s):
     """Continue a compiled fixed-pair bench at constant last-stage loading."""
+    return _append(case, result, [extension_s])
+
+
+def _append(case, result, offsets):
+    """Repeat the last block at new absolute times from its accepted end state."""
     steps = case["steps"]
     times = case["thermal"]["times_s"]
     ledger = case["metadata"].get("volume_loads", {})
     start = len(steps)
-    if str(start-1) in ledger:
-        ledger[str(start)] = deepcopy(ledger[str(start-1)])
-    steps.append(deepcopy(steps[-1]))
-    times.append(times[-1]+extension_s)
+    width = len(offsets)
+    for index in range(start-width, start):
+        if str(index) in ledger:
+            ledger[str(index+width)] = deepcopy(ledger[str(index)])
+    steps.extend(deepcopy(steps[-width:]))
+    base = times[-1]
+    times.extend(base+dt for dt in offsets)
     args = {k: v for k, v in case.items() if k not in ("kind", "metadata")}
     increment = surface_contact._advance(**args, start=start, restart=result["history"][-1])
     result["times_s"] = increment["times_s"]
@@ -119,7 +127,8 @@ def _extend(case, result, extension_s):
 
 
 def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
-          extension_s, max_extensions, missing_s=(), trigger=None, cycles=1, phase_check=None, seating_steps=1):
+          extension_s, max_extensions, missing_s=(), trigger=None, cycles=1, phase_check=None, seating_steps=1,
+          max_extra_cycles=0):
     """Hold the final stage through bounded cooling extensions. Retain accepted friction states."""
     if (any(type(x) not in (int, float) or not 0 <= x < np.inf
             for x in [switch_s, limit_K, limit_rad, dwell_s, extension_s, *missing_s])
@@ -129,6 +138,9 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
         raise ValueError("cycles must be a positive integer")
     if phase_check is not None and (cycles < 2 or not detector.get("spot")):
         raise ValueError("phase_check requires multiple cycles and a spot")
+    if (type(max_extra_cycles) is not int or max_extra_cycles < 0
+            or (max_extra_cycles and phase_check is None)):
+        raise ValueError("max_extra_cycles requires a nonnegative integer and a phase_check")
     case = deepcopy(assembly)
     clock = case["thermal"]["times_s"]
     stages = case["stages"]
@@ -165,7 +177,6 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
         base = clock[-1]
         clock.extend(base+dt for dt in offsets)
         stages.extend(deepcopy(template))
-    start = seat+(cycles-1)*width
     i -= seat
     observations = case.pop("observations")
     compiled, surfaces, restraints, _ = import_contact._assemble(**case)
@@ -176,6 +187,38 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
     fitted = observe(xyz, surfaces, result, observations)
     monitor = measure(fitted)
     samples = monitor["samples"]
+    extra = {}
+    nominal = cycles
+    for added in range(max_extra_cycles+1):
+        if cycles > 1:
+            extra["repetition"] = _cycles(samples[seat:], history[seat:], targets, width, i, cycles,
+                                          limit_rad, limit_K, dwell_s, missing_s)
+        if phase_check is None:
+            break
+        from ._cycle_gates import evaluate
+        periodic = evaluate(samples[seat:], monitor["reference"], detector["baseline_m"],
+                            width, extra["repetition"], missing_s, **phase_check)
+        extra["periodic"] = periodic
+        if not max_extra_cycles:
+            break
+        if not added:
+            deadline = {k: periodic[k] for k in ("deadline_failed","deadline_unconfirmed")}
+        confirmed = not periodic["deadline_unconfirmed"]
+        if confirmed or added == max_extra_cycles:
+            extra["continuation"] = dict(nominal_cycles=nominal, completed_cycles=cycles,
+                added_cycles=added, end_s=clock[-1], status="confirmed" if confirmed else "unresolved",
+                nominal_deadline=deadline)
+            break
+        increment = _append(compiled, result, offsets)
+        current = observe(xyz, surfaces, increment, observations)
+        for name, face in current.items():
+            for row in face["history"]:
+                row["index"] += len(history)-width
+                fitted[name]["history"].append(row)
+        monitor = measure(fitted)
+        samples = monitor["samples"]
+        cycles += 1
+    start = seat+(cycles-1)*width
     attempts = []
     for count in range(max_extensions+1):
         phases = {name: _phase(samples[s], history[s], targets[name], limit_rad,
@@ -196,14 +239,6 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
             samples = measure(fitted)["samples"]
         else:
             samples.extend(measure(current)["samples"])
-    extra = {}
-    if cycles > 1:
-        extra["repetition"] = _cycles(samples[seat:], history[seat:], targets, width, i, cycles,
-                                      limit_rad, limit_K, dwell_s, missing_s)
-    if phase_check is not None:
-        from ._cycle_gates import evaluate
-        extra["periodic"] = evaluate(samples[seat:], monitor["reference"], detector["baseline_m"],
-                                     width, extra["repetition"], missing_s, **phase_check)
     vibration = None
     if trigger is not None:
         if "stage" in trigger or "transient" not in trigger:
