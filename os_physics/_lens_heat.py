@@ -109,6 +109,47 @@ def _intercept(solid, surfaces, previous, *, stage, port, targets, origin_m, fra
     return stop
 
 
+def _refine_stops(case, solve, levels):
+    """Replay on a refined clock so slip and temperature propagate past crossings."""
+    steps = case["steps"]
+    if type(levels) is not int or levels < 1 or "solid_stops" not in steps[0]:
+        raise ValueError("stop_refinements needs a positive integer and a coupled solid_stop")
+    times = case["thermal"]["times_s"]
+    audit = dict(command_times_s=list(times), inserted_s=[])
+
+    def signature(row):
+        return [[tuple(hit["face"] for hit in path["hits"]) for path in report["paths"]]
+                for report in row["solid_stops"].values()]
+
+    for level in range(levels+1):
+        result = solve(case)
+        paths = list(map(signature, result["history"]))
+        changed = [i for i in range(1, len(paths)) if paths[i-1] != paths[i]]
+        if not changed or level == levels:
+            audit["remaining_brackets_s"] = [[times[i], times[i+1]] for i in changed]
+            case["metadata"]["stop_refinement"] = audit
+            return result
+        inserted = []
+        times = list(times)
+        for i in reversed(changed):
+            start, end = steps[i-1:i+1]
+            midpoint = deepcopy(end)
+            for key in ("support_m", "rotation_rad"):
+                if key in end:
+                    midpoint[key] = ((np.asarray(start[key])+np.asarray(end[key]))/2).tolist()
+            if "prescribed_m" in end:
+                initial = dict(start["prescribed_m"])
+                midpoint["prescribed_m"] = [[k, (initial[k]+v)/2] for k,v in end["prescribed_m"]]
+            time = times[i] + (times[i+1]-times[i])/2
+            if not times[i] < time < times[i+1]:
+                raise ValueError("stop refinement exceeds time resolution")
+            inserted.append(time)
+            times.insert(i+1, time)
+            steps.insert(i, midpoint)
+        audit["inserted_s"].append(inserted[::-1])
+        case["thermal"]["times_s"] = times
+
+
 def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fraction,
               barrel=None, sleeve=None, flange=None, *, remesh_from=None):
     """P1 or P2 lens in a separate elastic guide, moving rear seat and bath."""
@@ -117,6 +158,7 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
     thermal = dict(thermal)
     if thermal.pop("order", 1) != case["order"]:
         raise ValueError("use a heated P1 lens or set both orders to 2")
+    levels = thermal.pop("stop_refinements", None)
     if set(thermal) != {"reference_K", "conductivity_W_mK", "sources", "times_s",
                         "initial_K", "capacity_J_m3K"}:
         raise ValueError("provide transient lens properties and sources, with bath on contact only")
@@ -235,7 +277,8 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         # replayable on its own while reporting elapsed time across rebuilds.
         offset = remesh_from.get("remesh", {}).get("offset_s", 0.)
         ledger["offset_s"] = offset + ledger["previous_end_s"]
-    return resolved, solve(resolved), ledger
+    contact = solve(resolved) if levels is None else _refine_stops(resolved, solve, levels)
+    return resolved, contact, ledger
 
 
 def _sleeve(params, rim, *, contact, moves_m, friction_fraction, rotation_rad=None, shell=None):

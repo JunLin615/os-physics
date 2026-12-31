@@ -22,7 +22,7 @@ class LensStop(unittest.TestCase):
         self.assertEqual(report["escaped_W"], 1.5)
         self.assertEqual(report["fluxes"][0]["inward_W_m2"], 1.)
 
-    def test_moving_interception(self):
+    def moving_job(self):
         job = examples.load("lens_seat")
         job.update(shape=[3,6,1], seat_bands=2, order=2)
         job["refraction"]["quadratic"] = True
@@ -36,7 +36,10 @@ class LensStop(unittest.TestCase):
                     origin_m=[.0149-.001/np.sqrt(3),.0009,-.01],
                     targets=dict(barrel_contact=.75), max_hits=2)
         job["thermal"].update(order=2, times_s=[0,1,3], sources=dict(beam=dict(solid_stop=beam)))
-        result = solve(job)
+        return job
+
+    def test_moving_interception(self):
+        result = solve(self.moving_job())
         for row, watts, dt in zip(result["contact"]["history"], [.3,0.], [1.,2.], strict=True):
             report = row["solid_stops"]["beam"]
             self.assertAlmostEqual(report["escaped_W"], .4-watts)
@@ -49,3 +52,51 @@ class LensStop(unittest.TestCase):
             audit = field_store.audit(path)
             self.assertAlmostEqual(audit["source_J"], .3)
             self.assertAlmostEqual(audit["imbalance_J"], 0.)
+
+    def test_same_face_return(self):
+        # z = -2(x-.45)^2. At x=.7 the reflected ray travels along -x,
+        # over the apex, to x=.2. Swap local axes to exercise both charts.
+        stage = dict(source="synthetic", pitch_m=[.2,.2], pixel_W=[[[2.]]])
+        for face in ([0,1,2], [0,2,1]):
+            spec = dict(frame="cell", origin_m=[.6,0,-1],
+                nodes_m=[[0,0,0], [1,0,0], [0,1,0]], faces=[face],
+                absorptance=[.5], max_hits=3, displacement_m=[[0,0,-.405],[0,0,-.605],[0,0,-.405]],
+                mid_edges=[[1,2], [2,0], [0,1]], mid_displacement_m=[[0,0,-.005],[0,0,-.405],[0,0,-.005]])
+            report = instrument.solid_stop(stage, 0, **spec)
+            first, second = report["paths"][0]["hits"]
+            np.testing.assert_allclose(first["point_m"], [.7,.1,-.125])
+            np.testing.assert_allclose(second["point_m"], [.2,.1,-.125])
+            np.testing.assert_allclose(second["direction"], [0,0,-1], atol=1e-13)
+            self.assertEqual(report["absorbed_W"], [1.5])
+            self.assertEqual(report["escaped_W"], .5)
+            # A tilted collector z=x-.55 intercepts the second leg first.
+            spec["nodes_m"].extend([[0,0,-.55], [1,0,.45], [0,1,-.55]])
+            spec["faces"].append([3,4,5])
+            spec["absorptance"].append(1.)
+            spec["displacement_m"].extend([[0,0,0]]*3)
+            spec["mid_edges"].extend([[3,4],[4,5],[5,3]])
+            spec["mid_displacement_m"].extend([[0,0,0]]*3)
+            blocked = instrument.solid_stop(stage, 0, **spec)
+            self.assertEqual(blocked["absorbed_W"], [1.,1.])
+            np.testing.assert_allclose(blocked["paths"][0]["hits"][1]["point_m"], [.425,.1,-.125])
+
+    def test_swept_rim(self):
+        job = self.moving_job()
+        job["seat"]["moves_m"][1][0] = -3e-6
+        job["thermal"]["stop_refinements"] = 2
+        result = solve(job)
+        rows = result["contact"]["history"]
+        audit = result["case"]["metadata"]["stop_refinement"]
+        self.assertEqual(audit["inserted_s"], [[2.], [2.5]])
+        self.assertEqual(audit["remaining_brackets_s"], [[2.,2.5]])
+        self.assertEqual([r["time_s"] for r in result["optical_history"]], [1.,2.,2.5,3.])
+        self.assertEqual(job["thermal"]["times_s"], [0,1,3])
+        np.testing.assert_allclose([sum(r["solid_stops"]["beam"]["absorbed_W"]) for r in rows],
+                                   [.3,.3,0,0])
+        self.assertAlmostEqual(sum(r["input_J"]-sum(r["slip_work_J"]) for r in rows), .6)
+        with TemporaryDirectory() as root:
+            path = root+"/run"
+            field_store.stream(path, result["case"], source="lens", revision="test")
+            replay = field_store.audit(path)
+            self.assertAlmostEqual(replay["source_J"], .6)
+            self.assertAlmostEqual(replay["imbalance_J"], 0.)

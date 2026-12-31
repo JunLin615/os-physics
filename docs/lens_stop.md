@@ -44,14 +44,51 @@ loads its three edge midpoints equally. Friction heat remains separate.
 
 For standalone instrument.solid_stop pass displacement_m, mid_edges and
 mid_displacement_m together. Use small deformations and transverse rays.
-Projection must be contractive for every candidate face. A ray cannot
-immediately return to the same face. No diffraction or swept crossing
-time is modeled. Refine time steps and pixel sampling at edges, where
-a switching hit may prevent thermal convergence. See tests/test_lens_stop.py
-for a polynomial height and reflection check.
+Projection must be contractive on faces other than the last hit. For
+that face, expand the P2 patch at the reflection, cancel the launch
+root and solve a cubic for the direction in material coordinates.
+Compare the nearest forward return with other hits. This assumes
+isolated transverse roots. Avoid near tangencies and coincident edges.
+In tests/test_lens_stop.py a synthetic parabolic mirror takes a ray
+from x=0.7 to x=0.2 m on one face, absorbing 1.5 of 2 W. Adding a
+tilted collector intercepts it first at x=0.425 m.
 
 独立调用 instrument.solid_stop 时同时给 displacement_m、mid_edges 和
-mid_displacement_m。限小变形和非掠射，所有候选片投影都需满足收缩条件。
-不处理同片连续反射、衍射或步内扫过的精确时刻。边缘命中切换可能使热迭代
-不收敛，应细化时间和像素采样。tests/test_lens_stop.py 含多项式高度与
-反射方向解析对照。
+mid_displacement_m。限小变形、非掠射与孤立根，避免共边命中。除上次命中
+片外，候选片投影均需满足收缩条件。在上次交点展开二阶曲面，消去起点根，
+解材料坐标方向的三次方程，将最近前向回交与其他片命中比较。
+tests/test_lens_stop.py 的合成抛物面中，光从 x=0.7 m 反射至同片
+x=0.2 m，2 W 中吸收 1.5 W。加入倾斜接收面后先在 x=0.425 m 截获。
+
+## Edge refinement / 边缘分步
+
+Continue the example above with a different final position.
+
+接上例，改变末位置并指定二分轮数。
+
+```python
+job["seat"]["moves_m"][1][0] = -3e-6
+job["thermal"]["stop_refinements"] = 2
+result = solve(job)
+print(result["case"]["metadata"]["stop_refinement"])
+print([row["time_s"] for row in result["optical_history"]])
+```
+
+A change in any sampled ray's face sequence between solved endpoints
+bisects the interval. Each round interpolates support translations,
+small rotations and prescribed displacements linearly, then replays
+the full contact and heat history. Here the final clock is 0, 1, 2,
+2.5, 3 s. The exit lies in the remaining sampled bracket [2,2.5] s.
+Backward Euler deposits 0.6 J of beam energy, excluding slip. The
+resolved case stores the final steps for direct replay. This cannot
+detect crossings before the first solved pose or excursions between
+identical endpoint paths. Supply intermediate commands for those.
+Refine pixels and times independently. No diffraction or exact event
+time is modeled. Each coarse solve must itself converge.
+
+任一采样光线在相邻已解时刻的命中片序列改变时二分该段。每轮线性插值
+支座平移、小转角和指定位移，并重算整段接触和热历史。上例最终时钟为
+0、1、2、2.5、3 s，脱离区间缩至 [2,2.5] s。后向欧拉光束输入 0.6 J，
+滑功另计。解析后的工况保留最终子步，可直接复算。首个已解姿态前的扫过、
+两端路径相同的中途穿越需手动加点。应独立细化像素和时间，未模拟衍射
+或精确事件时刻。粗步本身也需收敛。
