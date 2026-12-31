@@ -6,7 +6,7 @@ from itertools import groupby
 import json
 from pathlib import Path
 import sqlite3
-from time import monotonic
+from time import monotonic, perf_counter_ns
 
 from .study import _Grid
 
@@ -836,10 +836,21 @@ def _proposal(db,key,grid,strategy):
     if not sizes:
         raise ValueError("adaptive sampling requires ranges")
     peers = grid.size//prod(sizes)
+    costs = {}
+    if strategy == "rate":
+        db.execute("CREATE TABLE IF NOT EXISTS timings "
+                   "(idx INTEGER PRIMARY KEY, ns INTEGER, digest TEXT)")
+        for i,ns,digest in db.execute("SELECT * FROM timings"):
+            if type(ns) is not int or ns < 1 or digest != _digest(f"{key}/{i}/{ns}"):
+                raise ValueError("invalid evaluation timing")
+            costs[i] = ns
+    measured = {}
     levels = {}
     stop = 3+len(sizes)
     for row in _rows(db,key,0,grid.size,sparse=True):
         keys = row["select"]
+        if row["index"] in costs:
+            measured.setdefault(tuple(keys[3:stop]),[]).append(costs[row["index"]])
         peer = tuple(keys[:3]+keys[stop:])
         levels.setdefault(tuple(keys[3:stop]),{})[peer] = row["result"].get("values",{})
     for k in sorted(levels):
@@ -886,7 +897,7 @@ def _proposal(db,key,grid,strategy):
         return {tag:len(set(states))==2 for tag,states in statuses.items()
                 if strategy == "mesh" or len(states)==len(grid.axes[2])}
 
-    splits = {p:disagreements(p) for p in levels} if strategy in ("mesh","gain") else {}
+    splits = {p:disagreements(p) for p in levels} if strategy in ("mesh","gain","rate") else {}
     if strategy == "mesh":
         splits = {p:{t for t,v in tags.items() if v} for p,tags in splits.items()}
     best = None
@@ -911,10 +922,17 @@ def _proposal(db,key,grid,strategy):
                     continue
                 k = left[:axis]+(left[axis]+gap//2,)+left[axis+1:]
                 score = 0
-                if strategy == "gain":
+                if strategy in ("gain","rate"):
                     a,b = splits[left],splits[right]
                     changed = sum(a[tag]!=b[tag] for tag in a.keys() & b.keys())
                     score = Fraction(changed*(gap-1),peers)
+                    if strategy == "rate" and changed:
+                        samples = measured.get(left,[]) + measured.get(right,[])
+                        if not samples:
+                            samples = list(costs.values())
+                        if not samples:
+                            raise ValueError("rate needs measured costs, start refinement on a fresh journal")
+                        score *= Fraction(10**9*len(samples),sum(samples))
                     rank = 4 if changed else 0
                 elif splits and splits[left] != splits[right]:
                     rank = 4
@@ -948,12 +966,12 @@ def refine(path, *, revision, budget, time_budget_s=None, strategy="corners", mi
     from itertools import product
     if type(budget) is not int or budget < 1:
         raise ValueError("give a positive sample budget")
-    if strategy not in ("corners", "star", "mesh", "gain"):
-        raise ValueError("choose corners, star, mesh or gain strategy")
+    if strategy not in ("corners", "star", "mesh", "gain", "rate"):
+        raise ValueError("choose corners, star, mesh, gain or rate strategy")
     import math
-    if min_gain is not None and (strategy != "gain" or type(min_gain) not in (int,float)
+    if min_gain is not None and (strategy not in ("gain","rate") or type(min_gain) not in (int,float)
                                  or not math.isfinite(min_gain) or min_gain < 0):
-        raise ValueError("min_gain requires gain strategy and a finite nonnegative threshold")
+        raise ValueError("min_gain requires gain or rate strategy and a finite nonnegative threshold")
     if type(whole_levels) is not bool:
         raise ValueError("whole_levels requires a boolean")
     clock = _Clock(time_budget_s)
@@ -976,6 +994,8 @@ def refine(path, *, revision, budget, time_budget_s=None, strategy="corners", mi
             item = dict(level=k[0] if len(k)==1 else list(k),reason=reason,added=0)
             if strategy == "gain":
                 item.update(gain=gain)
+            elif strategy == "rate":
+                item.update(gain_per_s=gain,evaluation_s=0.)
             if min_gain is not None and gain is not None and gain < min_gain:
                 return clock.report(completed=count,total=grid.size,proposals=proposals,
                             stopped="min_gain",pending=item,needed=cost)
@@ -994,8 +1014,15 @@ def refine(path, *, revision, budget, time_budget_s=None, strategy="corners", mi
                         proposals.pop()
                     return clock.report(completed=count,total=grid.size,proposals=proposals,
                                         stopped="time_budget_s",pending=item,needed=cost-item["added"])
+                started = perf_counter_ns()
                 raw, pages = _evaluate(grid,i,data.get("capture"))
+                ns = max(1,perf_counter_ns()-started)
                 with db:
+                    db.execute("CREATE TABLE IF NOT EXISTS timings "
+                               "(idx INTEGER PRIMARY KEY, ns INTEGER, digest TEXT)")
+                    db.execute("INSERT INTO timings VALUES (?,?,?)",(i,ns,_digest(f"{key}/{i}/{ns}")))
+                    if strategy == "rate":
+                        item["evaluation_s"] += ns/1e9
                     db.execute("INSERT INTO samples VALUES (?,?,?)",(i,raw,_digest(key+raw)))
                     db.execute("INSERT INTO arrival VALUES (?,?)",(count,i))
                     _capture(db,key,raw,pages)
@@ -1091,7 +1118,7 @@ def main():
         if action == "refine":
             command.add_argument("--min-gain",type=float)
             command.add_argument("--whole-levels",action="store_true")
-            command.add_argument("--strategy", choices=("corners", "star", "mesh", "gain"), default="corners")
+            command.add_argument("--strategy", choices=("corners", "star", "mesh", "gain", "rate"), default="corners")
         if action == "reuse":
             command.add_argument("--keep-capture",action="store_true",
                                  help="verify and retain matching captured field pages")
