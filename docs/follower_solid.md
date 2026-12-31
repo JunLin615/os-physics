@@ -871,7 +871,7 @@ work.rotation_J，不转为热源。需加密步长核对角分辨率。
 
 In follower_wear use directions={"shoe":"clip"} for a body whose rim is
 locked by three independent side normals. This option changes connectivity.
-It supports a single named wearing patch with positive wear at every patch
+It supports a single named wearing patch with nonnegative wear at each patch
 node, no fully consumed cell, inward edges to the next layer, and one
 geometric entity per physical group. Use named loads and supports. Rebind
 indexed data after a cut. The input geometry is preserved by solve.
@@ -890,7 +890,7 @@ limit continued cutting. Check mesh and batch sensitivity separately.
 See tests/test_follower_clip.py for a 7 µL crease cut and renewed contact.
 
 三条独立侧壁法向锁死时可给 follower_wear 的 directions={"shoe":"clip"}。
-单个命名磨损面组各点磨耗须为正，不能整单元耗尽，入体边指向内部，
+单个命名磨损面组允许部分节点零磨耗，不能整单元耗尽，入体边指向内部，
 每个物理组只含一个几何实体。用命名载荷和约束，切后按编号的数据需重绑。
 源点标量取负名义深度乘统一系数，相邻内点取各入体边沿对应点内法向投影
 的平均值。在一次标量场零面分割四面体，按弃置体积求系数。depth_m 仅为
@@ -898,3 +898,52 @@ See tests/test_follower_clip.py for a 7 µL crease cut and renewed contact.
 保留未切实体标签和物理组，parent_cells 及 cut_edges 用原零基编号。
 原热场迁移及体积阈值仍有效。薄片、单元增长或局部无磨耗可能限制续切，
 需另核网格和批长敏感性。见 tests/test_follower_clip.py 的 7 µL 折壁切除与重搜。
+
+### Wear through a rotating material history / 转动分材历程内退移
+
+Use the synthetic job from tests/test_partition_wear.py after installation.
+From outside the repository, set PYTHONPATH to its tests directory.
+
+~~~sh
+python -c 'from test_partition_wear import history; import json; print(json.dumps(history()))' > wear.json
+os-physics --analysis partition_history wear.json --fields history/1/retreat/cuts/bar/removed_m3
+python -m unittest test_partition_wear test_follower_clip
+~~~
+
+For a carried follower interval replace the edit's rebuilt mesh with
+`"retreat":["bar"]` listing the source bodies to cut. Optional
+`"energy":"follow"` uses the actual terminating base velocity, rotation
+pair, duration and material laws for the edit audit with dynamic memory.
+For named supports, set advance.follower.supports to disjoint lists of
+fixed DOFs keyed by support, covering all fixed DOFs. Read structure.work.supports
+for reaction components and endpoint travel in the current material axes,
+and contact.pairs for slip work, both heat shares and wear per directed pair.
+Support work and frictional heat have separate budgets.
+
+Only the current interval's accepted increments enter each cut, scattered
+with the actual source shapes in reference coordinates. The clip algorithm
+above identifies intersections at zero depth with the original vertex.
+For multiple cuts each report uses the preceding mesh's indices. The overall
+retreat.parent_cells maps directly to the input mesh. Child vertices inherit
+affine fields from their parent tetrahedron and cell constants persist.
+Thermal stress uses cell means so the energy audit still reports changes
+of elastic storage under subdivision. New skin starts fresh when there is
+no coplanar overlap. Recheck retreat.rebuilt before registering the next
+load case. Inspect contact_steps[0].initial for incoming bonded coordinates,
+base displacement and trace temperatures before advancing. Thin children can
+block the next solve. Nonzero nominal depths at or below 1e-10 m are rejected.
+
+安装后在仓库外令 PYTHONPATH 指向 tests。分材历史启用 carry 后，改形处以
+`"retreat":["bar"]` 指定按序退移的源体，替代 rebuilt。动态记忆可加
+`"energy":"follow"`，自动接入末步基座速度、两帧转动、时距和材料律。
+advance.follower.supports 按支承名无重无漏分配固定自由度，查看
+structure.work.supports 的当前材料轴反力分量及弦位移，contact.pairs
+另列每对滑功、两侧分热及磨耗。仅用本段接受增量，按实际源面形函数
+分到参考节点，零深度交点保留原节点。每次切削按前一网格编号，总表
+retreat.parent_cells 追溯至本段输入。子单元直接限制父单元线性场，
+继承单元常量。热应力采用单元均温，细分引起的弹储变化仍单列。
+无共面交叠的新表面重置切簧。按 retreat.rebuilt 检查下段绑定，
+contact_steps[0].initial 给步前粘结坐标、基座位移和温度迹。
+薄片可能阻碍下步求解，拒绝不超过 1e-10 m 的正名义深度。
+合成双支承按间隙两侧解析面积核首段滑功 46.656 mJ，连续两段分别
+切除 46.656 和约 86.515 mL。结果仅演示算法，未标定材料。

@@ -49,6 +49,12 @@ def _sample(point, mesh, state):
 def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
           points=None, coverage_rtol=1e-8, energy=None):
     """Cut and add in fixed material coordinates. Preserve two traces on shared nodes."""
+    return _solve(reference,rebuilt,fields=fields,fill=fill,capacity_J_m3K=capacity_J_m3K,
+                  reference_K=reference_K,points=points,coverage_rtol=coverage_rtol,energy=energy)
+
+
+def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
+           coverage_rtol,energy,parents=None):
     frame = reference["frame"]
     if (frame != rebuilt["frame"] or not isinstance(frame,str) or not frame.strip()
             or not 0 < reference_K < np.inf or not 0 <= coverage_rtol < 1):
@@ -88,7 +94,14 @@ def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
             shift = _array(added[key]["displacement_m"], (3,), "fill displacement")
             if not 0 < temp < np.inf:
                 raise ValueError("require positive fill temperature")
-        if key in old and key in new:
+        if parents is not None:
+            from ._partition_wear import restrict
+            if carry:
+                from ._partition_memory import _read
+                if _read(src,a)[2]!=_read(added[key],None)[2]:
+                    raise ValueError("match internal variables across each material edit")
+            row,dest = restrict(a,b,src,t,u,cap,reference_K,parents)
+        elif key in old and key in new:
             row = cad_reshape.reshape(a,b, temperature_K=t, displacement_m=u,
                 capacity_J_m3K=capacity_J_m3K, reference_K=reference_K,
                 added_K={body:temp}, added_displacement_m={body:shift}, coverage_rtol=coverage_rtol)
@@ -108,7 +121,7 @@ def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
                        retained_m3=0., added_m3=volume)
             dest = dict(nodes=b["nodes"], temperature_K=[temp]*len(b["nodes"]),
                         displacement_m=[shift.tolist() for _ in b["nodes"]])
-        if carry:
+        if carry and parents is None:
             from ._partition_memory import transfer
             memory = transfer(old,new,previous,added,key)
             if key in new:
@@ -153,7 +166,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
     history = []
     for step in edits:
         t = _number(step["time_s"])
-        if (set(step)-{"time_s","rebuilt","fill","solved","advance","energy"} or
+        if (set(step)-{"time_s","rebuilt","fill","solved","advance","energy","retreat"} or
                 previous is not None and t<=previous["time_s"]):
             raise ValueError("use ordered partition edit times and known keys")
         state = step.get("solved")
@@ -174,9 +187,30 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
                     and not all("memory" in v for group in state["fields"].values() for v in group.values())):
                 raise ValueError("missing solved memory")
             fields = state["fields"]
-        result = solve(reference,step["rebuilt"],fields=fields,fill=step["fill"],
+        if ("retreat" in step)==("rebuilt" in step):
+            raise ValueError("choose a rebuilt mesh or wear retreat")
+        if "retreat" in step:
+            from . import _partition_wear
+            retreat = _partition_wear.retreat(reference,step["retreat"],interval)
+            rebuilt = retreat["rebuilt"]
+        else:
+            rebuilt = step["rebuilt"]
+        energy = step.get("energy")
+        if energy=="follow":
+            if not interval or "skin_history" not in interval:
+                raise ValueError("follow energy requires a carried follower interval")
+            a = step["advance"]
+            skin = interval["skin_history"]
+            energy = dict(material=a["material"],relaxation_laws=a["follower"].get("relaxation_laws"),
+                **{k:skin[k] for k in ("base_velocity_m_s","rotations","previous_rotations",
+                                       "rotation_dt_s") if k in skin})
+        result = _solve(reference,rebuilt,fields=fields,fill=step["fill"],
                        capacity_J_m3K=capacity_J_m3K,reference_K=reference_K,
-                       points=points,coverage_rtol=coverage_rtol,energy=step.get("energy"))
+                       points=points,coverage_rtol=coverage_rtol,energy=energy,
+                       parents=retreat["parent_cells"] if "retreat" in step else None)
+        if "retreat" in step:
+            _partition_wear.audit(result,retreat)
+            result["retreat"] = retreat
         change = result["totals"]["before_J"]-previous["totals"]["after_J"] if previous is not None else 0.
         history.append(dict(result,time_s=t,intervening_J=change,
                             intervening_source=state["source"] if state is not None else None))
@@ -185,7 +219,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
             if "skin_history" in interval:
                 history[-1]["skin_history"] = interval.pop("skin_history")
         previous = history[-1]
-        reference,fields = step["rebuilt"],result["fields"]
+        reference,fields = rebuilt,result["fields"]
     totals = {k:fsum(row["totals"][k] for row in history)
               for k in ("removed_J","added_J","removed_m3","added_m3")}
     totals.update(before_J=history[0]["totals"]["before_J"],

@@ -9,7 +9,8 @@ from . import gmsh
 
 
 def _fan(poly):
-    if not poly:
+    poly = list(dict.fromkeys(poly))
+    if len(poly)<3:
         return
     i = poly.index(min(poly))
     p = poly[i:]+poly[:i]
@@ -91,7 +92,7 @@ def _write(spec,data,points,keep,faces,solid):
     spec["text"] = text
 
 
-def retreat(spec,data,groups,depth,requested):
+def layer(data,groups,depth,requested):
     if len(groups)!=1:
         raise ValueError("clip one named wear patch per body")
     name, = groups
@@ -100,19 +101,34 @@ def retreat(spec,data,groups,depth,requested):
     patch = np.asarray(data["faces"][name])
     keep = np.ones(len(x),bool)
     keep[patch] = False
-    if np.any(depth[~keep]<=0) or any(not keep[c].any() for c in cells):
-        raise ValueError("clip needs positive depths on patch and an interior layer")
+    if np.any(depth[~keep]<0) or any(not keep[c].any() for c in cells):
+        raise ValueError("clip needs nonnegative depths on patch and an interior layer")
     if any(not keep[tri].any() for k,rows in data["faces"].items() if k!=name for tri in rows):
         raise ValueError("other labelled surfaces cannot be consumed by the wear patch")
     pairs = sorted({(i,j) for c in cells for i,j in combinations(sorted(c),2) if keep[i]!=keep[j]})
-    edges = {p:k+len(x) for k,p in enumerate(pairs)}
+    # Treat the entire labelled patch as outside for connectivity. On a
+    # zero-depth edge the intersection IS the old patch vertex. Pulling
+    # after identification gives a common diagonal on shared faces.
+    edges = {}
+    active = []
+    for pair in pairs:
+        i,j = pair
+        site = j if keep[i] else i
+        if depth[site]:
+            edges[pair] = len(x)+len(active)
+            active.append(pair)
+        else:
+            edges[pair] = site
+    pairs = active
+    if not pairs:
+        raise ValueError("no interior connection to worn nodes")
     faces = {key:[tri for face in rows for tri in _fan(_clip(face,keep,edges))]
              for key,rows in data["faces"].items()}
     solid = []
     for j,pieces,cap in _topology(cells,keep,edges):
         solid.extend((j,c) for c in pieces)
         faces[name].extend(cap)
-    chips = np.array([c for _,parts,_ in _topology(cells,~keep,edges) for c in parts])
+    chips = np.array([c for _,parts,_ in _topology(cells,~keep,edges) for c in parts if len(set(c))==4])
     i,j = np.array([(b,a) if keep[a] else (a,b) for a,b in pairs]).T
     # A continuous scalar field throughout the first layer. Vertex normals
     # define the positive distance on the interior endpoints.
@@ -134,14 +150,24 @@ def retreat(spec,data,groups,depth,requested):
         tetra = points(scale)[chips]
         return np.abs(np.linalg.det(tetra[:,1:]-tetra[:,:1])).sum()/6
 
-    if volume(1.)==0:
-        return dict(resolved=False,swept_m3=0.)
+    if not chips.size or volume(1.)==0:
+        return None
     upper = 1.
     while volume(upper)<requested:
         upper *= 2
         if upper>1e8:
             raise ValueError("exhausted wear layer")
     scale = brentq(lambda s:volume(s)-requested,0.,upper)
-    _write(spec,data,points(scale),keep,faces,solid)
-    return dict(resolved=True,swept_m3=float(volume(scale)),scale=scale,
-                parent_cells=[k for k,_ in solid],cut_edges=[list(pair) for pair in pairs])
+    keep |= depth==0
+    report = dict(resolved=True,swept_m3=float(volume(scale)),scale=scale,
+                  parent_cells=[k for k,_ in solid],cut_edges=[list(pair) for pair in pairs])
+    return report,points(scale),keep,faces,solid
+
+
+def retreat(spec,data,groups,depth,requested):
+    result = layer(data,groups,depth,requested)
+    if result is None:
+        return dict(resolved=False,swept_m3=0.)
+    report,*geometry = result
+    _write(spec,data,*geometry)
+    return report

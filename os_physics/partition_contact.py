@@ -65,7 +65,7 @@ def _patches(mesh, skins, lookup, cells, x):
 def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
-         split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
+         supports=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
          max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     actual = registration(mesh, fixed=fixed, skins=skins, loads_N=loads_N,
                           cell_power_W=cell_power_W)
@@ -114,6 +114,12 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         fixed, mesh["frame"], loads_N=loads_N)
     applied = f.copy()
     dynamic = any("memory" in row for row in fields.values())
+    if supports is not None:
+        if (not dynamic or not isinstance(supports,dict)
+                or any(not isinstance(k,str) or not k.strip() or not d or any(type(i)!=int for i in d)
+                       for k,d in supports.items())
+                or sorted(i for d in supports.values() for i in d)!=sorted(fixed)):
+            raise ValueError("partition all fixed dynamic DOFs among named supports")
     if free.size and not dynamic:
         _sparse.factor(K[free][:, free], "restrain every disconnected part")
     rows,labels = _patches(mesh, skins, lookup, cells, x)
@@ -162,6 +168,9 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         previous_basis = frames(mesh,previous_rotations) if previous_rotations is not None else basis
         absolute = (base_velocity+world(previous_basis,velocity)
                     +world(basis-previous_basis,x+U)/(rotation_dt_s or dt))
+    initial_u = U if dynamic else _partition_skin.bonded(groups,fields,x,fixed)
+    initial_position = world(basis,x+initial_u)+prior if spin else x+prior+initial_u
+    initial_base = world(basis,x)+prior-x if spin else prior
     start_time = state["time_s"]
     for k, command in enumerate(translations_m):
         offset = _partition_skin.translate(mesh,command)
@@ -250,6 +259,10 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                             for sigma,(dofs,B,_,_,vol) in zip(stress,records))),
                         kinetic_change_J=kinetic(absolute)-kinetic(incoming),
                         backward_euler_J=kinetic(absolute-incoming))
+            if supports is not None:
+                work["supports"] = {name:dict(dofs=dofs,reaction_N=R[dofs].tolist(),
+                    travel_m=dx[dofs].tolist(),constraint_J=float(R[dofs] @ dx[dofs]))
+                    for name,dofs in supports.items()}
             if spin:
                 swept = local(basis,world(basis-old_basis,x+last)).ravel()
                 work["rotation_J"] = float(sum(vol*(sigma @ (B @ swept[dofs]))
@@ -259,11 +272,29 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             structure.update(work=work,velocity_m_s=velocity.tolist(),absolute_velocity_m_s=absolute.tolist(),
                              kinetic_J=kinetic(absolute),
                              momentum_Ns=(mass @ absolute).sum(axis=0).tolist())
+        if supports is not None:
+            ledger = {}
+            for sample in contact["samples"]:
+                if "slip_work_J" not in sample:
+                    continue
+                a,b = sample["source"],sample["target"]
+                share = search[a][b]["friction"]["heat_to_source"]
+                row = ledger.setdefault(a,{}).setdefault(b,
+                    dict(slip_J=0.,source_J=0.,target_J=0.,wear_m3=0.))
+                value = sample["slip_work_J"]
+                row["slip_J"] += value
+                row["source_J"] += value*share
+                row["target_J"] += value*(1-share)
+                row["wear_m3"] += sample.get("wear_m3",0.)
+            contact["pairs"] = ledger
         record = dict(
             elapsed_s=(k+1)*dt, iterations=iteration, residual_N=err, residual_W=flux,
             contact=contact, state=state, trace_nodes=ids.tolist(), temperature_K=T.tolist(),
             structure=structure, registration=actual)
 
+        if k==0:
+            record["initial"] = dict(current_m=initial_position.tolist(),
+                base_displacement_m=initial_base.tolist(),temperature_K=initial.tolist())
         if law:
             record["constitutive"] = response
         if transfer and k==0:
