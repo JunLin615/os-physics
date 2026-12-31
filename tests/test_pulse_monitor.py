@@ -28,3 +28,12 @@ class PulseMonitor(unittest.TestCase):
         angles = np.array([row["reading_rad"] for row in detector["samples"]])
         expected = np.average(np.tan(angles), axis=0, weights=[1]+[2]*9+[1])
         np.testing.assert_allclose(same["reading_rad"], np.arctan(expected), atol=1e-15)
+
+    def test_decision(self):
+        rows = examples.solve("workflow/pulse_design")["steps"]["compare"]["fields"]["rows"]
+        base, soft, tight = [r["values"] for r in rows]
+        self.assertGreater(soft["margin_rad"], 0.)
+        self.assertLess(base["margin_rad"], 0.)
+        self.assertGreater(soft["sampled_stress_Pa"], base["sampled_stress_Pa"])
+        self.assertGreater(tight["max_tension_N"], base["max_tension_N"])
+        self.assertEqual(tight["min_tension_N"], 0.)

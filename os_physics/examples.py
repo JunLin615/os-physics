@@ -45,6 +45,7 @@ def _entries():
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
     yield "workflow/scan_design", studies/"scan_design.json", "workflow", None
+    yield "workflow/pulse_design", studies/"pulse_design.json", "workflow", None
     yield "workflow/pulse_monitor", studies/"pulse_monitor.json", "workflow", None
     yield "workflow/absorbing_scan", studies/"absorption.json", "workflow", None
     yield "workflow/tracked_scan", studies/"retrace.json", "workflow", None
@@ -77,6 +78,11 @@ def _lookup(name):
                 design = load("workflow/contact_scan")
                 design["steps"][1]["case"]["criteria"] = dict(limit_rad=2.5e-6)
                 data = dict(source="Synthetic mount and contact sensitivities",
+                            inputs=dict(design=design), steps=[data])
+            if key == "workflow/pulse_design":
+                design = load("workflow/pulse_monitor")
+                design["steps"][1]["case"]["criteria"] = dict(limit_rad=16e-6)
+                data = dict(source="Synthetic mount and pulse sensitivity",
                             inputs=dict(design=design), steps=[data])
             if key == "workflow/pulse_monitor":
                 job = load("workflow/absorbing_scan")

@@ -57,3 +57,21 @@ class SpotExposure(unittest.TestCase):
             self.case["exposures"][0]["near_s"] = window
             with self.assertRaisesRegex(ValueError, "interval"):
                 solve(self.case)
+
+    def test_incomplete_error(self):
+        self.case["spot"]["far"]["minimum_A"] = .0018
+        report = solve(self.case)["exposure_summary"]
+        self.assertEqual(report["missed_indices"], [0])
+        self.assertGreater(report["detected_peak_rad"], 0)
+        self.assertIsNone(report["complete_peak_rad"])
+        self.assertIsNone(report["margin_rad"])
+        self.assertFalse(report["within"])
+
+    def test_target(self):
+        self.case["criteria"].update(target_rad=[.001, .002], limit_rad=.003)
+        result = solve(self.case)
+        report = result["exposure_summary"]
+        self.assertEqual(report["outside_indices"], [0])
+        peak = np.hypot(np.arctan(1/350)+.001, .002)
+        self.assertAlmostEqual(report["complete_peak_rad"], peak)
+        self.assertAlmostEqual(report["margin_rad"], .003-peak)
