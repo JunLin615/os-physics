@@ -112,6 +112,10 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             raise ValueError("front_levels requires a nonnegative integer, front and split")
         if carry and skin_history is not None:
             raise ValueError("seed front_levels only on a fresh history")
+    inherited_levels = (skin_history.get("front_levels",0)
+                        if carry and skin_history is not None else 0)
+    if type(inherited_levels) is not int or inherited_levels<0 or (inherited_levels and not split):
+        raise ValueError("invalid carried front_levels")
     if type(release_heat) is not bool:
         raise ValueError("release_heat must be boolean")
     if joint is not None:
@@ -471,6 +475,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         if carry and k==count-1:
             record["skin_history"] = _partition_skin.snapshot(
                 rows,labels,ids,x,current,pairs,poses,speed,state,identities)
+            if inherited_levels or front_levels:
+                record["skin_history"]["front_levels"] = inherited_levels or front_levels
             if spin:
                 record["skin_history"].update(rotations=orientation,previous_rotations=old_orientation,
                                               rotation_dt_s=dt)
