@@ -311,3 +311,21 @@ class TravelPath(unittest.TestCase):
             self.assertEqual(dose["unmapped_s"],0.)
             self.assertAlmostEqual(dose["heat_down_J_m2"],20+.02*p)
             self.assertAlmostEqual(dose["pressed_heat_down_J_m2"],2020 if p else 0.)
+
+    def test_site_sliding(self):
+        job = crossing()
+        job.update(residence_sites_m={"cap":[[.025,.02]]},friction_heat_to_faces=[0.,.25])
+        for enabled in (True,False):
+            if not enabled:
+                job.pop("friction_heat_to_faces")
+            dose = layer_contact.solve(**job)["residence"]["cap"][0]["dose"]
+            # First mapped region relaxes, then 27.5 mm travel at 20 kPa.
+            slip = .0275-2e4/1e11
+            self.assertAlmostEqual(dose["slip_m"],slip)
+            self.assertAlmostEqual(dose["slip_work_J_m2"],2e4*slip)
+            self.assertAlmostEqual(dose["upper_friction_J_m2"],.25*2e4*slip*enabled)
+            self.assertAlmostEqual(dose["lower_friction_J_m2"],.75*2e4*slip*enabled)
+            last = dose["samples"][-1]
+            self.assertEqual(last["state"],"slip")
+            self.assertAlmostEqual(last["shear_Pa"][0],-2e4)
+            self.assertAlmostEqual(last["cumulative_slip_work_J_m2"],dose["slip_work_J_m2"])
