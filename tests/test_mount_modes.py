@@ -96,3 +96,38 @@ class MountModes(unittest.TestCase):
         self.job["vibration"]["harmonic"] = dict(drive_Hz=[50], mass_per_s=-1)
         with self.assertRaisesRegex(ValueError, "mass_per_s"):
             self.solve()
+
+    def test_transient_first_step(self):
+        dt = 1e-6
+        self.job["vibration"]["transient"] = dict(times_s=[0, dt], mass_per_s=0,
+            loads=[[], self.job["stages"][1]["loads"]])
+        report = self.solve()
+        first = report["transient"][1]
+        self.assertFalse(first["changed_samples"])
+        # For a ramp starting at zero, Newmark's first modal displacement
+        # is q = f_end / (omega^2 + 4/dt^2).
+        phi = np.asarray(report["mass_normalized_modes"]).reshape(48, 48)
+        omega = 2*np.pi*np.asarray(report["frequency_Hz"])
+        expected = phi.T @ ((phi @ np.ravel(first["loads_N"]))/(omega**2+4/dt**2))
+        np.testing.assert_allclose(np.ravel(first["relative_m"]), expected, atol=1e-19)
+
+    def test_transient_switches(self):
+        data = examples.solve("analysis/mount_modes")
+        rows = data["vibration"]["transient"]
+        self.assertTrue(any("open" in r["state"] for r in rows))
+        self.assertEqual([r["tie_tension_N"][0] > 0 for r in rows if r["changed_ties"]],
+                         [False, True])
+        cells = np.asarray(data["case"]["structure"]["tetrahedra"])
+        for row in rows:
+            inertia = .0054*np.asarray(row["absolute_accel_m_s2"])[cells].mean(axis=(0,1))
+            total = sum(np.sum(row[k], axis=0) for k in
+                        ("loads_N", "reaction_N", "foundation_N", "drag_N"))
+            np.testing.assert_allclose(inertia, total, atol=1e-10)
+
+    def test_transient_at_switch(self):
+        self.job["stages"] = [{}]
+        self.job["vibration"] = dict(stage=0, transient=dict(times_s=[0, 1e-6],
+            mass_per_s=0, base_m_s2=[[0,0,0],[1,0,0]]))
+        report = self.solve()
+        self.assertFalse(report["linearizable"])
+        self.assertLess(report["transient"][1]["max_free_residual_N"], 1e-8)
