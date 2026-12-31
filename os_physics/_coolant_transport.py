@@ -63,7 +63,10 @@ class Transport:
         # Rebuild the shared nodal capacity before changing any junction pressure.
         records = [None if job is None else next(job) for job in self.jobs]
         if tanks is not None:
-            budget["tanks"] = tanks.collect(records, budget["thermal"]["coolant_J"])
+            if tanks.phases is None:
+                budget["tanks"] = tanks.collect(records, budget["thermal"]["coolant_J"])
+            else:
+                tanks.phases.collect(records, budget)
             self.junction = tanks.compliance()
             for i, state in enumerate(records):
                 state["mixture"].update(tanks.reference(i, budget["temperature_K"]))
