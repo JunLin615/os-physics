@@ -232,3 +232,101 @@ class ReturnTank(unittest.TestCase):
         tank["area_m2"] = 1e-4
         with self.assertRaisesRegex(ValueError, "exhausted at step 0"):
             self.run_loop()
+
+    def columns(self):
+        self.branches = self.branches[:1]
+        self.laws = self.laws[:1]
+        self.branches[0].pop("pump")
+        self.ports["split"] = dict(pressure_Pa=[0., 200., 0., 0.])
+        self.specs = {name: dict(area_m2=1e-4, gravity_m_s2=10.,
+                                 density=dict(temperature_K=[280., 320.], kg_m3=[1000., 1000.]),
+                                 initial_K=t, capacity_J_K=c)
+                      for name, t, c in (("tank", 310., 4.), ("split", 295., 2.))}
+
+    def test_equalization_and_surface_pressure_reversal(self):
+        self.columns()
+        result = self.run_loop()
+        a, b = 2e-6, 1e-6
+        for j, q in enumerate(result["hydraulic"]["flow_m3_s"][0]):
+            # Each tank adds dt*rho*g/A = 1e8 Pa s/m³ in backward Euler.
+            head = self.ports["split"]["pressure_Pa"][j]
+            self.assertAlmostEqual(q, ((a-b)*1e8-head)/1.2e9, places=18)
+            a, b = a-q, b+q
+            for name, v, surface in (("tank", a, 0.), ("split", b, head)):
+                r = result["return_tanks"][name][j]
+                self.assertAlmostEqual(r["layer_m3"][0], v, places=18)
+                self.assertAlmostEqual(r["hydrostatic_Pa"], 1e8*v)
+                self.assertAlmostEqual(result["hydraulic"]["pressure_Pa"][name][j],
+                                       surface+r["hydrostatic_Pa"])
+                self.assertAlmostEqual(r["imbalance_J"], 0.)
+            feed = result["return_tanks"]["tank" if q > 0 else "split"][j]
+            stream = result["layer"]["summary"][j]["coolant_streams"][0]
+            self.assertAlmostEqual(stream["inlet_K"], feed["supply_K"])
+
+    def test_spill_then_reverse_inertial(self):
+        self.columns()
+        self.specs["split"]["overflow_m"] = .0105
+        self.branches[0].update(inertance_Pa_s2_m3=1e8,
+                                pump=dict(head_Pa=0., curve_Pa_s2_m6=1e15))
+        result = self.run_loop()
+        json.dumps(result["return_tanks"], allow_nan=False)
+        prev = 0.
+        total = 3e-6
+        for j, q in enumerate(result["hydraulic"]["flow_m3_s"][0]):
+            a, b = [result["return_tanks"][n][j] for n in ("tank", "split")]
+            if not j:
+                self.assertAlmostEqual(b["level_m"], .0105)
+                self.assertGreater(b["overflow_m3"], 0.)
+                self.assertAlmostEqual(b["overflow_m3"], q-5e-8, places=18)
+            if j == 1:
+                self.assertLess(q, 0.)
+                self.assertLess(b["level_m"], .0105)
+                self.assertEqual(b["overflow_m3"], 0.)
+            total -= b["overflow_m3"]
+            self.assertAlmostEqual(a["layer_m3"][0]+b["layer_m3"][0], total, places=18)
+            head = self.ports["split"]["pressure_Pa"][j]
+            self.assertAlmostEqual(a["hydrostatic_Pa"]-b["hydrostatic_Pa"]-head,
+                                   1e9*q+1e8*(q-prev)+1e15*abs(q)*q)
+            self.assertAlmostEqual(b["overflow_out_J"], 2e6*b["overflow_m3"]*b["supply_K"])
+            stream = result["layer"]["summary"][j]["coolant_streams"][0]
+            self.assertAlmostEqual(a["storage_J"]+b["storage_J"]+b["overflow_out_J"],
+                                   stream["heat_out_W"])
+            prev = q
+
+    def test_density_inversion_and_top_spill(self):
+        self.branches[0]["pump"]["head_Pa"] = 0.
+        self.specs["tank"] = dict(
+            area_m2=1e-4, overflow_m=.015, buoyancy=True,
+            density=dict(temperature_K=[280., 300., 320.], kg_m3=[980., 1000., 960.]),
+            layers=[dict(initial_K=t, capacity_J_K=1.) for t in (290., 300., 310.)],
+            makeup=dict(flow_m3_s=5e-7, inlet_layer=2, temperature_K=314., bleed_m3_s=0.))
+        r = self.run_loop()["return_tanks"]["tank"][0]
+        self.assertEqual(r["layer_K"], [295., 295., 312.])
+        self.assertEqual(r["density_kg_m3"], [995., 995., 976.])
+        self.assertAlmostEqual(r["overflow_out_J"], 312.)
+        self.assertAlmostEqual(r["storage_J"], 2.)
+        self.assertAlmostEqual(r["imbalance_J"], 0.)
+
+    def test_layer_column_and_inputs(self):
+        self.columns()
+        store = self.specs["tank"]
+        store.pop("initial_K")
+        store.pop("capacity_J_K")
+        store.update(layers=[dict(initial_K=t, capacity_J_K=2.) for t in (288., 309.)],
+                     density=dict(temperature_K=[280., 320.], kg_m3=[1100., 900.]))
+        for r in self.run_loop()["return_tanks"]["tank"]:
+            x, y = r["layer_K"]
+            top = r["layer_m3"][1]
+            self.assertAlmostEqual(r["hydrostatic_Pa"],
+                                   1e5*((2500.-5*x)*1e-6+(2500.-5*y)*top))
+            self.assertAlmostEqual(r["imbalance_J"], 0.)
+        store["overflow_m"] = .005
+        with self.assertRaisesRegex(ValueError, "overflow_m"):
+            self.run_loop()
+        store.pop("overflow_m")
+        store["density"]["temperature_K"] = [295., 320.]
+        with self.assertRaisesRegex(ValueError, "outside density"):
+            self.run_loop()
+        store.pop("density")
+        with self.assertRaisesRegex(ValueError, "give tank density"):
+            self.run_loop()

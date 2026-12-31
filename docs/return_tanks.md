@@ -177,16 +177,16 @@ Give constant horizontal `area_m2` to enable independent nonnegative
 Use liquid capacities only, with initial volume C/cv. The last layer stores
 all net inflow, including in a single mixed tank. Read `layer_m3`,
 `level_m` from the bottom and `bleed_m3` each step. The model rejects
-top layer exhaustion. There is no overflow, pressure head feedback or
-change in bath conductance. Circulating branches still balance at the node.
+top layer exhaustion. By default overflow and pressure head feedback are off.
+Bath conductance stays constant. Circulating branches still balance at the node.
 Using 0 K as energy reference, storage is Δ(cv V T) and makeup gain is
 cv (V_in T_in − V_bleed T_bleed), in J.
 
 给定恒定水平截面积 `area_m2` 后可独立指定非负排量 `makeup.bleed_m3_s`，
 与补液共用时钟，默认等量。各层热容只含液体，初始体积为 C/cv，顶层承担全部
 净流入，单层混合箱也适用。每步读各层体积 `layer_m3`、距底液位 `level_m`
-及排出量 `bleed_m3`。顶层排空时报错。未模拟溢流、液位压头反馈或冷浴热导
-变化，节点循环支路仍流量平衡。以 0 K 为参考，储热为 Δ(cv V T)，补排净输入
+及排出量 `bleed_m3`。顶层排空时报错。溢流和液位压头反馈默认关闭，冷浴热导不变，
+节点循环支路仍流量平衡。以 0 K 为参考，储热为 Δ(cv V T)，补排净输入
 为 cv (补液量 × 补液温度 − 排液量 × 排液温度)，单位均为 J。
 
 For liquids whose density decreases with temperature, order layers bottom
@@ -195,9 +195,82 @@ Each implicit step pools hotter lower neighbours with cooler upper ones,
 sums their balances and re-solves until stable. Pools reset each step.
 `buoyancy_J` reports additional upward heat per interface at the target
 solution (5 and 2 J on filling above). This closure resolves neither
-mixing time nor jets. Density affects only the stability criterion.
+mixing time nor jets. Here density affects only the stability criterion.
 
 若密度随温度升高而下降，按自下而上顺序给层，并设 `buoyancy=True`。
 每个隐式步把下热上冷的相邻层合并，合计热账后重解至稳定。下一步重新分层判断。
 `buoyancy_J` 为目标解各界面额外向上传热量，上例补液时为 5、2 J。假定瞬间
-调整，未解析混合时间或射流，密度仅用于稳定性判定。
+调整，未解析混合时间或射流，此例中密度仅用于稳定性判定。
+
+## Finite pressure boundaries and overflow / 有限液量压力边界与溢流
+
+Use the first example's job, first branch and first resistance law. Two
+synthetic columns initially stand at 20 and 10 mm. Pressurizing the
+second surface reverses the flow. Its overflow at 10.5 mm limits the
+first rise. The base pressure difference in step one is
+100 − 5 − 1e8 q Pa, giving q = 95/1.1e9 m³/s. Of this first second's
+transfer, 5e−8 m³ stays and the rest spills.
+
+沿用首例工况、第一支路和第一条阻力律。两合成液柱起始高 20 和 10 mm。
+第二箱液面加压后换向，溢流口将首步液位限制在 10.5 mm。首步底部压差为
+100 − 5 − 1e8 q Pa，所以 q = 95/1.1e9 m³/s。第一秒流入量中
+5e−8 m³ 留在箱中，余量溢出。
+
+```python
+link = branches[0].copy()
+link.pop("pump")
+ports = dict(tank=dict(pressure_Pa=0.), split=dict(pressure_Pa=[0., 200., 0., 0.]))
+tanks = {name: dict(area_m2=1e-4, gravity_m_s2=10.,
+                    density=dict(temperature_K=[280., 320.], kg_m3=[1000., 1000.]),
+                    initial_K=t, capacity_J_K=c)
+         for name, t, c in (("tank", 310., 4.), ("split", 295., 2.))}
+tanks["split"]["overflow_m"] = .0105
+run = hydraulic.couple(job, ports, [link], 2e6, laws[:1],
+                       return_tanks=tanks, tolerance_K=1e-9)
+for j, q in enumerate(run["hydraulic"]["flow_m3_s"][0]):
+    a, b = [run["return_tanks"][n][j] for n in ("tank", "split")]
+    channel = run["layer"]["summary"][j]["coolant_streams"][0]
+    print(q, b["level_m"], b["overflow_m3"],
+          channel["heat_out_W"]*1. - a["storage_J"] - b["storage_J"] - b["overflow_out_J"])
+```
+
+Set positive `gravity_m_s2`, `area_m2` and `density` on each hydrostatic
+tank and give a pressure-only port at its node. The imposed pressure acts
+at the surface. Reported port pressure includes `hydrostatic_Pa` =
+g Σ ρᵢ Vᵢ / A. Use a common base elevation. Thermal return and draw layers
+represent internal routing at a single bottom manifold. Other reservoirs
+may have prescribed pressure and temperature. Omit any extra gauge in this
+component. A single tank alone in a balanced loop changes the pressure
+reference without driving circulation.
+
+每个静压箱给正值 `gravity_m_s2`、`area_m2` 和密度表 `density`，
+并在该节点设置仅给压力的端口。给定值作用于液面，输出端口压力包含
+`hydrostatic_Pa` = g Σ ρᵢ Vᵢ / A。箱底等高，回流和供液层代表单一
+底部总管内的热流分配。其他储液边界可指定压力和温度。本连通分量不再另加
+参考压力点。单箱平衡回路只改变压力基准，不能单靠液位驱动循环。
+
+At each thermal iteration solve end-of-step volume and branch flows together,
+including inertia and pump curves. Positive `net_supply_m3_s` drains the
+tank. `return_gain_J` includes incoming minus outgoing channel enthalpy
+at the actual unequal rates. Optional `overflow_m` works with any level
+model, even without gravity. It removes excess volume at the implicit top
+temperature. Subtract `overflow_out_J` separately from the heat balance.
+The rim is an ideal limit with no discharge delay or substep onset search.
+
+每次热迭代联立求步末体积与支路流量，计入惯性和泵曲线。
+`net_supply_m3_s` 正值为流出，`return_gain_J` 按实际不等流量计
+流道回流焓减供液焓。任何液位模型都可设 `overflow_m`，超量按步末
+顶层温度溢出，热账另扣 `overflow_out_J`。溢流口为理想限高，无流出
+延迟，未在步内搜索首次溢流时刻。
+
+Use positive piecewise-linear density samples in kg/m³ covering all layer
+temperatures, including intermediate iterates. With `buoyancy=True` mix
+when density increases upward, even for a nonmonotonic table. The density
+law affects stability and pressure only. Volume and volumetric heat capacity
+are conserved under mixing. There is no thermal dilation or gravitational
+work term in the thermal ledger.
+
+正密度表按温度分段线性插值，单位 kg/m³，须覆盖各层及迭代温度。
+启用 `buoyancy=True` 后若密度向上增加即混合，可用非单调表。
+密度律只影响稳定判定和静压。混合保持体积及体积热容，不计液体热膨胀，
+热账不含重力功。

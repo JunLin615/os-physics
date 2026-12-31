@@ -34,10 +34,52 @@ def _operating_point(incidence, pressure, k, resistance, head, curve):
     raise RuntimeError("hydraulic operating point unresolved")
 
 
-def _transient(incidence, relative, resistance, heads, curves, inertia, steps, initial):
+def _storage_point(incidence, p, k, slope, driving, curves, columns, top, j, dt):
+    """Implicit pressure-volume law with one-sided overflow at each rim."""
+    ids = np.array(list(columns))
+    unloaded, resistance, rim = np.array([
+        tank.column(j, dt, top[i]) for i, tank in columns.items()]).T
+    surface = p[ids].copy()
+    # Start at prescribed rim pressure. Releasing a negative spill can
+    # only lower other pressures and hence cannot restore a released spill.
+    capped = np.isfinite(rim)
+    while True:
+        p[ids[capped]] = surface[capped]+rim[capped]
+        floating = ids[~capped]
+        free = np.r_[floating, k:len(p)]
+        p[free] = 0.
+        # Each floating tank is equivalent to a branch from its base
+        # to a prescribed pressure with R = dt * rho_top * g / area.
+        extra = np.eye(len(free), len(floating))
+        matrix = np.column_stack((incidence[free], extra))
+        drive = np.r_[incidence.T @ p + driving, -(surface+unloaded)[~capped]]
+        r = np.r_[slope, resistance[~capped]]
+        trial = np.linalg.solve((matrix/r) @ matrix.T, -matrix @ (drive/r))
+        if curves.any():
+            q = _operating_point(matrix, trial, 0, r, drive, np.r_[curves, np.zeros(len(floating))])
+        else:
+            q = (matrix.T @ trial + drive)/r
+        q = q[:len(slope)]
+        p[free] = trial
+        net = incidence[ids] @ q
+        release = capped & (unloaded-resistance*net < rim)
+        if not release.any():
+            break
+        capped[release] = False
+    for i, rate in zip(ids, net):
+        tank = columns[i]
+        top[i] = min((tank.limit-tank.capacity[:-1].sum())/tank.cv,
+                     top[i]+dt*(tank.flow[j]-tank.drain[j]-rate))
+        if top[i] <= 0:
+            raise ValueError(f"tank top layer exhausted at step {j}, reduce net withdrawal")
+    return q
+
+
+def _transient(incidence, relative, resistance, heads, curves, inertia, steps, initial, columns):
     """Backward Euler on branch flow with simultaneous junction continuity."""
     k = len(relative)
     free = incidence[k:]
+    top = {i: tank.capacity[-1]/tank.cv for i, tank in columns.items()}
     previous = np.zeros(len(resistance))
     if initial is not None:
         if (not isinstance(initial, list) or len(initial) != len(resistance)
@@ -57,12 +99,15 @@ def _transient(incidence, relative, resistance, heads, curves, inertia, steps, i
         slope = resistance[:,j]+extra
         driving = heads[:, j]+extra*previous
         p = pressure[:, j]
-        source = incidence[:k].T @ p[:k]+driving
-        p[k:] = np.linalg.solve((free/slope) @ free.T, -free @ (source/slope))
-        if curves.any():
-            q = _operating_point(incidence, p, k, slope, driving, curves)
+        if columns:
+            q = _storage_point(incidence, p, k, slope, driving, curves, columns, top, j, dt)
         else:
-            q = (incidence.T @ p + driving)/slope
+            source = incidence[:k].T @ p[:k]+driving
+            p[k:] = np.linalg.solve((free/slope) @ free.T, -free @ (source/slope))
+            if curves.any():
+                q = _operating_point(incidence, p, k, slope, driving, curves)
+            else:
+                q = (incidence.T @ p + driving)/slope
         flow[:, j] = q
         drop[:, j] = extra*(q-previous)
         change[:, j] = .5*inertia*(q-previous)*(q+previous)
@@ -83,6 +128,10 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
     For inertance_Pa_s2_m3 give intervals and a scalar or interval list dt_s.
     Initial flows default to rest. Return end-of-step flows and kinetic energies.
     """
+    return _solve(ports, branches, heat_capacity_J_m3K, intervals, dt_s, initial_flow_m3_s, {})
+
+
+def _solve(ports, branches, heat_capacity_J_m3K, intervals, dt_s, initial_flow_m3_s, columns):
     if intervals is not None and (type(intervals) is not int or intervals <= 0):
         raise ValueError("give a positive transient interval count")
     if not ports or not branches:
@@ -141,14 +190,15 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
     if set(labels)-refs.keys():
         raise ValueError("connect each hydraulic component to a pressure port")
     for i, name in enumerate(ports):
-        if name not in temperatures and np.count_nonzero(labels[:k] == labels[i]) != 1:
+        if i not in columns and name not in temperatures and np.count_nonzero(labels[:k] == labels[i]) != 1:
             raise ValueError("use a single gauge port in a closed component")
     datum = fixed[[refs[label] for label in labels]]
     relative = fixed-datum[:k]
     heads = np.asarray(heads)
     curves = np.asarray(curves)
     diagnostics = {}
-    if not any(inertia) and dt_s is None and initial_flow_m3_s is None and np.all(resistance == resistance[:,:1]):
+    if (not columns and not any(inertia) and dt_s is None and initial_flow_m3_s is None
+            and np.all(resistance == resistance[:,:1])):
         # Retain the multiple-RHS solve for the common constant-resistance case.
         fixed_r = resistance[:,0]
         try:
@@ -163,7 +213,9 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
                 flow[:, j] = _operating_point(incidence, pressure[:, j], k, fixed_r,
                                               heads[:, j], curves)
     else:
-        if any(inertia):
+        if columns and initial_flow_m3_s is not None and not any(inertia):
+            raise ValueError("give positive branch inertance_Pa_s2_m3 to use flow history")
+        if any(inertia) or columns:
             if intervals is None or dt_s is None:
                 raise ValueError("give intervals and dt_s for fluid inertia")
             steps = _schedule(dt_s, intervals, "dt_s")
@@ -172,7 +224,7 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
                 raise ValueError("give positive branch inertance_Pa_s2_m3 to use flow history")
             steps = np.ones(n)
         pressure, flow, diagnostics = _transient(incidence, relative, resistance, heads, curves,
-                                                  np.asarray(inertia), steps, initial_flow_m3_s)
+                                                  np.asarray(inertia), steps, initial_flow_m3_s, columns)
         if not any(inertia):
             diagnostics = {}
     pump_rise = heads - curves[:, None]*flow*abs(flow)
@@ -228,7 +280,7 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
                 pump_rise_Pa=[pack(h.tolist()) for h in pump_rise],
                 pump_power_W=[pack(w.tolist()) for w in pump_rise*flow],
                 net_supply_m3_s={name: pack(q.tolist()) for name, q in zip(ports, incidence[:k] @ flow)
-                                 if name in temperatures},
+                                 if name in temperatures or index[name] in columns},
                 coolant_streams=streams, **diagnostics)
 
 
@@ -284,8 +336,7 @@ def _tanks(specs, ports, branches, heat_capacity, commands, count):
         raise ValueError("give return_tanks keyed by closed circuit node")
     if not specs:
         return {}
-    # Pressure references and thermal storage are independent. solve() still
-    # enforces one gauge and no external reservoirs per closed component.
+    # A hydrostatic tank replaces a gauge with a finite pressure boundary.
     neighbors = {}
     for branch in branches:
         a, b = branch["a"], branch["b"]
@@ -300,16 +351,17 @@ def _tanks(specs, ports, branches, heat_capacity, commands, count):
                 closed.add(node)
     tanks = {}
     for name, spec in specs.items():
-        if name not in closed:
-            raise ValueError("connect each tank to a branch node in a closed gauge circuit")
+        if name not in closed or "temperature_K" in ports.get(name, {}):
+            raise ValueError("connect each tank to a closed gauge or hydrostatic circuit without fixing its temperature")
         cv = _schedule(heat_capacity, None, "heat_capacity_J_m3K")[0]
         tanks[name] = Tank(spec, cv, commands, count)
+        if tanks[name].gravity is not None and name not in ports:
+            raise ValueError("give a pressure-only surface port for each hydrostatic tank")
     return tanks
 
 
 def _feed_tanks(tanks, streams):
-    # Break the thermal loop at each tank. Keep the hydraulic gauge and
-    # its closed-component continuity constraint in solve().
+    # Break the thermal loop at each tank after solving the pressure network.
     for stream in streams:
         for side, node in enumerate(stream["junctions"]):
             if node in tanks:
@@ -327,7 +379,8 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
 
     Optional return_tanks maps closed-circuit node names to mixed or
     layered stores with optional makeup, bleed, level and buoyancy mixing.
-    Several tanks can share one circuit and its single pressure gauge.
+    Use a single gauge for a balanced loop, or pressure-only surface
+    ports for tanks with gravity_m_s2, area_m2 and tabulated density.
     """
     from . import layer_contact
 
@@ -346,9 +399,9 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
     commands = timing.get("command_index", np.arange(len(dt)))
     tanks = _tanks({} if return_tanks is None else return_tanks, ports, branches,
                    heat_capacity_J_m3K, commands, len(flow_times_s)-1 if timing else len(dt))
-    settings = dict(intervals=len(dt),initial_flow_m3_s=initial_flow_m3_s)
-    if any(branch.get("inertance_Pa_s2_m3") for branch in branches):
-        settings["dt_s"] = dt.tolist()
+    columns = {i: tanks[name] for i, name in enumerate(ports)
+               if name in tanks and tanks[name].gravity is not None}
+    timed = bool(columns) or any(branch.get("inertance_Pa_s2_m3") for branch in branches)
     guess, tables = [], []
     for branch, law in zip(branches, laws):
         segmented = "segment_resistance_Pa_s_m3" in law
@@ -395,7 +448,8 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
             if efficiency is not None:
                 reading = g[0 if sensor is None else sensor+1]
                 branch["pump"]["drive_efficiency"] = np.interp(reading, t, efficiency).tolist()
-        net = solve(ports, network, heat_capacity_J_m3K, **settings)
+        net = _solve(ports, network, heat_capacity_J_m3K, len(dt),
+                     dt.tolist() if timed else None, initial_flow_m3_s, columns)
         _feed_tanks(tanks, net["coolant_streams"])
         job = dict(layer, thermal=dict(layer["thermal"], coolant_streams=net["coolant_streams"]))
         wall = layer_contact.solve(**job)
