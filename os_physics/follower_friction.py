@@ -4,7 +4,9 @@ import numpy as np
 from .overlap import TRIANGLE_RULE
 
 
-def check(kt_Pa_m, mu, heat_to_source, reentry_rate_per_s=None):
+def check(kt_Pa_m, mu, heat_to_source, reentry_rate_per_s=None, wear_m3_J=None):
+    if wear_m3_J is not None and not 0 <= wear_m3_J < np.inf:
+        raise ValueError("require finite nonnegative wear_m3_J")
     if (not 0 < kt_Pa_m < np.inf or not 0 <= mu < np.inf or not 0 <= heat_to_source <= 1
             or reentry_rate_per_s is not None and not 0 <= reentry_rate_per_s < np.inf):
         raise ValueError("require positive kt, nonnegative mu and rate, heat fraction in [0,1]")
@@ -65,6 +67,12 @@ def apply(skins, search, samples, state, dt):
     """Apply a trial step. Never advance history on a nonlinear correction."""
     end = state["time_s"] + dt
     previous = {tuple(key): value for key, value in state["anchors"]}
+    # Independent of spring lifetime. Track extensive work and source volume
+    # even on a site that later leaves the partner or changes to another.
+    wear = {tuple(k): list(v) for k, v in state.get("wear", [])}
+    tracking = "wear" in state or any(
+        law.get("friction", {}).get("wear_m3_J") is not None
+        for pairs in search.values() for law in pairs.values())
     anchors = []
     work = 0.
     for skin in skins.values():
@@ -83,6 +91,12 @@ def apply(skins, search, samples, state, dt):
         anchors.append([key, memory])
         s["force_N"] = (s["force_N"] + force).tolist()
         work += energy
+        if tracking:
+            lost = energy*(law.get("wear_m3_J") or 0.)
+            s["wear_m3"] = lost
+            row = wear.setdefault(tuple(key), [0., 0.])
+            row[0] += energy
+            row[1] += lost
         j = s["target_face"]
         share = energy*law["heat_to_source"]
         for skin, face, shape, reaction, heat in (
@@ -97,4 +111,7 @@ def apply(skins, search, samples, state, dt):
         uv = force @ right["dual"][j]
         correction = s["gap_m"]*np.r_[-uv.sum(), uv]
         right["forces"][right["rows"][j]] += correction[:, None]*right["n"][j]
-    return dict(anchors=anchors, cumulative_slip_J=state["cumulative_slip_J"] + work), work
+    result = dict(anchors=anchors, cumulative_slip_J=state["cumulative_slip_J"] + work)
+    if tracking:
+        result["wear"] = [[list(k), v] for k, v in sorted(wear.items())]
+    return result, work
