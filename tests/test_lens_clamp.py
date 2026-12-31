@@ -410,3 +410,29 @@ class Lens(unittest.TestCase):
         seat["sleeve"]["moves_m"] = []
         with self.assertRaisesRegex(ValueError, "sleeve"):
             solve(job)
+
+    def test_reflected_plate_and_power(self):
+        case = examples.load("lens_clamp")
+        case.pop("stress_optic")
+        case.update(order=1, curvature_per_m=[0.,0.], pad_forces_N=0,
+                    gravity_m_s2=[0.,0.,0.], refraction=dict(
+                        source="synthetic", index=1.5, reflections=True,
+                        origins_m=[[.002,.001,-.001]]*2, directions=[[0,0,1],[.75,0,1]]))
+        normal, oblique = solve(case)["refraction"]["displaced"]
+        r1, r2 = [h["reflection"] for h in normal["hits"]]
+        np.testing.assert_allclose(r1["real"], np.diag([-.2,-.2,0]), atol=1e-12)
+        self.assertAlmostEqual(r2["unpolarized_fraction"], .96*.04)
+        np.testing.assert_allclose(oblique["hits"][0]["reflection"]["direction"],
+                                   [.6,0,-.8], atol=1e-12)
+        for row in (normal, oblique):
+            paths = [h["reflection"] for h in row["hits"]]+[row["transmission"]]
+            self.assertAlmostEqual(sum(r["unpolarized_fraction"] for r in paths), 1.)
+
+    def test_total_internal_reflection(self):
+        from os_physics._lens_trace import _reflect
+        ray = np.array([.8,0,.6])
+        reflected, op = _reflect(ray, np.array([0.,0.,1.]), 1.5)
+        y = np.array([0.,1.,0.])
+        self.assertAlmostEqual((op @ y)[1], (.9-1j*np.sqrt(.44))/(.9+1j*np.sqrt(.44)))
+        np.testing.assert_allclose(op.conj().T @ op, np.eye(3)-np.outer(ray,ray), atol=1e-12)
+        np.testing.assert_allclose(reflected @ op, 0., atol=1e-12)

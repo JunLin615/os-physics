@@ -56,6 +56,27 @@ def _fresnel(incoming, outgoing, normal, ratio):
             tp*np.outer(np.cross(outgoing, s), np.cross(incoming, s)))
 
 
+def _reflect(incoming, normal, ratio):
+    """Specular direction and complex electric field for a lossless dielectric."""
+    reflected = incoming-2*(incoming @ normal)*normal
+    s = np.cross(incoming, normal)
+    norm = np.linalg.norm(s)
+    s = s/norm if norm > 1e-12 else _basis(incoming)[:, 0]
+    a = abs(incoming @ normal)
+    # Positive imaginary transmitted cosine gives evanescent decay under TIR.
+    b = np.sqrt(complex(1-(ratio*norm)**2))
+    rs = (ratio*a-b)/(ratio*a+b)
+    rp = (a-ratio*b)/(a+ratio*b)
+    matrix = (rs*np.outer(s, s) +
+              rp*np.outer(np.cross(reflected, s), np.cross(incoming, s)))
+    return reflected, matrix
+
+
+def _response(operator, launch):
+    return dict(real=operator.real.tolist(), imag=operator.imag.tolist(),
+                unpolarized_fraction=float(np.linalg.norm(operator @ _basis(launch))**2/2))
+
+
 def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
           max_difference_Pa, dn_per_K=0.):
     from ._lens_optic import _retarder
@@ -94,7 +115,9 @@ def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
 
 
 def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1., path_optic=None,
-             gradient=False, quadratic=False):
+             gradient=False, quadratic=False, reflections=False):
+    if type(reflections) is not bool:
+        raise ValueError("reflections must be boolean")
     origins = np.asarray(origins_m, float)
     rays = np.asarray(directions, float)
     if (not isinstance(source, str) or not source.strip() or not 0 < index < np.inf
@@ -157,6 +180,7 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
         for origin, ray in zip(origins, rays):
             launch = ray
             transmission = []
+            interior = np.eye(3)
             hits = []
             result = dict(hits=hits, status="transmitted")
             for side, ratio in (("back",ambient_index/index), ("front",index/ambient_index)):
@@ -199,7 +223,17 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                         ratio = ambient_index/local
                     hits[-1].update(index=local, incoming=ray.tolist())
                 incoming = ray
-                ray = _bend(ray, normal, ratio)
+                outgoing = _bend(incoming, normal, ratio)
+                if (side == "front" and displaced and not medium and path_optic is not None
+                        and (reflections or outgoing is not None)):
+                    interior, result["path"] = _path(case, motion, nodes, hits, index, **path_optic)
+                if reflections:
+                    reflected, operator = _reflect(ray, normal, ratio)
+                    if side == "front":
+                        operator = operator @ interior @ transmission[0]
+                    hits[-1]["reflection"] = dict(direction=reflected.tolist(),
+                                                  **_response(operator, launch))
+                ray = outgoing
                 if ray is None:
                     result["status"] = "critical_or_reflected_"+side
                     break
@@ -211,13 +245,8 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 result["internal_path_m"] = float(np.linalg.norm(
                     np.subtract(hits[1]["point_m"], hits[0]["point_m"])))
             if result["status"] == "transmitted":
-                if not medium:
-                    interior = np.eye(3)
-                if displaced and not medium and path_optic is not None:
-                    interior, result["path"] = _path(case, motion, nodes, hits, index, **path_optic)
                 operator = transmission[1] @ interior @ transmission[0]
-                result["transmission"] = dict(real=operator.real.tolist(), imag=operator.imag.tolist(),
-                    unpolarized_fraction=float(np.linalg.norm(operator @ _basis(launch))**2/2))
+                result["transmission"] = _response(operator, launch)
             results.append(result)
         return results
 
