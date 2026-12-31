@@ -2,6 +2,7 @@
 from itertools import combinations
 
 import numpy as np
+from scipy.special import log_ndtr
 
 from .ensemble import _number
 
@@ -83,7 +84,24 @@ def _condition(observed, names, predictions, sigma, shared, prior):
     if not isinstance(observed, dict) or set(observed)-set(names):
         raise ValueError("give observed values by channel, null or absent for missing")
     ids = [i for i, name in enumerate(names) if observed.get(name) is not None]
-    data = np.asarray([_number(observed[names[i]]) for i in ids])
+    # Put a threshold channel last. Its triangular innovation given the
+    # exact observations is a scalar standard normal at each draw.
+    censored = [i for i in ids if isinstance(observed[names[i]], dict)]
+    evidence = {}
+    data = [observed[names[i]] for i in ids]
+    if censored:
+        event = observed[names[censored[0]]]
+        if len(censored) != 1 or set(event) not in ({"below"}, {"above"}):
+            raise ValueError("use one censored channel with below or above threshold")
+        axis = ids.index(censored[0])
+        ids.append(ids.pop(axis))
+        data.pop(axis)
+        direction, threshold = next(iter(event.items()))
+        data.append(threshold)
+        tails = []
+        evidence["censored"] = dict(channel=names[ids[-1]], direction=direction,
+                                    threshold=threshold, log_probability=tails)
+    data = np.asarray([_number(x) for x in data])
     noise = np.asarray(sigma)[ids]
     scores = []
     distances = []
@@ -96,12 +114,38 @@ def _condition(observed, names, predictions, sigma, shared, prior):
             covariance += np.outer(scaled, scaled)
         factor = np.linalg.cholesky(covariance)
         z = np.linalg.solve(factor, residual)
+        diagonal = np.diag(factor)
+        log_event = 0.
+        if censored:
+            log_event = float(log_ndtr(z[-1] if direction == "below" else -z[-1]))
+            tails.append(log_event)
+            z, diagonal = z[:-1], diagonal[:-1]
         distances.append(float(z @ z))
-        scores.append(-.5*distances[-1]-np.log(np.diag(factor)).sum())
+        scores.append(-.5*distances[-1]-np.log(diagonal).sum()+log_event)
     if not np.isfinite(scores).all():
         raise ValueError("check observation and noise scales")
     weights = np.exp(scores-np.max(scores))*prior
     weights /= weights.sum()
-    return dict(used=[names[i] for i in ids], missing=[s for s in names if observed.get(s) is None],
+    return dict(used=[names[i] for i in sorted(ids)], **evidence, missing=[s for s in names if observed.get(s) is None],
                 squared_mahalanobis=distances, probabilities=weights.tolist(),
                 effective_count=float(1/(weights @ weights)))
+
+
+def exposure_example(job):
+    """Synthetic bright core with a weak satellite crossing the near edge."""
+    from copy import deepcopy
+    design = job["inputs"]["design"]
+    sensor = design["steps"][1]["case"]
+    sensor.update(spot=dict(offsets_m=[[0, 0], [.007000087, 0]], power_W=[.001, 1e-8],
+                            near=dict(responsivity_A_W=1), far=dict(responsivity_A_W=1)),
+                  exposures=[dict(near_s=[1, 3], far_s=[1, 3])])
+    alternate = deepcopy(design)
+    alternate["steps"][1]["case"]["spot"]["offsets_m"][1][0] -= 2e-7
+    case = job["steps"][0]["case"]
+    gate = "steps/detector/fields/exposures/0/"
+    lost, angle = gate+"near/missed_J", gate+"reading_rad/0"
+    case["readings"].update({lost: "J", angle: "rad"})
+    case["selection"]["channels"]["leak"] = dict(path=lost, sigma=2e-9)
+    case["selection"].update(target=angle, observed=dict(leak=dict(above=15e-9), cold=None))
+    case["comparison"] = dict(model=alternate, criteria={angle: dict(target=0, limit=4e-6, tie=0)})
+    return job
