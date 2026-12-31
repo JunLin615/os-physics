@@ -1185,3 +1185,57 @@ material data. It does not give rate-independent sliding.
 计台体机械损失。合成例 20 µs 累积热 352.461 nJ，两格滑移约 1.25630 和
 1.23381 µm。频谱冻结滑移状态，按黏度与弹簧刚度之比复核时间步。材料参数
 需独立给定，不能当作速率无关的滑动解。
+
+### Local thermal and control disturbances / 热控局部扰动
+
+Set `motion.perturbation` independently of the frozen mechanical
+`spectrum`. This example uses a synthetic fixture from tests on PYTHONPATH
+and the installed package.
+
+```python
+from test_stage_perturbation import heated
+from os_physics import solve
+job = heated()
+job["motion"]["perturbation"] = dict(difference_scale=1., drives=[
+    dict(frequency_Hz=100., stage_W=1., times_s=[0., .001]),
+    dict(frequency_Hz=100., base_m_s2=[1.,0.,0.])])
+sample = solve(job)["motion"]["samples"][0]
+print(sample["perturbation"]["drives"][0])
+```
+
+For each requested motion sample the solver linearizes the actual time
+derivatives, keeping reference travel, speed and brake mode local to that
+sample. Continuous servos, encoder drift, motor and winding losses, track
+temperatures, footprint travel, normal coupling and plastic anchors can
+therefore respond simultaneously. The disturbance enters before the brake
+reaction solve. Each drive accepts real `load_N_Nm` (one row of six per
+carriage at its centre), `base_m_s2`, `angular_rad_s2` about `pivot_m`
+(default origin) and `stage_W` (needs explicit storage such as a bath).
+Supply positive frequency_Hz for exp(+iωt) real and imaginary parts, increasing
+nonnegative times_s for a constant step from zero perturbation, or both.
+Step times start at the sample, independently of the nominal motion schedule.
+Fields are increments. Pose and velocity are relative to the base. Absolute
+accelerations include support motion once. The example's 1 W drive gives
+−199.203 + 237.367i nm in x and a 0.632121 K step rise after 1 ms.
+
+A centred difference Jacobian uses 1e−10 m or rad, 1e−7 m/s or rad/s,
+2^−16 K on thermal coordinates and 1e−6 of fade energies. Vary positive
+difference_scale, inspect slope_mismatch (relative one-sided disagreement
+per restart coordinate, zeros for skipped ledgers), and repeat on a refined
+nominal trajectory. A kink, active-set change or roundoff may invalidate
+the tangent. Dense complex solves and augmented matrix exponentials scale
+cubically with restart width. Use small tracks. This local transfer around
+a possibly drifting state gives no equilibrium or stability guarantee.
+Sampled and delayed controllers require a discrete treatment and are rejected
+here. Use full motion for saturation, switching and finite disturbances.
+
+每个运动样点固定当时名义行程、速度和制动模式，对实际瞬态方程作中心差分。
+连续伺服、编码器偏置、电机及绕组发热、轨温、足印、法向耦合和塑性锚点
+同时响应。可独立保留原冻结频谱。扰动在制动反力求解之前进入，各台质心六分量
+力与力矩、基座线加速度与绕指定支点角加速度、台体功率可叠加，功率需显式
+储热节点。正频率返回实虚部，递增非负时刻给出从该样点开始的零初值阶跃。
+输出为增量，相对位姿与绝对加速度分列。合成示例 1 W 在 100 Hz 引起
+x 向 −199.203 + 237.367i nm，阶跃 1 ms 温升 0.632121 K。
+检查差分尺度、单边斜率差及名义轨迹加密。折点切换和舍入可能导致导数无效。
+稠密运算适用小网格，局部响应不能证明静平衡或稳定性。采样延时控制需离散处理，
+此处拒绝。饱和、开闭和有限扰动仍需完整瞬态复核。

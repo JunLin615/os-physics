@@ -157,7 +157,7 @@ def _disk_balance(block, rhs, limits, group, fixed):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"spectrum", "restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"spectrum", "perturbation", "restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -772,7 +772,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                                     for name, law in pad_brakes.items()}
         return result
 
-    def evaluate(time, x, v, state, region=None, mode=None, report=False):
+    def evaluate(time, x, v, state, region=None, mode=None, report=False, load=None):
         q, dq = state[:size], state[size:2*size]
         B, D, area, rate, mid = patch(x, v, state, region)
         deformation = B @ q
@@ -823,6 +823,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             available[a] = (h, np.sqrt(static**2-ratio**2), np.sqrt(dynamic**2-ratio**2))
             cross_loads[a] = (slip, drag)
         net = F - beam @ q + B.reshape(-1, size).T @ force.ravel()
+        if load is not None:
+            net += load
         contacts = {}
         potential = area @ energy
         for index, (key, (i, sign, jac, clearance, spring, damping)) in enumerate(walls.items()):
@@ -1016,6 +1018,122 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             return side*(centre-bound)
         return event
 
+    def rate_vector(time, x, v, ddx, y, region, mode, load=None):
+        net, _, loss, work, *_, control, friction, contacts, info = evaluate(time, x, v, y, region, mode, load=load)
+        acceleration = np.zeros((n, 6))
+        acceleration[:, :3] = np.cumsum(ddx[:, None]*axes, axis=0)
+        inertia = M @ acceleration.ravel()
+        external = F - inertia
+        dq = y[size:2*size]
+        net -= inertia
+        heat = [values[2] for values in friction.values()]
+        heat.extend(w["loss_W"] for w in contacts.values())
+        brake_heat = [info[k]["loss_W"] for k in labels[:brake_count]]
+        motor_heat = [control[k]["loss_W"] for k in motors]
+        coil_power = [control[k]["loss_W"]-control[k]["to_stage_W"] for k in windings]
+        if baths or windings or zones or tracks:
+            # Pad loss already includes the friction channels.
+            power = sum(loss) + sum(w["loss_W"] for w in contacts.values())
+            power += sum(brake_heat) + sum(control[k].get("to_stage_W", control[k]["loss_W"])
+                                           for k in motors)
+            out = list(exchange(y).values())
+            local_power = [absorbed-flow for *_, absorbed, flow in zone_rates(y, info, friction)]
+            track_rates = [track.rates(y[track.section], initial+y[storage]/capacity, info,
+                                       data=port_data.get(track))
+                           for track in tracks.values()]
+            power += sum(port_data[track][-1]["elastic"]["plastic_W"]
+                         for track in tracks.values() if track.plastic)
+            power -= sum(net for _, net in track_rates)
+            heat.extend([power-sum(out)-sum(local_power), *out])
+        heat.extend(item["power_W"] for item in control.values())
+        heat.extend(motor_heat)
+        heat.extend(coil_power)
+        if zones:
+            heat.extend(local_power)
+        if tracks:
+            for track, (rates, _) in zip(tracks.values(), track_rates):
+                heat.extend(rates)
+                if track in port_data:
+                    face = port_data[track][-1]["elastic"]
+                    heat.append(face["work_W"])
+                    if track.elastic.tangential is not None:
+                        heat.append(face["tangential_work_W"])
+        heat.extend(brake_heat)
+        return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
+
+    def perturbation(j, offsets, info):
+        from ._stage_perturbation import response
+
+        if sampled:
+            raise ValueError("perturbation needs continuous servos, omit sampled controller")
+        mode = np.array([info[key]["_mode"] for key in labels])
+        explicit = bool(baths or windings or zones or tracks)
+        increments = np.zeros_like(state)
+        increments[:size] = 1e-10
+        increments[size:2*size] = 1e-7
+        if explicit:
+            increments[storage] = capacity*2.**-16
+        elif "thermal" in motion:
+            increments[2*size:heat_end] = capacity*2.**-16
+            increments[wall_start:storage] = capacity*2.**-16
+            increments[motor_start:motor_end] = capacity*2.**-16
+            increments[-2-brake_count:-2] = capacity*2.**-16
+        if fading:
+            for group, scale in fading:
+                for h in group:
+                    increments[-2-brake_count+h] = scale*1e-6
+        for node, cap, _ in windings.values():
+            increments[motor_end+node] = cap*2.**-16
+        for index, (cap, *_) in enumerate(zones.values()):
+            increments[zone_start+index] = cap*2.**-16
+        for track in tracks.values():
+            local = increments[track.section]
+            local[:2] = 1e-10
+            local[3:track.energy_end] = track.capacity*2.**-16
+            if track.plastic:
+                local[track.anchor] = 1e-10
+
+        def rates(y, load=None, heat=0.):
+            rate = rate_vector(t[j],travel[j],speed[j],np.zeros(n),y,None,mode,load)
+            if heat:
+                if not explicit:
+                    raise ValueError("stage_W requires an explicit thermal node, e.g. a bath")
+                rate[storage] += heat
+            return rate
+
+        def describe(delta, acceleration):
+            if not np.isfinite(delta).all() or not np.isfinite(acceleration).all():
+                raise ValueError("nonfinite perturbation response")
+            record = dict(pose_m_rad=delta[:size].reshape(-1,6).tolist(),
+                          velocity_m_rad_s=delta[size:2*size].reshape(-1,6).tolist(),
+                          absolute_m_s2_rad_s2=acceleration.reshape(-1,6).tolist(),
+                          probes={k:dict(relative_m=(op @ delta[:size]).tolist(),
+                                         absolute_m_s2=(op @ acceleration).tolist())
+                                  for k,op in operators.items()})
+            if "thermal" in motion:
+                record.update(temperature_K=float(temperature_change(delta)))
+            if tracks:
+                record["brake_tracks"] = {}
+                for key, track in tracks.items():
+                    local = delta[track.section]
+                    temp = local[3:track.energy_end]/track.capacity
+                    field = dict(temperature_K=temp.reshape(track.shape).tolist(),
+                                 centre_m=local[:2].tolist())
+                    if track.plastic:
+                        field["plastic_m"] = local[track.anchor].reshape(*track.shape[:2],2).tolist()
+                    record["brake_tracks"][key] = field
+            if windings:
+                record["winding_K"] = {k:float(delta[motor_end+i]/cap)
+                                       for k,(i,cap,_) in windings.items()}
+            return record
+
+        result = response(motion["perturbation"],state,size,rates,increments,describe,
+                          centres+offsets[1:],M)
+        result["held"] = [key for key in labels if info[key]["sticking"]]
+        # Track contact caches belong to the accepted trajectory.
+        evaluate(t[j], travel[j], speed[j], state, report=True)
+        return result
+
     def sample(j):
         q, dq = state[:size], state[size:2*size]
         _, force, loss, _, energy, sep, rate, area, mid, control, friction, contacts, info = evaluate(t[j], travel[j], speed[j], state, report=True)
@@ -1070,6 +1188,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                    mechanical_J=float(.5*(dq @ M @ dq + q @ beam @ q)+energy),
                    loss_J=float(np.sum(state[2*size:heat_end])), effective_work_J=float(state[-2]),
                    guide_work_J=float(state[-1]))
+        if "perturbation" in motion:
+            row["perturbation"] = perturbation(j, offsets, info)
         if "spectrum" in motion:
             from ._stage_spectrum import solve
             B, D, *_ = patch(travel[j], speed[j], state)
@@ -1201,47 +1321,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         path = CubicHermiteSpline(t[interval], travel[interval], speed[interval])
 
         def rhs(time, y):
-            net, _, loss, work, *_, control, friction, contacts, info = evaluate(time, path(time), path(time, 1), y, region, mode)
-            acceleration = np.zeros((n, 6))
-            acceleration[:, :3] = np.cumsum(path(time, 2)[:, None]*axes, axis=0)
-            inertia = M @ acceleration.ravel()
-            external = F - inertia
-            dq = y[size:2*size]
-            net -= inertia
-            heat = [values[2] for values in friction.values()]
-            heat.extend(w["loss_W"] for w in contacts.values())
-            brake_heat = [info[k]["loss_W"] for k in labels[:brake_count]]
-            motor_heat = [control[k]["loss_W"] for k in motors]
-            coil_power = [control[k]["loss_W"]-control[k]["to_stage_W"] for k in windings]
-            if baths or windings or zones or tracks:
-                # Pad loss already includes the friction channels.
-                power = sum(loss) + sum(w["loss_W"] for w in contacts.values())
-                power += sum(brake_heat) + sum(control[k].get("to_stage_W", control[k]["loss_W"])
-                                               for k in motors)
-                out = list(exchange(y).values())
-                local_power = [absorbed-flow for *_, absorbed, flow in zone_rates(y, info, friction)]
-                track_rates = [track.rates(y[track.section], initial+y[storage]/capacity, info,
-                                           data=port_data.get(track))
-                               for track in tracks.values()]
-                power += sum(port_data[track][-1]["elastic"]["plastic_W"]
-                             for track in tracks.values() if track.plastic)
-                power -= sum(net for _, net in track_rates)
-                heat.extend([power-sum(out)-sum(local_power), *out])
-            heat.extend(item["power_W"] for item in control.values())
-            heat.extend(motor_heat)
-            heat.extend(coil_power)
-            if zones:
-                heat.extend(local_power)
-            if tracks:
-                for track, (rates, _) in zip(tracks.values(), track_rates):
-                    heat.extend(rates)
-                    if track in port_data:
-                        face = port_data[track][-1]["elastic"]
-                        heat.append(face["work_W"])
-                        if track.elastic.tangential is not None:
-                            heat.append(face["tangential_work_W"])
-            heat.extend(brake_heat)
-            return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
+            return rate_vector(time, path(time), path(time,1), path(time,2), y, region, mode)
 
         def crossing(a):
             def event(time, y):
