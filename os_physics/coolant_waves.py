@@ -24,7 +24,7 @@ def _vector(values, n):
     return x
 
 
-def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None):
+def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jacket=None):
     """Stream each implicit midpoint step. Pressures are perturbations in Pa."""
     n = len(junction_m3_Pa)
     C = list(_vector(junction_m3_Pa,n))
@@ -76,6 +76,9 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None):
     count = len(q)
     B = coo_matrix((np.repeat([1.,-1.],count),
                     (start+end, np.tile(np.arange(count),2))), shape=(len(C),count)).tocsc()
+    if jacket is not None:
+        from ._coolant_jacket import Jacket
+        jacket = Jacket(groups, R, **jacket)
     time = 0.
     for index,cmd in enumerate(commands):
         if set(cmd) != {"duration_s", "injection_m3_s"}:
@@ -84,34 +87,39 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None):
         if not 0 < duration < np.inf:
             raise ValueError("give positive command duration")
         injection = np.pad(_vector(cmd["injection_m3_s"],n),(0,len(C)-n))
-        steps = ceil(duration/max_step_s)
-        dt = duration/steps
-        # Solve increments. Opposite off-diagonal blocks cancel in the
-        # discrete power identity even for dissimilar pipe impedances.
-        solve = factorized(bmat([[diags(C/dt),.5*B],[-.5*B.T,diags(M/dt+.5*R)]],
-                                format="csc"))
-        for step in range(steps):
-            dp,dq = np.split(solve(np.r_[injection-B@q, B.T@p-R*q]),[len(C)])
-            pm,qm = p+.5*dp,q+.5*dq
-            change = .5*(C@((p+dp)**2-p**2)+M@((q+dq)**2-q**2))
-            work = dt*(injection@pm)
-            loss = dt*R*qm**2
-            force = area*(B.T@pm-R*qm)
-            momentum = area*M*dq
-            p,q = p+dp,q+dq
-            if not (np.isfinite(p).all() and np.isfinite(q).all()):
-                raise ValueError("unresolved wave state")
-            yield dict(time_s=time+(step+1)*dt, command=index, duration_s=dt,
-                       max_courant=dt/min(transit), junction_Pa=p[:n].tolist(),
-                       injected_J=float(work), stored_change_J=float(change),
-                       loss_J=float(fsum(loss)), energy_error_J=float(change+fsum(loss)-work),
-                       volume_error_m3=float(C@dp-dt*fsum(injection)),
-                       pipes=[dict(pressure_Pa=p[nodes].tolist(), flow_m3_s=q[s].tolist(),
-                                   loss_J=float(fsum(loss[s])),
-                                   momentum_change_N_s=float(fsum(momentum[s])),
-                                   impulse_N_s=float(dt*fsum(force[s])),
-                                   impulse_error_N_s=float(fsum(momentum[s]-dt*force[s])))
-                              for nodes,s in groups])
+        windows = jacket.intervals(duration) if jacket is not None else [(duration, R)]
+        for block, (window, R) in enumerate(windows):
+            steps = ceil(window/max_step_s)
+            dt = window/steps
+            # Solve increments. Opposite off-diagonal blocks cancel in the
+            # discrete power identity even for dissimilar pipe impedances.
+            solve = factorized(bmat([[diags(C/dt),.5*B],[-.5*B.T,diags(M/dt+.5*R)]],
+                                    format="csc"))
+            for step in range(steps):
+                dp,dq = np.split(solve(np.r_[injection-B@q, B.T@p-R*q]),[len(C)])
+                pm,qm = p+.5*dp,q+.5*dq
+                change = .5*(C@((p+dp)**2-p**2)+M@((q+dq)**2-q**2))
+                work = dt*(injection@pm)
+                loss = dt*R*qm**2
+                force = area*(B.T@pm-R*qm)
+                momentum = area*M*dq
+                p,q = p+dp,q+dq
+                if not (np.isfinite(p).all() and np.isfinite(q).all()):
+                    raise ValueError("unresolved wave state")
+                row = dict(time_s=time+block*window+(step+1)*dt, command=index, duration_s=dt,
+                           max_courant=dt/min(transit), junction_Pa=p[:n].tolist(),
+                           injected_J=float(work), stored_change_J=float(change),
+                           loss_J=float(fsum(loss)), energy_error_J=float(change+fsum(loss)-work),
+                           volume_error_m3=float(C@dp-dt*fsum(injection)),
+                           pipes=[dict(pressure_Pa=p[nodes].tolist(), flow_m3_s=q[s].tolist(),
+                                       loss_J=float(fsum(loss[s])),
+                                       momentum_change_N_s=float(fsum(momentum[s])),
+                                       impulse_N_s=float(dt*fsum(force[s])),
+                                       impulse_error_N_s=float(fsum(momentum[s]-dt*force[s])))
+                                  for nodes,s in groups])
+                if jacket is not None:
+                    row["jacket"] = jacket.collect(loss, work, change, step+1 == steps)
+                yield row
         time += duration
 
 
