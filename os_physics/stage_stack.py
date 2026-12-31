@@ -1,0 +1,141 @@
+"""Small rotations of rigid carriages on compliant guides, in a common SI frame."""
+import numpy as np
+from scipy.linalg import eigh
+
+
+def _numbers(value, shape, label):
+    a = np.asarray(value)
+    if a.dtype.kind not in "iuf" or a.shape != shape or not np.isfinite(a).all():
+        raise ValueError(f"{label} needs finite numbers of shape {shape}")
+    return a.astype(float)
+
+
+def _spec(row, required, optional, label):
+    if not isinstance(row, dict) or required - row.keys() or row.keys() - required - optional:
+        raise ValueError(f"{label} requires {sorted(required)}, optional {sorted(optional)}")
+
+
+def _name(key):
+    if not isinstance(key, str) or not key.strip() or "/" in key:
+        raise ValueError("provide nonempty names without /")
+    return key
+
+
+def _point(centres, i, point):
+    """Jacobian from world COM translations and rotation vectors to point motion."""
+    x, y, z = point - centres[i]
+    J = np.zeros((3, 6*len(centres)))
+    J[:, 6*i:6*i+6] = [[1, 0, 0, 0, z, -y],
+                       [0, 1, 0, -z, 0, x],
+                       [0, 0, 1, y, -x, 0]]
+    return J
+
+
+def _position(stages, travel, gravity, probes, sight):
+    n = len(stages)
+    travel = _numbers(travel, (n,), "travel_m")
+    offsets = [np.zeros(3)]
+    centres, names = [], []
+    M = np.zeros((6*n, 6*n))
+    K, C = np.zeros_like(M), np.zeros_like(M)
+    F = np.zeros(6*n)
+    pads = []
+    for i, stage in enumerate(stages):
+        _spec(stage, {"name", "centre_m", "mass_kg", "inertia_kg_m2", "pads"},
+              {"axis", "loads"}, "stage")
+        name = _name(stage["name"])
+        if name in names:
+            raise ValueError("duplicate stage name")
+        names.append(name)
+        axis = _numbers(stage.get("axis", [0]*3), (3,), "axis")
+        if ("axis" in stage and abs(np.linalg.norm(axis)-1) > 1e-10
+                or "axis" not in stage and travel[i] != 0):
+            raise ValueError(f"{name} needs a unit travel axis or zero travel")
+        offsets.append(offsets[-1] + travel[i]*axis)
+        centres.append(_numbers(stage["centre_m"], (3,), "centre_m") + offsets[-1])
+        mass = _numbers(stage["mass_kg"], (), "mass_kg")
+        inertia = _numbers(stage["inertia_kg_m2"], (3,), "inertia_kg_m2")
+        if mass <= 0 or inertia.min() <= 0 or inertia.max()*2 > inertia.sum():
+            raise ValueError(f"{name} needs positive mass and physical principal inertias")
+        block = slice(6*i, 6*i+6)
+        M[block, block] = np.diag(np.r_[[mass]*3, inertia])
+        F[6*i:6*i+3] = mass*gravity
+
+    for i, stage in enumerate(stages):
+        for load in stage.get("loads", []):
+            _spec(load, {"point_m", "force_N"}, set(), "load")
+            point = _numbers(load["point_m"], (3,), "point_m") + offsets[i+1]
+            F += _point(centres, i, point).T @ _numbers(load["force_N"], (3,), "force_N")
+        if not isinstance(stage["pads"], dict) or not stage["pads"]:
+            raise ValueError("each stage needs named guide pads")
+        for name, pad in stage["pads"].items():
+            _spec(pad, {"point_m", "stiffness_N_m"}, {"rides", "damping_Ns_m"}, "pad")
+            rides = pad.get("rides", "child")
+            if rides not in ("child", "parent"):
+                raise ValueError("pad rides must be parent or child")
+            point = _numbers(pad["point_m"], (3,), "point_m") + offsets[i+(rides == "child")]
+            J = _point(centres, i, point)
+            if i:
+                J -= _point(centres, i-1, point)
+            k = _numbers(pad["stiffness_N_m"], (3,), "stiffness_N_m")
+            c = _numbers(pad.get("damping_Ns_m", [0]*3), (3,), "damping_Ns_m")
+            if min(k.min(), c.min()) < 0:
+                raise ValueError("pad stiffness and damping must be nonnegative")
+            K += J.T @ (k[:, None]*J)
+            C += J.T @ (c[:, None]*J)
+            pads.append((i, _name(name), point, J, k, c))
+        local = K[6*i:6*i+6, 6*i:6*i+6]
+        scale = np.sqrt(local.diagonal())
+        if scale.min() == 0 or np.linalg.matrix_rank(local/scale[:, None]/scale) < 6:
+            raise ValueError(f"underconstrained guide on {names[i]}, check pad axes and spacing")
+
+    points, operators = {}, {}
+    for name, probe in probes.items():
+        _spec(probe, {"stage", "point_m"}, set(), "probe")
+        if probe["stage"] not in names:
+            raise ValueError(f"unknown stage on probe {name}")
+        i = names.index(probe["stage"])
+        p = _numbers(probe["point_m"], (3,), "point_m") + offsets[i+1]
+        points[_name(name)] = p
+        operators[name] = _point(centres, i, p)
+
+    def readings(u):
+        motion = {name: J @ u for name, J in operators.items()}
+        result = dict(pose_m_rad=u.reshape(n, 6).tolist(),
+                      displacement_m={name: d.tolist() for name, d in motion.items()})
+        if sight is not None:
+            if (not isinstance(sight, list) or len(sight) != 2
+                    or any(key not in points for key in sight)):
+                raise ValueError("sight needs two named probes")
+            a, b = sight
+            chord = points[b] - points[a]
+            if not np.linalg.norm(chord):
+                raise ValueError("coincident sight probes at requested travel")
+            result.update(sight_rotation_rad=(np.cross(chord, motion[b]-motion[a]) /
+                                              (chord @ chord)).tolist())
+        return result
+
+    u = np.linalg.solve(K, F)
+    frequencies = eigh(K, M, eigvals_only=True)
+    if frequencies.min() <= 0:
+        raise ValueError("nonpositive mode, check guide stiffness and scaling")
+    reactions = {name: {} for name in names}
+    for i, key, p, J, k, c in pads:
+        reactions[names[i]][key] = dict(point_m=p.tolist(), relative_m=(J @ u).tolist(),
+                                        force_on_child_N=(-k*(J @ u)).tolist())
+    return dict(travel_m=travel.tolist(), centres_m=np.array(centres).tolist(),
+                points_m={key: p.tolist() for key, p in points.items()},
+                static=dict(**readings(u), pads=reactions,
+                            residual_N_Nm=(K @ u - F).reshape(n, 6).tolist()),
+                natural_Hz=(np.sqrt(frequencies)/(2*np.pi)).tolist())
+
+
+def solve(*, frame, stages, travel_m, gravity_m_s2, probes, sight=None):
+    """Compare settled positions, ordered from the grounded guide to the payload."""
+    if not isinstance(stages, list) or not stages or not isinstance(probes, dict):
+        raise ValueError("provide ordered stages and named probes")
+    if not isinstance(travel_m, list) or not travel_m:
+        raise ValueError("travel_m needs one or more rows")
+    gravity = _numbers(gravity_m_s2, (3,), "gravity_m_s2")
+    rows = [_position(stages, row, gravity, probes, sight) for row in travel_m]
+    return dict(frame=_name(frame), order=[stage["name"] for stage in stages], positions=rows)
