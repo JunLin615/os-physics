@@ -491,3 +491,18 @@ with tetrahedral weights −1/20 per vertex and 1/5 per edge midpoint.
 保留温度与位移中点、摩擦锚点及累计滑功。可从零回放逐步比对。
 区间热账用两端温差按顶点 −1/20、边中点 1/5 积分。此入口仅续算接触，
 光学历史仍由镜片入口整程求出。见 test_quadratic_contact 的 test_stream_lens。
+
+### Independent seat meshes / 接座两面独立剖分
+
+Set nonmatching=true on a P2 surface_contact patch with outward wound
+faces and other on the same plane. Give overlap_m2 for partial coverage.
+Each clipped triangle uses the degree-four rule on both quadratic traces.
+The overlap node lists now include midside indices following all vertices
+in global numbering. Check transfer.balance_N and balance_Nm. Pairing
+is fixed in reference coordinates throughout the run and replay.
+
+二阶接触可在同一平面用不同网格。两侧三角形按外法向排序，部分覆盖须给
+交叠面积。在交叠子三角形用四次求积，两侧各自插值至同一位置。
+反力核算包含边中点，编号续在全部顶点之后。test_split_partner 一面对两面，
+均压 4 Pa、面积 0.5 m²，合力 2 N，原点力矩为 (2/3,−2/3,0) N·m。
+配对固定于参考面，未做步间重新剖分。
