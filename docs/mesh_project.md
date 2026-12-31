@@ -203,7 +203,7 @@ triangles. Positive bath_out_J leaves the part. Give each layer's offsets_m
 from the first mesh by role (support, load, bath, gauge), then by physical
 patch, in frame xyz metres. Default zero. Each role must pass both coverage
 directions on the translated plane with unchanged adjacent region. Local
-face labels may split or merge via merge_faces and selections. This does
+face labels may split or merge via merge_faces and selections. By default this does
 not support changing the physical footprint or rotating the patch.
 
 Use constant isotropic materials including rho_kg_m3. After the last edit,
@@ -220,7 +220,7 @@ switches, transferred momentum, evolving stress tangent or buckling analysis.
 
 按区给初温标量或按全局节点编号升序给数组。首层保留原值，后续投影
 可能抹平梯度。热浴按外表面集总，正值表示散热。各层相对首层分别声明
-支承、载荷、热浴、测区平移量，局部面标签可拆并，物理覆盖必须相同。
+支承、载荷、热浴、测区平移量，局部面标签可拆并，默认物理覆盖必须相同。
 末层重算热弹平衡，速度置零，持续功率和载荷，分段力为增量。默认加入
 冻结初应力几何刚度，模态取段首，测区取段末。末层分离温度迹见下节，不支持
 接触切换、动量继承或屈曲分析。合成杆首阶 8730.34 Hz，前段热浴
@@ -258,3 +258,31 @@ preload contact, stops and optical readout. Restart preserves the trace order.
 合成双立方体首微秒由热侧流出约 1 µJ。串联解析检查含两个热浴、两块实体
 及一个界面，各 10 K/W，温差 50 K 时热流 1 W。限共形粘结，分离温度迹
 不支持连接件、预紧接触开合、止挡或光学读出。
+
+## Changing a selected face / 面区转动和增减
+
+After the first layer use patch_changes by role then patch, like offsets_m.
+For example, rotate a support by 90 degrees around z then translate by 10 mm.
+
+~~~json
+{
+  "patch_changes":{"support":{"mount":{"rotation":[[0,-1,0],[1,0,0],[0,0,1]]}}},
+  "offsets_m":{"support":{"mount":[0.01,0,0]}}
+}
+~~~
+
+For a cut or extension add footprint_m alongside rotation (default identity).
+Give the entire expected patch as outward triangles of three xyz vertices
+in the final frame in metres, independently of the rebuilt mesh. Both
+directions must match on the transformed plane. Inspect registration.coverage_by_role
+for common_m2, reference_only_m2 and rebuilt_only_m2 against the transformed
+original, and expected_coverage against the new specification.
+Transforms check selections only. Material remapping stays in fixed coordinates.
+Force vectors and constrained axes stay in the original frame. Total forces
+are redistributed over the final patch and bath conductance scales with area.
+
+从第二层起按职责与面名分别声明相对首层的正交旋转，再平移。若面积改变，
+在 rotation 同级用 footprint_m 给出独立设计的完整目标面，按末层世界米制
+坐标逐三角形给三个顶点，绕序朝外。仍须共面、相邻区不变，双向覆盖目标。
+coverage_by_role 分列原面保留、切去、新增面积及目标核查。变换只核对选面，
+材料投影坐标、力方向和约束轴不随动。总力按新面积重分，热浴总热导随面积变化。
