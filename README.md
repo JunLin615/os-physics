@@ -3400,3 +3400,29 @@ A missing interval still invalidates the reading.
 [Shared jacket vents / 共用夹套露口](docs/parallel_cycle.md) ·
 [Partition retreat / 分材退移](docs/follower_solid.md) ·
 [Stage switches / 台体切换](docs/stage_stack.md)
+
+### Condition paired mount choices / 联合更新安装选型
+
+After the meshes example, save this synthetic observation as data.json
+and run python -m os_physics.mount_posterior levels.json data.json where
+levels.json is the archive_monitor output for meshes/study.json.
+
+```json
+{"source":"synthetic","level_prior":{"coarse":0.2,"mesh":0.3,"time":0.5},"observations":[{"design":"direct","window":1,"delta_rad":[-1.1e-8,0]}],"covariance_rad2":[[9e-18,1e-18],[1e-18,9e-18]]}
+```
+
+mount_posterior.condition takes the report's results and these keywords.
+Pair the same physical draws in order across levels. Specify a positive
+definite Gaussian covariance in observation order (u,v per row, including
+shared reference uncertainty). Missing calibration predictions stop the
+update. Other missing shutters widen risk and settling CDF bounds.
+Minimum peak error shares split exact ties equally. A robust risk winner
+requires strict separation of failure probabilities. Level priors express
+alternative models and are independent of draw priors. They cannot
+establish convergence or bound discretization bias.
+
+联合高斯观测按每窗 u、v 排列，协方差包含共享零位。各层必须按相同
+顺序配对同一物理抽样。示例后验层权重约为 0.000287、0.31977、0.67994。
+接杆峰值较小，两案均通过原 6 µrad 门槛，按失败风险无法唯一选型。
+若启用 dwell_s，另报确认与可能沉降的累计概率。层权重是示例假设，
+不能用来证明网格收敛。#94、#78 的差异仍须单独评估。
