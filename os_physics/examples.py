@@ -58,6 +58,7 @@ def _entries():
     yield "workflow/instrument", studies/"instrument.json", "workflow", None
     yield "workflow/assembly", studies/"assembly_workflow.json", "workflow", None
     yield "workflow/assembly_audit", studies/"assembly_audit.json", "workflow", None
+    yield "workflow/periodic_update", studies/"post_mount.json", "workflow", None
     yield "workflow/periodic_risk", studies/"post_mount.json", "workflow", None
     yield "workflow/bench_risk", studies/"post_mount.json", "workflow", None
     yield "workflow/bench_cycle", studies/"post_mount.json", "workflow", None
@@ -181,9 +182,20 @@ def _lookup(name):
                         comparison["metrics"][f"{sensor}_{time}s_K"] = (
                             f"steps/mount/fields/observations/{sensor}/history/{i}/area_mean_K")
                 data = job
-            if key == "workflow/periodic_risk":
+            if key in ("workflow/periodic_risk", "workflow/periodic_update"):
                 from .posts import periodic_risk
                 case = periodic_risk()
+                if key == "workflow/periodic_update":
+                    channels = {}
+                    for cycle in (2, 3, 4):
+                        path = f"periodic/rows/{cycle-1}/gates/1/far/missed_J"
+                        case["readings"][path] = "J"
+                        channels[str(cycle)] = dict(path=path, sigma=.002, calibration=dict(
+                            zero=dict(offset=.002, pivot=0., gain=0.)))
+                    case["selection"] = dict(
+                        channels=channels, target="periodic/deadline_failed", count=1,
+                        rounds=[{"2": {"above": .063}}, {"3": {"below": .067}}],
+                        correlation={"zero": .7}, detection={"4": {"below": .065}})
                 data = dict(source=case["source"], inputs={},
                             steps=[dict(name="risk", analysis="ensemble", case=case)])
             if key == "workflow/bench_risk":

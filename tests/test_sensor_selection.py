@@ -199,3 +199,32 @@ class Selection(unittest.TestCase):
             spec["persistent"] = keys
             with self.assertRaisesRegex(ValueError, "persistent"):
                 run(self.case, "ensemble")
+
+    def test_round_correlation(self):
+        import math
+        spec = self.case["selection"]
+        spec.update(rounds=[{"a": {"above": 308}}, {}, {"a": {"above": 308}}],
+                    correlation={"span": -.5}, detection={"a": {"above": 308}})
+        r = run(self.case, "ensemble")["selection"]
+        c = r["conditioning"]
+        # In state 2 the signal equals threshold. Calibration contributes
+        # 4/5 of variance. Use exact two- and three-dimensional orthants.
+        pair = .25+math.asin(.8*.25)/(2*math.pi)
+        triple = .125+sum(math.asin(.8*(-.5)**k) for k in (1, 2, 3))/(4*math.pi)
+        self.assertAlmostEqual(math.exp(c["censored"]["log_probability"][1]), pair, places=8)
+        self.assertAlmostEqual(math.exp(r["detection"]["conditional_log_probability"][1]),
+                               triple/pair, delta=2e-5)
+        self.assertEqual(c["missing"], [[1, "a"]])
+
+    def test_round_numeric_holdout(self):
+        import math
+        spec = self.case["selection"]
+        spec.update(rounds=[{"a": 309}], correlation={"span": .5},
+                    detection={"a": {"above": 308}})
+        r = run(self.case, "ensemble")["selection"]
+        # Conditional mean shift 2/5 and variance 5-4/5.
+        self.assertAlmostEqual(math.exp(r["detection"]["conditional_log_probability"][1]),
+                               .5*math.erfc(-.4/math.sqrt(2*4.2)))
+        spec["correlation"]["span"] = 1.1
+        with self.assertRaisesRegex(ValueError, "correlation"):
+            run(self.case, "ensemble")

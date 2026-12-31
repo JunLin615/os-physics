@@ -2437,3 +2437,42 @@ persistent 列出从原方案观测到下次曝光（原方案或备选）保持
 计算条件概率比。合成例沿用零点后，原位条件触发概率从 7.9366% 变为
 约 7.5043%。逐工况见 conditional_log_probability，积分两档差异
 见 conditional_log_change。
+
+### Repeated censoring and periodic risk / 多轮删失与周期风险
+
+~~~sh
+os-physics --run-example workflow/periodic_update --fields steps/risk/fields/selection/conditioning,steps/risk/fields/selection/detection,steps/risk/fields/comparison/effects
+~~~
+
+In ensemble selection use rounds instead of observed. Each dictionary
+can use different channels pointing at different clocks of the same
+physical draw. Missing keys and null skip a reading. Empty dictionaries
+still advance the clock. Give correlation by calibration source instead
+of persistent. Its stationary unit Gaussian errors have correlation
+rho to the power of the round separation, with rho in [−1,1], default
+zero. Read noise is independent. The next detection uses the following
+round, including for a paired alternative after observing the baseline.
+Channel IDs under conditioning are [zero-based round, channel].
+Ranking remains a single-round prior calculation. Dense covariance
+and joint quadrature are intended for short histories. Inspect log_change
+between integration budgets separately from sampling error.
+
+用 rounds 代替 observed，按轮提供通道字典。不同通道可指向同一物理
+抽样的不同周期。缺键或空值跳过，空字典仍推进一轮。用 correlation
+代替 persistent，按标定源给相邻轮相关系数，默认零。平稳标准正态误差
+跨轮相关为该系数的间隔次幂，读出噪声独立。conditioning 以从零开始的
+轮号和通道标识数据。先观测基准方案，下一轮可预测任一方案。
+选点排序仍按单轮先验。稠密协方差和联合积分适合短记录，另查积分预算
+变化与抽样误差。
+
+Synthetic baseline far-plane losses above 63 mJ in cycle two and below
+67 mJ in cycle three, with zero drift correlation 0.7, raise the paired
+alternative's deadline failure probability from 20% to 33.82%.
+Cycle four is withheld. The baseline predictive probability of a reading
+below 65 mJ is 66.61%. These are conditional predictions under three
+assumed draws, without observed fourth-cycle validation.
+
+合成基准远面漏光第 2 轮高于 63 mJ、第 3 轮低于 67 mJ，零点相关
+系数 0.7。另一设计的超期风险从 20% 升至 33.82%。留出第 4 轮，
+基准读数低于 65 mJ 的预测概率为 66.61%。限三个假设抽样，
+没有用实测第四轮验证。
