@@ -184,3 +184,45 @@ class Step(unittest.TestCase):
         np.testing.assert_allclose(cut["nodal_area_m2"], np.array([.75,.125,.125])/16)
         with self.assertRaisesRegex(ValueError, "misses"):
             cad.window(points, [[0,1,2]], [0,0,1], [1,1,2])
+
+    def test_single_file_assembly(self):
+        gmsh.initialize([], readConfigFiles=False, interruptible=False)
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            for z in (0, 4):
+                gmsh.model.occ.addBox(0, 0, z, 4, 4, 4)
+            gmsh.model.occ.synchronize()
+            gmsh.write(str(self.path))
+        finally:
+            gmsh.finalize()
+        catalog = cad.prepare(self.path)
+        self.assertEqual(len(catalog["solids"]), 2)
+        low, high = sorted(catalog["solids"], key=lambda row: row["solid"]["center_mm"][2])
+        walls = sorted(high["faces"].values(), key=lambda f: f["center_mm"][2])
+        groups = dict(bottom=[walls[0]], top=[walls[-1]])
+        with self.assertRaisesRegex(ValueError, "select a solid"):
+            cad.prepare(self.path, groups=groups, size_mm=2)
+        with self.assertRaisesRegex(ValueError, "signature"):
+            cad.prepare(self.path, solid=dict(high["solid"], label="stale"))
+        selected = cad.prepare(self.path, solid=high["solid"], groups=groups, size_mm=2)
+        self.assertAlmostEqual(selected["audit"]["mesh_volume_m3"], .004**3, places=14)
+        self.assertAlmostEqual(min(x[2] for x in cad.gmsh.read(**selected["mesh"])["nodes_m"]), .004)
+        packet = dict(observation_id="x", instances=[dict(id="probe")])
+        wrong = cad.bind(self.path, packet, instance="probe", solid=low["solid"])
+        with self.assertRaisesRegex(ValueError, "STEP"):
+            cad.assemble(frame="bench", instances=dict(cap=dict(
+                step=self.path, geometry=dict(solid=high["solid"], groups=groups, size_mm=2),
+                region="cap", fixed_axes={}, binding=wrong)), materials=dict(cap={}))
+
+    def test_pose_check(self):
+        entry = dict(id="cap", frame={}, part="pad", instance_path=["cap"])
+        report = dict(schema="os-mech/assembly-report/1", units="mm", assembly_id="stack",
+                      pose_id="placed", instances=[entry])
+        packet = dict(report, observation_id="test")
+        args = dict(instance="cap", report=report, solid=dict(label="Shapes/cap/pad"))
+        self.assertEqual(cad.bind(self.path, packet, **args)["instance_path"], ["cap"])
+        with self.assertRaisesRegex(ValueError, "pose"):
+            cad.bind(self.path, dict(packet, pose_id="moved"), **args)
+        args["solid"]["label"] = "Shapes/base/pad"
+        with self.assertRaisesRegex(ValueError, "label"):
+            cad.bind(self.path, packet, **args)

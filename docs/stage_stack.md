@@ -242,3 +242,69 @@ For 5 N at 100 mm and EI = 50 N m² the synthetic tip drops 33.33 µm
 relative to a rigid continuation and rotates 0.5 mrad relative to Y.
 合成例 100 mm 悬伸段端载 5 N，扣除 Y 台刚体延伸后下垂 33.33 µm，
 相对转角 0.5 mrad。
+
+## Moving guides and compliant impacts / 连续行程与弹性碰撞
+
+~~~sh
+os-physics --run-example stage_motion --fields motion/events,motion/samples/3/loss_J
+~~~
+
+~~~python
+from os_physics import examples, solve
+job = examples.load("stage_motion")
+out = solve(job)["motion"]
+job["travel_m"] = [job["travel_m"][-1]] * 2
+job["motion"] = dict(times_s=[.006, .008], velocity_m_s=[[0, 0]]*2,
+                     max_step_s=.00005, restart=out["restart"])
+dwell = solve(job)["motion"]
+~~~
+
+Use motion instead of acceleration_m_s2, harmonic and history. Each travel_m
+row has a time in times_s and one relative velocity per axis in velocity_m_s.
+Check the full cubic Hermite path for overshoot. Each interval uses its own
+acceleration, accumulated from floor to payload. Default start is static sag
+under gravity and loads with zero perturbation velocity. For free flight
+or release use motion.initial with pose_m_rad and velocity_m_rad_s, each an
+array of six components per stage. Samples include sag and dynamic errors
+relative to prescribed travel. Add displacement_m to moving points_m once.
+Restart with the same stages, gravity, frame and shared time, travel and
+velocity knot. The JSON state carries pose, velocity and cumulative integrals.
+Concatenate events and omit the repeated sample.
+
+The guide displacement is B(t)q, with q the perturbation pose. Damping uses
+its total derivative including changes in the lever and rail midpoint. For
+signed gap g below zero the z reaction per full pad is −k g + c max(0,−dg/dt).
+Open contacts carry zero normal load. Lateral guides remain bilateral.
+The overlap fraction scales both forces. Energy uses the translating reference,
+including kinetic and spring energy, effective_work_J from gravity, applied
+loads and inertial forces, and guide_work_J from changes of spring area and
+lever at fixed q. imbalance_J is the segment change in mechanical energy
+plus damping loss minus both works. This excludes nominal motor energy.
+
+DOP853 advances each interval with relative tolerance 1e-8 and absolute
+tolerance 1e-13 in SI. Choose max_step_s small enough to resolve contact
+and rail transitions. Events report signed gap crossings with nonzero overlap
+and normal speed. Multiple crossings within a step can be missed. Check
+step sensitivity. No rigid impulse law, edge impact, servo or sliding friction.
+The synthetic XY input gives first separation at 0.528 ms, renewed contact
+at 2.590 ms at 2.904 mm/s closing speed, and total loss 4.367 µJ by 6 ms.
+
+motion 替代 acceleration_m_s2、harmonic 和 history。按 travel_m 各行给出
+times_s 和各轴相对速度 velocity_m_s，检查三次 Hermite 插值全程是否越限。
+各段加速度自底向上累加。默认从重力和外力下的静挠度、零扰动速度起步。
+自由落体或释放可给 motion.initial，每级六分量 pose_m_rad 和
+velocity_m_rad_s。采样位姿含下垂，均相对规定行程。将 displacement_m
+加到随动的 points_m 一次。续算保持台体、重力和坐标系，重复末时刻、
+行程及轴速度。JSON 断点含位姿、速度和累积积分。拼接事件，去重交界采样。
+
+导向变形 B(t)q 的全导数计入力臂及搭接中点变化。间隙 g 为负时全垫
+法向力为 −k g + c max(0,−dg/dt)，开离为零，横向导向始终双向。力按
+搭接比例缩放。平动参考系内机械能含动能及弹性能，effective_work_J 含
+重力、外载及惯性力做功，guide_work_J 是固定位姿时面积及力臂变化的功。
+imbalance_J 为段内机械能变化加阻尼损耗减两项功，不计名义电机耗能。
+
+DOP853 各段相对容差 1e-8，SI 绝对容差 1e-13。用 max_step_s 解析碰撞
+和搭接变化，核对步长敏感性。事件记录搭接非零且有法向速度的间隙过零，
+单步多次穿越可能遗漏。未计刚性冲量、边缘碰撞、伺服或滑动摩擦。
+合成 XY 算例 0.528 ms 首次开离，2.590 ms 以 2.904 mm/s 闭合，
+6 ms 累计耗散 4.367 µJ。
