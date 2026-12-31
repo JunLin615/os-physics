@@ -35,7 +35,7 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None):
     M, R, q, area, transit = [], [], [], [], []
     for pipe in pipes:
         if set(pipe)-{"ends","cells","length_m","area_m2","density_kg_m3","speed_m_s",
-                      "resistance_Pa_s_m3","initial_m3_s"}:
+                      "resistance_Pa_s_m3","initial_m3_s","mixture"}:
             raise ValueError("unrecognized pipe parameter")
         i,j = pipe["ends"]
         k = pipe["cells"]
@@ -48,20 +48,28 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None):
                 or not 0 <= drag < np.inf or not isfinite(flow)):
             raise ValueError("check pipe end indices, cell count, flow and physical constants")
         dx = length/k
-        capacity = a*dx/(rho*c*c)
-        C[i] += capacity/2
-        C[j] += capacity/2
+        if "mixture" in pipe:
+            from .coolant_bubbles import properties
+            state = properties(pipe, **pipe["mixture"])
+            densities = state["density_kg_m3"]
+            capacities = state["compliance_m3_Pa"]
+            transit.extend(dx/v for v in state["speed_m_s"])
+        else:
+            densities = [rho]*k
+            capacities = [a*dx/(rho*c*c)]*k
+            transit.append(dx/c)
+        C[i] += capacities[0]/2
+        C[j] += capacities[-1]/2
         nodes = [i,*range(len(C),len(C)+k-1),j]
-        C.extend([capacity]*(k-1))
+        C.extend((l+r)/2 for l,r in zip(capacities,capacities[1:]))
         p.extend(np.linspace(p[i],p[j],k+1)[1:-1])
         groups.append((nodes, slice(len(q),len(q)+k)))
         start.extend(nodes[:-1])
         end.extend(nodes[1:])
         q.extend([flow]*k)
-        M.extend([rho*dx/a]*k)
+        M.extend(density*dx/a for density in densities)
         R.extend([drag/k]*k)
         area.extend([a]*k)
-        transit.append(dx/c)
     if min(C)<=0:
         raise ValueError("isolated zero compliance junction")
     C, p, M, R, q, area = map(np.array,(C,p,M,R,q,area))
