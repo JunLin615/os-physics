@@ -204,3 +204,51 @@ class Histories(unittest.TestCase):
         self.assertEqual(hc.compare(a,b)["left_integral"],[15])
         with self.assertRaisesRegex(ValueError,"condition"):
             hc.compare(dict(a,conditions=[dict(path="temperature",min=301,max=300)]),b)
+
+    def test_clocks(self):
+        import os
+        a = self.sensor("a",[(0,0,True),(6,60,True)],"J",kind="cumulative")
+        b = self.sensor("b",[(0,0,True),(6,60,True)],"J",kind="cumulative")
+        c = dict(name="force",source="synthetic",unit="N",offset_s=1,min=1,
+                 samples=[[0,0],[1,2],[2,0],[3,2],[4,0]])
+        a.update(controls=[c],audit=True)
+        r = self.resumed(dict(left=a,right=b,gates=[[[1.5,2.5],[0,1]]]))
+        self.assertEqual(r["left_integral"],[20.])
+        self.assertEqual(r["gates"][0]["difference"],[0.])
+        self.assertEqual(r["left"]["control_missing_s"],2.)
+        token = hc.compare(a,b,budget=1)["checkpoint"]
+        p = a["path"]
+        old = p.stat()
+        p.write_text(p.read_text().replace('"y": 0','"y": 1'))
+        os.utime(p,ns=(old.st_atime_ns,old.st_mtime_ns))
+        with self.assertRaisesRegex(ValueError,"audited"):
+            hc.compare(a,b,checkpoint=token)
+
+    def test_loss(self):
+        from test_follower_edit import setup
+        from os_physics import follower_remesh
+        job,steps,rebuilt,edit = setup()
+        old = self.root/"old.db"
+        kw = dict(source="synthetic",analysis="follower_stream",revision="test")
+        segment_store.create(old,dict(job,steps=steps[:3]),**kw)
+        segment_store.advance(old,revision="test")
+        branches = []
+        path = old
+        for i,shift in enumerate((.005,0)):
+            rebuilt["bodies"]["shoe"]["mesh"]["placement"] = dict(
+                axes=[[1,0,0],[0,1,0],[0,0,1]],origin_m=[shift,0,0],local_frame="block")
+            branch = follower_remesh.from_archive(path,1,rebuilt=rebuilt,edit=edit)
+            path = self.root/f"new{i}.db"
+            segment_store.create(path,dict(branch["job"],steps=[steps[1]]*2),**kw)
+            segment_store.advance(path,revision="test")
+            branches.append(dict(path=path,index=1,edit=edit))
+        for x,duration in ((.002,1),(.0075,5)):
+            a = hc.lineage_probe(old,branches,body="shoe",point_m=[x,.005,.015],
+                                 field="temperature_K",site="tip",material="Al")
+            a["audit"] = True
+            r = self.resumed(dict(left=a,right=a))
+            self.assertEqual(r["compared_s"],duration)
+            self.assertEqual(len(r["left"]["jumps"]),2)
+            if x==.002:
+                self.assertIsNone(r["left"]["jumps"][0]["after"])
+                self.assertEqual(r["left"]["missing"],4)
