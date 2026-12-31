@@ -744,3 +744,32 @@ through at most 60 optical depths. Segment records include endpoints.
 单独调用传节点温度，联算采用当前热迭代场。沿线性温场在表结点切段，
 拒绝外推。光学厚度解析积分，变系数热源形心数值积分至多 60 光学厚度。
 合成 3 J 中基底 0.805252 J、探测器 1.144748 J，其余为膜和挡片。
+
+### Paired film ports / 双端口膜系
+
+Use `scene.update(instrument.filmports("sheet", s, p, source="...", temperature_K=[295,305]))`
+with two archived OS Photonics filmports calculations for exactly the
+same stack. Retain the original packets with the case. This replaces
+both coating maps. Use polarized bundles at the packet wavelength.
+Rows of S are outgoing, columns incoming, front first. The tangential
+s and p amplitudes are already power-normalized. Use their squared
+moduli as fractions of the ray power in W. The packet's incident and
+outgoing W/m are specific to its excitation and are never ray powers.
+Both ports must propagate. The two reference planes collapse onto one
+thermal sheet, preserving coating phases but adding no free propagation.
+The response stays fixed over the supplied temperature interval and
+within angle_tolerance_deg of the respective incidence angle (default
+1e-7 degrees). Recompute packets for other angles or temperatures.
+
+With Node and [Photonics d68cd78](https://github.com/JunLin615/os-photonics/tree/d68cd788d0a1ceb46208e87af4c98bc93d5b5540)
+on PYTHONPATH run `python -m benchmarks.reverse_ports`. Two independent
+interface paths through the same film engine compare complex fields
+and power on the back side.
+
+同一膜系的切向 s、p 双端口计算按前后顺序给出功率归一矩阵，行出列入，
+模平方乘光线瓦数。禁止把特定激励的 W/m 当瓦数。仅限同波长、双传播端口，
+两参考面在热模型重合，保留膜相位，不另加传播。给定温区和角度公差内
+响应固定，超出需重算。请保存原始包，调用会替换两侧膜映射。
+合成 532 nm 双层膜 2 W 背面入射，探测约 1.520560 W、膜吸收
+0.034551 W、反射 0.444889 W。与同一引擎反序膜层双探测的归一复场
+和功率逐项差均小于 5e-16，非独立物理求解器或实测。

@@ -52,6 +52,10 @@ def coat(face, index, hit, direction, watts, law):
             or not isinstance(law["source"], str) or not law["source"].strip()):
         raise ValueError("give coating provenance and increasing temperature range covering hit")
     hit.update(temperature_K=temp, angle_deg=angle)
+    if "port_angle_deg" in law:
+        if abs(angle-law["port_angle_deg"]) > law["angle_tolerance_deg"]:
+            raise ValueError("incidence outside filmports angle tolerance")
+        hit.update(wavelength_nm=law["wavelength_nm"], reference_planes_nm=law["reference_planes_nm"])
     if law["model"] == "table":
         fractions = np.asarray(law["absorptance"], float)
         if fractions.shape != knots.shape or not ((0 <= fractions) & (fractions <= 1)).all():
