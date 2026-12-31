@@ -13,6 +13,7 @@ class Jacket:
         self.temp = initial_K
         self.base = resistance.copy()
         self.power = np.asarray(power_W, float)
+        self.mean_power = np.zeros_like(self.power)
         self.network = dict(capacity_J_K=capacity_J_K, links=links, convection=convection)
         self.ref = np.asarray(reference_K, float)
         self.slope = np.asarray(log_drag_per_K, float)
@@ -53,12 +54,12 @@ class Jacket:
             return None
         deposited = np.bincount(self.ids, weights=self.loss, minlength=len(self.temp))
         result = thermal.solve(times_s=[0., self.duration], initial_K=self.temp,
-                               power_W=self.power+deposited/self.duration,
+                               power_W=self.power+self.mean_power+deposited/self.duration,
                                integrator="sparse_exponential", **self.network)
         initial = self.temp
         self.temp = result["temperature_K"]
         ledger = result["intervals"][0]
-        external = fsum(self.power)*self.duration
+        external = fsum(self.power+self.mean_power)*self.duration
         balance = (self.work + external - self.change - ledger["stored_J"]
                    - ledger["environment_J"] - ledger["sink_J"])
         return dict(duration_s=self.duration, initial_K=initial, temperature_K=self.temp,

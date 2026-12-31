@@ -59,23 +59,26 @@ class Transport:
             self.jobs.append(chain([next(job)], job))
         jacket.network["coolant_streams"] = thermal
 
-    def advance(self, C, M, p, q, transit):
+    def advance(self, C, M, p, q, transit, tanks, budget):
         # Rebuild the shared nodal capacity before changing any junction pressure.
+        records = [None if job is None else next(job) for job in self.jobs]
+        if tanks is not None:
+            budget["tanks"] = tanks.collect(records, budget["thermal"]["coolant_J"])
+            self.junction = tanks.compliance()
+            for i, state in enumerate(records):
+                state["mixture"].update(tanks.reference(i, budget["temperature_K"]))
+                state.update(coolant_bubbles.properties(self.lines[i][0], **state["mixture"]))
         new_C = np.zeros_like(C)
         new_C[:len(self.junction)] = self.junction
         new_M = np.empty_like(M)
         transit.clear()
-        records = []
-        for i, (job, line, group) in enumerate(zip(self.jobs, self.lines, self.groups)):
+        for i, (state, line, group) in enumerate(zip(records, self.lines, self.groups)):
             pipe, spec, mixture, ids = line
             nodes, span = group
             dx = pipe["length_m"]/pipe["cells"]
             area = pipe["area_m2"]
-            state = None
-            if job is not None:
-                state = next(job)
+            if state is not None:
                 self.lines[i] = (pipe, spec, state["mixture"], ids)
-            records.append(state)
             if state is None and mixture is not None:
                 state = coolant_bubbles.properties(pipe, **mixture)
             if state is None:

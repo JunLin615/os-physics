@@ -25,9 +25,15 @@ def _vector(values, n):
 
 
 def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jacket=None,
-            transport=None):
+            transport=None, tanks=None):
     """Stream each implicit midpoint step. Pressures are perturbations in Pa."""
     n = len(junction_m3_Pa)
+    if tanks is not None:
+        from ._coolant_tanks import Tanks
+        tanks = Tanks(tanks, junction_m3_Pa, pipes, transport, jacket)
+        junction_m3_Pa = tanks.compliance()
+        pipes = [dict(pipe, mixture=dict(pipe["mixture"], **tanks.reference(i, jacket["initial_K"])))
+                 for i, pipe in enumerate(pipes)]
     C = list(_vector(junction_m3_Pa,n))
     p = list(_vector(initial_Pa if initial_Pa is not None else [0.]*n,n))
     if (not n or not pipes or not commands or min(C)<0 or not 0 < max_step_s < np.inf):
@@ -93,10 +99,13 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jac
         if not 0 < duration < np.inf:
             raise ValueError("give positive command duration")
         injection = np.pad(_vector(cmd["injection_m3_s"],n),(0,len(C)-n))
-        if transport is not None:
+        if transport is not None and tanks is None:
             transport.prepare(cmd["streams"], jacket, duration)
         windows = jacket.intervals(duration) if jacket is not None else [(duration, R)]
         for block, (window, R) in enumerate(windows):
+            if tanks is not None:
+                feeds = tanks.prepare(cmd["streams"], window, jacket)
+                transport.prepare(feeds, jacket, window)
             steps = ceil(window/max_step_s)
             dt = window/steps
             # Solve increments. Opposite off-diagonal blocks cancel in the
@@ -128,7 +137,7 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jac
                 if jacket is not None:
                     row["jacket"] = jacket.collect(loss, work, change, step+1 == steps)
                 if transport is not None and step+1 == steps:
-                    update = transport.advance(C, M, p, q, transit)
+                    update = transport.advance(C, M, p, q, transit, tanks, row["jacket"])
                     budget = row["jacket"]
                     budget["transport"] = update
                     budget["total_wave_change_J"] = budget["wave_change_J"] + update["parameter_work_J"]
