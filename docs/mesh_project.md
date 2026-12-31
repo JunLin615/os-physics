@@ -186,3 +186,42 @@ the compiled file. Regenerate after changing inputs.
 相邻区间需指定界面热导。各时间段先按旧网格推进，再改形。力按面面积、
 功率按区体积分配。支承与受力面须保持平面足迹与邻区。补料零位移，
 不含热浴与预紧。编译后手改输入应重新生成，存档沿用 partition_history 接口。
+
+## Pulse after stock removal / 改形后的热预紧振动
+
+```sh
+os-physics --example mesh_pulse > cut.json
+os-physics cut.json --fields gauges,response/steps/0/frequency_Hz/0,edits/history/1/interval/bath_out_J
+```
+
+Use mesh_edits inputs under history. initial_K gives a scalar or a vector
+in ascending global node ID order per original physical region. The first
+identity edit preserves this field. Actual remeshing uses the existing
+lumped enthalpy projection and can smooth gradients. Fill starts at
+reference_K. baths maps patch IDs to K and W_m2K, lumped on exterior
+triangles. Positive bath_out_J leaves the part. Give each layer's offsets_m
+from the first mesh by role (support, load, bath, gauge), then by physical
+patch, in frame xyz metres. Default zero. Each role must pass both coverage
+directions on the translated plane with unchanged adjacent region. Local
+face labels may split or merge via merge_faces and selections. This does
+not support changing the physical footprint or rotating the patch.
+
+Use constant isotropic materials including rho_kg_m3. After the last edit,
+solve static equilibrium again using the transferred temperature and named
+forces. At pulse time zero reset velocity and retain heat, baths and loads.
+Each segment adds force_N and can drive base_m_s2 and angular_rad_s2 about
+pivot_m. Use viscous_s by material and sparse_modes as needed. The default
+geometric_stiffness adds the frozen P1 initial-stress tangent acting on
+increments about equilibrium. Disable it for a linear comparison. Modes
+refer to segment entry. Gauge values are P1 area averages at segment ends
+including the equilibrium offset for relative_m. Replay pulse with
+solid_pulse. Final temperature must be single-valued per node. No contact
+switches, transferred momentum, evolving stress tangent or buckling analysis.
+
+按区给初温标量或按全局节点编号升序给数组。首层保留原值，后续投影
+可能抹平梯度。热浴按外表面集总，正值表示散热。各层相对首层分别声明
+支承、载荷、热浴、测区平移量，局部面标签可拆并，物理覆盖必须相同。
+末层重算热弹平衡，速度置零，持续功率和载荷，分段力为增量。默认加入
+冻结初应力几何刚度，模态取段首，测区取段末。末层不支持分离温度迹、
+接触切换、动量继承或屈曲分析。合成杆首阶 8730.34 Hz，前段热浴
+带走 0.07316 J，脉冲后两次端面读数约 −94.99 和 −91.92 nm。

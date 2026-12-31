@@ -11,7 +11,7 @@ from ._remap import _cells
 
 
 def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
-            material,fixed,source,substeps=1,cell_power_W=None,loads_N=None,follower=None,skin_history=None,_sweep=None):
+            material,fixed,source,substeps=1,cell_power_W=None,loads_N=None,follower=None,skin_history=None,_sweep=None,baths=None):
     """Independent thermal traces and a common displacement at bonded nodes."""
     if (type(substeps)!=int or substeps<1 or not isinstance(source,str) or not source.strip()
             or not 0<duration<np.inf):
@@ -77,6 +77,13 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         raise ValueError("declared interface no longer present")
     if faces:
         L += _sparse.matrix(ids,blocks,n)
+    if baths:
+        if follower is not None:
+            raise ValueError("bath traces require bonded intervals")
+        G, ambient = bath_terms(mesh, baths, lookup, n)
+        L += diags(G)
+        external = G*ambient
+        rejected = np.zeros(n)
     dt = duration/substeps
     contact_energy = np.zeros(n)
     dissipation = np.zeros(n)
@@ -146,7 +153,9 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
     exchange = np.zeros(n)
     for item in (range(substeps) if follower is None else run):
         if follower is None:
-            temperature = step(C*temperature+dt*F)
+            temperature = step(C*temperature+dt*(F+external if baths else F))
+            if baths:
+                rejected += dt*G*(temperature-ambient)
         else:
             temperature,energy,mechanics,record,active = item
             if scheduled:
@@ -206,6 +215,10 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         change,load,out = (float(a[sl].sum()) for a in (stored,supplied,exchange))
         budgets.setdefault(body,{})[name] = dict(stored_J=change,input_J=load,net_out_J=out,
                                                   imbalance_J=change-load+out)
+        if baths:
+            loss = float(rejected[sl].sum())
+            budgets[body][name]["bath_out_J"] = loss
+            budgets[body][name]["imbalance_J"] += loss
         if follower is not None:
             value = float(contact_energy[sl].sum())
             budgets[body][name]["contact_J"] = value
@@ -220,6 +233,35 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
             extra["released_J"] = sum(s["contact"]["released_J"] for s in extra["contact_steps"])
         if "constitutive" in record:
             extra["dissipated_J"] = float(dissipation.sum())
+    if baths:
+        extra["bath_out_J"] = float(rejected.sum())
     return dict(fields=result,materials=budgets,interfaces=faces,structure=mechanics,
                 duration_s=duration,substeps=substeps,source=source,input_J=total,
-                imbalance_J=float(stored.sum()-total-contact_energy.sum()-dissipation.sum()),**extra)
+                imbalance_J=float(stored.sum()-total+extra.get("bath_out_J",0.)-contact_energy.sum()-dissipation.sum()),**extra)
+
+
+def bath_terms(mesh, baths, lookup, n):
+    """Lump each Robin triangle onto the thermal trace of its sole owner."""
+    owners = {}
+    for i, cell in enumerate(mesh["tetrahedra"]):
+        for face in combinations(sorted(cell), 3):
+            owners[face] = None if face in owners else i
+    xyz = np.asarray(mesh["nodes_m"], float)
+    G, rhs = np.zeros(n), np.zeros(n)
+    seen = set()
+    for name, law in baths.items():
+        if (set(law) != {"K", "W_m2K"} or not 0 < law["K"] < np.inf
+                or not 0 <= law["W_m2K"] < np.inf or name not in mesh["faces"]):
+            raise ValueError("give a boundary name, positive K and nonnegative W_m2K")
+        for tri in mesh["faces"][name]:
+            face = tuple(sorted(tri))
+            cell = owners.get(face)
+            if cell is None or face in seen:
+                raise ValueError("use each exterior bath triangle once")
+            seen.add(face)
+            a, b, c = xyz[list(face)]
+            g = law["W_m2K"]*np.linalg.norm(np.cross(b-a, c-a))/6
+            ids = [lookup[cell][j] for j in face] if lookup is not None else list(face)
+            G[ids] += g
+            rhs[ids] += g*law["K"]
+    return G, np.divide(rhs, G, out=np.ones(n), where=G > 0)

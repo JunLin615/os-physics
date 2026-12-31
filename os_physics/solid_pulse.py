@@ -153,8 +153,22 @@ def _model(structure, links, x, T, reference, preload, T0, sparse=False):
         capacity += cap
         mass += float(inertia.sum())
 
+    geometric = structure.get("initial_stress")
+    if geometric is not None:
+        from ._mount_modes import _initial_stress
+        if preload is not None or set(geometric) != {"stress_Pa", "displacement_m"}:
+            raise ValueError("use a single initial-stress equilibrium without contact preload")
+        stress0 = _array(geometric["stress_Pa"], (len(cells), 6), "stress_Pa")
+        u0 = _array(geometric["displacement_m"], x.shape, "displacement_m").ravel()
+        Kg = _initial_stress(x, cells, stress0)
+        K += Kg if sparse else Kg.toarray()
+        # The frozen tangent acts on increments from the balanced state.
+        R += Kg @ u0
+
     def fields(u, v):
         stress, energy = [], 0.5 * v @ M @ v
+        if geometric is not None:
+            energy += 0.5 * (u-u0) @ Kg @ (u-u0)
         for dof, B, D, strain, volume in records:
             e = B @ u[dof] - strain
             stress.append((D @ e).tolist())
@@ -376,7 +390,7 @@ def solve(
     base_impulse=False,
 ):
     """Advance nonempty segments. Restart with unchanged model and a new drive list."""
-    if set(structure) - {"nodes_m", "tetrahedra", "materials", "material_ids", "fixed", "frame"}:
+    if set(structure) - {"nodes_m", "tetrahedra", "materials", "material_ids", "fixed", "frame", "initial_stress"}:
         raise ValueError("check P1 structure")
     frame = structure["frame"]
     if not isinstance(frame, str) or not frame.strip() or not segments:
