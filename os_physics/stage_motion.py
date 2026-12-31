@@ -92,7 +92,7 @@ def _cuts(path, rails):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -189,6 +189,49 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         limits.append(limit)
         kinetic.append(moving)
 
+    # A paired brake has a circular static envelope. Two independent
+    # sliding elements share an inscribed square of kinetic capacity.
+    pairs = []
+    paired = set()
+    raw_pairs = motion.get("brake_pairs", [])
+    if not isinstance(raw_pairs, list):
+        raise ValueError("brake_pairs needs a list of named brake pairs")
+    for pair in raw_pairs:
+        if (single or not isinstance(pair, list) or len(pair) != 2
+                or any(k not in labels for k in pair)):
+            raise ValueError("brake_pairs requires two named brakes per pair")
+        a, b = (labels.index(k) for k in pair)
+        if (a == b or paired.intersection((a, b)) or indices[a] != indices[b]
+                or not np.array_equal(brakes[pair[0]]["point_m"], brakes[pair[1]]["point_m"])
+                or abs(directions[a] @ directions[b]) > 1e-10
+                or limits[a] != limits[b] or kinetic[a] != kinetic[b]):
+            raise ValueError("brake_pairs requires disjoint orthogonal brakes at one point "
+                             "on one stage with matching capacities")
+        pairs.append((a, b))
+        paired.update((a, b))
+        for i in (a, b):
+            kinetic[i] /= np.sqrt(2)
+
+    def utilization(load, mode, limits):
+        held = mode == 0
+        ratio = np.divide(abs(load), limits, out=np.zeros_like(limits), where=held & (limits > 0))
+        ratio[held & (limits == 0) & (load != 0)] = np.inf
+        for a, b in pairs:
+            # Monitor the same disk on both held axes. When both are
+            # stationary, release the larger component first.
+            radius = np.hypot(load[a], load[b])/limits[a]
+            if held[a]:
+                ratio[a] = radius
+            if held[b]:
+                ratio[b] = radius
+        return ratio
+
+    def release_axis(h, load, mode):
+        for a, b in pairs:
+            if h in (a, b) and not mode[a] and not mode[b]:
+                return a if abs(load[a]) >= abs(load[b]) else b
+        return h
+
     # Collinear pads have the same axial slip. The static force split
     # between those pads is indeterminate; share in proportion to capacity.
     brake_count = len(labels)
@@ -278,10 +321,11 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             reaction = -kinetic*np.where(mode == 2, 0., mode)
             block = mobility[np.ix_(held, held)]
             reaction[held] = np.linalg.solve(block, -(free + mobility @ reaction)[held])
-            if not choose or np.all(abs(reaction[held]) <= limits[held]):
+            ratio = utilization(reaction, mode, limits)
+            if not choose or ratio.max() <= 1:
                 break
             # Release the most overloaded lock, then redistribute.
-            h = np.argmax(abs(reaction)/np.where(held, limits, np.inf))
+            h = release_axis(ratio.argmax(), reaction, mode)
             mode[h] = -np.sign(reaction[h])
         # Force needed to capture each moving brake with all current
         # locks preserved (diagonal of the reduced mobility).
@@ -290,7 +334,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             cross = mobility[held][:, ~held]
             reduced = mobility[~held][:, ~held] - cross.T @ np.linalg.solve(block, cross)
             demand[~held] -= (free + mobility @ reaction)[~held]/reduced.diagonal()
-        return reaction, demand, mode
+        return reaction, demand, mode, ratio
 
     walls = {}
     if not isinstance(motion.get("walls", {}), dict):
@@ -426,7 +470,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     pad_order=[list(key) for key in keys],
                     time_s=float(t[j]), travel_m=travel[j].tolist(), velocity_m_s=speed[j].tolist())
 
-        for option in ("brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller"):
+        for option in ("brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs"):
             if option in motion:
                 result[option] = deepcopy(motion[option])
         return result
@@ -523,11 +567,11 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             for a, (h, static, dynamic) in available.items():
                 limits[h] += static*force[a, 2]
                 kinetic[h] += dynamic*force[a, 2]
-            reaction, demand, modes = reactions(free, mobility, velocity, mode, limits, kinetic)
+            reaction, demand, modes, ratio = reactions(free, mobility, velocity, mode, limits, kinetic)
             net += A.T @ reaction
             drive -= reaction @ nominal
             for h, key in enumerate(labels):
-                info[key] = dict(_mode=modes[h], _limit=limits[h],
+                info[key] = dict(_mode=modes[h], _limit=limits[h], _ratio=ratio[h],
                                  force_N=float(reaction[h]), hold_required_N=float(demand[h]),
                                  sticking=not modes[h], slip_m_s=float(velocity[h]),
                                  loss_W=float(-reaction[h]*velocity[h] if modes[h] else 0.),
@@ -664,6 +708,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         if brake_count:
             info = {key: {k: v for k, v in info[key].items() if not k.startswith("_")}
                     for key in labels[:brake_count]}
+            if pairs:
+                row["brake_pairs"] = []
+                for a, b in pairs:
+                    force = np.array([info[labels[h]]["force_N"] for h in (a, b)])
+                    row["brake_pairs"].append(dict(
+                        brakes=[labels[a], labels[b]], force_N=(force @ np.array([directions[a], directions[b]])).tolist(),
+                        static_fraction=float(np.linalg.norm(force)/base_limits[a]),
+                        sticking=all(info[labels[h]]["sticking"] for h in (a, b))))
             if single:
                 row["brake"] = info["legacy"]
             else:
@@ -783,6 +835,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                         return min(slip, engagement(h, time, y)) if h in groups else slip
                     need = evaluate(path(time), path(time, 1), y, region, mode)[-1]
                     item = need[labels[h]]
+                    if h in paired:
+                        return np.nextafter(1., np.inf) - item["_ratio"]
                     margin = np.nextafter(item["_limit"], np.inf) - abs(item["hold_required_N"])
                     return min(margin, engagement(h, time, y)) if h in groups else margin
                 switch.terminal = True
@@ -853,18 +907,17 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     correction = np.linalg.solve(mobility[np.ix_(locked, locked)], error)
                     state[size:2*size] -= inverse @ A[locked].T @ correction
                 else:
+                    load = [item["force_N"] for item in info.values()]
+                    h = release_axis(h, load, mode)
                     mode[h] = -np.sign(info[labels[h]]["hold_required_N"])
                 # A switch can immediately overload other locks.
                 while True:
                     info = evaluate(path(time), path(time, 1), state, region, mode)[-1]
                     demand = np.array([item["hold_required_N"] for item in info.values()])
-                    limits = np.array([item["_limit"] for item in info.values()])
-                    ratio = np.divide(abs(demand), limits, out=np.zeros_like(limits),
-                                      where=(mode == 0) & (limits > 0))
-                    ratio[(mode == 0) & (limits == 0) & (demand != 0)] = np.inf
+                    ratio = np.array([item["_ratio"] for item in info.values()])
                     if ratio.max() <= 1:
                         break
-                    i = ratio.argmax()
+                    i = release_axis(ratio.argmax(), demand, mode)
                     mode[i] = -np.sign(demand[i])
                 if groups and feedback:
                     present = patch(path(time), path(time, 1), state)[2] > 0
