@@ -425,7 +425,7 @@ def solve(
     else:
         state = {} if initial is None else initial
         allowed = {"relative_m", "velocity_m_s", "base_velocity_m_rad_s", "temperature_K"}
-        if faces and not contact.search:
+        if faces and not area_search:
             allowed.add("shear_tangent_Pa")
         if active and contact.ties.cores:
             allowed.add("tie_core_K")

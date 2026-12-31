@@ -60,12 +60,13 @@ def _field(path):
 
 
 def _coordinates(job, units):
-    """Enumerate dynamic coordinates for a fixed-restraint, fixed-pair mount."""
+    """Enumerate fixed-restraint states with fixed material sample count."""
     stage, mount = job["stage"], job["mount"]
     motion = stage["motion"]
-    if ((isinstance(mount.get("stops"), dict) and mount["stops"].get("search"))
+    search = isinstance(mount.get("stops"), dict) and mount["stops"].get("search")
+    if ((search and search is not True)
             or any("fixed" in load for load in job.get("loads") or ())):
-        raise ValueError("full coordinates require fixed restraints and no extra brake or face memory")
+        raise ValueError("full coordinates require fixed restraints and fixed-size face memory")
     initial = motion["initial"]
     structure = mount["structure"]
     n = len(structure["nodes_m"])
@@ -108,6 +109,8 @@ def _coordinates(job, units):
                 include(f"mount/initial/{key}/{i//3}/{i%3}",key)
     if isinstance(mount.get("stops"), (dict,str)):
         face = _pulse_faces.Faces(mount["preload"],structure,np.asarray(structure["nodes_m"],float))
+        if search and np.any(face.params[2]>0) and "material_shear_Pa" not in units:
+            raise ValueError("use material_shear_Pa for point-search face memory")
         start = mount["initial"]
         if isinstance(mount["stops"],dict) and face.ties.cores:
             start.setdefault("tie_core_K", [v[-1] for v in face.ties.cores.values()])
@@ -115,13 +118,18 @@ def _coordinates(job, units):
                 include(f"mount/initial/tie_core_K/{j}", "tie_core_K")
         if "shear_tangent_Pa" not in start:
             u = np.ravel(start["relative_m"])
+            if search:
+                from ._pulse_active import Search
+                face.search = Search(face,mount["preload"]["patches"],np.asarray(structure["nodes_m"],float))
+                face.search.map(face,u)
             shear = face.trial(u,np.zeros_like(u),face.q0)[1]
             basis = solid_pulse.shear_basis(face.normal)
             start["shear_tangent_Pa"] = np.einsum("ijk,ik->ij",basis,shear).tolist()
         for j,mu in enumerate(face.params[2]):
             if mu > 0:
                 for k in range(2):
-                    include(f"mount/initial/shear_tangent_Pa/{j}/{k}", "shear_tangent_Pa")
+                    include(f"mount/initial/shear_tangent_Pa/{j}/{k}",
+                            "material_shear_Pa" if search else "shear_tangent_Pa")
     temperature = "mount/thermal/initial_K"
     if mount.get("preload") is not None or "temperature_K" in mount["initial"]:
         mount["initial"].setdefault("temperature_K", list(mount["thermal"]["initial_K"]))
