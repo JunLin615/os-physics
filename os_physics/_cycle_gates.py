@@ -15,12 +15,31 @@ def evaluate(samples, reference, baseline, width, repetition, missing, *,
              windows_s, consecutive, limit_rad, limit_K, drift_floor_rad,
              max_far_loss_J, limit_m=None):
     """Track consecutive closure of temperature and optical observations."""
+    rows = repetition["rows"]
+    period = samples[width]["time_s"] - samples[0]["time_s"]
+    paths = ((samples[n*width:n*width+width+1], reference, row)
+             for n, row in enumerate(rows))
+    records = list(stream(paths, baseline, period, len(rows), missing,
+                          windows_s=windows_s, consecutive=consecutive, limit_rad=limit_rad,
+                          limit_K=limit_K, drift_floor_rad=drift_floor_rad,
+                          max_far_loss_J=max_far_loss_J, limit_m=limit_m))
+    first = next((r["cycle"] for r in records if r["repeatable"]), None)
+    possible = records[-1]["possible_pairs"]
+    confirmed = records[-1]["confirmed_pairs"]
+    return dict(rows=records, first_confirmed_cycle=first,
+                deadline_failed=int(possible < consecutive),
+                deadline_unconfirmed=int(confirmed < consecutive),
+                unavailable_fraction=sum(g["unavailable"] for r in records for g in r["gates"])
+                / (len(rows)*len(windows_s)))
+
+
+def stream(paths, baseline, period, cycles, missing, *, windows_s, consecutive, limit_rad,
+           limit_K, drift_floor_rad, max_far_loss_J, limit_m=None):
+    """Consume one period and its comparison to the previous period at a time."""
     def valid(x):
         return type(x) in (int, float) and math.isfinite(x) and x >= 0
 
-    rows = repetition["rows"]
-    period = samples[width]["time_s"] - samples[0]["time_s"]
-    if (type(consecutive) is not int or not 1 <= consecutive < len(rows)
+    if (type(consecutive) is not int or not 1 <= consecutive < cycles
             or (limit_m is not None and not valid(limit_m))
             or not all(map(valid, (limit_rad, limit_K, drift_floor_rad, max_far_loss_J)))
             or not isinstance(windows_s, list) or not windows_s):
@@ -30,11 +49,8 @@ def evaluate(samples, reference, baseline, width, repetition, missing, *,
                 or not all(map(valid, window)) or not window[0] < window[1] <= period):
             raise ValueError("keep windows_s inside one period from seating")
 
-    records = []
     confirmed = possible = 0
-    first = None
-    for n, row in enumerate(rows):
-        path = samples[n*width:n*width+width+1]
+    for n, (path, reference, row) in enumerate(paths):
         start = path[0]["time_s"]
         intervals = [[start+a, path[-1]["time_s"] if b == period else start+b]
                      for a, b in windows_s]
@@ -56,7 +72,7 @@ def evaluate(samples, reference, baseline, width, repetition, missing, *,
             change = None
             runs = [0, 0]
             if n:
-                last = records[-1]["gates"][k]
+                last = last_row["gates"][k]
                 # Physical qualification uses simulated signals even across missing observations.
                 now, before = gate["reading_rad"], last["reading_rad"]
                 physical = bool(physical and now is not None and before is not None
@@ -75,12 +91,7 @@ def evaluate(samples, reference, baseline, width, repetition, missing, *,
         if n:
             possible = 0 if failed else possible+1
             confirmed = 0 if failed or not complete else confirmed+1
-            if first is None and confirmed >= consecutive:
-                first = n+1
-        records.append(dict(cycle=n+1, gates=gates, physical_pair=physical, confirmed_pairs=confirmed,
-                            possible_pairs=possible, repeatable=confirmed >= consecutive))
-    return dict(rows=records, first_confirmed_cycle=first,
-                deadline_failed=int(possible < consecutive),
-                deadline_unconfirmed=int(confirmed < consecutive),
-                unavailable_fraction=sum(g["unavailable"] for r in records for g in r["gates"])
-                / (len(rows)*len(windows_s)))
+
+        last_row = dict(cycle=n+1, gates=gates, physical_pair=physical, confirmed_pairs=confirmed,
+                            possible_pairs=possible, repeatable=confirmed >= consecutive)
+        yield last_row
