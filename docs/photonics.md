@@ -1668,3 +1668,29 @@ case/metadata/beams 的位置、节点功率、重心偏差，漏点拒算。多
 离线例 0.4 W 照射 1 s 后换点 2 s，关光 7 s。另以被动光线测虚拟
 靶标。跨仓合成复算为 0.3848402492 W，3 s 张力约 24.581 N。
 核对一阶矩、绝热储能和紧固件本构，端位移取求解值，未独立求接触。
+
+## Replay hot coating hits / 热态膜系逐点复核
+
+```python
+from os_physics import examples, photonics
+case = examples.solve("workflow/stack_scan")["steps"]["mount"]["fields"]["case"]
+jobs = photonics.stack_requests(case)
+# Send each job["request"] to OS Photonics in order.
+# report = photonics.check_stacks(case, calculations)
+```
+
+Each native request uses a local bench with axes parallel to the assembly,
+origin at the deformed hit (origin_m in frame), and one s-polarized ray at
+zero. Retain job metadata for assembly coordinates, beam, stage, index and
+temperature. Returned inputs must match. After checking point and band
+balance compare all three powers separately. This checks converged hits,
+without feeding external results back into iteration. With trusted sibling
+checkouts run `python -m benchmarks.stack_check` from Physics. Synthetic
+four-hit comparison with OS Photonics 0ec0d8edc5a5d4d9ff65658aa5530b1117c15662
+and Node 24.22.3 gave maximum absolute difference 2.50e−16 W.
+
+每个原生请求把局部台架原点移到变形后的交点，坐标轴与装配平行。
+按序传入 request 并保留任务中装配系原点、光束、步号、光线序号及温度。
+回传输入须一致。核对位置、波段热账后分开比较反射、透射和吸收功率。
+仅复核收敛结果，不将外部求解嵌入迭代。同级可信检出可运行上述跨仓命令。
+四个合成交点的最大绝对差约 2.50e−16 W，未用实测数据。
