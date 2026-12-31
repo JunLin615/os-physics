@@ -26,6 +26,8 @@ def fixtures(generate):
     models.update(
         return_ports=(study("return_ports"), "combined/collected_W/0", "W"),
         etalon=(study("etalon"), "absorbed_W", "W"),
+        cad_reshape=(study("cad_reshape"), "after_J", "J"),
+        follower_remesh=(study("follower_remesh"), "after/restart/cumulative_slip_J", "J"),
         hot_etalon=(study("hot_etalon"), "absorbed_J", "J"),
         event_pulse=(study("event_pulse"), "steps/0/events/0/bracket_s/1", "s"),
         follower_solid=(study("follower_solid"), "history/0/contact/bodies/shoe/force_N/2", "N"),
