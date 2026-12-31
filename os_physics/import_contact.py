@@ -107,8 +107,8 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
                 faces=surfaces[tuple(bath["face"])], temperature_K=bath["temperature_K"],
                 conductance_W_m2K=bath["conductance_W_m2K"]))
     if joints:
-        if vibration is not None or thermal is None:
-            raise ValueError("bonded joints require thermal inputs without vibration")
+        if thermal is None:
+            raise ValueError("bonded joints require thermal inputs")
         case["joints"] = [dict(j, a=surfaces[tuple(j["a"])], b=surfaces[tuple(j["b"])])
                           for j in joints]
         case["metadata"]["joints"] = joints

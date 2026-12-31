@@ -9,7 +9,7 @@ from .import_contact import _step
 class PulseHeat:
     def __init__(self, case, stage, row, x, links, index, area, params, baths, G, surfaces, *,
                  friction_heat_to_faces, heaters=(), retrace=False,
-                 blade_sweeps=None, straps=(), opening_substeps=None, damping_fraction=None,
+                 blade_sweeps=None, straps=(), bonds=(), opening_substeps=None, damping_fraction=None,
                  tolerance_K=1e-9, max_coupling=20):
         if "times_s" not in case.get("thermal", {}):
             raise ValueError("pulse heat needs transient thermal preload")
@@ -101,7 +101,7 @@ class PulseHeat:
                                 for r, i in zip(records, s["material_ids"], strict=True)])
         self.expansion = surface_contact._expansion(structure, records, x.size)
         self.elastic = np.stack([r[2] for r in records])
-        self.balance = surface_contact._thermal(structure, x, links=links, **case["thermal"])[0]
+        self.balance = surface_contact._thermal(structure, x, links=links, bonds=bonds, **case["thermal"])[0]
 
     def grid(self, times):
         if any(clock[-1] > times[-1] for clock, _, _ in self.heaters):
