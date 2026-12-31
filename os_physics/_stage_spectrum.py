@@ -6,7 +6,7 @@ from scipy.linalg import eigh, null_space
 from .stage_stack import _numbers, _spec
 
 
-def solve(spec, M, K, C, rows, probes, centres):
+def solve(spec, M, K, C, rows, probes, centres, cuts=None):
     _spec(spec, set(), {"drives"}, "motion spectrum")
     size = len(M)
     basis = np.eye(size) if rows is None else null_space(rows)
@@ -23,6 +23,17 @@ def solve(spec, M, K, C, rows, probes, centres):
                   unresolved=np.flatnonzero(w2<=tolerance).tolist(),
                   modes=shape.T.reshape(len(w),-1,6).tolist(),
                   damping_per_s=(modes.T @ c @ modes).tolist(), harmonic=[])
+
+    def sections(u,acceleration):
+        return dict(beams={name:dict(sections=read(u,acceleration)["sections"])
+                           for name,read in cuts.items()})
+
+    if cuts:
+        # The eigenvectors are mass-normalized, undamped and relative to a
+        # stationary base. Do not assign a vibration load to unresolved modes.
+        result["mode_sections"] = [
+            sections(u,-value*u) if value>tolerance else None
+            for value,u in zip(w2,shape.T,strict=True)]
     for drive in spec.get("drives", []):
         _spec(drive, {"frequency_Hz"}, {"real_N_Nm","imag_N_Nm","base_m_s2","angular_rad_s2","pivot_m"}, "stage drive")
         frequency = float(_numbers(drive["frequency_Hz"], (), "frequency_Hz"))
@@ -58,4 +69,8 @@ def solve(spec, M, K, C, rows, probes, centres):
                              absolute_imag_m_s2=(J @ absolute.imag).tolist(),
                              real_m=(J @ u.real).tolist(),imag_m=(J @ u.imag).tolist())
                     for key,J in probes.items()}))
+        if cuts:
+            # The real part includes the prescribed support acceleration.
+            result["harmonic"][-1].update(real=sections(u.real,absolute.real),
+                                          imag=sections(u.imag,absolute.imag))
     return result
