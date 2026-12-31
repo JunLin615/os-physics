@@ -3592,3 +3592,32 @@ redistribution or diffraction between conjugate pupils. Check mesh and pitch.
 按局部法向残差和入射余弦叠加相位，刚体另传。理想共轭光瞳中继，
 未算片间衍射、遮挡或偏振旋转。再经 Photonics、热膜与 Optics，
 透射阵列收集约 1.090616 mW。非实测，有限网格误差见 #2619。
+
+### Time above a pointing limit / 窗间超限时长
+
+In each experiment_posterior paths.series entry, optionally add
+`continuous.scenarios` keyed by every scenario id. Each value is a
+complete time trace, for example
+
+~~~json
+{"times_s":[0,1,2,3],"delta_rad":[[0,0],[2,0],[0,0],[0,0]],"factors_rad":{}}
+~~~
+
+Supply instantaneous deltas with the same zero and axes as the archive,
+and one coefficient pair at each knot for each named Gaussian factor.
+Knots can differ between trajectories with equal start and end times.
+Use explicit complete traces only. No interpolation of shutter averages
+is implied. Conditional replicas share the window model's latent draws.
+Intersect each linear segment with the closed tolerance disk to estimate
+mean time outside, longest passing run, passing suffix and probabilities
+of exceeding the limit or meeting dwell anywhere or through the end.
+Window-only any_failure remains separate. An optional continuous.comparison
+takes the same format as scenarios for a paired mesh or time refinement
+with fixed posterior weights. Its difference and sampling error cannot
+bound continuum bias.
+
+按情景编号给出同基准、同坐标的完整瞬时双轴轨迹和各因子逐点系数。
+起止一致，内部节点可异步。共用条件抽样，分段线性轨迹与限值圆盘求交。
+上例按 1 rad 限值，超限 1 s，最长达标与末段达标均为 1.5 s。
+可另给独立加密结果 comparison，按同一后验权重计算配对差和抽样标准误。
+窗均值风险仍单列。时间离散偏差须单独判断，保留 #94 和 #78。
