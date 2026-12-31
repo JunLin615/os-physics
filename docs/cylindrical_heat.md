@@ -134,3 +134,55 @@ At 1 µm/(m K), heat flow rises from 0.102125 to 0.337362 W. The test
 also compares integrated pressure with the mechanical reaction.
 合成扇区关闭热胀后两秒升温 1.2 K，接触热流为零。开启热胀后两步传热
 0.102125、0.337362 W，另核对机械反力与传热侧压力积分。
+
+## Two curved elastic bodies / 双侧曲边热弹性
+
+```python
+# With tests on PYTHONPATH, or supply your own mesh and load schedule.
+from test_cylindrical_heat import Curved
+from os_physics import curved_contact
+job = Curved().case()
+for level in (0, 1):
+    r = curved_contact.solve(**job, interior_level=level)
+    print(r["trace_mismatch_m"])
+    for s in r["history"]:
+        print(s["contact_W"], s["contact_couple_N_m"], s["imbalance_W"])
+```
+
+Use outward faces and other as above with separate vertices. All lengths in m.
+Contact edge midpoints are projected onto the cylinder. Other edges stay
+straight. Geometry, displacement and temperature share quadratic tetrahedra.
+Nodes are vertices then lexicographically sorted edges (mid_edges).
+fixed lists zero-based xyz degrees, three per node, held at zero. Restrain
+each body even when open. Use constant isotropic materials as shown in
+Curved.case. Each step accepts full nodal loads_N (N×3), cell generation_W_m3
+or a scalar, uniform gap_m and preload_Pa. Defaults are zero. Exterior
+surfaces are insulated. Thermal expansion uses reference_K.
+
+On each developed overlap triangle, subdivide into 4**interior_level
+triangles with three samples each. Evaluate compressive pressure as the
+positive part of preload plus stiffness times outward relative approach
+minus stiffness times gap. Apply opposing nodal forces by transpose and
+the same sampled pressure to the conductance law. Solve static equilibrium
+to tolerance_N and repeat the backward Euler step until all nodal changes
+from the mechanical trial meet tolerance_K. No friction or remapping.
+Volume quadrature uses volume_order Gauss points per axis (≥5). Positive
+Jacobian checks at vertices and quadrature sites cannot certify the interior.
+
+The traces agree in the ideal chart. Their physical interpolants can differ.
+Check maximum sampled separation trace_mismatch_m and artificial net
+contact_couple_N_m about the reference geometry. Refine angular meshes
+as well as integration. At level zero the coarse synthetic example gives
+0.096863 and 0.340953 W from A to B with 16.2 mm mismatch at radius 2 m.
+These values demonstrate coupling only.
+
+两体分别约束，即使开离仍须稳定。接触边中点投影到圆柱，其余边保持直线，
+几何、位移与温度共用二次四面体。先列顶点，再按边下标字典序列中点。
+fixed 按每点 xyz 零基自由度固定为零。常物性见 Curved.case。各步给全节点
+三分量力、各单元或统一体热源、统一间隙与预压，缺省为零。外表面绝热。
+按展开交叠三角逐级四分，每子片三点取预压加刚度乘相对法向趋近量减间隙
+对应的压力，截去负值，同点回传两体载荷与热导。先按力残差判平衡，再按
+全部节点温差判反馈。后退欧拉，每次从上一接受场重算。无摩擦、固定配对。
+体积分每轴至少五点，仅检查顶点和积分点雅可比行列式。展开配准不保证
+两侧多项式位置相同。检查最大采样错距及由此产生的净接触力偶，另需加密
+周向网格。粗例半径 2 m 时错距 16.2 mm，传热结果仅说明耦合流程。
