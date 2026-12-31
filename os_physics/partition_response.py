@@ -136,6 +136,14 @@ def _path(case,result):
                 closed_m2=c["closed_m2"],located_wear_m3=sum(v[1] for _,v in r["state"].get("wear",[])),
                 transfer={body:{k:v for k,v in item.items() if k.endswith("_J")}
                           for body,item in r.get("skin_transfer",{}).items()})
+            shear = {name:np.zeros(3) for name in c["bodies"]}
+            for s in samples:
+                if "tangential_N" in s:
+                    shear[s["source"]] += s["tangential_N"]
+                    shear[s["target"]] -= s["tangential_N"]
+            values["shear_N"] = {name:f.tolist() for name,f in shear.items()}
+            if "front" in c:
+                values["front_closed_m2"] = c["front"]["closed_m2"]
             if "world_reaction_N" in r["structure"]:
                 values["world_reaction_N"] = r["structure"]["world_reaction_N"]
             yield i,r,values

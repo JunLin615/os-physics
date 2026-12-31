@@ -42,7 +42,7 @@ def _insert(regions, footprint, gap):
             yield poly,gap
 
 
-def _regions(tri,normal,skins,options,initial):
+def envelope(tri,normal,skins,options,initial):
     regions = [(initial,None)]
     for target in sorted(options):
         law = options[target]
@@ -59,7 +59,11 @@ def _regions(tri,normal,skins,options,initial):
             if any(max(edge)<0 for edge in edges):
                 continue
             regions = list(_insert(regions,edges,gap))
-    for poly,gap in regions:
+    return regions
+
+
+def _regions(tri,normal,skins,options,initial):
+    for poly,gap in envelope(tri,normal,skins,options,initial):
         if gap is None:
             yield poly
         else:

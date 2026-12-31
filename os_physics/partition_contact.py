@@ -104,7 +104,9 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, duration, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
          friction_tables=None, load_changes=None, supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
-         _sweep=None, _cuts=None, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
+         _sweep=None, _cuts=None, front=False, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
+    if type(front) is not bool:
+        raise ValueError("front must be boolean")
     if type(release_heat) is not bool:
         raise ValueError("release_heat must be boolean")
     if joint is not None:
@@ -433,6 +435,9 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                 row["target_J"] += value*(1-share)
                 row["wear_m3"] += sample.get("wear_m3",0.)
             contact["pairs"] = ledger
+        if front:
+            from ._partition_front import report
+            contact["front"] = report(surfaces,search)
         record = dict(
             elapsed_s=elapsed, iterations=iteration, residual_N=err, residual_W=flux,
             contact=contact, state=state, trace_nodes=ids.tolist(), temperature_K=T.tolist(),
