@@ -567,20 +567,27 @@ below to carry state across different counts.
 test_barrel_sectors 用 [3,1,1,1,1,2] 在接缝两侧局部加密，玻璃 12 片、
 背筒 18 片，换网格后核对分体显热、热账和透射。
 
-For a curved rear with one glass seat band, give both radial_bands
-and sector_splits. Each glass sector defines its own plane and normal.
+For a curved rear give both radial_bands and sector_splits. Each
+band-sector has a separate plane and normal. On curved backs radial_bands
+subdivides **each** glass seat band. On flat backs it divides the entire seat.
 Sum areas and reactions over all rear patches (sector zero first,
-then any sleeve, then remaining sectors). P1 and P2 barrel sources
+then any sleeve, then remaining sectors, inner band to outer band). P1 and P2 barrel sources
 use `thermal.sources.foil = {"patch":"barrel_base","power_W":0.1,
 "source":"synthetic"}` or patch `barrel_contact` on the barrel side
 of the glass interface. Power is uniform per true facet area.
-Keep the same pairing within a run. Curved remeshing is unverified.
+Keep the same pairing within a run. Across runs, remesh_from accepts
+changes to barrel subdivisions with the same glass facets and ordered
+contact laws. Each facet transfers its own friction history. Changes to
+glass curvature or corner placement change the domain and are excluded.
 
-曲面背座限一圈玻璃接触带，同时给 radial_bands 和 sector_splits。
+曲面背座同时给 radial_bands 和 sector_splits，前者指定每圈玻璃接触带的
+背筒径向分格数，平背仍为总径向格数。由内圈至外圈顺序编号。
 每扇区独立计算平面和法向，首扇区后为可选侧套，再接其余扇区。
 合计各背座分片面积和反力。背筒底面或接触面均可按实际面积均布
 热源，适用一阶和二阶。test_curved_heater 合成六扇区 12 对 18 片，
-玻璃 0.23 W 加背筒 0.1 W，另计摩擦热。曲面换网格尚未验证。
+玻璃 0.23 W 加背筒 0.1 W，另计摩擦热。换网格时保留玻璃分片、位置和配对律。
+test_remesh_curved_bands 用双圈六扇区，背筒从 24 片改为 56 片，
+按梯形面积、分体显热、逐片累计滑功和接续时钟复核。
 
 ### Remesh between P2 steps / 步间重网格
 

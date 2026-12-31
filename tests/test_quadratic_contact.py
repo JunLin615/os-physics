@@ -179,6 +179,39 @@ class QuadraticContact(unittest.TestCase):
         self.assertAlmostEqual(row["imbalance_J"], 0.)
         self.assertEqual(result["refraction"]["displaced"][1]["status"], "blocked_barrel")
 
+    def test_remesh_curved_bands(self):
+        job = examples.load("lens_seat")
+        job.update(shape=[3,6,1], seat_bands=2, order=2)
+        job["thermal"].update(order=2, times_s=[0,1])
+        job["refraction"]["quadratic"] = True
+        job["seat"]["moves_m"] = [[5e-6,0,1e-6]]
+        barrel = job["seat"]["barrel"] = dict(height_m=.006, layers=1, conductivity_W_mK=15.,
+            radial_bands=1, sector_splits=1, capacity_J_m3K=2e6, initial_K=300.,
+            conductance_W_m2K=500., material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+        old = solve(job)
+        barrel.update(radial_bands=2, sector_splits=[2,1,1,1,1,1])
+        new = solve(dict(job, remesh_from=old))
+        patches = new["case"]["patches"]
+        self.assertEqual(len(patches), 12)
+        self.assertEqual(sum(len(p["other"]) for p in patches), 56)
+        self.assertEqual(new["optical_history"][0]["elapsed_s"], 2.)
+        for body in new["remesh"]["materials"]:
+            self.assertAlmostEqual(body["before_J"], body["after_J"], 12)
+        row = new["contact"]["history"][0]
+        self.assertAlmostEqual(row["imbalance_J"], 0., 12)
+        # Each facet is a trapezoid with chord lengths r and R at 60 degrees.
+        radii = np.linspace(job["clear_radius_m"], job["radius_m"], 3)
+        c = job["curvature_per_m"][0]
+        sag = (1-np.sqrt(1-(c*radii)**2))/c
+        for i in range(12):
+            band = i//6
+            a,b = radii[band:band+2]
+            area = (a+b)/2*np.hypot((b-a)*np.cos(np.pi/6), np.diff(sag)[band])
+            self.assertAlmostEqual(new["contact"]["overlap"][str(i)]["area_m2"], area, 14)
+            prior = old["contact"]["history"][0]["resultants"][i]["cumulative_slip_work_J"]
+            self.assertAlmostEqual(row["resultants"][i]["cumulative_slip_work_J"],
+                                   prior + row["resultants"][i]["slip_work_J"], 14)
+
     def test_barrel_sectors(self):
         job = examples.load("lens_seat")
         job["shape"] = [2,6,1]

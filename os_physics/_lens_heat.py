@@ -135,16 +135,24 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         np.add.at(power, ids.ravel(), np.repeat(area*spec["power_W"]/(3*area.sum()), 3))
     heat["nodal_power_W"] = power.tolist()
     if barrel is not None and barrel.get("radial_bands") and np.ptp(x[surfaces["back_band"],2]):
-        # A single glass band is planar within each sector. Keep one contact
-        # law per plane so clipping, normal and moment all use that sector.
+        # Each band has its own facet normal within each sector. Keep
+        # the shared ring edges but project contact history per plane.
         rear = params["patches"][0]
         nt = len(patches["back"]["pads"])
         splits = barrel["sector_splits"]
         if type(splits) is int:
             splits = [splits]*nt
-        sectors = np.tile(np.repeat(np.arange(nt), splits), 2*barrel["radial_bands"])
-        for i, glass in enumerate(patches["back"]["pads"]):
-            partner = surfaces["barrel_contact"][sectors == i]
+        pads = patches["back"]["pads"]
+        bands = pads.shape[1]//2
+        sectors = np.repeat(np.arange(nt), splits)
+        bands_on_barrel = np.repeat(np.arange(bands), barrel["radial_bands"])
+        facets = np.tile((bands_on_barrel[:, None]*nt+sectors).ravel(), 2)
+        # Order glass triangles by radial centroid, independent of winding.
+        radius = np.linalg.norm(x[pads, :2], axis=-1).mean(axis=2)
+        ordered = pads[np.arange(nt)[:, None], np.argsort(radius, axis=1)]
+        glass_facets = ordered.reshape(nt, bands, 2, 3).transpose(1, 0, 2, 3)
+        for i, glass in enumerate(glass_facets.reshape(-1, 2, 3)):
+            partner = surfaces["barrel_contact"][facets == i]
             part = dict(rear, faces=glass.tolist(), other=partner.tolist())
             if i == 0:
                 params["patches"][0] = part
@@ -245,17 +253,18 @@ def _extrude(params, index, *, height_m, layers, material, conductivity_W_mK,
     points = x[ids]
     if radial_bands is not None:
         if (index or extension is not None or solid["order"] != 2
-                or (np.ptp(points[:,2]) and (sector_splits is None or len(points) != len(faces)))
+                or (np.ptp(points[:,2]) and sector_splits is None)
                 or type(radial_bands) is not int or radial_bands < 1):
-            raise ValueError("radial_bands needs flat P2 or one faceted band with sector_splits, positive count and no flange")
+            raise ValueError("radial_bands needs flat P2 or faceted bands with sector_splits, positive count and no flange")
         # Keep both polygon boundaries. Rebuild the intervening rings
         # independently of glass band count and glass diagonals.
         radii = np.linalg.norm(points[:,:2], axis=1)
-        rings = []
-        for radius in (min(radii), max(radii)):
-            ring = points[np.isclose(radii, radius, rtol=1e-13, atol=0.)]
-            rings.append(ring[np.argsort(np.arctan2(ring[:,1], ring[:,0]))])
-        nt = len(rings[0])
+        nt = int(np.isclose(radii, min(radii), rtol=1e-13, atol=0.).sum())
+        rings = points[np.argsort(radii)].reshape(-1, nt, 3)
+        if not np.ptp(points[:, 2]):
+            rings = rings[[0, -1]]
+        order = np.argsort(np.arctan2(rings[:, :, 1], rings[:, :, 0]), axis=1)
+        rings = rings[np.arange(len(rings))[:, None], order]
         if sector_splits is not None:
             splits = sector_splits
             if type(splits) is int:
@@ -271,8 +280,9 @@ def _extrude(params, index, *, height_m, layers, material, conductivity_W_mK,
             t = np.concatenate([np.arange(k)/k for k in splits])[:,None]
             rings = rings[:,start]+t*(rings[:,(start+1)%nt]-rings[:,start])
             nt = len(start)
-        points = np.linspace(*rings, radial_bands+1).reshape(-1,3)
-        a = np.arange(nt*radial_bands)
+        points = np.vstack([*(np.linspace(a, b, radial_bands+1)[:-1].reshape(-1, 3)
+                              for a, b in zip(rings, rings[1:])), rings[-1]])
+        a = np.arange(nt*radial_bands*(len(rings)-1))
         b = a+1-nt*((a+1)%nt == 0)
         faces = np.vstack((np.column_stack((a,a+nt,b)), np.column_stack((b,a+nt,b+nt))))
         patch["nonmatching"] = True
