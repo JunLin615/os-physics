@@ -4576,3 +4576,28 @@ a unique smooth fit, small vibrations and the reported contact branch.
 节点顺序给出。实虚部各自按上式重建，R 为静态面旋转，x 为原始点，
 e 为静态残差，w、t、de 分别为转角、平移和残差增量。直接用面变换
 或组合一次基准和相对运动。要求拟合光滑唯一、振幅小、接触分支有效。
+
+### Peak stress with preload / 计入预紧的峰值应力
+
+```sh
+os-physics --run-example analysis/mount_harmonic --fields vibration/harmonic/responses/1/stress
+```
+
+Select unique zero-based tetrahedron indices in vibration.harmonic.stress_cells.
+At phase θ the tensor in assembly axes is preload_Pa + stress_real_Pa cos θ
+− stress_imag_Pa sin θ. The six entries include physical shear. Each
+total_peak_Pa is the largest von Mises stress over that single tone for
+one selected cell. phase_rad reports a maximizing phase. Different cells
+can peak at different times. DC uses only θ = 0. The solver finds
+stationary points of squared equivalent stress with two tangent half-angle
+charts and a quartic polynomial. The synthetic 5000 Hz peaks for cells 0
+and 6 are 81.876 and 102.694 kPa. Inspect branch before using this
+frozen-temperature, small-strain result.
+
+vibration.harmonic.stress_cells 选择不重复的四面体编号，从零开始。
+装配系中相位 θ 的应力为 preload_Pa + stress_real_Pa cos θ
+− stress_imag_Pa sin θ，六分量含物理剪应力。total_peak_Pa 为各单元
+该单频下的最大 von Mises 应力，phase_rad 为一个峰值相位，各单元
+可不同时达到峰值。直流只取 θ = 0。以两组正切半角坐标求等效应力
+平方驻点的四次方程。合成例 5000 Hz 单元 0 和 6 分别为 81.876 和
+102.694 kPa。使用冻结温度的小应变结果前请先核对 branch。

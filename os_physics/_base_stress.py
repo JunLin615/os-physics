@@ -76,3 +76,44 @@ class HarmonicStress(CellStress):
                     stress_imag_Pa=sigma.imag.tolist(), cycle_peak_Pa=self.equivalent,
                     sampled_peak_Pa=vm[i, np.arange(len(i))].tolist(),
                     sampled_peak_Hz=drive_Hz[i].tolist())
+
+
+def _preloaded_peak(static, increment, dc):
+    """Maximize the norm of a translated ellipse in von Mises coordinates."""
+    def weighted(s):
+        return np.concatenate(((s[:3]-np.roll(s[:3], 1))/np.sqrt(2), s[3:]*np.sqrt(3)))
+
+    origin = weighted(static)
+    x, y = weighted(increment.real), weighted(-increment.imag)
+    if dc:
+        return float(np.linalg.norm(origin+x)), 0.
+    # Differentiate half the squared norm of origin+x cos(t)+y sin(t).
+    # Two overlapping tangent half-angle charts avoid roots at infinity.
+    a, b = origin @ x, origin @ y
+    c, d = y @ y-x @ x, x @ y
+    candidates = [0., np.pi]
+    for sign, offset in ((1, 0.), (-1, np.pi)):
+        p, q = sign*a, sign*b
+        polynomial = [d+q, 2*(c-p), -6*d, -2*(p+c), d-q]
+        for root in np.polynomial.polynomial.polyroots(polynomial):
+            # Including real parts of complex roots only adds feasible phases.
+            if abs(root.real) <= 1.1:
+                candidates.append(offset+2*np.arctan(root.real))
+    phases = np.mod(candidates, 2*np.pi)
+    values = origin+np.outer(np.cos(phases), x)+np.outer(np.sin(phases), y)
+    norms = np.linalg.norm(values, axis=1)
+    peak = norms.argmax()
+    return float(norms[peak]), float(phases[peak])
+
+
+def mount_stress(structure, stress_cells, preload, responses):
+    stress = CellStress(structure, stress_cells)
+    static = np.asarray(preload)[stress.ids]
+    for row in responses:
+        u = np.ravel(row["relative_real_m"])+1j*np.ravel(row["relative_imag_m"])
+        sigma, _ = stress._fields(u)
+        peaks, phases = zip(*(_preloaded_peak(s, z, row["drive_Hz"] == 0)
+                              for s, z in zip(static, sigma, strict=True)))
+        row["stress"] = dict(**stress._metadata(), preload_Pa=static.tolist(),
+                             stress_real_Pa=sigma.real.tolist(), stress_imag_Pa=sigma.imag.tolist(),
+                             total_peak_Pa=list(peaks), phase_rad=list(phases))
