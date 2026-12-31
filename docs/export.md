@@ -733,3 +733,25 @@ power-loss durability guarantee or automatic state projection.
 本地单写者，逐步给出严格递增时间和可序列化状态。可变行数，变网格时自行
 记录几何和重启变量。目录改名发布整步及指定数组。重启通读既有记录并核验
 来源和文件，不保证断电持久性，不自动投影。示例从一节点变为两节点。
+
+### Persist bench recovery / 台架长周期恢复
+
+```python
+from os_physics import bench, posts
+job = dict(posts.periodic(), cycles=3, max_extra_cycles=4)
+kw = dict(job, revision="run1", source="synthetic")
+report = bench.journal("cycles", **kw)
+recovered = bench.journal("cycles", resume=True, **kw)
+print(recovered["continuation"])
+```
+
+Use a fresh directory and the identical job and solver revision after
+interruption. Accepted seating, repeated cycles and cooling extensions
+are committed stepwise with contact, tie and thermal state. Resume
+rebuilds operators and reads full history into memory. Static targets,
+detector fits, decisions and any simulated pulse are recomputed.
+
+使用新目录，重启保持输入和求解版本不变。逐步保存就位、周期、冷却展期的
+接触、杆芯和温场。重启重建算子并载入全部历史，重新计算稳态、探测器、判据
+及模拟脉冲。此例三轮加两轮确认。另见 test_bench_continue，冷却展期中断后
+恢复到 721 秒触发，完整报告与不中断求解逐项一致。
