@@ -119,3 +119,49 @@ class Step(unittest.TestCase):
             cad.return_face(out, "end", packet, **args)
         with self.assertRaisesRegex(ValueError, "STEP"):
             cad.solve(self.path, binding=dict(binding, step_sha256="bad"), **job)
+
+    def test_instances(self):
+        gmsh.initialize([], readConfigFiles=False, interruptible=False)
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            gmsh.model.occ.addBox(0, 0, 0, 4, 4, 4)
+            gmsh.model.occ.synchronize()
+            gmsh.write(str(self.path))
+        finally:
+            gmsh.finalize()
+        walls = sorted(cad.prepare(self.path)["faces"].values(), key=lambda f: f["center_mm"][2])
+        groups = dict(bottom=[walls[0]], top=[walls[-1]])
+        bodies = {}
+        for name, base, z in [("a", "bottom", 0), ("b", "top", .004)]:
+            placement = dict(local_frame="cube", axes=np.eye(3).tolist(), origin_m=[0,0,z])
+            bodies[name] = dict(step=self.path, geometry=dict(groups=groups, size_mm=2, placement=placement),
+                                region=name, fixed_axes={base: [0,1,2]})
+        job = dict(frame="bench", instances=bodies,
+                   materials=dict(a=dict(E_Pa=1e9, nu=0), b=dict(E_Pa=2e9, nu=0)),
+                   pairs=[dict(a=["a","top"], b=["b","bottom"], kn_Pa_m=1e11, kt_Pa_m=1e10,
+                               preload_Pa=1e4, mu=.3, slope_W_KN=.01, background_W_m2K=100)],
+                   thermal=dict(conductivity_W_mK=dict(a=10,b=20), reference_K=300,
+                                times_s=[0, .1, .2], initial_K=dict(a=300,b=300),
+                                capacity_J_m3K=dict(a=2e6,b=3e6)),
+                   stages=[dict(heaters=[dict(face=["b","top"], power_W=1)]), {}],
+                   observations=dict(joint=dict(face=["b","bottom"], datum=["a","bottom"])))
+        out = cad.assemble(**job)
+        obs = out["observations"]["joint"]
+        self.assertAlmostEqual(obs["centroid_m"][2], .004)
+        self.assertEqual(len(obs["history"]), 2)
+        result = out["result"]
+        cap = result["capacity_J_K"]
+        self.assertAlmostEqual(sum(cap), .004**3*5e6)
+        final = result["history"][-1]["temperature_K"]
+        self.assertAlmostEqual(np.dot(cap, np.subtract(final,300)), .1)
+        self.assertGreater(max(final[:out["case"]["metadata"]["bodies"]["b"]["node_offset"]]), 300)
+        self.assertEqual(solve(out["case"]), result)
+        packet = dict(schema="os-mech/observation/1", observation_id="hot",
+                      units="mm", coordinates="world", winding="ccw_outward",
+                      instances=[dict(id="cap", vertices_mm=(1000*np.array(obs["points_m"])).tolist(),
+                                      triangles=obs["triangles"], triangle_faces=[3]*len(obs["triangles"]))])
+        mapped = cad.return_face(out, "joint", packet, index=1, instance="cap", face=3,
+                                 observation_id="hot", tolerance_m=1e-9, max_angle_deg=10)
+        self.assertTrue(mapped["complete"])
+        self.assertAlmostEqual(mapped["time_s"], .2)
+        self.assertEqual(mapped["step_sha256"], out["case"]["metadata"]["cad_instances"]["b"]["step_sha256"])
