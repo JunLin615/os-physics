@@ -155,3 +155,43 @@ class StageServo(unittest.TestCase):
             self.assertEqual(middle["pads"]["X"][name]["force_on_child_N"], [0.]*3)
         self.assertEqual([e["event"] for e in result["rail_events"]], ["exit", "exit", "entry", "entry"])
         self.assertLess(abs(result["imbalance_J"]), 1e-11)
+
+    def test_sampled_drive(self):
+        job = carriage()
+        motion = job["motion"]
+        motion.update(controller=dict(period_s=.00025, delay_steps=1),
+                      thermal=dict(capacity_J_K=.01, initial_K=300.))
+        motion["servos"]["x"]["motor"] = dict(force_N_A=2., resistance_ohm=1.)
+        motion["times_s"] = [0, .00025, .0005]
+        result = solve(job)["motion"]
+        first, step, end = result["samples"]
+        self.assertEqual(first["servos"]["x"]["force_N"], 0.)
+        self.assertEqual(step["servos"]["x"]["force_N"], 6.)
+        self.assertEqual(end["servos"]["x"]["force_N"], 6.)
+        w = np.sqrt(1e7)
+        x = 6/1e7*(1-np.cos(w*.00025))
+        self.assertAlmostEqual(end["pose_m_rad"][0][0], x, places=15)
+        self.assertAlmostEqual(end["servo_work_J"], 6*x, places=15)
+        self.assertAlmostEqual(end["motor_loss_J"], .00025*9, places=14)
+        self.assertLess(abs(result["imbalance_J"]), 1e-13)
+
+    def test_delayed_brake_and_restart(self):
+        job = carriage()
+        motion = job["motion"]
+        motion.update(controller=dict(period_s=.0002, delay_steps=2),
+                      brake=dict(stage="X", point_m=[0, 0, .015], static_N=3., kinetic_N=1.))
+        result = solve(job)["motion"]
+        self.assertEqual(result["events"][0], dict(time_s=.0004, stage="X", event="breakaway"))
+        job["travel_m"] = [[0]]*2
+        motion.update(times_s=[0, .00025], velocity_m_s=[[0]]*2)
+        first = solve(job)["motion"]
+        motion.update(times_s=[.00025, .001], restart=json.loads(json.dumps(first["restart"])))
+        second = solve(job)["motion"]
+        self.assertEqual(second["samples"][-1], result["samples"][-1])
+        self.assertEqual(second["events"], result["events"])
+        motion["restart"]["controller"]["tick"] += 1
+        with self.assertRaisesRegex(ValueError, "clock mismatch"):
+            solve(job)
+        motion["controller"]["delay_steps"] = -1
+        with self.assertRaisesRegex(ValueError, "delay_steps"):
+            solve(job)
