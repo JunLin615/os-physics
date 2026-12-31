@@ -308,6 +308,12 @@ def _report(case, result, surfaces, restraints, observations, vibration, *, fitt
     if vibration is not None:
         from . import _mount_modes
         vibration = dict(vibration)
+        for drive in ("harmonic", "transient"):
+            settings = vibration.get(drive)
+            if settings is not None:
+                inertial = dict(settings).get("inertial_observations", False)
+                if type(inertial) is not bool or (inertial and observations is None):
+                    raise ValueError("boolean inertial_observations requires named observations")
         track = vibration.pop("body_heat", False)
         if type(track) is not bool:
             raise ValueError("body_heat must be boolean")
@@ -351,11 +357,22 @@ def _report(case, result, surfaces, restraints, observations, vibration, *, fitt
                 if "temperature_K" in initial:
                     fields["temperature_K"] = sample.get("temperature_K", initial["temperature_K"])
                 states.append(fields)
-            response["observations"] = observe(
-                xyz, surfaces, dict(frame=frame, history=states), observations)
-            for face in response["observations"].values():
-                for obs, sample in zip(face["history"], response["transient"]):
-                    obs["thermal_time_s"] = sample["thermal_time_s"]
+
+            def observed_history():
+                poses = observe(xyz, surfaces, dict(frame=frame, history=states), observations)
+                for face in poses.values():
+                    for obs, sample in zip(face["history"], response["transient"]):
+                        obs["thermal_time_s"] = sample["thermal_time_s"]
+                return poses
+
+            response["observations"] = observed_history()
+            if vibration["transient"].get("inertial_observations"):
+                from ._mount_drive import inertial_positions
+                for fields, sample in zip(states, response["transient"]):
+                    moved = xyz + fields["structure"]["displacement_m"]
+                    fields["structure"]["displacement_m"] = inertial_positions(
+                        moved, sample["base_pose"]) - xyz
+                response["inertial_observations"] = observed_history()
     return output
 
 

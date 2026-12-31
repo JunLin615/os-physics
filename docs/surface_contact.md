@@ -5973,8 +5973,8 @@ The synthetic 1 kHz joint y response is 1.029741 − 0.000063i m/s² for
 
 Small rocking perturbations only. Ignore spin, centrifugal and Coriolis
 terms, changes in gravity direction and products with deformation.
-DC represents an instantaneous acceleration limit. Transient inertial
-beam tracking requires pure translation. See test_mount_rotation.py
+DC represents an instantaneous acceleration limit. Only the cubic edge
+crossing method requires pure translation. See test_mount_rotation.py
 for independent degree-two modal force quadrature and the scalar
 Newmark step response on the same mesh.
 
@@ -5985,5 +5985,74 @@ Newmark step response on the same mesh.
 合成例首个接头 y 向基座加速度为 1 m/s²，1 kHz 绝对响应实部约 1.029741。
 另一例 7 µs 时冷侧支点 y 向为 14 − 100000 m/s²，全程质量阻尼回热
 约 0.997176 µJ。限小摆动，忽略持续自转、离心、科氏项、重力方向变化及
-形变乘积，零频只取瞬时加速度极限。瞬态惯性系光线追踪只支持平移。
+形变乘积，零频只取瞬时加速度极限。三次多项式跨边积分仅支持平移。
 同网格用独立二次求积核对模态力和单模态离散阶跃解，未证网格收敛或实测。
+
+
+### Fixed light and rocking supports / 固定光束与摆动支承
+
+```python
+from os_physics import examples, workflow
+job = examples.load("workflow/live_pulse")
+a = job["inputs"]["assembly"]
+del a["vibration"]["harmonic"]
+p = a["vibration"]["transient"]
+p.update(base_rotation=dict(origin_m=[.002,.001,0],
+         alpha_rad_s2=[[0,0,3e10*t] for t in p["times_s"]]),
+         inertial_observations=True)
+p["heat"]["inertial"] = dict(velocity_m_s=[0,-1,0],substeps=2)
+d = job["steps"][-1]
+d["case"]["source"] = "Synthetic passive beam fixed in the initial frame"
+d["bind"] = {k:v.replace("/observations/", "/inertial_observations/")
+             for k,v in d["bind"].items()}
+steps = workflow.solve(**job)["steps"]
+print(steps["detector"]["fields"]["exposures"][0]["reading_rad"])
+v = steps["mount"]["fields"]["vibration"]
+print(v["transient"][-1]["base_pose"],v["pulse_heat"]["absorbed_J"])
+```
+
+Use transient inertial_observations with named observations to return both
+the usual moving-frame faces and faces expressed in the initial assembly
+frame, even without heat. Bind the latter directly to a fixed ray_monitor.
+For each accepted time, integrate the piecewise linear translational and
+angular accelerations twice from zero pose and zero rates, except for an
+optional initial velocity_m_s in heat.inertial. For preloaded, displaced
+point x, base_pose gives pivot c (origin_m), pivot shift d (translation_m)
+and rotation R, so the observed point is c + d + R(x − c). Do not apply
+that motion again. A proper rotation from the integrated small-angle vector
+preserves lengths and face residuals. Mechanics still neglects spin terms.
+The frame name refers to the shared initial coordinates.
+
+Use heat.inertial independently for fixed heating rays. Rocking uses
+endpoint geometry only, so refine substeps. turns detects translational
+turns only. Omit crossings for rocking. In this synthetic example the base
+reaches 40 µrad and −20 µm in y at 20 µs. The first common gate reports
+(3.38617, −3.49479) µrad, with 7.77925 µJ absorbed over the pulse.
+The tests check first moments against each fixed beam line and compare
+the checkpoint continuation with the uninterrupted solution.
+
+For harmonic drives with named observations and positive frequencies,
+also try `j["vibration"]["harmonic"]["inertial_observations"] = True`
+in the mount_harmonic example above after setting
+`j["observations"] = dict(sensor=dict(face=["hot","joint"], datum=["cold","mount"]))`.
+Read inertial_observations beside observations on each response.
+Divide both acceleration phasors by −ω². Harmonic base_pose translation
+is the shift of the coordinate origin, including the lever arm from the
+pivot. Compose that incremental rotation and translation with each
+preloaded face and datum to first order. Relative pose and residuals
+stay unchanged. Keep displacements and angles within the linear regime.
+
+瞬态启用 inertial_observations 后，保留随动系结果，另在初始装配坐标系
+输出各观测面，可直接接固定光束 ray_monitor，无需热耦合。平动与角加速度
+分段线性插值，初始位姿与速度为零，heat.inertial 可另给平动初速。
+每个接受时刻按转心、转心平移和旋转矩阵把含预载的形变点转到惯性系，
+勿重复叠加。小转角向量构成正交旋转以保持面形，动力学仍忽略持续自转项。
+固定加热光线另启用 heat.inertial，摆动时按末点求交，须加密 substeps，
+turns 只找平移反向，不能启用 crossings。合成例 20 微秒末基座转过
+40 微弧度，沿 y 平移 −20 微米，同窗两轴读数约 3.38617 与 −3.49479
+微弧度，累计吸收 7.77925 微焦。测试核对固定光路一阶矩与断点续算。
+
+谐响应同名选项须有具名观测面和正频率，逐频在响应中查看。两种加速度
+相量均除以 −ω²，谐响应 base_pose 的平移指坐标原点，已计转心偏距。
+按一阶增量与预载后的面及基准位姿复合，相对位姿与残差不变。
+低频须确认运动幅值仍符合线性假设。

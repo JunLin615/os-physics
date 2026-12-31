@@ -110,3 +110,14 @@ def harmonic(xyz, surfaces, preload, observations, responses):
             row.setdefault("observations", {})[name] = dict(
                 **pose(w, t), datum=pose(wd, td), relative=relative,
                 residual_real_m=residual.real.tolist(), residual_imag_m=residual.imag.tolist())
+            if "base_pose" in row:
+                base = row["base_pose"]
+                angle = np.asarray(base["rotation_real_rad"])+1j*np.asarray(base["rotation_imag_rad"])
+                shift = np.asarray(base["translation_real_m"])+1j*np.asarray(base["translation_imag_m"])
+                # Linearize the composition of the common rigid motion with
+                # the preloaded fit. It cancels from the relative transform.
+                row.setdefault("inertial_observations", {})[name] = dict(
+                    **pose(w+angle, t+shift+np.cross(angle, face.t)),
+                    datum=pose(wd+angle, td+shift+np.cross(angle, datum.t)),
+                    relative=relative, residual_real_m=residual.real.tolist(),
+                    residual_imag_m=residual.imag.tolist())

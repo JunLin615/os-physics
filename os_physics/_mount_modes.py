@@ -330,7 +330,7 @@ def _parts(field, unit, values):
 
 def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *,
               drive_Hz, mass_per_s, loads=(), base_m_s2=(0., 0., 0.), base_imag_m_s2=None,
-              base_rotation=None, accelerometers=None,
+              base_rotation=None, accelerometers=None, inertial_observations=False,
               devices=None, capture=False, moves=(), moves_imag=(), loads_imag=()):
     from .import_contact import _step
 
@@ -347,6 +347,9 @@ def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *
     if (freq == 0).any() and (force.imag.any() or prescribed.imag.any()):
         raise ValueError("imaginary loads and motions require positive drive_Hz")
     motion = BaseDrive(x, surfaces, base_rotation, accelerometers, frequencies=freq)
+    pivot_acceleration = base
+    if inertial_observations and (freq == 0).any():
+        raise ValueError("inertial_observations requires positive drive_Hz")
     base = motion.field(base)
     inertia = -M @ base.ravel()
     drive = force.ravel()+inertia
@@ -400,6 +403,13 @@ def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *
             ledger["imbalance"] = (ledger["loads"]+ledger["base"]+ledger["supports"]
                                    -sum(p for k, p in ledger.items() if k.endswith("_loss")))
             extra["mean_power_W"] = ledger
+        if inertial_observations:
+            theta = np.zeros(3) if motion.alpha is None else -motion.alpha/(w*w)
+            shift = -pivot_acceleration/(w*w)
+            if motion.alpha is not None:
+                shift = shift - np.cross(theta, motion.origin)
+            extra["base_pose"] = dict(**_parts("rotation", "rad", theta),
+                                      **_parts("translation", "m", shift))
         absolute = base-w*w*u.reshape(-1, 3)
         responses.append(dict(
             drive_Hz=float(hz), max_free_residual_N=error,
