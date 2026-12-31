@@ -5646,13 +5646,13 @@ rectangle or out of its holes starts a relaxed spring at the previous
 elastic jump evaluated on the new pair. Only subsequent rigid travel
 loads it. Inspect per-seat `friction_history` after the first pose for
 `residence_fraction` in sample order and quadrature `entered_m2`.
-Use without `project_shear`. Refine `travel_substeps` for material lost
+Refine `travel_substeps` for material lost
 before the endpoint and changes in pressure or elastic motion.
 
 移动层开启 travel_m、carry_friction 和 trace_entry，沿相对平移反查上层材料点
 最近一次进入下层矩形或离开孔洞的时刻。以新配对处上一步弹性位移差为松弛基准，
 仅计进入后的刚性行程。首姿态后逐座读取 friction_history 的样点驻留比例
-residence_fraction 和新进入积分面积 entered_m2。与 project_shear 互斥。
+residence_fraction 和新进入积分面积 entered_m2。
 步末前退出、压力与弹性变化仍需加密 travel_substeps。合成算例
 `test_travel_path.TravelPath.test_entry_work` 验算 20 kPa × 800 mm² ×
 (10 mm − 0.2 µm) = 0.1599968 J，含两面材料累计量和回热。
@@ -5771,8 +5771,8 @@ use the common frame. The first pose seats the assembly. Subsequent poses
 pull upper samples back to their original sites, carrying tangent springs
 with the lower layer frame. Each sample slips along its own relative
 chord. Use carry_friction, trace_entry, trace_normal and trace_exit to
-include entry, separation and departure heat. Initial charts are unavailable
-with yaw. As an alternative to entry tracking, set project_shear=True
+include entry, separation and departure heat. Initial charts use upper xy before placement and rotate spring
+vectors with the lower frame. Set project_shear=True
 to preserve both first moments on the retained region. With yaw maps,
 the projection report uses current_world_xy for the new positions of
 upper material and the co-rotated shear before applying the new stroke
@@ -5788,7 +5788,7 @@ use the rotated mesh, with the original small-strain solid assumptions.
 中心沿 +z 转动，角度为不折返的绝对弧度，省略取零。孔壁和面名随网格动，
 约束轴、力和弹性位移仍按公共坐标给定。首姿态就位，此后反查上层材料点，
 切向弹簧随下层转动，逐点按相对弦向滑移。可同时开启进入、法向和退出追踪，
-暂不接初始图表。也可放弃进出追踪，改开 project_shear 保留共域剪力
+初始图表使用未就位上层 xy，弹簧向量随下层旋转。可叠加 project_shear 保留共域剪力
 及两轴一阶矩。给出转角表时按上层材料新位置和随下层转动后的剪力在当前
 世界坐标中统计投影，再加载本步行程并作摩擦圆返回。无转角表仍按原来源坐标
 统计。test_rotating_shear_moments 验算共同转 90° 后负 y 剪力 8 N，
@@ -5814,3 +5814,17 @@ travel_substeps and the temperature iteration uses only stage endpoints.
 的固定测温段，省略按流向出口。阻力热仍按显式比例分配。移动子步内流量和
 热源保持，按输入阶段末温度反馈。合成 test_moving_series 以两段不同斜率
 核对正向、换向、停流、重启的压差除以总阻力、固定测温效率和每个子步热账。
+
+When combining project_shear with trace_entry, newly entered sites
+start relaxed. Redistribute projected loads over retained closed donors
+by area-weighted least squares to match force and both first moments.
+Inspect error_N and error_first_Nm before using the result. Sparse
+support can leave residuals or concentrate traction beyond the friction
+cone. Moments refer to endpoint overlap before slip return. Subdivide
+re-entry across holes to resolve loss of contact between endpoints.
+
+保矩与进入追踪并用时，新进入样点从松弛状态开始。面积加权最小二乘只在
+保留的闭合来源点上重分配投影载荷。样点不足时可能有残差或超过摩擦锥，
+需核对 error_N 与 error_first_Nm。目标为两端共域且在摩擦返回之前，
+穿孔再进入需细分。合成 test_moments_and_departures 同查进入、退出功、
+力矩和热账，test_rotated_chart_seed 核对共转后初始锚点积分。

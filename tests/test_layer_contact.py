@@ -219,3 +219,22 @@ class LayerContact(unittest.TestCase):
         row = first["result"]["history"][0]
         self.assertAlmostEqual(sum(row["friction_nodal_W"]), sum(row["slip_work_J"]))
         self.assertTrue(any(any(a) for a in first["case"]["contact_state"]["anchor_m"]))
+
+    def test_rotated_chart_seed(self):
+        from os_physics import contact_chart
+        import numpy as np
+        chart = contact_chart.solve(**dict(examples.load("analysis/chart_pair"), snapshot_step=-1))
+        job = examples.load("analysis/layer_contact")
+        job.update(holes=[], size_m=[.01,.01], shape=[2,2], carry_friction=True,
+                   travel_m=[{}], initial_charts=[None,dict(snapshot=chart["snapshot"],pair="seat")])
+        job["stages"] = job["stages"][:1]
+        job["thermal"]["times_s"] = [0, 1]
+        first = layer_contact.solve(**job)["stages"][0]
+        job.update(yaw_rad=[dict(base=.7,pad=.7,cap=.7)])
+        turned = layer_contact.solve(**job)["stages"][0]
+        def resultant(step):
+            state = step["case"]["contact_state"]
+            return np.array(step["result"]["weight_m2"]) @ np.array(state["anchor_m"])[:, :2]
+        self.assertAlmostEqual(turned["summary"][0]["friction_history"][1]["carried_m2"], .0001)
+        np.testing.assert_allclose(resultant(turned), resultant(first) @ layer_contact._spin(.7),
+                                   atol=1e-18)

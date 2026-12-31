@@ -205,6 +205,15 @@ def _carry(case, names, travel, previous, charts, project_shear, entry, trace_no
         xy = points[ids, :2]
         donor_xy = xy-upper
         delta = np.broadcast_to(upper-lower, xy.shape)
+        if not previous and turns:
+            # The chart describes the unplaced upper face. Its spring
+            # vectors live in the original lower tangent frame.
+            center = _center(turns[b])
+            donor_xy = center-upper + (xy-center) @ _spin(-turns[b]["yaw"])
+            prior = prior @ _spin(turns[a]["yaw"])
+            # Rotate the lower point about its own translated center.
+            lower_center = _center(turns[a])
+            delta = xy-(lower_center+(donor_xy+lower-lower_center) @ _spin(turns[a]["yaw"]))
         if previous and turns:
             upper_spin, u0, u1 = _motion(b, turns, travel, previous)
             lower_spin, l0, l1 = _motion(a, turns, travel, previous)
@@ -234,7 +243,7 @@ def _carry(case, names, travel, previous, charts, project_shear, entry, trace_no
                 shear = shear @ lower_spin
                 destination = xy
             projected, audit["projection"] = project(
-                triangles, shear, destination, weights[ids])
+                triangles, shear, destination, weights[ids], keep if entry is not None else None)
             if turns:
                 audit["projection"]["coordinates"] = "current_world_xy"
             anchors[ids, :2] += projected/case["patches"][j]["kt_Pa_m"]
@@ -250,7 +259,9 @@ def _carry(case, names, travel, previous, charts, project_shear, entry, trace_no
             donor = source[keep]
             patch = case["patches"][j]
             traction = np.asarray(row["shear_Pa"]).reshape(-1, 3)[mask][donor]
-            if turns:
+            if project_shear:
+                traction[:, :2] = projected[keep]
+            elif turns:
                 traction[:, :2] = traction[:, :2] @ lower_spin
             old_jump[ids[keep]] = anchors[ids[keep]]-traction/patch["kt_Pa_m"]
             gap = np.asarray(row["effective_gap_m"])[mask][donor]
@@ -367,8 +378,8 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
         raise ValueError("carry_friction requires travel_m and a boolean")
     if type(project_shear) is not bool or (project_shear and not carry_friction):
         raise ValueError("project_shear requires carry_friction and a boolean")
-    if type(trace_entry) is not bool or (trace_entry and (not carry_friction or project_shear)):
-        raise ValueError("trace_entry needs carry_friction without project_shear")
+    if type(trace_entry) is not bool or (trace_entry and not carry_friction):
+        raise ValueError("trace_entry needs carry_friction")
     if type(trace_normal) is not bool or (trace_normal and not trace_entry):
         raise ValueError("trace_normal requires trace_entry")
     if type(trace_exit) is not bool or (trace_exit and not trace_entry):
@@ -380,8 +391,8 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
     if travel_substeps is not None and travel_m is None:
         raise ValueError("travel_substeps requires travel_m")
     if yaw_rad is not None:
-        if travel_m is None or initial_charts is not None:
-            raise ValueError("yaw_rad requires travel_m without initial charts")
+        if travel_m is None:
+            raise ValueError("yaw_rad requires travel_m")
         if len(yaw_rad) != len(travel_m):
             raise ValueError("give one yaw_rad map per stage")
     if travel_m is None:

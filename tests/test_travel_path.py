@@ -86,8 +86,8 @@ class TravelPath(unittest.TestCase):
         self.assertAlmostEqual(4*sum(last["result"]["history"][0]["friction_nodal_W"]), work)
         for field in last["material_work_J"].values():
             self.assertAlmostEqual(sum(field), work)
-        with self.assertRaisesRegex(ValueError, "trace_entry"):
-            layer_contact.solve(**job, project_shear=True)
+        combined = layer_contact.solve(**job, project_shear=True, trace_exit=True, trace_normal=True)
+        self.assertAlmostEqual(combined["summary"][-1]["seats"][1]["slip_work_J"], work)
 
     def test_last_entry(self):
         footprint = dict(origin_m=[0.,0.], size_m=[1.,1.], holes=[[[.25,.25],[.75,.75]]])
@@ -205,3 +205,20 @@ class TravelPath(unittest.TestCase):
                                    [[0.,-.16], [0.,-.168]], atol=1e-12)
         np.testing.assert_allclose(audit["error_first_Nm"], 0., atol=1e-13)
         self.assertAlmostEqual(row["seats"][1]["slip_work_J"], 0., places=12)
+
+    def test_moments_and_departures(self):
+        job = crossing()
+        job.update(project_shear=True, trace_entry=True, trace_exit=True, trace_normal=True,
+                   travel_substeps=None, stages=[{}, {}, {}],
+                   travel_m=[{}, {"cap":[.009,0]}, {"cap":[.001,0]}],
+                   yaw_rad=[{}, {}, {"cap":.4}])
+        job["thermal"]["times_s"] = [0, 1, 2, 3]
+        out = layer_contact.solve(**job)
+        row = out["summary"][-1]
+        seat = row["friction_history"][1]
+        self.assertGreater(seat["entered_m2"], 0.)
+        self.assertGreater(row["seats"][1]["exit_work_J"], 0.)
+        self.assertLess(seat["projection"]["retained_N"][0], -10.)
+        np.testing.assert_allclose(seat["projection"]["error_first_Nm"], 0., atol=1e-13)
+        np.testing.assert_allclose(seat["projection"]["error_N"], 0., atol=1e-12)
+        self.assertAlmostEqual(out["stages"][-1]["result"]["history"][0]["imbalance_J"], 0.)
