@@ -119,3 +119,31 @@ class Stream(unittest.TestCase):
         self.assertEqual(len(events),8)
         for event in events:
             self.assertEqual(event["pixels"],full["cameras"][event["arm"]]["exposures"][event["index"]])
+
+    def test_two_budgets(self):
+        from benchmarks.port_cameras import build
+        job = build(4)
+        job["case"]["steps"] = [dict(dt_s=.01,power_factor=f) for f in (.5,1.)]
+        job.update(windows_s=[[0,.002],[.003,.005],[.005,.013],[.013,.016],[.017,.02]],
+                   trials=dict(count=10,seed=3,bias_adu=20),
+                   calibration_rad_m=[[-10,0,10,0],[0,10,0,10]])
+        for k in ("reflected","transmitted"):
+            job[k]["tau_s"] = .004
+        full = ph.solve(**job)
+        events,pages = [],[]
+        checkpoint = None
+        for _ in range(100):
+            page = ph.solve(**job,budget=2,window_budget=1,checkpoint=checkpoint,
+                            pixel_sink=events.append)
+            self.assertLessEqual(len(page["drift"]),1)
+            self.assertLessEqual(page["thermal"]["used"],2)
+            pages.append(page)
+            checkpoint = json.loads(json.dumps(page["checkpoint"]))
+            if page["complete"]:
+                break
+        self.assertTrue(page["complete"])
+        self.assertEqual(full["thermal"]["steps"],sum([p["thermal"]["steps"] for p in pages],[]))
+        self.assertEqual(full["drift"],sum([p["drift"] for p in pages],[]))
+        self.assertEqual(len(events),10)
+        for event in events:
+            self.assertEqual(event["pixels"],full["cameras"][event["arm"]]["exposures"][event["index"]])

@@ -105,6 +105,9 @@ def _arm(spec, gates, saved=None, emit=None):
 
     last = None
     source = None
+    if saved is not None and "source" in saved:
+        last = saved["last"]
+        source = np.asarray(saved["source"],float)
 
     def add(start, stop, request, impedance, factor, *, new_step=True):
         nonlocal rate,partial,last,source
@@ -156,9 +159,10 @@ def _arm(spec, gates, saved=None, emit=None):
                         counts.append({k:v for k,v in row.items() if k not in
                                      ("signal_e","variance_e2","collected_e")})
 
-    def finish(pending=False):
+    def finish(pending=False,carry=False):
         if pending and emit is not None:
-            return dict(rate=np.asarray(rate).tolist(),trace=[],partial=np.asarray(partial).tolist())
+            return dict(rate=np.asarray(rate).tolist(),trace=[],partial=np.asarray(partial).tolist(),
+                        **(dict(last=last,source=source.tolist()) if carry else {}))
         if pending:
             return dict(rate=np.asarray(rate).tolist(),trace=trace,
                         counts=[np.asarray(c).tolist() for c in counts])
@@ -238,8 +242,14 @@ def _digest(data):
 
 
 def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
-          finite_axes=False, trials=None, budget=None, checkpoint=None, pixel_sink=None):
+          finite_axes=False, trials=None, budget=None, checkpoint=None, pixel_sink=None,
+          window_budget=None):
     stream = pixel_sink is not None
+    if window_budget is not None and (type(window_budget)!=int or window_budget<=0
+                                      or budget is None or not stream):
+        raise ValueError("window budget requires positive count, iteration budget and pixel sink")
+    if budget is not None and (type(budget)!=int or budget<=0):
+        raise ValueError("give a positive iteration budget")
     if type(finite_axes)!=bool:
         raise ValueError("finite_axes must be boolean")
     saved = {}
@@ -283,28 +293,52 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
             (("reflected",reflected),("transmitted",transmitted))}
     start = saved.get("time_s",0.)
 
-    def accept(index,row,wave):
-        nonlocal start
+    closes = [b for _,b in windows_s]
+    held = None
+
+    def accept(index,row,wave,*,resume=False):
+        nonlocal start,held
         from bisect import bisect_right
         begin = start
         stop = row["time_s"]
-        # Keep the two arms within a single shutter even across a long heat step.
-        ends = closes[bisect_right(closes,start):bisect_right(closes,stop)] if stream else []
+        first = bisect_right(closes,start)
+        limit = bisect_right(closes,stop)
+        if window_budget is not None:
+            limit = min(limit,first+window_budget-len(drift))
+        ends = closes[first:limit] if stream else []
         for end in [*ends,stop]:
             if end>start:
                 for name,(add,_) in arms.items():
                     add(start,end,wave[name]["request"],wave["waves"]["impedance_ohm"],
-                        case["steps"][index].get("power_factor",1.),new_step=start==begin)
+                        case["steps"][index].get("power_factor",1.),new_step=not resume and start==begin)
                 start = end
+                if len(drift)==window_budget:
+                    if end<stop:
+                        held = dict(index=index,row=dict(time_s=stop),wave=wave)
+                    return False
+        return True
 
-    closes = [b for _,b in windows_s]
     if budget is None:
         data = hot_etalon._solve(**case,accepted=accept)
     else:
-        data = hot_etalon.advance(case,budget=budget,checkpoint=saved.get("heat"),accepted=accept)
-        if not data["complete"]:
+        # A step can span many pages. Charge its energy only on first acceptance.
+        tail = saved.get("tail")
+        if tail is not None:
+            ready = accept(**tail["held"],resume=True)
+        if tail is not None and (not ready or tail["complete"]):
+            data = dict(steps=[],used=0,absorbed_J=0.,checkpoint=saved["heat"],
+                        **{k:v for k,v in tail.items() if k!="held"})
+        else:
+            data = hot_etalon.advance(case,budget=budget,checkpoint=saved.get("heat"),accepted=accept)
+        if held is not None or not data["complete"]:
             pending = dict(job=key,time_s=start,heat=data.pop("checkpoint"),
-                           arms={k:f(True) for k,(_,f) in arms.items()})
+                           arms={k:f(True,held is not None) for k,(_,f) in arms.items()})
+            if held is not None:
+                pending["tail"] = dict(held=held,source=data["source"],temperature_K=data["temperature_K"],
+                                       start=data["start"]+len(data["steps"]),complete=data["complete"])
+                if data["complete"]:
+                    pending["tail"]["final_unit_response"] = data.pop("final_unit_response")
+                data["complete"] = False
             if stream:
                 pending["reader"] = state
             checkpoint = dict(state=pending,digest=_digest(pending))
@@ -329,6 +363,7 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job",type=Path)
     parser.add_argument("--budget",type=int)
+    parser.add_argument("--window-budget",type=int)
     parser.add_argument("--previous",type=Path)
     parser.add_argument("--pixels",type=Path)
     args = parser.parse_args()
@@ -340,6 +375,8 @@ if __name__=="__main__":
         job["checkpoint"] = old["checkpoint"]
     if args.budget is not None:
         job["budget"] = args.budget
+    if args.window_budget is not None:
+        job["window_budget"] = args.window_budget
     if args.pixels:
         with args.pixels.open("x",encoding="utf8") as stream:
             result = solve(**job,pixel_sink=lambda row: print(json.dumps(row,allow_nan=False),file=stream))

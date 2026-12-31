@@ -256,5 +256,9 @@ def _solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
             row["film"] = film.solve(data,laminate["radius_m"])
         history.append(row)
         if accepted is not None:
-            accepted(index,row,wave)
+            if accepted(index,row,wave) is False and index+1<len(steps):
+                if budget is None and meter is None:
+                    raise ValueError("early pause requires a budget")
+                return page(pending=dict(step=index+1,time_s=time,iteration=1,
+                                         temperature_K=T.tolist(),trial_K=T.tolist()))
     return page(final_unit_response=wave)
