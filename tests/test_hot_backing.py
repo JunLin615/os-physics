@@ -112,3 +112,58 @@ class Backing(unittest.TestCase):
             xx = 1+.01*(row["trial_K"][0]-300)
             np.testing.assert_allclose(work[:2,:2],-4e-12*np.array([[xx,-.3],[-.3,2]]),
                                        atol=1e-25,rtol=1e-12)
+
+    def test_elastic_trace(self):
+        for order in (1,2):
+            job = example()
+            backing = job["spatial"]["backing"]
+            plate = backing["structure"]
+            plate["order"] = order
+            job["network"]["initial_K"] = [310,310]
+            job["steps"][0]["power_factor"] = 0
+            film = dict(thickness_m=1e-7,stress_Pa=[0]*3,
+                        elastic=dict(source="synthetic",E_Pa=70e9,nu=.25))
+            backing["membrane"] = film
+            job["coupling"][0]["dn_per_strain"] = [1,2,0]
+            r = hot_etalon.solve(**job)["steps"][0]
+            strain = np.asarray(r["backing"]["strain_xy"])
+            np.testing.assert_allclose(r["layers"][0]["n"],1.5+strain@[1,2,0])
+            self.assertLess(strain.max(),2e-4)
+            # Match the substrate free dilation with a film eigenstress.
+            stress = -70e9*2e-4/.75
+            film["stress_Pa"] = [stress,stress,0]
+            row = hot_etalon.solve(**job)["steps"][0]
+            np.testing.assert_allclose(row["backing"]["strain_xy"],[[[2e-4,2e-4,0]]*2],atol=1e-16)
+            work = row["backing"]["surface_membrane"]["elastic_J"]
+            self.assertAlmostEqual(work/(4e-12*1e-7*2e-4*(-stress)),1,places=11)
+
+    def test_lateral(self):
+        job = example()
+        job["spatial"] = dict(lateral=dict(padding=3,tolerance=1e-13,max_rounds=160))
+        # Negligible diffraction recovers the independent complex multilayer recursion.
+        plane = job["optics"]["packet"]["plane"]
+        plane.update(dx_nm=1e9,dy_nm=1e9)
+        job["steps"][0]["power_factor"] = 0
+        cold = etalon.solve(**job["optics"])
+        r = hot_etalon.solve(**job)["final_unit_response"]
+        for k in ("reflected_W","transmitted_W","absorbed_W"):
+            self.assertAlmostEqual(r[k]/cold[k],1.,places=11)
+        np.testing.assert_allclose([layer["absorbed_W"] for layer in r["layers"]],
+                                   [layer["absorbed_W"] for layer in cold["layers"]],atol=.01)
+        job["spatial"]["lateral"]["max_rounds"] = 1
+        with self.assertRaisesRegex(ValueError,"unresolved layer"):
+            hot_etalon.solve(**job)
+
+    def test_heat_partition(self):
+        job = example()
+        job["spatial"]["lateral"] = dict(padding=3,tolerance=1e-11,max_rounds=150)
+        job["spatial"]["cavity"]["finite"] = dict(padding=3)
+        job["spatial"]["backing"]["membrane"] = dict(thickness_m=1e-8,
+            stress_Pa=[1e8,1e8,0],elastic=dict(source="synthetic",E_Pa=70e9,nu=.2))
+        job["coupling"][0]["dn_per_strain"] = [.2,.3,0]
+        r = hot_etalon.solve(**job)["steps"][0]
+        self.assertGreater(r["removed_W"],.0003)
+        self.assertLess(abs(r["cavity"]["imbalance_W"]),1e-13)
+        self.assertLess(abs(r["imbalance_W"]),1e-13)
+        self.assertAlmostEqual(sum(r["optical_node_W"]),r["absorbed_W"])
+        self.assertAlmostEqual((r["temperature_K"][0]-300)*.001,r["absorbed_W"]*.01,places=14)

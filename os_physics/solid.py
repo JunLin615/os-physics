@@ -341,7 +341,7 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           midpoint_loads_N=(), cell_mean_K=None, cell_variance_K2=None, stop_bounds_depth=None,
           stop_observations=None, stop_secant_segments=None, stop_gap_errors_m=None, cell_covariance_K=None,
           stop_stiffness_relative_errors=None, thermal_regions=None, stop_support_error_m=None,
-          thermal_region_weights=None):
+          thermal_region_weights=None, surface_membrane=None):
     """Stress at centroid or cell average with cell_mean_K. DOFs xyz per node."""
     if stop_stiffness_relative_errors is not None and (
             stop_observations is None or not isinstance(stop_stiffness_relative_errors, list)
@@ -454,6 +454,12 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         free = np.union1d(free,np.asarray(released,dtype=int))
     if section_data is not None:
         continuum = K
+    if surface_membrane is not None:
+        from ._film_trace import stiffness
+        if section_data is not None:
+            raise ValueError("section and bulk energy audits exclude surface membranes")
+        membrane_K = stiffness(x,tetrahedra,edges,f.size,**surface_membrane)
+        K = K + membrane_K
     if foundations:
         patches = []
         springs = _foundation(x, np.asarray(tetrahedra), edges, foundations, f.size, patches)
@@ -502,6 +508,10 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     if not stops:
         reaction = K @ u - f
     fields = _fields(frame, x, K, free, records, u, reaction, edges)
+    if surface_membrane is not None:
+        restoring = -(membrane_K @ u)
+        fields["surface_membrane"] = dict(source=surface_membrane["source"],
+            elastic_J=float(-.5*u @ restoring), restoring_N=restoring.reshape(-1,3).tolist())
     if cell_mean_K is not None:
         fields.update(stress_location="cell_average", cell_mean_K=means.tolist())
         if covariance is not None:

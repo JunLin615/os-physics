@@ -57,6 +57,8 @@ def trace(optics, structure, triangles, thermal_nodes, translation_m, membrane=N
         result = solid.solve(**model,delta_K=delta[ids].tolist())
         if membrane is not None:
             result["membrane"] = ledger
+        from ._film_trace import readings
+        result["strain_xy"] = np.reshape(list(readings(x,mapping,result)),(ny,nx,3)).tolist()
         u = np.asarray(result["displacement_m"])[:,2]
         edges = {tuple(edge):d[2] for edge,d in zip(result.get("mid_edges",[]),
                                                     result.get("mid_displacement_m",[]))}
@@ -74,7 +76,7 @@ def trace(optics, structure, triangles, thermal_nodes, translation_m, membrane=N
                          mapped=nx*ny,unmapped_yx=[],rear_z_m=z)
 
 
-def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(0.,0.,0.)):
+def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(0.,0.,0.),elastic=None):
     """Negative virtual work of a prescribed thin film on a planar P1/P2 trace."""
     thickness = np.broadcast_to(np.asarray(thickness_m,float),(len(faces),))
     stress,slope = (np.broadcast_to(np.asarray(a,float),(len(faces),3)) for a in
@@ -109,6 +111,10 @@ def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(
         raise ValueError("one xyz force per backing vertex")
     model = dict(structure,loads_N=(loads if existing is None else loads+existing).tolist(),
                  midpoint_loads_N=list(structure.get("midpoint_loads_N",()))+extra)
+    if elastic is not None:
+        if "surface_membrane" in structure or set(elastic)!={"E_Pa","nu","source"}:
+            raise ValueError("give one elastic film with E_Pa, nu and source")
+        model["surface_membrane"] = dict(triangles=faces.tolist(),thickness_m=thickness_m,**elastic)
     return model,dict(force_N=total.tolist(),moment_Nm=moment.tolist(),
                       loads_N=loads.tolist(),midpoint_loads_N=extra)
 
@@ -153,7 +159,7 @@ def circulate(e, reflection, plane, weight, *, distance_m, amplitude, tolerance,
         raise ValueError("check cavity spacing, amplitude, tolerance and round limit")
     ledger = {}
     if finite is None:
-        ny,nx = reflection.shape
+        ny,nx = e.shape[1:]
         wavelength = plane["wavelength_nm"]/plane["n"]
         fx,fy = np.meshgrid(np.fft.fftfreq(nx,plane["dx_nm"]),np.fft.fftfreq(ny,plane["dy_nm"]))
         radial = wavelength*np.hypot(fx,fy)
@@ -164,7 +170,7 @@ def circulate(e, reflection, plane, weight, *, distance_m, amplitude, tolerance,
         def propagate(field,reverse=False):
             return np.fft.ifft2(np.fft.fft2(field)*phase)
     else:
-        propagate,bins = _finite_leg(plane,distance_m,reflection.shape,**finite)
+        propagate,bins = _finite_leg(plane,distance_m,e.shape[1:],**finite)
         ledger.update(propagating_bins=bins,padding=finite["padding"])
 
     t = np.sqrt(1-amplitude**2)
@@ -172,7 +178,8 @@ def circulate(e, reflection, plane, weight, *, distance_m, amplitude, tolerance,
     current = launched
     scale = np.linalg.norm(launched)
     for n in range(1,max_rounds+1):
-        back = propagate(reflection*current,reverse=True)
+        reflected = reflection(current) if callable(reflection) else reflection*current
+        back = propagate(reflected,reverse=True)
         updated = launched+amplitude*propagate(back)
         mismatch = np.linalg.norm(updated-current)/scale if scale else 0.
         if mismatch<=tolerance:
@@ -181,7 +188,7 @@ def circulate(e, reflection, plane, weight, *, distance_m, amplitude, tolerance,
                 # Account once on the converged coherent fields, never sum iterates.
                 removed = 0.
                 for name,field,reverse in (("forward",t*e+amplitude*back,False),
-                                            ("return",reflection*current,True)):
+                                            ("return",reflected,True)):
                     loss = {}
                     propagate(field,reverse,loss)
                     for k,v in loss.items():

@@ -10,7 +10,7 @@ def solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.):
 
 
 def _solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.,
-           rear_m=None, nominal_m=None, cavity=None):
+           rear_m=None, nominal_m=None, cavity=None, lateral=None):
     waves = aperture_waves.solve(packet, impedance_ohm=impedance_ohm,forward_m=forward_m)
     beam = waves["forward"]
     plane = beam["plane"]
@@ -43,6 +43,32 @@ def _solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.,
         phase.append(np.exp(1j*k0*index[-1]*thickness[-1]))
     index.append(n0)
 
+    def pair(x):
+        return np.stack((np.real(x),np.imag(x)),axis=-1).tolist()
+
+    def emit(reverse,field):
+        x,y = beam["origin_nm"]
+        z = beam["output_z_nm"]
+        if reverse:
+            ex,ey = field[:,::-1]
+            ey = -ey
+            y = -y-(e.shape[1]-1)*plane["dy_nm"]
+            z = -z
+        else:
+            ex,ey = field
+            z += (sum(thickness) if rear_m is None else nominal_m)*1e9
+        return dict(source=source,origin_nm=[x,y],input_z_nm=z,
+                    plane=dict(plane,ex=pair(ex),ey=pair(ey)))
+
+    if lateral is not None:
+        from ._lateral import solve as propagate
+        response = propagate(e,plane,weight,index,thickness,k0,rear_m-(sum(thickness)-nominal_m),
+                             rear_m,cavity,**lateral)
+        for key in ("reflected","transmitted"):
+            values = np.asarray(response[key+"_xy_V_m"])
+            response[key] = dict(request=emit(key=="reflected",values[...,0]+1j*values[...,1]))
+        return dict(source=source,waves=waves,**response)
+
     # Effective reflection at each right face, including everything beyond.
     # Propagators only decay, even for an opaque slab.
     load = (index[-2]-n0)/(index[-2]+n0)
@@ -53,9 +79,6 @@ def _solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.,
         den = 1+r*back
         factors.append(((1+r)/den, load))
         load = (r+back)/den
-
-    def pair(x):
-        return np.stack((np.real(x),np.imag(x)),axis=-1).tolist()
 
     extra = {}
     if cavity is not None:
@@ -99,23 +122,9 @@ def _solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.,
     if not np.isfinite([out,reflected,absorbed]).all():
         raise ValueError("nonfinite layer response")
 
-    def emit(reverse):
-        x,y = beam["origin_nm"]
-        z = beam["output_z_nm"]
-        if reverse:
-            ex,ey = (load*e)[:,::-1]
-            ey = -ey
-            y = -y-(e.shape[1]-1)*plane["dy_nm"]
-            z = -z
-        else:
-            ex,ey = transmitted*e
-            z += (sum(thickness) if rear_m is None else nominal_m)*1e9
-        return dict(source=source,origin_nm=[x,y],input_z_nm=z,
-                    plane=dict(plane,ex=pair(ex),ey=pair(ey)))
-
     if cavity is not None:
         ledger["imbalance_W"] = ledger["incident_W"]-ledger["reflected_W"]-out-absorbed-ledger.get("removed_W",0.)
     return dict(**extra,source=source,waves=waves,incident_W=total,reflected_W=reflected,
                 transmitted_W=out,absorbed_W=absorbed,imbalance_W=total-out-reflected-absorbed,
                 reflection=pair(load),transmission=pair(transmitted),layers=rows,
-                reflected=dict(request=emit(True)),transmitted=dict(request=emit(False)))
+                reflected=dict(request=emit(True,load*e)),transmitted=dict(request=emit(False,transmitted*e)))

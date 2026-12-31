@@ -949,3 +949,80 @@ discretization does not establish convergence (#2619).
 负内虚功转为顶点和二次边中点载荷，原载荷保留。膜厚和应力需独立给出，
 不含膜刚度、偏心力偶或脱层。上述跨仓检查只核给定网格上的传播，补零
 敏感性仍保留于 #2619，无实测。
+
+### Lateral spreading inside a bonded stack / 膜内横向传播与面内弹性
+
+Use a fresh directory and an installed package.
+在新目录运行以下合成例。
+
+```python
+import json
+from os_physics import examples, hot_etalon
+job = examples.load("analysis/hot_backing")
+job["spatial"]["lateral"] = dict(padding=3,tolerance=1e-11,max_rounds=150)
+job["spatial"]["cavity"]["finite"] = dict(padding=3)
+job["spatial"]["backing"]["membrane"] = dict(thickness_m=1e-8,
+    stress_Pa=[1e8,1e8,0],elastic=dict(source="synthetic",E_Pa=70e9,nu=.2))
+job["coupling"][0]["dn_per_strain"] = [.2,.3,0]
+with open("lateral.json","x") as f:
+    json.dump(job,f)
+row = hot_etalon.solve(**job)["steps"][0]
+print(row["absorbed_W"],row["removed_W"],row["cavity"]["imbalance_W"])
+print(row["backing"]["strain_xy"],row["backing"]["surface_membrane"]["elastic_J"])
+```
+
+```sh
+os-physics --analysis hot_etalon lateral.json --fields steps/0/absorbed_W,steps/0/removed_W
+```
+
+The 10 mW example absorbs 1.078013 mW and loses 0.318219 mW inside
+the finite stack to band limits and cropping. External losses are separate
+in cavity.removed_W. Only absorbed power heats the nodes. Use the cavity
+balance for the full instrument and the step balance for the stack.
+
+Each nominal real layer defines a power-normalized reference medium.
+Between normal-incidence Fresnel interfaces, use two padded half steps of
+scalar angular-spectrum diffraction with the reference carrier removed.
+Crop at each half step. At the centre apply the complete local complex slab
+scattering matrix between those same reference media, including the carrier.
+Iterate both incident directions together. Inspect layer_rounds and
+layer_residual (Euclidean port change divided by incident field norm).
+For a nonlocal stack there is no per-pixel reflection coefficient. Read
+reflected_xy_V_m and transmitted_xy_V_m in lab axes as [polarization,y,x,pair]
+at the input packet scale before power_factor. The output request still
+transforms the reflected y axis. Vary physical window, pitch and padding.
+This split approximation assumes slow transverse variation and near-normal
+incidence. It omits polarization conversion, evanescent transport and
+diffraction within the local slab's internal reflections.
+
+Optional elastic adds bonded isotropic plane stress in the xy plane to the
+P1 or P2 backing. stress_Pa and slope_Pa_K still specify stress at zero
+strain. For free thermal dilation α, use −Eα/(1−ν) on both normal slopes.
+surface_membrane reports the quadratic elastic term alone and its restoring
+forces in vertex then edge order. The solid also accepts surface_membrane
+directly with triangles, thickness_m, E_Pa, nu and source. Section and
+bulk energy audits are unavailable with this term. At each thermal trial,
+dn_per_strain multiplies [εxx, εyy, 2εxy] on the backing surface, sampled
+from the first covering triangle on edges. Supply independent film and
+optical data. No eccentric couple, delamination or through-thickness strain
+recovery.
+
+For a separate check use Photonics 7d0d6898d83d6b505f025ff63f820f9ccfd47c5e
+and Optics 2a8831081b4629a4695d88df8b34fef1d9f00e09.
+Run `PYTHONPATH="$PHOTONICS:$OPTICS/src" python -B benchmarks/layer_spread.py`
+from the checkout. The 5 µm index-matched window tests both half steps
+against Optics in mm. The lossy multilayer limit and the stress-free
+dilation check are in tests/test_hot_backing.py.
+
+两像元例吸收 1.078013 mW，膜内带限与截窗去除 0.318219 mW，外腔去除
+另列。仅吸收加热。按标称实折射率将每层分作两次半步标量角谱传播，扣去
+参考载波，中央局部复膜片含完整相位与内反射。实介质界面按近法向菲涅耳
+关系，双向迭代至端口场变化相对入射场范数达标。非局域响应直接返回原入射
+标度的实验室 xy 复场，不给逐点反射率。检查窗口、采样、补零和迭代残差；
+不含偏振转换、倏逝波或局部膜片内部多反射的横向走离。
+
+弹性选项把平面应力刚度装入背板，原应力为零应变时的膜应力。均匀自由
+热胀时两个正应力温度斜率均为 −Eα/(1−ν)。储能仅含应变二次项，恢复力
+先顶点后边点，暂不与截面或体能量审计合用。每次温度试算用背板表面
+[εxx, εyy, 2εxy] 更新折射率，共边取首片。物性须另给，不含偏心力偶、
+脱层和厚度应变恢复。只读跨仓对照为合成数据，补零敏感性仍见 #2619。
