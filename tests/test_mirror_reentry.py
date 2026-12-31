@@ -117,3 +117,56 @@ class Reentry(unittest.TestCase):
         r = -.2+.96*.2*z*(1+.04*z)
         t = .96*(1+.04*z+.04**2*z**2)
         self.assertAlmostEqual(out["incident_W"], abs(r+t*t*z*(1+r))**2, places=8)
+
+    def test_mirror_heat_and_signed_flux(self):
+        case = plate()
+        case["refraction"].update(mirror_bounces=3, mirror_absorptance=.36)
+        ref = solve(case)["refraction"]
+        kwargs = dict(power_W=1., jones_xyz=[[1,0],[0,0],[0,0]])
+        for coherent in (False, True):
+            out = instrument.lens_cavity(ref, 0, coherent=coherent, **kwargs)
+            # Independent plate series. A power series adds individual
+            # powers, whereas the amplitude series retains mirror signs.
+            if coherent:
+                r = -.2+.96*.2*(1+.04)
+                t = .96*(1+.04+.04**2)
+                m = -.8
+                exponent = 2
+            else:
+                r = .04+.96**2*.04*(1+.04**2)
+                t = .96**2*(1+.04**2+.04**4)
+                m = .64
+                exponent = 1
+            total = 1+r*m+(r*m)**2
+            incident = (t*total)**exponent
+            upstream = (r+t*t*m*total)**exponent
+            truncated = (t*(r*m)**3)**exponent
+            self.assertAlmostEqual(out["absorbed_W"], .36*incident, places=13)
+            self.assertAlmostEqual(sum(h["absorbed_W"] for h in out["incident"]["rays"]), .36*incident)
+            self.assertAlmostEqual(out["incident"]["flux_xyz_W"][2], incident)
+            self.assertAlmostEqual(out["reflected"]["flux_xyz_W"][2], -.64*incident)
+            self.assertAlmostEqual(out["upstream"]["flux_xyz_W"][2], -upstream)
+            self.assertAlmostEqual(out["truncated"]["power_W"], truncated)
+            self.assertAlmostEqual(out["residual_W"], 1-.36*incident-upstream-truncated)
+            self.assertEqual(out["residual_W"] < 0, coherent)
+            legacy = instrument.lens_reentries(ref, 0, include_returns=True, **kwargs)
+            self.assertAlmostEqual(legacy["incident_W" if coherent else "incoherent_W"], upstream)
+
+    def test_mirror_limits(self):
+        case = plate()
+        for a in (-.1, True, 1.001):
+            case["refraction"]["mirror_absorptance"] = a
+            with self.assertRaisesRegex(ValueError, "mirror_absorptance"):
+                solve(case)
+        case["refraction"].update(mirror_absorptance=1., max_visits=1,
+                                  directions=[[.1,0,1]], mirror_radius_m=.0035)
+        ref = solve(case)["refraction"]
+        kwargs = dict(power_W=2., jones_xyz=[[0,0],[1,0],[0,0]])
+        out = instrument.lens_cavity(ref, 0, **kwargs)
+        self.assertEqual(out["reflected"]["paths"], 0)
+        self.assertEqual(out["escaped"]["paths"], 2)
+        self.assertEqual(out["incident"]["paths"], 1)
+        self.assertEqual(out["absorbed_W"], out["incident"]["power_W"])
+        self.assertGreater(out["escaped"]["power_W"], 0.)
+        with self.assertRaisesRegex(ValueError, "coincident"):
+            instrument.lens_cavity(ref, 0, coherent=True, **kwargs)

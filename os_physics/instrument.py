@@ -765,13 +765,86 @@ def lens_reentries(refraction, ray, *, jones_xyz, power_W, spatial_modes=None, i
                        external=True, include_returns=include_returns)
 
 
-def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream, external=False, include_returns=False):
+def lens_cavity(refraction, ray, *, jones_xyz, power_W, coherent=False):
+    """Account for mirror heat and directional powers in one finite displaced trace.
+
+    Coherent accounting requires coincident, parallel paths within each port.
+    The signed residual includes omitted orders, misses and obstruction.
+    """
+    if type(coherent) is not bool:
+        raise ValueError("coherent must be boolean")
+    field = _lens_launch(refraction, ray, jones_xyz, power_W)
+    data = refraction["displaced"][ray]
+    if "reentries" not in data:
+        raise ValueError("enable external_mirror")
+    ports = dict(upstream=[], incident=[], reflected=[], escaped=[], truncated=[])
+    for visit in [data]+data["reentries"]:
+        if visit["status"] in ("edge_front", "edge_back", "unresolved"):
+            raise ValueError("unresolved cavity trace")
+        first = visit is data
+        if not first:
+            ports["reflected"].append(visit)
+        for key in (("returns", "transmissions") if first else ("upstream", "downstream")):
+            for beam in visit.get(key, []):
+                if beam["status"] in ("edge_return", "unresolved"):
+                    raise ValueError("unresolved cavity trace")
+                if beam["status"] not in ("returned", "transmitted"):
+                    continue
+                port = beam.get("mirror_action", "upstream")
+                if port in ("reflected", "absorbed"):
+                    port = "incident"
+                ports[port].append(beam)
+
+    wavelength = refraction["wavelength_m"]
+    result = dict(source=refraction["source"], frame=refraction["frame"], ray=ray,
+                  wavelength_m=wavelength, coherent=coherent, launch_W=power_W,
+                  mirror_absorptance=refraction.get("mirror_absorptance", 0.))
+    for name, paths in ports.items():
+        rays = []
+        if paths:
+            fields = _lens_fields(paths, field, wavelength)
+            if coherent:
+                if (not np.allclose([p["point_m"] for p in paths], paths[0]["point_m"], atol=1e-12, rtol=0)
+                        or not np.allclose([p["direction"] for p in paths], paths[0]["direction"],
+                                           atol=1e-10, rtol=0)):
+                    raise ValueError(f"coherent {name} requires coincident parallel paths")
+                fields = fields.sum(axis=0, keepdims=True)
+            for path, amplitude in zip(paths, fields):
+                watts = float(np.vdot(amplitude, amplitude).real)
+                rays.append(dict(point_m=path["point_m"], direction=path["direction"],
+                                 power_W=watts, flux_xyz_W=(watts*np.asarray(path["direction"])).tolist()))
+        result[name] = dict(paths=len(paths), rays=rays,
+                            power_W=sum(r["power_W"] for r in rays),
+                            flux_xyz_W=[sum(r["flux_xyz_W"][i] for r in rays) for i in range(3)])
+    for hit in result["incident"]["rays"]:
+        hit["absorbed_W"] = hit["power_W"]*result["mirror_absorptance"]
+    result["absorbed_W"] = result["incident"]["power_W"]*result["mirror_absorptance"]
+    result["residual_W"] = power_W-result["absorbed_W"]-sum(
+        result[p]["power_W"] for p in ("upstream", "escaped", "truncated"))
+    return result
+
+
+def _lens_launch(refraction, ray, jones_xyz, power_W):
     from ._instrument_jones import initial
 
     if (type(ray) is not int or not 0 <= ray < len(refraction["displaced"])
             or type(power_W) not in (int, float) or not 0 <= power_W < np.inf
             or "wavelength_m" not in refraction):
         raise ValueError("give a ray, nonnegative power_W and path_optic")
+    launch = refraction["directions"][ray]
+    raw = np.asarray(initial(dict(directions=[launch], jones_xyz=[jones_xyz]))[0])
+    return (raw[:,0]+1j*raw[:,1])*np.sqrt(power_W)
+
+
+def _lens_fields(paths, field, wavelength):
+    offsets = np.array([r["optical_path_m"] for r in paths])
+    phase = 2*np.pi*np.remainder(offsets-offsets[0], wavelength)/wavelength
+    return np.array([(np.asarray(r["real"])+1j*np.asarray(r["imag"])) @ field
+                       for r in paths])*np.exp(1j*phase[:,None])
+
+
+def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream, external=False, include_returns=False):
+    field = _lens_launch(refraction, ray, jones_xyz, power_W)
     data = refraction["displaced"][ray]
     records = data.get("transmissions" if downstream else "returns", [])
     status = "transmitted" if downstream else "returned"
@@ -803,14 +876,8 @@ def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream, 
     direction = paths[0]["direction"]
     if not np.allclose([r["direction"] for r in paths], direction, atol=1e-10, rtol=0):
         raise ValueError("align ray directions before interference")
-    launch = refraction["directions"][ray]
-    raw = np.asarray(initial(dict(directions=[launch], jones_xyz=[jones_xyz]))[0])
-    field = (raw[:,0]+1j*raw[:,1])*np.sqrt(power_W)
     wavelength = refraction["wavelength_m"]
-    offsets = np.array([r["optical_path_m"] for r in paths])
-    phase = 2*np.pi*np.remainder(offsets-offsets[0], wavelength)/wavelength
-    fields = np.array([(np.asarray(r["real"])+1j*np.asarray(r["imag"])) @ field
-                       for r in paths])*np.exp(1j*phase[:,None])
+    fields = _lens_fields(paths, field, wavelength)
     incoherent = float(np.linalg.norm(fields)**2)
     result = dict(source=refraction["source"], frame=refraction["frame"], ray=ray,
                   return_indices=ids, wavelength_m=wavelength, incident_direction=direction,
@@ -824,7 +891,7 @@ def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream, 
             raise ValueError("supply spatial_modes for separated rays")
         total = fields.sum(axis=0)
         gain = np.linalg.norm(total)
-        result.update(point_m=paths[0]["point_m"], optical_path_m=float(offsets[0]),
+        result.update(point_m=paths[0]["point_m"], optical_path_m=float(paths[0]["optical_path_m"]),
                       jones_xyz=(np.column_stack((total.real,total.imag))/gain).tolist() if gain else None)
         watts = float(gain**2)
     else:
