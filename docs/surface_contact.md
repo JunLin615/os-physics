@@ -5457,6 +5457,34 @@ initial_flow_m3_s，续算时另传流段温度。合成回路时间常数 1 s�
 按离散递推得 100、50、16.667 和 11.111 µL/s。除线阻耗散，每步还存在
 L(Q − Qold)²/2 数值耗散，需细化步长核对时序。未含可压缩性、水锤或泵功转热。
 
+### Body storage and hot spots / 分体储热与热点
+
+```python
+from os_physics import examples, import_contact
+job = examples.load("analysis/mount_drift")
+job["vibration"]["body_heat"] = True
+v = import_contact.solve(**job)["vibration"]
+print(v["body_heat"]["hot"])
+print(v["harmonic"]["responses"][0]["heat"]["body_heat"]["hot"])
+```
+
+For pulse heat and each available slow harmonic history, read body_heat
+by mesh name. history starts with zero stored_J, then gives each interval's
+signed solid enthalpy change (vertex lumping, constant or affine capacity)
+and endpoint volume_mean_K, peak_K and local Gmsh peak_node_tag. Totals
+span only the returned segment, including on restart. peak_time_s uses the
+first sampled maximum on the pulse or slow clock. Refine space and time
+separately. Tie, core and fluid storage remain outside this solid summary.
+Use import_contact.body_heat(case, history) independently for a fixed
+assembled mesh, including initial time_s and nodal temperature_K.
+
+设置 vibration.body_heat 后，脉冲及每个有慢步结果的谐振驱动按体名
+给出历史。首行储热为零，后续为本步实体焓差（顶点集中、常或仿射热容）、
+末态体积均温、节点峰温和局部 Gmsh 点号。汇总只含返回时段，含重启情形，
+峰值时刻为脉冲或慢步时钟上首次采样最大值。须分别加密空间和时间。
+拉杆、芯部和流体储热另计。独立调用 import_contact.body_heat(case, history)
+时沿用同一装配网格，历史含初始时刻和节点温度。
+
 ### Inertial illumination during slip / 瞬态滑移中的惯性系光照
 
 ```python
