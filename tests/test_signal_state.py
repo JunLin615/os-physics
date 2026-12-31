@@ -34,3 +34,36 @@ class SignalState(unittest.TestCase):
         job["signals"]["samples/1"]["value"] = "far/current_A"
         with self.assertRaisesRegex(ValueError, "null value"):
             ensemble.solve(**job)
+
+    def test_noisy_joint(self):
+        import math
+        job = examples.load("analysis/signal_joint")
+        job["comparison"] = dict(model=deepcopy(job["model"]), criteria={
+            "samples/1/far/current_A": dict(target=.00153, limit=.00001, tie=0)})
+        r = ensemble.solve(**job)
+        expected = [.2*.2*.8, .3*.9*.1, .5*.9*.1*math.exp(-2)]
+        weights = [w/sum(expected) for w in expected]
+        self.assertEqual(r["selection"]["conditioning"]["probabilities"], r["signals"]["probabilities"])
+        for got, ref in zip(r["signals"]["probabilities"], weights):
+            self.assertAlmostEqual(got, ref)
+        p = .8*sum(weights[:2])+.1*weights[2]
+        held = r["signals"]["channels"]["exposures/0"]["posterior"]
+        self.assertAlmostEqual(held["reported_probability"], p)
+        self.assertAlmostEqual(held["brier"], (1-p)**2)
+        self.assertAlmostEqual(r["comparison"]["effects"][0]["conditional"]["exceed_b"], 1-weights[0])
+
+    def test_labels_before_underflow(self):
+        job = examples.load("analysis/signal_joint")
+        job["signals"]["samples/1"].update(false_positive=0, false_negative=0)
+        job["selection"]["channels"]["meter"]["sigma"] = 1e-8
+        with self.assertRaisesRegex(ValueError, "incompatible joint"):
+            ensemble.solve(**job)
+        job["signal_rounds"][0] = {}
+        job["selection"]["rounds"] = [{"meter": .00147}]*2
+        self.assertEqual(ensemble.solve(**job)["signals"]["probabilities"], [1., 0., 0.])
+        job["signal_rounds"][0] = {"exposures/0": "lost"}
+        with self.assertRaisesRegex(ValueError, "exclude holdout"):
+            ensemble.solve(**job)
+        job["signal_rounds"].pop()
+        with self.assertRaisesRegex(ValueError, "align"):
+            ensemble.solve(**job)

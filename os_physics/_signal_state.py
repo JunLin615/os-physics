@@ -9,7 +9,7 @@ def extract(specs, result):
         raise ValueError("signals maps result paths to channel settings")
     output = {}
     for path, spec in specs.items():
-        if (not isinstance(spec, dict) or set(spec)-{"observed", "holdout"} != {"value", "unit"}
+        if (not isinstance(spec, dict) or set(spec)-{"observed", "holdout", "false_positive", "false_negative"} != {"value", "unit"}
                 or not isinstance(spec["unit"], str) or not spec["unit"].strip()
                 or ("observed" in spec and "holdout" in spec)
                 or spec.get("observed", "missing") not in ("detected", "lost", "missing")
@@ -28,17 +28,54 @@ def extract(specs, result):
     return output
 
 
-def summarize(specs, rows, prior, paired=None):
-    masks = {key: np.asarray([row[key]["detected"] for row in rows]) for key in specs}
-    match = np.ones(len(rows), bool)
+def likelihood(specs, rows, rounds=None):
+    """Independent label errors conditional on each physical draw."""
+    logp = np.zeros(len(rows))
+    if rounds is None:
+        rounds = [{key: spec.get("observed", "missing") for key, spec in specs.items()}]
+    elif any("observed" in spec for spec in specs.values()):
+        raise ValueError("put observations in signal_rounds only")
     for key, spec in specs.items():
-        observed = spec.get("observed", "missing")
-        if observed != "missing":
-            match &= masks[key] == (observed == "detected")
-    mass = math.fsum(prior[match])
-    weights = prior*match/mass if mass else None
+        for name in ("false_positive", "false_negative"):
+            p = spec.get(name, 0.)
+            if type(p) not in (float, int) or not 0 <= p <= 1:
+                raise ValueError("label error probabilities must be in [0,1]")
+    for row in rounds:
+        if not isinstance(row, dict) or set(row)-set(specs):
+            raise ValueError("signal_rounds needs known signal paths")
+        for key, label in row.items():
+            if label == "missing":
+                continue
+            spec = specs[key]
+            if "holdout" in spec or label not in ("lost", "detected"):
+                raise ValueError("exclude holdout and use detected, lost or missing")
+            truth = np.array([r[key]["detected"] for r in rows])
+            error = np.where(truth, spec.get("false_negative", 0.), spec.get("false_positive", 0.))
+            with np.errstate(divide="ignore"):
+                logp += np.where(truth == (label == "detected"), np.log1p(-error), np.log(error))
+    return logp
+
+
+def summarize(specs, rows, prior, paired=None, rounds=None, joint=None):
+    from scipy.special import logsumexp
+    masks = {key: np.asarray([row[key]["detected"] for row in rows]) for key in specs}
+    labels = likelihood(specs, rows, rounds)
+    scores = np.log(prior)+labels
+    logmass = logsumexp(scores)
+    possible = np.isfinite(logmass)
+    mass = math.exp(logmass)
+    weights = np.exp(scores-logmass) if possible else None
+    if possible and np.all((labels == 0) | np.isneginf(labels)):
+        # Preserve exact-label behavior including unchanged prior entries.
+        mass = math.fsum(prior[labels == 0])
+        weights = prior*(labels == 0)/mass
+        logmass = math.log(mass)
+    if joint is not None:
+        weights = np.asarray(joint["probabilities"])
     output = dict(samples=rows, evidence_probability=mass, channels={},
-                  status="conditioned" if mass else "incompatible",
+                  status="conditioned" if possible else "incompatible",
+                  log_evidence_probability=float(logmass) if possible else None,
+                  joint=joint is not None,
                   probabilities=None if weights is None else weights.tolist())
     if paired is not None:
         output["paired_samples"] = paired
@@ -49,7 +86,10 @@ def summarize(specs, rows, prior, paired=None):
         if p:
             values = np.asarray([r[key]["value"] for r, hit in zip(data, hits) if hit], float)
             mean = np.asarray((w[hits]/p) @ values).tolist()
-        return dict(detected_probability=p, mean_given_detection=mean)
+        fp = specs[key].get("false_positive", 0.)
+        fn = specs[key].get("false_negative", 0.)
+        return dict(detected_probability=p, mean_given_detection=mean,
+                    reported_probability=(1-fn)*p+fp*math.fsum(w[~hits]))
 
     for key, spec in specs.items():
         hits = masks[key]
@@ -59,7 +99,7 @@ def summarize(specs, rows, prior, paired=None):
             current = stats(key, rows, hits, weights)
             report["posterior"] = current
             if "holdout" in spec:
-                current["brier"] = (current["detected_probability"]-int(spec["holdout"]=="detected"))**2
+                current["brier"] = (current["reported_probability"]-int(spec["holdout"]=="detected"))**2
             if paired is not None:
                 other = np.asarray([row[key]["detected"] for row in paired])
                 report["paired"] = dict(**stats(key, paired, other, weights),

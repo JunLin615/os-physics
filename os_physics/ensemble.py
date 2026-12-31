@@ -25,7 +25,7 @@ def _number(value):
 
 
 def solve(*, source, model, parameters, readings, samples, contact_events=None, comparison=None,
-          analysis=None, selection=None, signals=None):
+          analysis=None, selection=None, signals=None, signal_rounds=None):
     """Evaluate complete, weighted joint samples. Preserve all cross moments."""
     from .project import run
     if analysis == "ensemble" or (analysis is not None and contact_events is not None):
@@ -88,9 +88,17 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
     output = dict(source=source, columns=columns, samples=rows, probabilities=probabilities.tolist(),
                   mean=(reference+shift).tolist(), std=np.sqrt(covariance.diagonal()).tolist(),
                   covariance=covariance.tolist())
+    labels = None
+    if signal_rounds is not None:
+        from ._signal_state import likelihood
+        if (not signals or not isinstance(selection, dict) or not isinstance(signal_rounds, list)
+                or not signal_rounds or not isinstance(selection.get("rounds"), list)
+                or len(signal_rounds) != len(selection["rounds"])):
+            raise ValueError("align signal_rounds with selection.rounds and supply signals")
+        labels = likelihood(signals, signal_rows, signal_rounds)
     if selection is not None:
         from ._sensor_selection import select
-        output["selection"] = select(selection, readings, values[:, len(parameters):], probabilities)
+        output["selection"] = select(selection, readings, values[:, len(parameters):], probabilities, labels=labels)
     posterior = output.get("selection", {}).get("conditioning")
     if posterior is not None:
         weights = np.asarray(posterior["probabilities"])
@@ -145,7 +153,8 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
     if signals is not None:
         from ._signal_state import summarize
         paired_rows = other["signals"]["samples"] if comparison is not None else None
-        output["signals"] = summarize(signals, signal_rows, probabilities, paired_rows)
+        output["signals"] = summarize(signals, signal_rows, probabilities, paired_rows,
+                                      signal_rounds, posterior if labels is not None else None)
     if events:
         output["contact_events"] = _event_stats.summarize(contact_events, events, probabilities)
     if motion:
