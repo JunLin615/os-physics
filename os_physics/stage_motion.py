@@ -302,13 +302,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             baths[key] = (temp, conductance)
 
     servos = {}
+    motors = {}
     raw = motion.get("servos", {})
     if not isinstance(raw, dict):
         raise ValueError("provide named servos")
     for key in sorted(_name(k) for k in raw):
         spec = raw[key]
         _spec(spec, {"stage", "point_m", "kp_N_m", "kd_Ns_m", "limit_N"},
-              {"trim_m", "encoder_m_K"}, "servo")
+              {"trim_m", "encoder_m_K", "motor"}, "servo")
         if spec["stage"] not in names or "axis" not in stages[names.index(spec["stage"])]:
             raise ValueError("servo needs a named stage with a travel axis")
         i = names.index(spec["stage"])
@@ -322,6 +323,17 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             raise ValueError("servo needs positive kp_N_m and limit_N, nonnegative kd_Ns_m")
         if "encoder_m_K" in spec and "thermal" not in motion:
             raise ValueError("encoder_m_K needs thermal")
+        if "motor" in spec:
+            if "thermal" not in motion:
+                raise ValueError("motor needs thermal")
+            motor = spec["motor"]
+            _spec(motor, {"force_N_A", "resistance_ohm"}, {"alpha_K_inv", "idle_W"}, "motor")
+            constant, resistance, alpha, idle = (
+                float(_numbers(motor.get(f, 0.), (), f))
+                for f in ("force_N_A", "resistance_ohm", "alpha_K_inv", "idle_W"))
+            if min(constant, resistance) <= 0 or idle < 0:
+                raise ValueError("motor needs positive force_N_A and resistance_ohm, nonnegative idle_W")
+            motors[key] = len(motors), constant, resistance, alpha, idle
         servos[key] = i, jac, kp, kd, limit, trim, bias
 
     def temperature_change(y):
@@ -329,7 +341,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             return y[storage]/capacity
         # Insulated: friction integrals duplicate a subset of pad loss.
         heat = sum(y[2*size:heat_end]) + sum(y[wall_start:storage]) + sum(y[-2-brake_count:-2])
-        return heat/capacity
+        return (heat + sum(y[motor_start:motor_end]))/capacity
 
     def boundary(j):
         result = dict(frame=frame, stages=deepcopy(stages), gravity_m_s2=gravity.tolist(),
@@ -397,6 +409,15 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                                 encoder_bias_m=float(offset), force_N=float(applied),
                                 saturated=bool(abs(request) > limit), power_W=float(applied*velocity),
                                 work_J=float(state[servo_start+a]))
+            if key in motors:
+                index, constant, resistance, alpha, idle = motors[key]
+                current = applied/constant
+                winding = resistance*(1+alpha*temperature_change(state))
+                if winding <= 0:
+                    raise ValueError("motor resistance out of range, check alpha_K_inv and temperature")
+                control[key].update(current_A=float(current), resistance_ohm=float(winding),
+                                    loss_W=float(idle + winding*current**2),
+                                    loss_J=float(state[motor_start+index]))
         info = {}
         if labels:
             A, derivative, nominal = constraints(x, v, B, D)
@@ -436,7 +457,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     wall_start = heat_end+len(heat_index)
     storage = wall_start+len(walls)
     servo_start = storage+len(baths)+int(bool(baths))
-    state = np.zeros(servo_start+len(servos)+2+brake_count)
+    motor_start = servo_start+len(servos)
+    motor_end = motor_start+len(motors)
+    state = np.zeros(motor_end+2+brake_count)
 
     def exchange(y):
         temperature = initial + y[storage]/capacity
@@ -514,12 +537,16 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             row["walls"] = contacts
             row["loss_J"] += sum(w["loss_J"] for w in contacts.values())
         if "thermal" in motion:
-            stored = float(state[storage]) if baths else row["loss_J"]
+            generated = row["loss_J"]
+            if motors:
+                row["motor_loss_J"] = float(sum(state[motor_start:motor_end]))
+                generated += row["motor_loss_J"]
+            stored = float(state[storage]) if baths else generated
             row["temperature_K"] = initial + stored/capacity
             if baths:
                 rejected = {k: float(state[storage+1+i]) for i, k in enumerate(baths)}
                 row.update(bath_out_W=exchange(state), bath_out_J=rejected, stored_J=stored,
-                           thermal_imbalance_J=row["loss_J"]-stored-sum(rejected.values()))
+                           thermal_imbalance_J=generated-stored-sum(rejected.values()))
         if sight is not None:
             a, b = sight
             chord = p[b]-p[a]
@@ -545,13 +572,15 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             heat = [values[2] for values in friction.values()]
             heat.extend(w["loss_W"] for w in contacts.values())
             brake_heat = [info[k]["loss_W"] for k in labels[:brake_count]]
+            motor_heat = [control[k]["loss_W"] for k in motors]
             if baths:
                 # Pad loss already includes the friction channels.
                 power = sum(loss) + sum(w["loss_W"] for w in contacts.values())
-                power += sum(brake_heat)
+                power += sum(brake_heat) + sum(motor_heat)
                 out = list(exchange(y).values())
                 heat.extend([power-sum(out), *out])
             heat.extend(item["power_W"] for item in control.values())
+            heat.extend(motor_heat)
             heat.extend(brake_heat)
             return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
 
