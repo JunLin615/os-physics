@@ -1725,3 +1725,22 @@ Subtriangles inherit these settings and evaluate their own temperatures.
 自身温度更新。开启 group_exchange 后，矩阵末尾按温度顺序追加各外界，
 对应列和含灰壁反射的外界间净交换，合计一次即总外排。合成 270 K、
 310 K 双外界下两步总外排约 1.13837、1.26723 W。需另核射线采样偏差。
+
+### Directional surroundings / 外界方向分区
+
+Run `os-physics --run-example analysis/cavity_sky --fields cavities/0/port_net_W`.
+Give one nonzero port_directions xyz vector per surroundings_K in assembly
+axes, omitting escape_fractions. Each escaping ray selects the nearest
+direction by angle (first on ties). Include every opaque obstruction among
+the oriented cavity triangles. Deformed geometry retraces first hits on
+each geometry update while the sky stays fixed. raw_port_escape and
+port_escape are fractions of **all** departing diffuse power before and
+after reciprocal balancing. Scaling preserves the sampled split on each
+patch. Inspect max_port_half_change and vary power and seed. Every port
+needs sampled visibility. No spectral or atmospheric attenuation model.
+
+每个黑体温度配一个装配轴系非零向量，按逃逸射线与方向夹角最小分区，
+并列取首项。遮挡面须纳入有向腔壁，变形更新时重新追踪，外界方向固定。
+修正前后份额均以各面全部出射功率为分母，需核对半样本变化及采样收敛。
+合成上下半球 270、310 K，首步向上净排 1.01950 W，向下净吸 0.08476 W。
+各区均需采到逃逸射线，不含光谱或大气衰减。
