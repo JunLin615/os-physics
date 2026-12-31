@@ -73,3 +73,38 @@ class Paths(unittest.TestCase):
                 np.testing.assert_allclose(row["xy"][0],
                     [screen["plane"][k][y][x] for k in ("ex","ey")],atol=1e-14)
                 self.assertGreater(screen["visible_mean_P2_K"][y][x],300)
+
+    def test_periodic_gap(self):
+        # Alternating samples form the Nyquist mode. It accumulates -pi/2
+        # relative to the constant field in a gap of 2 pitch^2 / wavelength.
+        grid = dict(axes=[[1,0,0],[0,1,0]],center_m=[0,0,0],pitch_m=[1,1],
+                    gap_m=200,xy_sqrt_W=[[[[1,0],[1,0]],[[1,0],[-1,0]]]])
+        rays,gap = paths._bundle(grid,.01)
+        self.assertAlmostEqual(gap["input_W"],gap["output_W"])
+        np.testing.assert_allclose(np.array(gap["xy_sqrt_W"])[0,:,1,1],[-1,1])
+        np.testing.assert_allclose(rays[1]["origin_m"],[.5,0,200])
+        ray = dict(direction=[0,0,1],limited=False,origin_m=[0,0,0],
+                   field_sqrt_W=[[1,0],[0,0],[0,0]])
+        other = dict(ray,origin_m=[0,0,.5])
+        detector = dict(axes=grid["axes"],shape=[1,1],pitch_m=[1,1],center_m=[0,0,1])
+        r = paths._receiver([ray,other],detector,1.)
+        self.assertEqual(r["incoherent_W"],2.)
+        self.assertLess(r["coherent_proxy_W"],1e-29)
+
+    @unittest.skipUnless(all(find_spec("os_"+k) for k in ("mech","render","photonics","optics")),
+                         "optional assembly and optics")
+    def test_hot_bundle(self):
+        with patch.object(sys,"path",[str(Path(__file__).resolve().parents[1]/"benchmarks"),*sys.path]):
+            from benchmarks.hot_paths import job
+            result = paths.solve(**job())
+        self.assertTrue(result["feedback"]["converged"])
+        history = result["feedback"]["history"]
+        self.assertGreater(result["absorbed_W"],history[0]["absorbed_W"])
+        self.assertAlmostEqual(result["launched_W"],.0002,15)
+        self.assertLess(abs(result["balance_W"]),1e-15)
+        for solution in result["solutions"].values():
+            self.assertLess(abs(solution["mapping_error_W"]),1e-15)
+        def slope(row):
+            near,far = [row["receivers"][k]["centroid_m"][1] for k in ("near","far")]
+            return (far-near)/.02
+        self.assertGreater(abs(slope(result)-slope(history[0])),1e-10)
