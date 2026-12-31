@@ -54,3 +54,37 @@ class BatchSteps(unittest.TestCase):
         self.assertEqual(store.report(self.path),study.frontier(**self.job))
         self.assertEqual(store.slice_field(self.path,0,"steps")["rows"],
                          project.run(case,"solid_loop")["steps"])
+
+    def test_adaptive_switches(self):
+        case = examples.load("thermal-switches")
+        self.job.update(base=case,analysis=None,designs={"a":{}},
+                        ranges={"grid/k_W_mK":[.5,1.5,3]})
+        fields = ["history_K","intervals","surface_exchange/x+/interval_end_K"]
+        self.start(budget=0,interleave=True,capture=dict.fromkeys(fields,1))
+        state = store.refine(self.path,revision="local",budget=3,strategy="rate",interval_budget=2)
+        self.assertEqual((state["pending_index"],state["time_s"]),(1,2))
+        state = store.refine(self.path,revision="local",budget=1)
+        self.assertEqual(state["proposals"][0]["reason"],"resume")
+        ref = project.run(case)
+        for name in fields:
+            self.assertEqual(store.slice_field(self.path,1,name)["rows"],study.read(ref,name))
+        store.resume(self.path,revision="local")
+        self.assertEqual(store.report(self.path),study.frontier(**self.job))
+
+    def test_resume_after_center(self):
+        self.job["ranges"] = {"network/initial_K/4":[299,301,3]}
+        self.start(budget=0,interleave=True)
+        state = store.refine(self.path,revision="local",budget=2,strategy="star",interval_budget=1)
+        self.assertEqual(state["pending_index"],1)
+        store.resume(self.path,revision="local")
+        self.assertEqual(store.report(self.path),study.frontier(**self.job))
+
+    def test_contact_and_paths(self):
+        case = examples.load("thermal-materials")
+        self.job.update(base=case,analysis=None,designs={"a":{}})
+        fields = ["grid/contacts","history_K","intervals"]
+        self.start(interval_budget=1,capture=dict.fromkeys(fields,1))
+        store.resume(self.path,revision="local",interval_budget=1)
+        store.resume(self.path,revision="local")
+        for name in fields:
+            self.assertEqual(store.slice_field(self.path,0,name)["rows"],study.read(project.run(case),name))
