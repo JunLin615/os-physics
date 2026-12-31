@@ -2290,3 +2290,26 @@ pivot、sigma 同读数单位。异名误差、独立噪声与物理样本相互
 相加再开方为总 rms，均用目标单位。合成例四种地基刚度与接触热导组合，
 3 秒首轴先验标准差约 176.65 nrad，较早角度加任一连接耳测温约 78.56 nrad，
 双测温约 158.89 nrad。未计网格误差或留出实测，两侧微小差异不足以选边。
+
+### Missing channels and joint parameters / 观测缺失与装配参数
+
+```sh
+os-physics --run-example workflow/sensor_update --fields steps/choose/fields/columns,steps/choose/fields/selection/conditioning
+```
+
+Set ensemble selection.observed by channel in its declared units. Null
+or omitted channels convey no information. Missingness is assumed
+independent of the assembly. Independent Gaussian read noise and unit
+Gaussian shared calibration factors give a different covariance per
+draw. Include its determinant in the likelihood. Inspect squared
+Mahalanobis distances even if the normalized probabilities concentrate.
+A poor prior grid can exclude the true state. Moments follow columns.
+Comparison effects retain prior probabilities and add conditional ones
+assuming the same parameter draws apply to both designs. Sensor ranking
+still describes the original experiment before observations.
+
+合成四工况等先验。早期读数 −1.28 微弧度、热端 300.755 K、冷端缺测，
+前两案权重约 73.23% 与 26.77%，3 秒读数条件标准差 87.70 纳弧度。
+按通道单位输入 observed，缺项或 null 假定与装配无关。按每个工况的
+独立高斯读出噪声和共用高斯标定误差积分。检查马氏距离，离散候选可能
+全部不适用。两方案共享抽样参数才可解释 conditional。选点排名仍用先验。
