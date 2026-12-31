@@ -660,3 +660,23 @@ largest endpoint nodal temperature in K including edge nodes.
 区间能量单位 J，外排为正，内界面传热不重复计入。峰温只取步末节点，
 不含单元内部或步内极值。test_stream_intervals 中双棱柱加热 1 W，
 两段各储热 1、2 J。按步写出，整程完成后才发布清单，不支持断点恢复。
+
+### Live P2 heat clock / 动态二阶热时钟
+
+Call `quadratic_heat.journal("run", frame="bench", source="pair", revision="local", times_s=clock, **case)`
+with transient quadratic_heat.solve inputs excluding times_s. Supply a
+one-pass iterable of absolute seconds, including the initial time.
+Each completed interval publishes a step-000000000 style field store
+by directory rename. Read temperature or delta with field_store.array
+(vertices then sorted unique edges), cell_mean in K and row.json for
+end time, nodal peak and power balance in W. Keep one writer on a
+trusted local filesystem. After interruption pass resume=True and the
+entire time prefix followed by new times. This checks all committed
+file hashes and rebuilds operators once. It uses the final saved delta
+for the next solve. Time and model data must match. No within-step
+peak bound or power-loss durability guarantee.
+
+传入包含初时刻的可迭代绝对秒数，无需预知长度。每步完成后独立发布，
+中断可从最后完整步的温差续算。重传原时序前缀并追加时刻，逐步校验文件、
+模型与来源。温度按顶点再按唯一边字典序排列，单元均温为 K，步末节点峰温与
+功率账见 row.json。限可信本地单写者，未保证掉电持久性和步内峰温。
