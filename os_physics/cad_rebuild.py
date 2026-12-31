@@ -278,3 +278,56 @@ def expand(batch_result, name):
         for section in ("structure","metadata"):
             output["case"][section].update(mesh[section])
     return output
+
+
+def review_assembly(*, frame, instances, materials, **job):
+    """Rebind all bodies and freeze meshes and named contact inputs together."""
+    if not instances or "bodies" in job:
+        raise ValueError("give named STEP instances")
+    audits, selections = {}, {}
+    for name, entry in instances.items():
+        spec = dict(entry)
+        reference = spec.pop("reference")
+        registration = spec.pop("registration", {})
+        result = rebind(reference, spec["step"], **registration)
+        if result["frame"] != frame or "geometry" in spec:
+            raise ValueError("use a common reference frame and geometry from registration")
+        audits[name] = result
+        if result["within"]:
+            geometry = dict(result["geometry"])
+            geometry.pop("frame")
+            selections[name] = dict(spec, geometry=geometry)
+    if len(selections) != len(instances):
+        return dict(audits=audits, sha256=None)
+    bodies, placed = cad._instances(frame, selections, materials)
+    for name, audit in placed.items():
+        if audit["step_sha256"] != audits[name]["rebuilt_sha256"]:
+            raise ValueError(f"STEP changed during review of {name}")
+    # Named inputs may be order-sensitive. Freeze the exact sequence of
+    # mapping entries as well as values, including nested stage edits.
+    packet = dict(audits=audits, placed=placed,
+                  inputs=dict(frame=frame, bodies=bodies, materials=materials, **job))
+    packet = json.loads(json.dumps(packet, allow_nan=False))
+    return dict(**packet, sha256=_assembly_digest(packet))
+
+
+def _assembly_digest(packet):
+    return hashlib.sha256(json.dumps(packet, allow_nan=False, separators=(",", ":")).encode()).hexdigest()
+
+
+def run_assembly(steps, review, *, approved_sha256):
+    """Verify every STEP and solve the frozen meshes without running Gmsh again."""
+    from . import import_contact
+    packet = json.loads(json.dumps(review, allow_nan=False))
+    digest = packet.pop("sha256")
+    if not digest or digest != approved_sha256 or digest != _assembly_digest(packet):
+        raise ValueError("check assembly approval and ordered inputs")
+    if set(steps) != set(packet["placed"]):
+        raise ValueError("provide a STEP path for every reviewed instance")
+    for name, path in steps.items():
+        if hashlib.sha256(Path(path).read_bytes()).hexdigest() != packet["placed"][name]["step_sha256"]:
+            raise ValueError(f"STEP changed after review of {name}")
+    result = import_contact.solve(**packet["inputs"])
+    result["case"]["metadata"]["cad_instances"] = packet["placed"]
+    result["approved_sha256"] = digest
+    return result

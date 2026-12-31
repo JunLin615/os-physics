@@ -207,3 +207,38 @@ class Rebuild(unittest.TestCase):
         self.assertAlmostEqual(row["roles"]["wall"]["coverage"]["chart_m2"],18e-6*np.pi)
         self.assertFalse(audit(start_radial=[0,1,0])["within"])
         self.assertFalse(audit(span_rad=1.6*np.pi)["within"])
+
+    def test_assembly_review(self):
+        def instance(z, fixed):
+            placement = dict(local_frame="cube", axes=np.eye(3).tolist(), origin_m=[0,0,z])
+            return dict(step=self.path, reference=self.old, region="alloy", fixed_axes={fixed:[0,1,2]},
+                        registration=dict(placement=placement, translation_m=dict.fromkeys(
+                            ["clamp","port"], [0,0,z])))
+        entries = dict(a=instance(0,"clamp"), b=instance(.004,"port"))
+        job = dict(frame="part", instances=entries, materials=dict(alloy=dict(E_Pa=1e9,nu=0)),
+                   pairs=[dict(a=["a","port"], b=["b","clamp"], kn_Pa_m=1e11,kt_Pa_m=1e10,
+                               preload_Pa=1e4,mu=.3,slope_W_KN=.01,background_W_m2K=100)],
+                   thermal=dict(conductivity_W_mK=dict(alloy=10), reference_K=300,
+                                times_s=[0,.1,.2], initial_K=dict(a=300,b=300),
+                                capacity_J_m3K=dict(alloy=2e6)),
+                   stages=[dict(heaters=[dict(face=["b","port"],power_W=1)]),{}],
+                   observations=dict(joint=dict(face=["b","clamp"], datum=["a","clamp"])))
+        packet = cad_rebuild.review_assembly(**job)
+        digest = packet["sha256"]
+        self.assertTrue(digest)
+        paths = dict.fromkeys(entries,self.path)
+        def run():
+            return cad_rebuild.run_assembly(paths,json.loads(json.dumps(packet)),approved_sha256=digest)
+        output = run()
+        self.assertAlmostEqual(output["observations"]["joint"]["centroid_m"][2],.004)
+        fields = output["result"]
+        self.assertAlmostEqual(np.dot(fields["capacity_J_K"],
+                               np.subtract(fields["history"][-1]["temperature_K"],300)),.1)
+        entries["b"]["registration"]["translation_m"]["port"] = [0,0,0]
+        self.assertIsNone(cad_rebuild.review_assembly(**job)["sha256"])
+        self.box(4,5)
+        with self.assertRaisesRegex(ValueError,"STEP changed"):
+            run()
+        packet["inputs"]["pairs"][0]["mu"] = .4
+        with self.assertRaisesRegex(ValueError,"approval"):
+            run()

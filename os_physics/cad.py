@@ -420,6 +420,13 @@ def assemble(*, frame, instances, materials, **job):
     """Place STEP instances in a common frame and solve a named contact path."""
     from . import import_contact
 
+    bodies, audits = _instances(frame, instances, materials)
+    output = import_contact.solve(frame=frame, bodies=bodies, materials=materials, **job)
+    output["case"]["metadata"]["cad_instances"] = audits
+    return output
+
+
+def _instances(frame, instances, materials):
     bodies = {}
     audits = {}
 
@@ -439,9 +446,7 @@ def assemble(*, frame, instances, materials, **job):
 
     for name, spec in instances.items():
         place(name, **spec)
-    output = import_contact.solve(frame=frame, bodies=bodies, materials=materials, **job)
-    output["case"]["metadata"]["cad_instances"] = audits
-    return output
+    return bodies, audits
 
 
 def return_face(solved, group, packet, *, observation_id, instance, face,
