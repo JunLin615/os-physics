@@ -3210,3 +3210,18 @@ PWM 列并转 JSON。每次取两组前三路拟合功率、对流系数及热�
 | 50ss1 | .671 | .576 | .669 | .365 | .328 | .342 |
 | 50ss2 | .553 | .717 | .752 | .454 | .386 | .357 |
 | 50ss3 | .687 | .619 | .759 | .470 | .393 | .376 |
+
+### Independent meter clocks / 各表独立时钟
+
+`holdout.asynchronous(predictions, meters)` accepts named predictions with
+times_s, values and unit. Give each meter its channel, matching unit,
+optional offset_s (model minus meter clock) and readings as triples of
+start seconds, end seconds and observed value or null. Equal times sample
+a point. Otherwise average the piecewise linear prediction over that window.
+Outside and missing readings stay visible. Errors are predicted minus observed,
+weighted equally within each meter. No clock fitting or extrapolation.
+
+各表给出预测通道、相同单位、模型时钟减表时钟的秒差和起止秒数与读数三元组。
+同刻取点，其余按折线积分求窗均值。缺测和越界单列，各表分别统计预测减观测，
+不拟合时差或外推。另见[独立公开室温来源与人为错开抽样](../benchmarks/data/rooms/README.md)。
+See the [measured room series with synthetic staggering](../benchmarks/data/rooms/README.md).
