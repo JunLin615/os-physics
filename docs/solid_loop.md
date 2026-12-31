@@ -97,3 +97,30 @@ an interrupted interval are repeated.
 不变。budget 只计新增区间，实耗限制在区间之间检查。首段到 0.5 秒，
 续算再推进两步。返回最新场与映射，先前报告按步读 row.json。
 中断区间内的迭代会重算。
+
+## Inclined and folded sources / 斜面与折面热源
+
+```python
+from os_physics import solid_loop
+case = solid_loop.example()
+case["heaters"] = [dict(body="plate", power_W=[4,0],
+    vertices_m=[[0,0,.01],[.03,0,.02],[0,.01,.01]])]
+r = solid_loop.solve(**case)
+print(r["heaters"], r["totals"])
+```
+
+Give one triangle per heater with total signed power per thermal interval.
+Its vertices must lie in the named Cartesian body, in assembly coordinates.
+The solver clips each sheet against cell planes and weights by true area.
+The inclined synthetic triangle sends 3 W and 1 W into separate materials.
+An internal sheet coinciding with a grid plane heats the positive side.
+At an exterior boundary it heats the adjacent interior. Overlapping heaters
+add. Check nodes, area_m2, applied_W and error_W. This is a distributed
+source on the reference geometry. It creates no new conductance, cut cell
+or internal boundary. Jackets and body joints still use rectangles.
+
+每个加热器给一个三角形和热钟各段带符号总功率。三顶点按装配坐标置于
+指定实体内，沿网格面裁剪，按真实面积分配。合成斜片跨两材料分别给
+3 W、1 W。与内格面重合时给坐标正侧，外边界给内侧，重叠热源叠加。
+另查节点、面积、实加功率和误差。只在参考几何内加源，不切分单元或
+产生新热阻和内边界。夹套和体间接头仍用矩形。
