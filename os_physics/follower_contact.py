@@ -66,14 +66,14 @@ def _lanes(options):
     return [(1.,options)]
 
 
-def _step(skins, search, previous, *, friction=None, split=False, replay=None, opening_areas=None, conducting=()):
+def _step(skins, search, previous, *, friction=None, split=False, replay=None, opening_areas=None, conducting=(), seed_panels=None):
     if type(split) is not bool or split and any(
             law.get("competition")!="minimum_gap"
             for options in search.values() for law in options.values()):
         raise ValueError("split requires minimum_gap pairs")
     samples, active = [], {}
     panels = {}
-    prior = replay if replay is not None else (friction[0].get("panels") if friction else None)
+    prior = replay if replay is not None else (friction[0].get("panels") if friction else seed_panels)
     for source, options in search.items():
         left = skins[source]
         for lane,(fraction,subset) in enumerate(_lanes(options)):
@@ -103,7 +103,7 @@ def _step(skins, search, previous, *, friction=None, split=False, replay=None, o
                             panels[source][i].append(piece.tolist())
                         sample.update(source_shape=w.tolist(),changed_body=None,
                                       fraction=float(weight))
-                        if friction:
+                        if friction or seed_panels is not None:
                             sample["_parent"] = parent,local,ratio
                     if "area_fraction" in next(iter(subset.values())):
                         sample.update(area_fraction=fraction, assigned_target=next(iter(subset)),

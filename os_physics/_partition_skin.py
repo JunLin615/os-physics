@@ -112,6 +112,53 @@ def _atlas(skin, axes, identities, origins):
     return graph
 
 
+def _routes(source,old,new,original,search,start,rows,paths,wear,heat):
+    """Resolve the donor ledger by both source facets and both partners."""
+    donors,receivers = [[s for s in out["samples"] if s["source"]==source]
+                        for out in (old,new)]
+    springs = {tuple(k):v for k,v in start["anchors"]}
+    output = {}
+    left = np.ones(len(donors))
+
+    def book(i,j,fraction):
+        a = donors[i]
+        key = source,a["face"],a["quadrature"]
+        anchor = springs.get(key)
+        body = anchor["target"] if anchor else a["target"]
+        face = anchor["face"] if anchor else a.get("target_face")
+        b = receivers[j] if j is not None else {}
+        route = (a["face"],body,face,b.get("face"),b.get("target"),b.get("target_face"))
+        if route not in output:
+            output[route] = dict(old=list(route[:3]),new=list(route[3:]),
+                reference_m2=0.,slip_J=0.,wear_m3=0.,source_J=0.,target_J=0.,
+                carried_spring_J=0.,discarded_spring_J=0.)
+        entry = output[route]
+        entry["reference_m2"] += full[i]*fraction
+        for table,names in ((wear,("slip_J","wear_m3")),(heat,("source_J","target_J"))):
+            if key in table:
+                for name,value in zip(names,table[key],strict=True):
+                    entry[name] += fraction*value
+        if key not in wear and key in heat:
+            entry["slip_J"] += fraction*sum(heat[key])
+        if anchor:
+            vector = np.asarray(anchor["elastic_m"])
+            stiffness = search[source][body]["friction"]["kt_Pa_m"]
+            name = "carried_spring_J" if (i,j) in paths else "discarded_spring_J"
+            entry[name] += float(.5*fraction*a["area_m2"]*stiffness*(vector @ vector))
+
+    full = [float(original[source]["area"][s["face"]]*
+                  s.get("fraction",s.get("area_fraction",1.)/3)) for s in donors]
+    for j,row in enumerate(rows):
+        for i,amount in row.items():
+            fraction = amount/full[i]
+            left[i] -= fraction
+            book(i,j,fraction)
+    for i,fraction in enumerate(left):
+        if fraction>0:
+            book(i,None,float(fraction))
+    return list(output.values())
+
+
 def carry(old, new, axes=None):
     before, after = (_skins(data,"current_m") for data in (old,new))
     original, revised = (_skins(data,"reference_m") for data in (old,new))
@@ -154,8 +201,13 @@ def carry(old, new, axes=None):
     # panels or averaging the field over an unchanged panel.
     replay = (split and (old.get("identities") or new.get("identities") or new.get("renewed_faces"))
               and old["patches"]==new["patches"] and old["pairs"]==new["pairs"])
+    # A fixed source partition with moving or replaced partners can refine
+    # each prior panel directly. Use its local coordinates even on thin seams.
+    refine = split and not replay and not axes and not radial and all(
+        old["patches"][k]["reference_m"]==new["patches"][k]["reference_m"] for k in search)
     current = follower_contact._step(after,updated,{},split=split,
-        replay=start["panels"] if replay else None)[0]
+        replay=start["panels"] if replay else None,
+        seed_panels=start["panels"] if refine else None)[0]
     state = dict(time_s=start["time_s"],cumulative_slip_J=start["cumulative_slip_J"],anchors=[])
     if split:
         state["panels"] = current["panels"]
@@ -188,6 +240,25 @@ def carry(old, new, axes=None):
             if replay:
                 rows = [{i:float(original[source]["area"][s["face"]]*s["fraction"])}
                         if a[s["face"]]==b[s["face"]] else {} for i,s in enumerate(donors)]
+            elif refine:
+                rows = []
+                index = {(s["face"],s["quadrature"]):i for i,s in enumerate(donors)}
+                for s in receivers:
+                    parent,local,ratio = s["_parent"]
+                    face,q = s["face"],s["quadrature"]%6
+                    if a[face]!=b[face]:
+                        rows.append({})
+                        continue
+                    i = index[face,6*parent+q]
+                    # Preserve an unchanged site's value exactly. A split
+                    # panel distributes the parent's integrated amounts to
+                    # each child in proportion to its local area.
+                    area = float(original[source]["area"][face]*donors[i]["fraction"]*ratio)
+                    if ratio==1 and np.array_equal(local,envelope.SITES[q]):
+                        rows.append({i:area})
+                    else:
+                        rows.append({index[face,6*parent+k]:float(area*w)
+                                     for k,w in enumerate(envelope.WEIGHTS)})
             else:
                 rows = envelope.overlap(original[source],revised[source],
                                         start["panels"][source],current["panels"][source])
@@ -195,8 +266,10 @@ def carry(old, new, axes=None):
             rows = follower_remesh._overlaps(original[source],revised[source],partial=True)
             rows = [{i+lane*3*len(a):area*fraction for i,area in row.items() if a[i//3]==b[j//3]}
                     for lane,(fraction,_) in enumerate(lanes) for j,row in enumerate(rows)]
+        paths = set()
         anchors, report = follower_remesh._mixed(source,previous,current,memory,original,revised,
-            before,after,search,state["time_s"],updated,keep,rows,True,receiver_rows)
+            before,after,search,state["time_s"],updated,keep,rows,True,receiver_rows,paths)
+        report["routes"] = _routes(source,previous,current,original,search,start,rows,paths,wear,heat)
         if source in charts:
             chart = charts[source]
             chart["parent_faces"] = [{} for _ in b]
