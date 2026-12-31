@@ -38,6 +38,47 @@ class QuadraticHeat(unittest.TestCase):
                           reference_K=300, generation_W_m3=[2.]*3+[0.]*3,
                           contacts=[dict(faces=[[3,4,5]], other=[[6,7,8]], h_W_m2K=2)])
 
+    def test_tabulated_cycle(self):
+        # Integrate two trapezoids over 300..301..303 K, then reverse.
+        law = dict(tables=[dict(temperature_K=[299,301,304], capacity_J_m3K=[1,3,9]),
+                           dict(temperature_K=[295,301,305], capacity_J_m3K=[4,4,2])])
+        power = [12.5]*3+[11.]*3
+        case = dict(self.model, initial_K=300, capacity_J_m3K=[2,4], times_s=[0,1],
+                    capacity_law=law, generation_W_m3=power,
+                    conductivity_law=dict(tables=[dict(temperature_K=[299,302,310],
+                        conductivity_W_mK=[1,np.diag([1,2,3]),1.5])]*2))
+        for target in (303,300):
+            result = quadratic_heat.solve(**case)
+            np.testing.assert_allclose(result["temperature_K"]+result["mid_temperature_K"],
+                                       target, atol=1e-10, rtol=0)
+            for row in result["history"]:
+                self.assertAlmostEqual(row["imbalance_W"], 0, places=10)
+            case.update(times_s=[0,1,2], loads=[{}, dict(generation_W_m3=-np.array(power))])
+        law["tables"][1]["temperature_K"][2] = 302
+        with self.assertRaisesRegex(ValueError, "outside table"):
+            quadratic_heat.solve(**case)
+
+    def test_tabulated_affine(self):
+        case = dict(self.model, initial_K=300, capacity_J_m3K=[2,3], times_s=[0,.2,1])
+        base = quadratic_heat.solve(**case, capacity_law=dict(reference_K=[300]*2,
+            slope_J_m3K2=[.5,.25], range_K=[[298,320]]*2),
+            conductivity_law=dict(reference_K=[300]*2, slope_W_mK2=[.01,-.01],
+                                  range_K=[[298,320]]*2))
+        trial = quadratic_heat.solve(**case,
+            capacity_law=dict(tables=[dict(temperature_K=[298,320], capacity_J_m3K=c)
+                                      for c in ([1,12],[2.5,8])]),
+            conductivity_law=dict(tables=[dict(temperature_K=[298,320], conductivity_W_mK=k)
+                                          for k in ([.98,1.2],[2.02,1.8])]))
+        for key in ("temperature_K", "mid_temperature_K"):
+            np.testing.assert_allclose(trial[key], base[key], rtol=0, atol=1e-10)
+
+    def test_table_interior(self):
+        from os_physics._quadratic_tables import _check
+        # T = 304 - 4 sum(lambda_i**2). Peak at centroid, 303 K.
+        t = np.array([[300.]*4+[302.]*6])
+        np.testing.assert_array_equal(_check(t, 290, 302.9), [0])
+        self.assertEqual(len(_check(t, 290, 303.1)), 0)
+
     def test_generated_contact(self):
         r = quadratic_heat.solve(**self.model,
             baths=[dict(faces=[[9,10,11]], h_W_m2K=1, bath_K=300)])
