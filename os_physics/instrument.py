@@ -937,6 +937,58 @@ def lens_field(lens, *, x_edges_m, y_edges_m, z_m, directions, electric_V_m,
     return sampled
 
 
+def aperture_spot(lens, packet, *, translation_m, frame, subdivisions=1):
+    """Approximate a Photonics finite_aperture vector plane by local flux rays."""
+    if (packet.get("method") != "vector_half_space" or packet.get("status") != "propagated"
+            or "origin_nm" not in packet or "output_z_nm" not in packet):
+        raise ValueError("give a propagated finite_aperture vector plane in parallel xyz axes")
+    plane = packet["plane"]
+    wave = lens["refraction"]["path_optic"]["wavelength_m"]
+    if (plane["field_unit_v_m"] != 1 or plane["n"] != lens["refraction"].get("ambient_index", 1.)
+            or not np.isclose(plane["wavelength_nm"]*1e-9, wave, rtol=1e-14, atol=0)):
+        raise ValueError("match SI scale, ambient index and wavelength")
+    shift = np.asarray(translation_m, float)
+    origin = np.asarray([*packet["origin_nm"], packet["output_z_nm"]], float)
+    if shift.shape != (3,) or origin.shape != (3,):
+        raise ValueError("give xyz translation_m and first sample position")
+    center = origin*1e-9+shift
+
+    def vector(parts):
+        a = np.stack(parts, axis=-2).astype(float)
+        if a.ndim != 4 or a.shape[-2:] != (3,2) or not np.isfinite(a).all():
+            raise ValueError("give finite complex xyz grids")
+        return a[...,0]+1j*a[...,1]
+
+    e = vector([plane["ex"], plane["ey"], packet["ez_V_m"]])
+    h = vector([packet["H_A_m"][key] for key in "xyz"])
+    recorded = np.asarray(packet["flux_z_W_m2"], float)
+    if e.shape != h.shape or recorded.shape != e.shape[:2]:
+        raise ValueError("match electric, magnetic and normal flux grids")
+    flux = .5*np.cross(e, h.conj()).real
+    if not np.allclose(recorded, flux[...,2], rtol=1e-12, atol=0):
+        raise ValueError("signed normal flux disagrees with phasors")
+    magnitude = np.linalg.norm(flux, axis=-1, keepdims=True)
+    if np.any(flux[...,2] < 0) or np.any((flux[...,2] == 0) & (magnitude[...,0] > 0)):
+        raise ValueError("backflow or grazing flux cannot launch a forward ray")
+    axis = np.where(magnitude > 0, flux/np.where(magnitude > 0, magnitude, 1.), [0,0,1])
+    parallel = (e*axis).sum(axis=-1, keepdims=True)
+    transverse = e-parallel*axis
+    norm = np.linalg.norm(transverse, axis=-1, keepdims=True)
+    jones = transverse/np.where(norm > 0, norm, 1.)
+    ny, nx = recorded.shape
+    x = center[0]+(np.arange(nx+1)-.5)*plane["dx_nm"]*1e-9
+    y = center[1]+(np.arange(ny+1)-.5)*plane["dy_nm"]*1e-9
+    result = lens_spot(lens, x_edges_m=x, y_edges_m=y, z_m=float(center[2]),
+                       directions=axis, jones_xyz=np.stack((jones.real,jones.imag), axis=-1),
+                       source=packet["source"], frame=frame, wavelength_m=wave,
+                       irradiance_W_m2=flux[...,2], subdivisions=subdivisions)
+    intensity = np.sum(abs(e)**2, axis=-1)
+    fraction = abs(parallel[...,0])**2/np.where(intensity > 0, intensity, 1.)
+    result.update(poynting_xyz_W_m2=flux.tolist(), longitudinal_E2_fraction=fraction.tolist(),
+                  translation_m=shift.tolist(), first_center_m=center.tolist())
+    return result
+
+
 def spot_feedback(lens, *, spot, **feedback):
     """Retrace a sampled spot and resolve the final cavity budget by launch pixel."""
     sampled = lens_spot(lens, **spot)

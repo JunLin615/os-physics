@@ -350,3 +350,26 @@ class JointTransient(unittest.TestCase):
         row, = instrument.mirror_transient(sample["lens"], times_s=[0.,1.], **options)["steps"]
         self.assertAlmostEqual(sample["launch_W"], 1.)
         self.assertAlmostEqual(row["absorbed_J"], .348667434, places=8)
+
+    def test_aperture_flux_registration(self):
+        def grid(v):
+            return [[[v,0.],[v,0.]], [[v,0.],[v,0.]]]
+        # An analytic inclined wave, 3:4 transverse to z flux.
+        packet = dict(status="propagated", method="vector_half_space", source="synthetic",
+                      plane=dict(ex=grid(0), ey=grid(2), n=1, dx_nm=2000, dy_nm=1000,
+                                 wavelength_nm=500, field_unit_v_m=1),
+                      H_A_m=dict(x=grid(-4), y=grid(0), z=grid(3)), ez_V_m=grid(0),
+                      origin_nm=[-1000,-500], output_z_nm=100000, flux_z_W_m2=[[4,4],[4,4]])
+        options = dict(frame="cell", translation_m=[.002,.001,-.0011])
+        result = instrument.aperture_spot(self.case, packet, **options)
+        rays = result["lens"]["refraction"]
+        np.testing.assert_allclose(rays["origins_m"][0], [.001999,.0009995,-.001])
+        np.testing.assert_allclose(rays["origins_m"][-1], [.002001,.0010005,-.001])
+        np.testing.assert_allclose(rays["directions"][0], [.6,0,.8])
+        self.assertAlmostEqual(result["launch_W"]/1e-12, 32.)
+        packet["flux_z_W_m2"] = [[-4,-4],[-4,-4]]
+        with self.assertRaisesRegex(ValueError, "disagrees"):
+            instrument.aperture_spot(self.case, packet, **options)
+        packet["H_A_m"]["x"] = grid(4)
+        with self.assertRaisesRegex(ValueError, "backflow"):
+            instrument.aperture_spot(self.case, packet, **options)
