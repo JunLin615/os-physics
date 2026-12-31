@@ -304,3 +304,30 @@ structure/stress_Pa，顺序为 [xx,yy,zz,xy,yz,zx]，单位 Pa，采用物理
 反转输入三角形绕序不改变单元外法向，目标法向筛选仍按输入绕序进行。
 未覆盖点另列。保留应力跳变，不将体平均值当作边界牵引或点峰。
 完全夹持的各向同性线性四面体三向正应力可用上式核对。
+
+## Surface motion across assembly snapshots / 装配面形历程
+
+```sh
+os-physics --run-example workflow/scan --fields steps/series/fields/samples/1/pose/relative,steps/series/fields/samples/1/uncovered_indices
+```
+
+Use transfer operation `surface_history` with the surface mesh and queries
+above. Bind times_s, history_K and snapshots from one transient assembly
+on that mesh. Request snapshot_indices in the assembly. Each samples row
+pairs the snapshot with its thermal index and time, in request order.
+Quadratic displacements use mid-edge values automatically. Supply tetrahedra
+to include cell stress and traction candidates. Optional datum_nodes select
+at least three noncollinear mesh nodes for a moving reference. Compose
+pose.relative then pose.datum on projected_m + pose.residual_m, or use
+deformed_m directly. Check uncovered_indices and pose_error per row.
+Use this step for quadratic inputs in workflow/scan. The separate final
+surface step uses only vertex displacements. All samples refer to the
+undeformed mesh. No interpolation in time, remeshing or optical feedback.
+
+transfer 的 surface_history 操作沿用 surface 的参考网格、坐标和测点。
+从同一装配求解绑定 times_s、history_K 和 snapshots，按 snapshot_indices
+顺序输出，核对各时刻漏点和位姿拟合状态。自动使用二次单元边中点，
+给出 tetrahedra 可同时查询单元应力及牵引。datum_nodes 指定至少三个
+不共线节点作随动基准。对 projected_m 加残差，依次施加 relative 和
+datum 变换，或直接取 deformed_m，避免重复运动。二次位移请用 series，
+单独的末时刻 surface 步只取顶点位移。无时间插值、重剖分或光学反馈。

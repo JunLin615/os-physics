@@ -418,13 +418,56 @@ def solve(*, operation, frame, source, **kwargs):
         raise ValueError("specify nonempty source and frame identifiers")
     if operation == "transform":
         return dict(operation=operation, **transform(frame=frame, source=source, **kwargs))
-    if operation in ("power", "footprints", "force", "surface"):
+    if operation in ("power", "footprints", "force", "surface", "surface_history"):
         if kwargs.pop("mesh_frame", None) != frame:
             raise ValueError("transform points into mesh_frame and supply matching frame names")
         result = {"power": _power, "footprints": lambda **data: _footprints(frame, **data),
+                  "surface_history": lambda **data: _surface_history(frame=frame, **data),
                   "force": _force, "surface": _surface}[operation](**kwargs)
     elif operation == "pose":
         result = _pose(**kwargs)
     else:
-        raise ValueError("operation must be power, footprints, force, surface, pose or transform")
+        raise ValueError("operation must be power, footprints, force, surface, surface_history, pose or transform")
     return dict(source=source, frame=frame, operation=operation, **result)
+
+
+def _surface_history(*, frame, nodes_m, times_s, snapshots, history_K, triangles,
+                     points_m, datum_nodes=None, tetrahedra=None, normals=None,
+                     tolerance_m=1e-9, target_normals=None, max_angle_deg=None):
+    """Sample assembly snapshots, pairing thermal and mechanical states by index."""
+    x = _xyz(nodes_m, "nodes_m")
+    times = np.asarray(times_s, float)
+    if (times.ndim != 1 or not len(times) or not np.isfinite(times).all()
+            or np.any(np.diff(times) <= 0) or len(history_K) != len(times) or not snapshots):
+        raise ValueError("provide snapshots and a thermal history at increasing times_s")
+    if datum_nodes is not None:
+        if (not isinstance(datum_nodes, list) or len(datum_nodes) < 3
+                or any(type(i) is not int or not 0 <= i < len(x) for i in datum_nodes)
+                or len(set(datum_nodes)) != len(datum_nodes)):
+            raise ValueError("datum_nodes needs three or more distinct mesh node indices")
+        _fit(x[datum_nodes], np.zeros((len(datum_nodes), 3)))
+    samples = []
+    seen = set()
+    for snapshot in snapshots:
+        i = snapshot["index"]
+        if (type(i) is not int or not 0 <= i < len(times) or i in seen
+                or times[i] != snapshot["time_s"]):
+            raise ValueError("match each unique snapshot index and time to times_s")
+        seen.add(i)
+        fields = snapshot["structure"]
+        if fields["frame"] != frame:
+            raise ValueError("snapshot frame differs from mesh_frame")
+        d = _xyz(fields["displacement_m"], "displacement_m")
+        if d.shape != x.shape:
+            raise ValueError("match snapshot and mesh node counts")
+        datum = None if datum_nodes is None else dict(points_m=x[datum_nodes],
+                                                      displacement_m=d[datum_nodes])
+        row = _surface(points_m, x, triangles, displacement_m=d, temperature_K=history_K[i],
+                       normals=normals, datum=datum, tolerance_m=tolerance_m,
+                       mid_edges=fields.get("mid_edges"),
+                       mid_displacement_m=fields.get("mid_displacement_m"),
+                       target_normals=target_normals, max_angle_deg=max_angle_deg,
+                       tetrahedra=tetrahedra,
+                       cell_stress_Pa=None if tetrahedra is None else fields["stress_Pa"])
+        samples.append(dict(index=i, time_s=float(times[i]), **row))
+    return dict(samples=samples, datum_nodes=datum_nodes)
