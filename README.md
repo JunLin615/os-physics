@@ -1732,3 +1732,29 @@ or mesh registration. Original recovery and resume checks remain in force.
 分块后换安装环境，给当前版本标识，只读重算。保留两份摘要、新减旧的指标差，
 按双精度比较矩形数值数组，报绝对差最大位置与两值。省略 --field 仅核摘要，
 无需分块。须保证单位与下标对应，不做网格配准或自动判定。原续算和恢复仍核对环境。
+
+### Spend samples near a limit / 优先加密跨限区间
+
+```python
+from os_physics import examples, frontier_store as store
+job = examples.load("analysis/bracket_frontier")
+job["ranges"] = {"thermal/conductivity_W_mK/alloy":[130,170,9]}
+store.advance("adaptive.db", interleave=True, budget=0, source="synthetic",
+              revision="local-1", **job)
+print(store.refine("adaptive.db", revision="local-1", budget=32))
+print(store.screen("adaptive.db", provisional=True)["possible_challengers"])
+```
+
+Repeat refine or run `python -m os_physics.frontier_store refine adaptive.db --revision local-1 --budget 8`.
+Use one finite range in an interleaved journal. Complete partial levels
+first, then endpoints. Bisect the widest interval with an observed limit
+status change on any matching pair, otherwise the widest remaining interval.
+Ties prefer the lower index. Missing readings cannot demonstrate a crossing.
+Each chosen level scans all designs, loads, meshes and grouped properties.
+Budget counts solves. Each proposal rereads committed metrics into memory.
+Ordinary resume can finish the grid. No interpolation guarantee or early pass.
+
+单区间交错库按求解次数分配预算。先补齐已有参数点的设计、载荷、网格和
+物性组，再取端点。逐指标比较同条件两端是否跨限，优先二分最宽跨限区间，
+否则二分剩余最宽区间，同宽取低序号。缺测不作跨限证据。每次提议读入
+已算指标，可切回普通续算补全。未算点仍未决，不保证点间或网格收敛。

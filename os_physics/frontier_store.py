@@ -525,6 +525,80 @@ def screen(path, *, metrics=None, provisional=False):
         return dict(result,source=data["source"],revision=data["revision"],total=data["total"])
 
 
+def _proposal(db,key,grid):
+    """Choose one parameter level. Keep all designs and mesh peers together."""
+    if len(grid.ranges) != 1:
+        raise ValueError("adaptive sampling requires one range")
+    size = next(iter(grid.ranges.values()))[2]
+    peers = grid.size//size
+    levels = {}
+    for row in _rows(db,key,0,grid.size,sparse=True):
+        design,scenario,mesh,k,*labels = row["select"]
+        peer = (design,scenario,mesh,*labels)
+        levels.setdefault(k,{})[peer] = row["result"].get("values",{})
+    for k in sorted(levels):
+        if len(levels[k]) != peers:
+            return k,"complete_peers"
+    for k in (0,size-1):
+        if k not in levels:
+            return k,"endpoint"
+    ordered = sorted(levels)
+    best = None
+    for left,right in zip(ordered,ordered[1:]):
+        if right-left < 2:
+            continue
+        crossing = False
+        for peer,values in levels[left].items():
+            for name,spec in grid.metrics.items():
+                a,b = values.get(name),levels[right][peer].get(name)
+                if a is None or b is None:
+                    continue
+                if ("max" in spec and (a > spec["max"]) != (b > spec["max"])
+                        or "min" in spec and (a < spec["min"]) != (b < spec["min"])):
+                    crossing = True
+        candidate = (crossing,right-left,-left,(left+right)//2)
+        if best is None or candidate > best:
+            best = candidate
+    if best is None:
+        raise ValueError("missing indices in adaptive journal")
+    return best[-1],"limit_crossing" if best[0] else "widest"
+
+
+def refine(path, *, revision, budget):
+    """Bisect a finite range, prioritizing sampled changes of limit status."""
+    from itertools import product
+    if type(budget) is not int or budget < 1:
+        raise ValueError("give a positive sample budget")
+    proposals = []
+    with _open(path,True) as db:
+        data,key,count = _header(db)
+        if not data.get("interleave") or revision != data["revision"]:
+            raise ValueError("use an interleaved journal with matching revision")
+        if data.get("environment") != _environment():
+            raise ValueError("solver environment changed")
+        grid = _Grid(**data["job"])
+        end = min(grid.size,count+budget)
+        while count < end:
+            k,reason = _proposal(db,key,grid)
+            proposals.append(dict(level=k,reason=reason,added=0))
+            axes = grid.axes.copy()
+            axes[3] = [k]
+            for choice in product(*axes):
+                i = grid.index(choice)
+                if db.execute("SELECT 1 FROM samples WHERE idx=?",(i,)).fetchone():
+                    continue
+                raw = _dump(dict(index=i,**grid.point(i),result=grid.evaluate(i)))
+                with db:
+                    db.execute("INSERT INTO samples VALUES (?,?,?)",(i,raw,_digest(key+raw)))
+                    db.execute("INSERT INTO arrival VALUES (?,?)",(count,i))
+                    db.execute("UPDATE study SET completed=?", (count+1,))
+                count += 1
+                proposals[-1]["added"] += 1
+                if count == end:
+                    break
+    return dict(completed=count,total=grid.size,proposals=proposals)
+
+
 def resume(path, *, revision, budget=None):
     """Use the committed study description to continue without resupplying inputs."""
     with _open(path) as db:
@@ -587,7 +661,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action",required=True)
-    for action in ("recheck","partition","slice","reuse","merge","start","resume","page","screen","recover","paired"):
+    for action in ("refine","recheck","partition","slice","reuse","merge","start","resume","page","screen","recover","paired"):
         command = commands.add_parser(action)
         command.add_argument("path",help="local SQLite study")
         if action == "start":
@@ -595,10 +669,10 @@ def main():
             command.add_argument("--shard",nargs=2,type=int,metavar=("START","END"))
             command.add_argument("input",help="frontier JSON or - for stdin")
             command.add_argument("--source",required=True)
-        if action in ("start","resume","recover","recheck"):
+        if action in ("start","resume","recover","recheck","refine"):
             command.add_argument("--revision",required=True)
-        if action in ("start","resume"):
-            command.add_argument("--budget",type=int)
+        if action in ("start","resume","refine"):
+            command.add_argument("--budget",type=int,required=action=="refine")
         if action == "reuse":
             command.add_argument("--retry",action="store_true")
         if action in ("merge","reuse"):
@@ -642,7 +716,7 @@ def main():
         else:
             if options.get("metrics"):
                 options["metrics"] = load(options["metrics"])
-            output = {"recheck":recheck,"partition":partition,"slice":slice_field,"reuse":reuse,"merge":merge,"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
+            output = {"refine":refine,"recheck":recheck,"partition":partition,"slice":slice_field,"reuse":reuse,"merge":merge,"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
         if fields:
             output = {key:read(output,key) for key in fields.split(",")}
         print(_dump(output))
