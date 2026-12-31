@@ -786,7 +786,7 @@ def audit(directory, *, start=0, stop=None):
     if quadratic:
         initial = np.broadcast_to(initial, final.shape)
         edges, indices = edge_ids
-        mid = row(start-1)["mid_temperature_K"] if start else initial[edges].mean(axis=1)
+        mid = row(start-1)["mid_temperature_K"] if start else thermal.get("initial_mid_K", initial[edges].mean(axis=1))
         # P2 tetrahedral means weight vertices by -1/20 and edges by 1/5.
         delta = np.asarray(step["mid_temperature_K"])-mid
         avg = delta[indices].sum(axis=1)/5-(final-initial)[cells].sum(axis=1)/20

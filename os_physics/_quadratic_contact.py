@@ -94,7 +94,7 @@ def expansion(structure, records, size):
 
 
 def thermal(structure, x, *, conductivity_W_mK, capacity_J_m3K, reference_K, initial_K,
-            times_s, fluxes=(), baths=(), generation_W_m3=0.):
+            times_s, fluxes=(), baths=(), generation_W_m3=0., initial_mid_K=None):
     walls = [dict(faces=b["faces"], bath_K=b["temperature_K"], h_W_m2K=b["conductance_W_m2K"])
              for b in baths]
     K,M,rhs,links,_,edges,_,_,weights,input_W = quadratic_heat._operators(
@@ -103,7 +103,10 @@ def thermal(structure, x, *, conductivity_W_mK, capacity_J_m3K, reference_K, ini
     initial = np.broadcast_to(np.asarray(initial_K, float),(len(x),))
     if M is None or not np.isfinite(initial).all() or min(initial) <= 0:
         raise ValueError("P2 needs positive capacity and positive initial_K")
-    initial = np.r_[initial, initial[np.asarray(edges)].mean(axis=1)]
+    mid = initial[np.asarray(edges)].mean(axis=1) if initial_mid_K is None else np.asarray(initial_mid_K, float)
+    if mid.shape != (len(edges),) or not np.isfinite(mid).all() or min(mid) <= 0:
+        raise ValueError("give positive initial_mid_K in sorted edge order")
+    initial = np.r_[initial, mid]
 
     def balance(G, baths, conductance, extra, previous, dt, **unused):
         A = M/dt
