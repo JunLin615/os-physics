@@ -113,7 +113,7 @@ def integrate(left,right,*,limit,max_gap_s=None,max_windows=100,
 def _samples(db,spec,key,field):
     previous = None
     for _,result in _pulses(db,spec,key):
-        rows = result["history"] if spec["analysis"]=="follower_solid" else result["steps"]
+        rows = result["history"] if spec["analysis"] in ("follower_solid","follower_stream") else result["steps"]
         for row in rows:
             try:
                 y = read(row,field)
@@ -121,7 +121,7 @@ def _samples(db,spec,key,field):
                 y = None
             if result.get("invalid_since_s") is not None:
                 y = None
-            if spec["analysis"]=="follower_solid":
+            if spec["analysis"] in ("follower_solid","follower_stream"):
                 from .follower_solid import _sites
                 sites = [s[:-1] for s in _sites(row)]
                 changed = previous is not None and sites!=previous
@@ -145,7 +145,7 @@ def compare(left,right,*,field,unit,right_field=None,**options):
             base = spec["base"]
             if spec["analysis"] in ("event_stream","event_pulse"):
                 base = base["model"]
-            model = base["geometry" if spec["analysis"]=="follower_solid" else "structure"]
+            model = base["geometry" if spec["analysis"] in ("follower_solid","follower_stream") else "structure"]
             traces.append(_samples(db,spec,key,path))
             metadata.append(dict(journal_sha256=key,source=spec["source"],field=path,
                                  frame=model["frame"],analysis=spec["analysis"],revision=spec["revision"]))
