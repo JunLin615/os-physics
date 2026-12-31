@@ -121,3 +121,51 @@ structural stability. Run the resulting case to verify constraints.
 [−5, 5, 5] N。free_modes 只为线性单元、固定轴生成卸载振型工况，
 不含预应力、重力、压力与接触效应。二次静力、导向或限位支承需省略
 free_modes。导入成功后仍需求解以检验约束。
+
+### Drive a tagged face / 驱动带标签的表面
+
+```python
+from os_physics import examples
+from os_physics.workflow import solve
+job = examples.load("analysis/import_solid")
+job["dynamic"] = dict(times_s=[0., 1e-7, 2e-7], mass_per_s=2., stiffness_s=2e-8,
+                      pressure_Pa={"loaded face": [0., 1e5, 0.]},
+                      support_groups=["clamp"], stress_cells=[0], observe=[3])
+study = dict(source=job["source"], inputs=dict(part=job), steps=[
+    dict(name="mesh", analysis="import_solid", case="inputs/part"),
+    dict(name="motion", analysis="sparse_history", case="steps/mesh/fields/dynamic")])
+steps = solve(**study)["steps"]
+print(steps["mesh"]["fields"]["dynamic_loads"])
+print(steps["motion"]["fields"]["support_reactions"]["resultant_N"])
+```
+
+For linear elements with fixed axes, set `dynamic` to the options of
+`base_history` or `sparse_history` (with `observe`). Import supplies
+structure, source and nodal loads. Give a series on `times_s` for each
+patch under `pressure_Pa` (scalar, positive inward) or `traction_Pa`
+(target xyz vector). For `base_sweep` or `sparse_sweep`, replace
+`times_s` with `drive_Hz` and each series with one peak amplitude,
+optionally adding `pressure_imag_Pa` or `traction_imag_Pa`. Add
+`counts` for the dense sweep. Base motion defaults to zero. Choose one
+load type per patch and provide at least one loaded patch.
+`support_groups` selects the union of named vertices for reaction output.
+
+线性单元、固定轴支承下，`dynamic` 接受时程求解参数，含 `observe`
+时用稀疏入口。导入生成结构、来源与节点力。对每个受载组按 `times_s`
+给出正向朝内的压力序列或目标系 xyz 面力序列。扫频时换为 `drive_Hz`，
+各序列换为单个峰值幅度，可加同形状的虚部。稠密扫频还要给 `counts`。
+默认基座静止。至少给一组载荷，每组只选一种类型。用 `support_groups`
+选取支承反力节点并集。
+
+Loads are uniform per group. Each triangle gives one third of its
+integrated force to each corner. Shared nodes accumulate contributions,
+including constrained components. `dynamic_loads` records applied force
+and moment about the target origin on the **input** grid or as phasors.
+At 0.1 µs this synthetic pulse applies [5, −5, −5] N. Static gravity,
+pressure and traction stay in the static case. Dynamics use the original
+undeformed mesh. Verify time resolution separately.
+
+组内载荷均匀，三角形积分力等分给三个角点，共用节点累加，保留约束分量。
+`dynamic_loads` 按输入时间或相量给外力合计和关于目标系原点的力矩。
+合成脉冲在 0.1 µs 施加 [5, −5, −5] N。静态重力、压力和面力保留在静力
+工况中。动力计算使用未变形网格，时间分辨率需另行检验。
