@@ -95,3 +95,30 @@ class QuadraticHeat(unittest.TestCase):
                 f.write(" ")
             with self.assertRaisesRegex(ValueError, "checksum"):
                 quadratic_heat.journal(path, times_s=[0,1,3,4], resume=True, **kw)
+
+    def test_switched_loads(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store
+        case = dict(self.model, initial_K=300, capacity_J_m3K=[1,2])
+        loads = [{}, dict(generation_W_m3=0, contacts=[],
+                         fluxes=[dict(faces=[[0,1,2]], inward_W_m2=4)]),
+                 dict(generation_W_m3=0, baths=[dict(faces=[[9,10,11]], bath_K=290, h_W_m2K=1)])]
+        times = [0,1,3,4]
+        r = quadratic_heat.solve(**case, loads=loads, times_s=times)
+        self.assertEqual(r["history"][1]["contact_W"], [])
+        self.assertGreater(r["history"][2]["bath_W"][0], 0)
+        kw = dict(case, frame="bench", source="pair", revision="local")
+        with TemporaryDirectory() as root:
+            quadratic_heat.stream(root+"/all", **kw, times_s=times, loads=loads)
+            np.testing.assert_allclose(field_store.array(root+"/all","input"), [1,4,0])
+            np.testing.assert_allclose(field_store.array(root+"/all","imbalance"), 0, atol=1e-12)
+            path = root+"/run"
+            quadratic_heat.journal(path, **kw, times_s=times[:3], loads=iter(loads[:2]))
+            with self.assertRaisesRegex(ValueError, "load prefix"):
+                quadratic_heat.journal(path, **kw, times_s=times, loads=[{}]*3, resume=True)
+            quadratic_heat.journal(path, **kw, times_s=times, loads=iter(loads), resume=True)
+            np.testing.assert_array_equal(field_store.array(path+"/step-000000002","temperature"),
+                                          r["temperature_K"]+r["mid_temperature_K"])
+        for invalid in (loads[:2], loads+[{}], [{}, {"reference_K":290}, {}]):
+            with self.assertRaises(ValueError):
+                quadratic_heat.solve(**case, loads=invalid, times_s=times)

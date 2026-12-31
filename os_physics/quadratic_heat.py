@@ -122,15 +122,26 @@ def _operators(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K
     return K, M, rhs, links, dofs, edges, mass, mixed, weights, input_W
 
 
+def _load(schedule):
+    import json
+    load = next(schedule, None)
+    if not isinstance(load, dict) or load.keys()-{"fluxes","baths","contacts","generation_W_m3"}:
+        raise ValueError("give one thermal load dictionary per interval")
+    return json.loads(json.dumps(load, allow_nan=False, default=lambda x: x.tolist()))
+
+
 def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
           fluxes=(), baths=(), contacts=(), generation_W_m3=0.,
-          times_s=None, initial_K=None, capacity_J_m3K=None, *, restart_delta=None, live=False):
+          times_s=None, initial_K=None, capacity_J_m3K=None, *, loads=None, restart_delta=None, live=False):
     """Yield each accepted field and its energy balance."""
     K, M, rhs, links, dofs, edges, mass, mixed, weights, input_W = _operators(
         nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
         fluxes, baths, contacts, generation_W_m3, capacity_J_m3K)
     size = len(rhs)
+    schedule = None if loads is None else iter(loads)
     if times_s is None:
+        if schedule is not None:
+            raise ValueError("loads require transient times")
         if not baths or initial_K is not None or capacity_J_m3K is not None:
             raise ValueError("steady conduction requires baths and no transient inputs")
         from scipy.sparse.csgraph import connected_components
@@ -153,6 +164,15 @@ def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
     for start, end in pairwise(times):
         if times_s is not None and not (np.isfinite(start) and np.isfinite(end) and start < end):
             raise ValueError("increasing times required")
+        bath_count = len(baths)
+        if schedule is not None:
+            load = _load(schedule)
+            active = load.get("baths", baths)
+            bath_count = len(active)
+            K, _, rhs, links, *_, input_W = _operators(
+                nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
+                load.get("fluxes", fluxes), active, load.get("contacts", contacts),
+                load.get("generation_W_m3", generation_W_m3), None)
         stored = 0.
         if end is None:
             d = spsolve(K, rhs)
@@ -165,15 +185,19 @@ def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
             raise ValueError("unresolved or nonpositive nodal temperature")
         flow = [float(g @ ((d[f]-(d[b] if isinstance(b, np.ndarray) else b)) @ weights))
                 for f, b, g in links]
-        row = dict(time_s=end, bath_W=flow[:len(baths)], contact_W=flow[len(baths):],
-                            storage_W=stored, imbalance_W=input_W-stored-sum(flow[:len(baths)]))
+        row = dict(time_s=end, bath_W=flow[:bath_count], contact_W=flow[bath_count:],
+                            storage_W=stored, imbalance_W=input_W-stored-sum(flow[:bath_count]))
+        if schedule is not None:
+            row.update(load=load, input_W=input_W)
         yield row, d, dofs, edges, mass, mixed, input_W
+    if schedule is not None and any(True for _ in schedule):
+        raise ValueError("extra thermal loads")
 
 
 def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
           fluxes=(), baths=(), contacts=(), generation_W_m3=0.,
-          times_s=None, initial_K=None, capacity_J_m3K=None):
-    """Constant loads and conductances. Return temperatures and solid.solve moments."""
+          times_s=None, initial_K=None, capacity_J_m3K=None, *, loads=None):
+    """Optional interval overrides. Return temperatures and solid.solve moments."""
     steps = _steps(**locals())
     history = []
     for row, d, dofs, edges, mass, mixed, input_W in steps:
@@ -233,7 +257,7 @@ def stream(directory, *, frame, source, revision, block_rows=65536, **case):
             dt = row["time_s"]-start
             yield "interval", j, [[start,row["time_s"]]]
             yield "peak", j, [ref+delta.max()]
-            yield "input", j, [dt*input_W]
+            yield "input", j, [dt*row.get("input_W", input_W)]
             yield "stored", j, [dt*row["storage_W"]]
             yield "rejected", j, [dt*sum(row["bath_W"])]
             yield "imbalance", j, [dt*row["imbalance_W"]]
@@ -241,7 +265,7 @@ def stream(directory, *, frame, source, revision, block_rows=65536, **case):
     return write_blocks(directory, fields, chunks(), frame=frame, source=source, revision=revision)
 
 
-def journal(directory, *, frame, source, revision, times_s, resume=False, **case):
+def journal(directory, *, frame, source, revision, times_s, resume=False, loads=None, **case):
     """Publish one P2 field per interval. Replay the clock prefix on resume."""
     import json
     from pathlib import Path
@@ -252,6 +276,7 @@ def journal(directory, *, frame, source, revision, times_s, resume=False, **case
         raise ValueError("name frame, source and revision")
     if {"restart_delta", "live"} & case.keys():
         raise ValueError("restart state comes from the journal")
+    schedule = None if loads is None else iter(loads)
     clock = map(float, times_s)
     origin = next(clock, None)
     if origin is None or not np.isfinite(origin):
@@ -277,13 +302,15 @@ def journal(directory, *, frame, source, revision, times_s, resume=False, **case
         row = store._read_step(last, key)
         if row["start_s"] != previous or row["time_s"] != next(clock, None):
             raise ValueError("heat clock prefix changed")
+        if row.get("load") != (None if schedule is None else _load(schedule)):
+            raise ValueError("heat load prefix changed")
         previous = row["time_s"]
         count += 1
     delta = None if last is None else store.array(last, "delta")
     fields = {name:dict(path=name, unit="K", dtype="float64")
               for name in ("delta", "temperature", "cell_mean")}
     for row, d, dofs, edges, mass, _, watts in _steps(
-            **case, times_s=chain([previous], clock), restart_delta=delta, live=True):
+            **case, times_s=chain([previous], clock), restart_delta=delta, live=True, loads=schedule):
         target = root/f"step-{count:09d}"
         ref = case["reference_K"]
         row.update(start_s=previous, input_W=watts, peak_K=float(ref+d.max()))
