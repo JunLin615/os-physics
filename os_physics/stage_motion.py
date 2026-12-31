@@ -173,13 +173,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     brake_count = len(labels)
     groups = {}
     locks = {}
+    cross_sliding = {}
     migration = {}
     for a, (i, key) in enumerate(keys):
         pad = stages[i]["pads"][key]
         if "lock" not in pad:
             continue
         law = pad["lock"]
-        _spec(law, {"static_mu", "kinetic_mu"}, {"direction"}, "lock")
+        _spec(law, {"static_mu", "kinetic_mu"}, {"direction", "cross_sliding"}, "lock")
         static = float(_numbers(law["static_mu"], (), "static_mu"))
         dynamic = float(_numbers(law["kinetic_mu"], (), "kinetic_mu"))
         if not 0 <= dynamic < static:
@@ -187,6 +188,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         unit, scale = direction(law, i)
         if unit[2]:
             raise ValueError("lock direction must be horizontal")
+        if "cross_sliding" in law:
+            cross = law["cross_sliding"]
+            _spec(cross, {"mu", "transition_m_s"}, set(), "cross_sliding")
+            mu = float(_numbers(cross["mu"], (), "mu"))
+            transition = float(_numbers(cross["transition_m_s"], (), "transition_m_s"))
+            if not 0 <= mu <= dynamic or transition <= 0:
+                raise ValueError("cross_sliding needs 0 <= mu <= kinetic_mu and positive transition_m_s")
+            cross_sliding[a] = (i, np.array([unit[1], -unit[0], 0.]), mu, transition)
         axial = unit @ pads[a][3]
         # Equal rows also need identical migration to stay collinear.
         track = None if not np.cross(unit, axes[i]).any() else (pad.get("rides", "child"), pad.get("rail"))
@@ -381,6 +390,20 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             loss[a] += heat
             drive -= drag @ nominal
             friction[a] = (slip, drag, heat)
+        # Give the regularized cross-axis traction first claim on each
+        # friction disk. Only the remaining chord resists the locking DOF.
+        available = locks.copy()
+        cross_loads = {}
+        for a, (i, unit, mu, threshold) in cross_sliding.items():
+            nominal = (unit @ axes[i])*v[i]
+            slip = nominal + unit @ (B[a] @ dq)
+            ratio = -mu*np.clip(slip/threshold, -1., 1.)
+            drag = ratio*force[a, 2]
+            force[a] += drag*unit
+            drive -= drag*nominal
+            h, static, dynamic = locks[a]
+            available[a] = (h, np.sqrt(static**2-ratio**2), np.sqrt(dynamic**2-ratio**2))
+            cross_loads[a] = (slip, drag)
         net = F - beam @ q + B.reshape(-1, size).T @ force.ravel()
         contacts = {}
         potential = area @ energy
@@ -427,7 +450,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             # slip excludes migration, its derivative includes A_dot dq.
             free = A @ inverse @ net + derivative @ dq
             limits, kinetic = base_limits.copy(), base_kinetic.copy()
-            for a, (h, static, dynamic) in locks.items():
+            for a, (h, static, dynamic) in available.items():
                 limits[h] += static*force[a, 2]
                 kinetic[h] += dynamic*force[a, 2]
             reaction, demand, modes = reactions(free, mobility, velocity, mode, limits, kinetic)
@@ -439,15 +462,17 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                                  sticking=not modes[h], slip_m_s=float(velocity[h]),
                                  loss_W=float(-reaction[h]*velocity[h] if modes[h] else 0.),
                                  loss_J=float(state[-2-brake_count+h]) if h < brake_count else None)
-            for a, (h, static, dynamic) in locks.items():
+            for a, (h, static, dynamic) in available.items():
                 if modes[h]:
                     drag = -dynamic*force[a, 2]*modes[h] if modes[h] != 2 else 0.
                 else:
                     drag = reaction[h]*static*force[a, 2]/limits[h] if limits[h] else 0.
                 force[a] += directions[h]*drag
                 heat = -drag*velocity[h] if modes[h] else 0.
+                cross_speed, cross_force = cross_loads.get(a, (0., 0.))
+                heat -= cross_speed*cross_force
                 loss[a] += heat
-                friction[a] = (velocity[h], drag, heat)
+                friction[a] = (velocity[h], drag, heat, static, dynamic, cross_speed, cross_force)
         return net, force, loss, drive, potential, separation, relative, area, mid, control, friction, contacts, info
 
     # Extra coordinates accumulate per-pad heat, effective forcing work and
@@ -501,12 +526,17 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                          signed_gap_m=float(sep[a]) if area[a] else None,
                          gap_rate_m_s=float(rate[a, 2]) if area[a] else None)
             if a in locks:
-                h, static, _ = locks[a]
-                velocity, drag, heat = friction[a]
+                h = locks[a][0]
+                velocity, drag, heat, static, dynamic, cross_speed, cross_force = friction[a]
                 r["lock"] = dict(sticking=bool(r["closed"] and info[labels[h]]["sticking"]),
                                  static_N=float(force[a, 2]*static), force_N=float(drag),
                                  slip_m_s=float(velocity) if r["closed"] else None,
                                  loss_W=float(heat), loss_J=float(state[heat_index[a]]))
+                if a in cross_sliding:
+                    vector = drag*directions[h] + cross_force*cross_sliding[a][1]
+                    r["lock"].update(kinetic_N=float(force[a, 2]*dynamic),
+                                     cross_slip_m_s=float(cross_speed) if r["closed"] else None,
+                                     cross_force_N=float(cross_force), friction_xy_N=vector[:2].tolist())
             if a in sliding:
                 slip, drag, heat = friction[a]
                 r.update(slip_xy_m_s=slip.tolist() if r["closed"] else None,
@@ -689,11 +719,16 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     pass  # seating or opening already handled
                 elif mode[h]:
                     # Remove root-finder roundoff without disturbing other locks.
+                    # A terminal event may hide simultaneous roots. Capture
+                    # every moving line at rest with the same slip tolerance
+                    # as initialization, then recheck all holding capacities.
+                    A, _, nominal = constraints(path(time), path(time, 1))
+                    slip = nominal + A @ state[size:2*size]
+                    mode[(abs(mode) == 1) & (abs(slip) <= 1e-12)] = 0.
                     mode[h] = 0.
                     locked = mode == 0
-                    A, _, nominal = constraints(path(time), path(time, 1))
                     mobility = A @ inverse @ A.T
-                    error = (nominal + A @ state[size:2*size])[locked]
+                    error = slip[locked]
                     correction = np.linalg.solve(mobility[np.ix_(locked, locked)], error)
                     state[size:2*size] -= inverse @ A[locked].T @ correction
                 else:

@@ -619,3 +619,44 @@ at 0.399876 ms, matching the oscillator solution. Loss is 0.231662 µJ.
 时分担静反力。合成子台在偏航父台上行进 15 mm 保持横向锁止。另一
 1 kg 台轴向 1 m/s，初始横速 1 mm/s，摩擦力 1 N，刚度 10 MN/m，
 横向锁止时刻 0.399876 ms 与振子解一致，耗散 0.231662 µJ。
+
+### Shared friction cone / 共享摩擦锥
+
+~~~python
+from os_physics import examples, solve
+job = examples.load("stage_motion")
+for pad in job["stages"][0]["pads"].values():
+    pad.update(gap_z_m=0., lock=dict(direction=[0, 1, 0], static_mu=.25,
+        kinetic_mu=.1, cross_sliding=dict(mu=.06, transition_m_s=.01)))
+print(solve(job)["motion"]["samples"][1]["pads"]["X"]["0"]["lock"])
+~~~
+
+Optional cross_sliding on a pad lock adds regularized sliding along the
+lock direction crossed with bench +Z. For signed material speed u there,
+set r = −mu × clip(u / transition_m_s, −1, 1). Use positive transition
+speed and 0 ≤ mu ≤ kinetic_mu. The cross force rN consumes part of each
+friction disk at normal force N. Remaining static_N and kinetic_N along
+the lock are N√(μ² − r²) with the corresponding coefficient μ. This
+directional law prioritizes cross drag and permits one axis to stick
+during continuous sliding on the other. It assumes no static capture
+along the cross axis. For isotropic regularized sliding use pad.sliding.
+friction_xy_N gives both components in bench coordinates. lock.loss_W
+and loss_J include both once, even when sticking is true. Simultaneous
+slip stops use the initial capture tolerance of 1e−12 m/s before testing
+static capacity on all locked lines.
+
+可选 cross_sliding 沿锁止方向叉乘实验台 +Z 方向滑动。该方向材料速度
+u 按上述公式给出摩擦力 rN，先占用正压力 N 下的静、动摩擦圆，
+剩余锁止方向限力为 N√(μ² − r²)。过渡速度须为正，滑动系数在零与
+动摩擦系数之间，含端点。此方向可持续滑动，无静锁；需各向同性
+正则滑动用 pad.sliding。friction_xy_N 给出实验台平面合摩擦力，
+lock.loss_W、loss_J 含两方向耗散，锁止时仍可发热。多条同时减速至
+静止的约束按初始化的 1e−12 m/s 容差一同捕获，再核对全部静摩擦限值。
+
+Synthetic test_cone_capture uses 10 N total preload and 0.6 N longitudinal
+drag, leaving 0.8 N lateral kinetic resistance. With mass 1 kg and lateral
+stiffness 10 MN/m, 0.8 mm/s lateral slip stops at 0.399876 ms on all four
+pads. Guide work at 1 m/s after 0.5 ms is 0.3 mJ.
+合成对照总预载 10 N，纵向摩擦 0.6 N 后剩余横向动阻力 0.8 N。质量
+1 kg、横向刚度 10 MN/m、初横速 0.8 mm/s，四垫均在 0.399876 ms
+横向锁止。纵向 1 m/s，0.5 ms 时导向功为 0.3 mJ。
