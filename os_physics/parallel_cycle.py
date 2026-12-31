@@ -123,8 +123,9 @@ def _branch(line,end,checkpoint):
     return options,line_cycle._strokes(**args.arguments,parallel=options,checkpoint=checkpoint)
 
 
-def solve(**case):
-    return _run(**case)
+def solve(*,lines,solid,times_s,max_step_s=None,manifold=None,journal=None,budget=None):
+    return _run(lines=lines,solid=solid,times_s=times_s,max_step_s=max_step_s,manifold=manifold,
+                journal=journal,budget=budget)
 
 
 def stream(directory, case, *, source, revision, resume=False, budget=None):
