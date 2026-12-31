@@ -33,7 +33,22 @@ def _weights(left, right):
         return np.linalg.inv(np.column_stack(((points-center)/span, np.ones(4)))).T
 
     a, b = planes(left), planes(right)
-    v, _, gram = _integrate([a, b], quadratic=True)
+    try:
+        v, _, gram = _integrate([a, b], quadratic=True)
+    except ValueError as exc:
+        if "unresolved voxel intersection" not in str(exc):
+            raise
+        # Retry a degenerate Cartesian clipping chart in target barycentric
+        # coordinates. The canonical target simplex still lies in the unit cube.
+        basis = (right[1:]-right[0]).T
+        origin = right[0]+basis @ np.full(3,.5)
+        local = np.linalg.solve(basis,(left-origin).T).T
+        a = np.linalg.inv(np.column_stack((local,np.ones(4)))).T
+        b = np.linalg.inv(np.column_stack((np.vstack([np.zeros(3),np.eye(3)])-.5,np.ones(4)))).T
+        v, _, gram = _integrate([a,b], quadratic=True)
+        if not v:
+            return None
+        return abs(np.linalg.det(basis))*(b @ gram @ a.T)
     if not v:
         return None
     # Rows are target P1 basis functions, columns source basis functions.

@@ -34,13 +34,17 @@ def _read(geometry, specs, materials):
 
 
 def prepare(geometry, rebuilt, specs, state, *, bodies, pairs, old_material, new_material,
-            added_K, added_displacement_m, reference_K, added_poses=None):
+            added_K, added_displacement_m, reference_K, added_poses=None, renew_skin=(),
+            preserve_unchanged=False):
     a, b = _read(geometry, specs, old_material), _read(rebuilt, bodies, new_material)
     if (not pairs or set(added_K) != set(b) or set(added_displacement_m) != set(b)
             or set(added_poses or {}) != b.keys()-a.keys()
             or not 0 < reference_K < np.inf or any(not 0 < v < np.inf for v in added_K.values())):
         raise ValueError("check pairs, datum, fill fields and new body poses")
     keep = {k for k in a.keys() & b.keys() if old_material[k] == new_material[k]}
+    if set(renew_skin)-keep:
+        raise ValueError("renew only retained body skins")
+    keep.difference_update(renew_skin)
     properties = {}
     for group, labels in ((specs,old_material),(bodies,new_material)):
         for k, spec in group.items():
@@ -66,6 +70,20 @@ def prepare(geometry, rebuilt, specs, state, *, bodies, pairs, old_material, new
             row = cad_shared.reshape(a[k], b[k], temperature_K=T[ids], displacement_m=U[ids],
                 reference_K=reference_K, capacity_J_m3K=capacities, added_K={k:added_K[k]},
                 added_displacement_m={k:added_displacement_m[k]})
+            if preserve_unchanged and k in keep and a[k] == b[k]:
+                row.update(initial_K=T[ids].tolist(), displacement_m=U[ids].tolist(),
+                           initial_delta_K=(T[ids]-reference_K).tolist(),
+                           after_J=row["before_J"], retained_J=row["before_J"],
+                           added_J=0., removed_J=0., added_m3=0., removed_m3=0.,
+                           retained_m3=row["source_m3"], projected_J=row["before_J"],
+                           assembly_change_J=0., imbalance_J=0., identity=True)
+                row["target"]["after_J"] = row["source"]["before_J"]
+                row["target"]["retained_J"] = row["source"]["before_J"]
+                row["target"]["retained_m3"] = row["source"]["source_m3"]
+                for table, key in (("source","removed"),("target","added")):
+                    for unit in ("_J","_m3"):
+                        row[table][key+unit] = [0.]*len(a[k]["tetrahedra"])
+                row["bodies"][k] = {name:row[name] for name in row["bodies"][k]}
         elif k in a:
             cells, _, volumes = _cells(a[k])
             energy = float(capacities[old_material[k]]*(volumes @ (T[ids][cells]-reference_K).mean(1)))
