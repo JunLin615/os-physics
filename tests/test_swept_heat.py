@@ -113,3 +113,48 @@ class SweepHeat(unittest.TestCase):
             mean_velocity=np.tile([1.,0,0],(3,1)),slices=2)
         self.assertAlmostEqual(report["missed_reference_J"],.1)
         np.testing.assert_allclose(q,.1*np.array([.4625,.3375,.2]))
+
+    def test_temperature_quadrature(self):
+        from os_physics._blade_sweep import predicted_sweep
+
+        # Linear absorptance with a uniform 300 -> 310 K ramp. The
+        # reference 0.2 W doubles over two seconds. Integrated heat 0.6 J.
+        xyz = np.array([[0.,0,1],[1,0,1],[0,1,1]])
+        calc = dict(points_m=[[.4,.2,1]], power_W=[.2],
+                    optical=dict(beam_input=dict(rays=[dict(power_W=1)])))
+        law = dict(temperature_K=[300,310], relative_absorption=[1.,2.])
+        q, report = predicted_sweep(
+            2., 2., xyz, xyz, np.full(3,310.), 0, "scan", np.array([[0,1,2]]),
+            np.array([0,0,1]), calc, 1., {"scan": law}, {}, None, {}, lambda t: np.zeros(3),
+            previous=dict(relative_velocity_m_s=np.zeros_like(xyz)),
+            mean_velocity=np.zeros_like(xyz), slices=3, initial_K=np.full(3,300.))
+        self.assertAlmostEqual(report["absorbed_J"], .6)
+        np.testing.assert_allclose(q, [.12,.12,.06])
+        for sample in report["samples"]:
+            self.assertAlmostEqual(sample["temperature_fraction"], sample["time_s"]/2)
+            self.assertAlmostEqual(sample["hits"][0]["temperature_K"], 300+5*sample["time_s"])
+
+    def test_temperature_bisection(self):
+        from os_physics import import_contact
+
+        job = examples.load("workflow/blade_pulse")["inputs"]["assembly"]
+        pulse = job["vibration"]["transient"]
+        pulse.update(times_s=[0,20e-6], loads=[[],[]])
+        clock = dict(crossings=True, feedback_step_s=5e-6, shape_slices=2, feedback_change_K=1e-5)
+        pulse["heat"].update(inertial=clock)
+        v = import_contact.solve(**job)["vibration"]
+        rows = v["transient"]
+        window, = v["optical_feedback"]["intervals"]
+        self.assertGreater(window["accepted_steps"], 1)
+        T = np.array([row["temperature_K"] for row in rows])
+        change = np.max(np.abs(np.diff(T, axis=0)), axis=1)
+        self.assertAlmostEqual(window["max_node_change_K"], max(change))
+        self.assertTrue(window["over_limit_steps"])
+        self.assertEqual(window["over_limit_steps"], np.flatnonzero(change > 1e-5).tolist())
+        self.assertIsNone(window["continuous_peak_K"])
+        self.assertEqual(window["substep_peak_K"], T.max())
+        self.assertAlmostEqual(window["input_J"], window["stored_J"], places=12)
+        self.assertAlmostEqual(window["absorbed_J"]["scan"], sum(
+            sample["weight_s"]*sum(hit["target_W"] for hit in sample["hits"])
+            for row in rows[1:] for sample in row["heat"]["projections"]["scan"]["samples"]),
+            places=15)
