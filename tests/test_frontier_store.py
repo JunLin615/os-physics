@@ -129,3 +129,29 @@ class Storage(unittest.TestCase):
         job["groups"]["sink"]["a"]["links/0/2"] = 7
         with self.assertRaisesRegex(ValueError,"overlapping"):
             study.frontier(**job)
+
+    def test_runtime(self):
+        store.advance(self.path,budget=1,**self.spec)
+        self.assertIn("numpy",store.page(self.path)["environment"]["packages"])
+        with patch.object(store,"_environment",return_value={}):
+            with self.assertRaisesRegex(ValueError,"environment"):
+                store.resume(self.path,revision="v1")
+            with self.assertRaisesRegex(ValueError,"environment"):
+                store.recover(self.path,0,revision="v1")
+        with patch("os_physics.project.run",return_value={"temperature_K":[999]}):
+            with self.assertRaisesRegex(ValueError,"summary changed"):
+                store.recover(self.path,0,revision="v1")
+        self.assertTrue(store.recover(self.path,0,revision="v1")["summary_verified"])
+
+    def test_legacy(self):
+        import json
+        store.advance(self.path,budget=0,**self.spec)
+        db = sqlite3.connect(self.path)
+        self.addCleanup(db.close)
+        data = json.loads(db.execute("SELECT description FROM study").fetchone()[0])
+        del data["environment"]
+        raw = store._dump(data)
+        with db:
+            db.execute("UPDATE study SET description=?,digest=?",(raw,store._digest(raw)))
+        store.resume(self.path,revision="v1",budget=1)
+        self.assertIsNone(store.recover(self.path,0,revision="v1")["environment"])

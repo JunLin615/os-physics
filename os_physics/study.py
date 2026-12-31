@@ -195,6 +195,10 @@ class _Grid:
             result = run(case,self.analysis)
         except (KeyError, IndexError, TypeError, ValueError, RuntimeError, ArithmeticError) as exc:
             return dict(row,error=str(exc),error_type=type(exc).__name__)
+        return self.summary(point, case, result)
+
+    def summary(self, point, case, result):
+        row = point if self.expanded else {}
         values, violations, missing = {}, [], []
         for key,spec in self.metrics.items():
             try:

@@ -16,6 +16,14 @@ def _digest(raw):
     return sha256(raw.encode()).hexdigest()
 
 
+def _environment():
+    import platform
+    from importlib.metadata import version
+    return dict(python=platform.python_version(), implementation=platform.python_implementation(),
+                system=platform.system(), machine=platform.machine(),
+                packages={p: version(p) for p in ("numpy", "scipy", "mpmath")})
+
+
 def _open(path, writable=False):
     mode = "rw" if writable else "ro"
     return closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode="+mode, uri=True))
@@ -39,7 +47,7 @@ def advance(path, *, source, revision, resume=False, budget=None, **job):
         raise ValueError("budget counts additional evaluations")
     grid = _Grid(**job)
     raw = _dump(dict(format="os-physics/frontier-1", source=source, revision=revision,
-                     job=job, total=grid.size))
+                     job=job, total=grid.size, environment=_environment()))
     key = _digest(raw)
     if not resume:
         Path(path).touch(exist_ok=False)
@@ -50,7 +58,13 @@ def advance(path, *, source, revision, resume=False, budget=None, **job):
                 db.execute("CREATE TABLE study (description TEXT, digest TEXT, completed INTEGER)")
                 db.execute("INSERT INTO study VALUES (?,?,0)", (raw,key))
                 db.execute("CREATE TABLE samples (idx INTEGER PRIMARY KEY, result TEXT, digest TEXT)")
-        _, saved, count = _header(db)
+        data, saved, count = _header(db)
+        if "environment" not in data:
+            legacy = json.loads(raw)
+            del legacy["environment"]
+            key = _digest(_dump(legacy))
+        elif data["environment"] != _environment():
+            raise ValueError("solver environment changed")
         if saved != key:
             raise ValueError("study, order, source or revision changed")
         stop = grid.size if budget is None else min(grid.size,count+budget)
@@ -82,7 +96,7 @@ def page(path, start=0, limit=100):
             raise ValueError("cursor past committed prefix")
         end = min(count,start+limit)
         return dict(source=data["source"], revision=data["revision"], completed=count,
-                    total=data["total"], next=end, rows=list(_rows(db,key,start,end)))
+                    environment=data.get("environment"), total=data["total"], next=end, rows=list(_rows(db,key,start,end)))
 
 
 def report(path):
@@ -103,12 +117,19 @@ def recover(path, index, *, revision):
         data,key,count = _header(db)
         if index >= count or revision != data["revision"]:
             raise ValueError("select a committed sample with matching revision")
+        if "environment" in data and data["environment"] != _environment():
+            raise ValueError("solver environment changed")
         saved = next(_rows(db,key,index,index+1))
         grid = _Grid(**data["job"])
         case = grid.inputs(grid.point(index))
     from .project import run
+    fields = run(case,grid.analysis)
+    summary = grid.summary(grid.point(index),case,fields)
+    if summary != saved["result"]:
+        raise ValueError(f"recomputed summary changed at {index}")
     return dict(saved=saved,source=data["source"],revision=revision,inputs=case,
-                analysis=grid.analysis,fields=run(case,grid.analysis))
+                environment=data.get("environment"), summary_verified=True,
+                analysis=grid.analysis,fields=fields)
 
 
 def screen(path, *, metrics=None):
