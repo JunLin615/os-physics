@@ -118,7 +118,7 @@ class Cavity:
     """One diffuse radiosity per triangle, P1 temperature and local emission."""
 
     def __init__(self, x, patch, frame, faces, emissivity, source, power=10, seed=0, method="rays",
-                 surroundings_K=None, emissivity_law=None):
+                 surroundings_K=None, emissivity_law=None, escape_fractions=None):
         from .view_factors import solve as trace
 
         _, self.ids = patch(faces)
@@ -126,35 +126,53 @@ class Cavity:
         self.base = np.broadcast_to(np.asarray(emissivity, float), (count,))
         self.source = source
         self.bath = surroundings_K
-        if self.bath is not None and (type(self.bath) not in (int, float) or not 0 < self.bath < np.inf):
+        self.ports = np.atleast_1d(np.asarray([] if self.bath is None else self.bath, float))
+        if self.bath is not None and (self.ports.ndim != 1 or not len(self.ports)
+                                      or not np.isfinite(self.ports).all() or min(self.ports) <= 0):
             raise ValueError("give positive finite surroundings_K")
+        if escape_fractions is not None and self.bath is None:
+            raise ValueError("escape_fractions needs surroundings_K")
         self.audit = trace(frame=frame, vertices_m=x, triangles=faces, patch=list(range(count)),
                            power=power, seed=seed, method=method, allow_escape=self.bath is not None)
         self.area = np.asarray(self.audit["area_m2"])
         self.factors = np.asarray(self.audit["view_factors"])
         self.areas = self.area
         if self.bath is not None:
-            # Append a black terminal with effective area equal to the sum
-            # of direct escape areas. It never reflects back into the cavity.
-            escape = np.asarray(self.audit["escape"])
+            m = len(self.ports)
+            shares = (np.ones((count, 1)) if escape_fractions is None
+                      else np.asarray(escape_fractions, float))
+            if (shares.shape != (count, m) or not np.isfinite(shares).all() or shares.min() < 0
+                    or np.max(abs(shares.sum(axis=1)-1)) > 1e-13):
+                raise ValueError("escape_fractions must partition each face escape over all ports")
+            escape = np.asarray(self.audit["escape"])[:, None]*shares
             aperture = self.area @ escape
-            if aperture <= 0:
+            if min(aperture) <= 0:
                 raise ValueError("no sampled escape to surroundings, check opening or increase power")
-            self.factors = np.pad(self.factors, ((0, 1), (0, 1)))
-            self.factors[:-1, -1] = escape
-            self.factors[-1, :-1] = self.area*escape/aperture
+            self.factors = np.pad(self.factors, ((0, m), (0, m)))
+            self.factors[:count, count:] = escape
+            self.factors[count:, :count] = (self.area[:, None]*escape/aperture).T
             self.areas = np.append(self.area, aperture)
+            self.audit["port_area_m2"] = aperture.tolist()
         self.law = emissivity_law
+        self.tables = []
         if self.law is not None:
-            if not isinstance(self.law, dict) or set(self.law) != {"temperature_K", "scale"}:
-                raise ValueError("give emissivity_law temperature_K and scale")
-            self.knots = np.asarray(self.law["temperature_K"], float)
-            self.scale = np.asarray(self.law["scale"], float)
-            if (self.knots.ndim != 1 or len(self.knots) < 2 or self.scale.shape != self.knots.shape
-                    or not np.isfinite(self.knots).all() or not np.isfinite(self.scale).all()
-                    or self.knots[0] <= 0 or min(np.diff(self.knots)) <= 0
-                    or min(self.scale) <= 0 or max(self.scale)*max(self.base) > 1):
-                raise ValueError("give increasing positive temperature_K and scale keeping emissivity in (0,1]")
+            laws = self.law if isinstance(self.law, list) else [self.law]*count
+            if len(laws) != count:
+                raise ValueError("one emissivity_law per triangle")
+            for law, base in zip(laws, self.base):
+                if law is None:
+                    self.tables.append(None)
+                    continue
+                if not isinstance(law, dict) or set(law) != {"temperature_K", "scale"}:
+                    raise ValueError("give emissivity_law temperature_K and scale")
+                knots = np.asarray(law["temperature_K"], float)
+                scale = np.asarray(law["scale"], float)
+                if (knots.ndim != 1 or len(knots) < 2 or scale.shape != knots.shape
+                        or not np.isfinite(knots).all() or not np.isfinite(scale).all()
+                        or knots[0] <= 0 or min(np.diff(knots)) <= 0
+                        or min(scale) <= 0 or max(scale)*base > 1):
+                    raise ValueError("give positive temperature_K and scale keeping emissivity in (0,1]")
+                self.tables.append((knots, scale, np.r_[0., np.diff(scale)/np.diff(knots), 0.]))
         self._exchange(self.base)
 
     def _exchange(self, eps):
@@ -162,7 +180,7 @@ class Cavity:
 
         size = len(self.areas)
         pairs, _ = _enclosure(nodes=list(range(size)), area_m2=self.areas, view_factors=self.factors,
-                              emissivity=eps if self.bath is None else np.append(eps, 1.),
+                              emissivity=np.append(eps, np.ones(len(self.ports))),
                               source=self.source)
         self.eps = eps
         self.emission = SIGMA*self.area*eps
@@ -171,29 +189,40 @@ class Cavity:
             matrix[i, j] = matrix[j, i] = SIGMA*a
         matrix[np.diag_indices(size)] = -matrix.sum(axis=1)
         self.exchange = matrix[:len(eps), :len(eps)]
-        self.external = matrix[:-1, -1] if self.bath is not None else None
+        self.full = matrix
+        self.external = matrix[:len(eps), len(eps):]
         self.incoming = np.diag(self.emission)+self.exchange
 
     def _update(self, T):
         if self.law is not None:
             t = T[self.ids].mean(axis=1)
-            self._exchange(self.base*np.interp(t, self.knots, self.scale))
-            slope = np.r_[0., np.diff(self.scale)/np.diff(self.knots), 0.]
-            return self.base*slope[np.searchsorted(self.knots, t, side="right")]/self.eps
+            factors = np.ones_like(t)
+            slope = np.zeros_like(t)
+            for i, table in enumerate(self.tables):
+                if table is not None:
+                    knots, scale, derivative = table
+                    factors[i] = np.interp(t[i], knots, scale)
+                    slope[i] = derivative[np.searchsorted(knots, t[i], side="right")]
+            self._exchange(self.base*factors)
+            return slope/factors
+
+    def _offset(self, ref):
+        return (self.ports-ref)*(self.ports+ref)*(self.ports**2+ref**2)
 
     def evaluate(self, T, tangent):
         ids = self.ids
         temp = T[ids] @ _SHAPE.T
         # Remove an arbitrary constant fourth power from both radiation terms.
         sensitivity = self._update(T)
-        ref = temp[0,0] if self.bath is None else self.bath
+        ref = temp[0,0] if self.bath is None else self.ports[0]
         values = (temp-ref)*(temp+ref)*(temp**2+ref**2)*_WEIGHTS
         mean = values.sum(axis=1)
         local = self.emission[:,None]*(values @ _SHAPE)
-        local -= (self.incoming @ mean)[:,None]/3
+        incident = self.external @ self._offset(ref)
+        local -= (self.incoming @ mean+incident)[:,None]/3
         load = np.zeros_like(T)
         np.add.at(load, ids, local)
-        outward = -self.exchange @ mean
+        outward = -self.exchange @ mean-incident
         if not tangent:
             return load, outward, None
         from scipy.sparse import csr_matrix
@@ -217,18 +246,14 @@ class Cavity:
         """Signed transfers between contiguous groups after gray reflections."""
         temp = T[self.ids] @ _SHAPE.T
         self._update(T)
-        ref = temp[0, 0] if self.bath is None else self.bath
+        ref = temp[0, 0] if self.bath is None else self.ports[0]
         mean = ((temp-ref)*(temp+ref)*(temp**2+ref**2)) @ _WEIGHTS
         # First sum over recipients, then over emitters. A common offset
         # in fourth power cancels because the exchange areas are symmetric.
-        columns = np.add.reduceat(self.exchange, starts, axis=1)
-        outgoing = np.add.reduceat(mean[:, None]*columns, starts, axis=0)
-        net = outgoing-outgoing.T
-        if self.bath is not None:
-            net = np.pad(net, ((0, 1), (0, 1)))
-            net[:-1, -1] = np.add.reduceat(self.external*mean, starts)
-            net[-1, :-1] = -net[:-1, -1]
-        return net
+        starts = np.r_[starts, len(mean)+np.arange(len(self.ports))]
+        columns = np.add.reduceat(self.full, starts, axis=1)
+        outgoing = np.add.reduceat(np.r_[mean, self._offset(ref)][:, None]*columns, starts, axis=0)
+        return outgoing-outgoing.T
 
     def report(self, T):
         load, outward, _ = self.evaluate(T,False)
@@ -238,7 +263,9 @@ class Cavity:
         absorbed = self.incoming @ mean
         extra = {}
         if self.bath is not None:
-            absorbed += self.external*self.bath**4
+            absorbed += self.external @ (self.ports**4)
+            if len(self.ports) > 1:
+                extra["port_net_W"] = self.net_to(T, np.array([0]))[:, 1:].sum(axis=0).tolist()
             extra.update(surroundings_K=self.bath, surroundings_out_W=float(outward.sum()))
         if self.law is not None:
             extra["emissivity"] = self.eps.tolist()
@@ -278,6 +305,9 @@ class RefinedCavity:
         refined, self.P = _subdivide(self.ids,self.n,len(x))
         self.subfaces_m = (self.P @ x)[refined]
         eps = np.broadcast_to(np.asarray(emissivity,float),(len(faces),))
+        for key in ("escape_fractions", "emissivity_law"):
+            if isinstance(spec.get(key), list):
+                spec[key] = [row for row in spec[key] for _ in range(self.n**2)]
         self.inner = Cavity(self.P @ x,lambda f: (None,f),frame,refined,
                             np.repeat(eps,self.n**2),**spec)
 
@@ -302,6 +332,8 @@ class RefinedCavity:
         totals = {key:self._sum(fine[key]).tolist() for key in ("emitted_W","absorbed_W","outward_W")}
         if self.bath is not None:
             totals.update(surroundings_K=self.bath, surroundings_out_W=fine["surroundings_out_W"])
+        if "port_net_W" in fine:
+            totals["port_net_W"] = fine["port_net_W"]
         if "emissivity" in fine:
             totals["subface_emissivity"] = fine["emissivity"]
         return dict(source=fine["source"],geometry=fine["geometry"],nodes=nodes.tolist(),

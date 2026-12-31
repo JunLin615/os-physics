@@ -21,6 +21,7 @@ _ANALYSES = {
     "support_noise": "identify", "import_solid": "import_solid", "stop_variants": "variants",
     "import_contact": "import_contact",
     "named_cavity": "import_contact", "open_cavity": "import_contact",
+    "cavity_zones": "import_contact",
     "tie_preload": "import_contact",
     "tie_pulse": "import_contact",
     "instrument_heat": "import_contact",
