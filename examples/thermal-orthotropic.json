@@ -1,0 +1,22 @@
+{
+  "kind": "thermal",
+  "metadata": {"source": "Synthetic spreader with high in-plane and low transverse conductivity"},
+  "grid": {
+    "shape": [2, 2, 2], "spacing_m": [0.01, 0.01, 0.01],
+    "materials": {
+      "spreader": {
+        "nodes": [4, 5, 6, 7],
+        "k_W_mK": {"source": "Synthetic spreader conductivity", "csv_text": "T_K,kx_W_mK,ky_W_mK,kz_W_mK\n290,80,40,4\n310,120,60,6"}
+      },
+      "sink": {
+        "nodes": [0, 1, 2, 3],
+        "k_W_mK": {"source": "Synthetic sink conductivity", "csv_text": "T_K,k_W_mK\n290,20\n310,20"}
+      }
+    },
+    "contacts": [[0, 4, 0.001], [1, 5, 0.001], [2, 6, 0.001], [3, 7, 0.001]],
+    "faces": {
+      "z-": {"temperature_K": 300},
+      "z+": {"absorption": {"source": "Synthetic corner heating", "frame": "local", "axes": "xy", "flux_W_m2": [[4000, 0], [0, 0]], "total_W": 0.4}}
+    }
+  }
+}

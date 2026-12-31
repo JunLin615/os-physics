@@ -1,7 +1,10 @@
-"""Cellwise isotropic conductivity evaluated at current center temperatures."""
+"""Cellwise diagonal conductivity evaluated at current center temperatures."""
 import numpy as np
 
 from .material_table import _columns
+
+
+_AXIAL = ("kx_W_mK", "ky_W_mK", "kz_W_mK")
 
 
 class GridConductivity:
@@ -9,24 +12,32 @@ class GridConductivity:
         if set(spec) != {"source", "csv_text"}:
             raise ValueError("grid conductivity needs source and csv_text")
         data = _columns(**spec)
-        if set(data) != {"T_K", "k_W_mK"}:
-            raise ValueError("grid conductivity requires T_K or T_C and k_W_mK")
-        self.t, self.k = data["T_K"], data["k_W_mK"]
-        if (not np.isfinite([self.t, self.k]).all() or min(self.t) <= 0 or
-                min(self.k) <= 0 or np.any(np.diff(self.t) <= 0)):
+        self.axial = set(data) == {"T_K", *_AXIAL}
+        if not self.axial and set(data) != {"T_K", "k_W_mK"}:
+            raise ValueError("use T_K or T_C and k_W_mK or all three of kx_W_mK, ky_W_mK, kz_W_mK")
+        self.t = data.pop("T_K")
+        self.k = [data[key] for key in _AXIAL] if self.axial else [data["k_W_mK"]]
+        if (not np.isfinite([self.t, *self.k]).all() or min(self.t) <= 0
+                or np.min(self.k) <= 0 or np.any(np.diff(self.t) <= 0)):
             raise ValueError("need increasing positive kelvin and positive grid conductivity")
         self.report = dict(source=spec["source"], temperature_K=self.t.tolist(),
-                           k_W_mK=self.k.tolist())
+                           **{key: values.tolist() for key, values in data.items()})
 
-    def __call__(self, t):
-        return np.interp(t, self.t, self.k)
+    def __call__(self, t, axis=0):
+        return np.interp(t, self.t, self.k[axis if self.axial else 0])
+
+    def summary(self, t):
+        if self.axial:
+            return dict(self.report, final_axial_W_mK={name: self(t, axis).tolist()
+                                                      for axis, name in enumerate("xyz")})
+        return dict(self.report, final_k_W_mK=self(t).tolist())
 
     def bounds(self, lower, upper):
         lower.fill(self.t[0])
         upper.fill(self.t[-1])
 
-    def pair(self, i, j, temperatures):
-        return self(temperatures)
+    def pair(self, i, j, temperatures, axis):
+        return self(temperatures, axis)
 
     def prepare(self, geometry, links, surfaces):
         # At assembly unit k was used, so half-cell resistances are d/(2 A).
@@ -39,14 +50,29 @@ class GridConductivity:
             self.half[index] = .5/conductance
         for row in geometry.get("contacts", []):
             self.half[row["link_index"]] = row["half_cell_K_W"][0]
-        self.boundaries = [(face, face.r) for face in surfaces]
+        # _grid appends interior links by axis. Keep each contiguous block
+        # separate so the same cell can conduct differently on different faces.
+        shape = geometry["shape"]
+        n = np.prod(shape)
+        self.blocks = []
+        start = 0
+        for axis, count in enumerate(shape):
+            stop = start + n - n//count
+            self.blocks.append((axis, slice(start, stop)))
+            start = stop
+        if not self.axial:
+            self.blocks = [(0, slice(0, self.m))]
+        self.boundaries = [(face, face.r, "xyz".index(face.name[0]) if self.axial else 0)
+                           for face in surfaces]
 
     def update(self, t, left, right, g):
-        k = self(t)
-        i, j = left[:self.m], right[:self.m]
-        g[:self.m] = 1/(self.half*(1/k[i]+1/k[j])+self.contact)
-        for face, half in self.boundaries:
-            face.r = half/k[face.nodes]
+        for axis, block in self.blocks:
+            k = self(t, axis)
+            i, j = left[block], right[block]
+            g[block] = 1/(self.half[block]*(1/k[i]+1/k[j])+self.contact[block])
+            for face, half, normal in self.boundaries:
+                if axis == normal:
+                    face.r = half/k[face.nodes]
 
 
 class GridMaterials(GridConductivity):
@@ -86,6 +112,7 @@ class GridMaterials(GridConductivity):
                 row.update(density_kg_m3=rho, storage_index=len(self.storage))
                 self.storage.append(dict(cp, nodes=ids, mass_kg=float(volume*rho)))
             self.report["materials"][name] = row
+        self.axial = any(law.axial for ids, law in self.groups.values())
         if None in self.owner:
             raise ValueError("grid materials must cover every node")
 
@@ -93,12 +120,12 @@ class GridMaterials(GridConductivity):
         for ids, law in self.groups.values():
             lower[ids], upper[ids] = law.t[0], law.t[-1]
 
-    def __call__(self, t):
+    def __call__(self, t, axis=0):
         k = np.empty_like(t)
         for ids, law in self.groups.values():
-            k[ids] = law(t[ids])
+            k[ids] = law(t[ids], axis)
         return k
 
-    def pair(self, i, j, temperatures):
-        return np.stack([self.owner[i](temperatures[..., 0]),
-                         self.owner[j](temperatures[..., 1])], axis=-1)
+    def pair(self, i, j, temperatures, axis):
+        return np.stack([self.owner[i](temperatures[..., 0], axis),
+                         self.owner[j](temperatures[..., 1], axis)], axis=-1)

@@ -830,13 +830,14 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     if geometry:
         result.update(grid=geometry, power_W=power.tolist())
         if law:
-            geometry["conductivity"] = dict(law.report, final_k_W_mK=law(temp).tolist())
+            geometry["conductivity"] = law.summary(temp)
         for contact in geometry.get("contacts", []):
             i, j = contact["nodes"]
             ri, rj = contact["half_cell_K_W"]
             if law:
+                axis = "xyz".index(contact["axis"])
                 half = ri
-                ri, rj = half/law.pair(i, j, temp[[i, j]])
+                ri, rj = half/law.pair(i, j, temp[[i, j]], axis)
                 contact["half_cell_K_W"] = [float(ri), float(rj)]
             rate = flows[contact["link_index"]]
             contact.update(flow_W=float(rate), jump_K=float(rate*contact["resistance_K_W"]),
@@ -844,7 +845,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             if transient:
                 endpoints = np.array([[row[i], row[j]] for row in history[1:]])
                 if law:
-                    ri, rj = (half/law.pair(i, j, endpoints)).T
+                    ri, rj = (half/law.pair(i, j, endpoints, axis)).T
                 q = (endpoints[:, 0]-endpoints[:, 1])/(ri+rj+contact["resistance_K_W"])
                 contact.update(interval_end_W=q.tolist(),
                                interval_end_jump_K=(q*contact["resistance_K_W"]).tolist(),

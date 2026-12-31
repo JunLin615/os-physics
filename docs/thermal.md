@@ -416,6 +416,35 @@ grid.conductivity.materials 各区 storage_index。格心近似及后向欧拉�
 b − 0.01 b² J。换侧加热后界面温跳从首步 +1.435 K 变为末步 −0.870 K。
 可对照 interval_end_jump_K 与 interval_end_face_K 两侧重建面温之差。
 
+### Orthotropic spreaders / 正交异性均热板
+
+```sh
+os-physics --run-example thermal-orthotropic --fields grid/conductivity,grid/contacts,surface_exchange/z+/temperature_K
+```
+
+The grid-wide table or any material table can replace its single
+conductivity column with three positive columns `kx_W_mK`, `ky_W_mK`,
+`kz_W_mK` at common temperatures. The principal axes must coincide
+with the grid axes. Each half-cell resistance uses the component normal
+to that face, including at contacts and external boundaries. If any
+region uses this form, inspect grid.conductivity.final_axial_W_mK
+by axis and cell. Isotropic regions repeat the same value on each axis.
+Rotated tensors with cross terms are unsupported.
+
+In this synthetic example the upper spreader conducts twice as strongly
+along x as along y. From the heated corner, adjacent centers reach
+302.467 K along x and 302.377 K along y. The heated surface patch reaches
+306.423 K, with 0.4 W leaving through the lower sink.
+
+整网格或单区表均可将导热率列换成同温度点的三列正值 kx_W_mK、
+ky_W_mK、kz_W_mK。材料主轴须与网格轴重合，不支持带交叉项的旋转张量。
+内部、接触与外边界各半格热阻按面法向分量求取。任一区使用此格式时，
+按轴与单元查看 grid.conductivity.final_axial_W_mK，各向同性区三轴相同。
+
+合成上层均热板 x 向导热率是 y 向的两倍。受热角沿 x、y 两向的邻格
+中心分别达到 302.467 K、302.377 K，受热面块为 306.423 K，
+下层冷端散去 0.4 W。
+
 ## Tabulated conductivity · 温度相关热导率表
 
 Run `os-physics examples/thermal-bar.json`. The optional bars array describes
