@@ -255,11 +255,101 @@ def wave_rays(wave, center_m, axes):
             rays.append(dict(origin_m=point.tolist(),direction=d.tolist(),field_sqrt_W=_pairs(e)))
     return rays
 
+def coherent_launch(branches, center_m, axes, order, wavelength_m, ray_budget):
+    """Overlay piecewise constant E,H cells on a common vacuum plane.
+
+    Offsets are physical transverse centre displacements, independent of the
+    upstream simulation origin. Each subrectangle has one local energy direction.
+    """
+    u,v = map(_unit,axes)
+    frame = np.array([u,v,np.cross(u,v)])
+    center = _vector(center_m)
+    if (abs(u@v)>1e-12 or type(order)!=int or order<1 or not branches
+            or type(ray_budget)!=int or ray_budget<order**2):
+        raise ValueError("check orthogonal axes, branches and quadrature budget")
+    nodes,weights = np.polynomial.legendre.leggauss(order)
+    grids = []
+    separate = []
+    for branch in branches:
+        wave = branch["wave"]
+        plane = wave["plane"]
+        unit = plane["field_unit_v_m"]
+        phase = branch.get("phase_rad",0.)
+        pitch = np.array([plane["dx_nm"],plane["dy_nm"]],float)*1e-9
+        offset = np.asarray(branch["offset_m"],float)
+        if (offset.shape!=(2,) or not np.isfinite(offset).all() or not np.isfinite(phase)
+                or plane.get("n",1)!=1 or not 0<unit<np.inf or pitch.shape!=(2,)
+                or not np.isfinite(pitch).all() or min(pitch)<=0
+                or not np.isclose(plane["wavelength_nm"]*1e-9,wavelength_m,rtol=1e-12,atol=0)):
+            raise ValueError("check vacuum wavelength, phase, registration and field units")
+        flux = np.asarray(wave["flux_z_W_m2"],float)
+        if flux.ndim!=2 or not flux.size or not np.isfinite(flux).all():
+            raise ValueError("give a finite rectangular wave")
+        def component(a):
+            return _complex(a,flux.shape)*np.exp(1j*phase)
+        e = np.stack([unit*component(plane["ex"]),unit*component(plane["ey"]),
+                      component(wave["ez_V_m"])],axis=-1)
+        h = np.stack([component(wave["H_A_m"][k]) for k in "xyz"],axis=-1)
+        computed = .5*np.cross(e,h.conj()).real[...,2]
+        if not np.allclose(computed,flux,rtol=1e-10,atol=0):
+            raise ValueError("electric and magnetic fields disagree with flux")
+        separate.append(float(computed.sum()*pitch.prod()))
+        x,y = [o+(np.arange(n+1)-n/2)*p for o,p,n in zip(offset,pitch,flux.shape[::-1])]
+        if any(np.any(np.diff(a)<=0) for a in (x,y)):
+            raise ValueError("unresolved plane coordinates")
+        grids.append((x,y,e,h))
+
+    rays = []
+    total = 0.
+    cells = 0
+    edges = np.unique(np.concatenate([g[1] for g in grids]))
+    for bottom,top in zip(edges,edges[1:]):
+        active = [(x,e[j],h[j]) for x,y,e,h in grids
+                  if y[0]<=bottom<y[-1] for j in [np.searchsorted(y,bottom,side="right")-1]]
+        if not active:
+            continue
+        cuts = np.unique(np.concatenate([g[0] for g in active]))
+        for left,right in zip(cuts,cuts[1:]):
+            E,H = np.zeros((2,3),complex)
+            for x,e,h in active:
+                if x[0]<=left<x[-1]:
+                    i = np.searchsorted(x,left,side="right")-1
+                    E += e[i]
+                    H += h[i]
+            flow = .5*np.cross(E,H.conj()).real
+            if not np.isfinite(flow).all() or flow[2]<0:
+                raise ValueError("cannot represent reverse or invalid local flux")
+            if flow[2]==0:
+                continue
+            d = _unit(flow)
+            polarization = (E-d*(d@E))@frame
+            if not 0<_power(polarization)<np.inf:
+                raise ValueError("need transverse electric field")
+            polarization /= np.sqrt(_power(polarization))
+            power = flow[2]*(right-left)*(top-bottom)
+            total += power
+            cells += 1
+            if len(rays)+order**2>ray_budget:
+                raise ValueError("increase ray budget for the illuminated overlay")
+            for j,i in np.ndindex(order,order):
+                a = left+(1+nodes[i])*(right-left)/2
+                b = bottom+(1+nodes[j])*(top-bottom)/2
+                field = polarization*np.sqrt(power*weights[i]*weights[j]/4)
+                rays.append(dict(origin_m=(center+a*u+b*v).tolist(),direction=(d@frame).tolist(),
+                                 field_sqrt_W=_pairs(field)))
+    return rays,dict(branch_W=separate,interference_W=float(total-sum(separate)),
+                     combined_W=float(total),lit_cells=cells,samples=len(rays))
+
+
 def solve(*,packet,source,stations,wavelength_m,max_hits,ray_budget,clearance_m,
-          rays=None,bundle=None,feedback=None,receivers=None,incident_wave=None):
+          rays=None,bundle=None,feedback=None,receivers=None,incident_wave=None,coherent=None):
     """Retrace a fixed launch on true-scale displacements after each steady solve."""
-    if sum(x is not None for x in (rays,bundle,incident_wave))!=1:
-        raise ValueError("choose a beam grid, incident wave or a ray list")
+    if sum(x is not None for x in (rays,bundle,incident_wave,coherent))!=1:
+        raise ValueError("choose one launch source")
+    if coherent is not None:
+        rays,overlay = coherent_launch(**coherent,wavelength_m=wavelength_m,ray_budget=ray_budget)
+        if not rays:
+            raise ValueError("zero forward illumination after superposition")
     if incident_wave is not None:
         if not np.isclose(incident_wave["wave"]["plane"]["wavelength_nm"]*1e-9,
                           wavelength_m,rtol=1e-12,atol=0):
@@ -300,6 +390,8 @@ def solve(*,packet,source,stations,wavelength_m,max_hits,ray_budget,clearance_m,
         result["receivers"] = row["receivers"]
     if bundle is not None:
         result["gap"] = gap
+    if coherent is not None:
+        result["overlay"] = overlay
     return result
 
 if __name__=="__main__":
