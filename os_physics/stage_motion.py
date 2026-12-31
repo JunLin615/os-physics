@@ -4,6 +4,7 @@ from copy import deepcopy
 import numpy as np
 from scipy.integrate import solve_ivp
 from scipy.interpolate import CubicHermiteSpline
+from scipy.optimize import minimize
 
 from .stage_stack import _name, _numbers, _point, _seat, _spec
 
@@ -89,6 +90,56 @@ def _cuts(path, rails):
                 if speed:
                     entries.append((a, speed))
     return sorted(cuts.items())
+
+
+def _disk_balance(block, rhs, limits):
+    """Balance held accelerations with minimum peak friction disk use."""
+    if not len(rhs):
+        return rhs
+    # At engagement or a terminal event the trial problem may include
+    # unloaded pads. Seek a balance without those rows contributing force.
+    live = limits > 0
+    scaled = block[:, live] * limits[live]
+    u, singular, vh = np.linalg.svd(scaled, full_matrices=True)
+    rank = np.linalg.matrix_rank(scaled) if singular.size else 0
+    if np.linalg.norm(u[:, rank:].T @ rhs) > 1e-10 * np.linalg.norm(rhs):
+        if live.all():
+            raise ValueError("incompatible planar pad accelerations, check pad migration")
+        # An unloaded pad is required. Its nonzero trial reaction triggers
+        # release via infinite utilization in the event logic.
+        return np.linalg.lstsq(block, rhs, rcond=None)[0]
+    reaction = np.zeros_like(rhs)
+    if not rank:
+        return reaction
+    part = vh[:rank].T @ ((u[:, :rank].T @ rhs) / singular[:rank])
+    radii = np.linalg.norm(part.reshape(-1, 2), axis=1)
+    peak = radii.max()
+    # Equal disk use attains the lower bound from least squares.
+    if rank < len(part) and np.ptp(radii) > 1e-11 * peak:
+        null = vh[rank:].T
+        base = part / peak
+
+        def traction(x):
+            return (base + null @ x[:-1]).reshape(-1, 2)
+
+        def margin(x):
+            return x[-1] - np.sum(traction(x)**2, axis=1)
+
+        def jacobian(x):
+            grad = -2 * traction(x).ravel()[:, None] * null
+            return np.column_stack((grad[::2] + grad[1::2], np.ones(len(radii))))
+
+        # Epigraph of the maximum squared radius. The null basis keeps
+        # every iterate in equilibrium, including for off-centre loads.
+        gradient = np.r_[np.zeros(null.shape[1]), 1.]
+        result = minimize(lambda x: x[-1], gradient.copy(), jac=lambda x: gradient,
+                          constraints=dict(type="ineq", fun=margin, jac=jacobian),
+                          method="SLSQP", options=dict(ftol=1e-12))
+        if not result.success or np.min(margin(result.x)) < -1e-9:
+            raise ValueError(f"planar pad force distribution unresolved: {result.message}")
+        part = traction(result.x).ravel() * peak
+    reaction[live] = limits[live] * part
+    return reaction
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
@@ -306,6 +357,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     brake_count = len(labels)
     groups = {}
     locks = {}
+    planar = set()
     cross_sliding = {}
     migration = {}
     for a, (i, key) in enumerate(keys):
@@ -313,11 +365,34 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         if "lock" not in pad and a not in bank_locks:
             continue
         law = bank_locks[a] if a in bank_locks else pad["lock"]
-        _spec(law, {"static_mu", "kinetic_mu"}, {"direction", "cross_sliding"}, "lock")
+        disk = isinstance(law, dict) and "planar" in law
+        if disk and (a not in bank_locks or law["planar"] is not True):
+            raise ValueError("planar requires a pad brake group with planar=true")
+        options = {"planar"} if disk else {"direction", "cross_sliding"}
+        _spec(law, {"static_mu", "kinetic_mu"}, options, "lock")
         static = float(_numbers(law["static_mu"], (), "static_mu"))
         dynamic = float(_numbers(law["kinetic_mu"], (), "kinetic_mu"))
         if not 0 <= dynamic < static:
             raise ValueError("lock requires 0 <= kinetic_mu < static_mu")
+        if disk:
+            h = len(rows)
+            planar.add(a)
+            locks[a] = (h, static, dynamic)
+            pairs.append((h, h+1))
+            paired.update((h, h+1))
+            disks[h] = disks[h+1] = [h, h+1]
+            for axis, unit in enumerate(np.eye(3)[:2]):
+                g = h+axis
+                groups[g] = [a]
+                migration[g] = True
+                directions.append(unit)
+                projection.append(unit @ axes[i])
+                labels.append((i, key, axis))
+                rows.append(unit @ pads[a][3])
+                indices.append(i)
+                limits.append(0.)
+                kinetic.append(0.)
+            continue
         unit, scale = direction(law, i)
         if unit[2]:
             raise ValueError("lock direction must be horizontal")
@@ -349,6 +424,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         groups[h].append(a)
         locks[a] = (h, static, dynamic)
 
+    if planar and (brake_count or len(planar) != len(locks)):
+        raise ValueError("use planar pad groups separately from other lock or brake constraints")
+
     if labels:
         home_rows = np.array(rows)
         projection = np.array(projection)
@@ -372,7 +450,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         return A, derivative, projection*v[indices]
 
     def mobility_for(A):
-        if np.linalg.matrix_rank(A) < len(A):
+        if not planar and np.linalg.matrix_rank(A) < len(A):
             raise ValueError("brakes and lock lines require independent axial or directional constraints")
         return A @ inverse @ A.T
 
@@ -396,7 +474,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     slip = velocity[[a, b]]
                     reaction[[a, b]] = -kinetic[a]*slip/max(capture_speed, np.hypot(*slip))
             block = mobility[np.ix_(held, held)]
-            reaction[held] = np.linalg.solve(block, -(free + mobility @ reaction)[held])
+            rhs = -(free + mobility @ reaction)[held]
+            reaction[held] = (_disk_balance(block, rhs, limits[held]) if planar
+                              else np.linalg.solve(block, rhs))
             ratio = utilization(reaction, mode, limits)
             if not choose or ratio.max() <= 1:
                 break
@@ -405,7 +485,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         # Force needed to capture each moving brake with all current
         # locks preserved (diagonal of the reduced mobility).
         demand = reaction.copy()
-        if not held.all():
+        if not planar and not held.all():
             cross = mobility[held][:, ~held]
             reduced = mobility[~held][:, ~held] - cross.T @ np.linalg.solve(block, cross)
             demand[~held] -= (free + mobility @ reaction)[~held]/reduced.diagonal()
@@ -686,8 +766,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             free = A @ inverse @ net + derivative @ dq
             limits, kinetic = base_limits.copy(), base_kinetic.copy()
             for a, (h, static, dynamic) in available.items():
-                limits[h] += static*force[a, 2]
-                kinetic[h] += dynamic*force[a, 2]
+                slots = disks[h] if a in planar else h
+                limits[slots] += static*force[a, 2]
+                kinetic[slots] += dynamic*force[a, 2]
             for h, (support, ref) in normal_links.items():
                 multiplier = sum(force[support, 2])/ref
                 limits[disks[h]] *= multiplier
@@ -702,6 +783,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                                  loss_W=float(-reaction[h]*velocity[h] if modes[h] else 0.),
                                  loss_J=float(state[-2-brake_count+h]) if h < brake_count else None)
             for a, (h, static, dynamic) in available.items():
+                if a in planar:
+                    slip = velocity[disks[h]]
+                    drag = reaction[disks[h]]
+                    heat = -drag @ slip if modes[h] else 0.
+                    force[a, :2] += drag
+                    loss[a] += heat
+                    friction[a] = (slip, drag, heat, static, dynamic)
+                    continue
                 if modes[h]:
                     drag = -dynamic*force[a, 2]*modes[h] if modes[h] != 2 else 0.
                 else:
@@ -796,7 +885,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 r.update(closed=bool(area[a] and sep[a] < 0),
                          signed_gap_m=float(sep[a]) if area[a] else None,
                          gap_rate_m_s=float(rate[a, 2]) if area[a] else None)
-            if a in locks:
+            if a in planar:
+                h = locks[a][0]
+                slip, drag, heat, static, dynamic = friction[a]
+                r["lock"] = dict(sticking=bool(r["closed"] and info[labels[h]]["sticking"]),
+                                 static_N=float(force[a, 2]*static), kinetic_N=float(force[a, 2]*dynamic),
+                                 friction_xy_N=drag.tolist(), slip_xy_m_s=slip.tolist() if r["closed"] else None,
+                                 loss_W=float(heat), loss_J=float(state[heat_index[a]]))
+            elif a in locks:
                 h = locks[a][0]
                 velocity, drag, heat, static, dynamic, cross_speed, cross_force = friction[a]
                 r["lock"] = dict(sticking=bool(r["closed"] and static and info[labels[h]]["sticking"]),
@@ -833,7 +929,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             row["pad_brakes"] = {}
             for name, (i, members, command) in brake_groups.items():
                 centre = centres[i] + offsets[i+1]
-                if members[0] in bank_locks:
+                if members[0] in bank_locks and members[0] not in planar:
                     drag = np.array([directions[locks[a][0]]*friction[a][1] for a in members])
                     for index, a in enumerate(members):
                         if a in cross_sliding:
@@ -1029,7 +1125,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     roots.extend([rail_crossing(a, i, sign, lo-half, 1),
                                   rail_crossing(a, i, sign, hi+half, -1)])
                 first_switch = len(roots)
-                roots.extend(switch_at(h) for h in range(len(labels)))
+                switches = range(0, len(labels), 2 if planar else 1)
+                roots.extend(switch_at(h) for h in switches)
                 result = solve_ivp(rhs, (left, right), state, method="DOP853", max_step=step,
                                    rtol=1e-8, atol=1e-13, events=roots)
                 if not result.success:
@@ -1063,7 +1160,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 if not result.status:
                     break
                 time = result.t[-1]
-                h = next(i for i, ts in enumerate(result.t_events[first_switch:]) if len(ts))
+                h = next(switches[i] for i, ts in enumerate(result.t_events[first_switch:]) if len(ts))
                 before = mode.copy()
                 info = evaluate(time, path(time), path(time, 1), state, region, mode)[-1]
                 if monitored:
@@ -1078,11 +1175,17 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     A, _, nominal = constraints(path(time), path(time, 1), y=state)
                     slip = nominal + A @ state[size:2*size]
                     mode[(abs(mode) == 1) & (abs(slip) <= 1e-12)] = 0.
+                    if planar:
+                        for a, b in pairs:
+                            if mode[a] == 3 and np.linalg.norm(slip[[a, b]]) <= capture_speed:
+                                mode[[a, b]] = 0.
                     mode[disks.get(h, h)] = 0.
                     locked = mode == 0
                     mobility = A @ inverse @ A.T
                     error = slip[locked]
-                    correction = np.linalg.solve(mobility[np.ix_(locked, locked)], error)
+                    block = mobility[np.ix_(locked, locked)]
+                    correction = (np.linalg.lstsq(block, error, rcond=None)[0] if planar
+                                  else np.linalg.solve(block, error))
                     state[size:2*size] -= inverse @ A[locked].T @ correction
                 else:
                     load = [item["force_N"] for item in info.values()]
@@ -1098,7 +1201,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 if groups and feedback:
                     present = patch(path(time), path(time, 1), state)[2] > 0
                 for i in np.flatnonzero(before != mode):
-                    if i in disks and 2. in (before[i], mode[i]):
+                    if (planar and i % 2) or (i in disks and 2. in (before[i], mode[i])):
                         continue
                     event = "breakaway" if not before[i] else "reverse" if mode[i] else "stick"
                     entry = dict(time_s=float(time), stage=names[indices[i]], event=event)
@@ -1138,6 +1241,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 if labels:
                     after = evaluate(right, *args)[-1]
                     for h, key in enumerate(labels):
+                        if planar and h % 2:
+                            continue
                         if before[key]["sticking"] and not after[key]["sticking"]:
                             entry = dict(time_s=float(right), stage=names[indices[h]], event="breakaway")
                             if h in groups:
