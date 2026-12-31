@@ -53,7 +53,7 @@ equilibrium. No friction, history law, impact dynamics or thermal storage.
 
 ### Split the contact envelope / 分割接触包络
 
-For frictionless minimum_gap pairs use split=true in follower_contact or
+For minimum_gap pairs use split=true in follower_contact or
 advance.follower in partition_history. The current source triangle is
 subdivided in barycentric coordinates at projected target footprints,
 search limits, winning signed-gap intersections and opening lines. A
@@ -62,15 +62,50 @@ including cubic products of linear pressure, temperature and test functions.
 Read source_shape and area_m2 per sample. Variable quadrature IDs are local
 to one configuration and changed_body is null. In coupled solves these
 coordinates are frozen for a correction and recomputed on the next iterate.
-No friction, area_fraction or carry with this option. Check sensitivity to
+No area_fraction with this option. Check sensitivity to
 floating-point ties and slivers. Many competing facets can be expensive.
 See tests/test_follower_envelope.py for analytic slice integrals at a crossing
 and a small footprint missed by the original three sites.
 
-无摩擦且全用 minimum_gap 时，在 follower_contact 或分材历史的
+全用 minimum_gap 时，在 follower_contact 或分材历史的
 advance.follower 设 split=true。按目标投影边界、搜索范围、最小有符号
 间隙交线及开闭线分片，三角化后六点正权积分至三次项。样点查看
 source_shape 和 area_m2，编号只在本次构形内有效，changed_body 为空。
-联立求解单次修正冻结样点，下次重建。不支持摩擦、固定面积份额或切簧
-延续。注意浮点近等间隙、薄片与多面竞争的计算量。测试以分段解析积分
+联立求解单次修正冻结样点，下次重建。不支持固定面积份额。
+注意浮点近等间隙、薄片与多面竞争的计算量。测试以分段解析积分
 核对交叉斜面及原三点漏掉的小覆盖区。
+
+### Sliding across competitors / 多伙伴竞争滑移
+
+In partition_history, set advance.follower.split=true and competition="minimum_gap"
+on each pair. Supply the usual friction law per sliding pair. Set carry=true
+on both intervals to transfer through an edit. Keep split enabled when continuing.
+See tests/test_partition_panels.py for a moving seam and a cut with replacement.
+The standalone follower_contact.solve still evaluates prescribed states without friction.
+
+State panels store source barycentric triangles. Each correction splits the last
+accepted panels against the current envelope. On newly subdivided panels the
+six positive weights define an affine least-squares fit of old target coordinates
+and elastic extension before Coulomb return. An unchanged panel retains its sites.
+A partner or receiving material switch starts a fresh spring. Slip work heats
+both nodal traces by the pair's heat_to_source, while wear_m3_J tracks removed
+volume on source material without advancing the surface. During a split each
+child inherits the parent work and volume in proportion to its reference area.
+At mesh edits the transfer averages over coplanar same-material panel intersections.
+Target point survival, partner, target material and friction law gate spring
+transfer. Read skin_transfer for discarded and projected energy and wear.
+Moments retained on old quadrature are estimates on partial cuts. Affine
+projection can overshoot near slip transitions. Refine mesh and time separately.
+History size grows with crossings. Slivers and gap ties can make a panel
+ambiguous and stop continuation.
+
+分材历史设置 advance.follower.split=true，各对使用 competition="minimum_gap"，
+逐对给 friction。跨改形的两个区间都启用 carry，延续时保持 split。独立
+follower_contact.solve 仍为给定构形无摩擦。参见 tests/test_partition_panels.py。
+每次修正从上个已接受步的源面重心三角片重新分割。未分割保留样点，子片用
+六点正权仿射拟合旧目标坐标和切簧，再做库仑回归。伙伴或对侧材料变更重置切簧。
+按 heat_to_source 分热至两侧节点，wear_m3_J 仅累计源面磨耗体积，不移动表面。
+分片时按参考面积比例继承累积滑功和磨耗。改形按共面同材料分片交叠平均，
+切簧还核对伙伴、对侧材料、旧锚点保留和摩擦律。查看 skin_transfer 的弃置能、
+投影能变和磨耗。部分切除时旧点保留力矩为估计值，粘滑边缘仿射投影可能过冲。
+分别加密空间和时间。多次交越会增加历史量，薄片及等间隙歧义可能阻止延续。

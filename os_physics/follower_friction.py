@@ -105,7 +105,7 @@ def apply(skins, search, samples, state, dt):
         j = s["target_face"]
         share = energy*law["heat_to_source"]
         for skin, face, shape, reaction, heat in (
-                (skins[a], s["face"], TRIANGLE_RULE[s["quadrature"]%3], force, share),
+                (skins[a], s["face"], np.asarray(s.get("source_shape",TRIANGLE_RULE[s["quadrature"]%3])), force, share),
                 (right, j, np.array(s["target_shape"]), -force, energy-share)):
             nodes = skin["rows"][face]
             skin["forces"][nodes] += shape[:, None]*reaction

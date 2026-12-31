@@ -66,22 +66,26 @@ def _lanes(options):
     return [(1.,options)]
 
 
-def _step(skins, search, previous, *, friction=None, split=False):
+def _step(skins, search, previous, *, friction=None, split=False, replay=None):
     if type(split) is not bool or split and any(
-            law.get("competition")!="minimum_gap" or "friction" in law
+            law.get("competition")!="minimum_gap"
             for options in search.values() for law in options.values()):
-        raise ValueError("split requires frictionless minimum_gap pairs")
+        raise ValueError("split requires minimum_gap pairs")
     samples, active = [], {}
+    panels = {}
+    prior = replay if replay is not None else (friction[0].get("panels") if friction else None)
     for source, options in search.items():
         left = skins[source]
         for lane,(fraction,subset) in enumerate(_lanes(options)):
             for i, tri in enumerate(left["tri"]):
                 if split:
                     from ._contact_envelope import quadrature
-                    rule = quadrature(tri,left["n"][i],skins,subset)
+                    old = prior[source][i] if prior is not None else None
+                    rule = quadrature(tri,left["n"][i],skins,subset,old,replay is not None)
+                    panels.setdefault(source,[]).append([])
                 else:
                     rule = ((w,1/3) for w in TRIANGLE_RULE)
-                for q,(w,weight) in enumerate(rule):
+                for q,(w,weight,*detail) in enumerate(rule):
                     area = float(left["area"][i]*fraction*weight if split
                                  else left["area"][i]*fraction/3)
                     q += 3*lane
@@ -94,7 +98,13 @@ def _step(skins, search, previous, *, friction=None, split=False):
                                   point_m=point.tolist(),target=partner,candidates=0,
                                   changed_body=key in previous and previous[key] != partner)
                     if split:
-                        sample.update(source_shape=w.tolist(),changed_body=None)
+                        piece,parent,local,ratio = detail
+                        if q%6==0:
+                            panels[source][i].append(piece.tolist())
+                        sample.update(source_shape=w.tolist(),changed_body=None,
+                                      fraction=float(weight))
+                        if friction:
+                            sample["_parent"] = parent,local,ratio
                     if "area_fraction" in next(iter(subset.values())):
                         sample.update(area_fraction=fraction, assigned_target=next(iter(subset)),
                                       local_quadrature=q%3)
@@ -117,12 +127,18 @@ def _step(skins, search, previous, *, friction=None, split=False):
     if friction is not None:
         from .follower_friction import apply
         state, dt, trial = friction
+        if split:
+            from ._contact_envelope import remap
+            state = remap(state,samples)
+            trial["panels"] = panels
         memory, work = apply(skins, search, samples, state, dt)
         trial.update(memory)
         extra.update(slip_work_J=work, cumulative_slip_J=memory["cumulative_slip_J"])
         if "wear" in memory:
             located = sum(v[0] for k,v in memory["wear"])
             extra.update(located_slip_J=located,unlocated_slip_J=memory["cumulative_slip_J"]-located)
+    if split and friction is None:
+        extra["panels"] = panels
     bodies = {}
     for name,skin in skins.items():
         f,p = skin["forces"],skin["power"]
