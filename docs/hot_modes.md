@@ -728,13 +728,26 @@ independently. Earlier discrepancies including #2683 remain open.
 ### Normal closure inside projected overlap / 投影交叠中的法向闭合
 
 Use `sweep_curve="closure"` with the same swept search, sweep_fraction
-and event tolerance. Each bisector window is probed at 17 evenly spaced
+and event tolerance. Each bisector window starts with 17 evenly spaced
 times. Reclip both triangles, transport their inward directions and test
 the same three-point rule per clipped triangle as the area solve. A pair
 is loaded if any quadrature gap including gap_m − preload_Pa/kn_Pa_m
 is strictly negative. Empty intersections count as unloaded.
 
-Each candidate's `closure` records first_loaded, max_unsampled_fraction
+Within each interval, restrict the quadratic Bézier path and form all
+nine cross products of control edges per face. The raw moving normal
+lies in their convex hull. A ball of radius R about their mean c gives
+an angular chord bound 2R/|c| after normalization, provided orientation
+is stable. Repeat for the bisector. Enclose signed gaps using all relative
+vertex controls and the bisector error times their length. Skip uniformly
+open or closed arcs when endpoint samples agree, conditional on projected
+overlap throughout the window. Subdivide the remaining arcs breadth first,
+up to 257 samples per window before switch bisection. Inspect
+`uncertain_windows` for all unresolved arcs including those at tolerance.
+These floating-point tests depend on the computed overlap and valid,
+nondegenerate faces. They do not certify clipping topology.
+
+Each candidate's `closure` records samples, first_loaded, max_unsampled_fraction
 and switches. Multiply each bracket by that trial's dt_s for local
 seconds. A switch reports the state at its right endpoint. For two or
 more transitions the solver retries at a witness between the first two,
@@ -745,7 +758,14 @@ topology can move a quadrature point. Refine max_step_s independently
 of tolerance_s and inspect actual event brackets and work.
 
 采用相同扫掠设置，指定 `sweep_curve="closure"`。在每个交叠窗等距取
-17 点，重新裁剪并按面积求解的三点规则检查含预载的法向间隙，任一点
+17 点作为初样。局部二次曲线上以两边控制向量的九种叉积包围未归一
+法向，按归一前向量的变化球估计法向及平分方向变化。用顶点差的控制值
+与方向变化包围间隙。以计算的投影交叠窗连续有效、面不退化为前提，
+间隙同号且端点相符时跳过，否则逐层对半细分。每窗最多 257 个初样与
+加密点，切换二分另计。uncertain_windows 含预算耗尽或达到时间容差
+仍不能排除切换的区间。解析间隙 (u−0.53125)²−0.0002² 两根都在原样点
+之间，62 点定位两根，各区间宽度小于 1e−8，u 为试步时间比例。
+各采样点重新裁剪并按面积求解的三点规则检查含预载的法向间隙，任一点
 负间隙即记承载，无交叠记卸载。候选项 closure 给出起始状态、最大未采样
 间距和切换区间，区间乘本次试步 dt_s 得相对秒，loaded 是右端状态。
 两次切换之间取见证点缩步重解，同时保留原行程及转向限制。区间只针对

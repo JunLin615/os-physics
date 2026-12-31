@@ -52,3 +52,32 @@ class Closure(unittest.TestCase):
         report = candidate["closure"]
         self.assertFalse(report["first_loaded"])
         self.assertEqual([e["loaded"] for e in report["switches"]],[True,False])
+
+    def test_short_excursion_between_old_samples(self):
+        from os_physics._pulse_closure import probe
+        # Signed gap (u-c)^2-r^2. No original grid point is loaded.
+        c, r = .53125, .0002
+        controls = [c*c-r*r, c*c-c-r*r, (1-c)**2-r*r]
+        path = [tilted(0.,0.,-d) for d in controls]
+        self.assertTrue(np.all((np.linspace(0,1,17)-c)**2 > r*r))
+        result = probe(path, np.array([0.,0.,1.]), 0., [0.,1.], 1e-8)
+        self.assertLess(result["samples"], 120)
+        self.assertEqual([s["loaded"] for s in result["switches"]],[True,False])
+        for event, root in zip(result["switches"], [c-r,c+r]):
+            a,b = event["bracket"]
+            self.assertLessEqual(a, root)
+            self.assertGreaterEqual(b, root)
+            self.assertLessEqual(b-a, 1e-8)
+
+    def test_moving_envelope(self):
+        from os_physics._pulse_closure import _arc, _bound
+        path = [tilted(s,x,z) for s,x,z in [(0.,.1,-.1),(.35,.2,.1),(.1,.1,.03)]]
+        path[1][4,2] -= .15
+        for a in np.arange(0,1,.125):
+            lo,hi = _bound(_arc(path,a,a+.125), np.array([0.,0.,1.]), .01)
+            for u in np.linspace(a,a+.125,11):
+                x = (1-u)**2*path[0]+2*u*(1-u)*path[1]+u**2*path[2]
+                n = np.array([[-(x[i+1,2]-x[i,2]),0.,1.] for i in (0,3)])
+                total = (n / np.linalg.norm(n,axis=1)[:,None]).sum(axis=0)
+                gap = (x[:3,None]-x[None,3:]) @ (total/np.linalg.norm(total))+.01
+                self.assertTrue(np.all((lo <= gap) & (gap <= hi)))
