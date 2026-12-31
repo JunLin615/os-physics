@@ -570,3 +570,73 @@ stopping. See the independent three-volume balance in test_lens_cooling.py.
 计入 stored_J，不重复累加。接头残差已扣除箱内对流净输入。单相定容全混，
 不解液位、气相或分层。合成闭环两泵交替后停流，5 J/K 箱温从 299 K 经
 299.07309、299.62478 K 后保持。三容积独立递推见 test_lens_cooling.py。
+
+## Coherent propagation before ray sampling / 转射线前的双向相干传播
+
+Use the finite aperture exchange above with a denser observation grid.
+This read-only OS Photonics example used commit
+11611e5eebcd78af5a59d935d12137982927a8b8 with Python -B. Run outside
+the checkout with its path in PYTHONPATH, then clear PYTHONPATH.
+
+沿用上文只读 Photonics 有限孔径接口，改用密网格。仓外将检出目录加入
+PYTHONPATH 并用 python -B 运行，第二段仅需安装版 Physics。
+
+```python
+from os_photonics.finite_aperture import solve
+import json
+packet = solve(source="synthetic circular",
+    plane=dict(ex=[[[1,0]]], ey=[[[0,1]]], field_unit_v_m=1e7,
+               wavelength_nm=500, dx_nm=1000, dy_nm=1000),
+    origin_nm=[0,0], target_origin_nm=[-700,-700], shape=[8,8],
+    dx_nm=200, dy_nm=200, gap_nm=100000, subcells=10)
+with open("plane100.json","w") as f:
+    json.dump(packet,f)
+```
+
+```python
+from os_physics import aperture_waves, instrument, examples, project
+import json
+with open("plane100.json") as f:
+    p = json.load(f)
+a = aperture_waves.solve(p, forward_m=1e-6, reverse_m=1e-6, impedance_ohm=376.730313)
+print(a["input_W"], a["forward"]["signed_W"], a["reverse"]["signed_W"])
+job = examples.load("analysis/mirror_transient")
+spot = instrument.aperture_spot(job["lens"], a["forward"], frame="cell",
+                                translation_m=[.002,.001,-.001101])
+job.update(lens=spot["lens"], launches=spot["launches"])
+print(project.run(job,"mirror_transient")["steps"][0]["absorbed_J"])
+```
+
+Use peak phasors with exp(−iωt) on a uniform periodic xy grid. Supply both
+fields in the same layout even for a mixed input. Set medium impedance to
+match the exporter (default μ₀c/n). At each transverse Fourier frequency
+take u along the frequency and v = z × u. For normalized axial wave number
+w with nonnegative real and imaginary parts, the electric u and v amplitudes
+are (Eu ± w Z Hv)/2 and (Ev ∓ Z Hu/w)/2. Propagate outward with the full
+carrier and decay evanescent waves. Sum complex fields before computing
+signed flux. There is no padding. Frequencies with |w| ≤ grazing_cos
+(default 1e−7) are omitted. Inspect omitted_bins and omitted_W alongside
+the maximum component errors against all six supplied fields at the input.
+The normal components independently check the reconstruction.
+input_W equals both source_signed_W values added to cross_W (including
+evanescent interference) and omitted_W, up to rounding.
+
+The synthetic 271.620717 µW patch gives +271.620920 µW and −0.203209 nW.
+This small reverse estimate can arise from periodic extension of a cropped
+outgoing field. Peak reconstruction differences are 725.24 V/m and 1.918 A/m.
+Check window, pitch and grazing sensitivity before inferring reflection.
+Only a forward plane without local backflow can enter aperture_spot.
+The resulting 64 independent rays give 197.480 µJ absorption in the first
+second. Ray sampling ends spatial interference. The separate coherent cavity
+truncation excess remains unchanged.
+
+采用 exp(−iωt) 峰值复场，混合输入同样按上文格式给全套电磁场。等距 xy
+网格周期延拓，不补零。阻抗匹配上游，默认 μ₀c/n。按各横向频率的切向场
+分解正反波，各自朝外推进，保留载波与倏逝衰减，先叠复场后算有符号通量。
+归一轴向波数模不超过 grazing_cos 的频点略去。复核遗漏数、遗漏功率及
+六分量重建最大误差，法向分量独立检查。两向源平面功率加交叉项与遗漏项
+应等于输入，交叉项可含倏逝干涉。合成截窗输入 271.620717 µW，分解后
+正向 271.620920 µW，反向 −0.203209 nW。峰差 725.24 V/m、1.918 A/m。
+周期延拓本身即可产生反向估计，须改窗宽、采样距和掠射阈值复核。仅无局部
+回流的正向面能转为射线。此后像元独立，64 条射线首秒吸收 197.480 µJ。
+原相干腔截断超量保留。
