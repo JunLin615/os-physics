@@ -63,3 +63,61 @@ class Times:
         if self.side is None:
             return self.windows[i//2][i%2]
         return self.windows[i][self.side]
+
+
+class Poses:
+    """Index variable length camera records without retaining the time axis."""
+    _entry = Struct("<dQQ")
+
+    def __init__(self, data, index, lines):
+        self.data,self.index = data,index
+        self.size = 0
+        digest = sha256()
+        for line in lines:
+            row = project.loads(line)
+            t = row["time_s"]
+            if (type(t) not in (int,float) or not isfinite(t)
+                    or (t!=0 if not self.size else float(t)<=last)):
+                raise ValueError("give increasing pose times starting at zero")
+            last = float(t)
+            raw = line.encode("utf8")
+            entry = self._entry.pack(last,data.tell(),len(raw))
+            index.write(entry)
+            data.write(raw)
+            digest.update(entry)
+            digest.update(raw)
+            self.size += 1
+        if not self.size:
+            raise ValueError("empty pose schedule")
+        self.identity = dict(poses_jsonl=digest.hexdigest())
+
+    def __len__(self):
+        return self.size
+
+    def entry(self,i):
+        if not 0<=i<self.size:
+            raise IndexError(i)
+        self.index.seek(i*self._entry.size)
+        return self._entry.unpack(self.index.read(self._entry.size))
+
+    def __getitem__(self,i):
+        _,offset,size = self.entry(i)
+        self.data.seek(offset)
+        return project.loads(self.data.read(size))
+
+
+class PoseTimes:
+    def __init__(self, poses):
+        self.poses = poses
+
+    def __len__(self):
+        return len(self.poses)
+
+    def __getitem__(self,i):
+        return self.poses.entry(i)[0]
+
+
+@contextmanager
+def pose_schedule(lines):
+    with TemporaryFile() as data, TemporaryFile() as index:
+        yield Poses(data,index,lines)

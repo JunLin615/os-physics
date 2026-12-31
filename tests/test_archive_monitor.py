@@ -135,3 +135,39 @@ class Monitor(unittest.TestCase):
         self.assertTrue(trace["bounded"])
         self.assertEqual(len(trace["delta_rad"]),len(trace["times_s"]))
         self.assertEqual(np.diff(trace["times_s"])[~np.array(trace["known"])].tolist(),[5.])
+
+    def test_stream_clocks(self):
+        from hashlib import sha256
+        from os_physics.experiment_posterior import _disk_intervals
+        self.job["rotation"] = self.channel("rad",[[0,0,x] for x in (0,1e-5,1e-5,0)])
+        job = dict(self.job,trajectory="bounds",windows_s=[[1,3],[9,11]],reference_index=0,
+                   limit_rad=1e-6,draws=[dict(probability=1,physical_id="part-a",
+                   designs=dict(A=dict(path=self.mount),B=dict(path=self.mount)))])
+        def run(folder):
+            return archive_monitor.compare(**job,_spool=folder)["draws"][0]["designs"]["A"]["trajectory"]
+        memory,disk = run(None),run(self.path)
+        rows = [json.loads(s) for s in Path(disk["jsonl"]).read_text().splitlines()]
+        self.assertEqual(memory["times_s"],[r["time_s"] for r in rows])
+        self.assertEqual(memory["reading_rad"],[r["reading_rad"] for r in rows])
+        self.assertEqual(memory["known"],[r["known_from_previous"] for r in rows[1:]])
+        coeff = [[i*1e-6,0] for i in range(len(rows))]
+        path = self.path/"coeff.jsonl"
+        path.write_text("".join(json.dumps(dict(time_s=r["time_s"],coefficient_rad=v))+"\n"
+                                for r,v in zip(rows,coeff)))
+        def evaluate(values):
+            data = dict(disk,factors_rad=["bias"],archive_coefficients=dict(bias=values))
+            return _disk_intervals(data,["bias"],np.array([[1.],[2.]]),[0.],1e-6,False)[1]
+        external = dict(jsonl=str(path),sha256=sha256(path.read_bytes()).hexdigest())
+        np.testing.assert_array_equal(evaluate(coeff),evaluate(external))
+        with self.assertRaisesRegex(ValueError,"SHA256"):
+            evaluate(dict(external,sha256="0"*64))
+        with self.assertRaisesRegex(ValueError,"per archive knot"):
+            evaluate(coeff[:-1])
+
+    def test_clock_gap(self):
+        self.job["rotation"] = self.channel("rad",[[0,0,0]]*2+[None]+[[0,0,0]]*2)
+        rows = []
+        result = archive_monitor.expose(self.mount,**self.job,trajectory="bounds",
+            keep_knots=False,knot_sink=lambda *args: rows.append(args))
+        self.assertFalse(result["trajectory"]["complete"])
+        self.assertEqual([r[0] for r in rows if not r[2]],[8.5])

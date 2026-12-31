@@ -68,8 +68,13 @@ def _disk_intervals(spec, factors, z, shift, limit, passing):
         raise ValueError("declare distinct trajectory factor names")
     columns = [factors.index(name) for name in sorted(names)]
     total = previous = start = None
-    with Path(spec["jsonl"]).open("rb") as rows:
-        for raw in rows:
+    from contextlib import ExitStack
+    supplied = spec.get("archive_coefficients",{})
+    with ExitStack() as stack:
+        streams = {key:(stack.enter_context(Path(value["jsonl"]).open("rb")),hashlib.sha256())
+                   for key,value in supplied.items() if isinstance(value,dict)}
+        rows = stack.enter_context(Path(spec["jsonl"]).open("rb"))
+        for index,raw in enumerate(rows):
             digest.update(raw)
             row = project.loads(raw)
             t = row["time_s"]
@@ -82,6 +87,19 @@ def _disk_intervals(spec, factors, z, shift, limit, passing):
                 raise ValueError("incomplete archived trace")
             base = np.asarray([0.,0.] if missing else row["delta_rad"],float)
             coeff = row.get("factors_rad",{})
+            for key,sequence in supplied.items():
+                if key in streams:
+                    channel,check = streams[key]
+                    line = channel.readline()
+                    check.update(line)
+                    item = project.loads(line)
+                    if item["time_s"]!=t:
+                        raise ValueError("match factor times to archive knots")
+                    coeff[key] = item["coefficient_rad"]
+                elif isinstance(sequence,list) and index<len(sequence):
+                    coeff[key] = sequence[index]
+                else:
+                    raise ValueError("one coefficient pair per archive knot")
             if (type(t) not in (float,int) or not np.isfinite(t) or type(known)!=bool
                     or base.shape!=(2,) or not np.isfinite(base).all() or set(coeff)!=set(names)):
                 raise ValueError("invalid trajectory knot")
@@ -100,6 +118,13 @@ def _disk_intervals(spec, factors, z, shift, limit, passing):
                 total = _intervals([before,t],np.stack([old,value],axis=1),limit,
                                    [known],passing,[absent,missing],total)
             previous = t,value,missing
+        for key,sequence in supplied.items():
+            if key in streams:
+                channel,check = streams[key]
+                if channel.read(1) or check.hexdigest()!=sequence["sha256"]:
+                    raise ValueError("check coefficient count and SHA256")
+            elif total is None or len(sequence)!=index+1:
+                raise ValueError("one coefficient pair per archive knot")
     if total is None or start>=t or digest.hexdigest()!=spec["sha256"]:
         raise ValueError("check trajectory span and SHA256")
     return [start,t],total
@@ -264,9 +289,10 @@ def _paths(paths, ids, factors, selected, signatures, weights, shifts, gain, A, 
                 for sid,draw in zip(ids,selected[key]):
                     trace = draw["designs"][design].get("trajectory",{})
                     if "jsonl" in trace:
-                        if "origin_rad" not in trace or request["archive_factors_rad"][sid]:
-                            raise ValueError("streamed journals require a valid reference and no knot factors")
-                        cases[sid] = dict(trace,factors_rad=[])
+                        if "origin_rad" not in trace:
+                            raise ValueError("streamed journals require a valid reference")
+                        coeff = request["archive_factors_rad"][sid]
+                        cases[sid] = dict(trace,factors_rad=list(coeff),archive_coefficients=coeff)
                         continue
                     if not (trace.get("complete") or (trace.get("bounded") and "known" in trace)) or "delta_rad" not in trace:
                         raise ValueError("require complete archived instantaneous deltas")
@@ -324,7 +350,7 @@ def predict(*, experiments, scenarios, observations, targets, noise_rad2, source
                     a,b = (reports[name]["results"][k] for k in (old,level))
                     def signature(r):
                         return (r["limit_rad"],r["target_rad"],r["reference_index"],
-                            [(d["probability"],{n:[g["window_s"] for g in v["exposures"]]
+                            [(d.get("physical_id"),d["probability"],{n:[g["window_s"] for g in v["exposures"]]
                               for n,v in d["designs"].items()}) for d in r["draws"]])
                     if signature(a)!=signature(b):
                         raise ValueError("retain paired windows and draw weights on replay")

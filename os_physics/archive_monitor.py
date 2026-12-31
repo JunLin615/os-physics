@@ -232,8 +232,10 @@ def _tail(gates,dwell):
 
 
 def expose(path, *, translation=None, rotation=None, stage=None, partition=None, detector, windows_s, near, far, pivot_m=(0,0,0),
-           offset_s=0., max_gap_s=None, opaque=None, observed=None, keep_knots=True, trajectory=False):
+           offset_s=0., max_gap_s=None, opaque=None, observed=None, keep_knots=True, trajectory=False, knot_sink=None):
     """Trace at every common knot and shutter edge. Never bridge missing time."""
+    if knot_sink is not None and trajectory!="bounds":
+        raise ValueError("stream bounded trajectories only")
     frame = detector["frame"]
     pivot = np.asarray(pivot_m, float)
     if (pivot.shape != (3,) or not np.isfinite(pivot).all() or not detector.get("spot")
@@ -290,11 +292,11 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                         if t not in cache:
                             cache[t] = _endpoint(t,_sample(t,p,q,r,pivot),xyz,surfaces,
                                                  observations,labels,detector)
-                        if reset and not disconnected and t==lo:
+                        if reset and not disconnected and t==lo and (keep_knots or knot_sink is None):
                             g.setdefault("jumps",[]).append(dict(time_s=t,index=p[5],
                                 before_K=g["previous"]["temperature"].tolist(),
                                 after_K=cache[t][0]["temperature"].tolist()))
-                        _accumulate(g,t,cache[t],keep_knots or "samples" in g)
+                        _accumulate(g,t,cache[t],keep_knots or ("samples" in g and knot_sink is None))
                         if "samples" in g:
                             # Instantaneous current and first moment over a unit interval.
                             planes = [ray_monitor._gate(g["reference"][k],np.array([0.,1.]),v)
@@ -303,6 +305,12 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                             if all(p["status"]=="hit" for p in planes):
                                 diff = np.subtract(planes[1]["shift_m"],planes[0]["shift_m"])
                                 angle = np.arctan2(diff,detector["baseline_m"]).tolist()
+                            if knot_sink is not None:
+                                g.setdefault("first",t)
+                                if angle is None:
+                                    raise ValueError("missing contact signal in bounded trajectory")
+                                knot_sink(t,angle,g["count"]==1 or not (disconnected and t==lo))
+                                continue
                             if g["samples"]:
                                 g["known"].append(not (disconnected and t==lo))
                             g["samples"].append(angle)
@@ -325,7 +333,12 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                 row["knots_s"] = g["times"]
         rows.append(row)
     result = dict(contact=info,translation=pos,rotation=rot,exposures=rows)
-    if trajectory:
+    if knot_sink is not None:
+        g = gates[-1]
+        if (g.get("first")!=g["start_s"] or g["cursor"]!=g["end_s"] or g.get("base_reset")):
+            raise ValueError("need contact span endpoints without base resets")
+        result["trajectory"] = dict(complete=not g["gap"])
+    elif trajectory:
         g = gates[-1]
         valid = (not g["gap"] and g["cursor"]==g["end_s"]
                  and None not in g["samples"])
@@ -339,35 +352,40 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
 
 
 def _design(spec, detector, windows_s, spool=None):
-    if spool is not None and ("pulse" not in spec or spec.get("trajectory")!="bounds"):
-        raise ValueError("disk replay needs inertial pulse archives with trajectory=bounds")
+    if spool is not None:
+        import hashlib
+        from tempfile import NamedTemporaryFile
+        if not isinstance(spool,Path) or spec.get("trajectory")!="bounds":
+            raise ValueError("disk replay requires trajectory=bounds and an internal directory")
+        digest = hashlib.sha256()
+        complete = True
+        with NamedTemporaryFile(dir=spool,delete=False) as stream:
+            def emit(t,value,known):
+                nonlocal complete
+                complete &= value is not None and known
+                line = json.dumps(dict(time_s=t,reading_rad=value,known_from_previous=known),
+                                  allow_nan=False).encode()+b"\n"
+                stream.write(line)
+                digest.update(line)
+            result = _read_design(spec,detector,windows_s,emit)
+            result["trajectory"] = dict(jsonl=stream.name,sha256=digest.hexdigest(),complete=complete)
+        return result
+    return _read_design(spec,detector,windows_s,None)
+
+
+def _read_design(spec,detector,windows_s,sink):
     if "pulse" not in spec:
-        return expose(**spec,windows_s=windows_s,detector=detector)
+        options = dict(spec)
+        if sink is not None:
+            options.update(keep_knots=False)
+        return expose(**options,windows_s=windows_s,detector=detector,knot_sink=sink)
     options = dict(spec)
     path = options.pop("pulse")
     observed = options.pop("observed",None)
     if set(options)-{"near","far","opaque","trajectory"}:
         raise ValueError("inertial pulse faces already include the base")
     gates = [dict(near_s=w,far_s=w) for w in windows_s]
-    if spool is None:
-        result = segment_store.expose(path,dict(detector,exposures=gates),**options)
-    else:
-        import hashlib
-        from tempfile import NamedTemporaryFile
-        digest = hashlib.sha256()
-        complete = True
-        if not isinstance(spool,Path):
-            raise ValueError("internal replay directory required")
-        with NamedTemporaryFile(dir=spool,delete=False) as stream:
-            def emit(t,value,known):
-                nonlocal complete
-                complete &= value is not None
-                line = json.dumps(dict(time_s=t,reading_rad=value,known_from_previous=known),
-                                  allow_nan=False).encode()+b"\n"
-                stream.write(line)
-                digest.update(line)
-            result = segment_store.expose(path,dict(detector,exposures=gates),knot_sink=emit,**options)
-            result["trajectory"] = dict(jsonl=stream.name,sha256=digest.hexdigest(),complete=complete)
+    result = segment_store.expose(path,dict(detector,exposures=gates),knot_sink=sink,**options)
     for gate,w in zip(result["exposures"],windows_s,strict=True):
         gate.update(window_s=w,complete=True,covered_s=w[1]-w[0])
     if observed is not None:
@@ -391,7 +409,13 @@ def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference
         raise ValueError("compare at least two designs")
     rows = []
     risk = {n:np.zeros(2) for n in names}
+    identities = set()
     for d in draws:
+        if "physical_id" in d:
+            key = d["physical_id"]
+            if not isinstance(key,str) or not key.strip() or key in identities:
+                raise ValueError("identify distinct physical draws")
+            identities.add(key)
         p = d["probability"]
         if p<0 or set(d["designs"])!=set(names):
             raise ValueError("pair every design with nonnegative weights")
@@ -423,6 +447,8 @@ def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference
             risk[name] += p*np.array([fail,possible])
             results[name] = dict(result,failed=fail,unconfirmed=possible)
         rows.append(dict(probability=p,designs=results))
+        if "physical_id" in d:
+            rows[-1]["physical_id"] = d["physical_id"]
     return dict(reference_index=reference_index, limit_rad=limit_rad,
                 target_rad=target.tolist() if reference_index is None else None,
                 draws=rows,risk={n:x.tolist() for n,x in risk.items()})
@@ -442,7 +468,8 @@ def refinement(*, levels, **study):
             raise ValueError("match designs")
         changes = []
         for left,right in zip(a["draws"],b["draws"],strict=True):
-            if left["probability"]!=right["probability"]:
+            if (left.get("physical_id")!=right.get("physical_id") or
+                    left["probability"]!=right["probability"]):
                 raise ValueError("match draw order and weights")
             def change(x,y):
                 if "delta_rad" not in x or "delta_rad" not in y:
