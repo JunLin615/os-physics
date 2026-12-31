@@ -1478,3 +1478,16 @@ in select. Journal commands accept the same groups. No probabilities.
 合成热网络每批同时改变浴温和热导，再交叉散热端与六个功率点，共 24 项。
 路径互斥，空编辑沿用原值。选择向量在区间序号后按组名排序追加各组选项名。
 最坏 317 K 对应 ["first","on","base",5,"hot","a"]。批算同用，不赋概率。
+
+New journals record Python implementation and version, OS family, machine
+architecture and NumPy, SciPy and mpmath versions. Check page.environment.
+Resume and recover reject changes to these values. Older files retain null
+environment and caller-managed version checks. Keep revision tied to source
+and track optional libraries and BLAS separately. Recovery requires exact
+equality of the original metric summary, including missing readings and
+violations. Other fields may differ. Use a new study to compare changed runs.
+
+新库记录 Python 实现与版本、系统类型、架构和三项数值库版本，续算与恢复
+拒绝这些项变化。旧库环境为空，仍由调用者管理。源码版本、可选库、BLAS
+另行记录。恢复严格比对原摘要含缺测与超限，未记录的场量无一致性保证。
+结果变化时另开新库对照。
