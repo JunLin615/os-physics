@@ -939,3 +939,29 @@ cycle repeats. The order changes the first axis by about 0.77 µrad at
 seating_steps 指一次性装配步数，默认一步。合成例前三步先就位再逐根紧固，
 两根接座拉杆各 1 g，从松弛到指定缩短 1 微米，未模拟扭矩。第三秒起载荷相同，
 但首轴读数相差约 0.77 微弧度。保留热和摩擦历史，从第三秒后才重复冷热循环。
+
+### Shank clearance / 螺杆径向间隙
+
+```python
+from os_physics import examples, import_contact
+job = examples.load("analysis/mount_supports")
+job["ties"][0]["radial"] = dict(clearance_m=4e-7, stiffness_N_m=1e6)
+job["vibration"]["transient"]["event_step_s"] = 1e-7
+v = import_contact.solve(**job)["vibration"]
+print([e for e in v["events"] if e["kind"] == "radial"])
+```
+
+The shank follows the area-lumped least-squares infinitesimal rotation
+at bearing a. Project b's relative motion normal to the original axis.
+Beyond clearance the frictionless spring reacts at b, transmitting the
+opposite force and balancing couple to a even if axially slack. The
+nested radial force and energy are separate from axial entries. The
+harmonic tangent freezes the branch, radial_risk flags possible changes.
+Pulse events split the cubic displacement path at extrema of squared
+offset. Check sensitivity to step size and bearing discretization.
+
+杆随 a 端小转动，按三角面积分摊至节点拟合。取 b 端相对杆端的横向位移，
+越隙后无摩擦弹簧作用于 b，反力与平衡力偶回传 a，轴向松弛时仍可承载。
+径向力和储能单列，谐响应冻结分支。合成脉冲取 0.4 微米径向间隙，
+约 1.513 微秒接触、14.157 微秒脱离、16.180 微秒再接触。按三次插值
+轨迹的径向距离平方极值分段，需另查时间步和端面离散误差。

@@ -33,11 +33,12 @@ class Ties:
         self.axis = []
         self.thermal = {}
         self.cores = {}
+        self.guides = {}
         self.mass = np.zeros(len(x))
         self.capacity = np.zeros(len(x))
         rows, cols, values = [], [], []
         for i, tie in enumerate(ties):
-            if set(tie)-{"mass_kg", "alpha_per_K", "conductance_W_K", "capacity_J_K", "core_initial_K"} != {"a", "b", "stiffness_N_m"}:
+            if set(tie)-{"radial", "mass_kg", "alpha_per_K", "conductance_W_K", "capacity_J_K", "core_initial_K"} != {"a", "b", "stiffness_N_m"}:
                 raise ValueError("tie requires a, b and stiffness_N_m")
             k = tie["stiffness_N_m"]
             if type(k) not in (int,float) or not 0 < k < np.inf:
@@ -52,6 +53,9 @@ class Ties:
             length = np.linalg.norm(delta)
             if set(left[0]) & set(right[0]) or not 0 < length < np.inf:
                 raise ValueError("tie needs disjoint bearings and distinct centroids")
+            if "radial" in tie:
+                from ._radial import Guide
+                self.guides[i] = Guide(x, left, right, **tie["radial"])
             if "alpha_per_K" in tie or "conductance_W_K" in tie:
                 alpha = tie.get("alpha_per_K", 0.)
                 g = tie.get("conductance_W_K", 0.)
@@ -151,6 +155,9 @@ class Ties:
     def tangent(self, u):
         return self.B.T @ diags(self.k*((self.B @ u+self.shortening) > 0)) @ self.B
 
+    def radial(self, u):
+        return sum((g.G.T @ g.force(u) for g in self.guides.values()), 0.)
+
     def report(self, u, temperature):
         temperature = np.asarray(temperature)
         result = [dict(centroids_m=self.centers[i], axis=self.axis[i].tolist(),
@@ -158,6 +165,8 @@ class Ties:
                      force_on_a_N=(force*self.axis[i]).tolist(),
                      energy_J=float(.5*force**2/self.k[i]))
                   for i, (delta, force) in enumerate(zip(self.B @ u, self.force(u)))]
+        for i, guide in self.guides.items():
+            result[i]["radial"] = guide.report(u)
         for i, (a, b, _, g) in self.thermal.items():
             ta, tb = [w @ temperature[ids] for ids, w in (a, b)]
             result[i].update(bearings_K=[float(ta), float(tb)], heat_a_to_b_W=float(g*(ta-tb)),

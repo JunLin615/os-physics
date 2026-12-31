@@ -104,6 +104,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
     links.set_shortening(extension)
     u = np.zeros(x.size)
     v = np.zeros_like(u)
+    radial0 = links.radial(reference)
     tension0 = links.force(u)
     previous = np.asarray(row["state"])
     taut = tension0 > 0
@@ -163,6 +164,8 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 nodal = (area[:, None]*(law[0][:, None]*normal+law[1])).ravel()
                 r = (M @ (accel+mass_per_s*velocity) + K @ q + offset - drive - thermal_force
                      - B.T @ (nodal-initial) + links.B.T @ (links.force(q)-tension0))
+                if links.guides:
+                    r += links.radial(reference+q)-radial0
                 if devices:
                     r += devices.matrix @ velocity
                 return np.max(abs(r[free])), r, law, nodal, accel, velocity
@@ -192,6 +195,8 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                         J += (2/dt)*devices.matrix
                     if len(extension):
                         J += links.tangent(u)
+                        for guide in links.guides.values():
+                            J += guide.tangent(reference+u)
                     change = spsolve(J[free][:, free], -residual[free])
                     for cut in range(20):
                         trial = unknown.copy()
@@ -239,6 +244,9 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
             tie_extension_m=(links.B @ u+links.shortening).tolist(),
             tie_tension_N=tension.tolist(), changed_samples=np.flatnonzero(state != previous).tolist(),
             changed_ties=np.flatnonzero((tension > 0) != taut).tolist())
+        if links.guides:
+            sample["radial"] = [dict(tie=k, **g.report(reference+u))
+                                for k, g in links.guides.items()]
         if i:
             if (event_step_s is not None and dt > event_step_s
                     and (sample["changed_samples"] or sample["changed_ties"]
