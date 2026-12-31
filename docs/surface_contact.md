@@ -5845,3 +5845,22 @@ A short crossing between midpoint shapes can still be missed.
 为含端点的节点采样峰，兼容旧 peak_K。continuous_peak_K 为空，
 表示未确定连续峰。The sampled peak includes both ends. A null
 continuous_peak_K means the continuous maximum is unresolved.
+
+### Pump commands inside thermal stages / 热阶段内泵指令
+
+Pass `flow_times_s=[0., .5, 1.25, 2.]` to `hydraulic.couple` on a two-second
+job. All lists for pressure, reservoir temperature, pump head, idle loss,
+prescribed efficiency, wall film coefficient and direct segment source
+then use the three command intervals. Scalars remain constant. Each
+command applies through its right endpoint. The solver inserts all thermal
+and motion cuts and iterates resistance, efficiency, flow, segment heat,
+and storage on the union. Read `times_s`, zero-based `command_index`
+and `stage_index` next to hydraulic results. Use `np.diff(out["times_s"])`
+for integrating power. For a moving stack with precomputed streams,
+pass their `coolant_times_s` directly to `layer_contact.solve`.
+
+首阶段保持初始姿态。启用 travel_substeps 时，后续阶段的位姿、指定
+位移按原路径插值，其他载荷分阶段保持。不启用时保持本阶段指定姿态。
+泵指令可在热步内换向，流体惯性仍按每个合并子步后向欧拉，须自行检查
+时间收敛。省略 flow_times_s 时沿用阶段末反馈。合成 test_pump_clock
+在静止和移动两种条件下以压差、惯性递推、分段蓄热和壁面热账核验。
