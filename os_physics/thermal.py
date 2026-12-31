@@ -65,7 +65,7 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
             bc = faces.pop(letter + side, {})
             if not bc:
                 continue
-            if "emissivity" in bc or "surroundings_K" in bc:
+            if {"emissivity", "surroundings_K", "absorption", "external_flux"}.intersection(bc):
                 from ._surface_cooling import SurfaceCooling
                 ids = plane.ravel()
                 positions = centers[ids].copy()
@@ -208,7 +208,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         p, edges, baths, cap, geometry, surfaces = _grid(times_s, **grid)
         if surfaces:
             if exponential:
-                raise ValueError("radiating grid faces require backward_euler for transients")
+                raise ValueError("mapped or radiating grid faces require backward_euler for transients")
             series_allowed = False
         if power_W is not None:
             p += _vector(power_W, len(p), "power_W")
@@ -286,9 +286,11 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     if surfaces:
         surface_diagonal = np.zeros(n)
         for surface in surfaces:
-            anchors.update(surface.nodes)
+            if surface.radiative or np.any(surface.film):
+                anchors.update(surface.nodes)
             if times_s is None:
-                ambient_K.append(float(surface.sky))
+                if surface.radiative:
+                    ambient_K.append(float(surface.sky))
                 if surface.film:
                     ambient_K.append(float(surface.air))
 
@@ -567,7 +569,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     factorizations = 0
     counts = []
     peak = 0.
-    illuminated = [s for s in surfaces if s.maps is not None]
+    loaded_faces = [s for s in surfaces if s.maps]
     baseline = power
     constant_ambient = ambient.copy()
     constant_h = h.copy()
@@ -593,9 +595,9 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                 ambient[i] += incoming[index]
         if extra_power_W is not None:
             power = baseline + extra[index]
-        elif illuminated:
+        elif loaded_faces:
             power = baseline.copy()
-        for surface in illuminated:
+        for surface in loaded_faces:
             surface.apply(power, index)
         previous = temp.copy()
         storage = cap / dt
@@ -687,6 +689,9 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             ledger, mean_loss = residual, loss
             if path_energy:
                 transferred = dt*flows
+        for surface in surfaces:
+            if not np.isfinite(surface.temperature).all() or np.any(surface.temperature <= 0):
+                raise ValueError(f"invalid face temperature on {surface.name}, check imposed flux")
         peak = max(peak, error)
         counts.append(iteration)
         if transient:
@@ -744,9 +749,11 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
 
                 for surface in surfaces:
                     paths = energy[-1]["paths"]
-                    if surface.maps is not None:
-                        paths.setdefault("absorbed_J", {})[surface.name] = (dt*surface.absorbed).tolist()
+                    for name, values in surface.loads.items():
+                        paths.setdefault(name+"_J", {})[surface.name] = (dt*values).tolist()
                     for kind in ("convection", "radiation"):
+                        if kind == "radiation" and not surface.radiative:
+                            continue
                         if kind == "convection" and not np.any(surface.film):
                             continue
                         surface.report[kind+"_start"] = len(paths[kind+"_J"])

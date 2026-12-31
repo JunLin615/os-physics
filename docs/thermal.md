@@ -134,8 +134,8 @@ environment_W。开启 path_energy 后按上述起始下标（从零计）
 os-physics examples/thermal-absorbed.json --fields surface_exchange,intervals
 ```
 
-Use `grid.faces["z+"]["absorption"]` on the radiating face above,
-with or without convection. A static map for a 2 × 3 × 1 grid with
+Use `grid.faces["z+"]["absorption"]` with optional convection and/or
+radiation. A static map for a 2 × 3 × 1 grid with
 10 mm × 10 mm patches can be supplied as
 
 ```json
@@ -171,7 +171,7 @@ with or without convection. A static map for a 2 × 3 × 1 grid with
   moves to the opposite corner and turns off, depositing 0.24, 0.24
   and 0 J in the three intervals.
 
-在上述辐射边界中加入 absorption，可同时给对流。上例为 2 × 3 × 1
+面上给 absorption，可选对流、辐射或两者。上例为 2 × 3 × 1
 网格、10 mm × 10 mm 面片的固定热流图。传入已吸收的非负有限面平均
 热流密度，单位 W/m²。坐标系名称须与网格相同。未给 edges_m 时各面片必须一一对应，
 上游核对原点、间距和覆盖范围。此处不重采样、不再扣反射或重调总量。
@@ -186,6 +186,35 @@ x± 取 yz 或 zy，y± 取 xz 或 zx，z± 取 xy 或 yx。保留长度为一�
 每段的 paths.absorbed_J 按结果面片的 nodes 次序排列，已计入总输入。
 对流与辐射仍独立向外计量。瞬态示例的热斑移至对角后关断，三段分别
 沉积 0.24、0.24、0 J。
+
+### Signed external heat flux / 有符号外部热流图
+
+```sh
+os-physics --run-example thermal-flux --fields history_K,surface_exchange,intervals
+```
+
+Use `external_flux` on a grid face with the same keys and pixel rules as
+`absorption`. Both flux density and total power are signed, positive inward.
+Use either map or both for distinct sources. Omit both cooling laws to
+exclude environmental exchange on that face. A steady system still needs
+a thermal reference. Use backward Euler for transient maps. Set scalar
+flux or prescribed temperature on other faces only. The massless surface
+balance includes both maps on its left side. Final `external_flux_W` and
+per-interval `paths.external_flux_J` use the same order and input accounting
+as absorption. An inactive radiation law has no path entries.
+
+The synthetic 100 J/K cell gains 300 J in 5 s, then loses 300 J in 10 s.
+The half-cell resistance of 0.05 K/W gives interval-end surface temperatures
+306 and 298.5 K while the center reaches 303 and 300 K.
+
+规则网格面上 external_flux 的字段和像素规则与 absorption 相同，
+热流密度与总功率均可带符号，向内为正。可分别或同时给出不同来源的两张图。
+省去对流和辐射即无该面的环境换热，稳态仍需其他温度基准。瞬态图用后向欧拉法。
+标量热流或指定面温仅可放在其他面。两图功率相加计入上式左侧。
+末值 external_flux_W 和各段 paths.external_flux_J 沿用吸收图的次序及输入记账。
+无辐射则省略相应路径项。合成例中热容 100 J/K，前 5 秒吸热 300 J，
+后 10 秒放热 300 J。半格热阻 0.05 K/W，两段末面温分别为 306 和
+298.5 K，中心温度分别为 303 和 300 K。
 
 ### Nonmatching rectangular pixels / 非匹配矩形像素
 

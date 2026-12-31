@@ -1,4 +1,4 @@
-"""Map cell-average inward irradiance to a Cartesian face."""
+"""Map cell-average inward heat flux to a Cartesian face."""
 from math import fsum
 
 import numpy as np
@@ -25,18 +25,18 @@ def _overlap(edges, axis, shape, origin, spacing, spill):
     return weights, source, np.diff(np.clip(source, target[0], target[-1]))
 
 
-def absorbed_map(spec, face, frame, shape, area, times, origin, spacing):
+def absorbed_map(spec, face, frame, shape, area, times, origin, spacing, *, signed=False):
     required = {"frame", "source", "axes", "flux_W_m2", "total_W"}
     if (not isinstance(spec, dict) or not required <= spec.keys()
             or spec.keys()-required-{"max_abs_error_W", "edges_m", "allow_spill"}):
-        raise ValueError("absorption needs frame, source, axes, flux_W_m2 and total_W")
+        raise ValueError("face map needs frame, source, axes, flux_W_m2 and total_W")
     if (spec["frame"] != frame or not isinstance(spec["source"], str)
             or not spec["source"].strip()):
-        raise ValueError("absorption needs the grid frame and a nonempty source")
+        raise ValueError("face map needs the grid frame and a nonempty source")
     canonical = "xyz".replace(face[0], "")
     axes = spec["axes"]
     if axes not in (canonical, canonical[::-1]):
-        raise ValueError(f"absorption axes for {face} must be {canonical} or {canonical[::-1]}")
+        raise ValueError(f"face map axes for {face} must be {canonical} or {canonical[::-1]}")
     image = np.asarray(spec["flux_W_m2"], float)
     size = tuple(shape["xyz".index(axis)] for axis in axes)
     raster = "edges_m" in spec
@@ -53,9 +53,9 @@ def absorbed_map(spec, face, frame, shape, area, times, origin, spacing):
     if image.shape == size:
         image = image[None, ...]
     elif times is None or image.shape != (len(times)-1, *size):
-        raise ValueError(f"absorption needs a {size} map or one such map per interval")
-    if not np.isfinite(image).all() or np.any(image < 0):
-        raise ValueError("absorbed flux must be finite and nonnegative")
+        raise ValueError(f"face map needs a {size} map or one such map per interval")
+    if not np.isfinite(image).all() or (not signed and np.any(image < 0)):
+        raise ValueError("require finite flux and nonnegative absorption")
     extra = {}
     if raster:
         # Integrate over intersected rectangles, never interpolate point samples.
@@ -72,12 +72,12 @@ def absorbed_map(spec, face, frame, shape, area, times, origin, spacing):
     # Flatten in the same order as the plane extracted by thermal._grid.
     power = (1 if raster else area)*image.reshape(len(image), -1)
     if not np.isfinite(power).all():
-        raise ValueError("absorbed patch powers exceed finite range")
+        raise ValueError("face patch powers exceed finite range")
     declared = np.asarray(spec["total_W"], float)
     if declared.ndim == 0:
         declared = np.full(len(power), declared)
-    if declared.shape != (len(power),) or not np.isfinite(declared).all() or np.any(declared < 0):
-        raise ValueError("use a nonnegative total_W or one per supplied map")
+    if declared.shape != (len(power),) or not np.isfinite(declared).all() or (not signed and np.any(declared < 0)):
+        raise ValueError("use finite total_W per map or scalar, nonnegative for absorption")
     total = np.array([fsum(row) for row in power])
     mismatch = total-declared
     if raster:
@@ -87,7 +87,7 @@ def absorbed_map(spec, face, frame, shape, area, times, origin, spacing):
         if type(limit) not in (int, float) or not np.isfinite(limit) or limit < 0:
             raise ValueError("use a finite nonnegative max_abs_error_W")
         if np.any(abs(mismatch) > limit) or (raster and np.any(abs(source-declared) > limit)):
-            raise ValueError(f"absorbed power mismatch on {face} exceeds max_abs_error_W")
+            raise ValueError(f"face power mismatch on {face} exceeds max_abs_error_W")
     return power, dict(source=spec["source"], frame=frame, axes=axes,
                        integrated_W=total.tolist(), declared_W=declared.tolist(),
                        difference_W=mismatch.tolist(), **extra)
