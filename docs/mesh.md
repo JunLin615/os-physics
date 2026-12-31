@@ -5386,15 +5386,22 @@ memory. Keep both input initial_K entries identical. Inspect transferred_case.
 The rebuilt clock starts at zero. Fixed-pair endpoint steps re-equilibrate
 using nearest source anchors per pair, common normals and cumulative work
 per pair. Inspect contact_transfer distances in metres. This does not
-conserve local tractions. Constant volumetric capacities only, no fixed_K
-or extra tie storage. Intersect like-material tetrahedra, integrate affine
-temperature, adjust nodal interpolation to the cell mean and limit to
-source extrema, then average shared nodes by heat capacity. Compare
+conserve local tractions. Keep capacities and ties unchanged, omit fixed_K.
+Intersect like-material tetrahedra and integrate the P1 interpolant of
+vertex enthalpies. For affine capacity_law use the same lumped storage as
+the solver, with reference_K inside each valid interval. Correct the
+interpolant to each cell mean and limit to material extrema. For each
+tie bearing shift its projected bulk temperature to retain the old
+area mean before combining energies and inverting nodal enthalpy.
+Check tie_before_J and tie_after_J for redistribution between a body and
+its half ties. before_J and after_J include both. Compare
 intersection_J and assembled_J relative to reference_K. Shared vertices
 redistribute energy locally while conserving the body total.
 
 两案保留相同的原初温输入。通过几何、载荷与支点核对后，initial 搬移初温，
-continue 用原末温和接触历史重启，重建时钟从零计。限常体积热容，无定温
-与拉杆附加热容。按同材料四面体交体积分，修正插值均值并限幅，再按热容
-合并共用节点。体总热量守恒，单元间可再分配。摩擦锚点按同一对内最近样点
+continue 用原末温和接触历史重启，重建时钟从零计。无定温，保持热容与拉杆不变。
+支持线性变热容，公共参考温度须在各材料有效范围内。按同材料四面体交体积
+积分节点焓插值，修正均值并限幅。两端各分一半拉杆热容，先平移端面温度
+以保留原面积均温，再合并节点能量反解温度。总量含对应半杆，单元与半杆间
+可再分配，另列 tie_before_J 和 tie_after_J。摩擦锚点按同一对内最近样点
 搬移，保留每对累计功，在新网格重平衡，检查距离与力变化，不保证局部牵引守恒。
