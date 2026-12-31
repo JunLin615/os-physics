@@ -7,7 +7,7 @@ from . import _sparse, solid, solid_modes, surface_contact
 from ._axial_ties import Ties
 
 
-def solve(case, result, surfaces, *, stage, count=None, harmonic=None, transient=None):
+def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=None, transient=None):
     history = result["history"]
     if type(stage) is not int or not 0 <= stage < len(history):
         raise ValueError("choose a zero-based vibration stage in the equilibrium history")
@@ -52,9 +52,10 @@ def solve(case, result, surfaces, *, stage, count=None, harmonic=None, transient
     if transient is not None:
         from ._mount_transient import integrate
         from ._mount_events import locate
-        report["transient"] = integrate(x, surfaces, K, M, free, springs, B, area, normal,
+        report["transient"] = integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal,
                                          params, links, extension, row, **transient)
         recover(s, materials, row["structure"], report["transient"])
+        report.update(equilibrium_time_s=row.get("time_s"), geometric_stiffness=False)
         report["events"] = locate(report["transient"], B, normal, links)
         report["sampled"] = _summary(report["transient"])
     if not report["linearizable"] or count is None:

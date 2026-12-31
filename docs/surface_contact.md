@@ -4038,3 +4038,28 @@ before using these estimates.
 interval 为左端保存序号，index 为接触采样点或连接序号，均从零计。
 合成例首点开离约 10.90 微秒，松弛约 12.58 微秒，恢复拉紧约 19.72 微秒。
 仅为机械钟插值估计，未重新积分或定位黏滑，实际判断仍须细化时间步。
+
+### Independently timed supports / 异步支承
+
+```sh
+os-physics --run-example analysis/mount_supports --fields vibration/sampled,vibration/observations/optic/history/2
+```
+
+Each vibration.transient.supports entry drives the fixed axes of one
+[body, group] face with accel_m_s2 triples relative to the common translating
+base. Use disjoint constrained DOFs and increasing times_s spanning the
+same start and end. The solver inserts every knot, linearly interpolates
+nodal forces and all drives and uses average acceleration for support
+velocity and displacement from rest. Reactions include consistent mass
+coupling at the constrained coordinates. Damping uses velocity relative
+to the common base. Each face save retains mechanical time_s and frozen
+thermal_time_s (null without a timed equilibrium). Preload affects contact
+and tie state. The stiffness excludes initial stress geometry.
+
+各支承在 vibration.transient.supports 指定 face、独立递增 times_s 和相对
+公共平移基座的 accel_m_s2 三分量。仅驱动该面的固定轴，受控自由度
+不可重叠。首尾须一致，按全部时钟并集线性插值节点力与驱动。从静止
+用平均加速度积分支承速度与位移，反力包含一致质量耦合，阻尼按相对
+公共基座的速度。合成例两支承在 20 微秒末速度分别为 ±0.3 m/s。
+观测保留机械 time_s 与冻结的 thermal_time_s（无热时刻时为空）。
+预紧影响接触和连接状态，未计初应力几何刚度。
