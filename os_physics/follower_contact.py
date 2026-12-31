@@ -66,7 +66,7 @@ def _lanes(options):
     return [(1.,options)]
 
 
-def _step(skins, search, previous, *, friction=None, split=False, replay=None, opening_areas=None, conducting=(), seed_panels=None):
+def _step(skins, search, previous, *, friction=None, split=False, replay=None, opening_areas=None, conducting=(), seed_panels=None, projection=None):
     if type(split) is not bool or split and any(
             law.get("competition")!="minimum_gap"
             for options in search.values() for law in options.values()):
@@ -90,8 +90,13 @@ def _step(skins, search, previous, *, friction=None, split=False, replay=None, o
                                  else left["area"][i]*fraction/3)
                     q += 3*lane
                     point = w @ tri
-                    hit = _nearest(point,left["n"][i],skins,subset)
                     key = source,i,q
+                    if projection is None:
+                        hit = _nearest(point,left["n"][i],skins,subset)
+                    else:
+                        from ._partition_projection import project
+                        window = projection[0][key]
+                        hit,entry = project(key,skins,projection[1],window)
                     partner = hit[0][1] if hit else None
                     active[key] = partner
                     sample = dict(source=source,face=i,quadrature=q,area_m2=area,
@@ -108,12 +113,16 @@ def _step(skins, search, previous, *, friction=None, split=False, replay=None, o
                     if "area_fraction" in next(iter(subset.values())):
                         sample.update(area_fraction=fraction, assigned_target=next(iter(subset)),
                                       local_quadrature=q%3)
+                    if projection is not None:
+                        sample.update(window=window,entry_shape=entry)
                     samples.append(sample)
                     if not hit:
                         continue
                     (_,target,j,gap,v),count = hit
                     right = skins[target]
                     law = options[target]
+                    if projection is not None:
+                        sample["lever_gap_m"] = float((point-right["tri"][j,0]) @ right["n"][j])
                     pressure = law["kn_Pa_m"]*max(-gap,0.)
                     force = pressure*area*right["n"][j]
                     difference = v @ right["t"][right["rows"][j]] - w @ left["t"][left["rows"][i]]
@@ -147,6 +156,8 @@ def _step(skins, search, previous, *, friction=None, split=False, replay=None, o
         if "wear" in memory:
             located = sum(v[0] for k,v in memory["wear"])
             extra.update(located_slip_J=located,unlocated_slip_J=memory["cumulative_slip_J"]-located)
+    if projection is not None:
+        extra["normal_impulse_Ns"] = sum(s.get("pressure_Pa",0.)*s["area_m2"]*dt for s in samples)
     if split and friction is None:
         extra["panels"] = panels
     bodies = {}

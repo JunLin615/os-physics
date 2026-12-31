@@ -104,7 +104,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, duration, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
          friction_tables=None, load_changes=None, supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
-         _sweep=None, _cuts=None, front=False, front_levels=None, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
+         _sweep=None, _cuts=None, _windows=None, front=False, front_levels=None, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     if type(front) is not bool:
         raise ValueError("front must be boolean")
     if front_levels is not None:
@@ -343,7 +343,9 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                     surface["material"] = tracked[name]
             trial = {}
             contact, _ = follower_contact._step(surfaces, search, {}, friction=(state,dt,trial),
-                                                split=split,opening_areas=opening_areas,conducting=conducting)
+                                                split=split,opening_areas=opening_areas,conducting=conducting,
+                                                projection=(_windows[elapsed],previous_position[ids])
+                                                if _windows is not None else None)
             power = sum(s["power"] for s in surfaces.values())
             force = P.T @ sum(s["forces"] for s in surfaces.values()).ravel()
             if spin:
