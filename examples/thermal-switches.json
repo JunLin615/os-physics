@@ -1,0 +1,24 @@
+{
+  "kind": "thermal",
+  "metadata": {"source": "Synthetic short heater pulse followed by forced cooling"},
+  "grid": {
+    "shape": [1, 1, 1], "spacing_m": [0.1, 1, 1],
+    "k_W_mK": 1, "capacity_J_m3K": 1000,
+    "faces": {
+      "x+": {
+        "absorption": {
+          "frame": "local", "source": "Synthetic heater", "axes": "yz",
+          "times_s": [0, 1, 2, 6], "law": "hold",
+          "flux_W_m2": [[[0]], [[100]], [[0]]], "total_W": [0, 100, 0]
+        },
+        "h_W_m2K": {
+          "times_s": [0, 3, 6], "values": [0, 20], "law": "hold", "source": "Synthetic fan"
+        },
+        "ambient_K": {
+          "times_s": [-1, 5, 8], "values": [300, 295], "law": "hold", "source": "Synthetic air"
+        }
+      }
+    }
+  },
+  "initial_K": [300], "times_s": [0, 4, 6], "path_energy": true, "split_at_switches": true
+}
