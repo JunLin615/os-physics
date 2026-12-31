@@ -15,6 +15,39 @@ def _finite(x, label):
 def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
           max_iterations, relaxation=1., laminate=None, spatial=None):
     """Recompute layer absorption at each trial temperature from the same incident packet."""
+    return _solve(optics=optics,network=network,coupling=coupling,reference_K=reference_K,
+                  steps=steps,tolerance_K=tolerance_K,max_iterations=max_iterations,
+                  relaxation=relaxation,laminate=laminate,spatial=spatial)
+
+
+def advance(case, *, budget, checkpoint=None):
+    """Spend up to budget outer iterations. Return newly accepted steps and page energy."""
+    import hashlib
+    import json
+
+    def digest(data):
+        raw = json.dumps(data,sort_keys=True,separators=(",",":"),allow_nan=False)
+        return hashlib.sha256(raw.encode()).hexdigest()
+
+    if type(budget)!=int or budget<=0:
+        raise ValueError("give a positive iteration budget")
+    key = digest(case)
+    state = None
+    if checkpoint is not None:
+        state = checkpoint["state"]
+        if state["case_sha256"]!=key or digest(state)!=checkpoint["digest"]:
+            raise ValueError("optical heating case or checkpoint changed")
+    page = _solve(**case,budget=budget,state=state)
+    next_state = page.pop("pending",None)
+    page.update(complete=next_state is None,checkpoint=None)
+    if next_state is not None:
+        next_state["case_sha256"] = key
+        page["checkpoint"] = dict(state=next_state,digest=digest(next_state))
+    return page
+
+
+def _solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
+           max_iterations, relaxation=1., laminate=None, spatial=None, budget=None, state=None):
     if (not steps or not coupling or len(coupling)!=len(optics["layers"])
             or _finite(reference_K,"reference_K")<=0 or _finite(tolerance_K,"tolerance_K")<=0
             or type(max_iterations) is not int or max_iterations<1
@@ -88,13 +121,36 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
 
     history = []
     time = 0.
-    for step in steps:
+    start = used = 0
+    if state is not None:
+        start,time = state["step"],state["time_s"]
+        T = np.array(state["temperature_K"],float)
+
+    def page(**extra):
+        result = dict(source=optics["source"],steps=history,temperature_K=T.tolist(),
+                      absorbed_J=math.fsum(row["absorbed_W"]*steps[start+j]["dt_s"]
+                                           for j,row in enumerate(history)),**extra)
+        if budget is not None:
+            result.update(start=start,used=used)
+        return result
+
+    for index in range(start,len(steps)):
+        step = steps[index]
         dt = _finite(step["dt_s"],"dt_s")
         scale = _finite(step.get("power_factor",1.),"power_factor")
         if set(step)-{"dt_s","power_factor"} or scale<0 or not time<time+dt<math.inf:
             raise ValueError("give increasing times and nonnegative power factors")
         guess = T.copy()
-        for iteration in range(1,max_iterations+1):
+        first = 1
+        if state is not None:
+            first = state["iteration"]
+            guess = np.array(state["trial_K"],float)
+            state = None
+        for iteration in range(first,max_iterations+1):
+            if used==budget:
+                return page(pending=dict(step=index,time_s=time,iteration=iteration,
+                                         temperature_K=T.tolist(),trial_K=guess.tolist()))
+            used += 1
             layers = []
             for layer,link,i in zip(optics["layers"],coupling,ids):
                 delta = guess[i]-reference_K
@@ -155,7 +211,7 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                 break
             guess += relaxation*(updated-guess)
         else:
-            raise ValueError(f"unresolved optical heating in step {len(history)}, mismatch {error} K")
+            raise ValueError(f"unresolved optical heating in step {index}, mismatch {error} K")
         T = updated
         time += dt
         powers = {k:scale*wave[k] for k in ("incident_W","reflected_W","transmitted_W",
@@ -186,7 +242,4 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                     for a,m,i in zip(layers,laminate["layers"],ids)]
             row["film"] = film.solve(data,laminate["radius_m"])
         history.append(row)
-    return dict(source=optics["source"],steps=history,temperature_K=T.tolist(),
-                absorbed_J=math.fsum(row["absorbed_W"]*step["dt_s"]
-                                     for row,step in zip(history,steps)),
-                final_unit_response=wave)
+    return page(final_unit_response=wave)
