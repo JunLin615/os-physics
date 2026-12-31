@@ -27,7 +27,9 @@ def properties(pipe, *, cell_kg, pressure_Pa, gas_K, gas_R_J_kgK, gamma):
     """Frozen homogeneous mixture. Pressure is absolute. No bubble resonance."""
     volume = _volume(pipe)
     m = _mass(cell_kg, pipe["cells"])
-    if not (0 < pressure_Pa < np.inf and 0 < gas_K < np.inf
+    gas_K = np.asarray(gas_K, float)
+    if not (0 < pressure_Pa < np.inf and gas_K.shape in ((), (len(m),))
+            and np.all((0 < gas_K) & np.isfinite(gas_K))
             and 0 < gas_R_J_kgK < np.inf and 1 < gamma < np.inf):
         raise ValueError("invalid gas reference state")
     rho = pipe["density_kg_m3"]
@@ -72,7 +74,7 @@ def _advect(n, turnover):
 
 
 def history(*, pipe, commands, max_step_s, collision_m3_kg_s, separation_s_inv,
-            pressure_Pa, gas_K, gas_R_J_kgK, gamma, initial_kg=None):
+            pressure_Pa, gas_K, gas_R_J_kgK, gamma, initial_kg=None, exchange=None):
     """One record per prescribed stroke. Flow may reverse between strokes."""
     volume = _volume(pipe)
     n = pipe["cells"]
@@ -84,11 +86,23 @@ def history(*, pipe, commands, max_step_s, collision_m3_kg_s, separation_s_inv,
         raise ValueError("check step, collision coefficient and both separation rates")
     m = np.zeros((n, 2)) if initial_kg is None else _mass(initial_kg, n)
     gas = dict(pressure_Pa=pressure_Pa, gas_K=gas_K, gas_R_J_kgK=gas_R_J_kgK, gamma=gamma)
-    properties(pipe, cell_kg=m, **gas)
+    if np.ndim(gas_K):
+        raise ValueError("use a scalar reference gas temperature and optional exchange class_K")
+    if exchange is not None:
+        from ._coolant_exchange import Exchange
+        properties(pipe, cell_kg=np.zeros_like(m), **gas)
+        exchange = Exchange(pipe, volume, m, gas, **exchange)
+    else:
+        properties(pipe, cell_kg=m, **gas)
     limit = volume*pressure_Pa/(gas_R_J_kgK*gas_K)
     time = 0.
     for cmd in commands:
-        if set(cmd)-{"pickup_held_kg"} != {"duration_s", "flow_m3_s", "inlet_kg"}:
+        keys = set(cmd)-{"pickup_held_kg"}
+        if exchange is not None:
+            if "inlet_K" not in keys:
+                raise ValueError("thermal exchange requires inlet_K")
+            keys -= {"inlet_K", "inlet_class_K"}
+        if keys != {"duration_s", "flow_m3_s", "inlet_kg"}:
             raise ValueError("give duration_s, signed flow_m3_s and two inlet masses")
         held = cmd.get("pickup_held_kg", 0.)
         if not 0 <= held < np.inf:
@@ -97,7 +111,9 @@ def history(*, pipe, commands, max_step_s, collision_m3_kg_s, separation_s_inv,
         feed = _mass([cmd["inlet_kg"]], 1)[0]
         if not (0 < duration < np.inf and np.isfinite(q)) or (q == 0 and feed.any()):
             raise ValueError("check stroke duration and carrier flow for gas feed")
-        if feed.sum() >= abs(q)*duration*limit/volume and feed.any():
+        if exchange is not None:
+            exchange.start(cmd, feed, abs(q)*duration/volume)
+        elif feed.sum() >= abs(q)*duration*limit/volume and feed.any():
             raise ValueError("gas exhausts incoming stream")
         count = ceil(duration/max_step_s)
         dt = duration/count
@@ -109,12 +125,16 @@ def history(*, pipe, commands, max_step_s, collision_m3_kg_s, separation_s_inv,
         before = m.sum(axis=0)
         order = slice(None, None, -1 if q < 0 else 1)
         for _ in range(count):
+            if exchange is not None:
+                exchange.relax(m, dt/2)
             # Symmetric separation, binary merger, advection, merger, separation.
             for half in range(2):
                 if half and q:
                     y = expm_multiply(operator, np.vstack((feed/count, m[order], outlet)))
                     m[order] = y[1:-1]
                     outlet = y[-1]
+                    if exchange is not None:
+                        exchange.advect(operator, order, count)
                 for split in range(2):
                     if split:
                         ratio = collision_m3_kg_s*(dt/2)*m[:, 0]/volume
@@ -122,11 +142,20 @@ def history(*, pipe, commands, max_step_s, collision_m3_kg_s, separation_s_inv,
                         m[:, 0] -= transfer
                         m[:, 1] += transfer
                         merged += transfer
+                        if exchange is not None:
+                            exchange.merge(ratio/(1+ratio))
+                    if exchange is not None:
+                        exchange.remove(loss)
                     removed = m*loss
                     m -= removed
                     separated += removed
+            if exchange is not None:
+                exchange.relax(m, dt/2)
         time += duration
         mixture = dict(gas, cell_kg=m.tolist())
+        extra = {}
+        if exchange is not None:
+            mixture["gas_K"], extra["exchange"] = exchange.report(m)
         delta = m.sum(axis=0)-before + outlet+separated.sum(axis=0)-feed
         converted = fsum(merged)
         yield dict(time_s=time, pickup_held_kg=held, substeps=count, inlet_kg=feed.tolist(),
@@ -134,7 +163,7 @@ def history(*, pipe, commands, max_step_s, collision_m3_kg_s, separation_s_inv,
                    separated_kg=separated.tolist(), coalesced_kg=merged.tolist(),
                    mass_error_kg=fsum(delta),
                    class_error_kg=(delta+[converted,-converted]).tolist(),
-                   mixture=mixture, **properties(pipe, **mixture))
+                   mixture=mixture, **extra, **properties(pipe, **mixture))
 
 
 if __name__ == "__main__":

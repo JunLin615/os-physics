@@ -60,3 +60,45 @@ reversal. No measurements. Retain [the mixing miss](https://github.com/JunLin615
 合成三罐泵送和停泵惯行各 4 毫秒。上列独立连续积分泵功、三个步长的终流量
 最大误差和中格泵功、轴功均为数值结果。另核整体能量、静止与反向，保留
 原混合误差，无实测。
+
+## Unequal bubble and liquid temperatures / 气液异温
+
+~~~sh
+python -c 'from test_coolant_exchange import hot; import json; print(json.dumps(hot()))' > hot.json
+python -m os_physics.coolant_bubbles hot.json > hot.jsonl
+python -m unittest test_coolant_exchange test_coolant_bubbles test_coolant_transport test_coolant_mean
+~~~
+
+For an independent isobaric coolant_bubbles run, add exchange with liquid_K
+per cell, scalar liquid_cp_J_kgK and relaxation_s_inv for fine and coarse
+gas. Optional class_K pairs per cell override initial gas_K. Every stroke
+requires inlet_K and accepts inlet_class_K (pair defaulting to inlet_K).
+Restart with cell_kg as initial_kg and both returned exchange temperature
+arrays. Empty classes show the local carrier temperature.
+
+独立定压管段给 exchange，填各格液温、统一载液比热和细粗两类气泡的
+弛豫率。可按格给两类气温覆盖初始气温。各段给入口液温，可另给两类
+入口气温，默认同液温。续算需上段各格气体质量、液温与两类气温。
+空类显示当地液温。
+
+Each class relaxes toward the shared carrier with equal and opposite
+heat returned to it. Solve both temperature differences by matrix
+exponential at fixed mass on either side of each transport step. Use
+ideal gas cp = γR/(γ−1) and full-cell carrier capacity in the dilute
+limit. Coalescence transfers fine enthalpy to coarse. Read exchange
+change_J, inlet_J and outlet_J in fine, coarse, liquid order. separated_J
+is exported and heat_to_gas_J is internal. mixture.gas_K is mass-weighted
+per cell for frozen acoustic use. This mode excludes pressure work,
+tank coupling, walls and phase change. Refine max_step_s for splitting.
+
+固定质量下用矩阵指数同时解两类温差，每步输运前后各换热半步，气液
+换热相反。采用理想气体定压比热与稀相极限整格载液热容。并泡将细类焓
+转入粗类。储焓变化和进出口按细、粗、液排列，分离焓流出，气液换热
+内转。各格质量加权气温供冻结声学读回。不含变压功、罐网联算、壁面和
+相变，需缩步检查分裂误差。
+
+Synthetic forward and reverse strokes give first-cell final gas and liquid
+309.62905 and 304.12765 K. Both enthalpy residuals are below 1 nJ on this
+run. An independent closed-cell exponential checks thermal decay.
+合成正反流终态首格气液温度见上，两段焓残差均低于 1 纳焦，另核封闭格
+解析温降，无实测。
