@@ -336,37 +336,9 @@ def _positive_projection(mass, rhs, nodes, moments):
     return solution
 
 
-def transfer_cells(source, target, *, location, coverage_rtol=1e-8, nodal=False, nonnegative=None):
-    """Integrate source P0/P1 fields over arbitrary straight target tetrahedra."""
+def _integrals(src, left, data, location, candidates, covered, dst, right, rhs=None):
     from .voxel import _integrate
-    from ._remap import _cells
-
-    mesh = source["mesh"]
-    if not mesh["frame"] or mesh["frame"] != target["frame"]:
-        raise ValueError("use a common mesh frame")
-    if location not in ("nodes", "cells") or not 0 <= coverage_rtol < 1:
-        raise ValueError("use nodes or cells and coverage_rtol in [0,1)")
-    for obj in (mesh, target):
-        register(obj, obj)
-    src, left, dv = _cells(mesh)
-    dst, right, volume = _cells(target)
-    if min(dv.min(), volume.min()) <= 0:
-        raise ValueError("degenerate tetrahedron")
-    values = np.asarray(source["values"])
-    count = len(src) if location == "cells" else len(mesh["nodes_m"])
-    if (values.dtype.kind not in "iuf" or not values.size or len(values.shape) < 1
-            or len(values) != count or not np.isfinite(values).all()):
-        raise ValueError("one finite scalar or array per source entity")
-    if nonnegative is not None and (not nodal or nonnegative not in ("total", "moments")
-                                    or np.any(values < 0)):
-        raise ValueError("use nonnegative sources and total or moments with nodal projection")
-    data = values.astype(float).reshape(count, -1)
-    means = data if location == "cells" else data[src].mean(axis=1)
-    lo, hi = left.min(axis=1), left.max(axis=1)
-    candidates = _box_index(lo, hi)
-    if nodal:
-        rhs = np.zeros((len(target["nodes_m"]), data.shape[1]))
-    covered = np.zeros(len(src))
+    nodal = rhs is not None
     mapped = np.zeros((len(dst), data.shape[1]))
     received = np.zeros(len(dst))
     for j, tet in enumerate(right):
@@ -399,6 +371,103 @@ def transfer_cells(source, target, *, location, coverage_rtol=1e-8, nodal=False,
             else:
                 mapped[j] += weight*data[i]
 
+    return mapped, received
+
+
+def transfer_to_store(source, target, directory, *, nodes, cells, location, provenance,
+                      revision, block_rows=65536, coverage_rtol=1e-8):
+    """Transfer an in-memory source to stored target cells in bounded target blocks."""
+    from ._remap import _cells
+    info = catalog(target)
+    mesh = source["mesh"]
+    if not mesh["frame"] or mesh["frame"] != info["frame"]:
+        raise ValueError("use a common mesh frame")
+    if location not in ("nodes", "cells") or not 0 <= coverage_rtol < 1:
+        raise ValueError("use nodes or cells and coverage_rtol in [0,1)")
+    register(mesh, mesh)
+    src, left, dv = _cells(mesh)
+    if np.any(dv <= 0):
+        raise ValueError("degenerate source tetrahedron")
+    xyz, tetra = array(target, nodes), array(target, cells)
+    if (info["fields"][nodes]["unit"] != "m" or xyz.shape[1:] != (3,)
+            or info["fields"][cells]["unit"] != "index" or tetra.dtype.kind != "i"
+            or tetra.shape[1:] != (4,)):
+        raise ValueError("give stored xyz in m and tetrahedral indices")
+    values = np.asarray(source["values"])
+    count = len(src) if location == "cells" else len(mesh["nodes_m"])
+    if (values.dtype.kind not in "iuf" or not values.size or values.ndim < 1
+            or len(values) != count or not np.isfinite(values).all()):
+        raise ValueError("one finite scalar or array per source entity")
+    data = values.astype(float).reshape(count, -1)
+    candidates = _box_index(left.min(axis=1), left.max(axis=1))
+    covered = np.zeros(len(src))
+    sent = np.zeros(data.shape[1])
+    shape = (len(tetra), *values.shape[1:])
+    fields = dict(x=dict(path=nodes, unit="m", dtype="float64", shape=xyz.shape),
+                  t=dict(path=cells, unit="index", dtype="int64", shape=tetra.shape),
+                  mean=dict(path=source["name"], unit=source["unit"], dtype="float64", shape=shape))
+
+    def generate():
+        for i, x in blocks(target, nodes, block_rows=block_rows):
+            yield "x", i, x
+        for i, dst in blocks(target, cells, block_rows=block_rows):
+            if dst.min() < 0 or dst.max() >= len(xyz):
+                raise ValueError(f"invalid connectivity near cell {i}")
+            right = xyz[dst].astype(float)
+            volume = np.abs(np.linalg.det(right[:, 1:]-right[:, :1]))/6
+            if not np.isfinite(volume).all() or min(volume) <= 0:
+                raise ValueError(f"degenerate target tetrahedron near cell {i}")
+            mapped, received = _integrals(src, left, data, location, candidates, covered, dst, right)
+            bad = np.flatnonzero(abs(received/volume-1) > coverage_rtol)
+            if bad.size:
+                raise ValueError(f"require full coverage at target cell {i+bad[0]}")
+            sent[:] += mapped.sum(axis=0)
+            yield "t", i, dst
+            yield "mean", i, (mapped/volume[:, None]).reshape(len(dst), *shape[1:])
+        if max(covered/dv) > 1+coverage_rtol:
+            raise ValueError("excess coverage across target blocks")
+
+    manifest = write_blocks(directory, fields, generate(), frame=mesh["frame"],
+                            source=provenance, revision=revision)
+    means = data if location == "cells" else data[src].mean(axis=1)
+    return dict(manifest=manifest, target_source=info["source"], target_revision=info["revision"],
+                source_integral=(dv @ means).reshape(shape[1:]).tolist(),
+                overlap_integral=sent.reshape(shape[1:]).tolist(),
+                incomplete_source=np.flatnonzero(abs(covered/dv-1) > coverage_rtol).tolist())
+
+
+def transfer_cells(source, target, *, location, coverage_rtol=1e-8, nodal=False, nonnegative=None):
+    """Integrate source P0/P1 fields over arbitrary straight target tetrahedra."""
+    from ._remap import _cells
+
+    mesh = source["mesh"]
+    if not mesh["frame"] or mesh["frame"] != target["frame"]:
+        raise ValueError("use a common mesh frame")
+    if location not in ("nodes", "cells") or not 0 <= coverage_rtol < 1:
+        raise ValueError("use nodes or cells and coverage_rtol in [0,1)")
+    for obj in (mesh, target):
+        register(obj, obj)
+    src, left, dv = _cells(mesh)
+    dst, right, volume = _cells(target)
+    if min(dv.min(), volume.min()) <= 0:
+        raise ValueError("degenerate tetrahedron")
+    values = np.asarray(source["values"])
+    count = len(src) if location == "cells" else len(mesh["nodes_m"])
+    if (values.dtype.kind not in "iuf" or not values.size or len(values.shape) < 1
+            or len(values) != count or not np.isfinite(values).all()):
+        raise ValueError("one finite scalar or array per source entity")
+    if nonnegative is not None and (not nodal or nonnegative not in ("total", "moments")
+                                    or np.any(values < 0)):
+        raise ValueError("use nonnegative sources and total or moments with nodal projection")
+    data = values.astype(float).reshape(count, -1)
+    means = data if location == "cells" else data[src].mean(axis=1)
+    lo, hi = left.min(axis=1), left.max(axis=1)
+    candidates = _box_index(lo, hi)
+    if nodal:
+        rhs = np.zeros((len(target["nodes_m"]), data.shape[1]))
+    covered = np.zeros(len(src))
+    mapped, received = _integrals(src, left, data, location, candidates, covered,
+                                  dst, right, rhs if nodal else None)
     outgoing, incoming = covered/dv, received/volume
     if max(outgoing.max(), incoming.max()) > 1+coverage_rtol:
         raise ValueError("excess coverage, check overlapping cells or geometry scale")
