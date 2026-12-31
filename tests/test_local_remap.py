@@ -65,3 +65,31 @@ class Local(unittest.TestCase):
         np.testing.assert_allclose(r["transfer"]["hot"]["initial_K"], h[-1]["temperature_K"][:8])
         for row in r["transfer"].values():
             self.assertAlmostEqual(row["before_J"], sum(row["assembled_J"])+row["tie_after_J"])
+
+    def test_transport(self):
+        from os_physics._remap import restore
+        state = dict(frame="base", sample_m=[[0,0,0],[1,0,0]], patch_index=[0,0],
+                     normal=[[0,0,1]]*2, anchor_m=[[1,0,0],[3,0,0]], cumulative_J=[4],
+                     weight_m2=[.25,.75], pressure_Pa=[10,30], shear_Pa=[[2,0,0],[-6,0,0]])
+        args = ("base", np.array([[.1,0,0],[.9,0,0],[1,0,0]]), np.zeros(3,int),
+                np.array([[0,0,1]]*3))
+        anchors, work, report = restore(state, *args, np.array([.5,.25,.25]))
+        np.testing.assert_allclose(anchors[:,0], [2,3,3])
+        np.testing.assert_allclose(report["pressure_Pa"], [20,30,30])
+        self.assertEqual(work.tolist(), [4])
+        for key in ("before_N","after_N"):
+            np.testing.assert_allclose(report["pairs"][0][key], [-4,0,25])
+        with self.assertRaisesRegex(ValueError, "equal pair area"):
+            restore(state, *args, np.ones(3))
+
+    def test_rebalanced(self):
+        a = bench.example(False)["assembly"]
+        a["thermal"]["times_s"] = [0,1,3]
+        a["stages"] = a["stages"][:2]
+        r = remesh.solve(a, deepcopy(a), transfer="transport", solve_fields=True)
+        rebuilt = r["fields"]["rebuilt"]["result"]
+        pair = rebuilt["contact_transfer"]["pairs"][0]
+        np.testing.assert_allclose(pair["before_N"], pair["after_N"], atol=1e-12)
+        expected = r["fields"]["reference"]["result"]["history"][-1]
+        np.testing.assert_allclose(pair["after_N"], expected["resultants"][0]["force_N"], atol=1e-12)
+        np.testing.assert_allclose(rebuilt["contact_transfer"]["anchor_m"], expected["anchor_m"])

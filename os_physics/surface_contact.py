@@ -813,7 +813,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         if checkpoint is not None or rail is not None or slip_rule != "endpoint" or slip_substeps != 1:
             raise ValueError("use endpoint fixed pairs for contact_state")
         anchors, cumulative, timing["contact_transfer"] = restore(
-            contact_state, structure["frame"], positions, index, normals)
+            contact_state, structure["frame"], positions, index, normals, area)
     if checkpoint is not None:
         from .contact_history import _checkpoint
         if (len(patches) != 1 or patches[0].get("interior_level") is None

@@ -5405,3 +5405,34 @@ continue 用原末温和接触历史重启，重建时钟从零计。无定温�
 以保留原面积均温，再合并节点能量反解温度。总量含对应半杆，单元与半杆间
 可再分配，另列 tie_before_J 和 tie_after_J。摩擦锚点按同一对内最近样点
 搬移，保留每对累计功，在新网格重平衡，检查距离与力变化，不保证局部牵引守恒。
+
+### Pair force on a new mesh / 新网格接触合力
+
+```python
+from copy import deepcopy
+from os_physics import posts, remesh
+a = posts.lift_off()["assembly"]
+r = remesh.solve(a, deepcopy(a), transfer="transport", solve_fields=True)
+b = r["fields"]["rebuilt"]["result"]
+print(b["contact_transfer"]["pairs"], b["history"][0]["resultants"][1]["force_N"])
+```
+
+Use transport in place of continue for equal-area planar pairs with
+unchanged laws. Target quadrature points in solver order take the
+nearest remaining source areas until filled. Apply the same convex
+weights to friction anchors, pressures and shears, preserving integrated
+traction per pair to roundoff for equal areas. For a common tangential
+stiffness, averaging anchors also averages the sum of tangential motion
+and elastic shear divided by stiffness. Only that history and cumulative
+work enter the next equilibrium. The normal law recomputes pressure
+from the new gap. Compare before_N and after_N with the first rebuilt
+resultants. Moments use the assembly origin. Inspect max_distance_m
+and moment changes. This order-dependent assignment need not preserve
+local peaks, moments or force after re-equilibration.
+
+等面积平面接触对可用 transport。按新积分点顺序逐个取最近尚未用完的
+原面积，同权平均摩擦锚点、压力与切应力，核对每对合力。以 0.25 和
+0.75 平方米、压力 10 和 30 Pa 为例，转为 0.5、0.25、0.25 平方米后
+压力分别为 20、30、30 Pa，法向合力仍为 25 N。新步仅继承锚点和累计功，
+按间隙重求法向力。检查最远搬移距离、相对装配原点的力矩与重平衡后合力。
+分配依赖顺序，不保证局部峰值、力矩或重平衡后合力不变。
