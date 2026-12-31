@@ -27,9 +27,10 @@ def from_mount(mount, stage):
     for i, material in enumerate(s["materials"]):
         for name in ("capacity_J_m3K", "conductivity_W_mK"):
             material[name] = thermal[name][i]
-    ties = case.get("ties", [])
-    if any("radial" in tie or "core_initial_K" in tie for tie in ties):
-        raise ValueError("shaft guides and core temperatures unsupported in linearized pulse")
+    ties = deepcopy(case.get("ties", []))
+    for i, tie in enumerate(ties):
+        if "core_initial_K" in tie:
+            tie["core_initial_K"] = row["structure"]["ties"][i]["core_K"]
     preload = dict(
         stage=stage,
         time_s=row["time_s"],
@@ -86,6 +87,8 @@ def tangent(p, s, x, T, T0, reference, sparse=False):
     u0 = np.asarray(p["displacement_m"])
     extension = ties.B @ u0.ravel() + ties.shortening
     active = p.get("_active_axial", False)
+    if not active and (ties.guides or ties.cores):
+        raise ValueError("radial guides and core temperatures require stops=dict(preload_faces=True)")
     if not active and np.any(extension == 0):
         raise ValueError("cannot linearize zero extension tie")
     # Active ties retain thermal and inertial operators only. Axial

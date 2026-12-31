@@ -1,0 +1,143 @@
+"""Mortar quadrature in current bisector planes, with first-material memory."""
+
+import numpy as np
+from scipy.sparse import csr_matrix, eye, kron
+
+from ._pulse_active import Search
+from .overlap import TRIANGLE_RULE, _clip, _shape
+
+
+def _unit(v):
+    norm = np.linalg.norm(v)
+    if not norm > 0:
+        raise ValueError("degenerate pulse contact face")
+    return v/norm
+
+
+def _normal(x):
+    a, b, c = x
+    return _unit(np.cross(b-a, c-a))
+
+
+def _pieces(x, patches, normals):
+    for i, patch in enumerate(patches):
+        for j, left in enumerate(patch["faces"]):
+            a = x[left]
+            na = _normal(a)
+            if na @ normals[i] < 0:
+                na = -na
+            for k, right in enumerate(patch["other"]):
+                b = x[right]
+                nb = _normal(b)
+                if nb @ normals[i] < 0:
+                    nb = -nb
+                if na @ nb <= 0 or min(na @ normals[i], nb @ normals[i]) <= 0:
+                    raise ValueError("use mildly deformed, single-valued patch surfaces")
+                n = _unit(na+nb)
+                v = _unit(np.cross(n, a[1]-a[0]))
+                axes = np.column_stack((np.cross(v,n), v))
+                A, B = (a-a[0]) @ axes, (b-a[0]) @ axes
+                for area, triangle in _clip(A, B):
+                    L = _shape(A, np.linalg.inv(A[1:]-A[0]), triangle)
+                    R = _shape(B, np.linalg.inv(B[1:]-B[0]), triangle)
+                    yield i, j, k, n, area, L, R
+
+
+class Area(Search):
+    """Renew both traces after each accepted step. No extension beyond old coverage."""
+
+    def __init__(self, faces, patches, x):
+        super().__init__(faces, patches, x)
+        self.reference += .5*(faces.area/faces.params[1]) @ (faces.q0**2).sum(axis=1)
+        self.law, self.normals = [], []
+        for i, patch in enumerate(patches):
+            ids = np.flatnonzero(faces.index == i)
+            if not len(ids) or "seat_z_m" in patch:
+                raise ValueError("area search needs initial overlap and planar patches")
+            n = faces.normal[ids[0]]
+            nodes = x[np.unique(patch["faces"]+patch["other"])]
+            if (np.linalg.norm(faces.normal[ids]-n, axis=1).max() > 1e-10
+                    or np.max(abs((nodes-nodes[0]) @ n)) > 1e-10):
+                raise ValueError("use one initially planar interface per area patch")
+            self.normals.append(n)
+            self.law.append(faces.params[:, ids[0]])
+        self.law = np.array(self.law).T
+        predicted = faces.params[3]-faces.params[4]/faces.params[0] - faces.B @ faces.offset
+        if not np.allclose(predicted, faces.gap, atol=1e-12, rtol=1e-10):
+            raise ValueError("area search needs geometric gaps without extra wear offsets")
+        self.previous = {}
+        for i, j, k, n, area, L, R in _pieces(x, patches, self.normals):
+            self.previous.setdefault((i,j), []).append(L[:,1:])
+        faces.q = faces.q0
+        self.old_positions = faces.pos
+
+    def map(self, faces, u):
+        reference = self.x+faces.offset.reshape(self.x.shape)
+        current = reference+u.reshape(self.x.shape)
+        indices, source, target, normal, areas, columns, weights, shear = ([] for _ in range(8))
+        next_regions = {}
+        added = 0.
+        for i, j, k, n, area, L, R in _pieces(current, self.patches, self.normals):
+            patch = self.patches[i]
+            left, right = patch["faces"][j], patch["other"][k]
+            triangle = L[:,1:]
+            next_regions.setdefault((i,j), []).append(triangle)
+            old = self.previous.get((i,j), [])
+            reference_area = .5*abs(np.linalg.det(L))
+            covered = sum(size for previous in old for size, _ in _clip(triangle, previous))
+            if reference_area:
+                added += area*max(0., 1-covered/reference_area)
+            for l, r in zip(TRIANGLE_RULE @ L, TRIANGLE_RULE @ R):
+                indices.append(i)
+                source.append(j)
+                target.append(k)
+                normal.append(n)
+                areas.append(area/3)
+                columns.extend([*left, *right])
+                weights.extend([*l, *-r])
+                q = np.zeros(3)
+                for previous in old:
+                    edge = previous[1:]-previous[0]
+                    if np.linalg.det(edge) == 0:
+                        continue
+                    coord = _shape(previous, np.linalg.inv(edge), l[None,1:])
+                    if coord.min() >= -1e-12:
+                        ids = np.flatnonzero(faces.index == i)
+                        distance = np.linalg.norm(self.old_positions[ids]-l @ self.x[left], axis=1)
+                        nearest = ids[distance.argmin()]
+                        # Minimum rotation that transports a tangent vector.
+                        a = faces.normal[nearest]
+                        q = faces.q[nearest]
+                        q = q-(q @ n)*(a+n)/(1+a @ n)
+                        break
+                shear.append(q)
+        count = len(indices)
+        faces.index = np.asarray(indices, int)
+        faces.normal = np.asarray(normal).reshape(-1,3)
+        faces.area = np.asarray(areas)
+        faces.params = self.law[:,faces.index]
+        faces.G = csr_matrix((weights, columns, 6*np.arange(count+1)), shape=(count,len(current)))
+        faces.jump = kron(faces.G, eye(3), format="csr")
+        trace = csr_matrix((-faces.normal.ravel(), np.arange(3*count), 3*np.arange(count+1)),
+                           shape=(count,3*count))
+        faces.B = trace @ faces.jump
+        faces.k = faces.params[0]*faces.area
+        faces.gap = faces.params[3]-faces.params[4]/faces.params[0]+(
+            (faces.G @ reference)*faces.normal).sum(axis=1)
+        faces.local = faces.params.copy()
+        faces.local[3], faces.local[4] = faces.gap, 0.
+        faces.q = np.asarray(shear).reshape(-1,3)
+        faces.q0 = np.zeros_like(faces.q)
+        faces.p0 = np.zeros(count)
+        left = faces.G.maximum(0.)
+        right = (-faces.G).maximum(0.)
+        self.positions = left @ current
+        self.old_positions = left @ self.x
+        self.target = target
+        faces.pos = self.positions
+        self.previous = next_regions
+        self.geometry = dict(source=source, target=target, area_m2=areas,
+                             projected_m2=float(sum(areas)), entered_m2=float(added),
+                             normal=faces.normal.tolist(), source_reference_m=self.old_positions.tolist(),
+                             target_reference_m=(right @ self.x).tolist(),
+                             target_m=(right @ current).tolist(), patch=indices)

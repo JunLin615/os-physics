@@ -73,6 +73,8 @@ class Faces:
             extra["axial"] = self.axial.report(u)
         if self.search:
             extra.update(target=self.search.target, source_m=self.search.positions.tolist())
+            if hasattr(self.search, "geometry"):
+                extra["geometry"] = self.search.geometry
         return dict(**extra, gap_m=gap.tolist(), pressure_Pa=p.tolist(), force_N=(p*self.area).tolist(),
                     conductance_W_K=h.tolist(), shear_Pa=q.tolist(), energy_J=self.energy(u, q))
 
@@ -112,7 +114,10 @@ class Faces:
         switch = np.flatnonzero(gap_margin <= 0).tolist()
         slide = np.flatnonzero(friction & (margin <= 0)).tolist()
         self.ties.set_shortening(self.tightening)
-        self.ties.expand(T, reference)
+        if self.axial:
+            self.axial.update(T, reference)
+        else:
+            self.ties.expand(T, reference)
         extension = self.ties.B @ (self.offset + u) + self.ties.shortening
         reserve = abs(extension) - abs(self.ties.B @ a.ravel())
         ties = np.flatnonzero(reserve <= 0).tolist()
@@ -122,10 +127,15 @@ class Faces:
             margin_support = abs(supports.depth(u))-abs(supports.B @ a.ravel())
             extra.update(support_margin_m=margin_support.tolist(),
                          support_switch=np.flatnonzero(margin_support <= 0).tolist())
+            if self.ties.guides:
+                margins = [abs(g.report(self.offset+u)["margin_m"])-np.linalg.norm(g.G @ a.ravel())
+                           for g in self.ties.guides.values()]
+                extra.update(guide_margin_m=np.asarray(margins).tolist(),
+                             guide_switch=[i for i, v in zip(self.ties.guides, margins) if v <= 0])
         return dict(**extra, tie_margin_m=reserve.tolist(), tie_switch=ties, gap_margin_m=gap_margin.tolist(), contact_switch=switch,
                     friction_samples=np.flatnonzero(friction).tolist(),
                     friction_margin_Pa=margin[friction].tolist(), friction_limit=slide,
-                    within=not (switch or slide or ties or extra.get("support_switch")))
+                    within=not (switch or slide or ties or extra.get("support_switch") or extra.get("guide_switch")))
 
     def equilibrium(self, K, target, free, u):
         """One quasi-static increment from accepted anchors, with frozen heat."""
@@ -184,16 +194,18 @@ class Faces:
             force = dt/2*self.reaction(mean, q)
             if self.axial:
                 reaction, derivative, active, loads = self.axial.interval(u, end)
-                force += dt/2*reaction
+                radial, base = self.axial.guide_interval(u, end, A, dt**2/2)
+                force += dt/2*(reaction+radial)
             residual = rhs - A @ mid + force
             scale = np.linalg.norm(rhs[free]) + np.linalg.norm(force[free])
             if np.linalg.norm(residual[free]) <= 1e-10*scale:
                 break
             slope = .5*np.where(hit, np.where(start>0, f*f, 1-f*f), closed)
             jac += (kn*(slope-(gap<0)))[:, None, None]*nn
-            base = A
-            if self.axial:
-                base = self.axial.supports.add(A, self.axial.B, (dt**2/2)*derivative)
+            if not self.axial:
+                base = A
+            else:
+                base = self.axial.supports.add(base, self.axial.B, (dt**2/2)*derivative)
             tangent = self.add_blocks(base, (dt**2/2)*jac)[grid]
             solve = spsolve if issparse(A) else np.linalg.solve
             mid[free] += solve(tangent, residual[free])
