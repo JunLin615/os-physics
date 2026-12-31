@@ -4625,6 +4625,20 @@ dashpot_loss_J 按输入顺序逐步及累计给出。heat_fractions 默认均�
 含外热、摩擦和质量阻尼后储热 57.524 µJ。测试另将斜向元件替换为按
 面速度重建的等效载荷，逐步复核位移及接触状态。
 
+Transient dashpots additionally accept quadratic_N_s2_m2 = q ≥ 0.
+With c = damping_N_s_m (zero allowed for q > 0), the force on a is
+−(c + q |v|) v and the resistance tangent is c + 2 q |v|. For heat,
+evaluate (c + q |u|) u² Δt using mean endpoint speed u and the implicit
+linear coefficient. This midpoint estimate can miss reversals within
+a step. Refine time independently of the thermal balance. With c = 0,
+q = 20 N s²/m², a prescribed 0.6 m/s gives −7.2 N.
+
+瞬态阻尼器另可给非负 quadratic_N_s2_m2 = q。q 正时线性系数 c 可为零。
+a 面受力 −(c + q |v|) v，阻力切线 c + 2 q |v|。热源按两端有符号
+速度均值 u 与隐式线性系数算 (c + q |u|) u² Δt。步内反向可能漏算，
+即使热账闭合也需加密时间步。取 c = 0、q = 20 N s²/m²，给定
+0.6 m/s 得 −7.2 N。
+
 ### Local harmonic damping and moving supports / 频域局部阻尼与运动支点
 
 ```sh
