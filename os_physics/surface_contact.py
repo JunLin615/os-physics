@@ -274,7 +274,7 @@ def _front_exchange(patches, index, area, signed, params):
 
 
 def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_K,
-             times_s=None, initial_K=None, capacity_J_m3K=None, *, links=None):
+             times_s=None, initial_K=None, capacity_J_m3K=None, *, links=None, baths=()):
     k = _array(conductivity_W_mK, (len(structure["materials"]),), "conductivity_W_mK")
     if np.any(k <= 0) or reference_K <= 0 or "delta_K" in structure:
         raise ValueError("need positive k, reference_K and no prescribed delta_K")
@@ -285,6 +285,28 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
     if links is not None and links.thermal:
         H = H+links.conduction(len(x))
     T, free = assembly._boundary(len(x), fixed_K)
+    # Integrate the Robin law with the consistent P1 surface mass.
+    reservoirs = []
+    if baths:
+        from collections import Counter
+        boundary = Counter(tuple(sorted(f)) for tet in structure["tetrahedra"]
+                           for f in combinations(tet, 3))
+        for spec in baths:
+            faces = spec["faces"]
+            h, ambient = spec["conductance_W_m2K"], spec["temperature_K"]
+            if (not faces or any(type(v) not in (int, float) or not 0 < v < np.inf
+                                 for v in (h, ambient))):
+                raise ValueError("give positive finite bath temperature and conductance")
+            for face in faces:
+                if any(type(i) is not int for i in face) or boundary.pop(tuple(sorted(face)), 0) != 1:
+                    raise ValueError("use each exterior bath face once")
+            a, b, c = x[faces].transpose(1, 0, 2)
+            area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+            blocks = h*area[:, None, None]*(1+np.eye(3))/12
+            R = _sparse.matrix(np.asarray(faces), blocks, len(x))
+            reservoirs.append((R, ambient))
+            H = H+R
+    supply_W = sum((R @ np.full(len(x), t) for R, t in reservoirs), 0.)
     baseline = _array(nodal_power_W, T.shape, "nodal_power_W")
 
     initial = np.full(len(x), reference_K, float)
@@ -302,17 +324,22 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         temp = T.copy() if dt is None else previous.copy()
         if free.any():
             direct = _sparse.factor(A[free][:, free] + diags(storage[free]), "check thermal paths to baths or fixed_K")
-            temp[free] += direct((q + G.T @ (supply-prior_flow) - A @ temp)[free])
+            temp[free] += direct((q + supply_W + G.T @ (supply-prior_flow) - A @ temp)[free])
         if not np.isfinite(temp).all() or np.any(temp <= 0):
             raise ValueError("check mesh, heat sources and temperature range")
         jump = G @ temp - baths
         flow = (conductance*jump if exchange is None else exchange @ jump) + prior_flow
         rate = storage*(temp-previous)
-        sink = q - H @ temp - G.T @ flow - rate
+        sink = q + supply_W - H @ temp - G.T @ flow - rate
         rejection = flow[baths > 0].sum() + sink[~free].sum()
+        if reservoirs:
+            losses = [float((R @ (temp-t)).sum()) for R, t in reservoirs]
+            rejection += sum(losses)
         net = rejection + rate.sum() - q.sum()
         energy = {} if dt is None else dict(input_J=float(dt*q.sum()), rejected_J=float(dt*rejection),
                                             stored_J=float(dt*rate.sum()), imbalance_J=float(-dt*net))
+        if reservoirs:
+            energy["bath_out_W"] = losses
         return temp, dict(input_W=float(q.sum()), temperature_K=temp.tolist(), heat_out_W=flow.tolist(),
                           sink_W=np.where(free, 0., sink).tolist(), balance_W=float(net),
                           residual_W=float(np.max(np.abs(sink[free]), initial=0.)), **energy)

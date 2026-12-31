@@ -345,7 +345,7 @@ def _observations(near, far, opaque=None, **calibration):
     return output
 
 
-def _summary(samples, *, target_rad=(0., 0.), limit_rad=None, dwell_s=0.):
+def _summary(samples, *, target_rad=(0., 0.), limit_rad=None, dwell_s=0., phases=None):
     target = np.asarray(target_rad, float)
     if target.shape != (2,) or not np.isfinite(target).all():
         raise ValueError("provide two finite target_rad components")
@@ -379,7 +379,31 @@ def _summary(samples, *, target_rad=(0., 0.), limit_rad=None, dwell_s=0.):
                 start = t
     end = rows[-1]["time_s"]
     settled = start if start is not None and end-start >= dwell_s else None
-    return dict(target_rad=target.tolist(), limit_rad=limit_rad, dwell_s=dwell_s,
+    extra = {}
+    if phases is not None:
+        if not isinstance(phases, dict) or not phases:
+            raise ValueError("give named settling phases")
+        extra["phases"] = {}
+        times = {row["time_s"]: row for row in rows}
+        for name, spec in phases.items():
+            if (not isinstance(spec, dict) or set(spec) != {"start_s", "end_s", "reference_s"}
+                    or any(type(t) not in (float, int) or t not in times for t in spec.values())
+                    or spec["start_s"] >= spec["end_s"] or limit_rad is None):
+                raise ValueError("give sampled start_s < end_s, reference_s and a limit_rad")
+            a, b = spec["start_s"], spec["end_s"]
+            ref = times[spec["reference_s"]]["reading_rad"]
+            if ref is None:
+                extra["phases"][name] = dict(**spec, status="missing_reference",
+                                              settled_sample_s=None, elapsed_s=None,
+                                              sampled_peak_s=None, sampled_peak_rad=None)
+                continue
+            phase = _summary([dict(row) for row in rows if a <= row["time_s"] <= b],
+                             target_rad=ref, limit_rad=limit_rad, dwell_s=dwell_s)
+            onset = phase["settled_sample_s"]
+            phase.update(**spec, status="unresolved" if onset is None else "settled",
+                         elapsed_s=None if onset is None else onset-a)
+            extra["phases"][name] = phase
+    return dict(**extra, target_rad=target.tolist(), limit_rad=limit_rad, dwell_s=dwell_s,
                 detected_count=len(rows)-len(missed), missed_indices=missed,
                 outside_indices=outside, sampled_peak_rad=peak, sampled_peak_s=peak_time,
                 settled_sample_s=settled, end_s=end)

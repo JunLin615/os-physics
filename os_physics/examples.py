@@ -44,6 +44,7 @@ def _entries():
         yield "analysis/"+name, studies/(name+".json"), "analysis", analysis
     yield "workflow/assembly", studies/"assembly_workflow.json", "workflow", None
     yield "workflow/assembly_audit", studies/"assembly_audit.json", "workflow", None
+    yield "workflow/bench_cycle", studies/"post_mount.json", "workflow", None
     yield "workflow/post_mount", studies/"post_mount.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
@@ -77,10 +78,65 @@ def catalog():
     return result
 
 
+def _cycle(job):
+    design = job["inputs"]["design"]
+    assembly = design["inputs"]["assembly"]
+    for case in (job, design):
+        case["source"] = "Synthetic bench monitor under gravity, warm-up and recovery"
+    for body in assembly["bodies"].values():
+        del body["fixed_K"]
+    for field in ("vibration", "beams", "retrace"):
+        del assembly[field]
+    assembly["relaxation"] = 1.0
+    assembly["gravity_m_s2"] = [0, 0, -9.81]
+    assembly["baths"] = [dict(face=[name, "foot"], temperature_K=300, conductance_W_m2K=2000)
+                         for name in assembly["bodies"]]
+    # Start with an isothermal seating step before turning on the heater.
+    clock = [0, 1, 3, 6, 11, 21, 41, 81, 121, 201, 301, 303, 306, 311, 321, 341, 381, 421, 501, 601]
+    assembly["thermal"]["times_s"] = clock
+    assembly["stages"] = [
+        dict(shortening_m=[5.5e-6], heaters=[dict(face=["hot", "mount"],
+                                                 power_W=0.1 if 1 < t <= 301 else 0)])
+        for t in clock[1:]]
+    detector = design["steps"][1]
+    sensor = detector["case"]
+    del sensor["exposures"]
+    sensor["source"] = "Synthetic passive spot fixed in the stationary bench frame"
+    sensor["criteria"] = dict(limit_rad=1e-6, dwell_s=40, phases=dict(
+        warm=dict(start_s=1, end_s=301, reference_s=301),
+        cool=dict(start_s=301, end_s=601, reference_s=1)))
+    detector["bind"] = {k: v.replace("/vibration/", "/") for k, v in detector["bind"].items()}
+    compare = job["steps"][0]["case"]
+    post = compare["variants"]["post"]
+    edits = dict(
+        insulated={f"baths/{i}/conductance_W_m2K": 250 for i in range(2)},
+        soft={f"bodies/{body}/foundations/foot/stiffness_N_m3": 5e10
+              for body in assembly["bodies"]},
+        tight={f"stages/{i}/shortening_m/0": 6.5e-6 for i in range(len(clock)-1)},
+        horizontal={"gravity_m_s2": [0, -9.81, 0]})
+    for name, changes in edits.items():
+        paths = {"inputs/assembly/"+k: v for k, v in changes.items()}
+        compare["variants"]["direct_"+name] = paths
+        compare["variants"]["post_"+name] = {**post, **paths}
+    compare["metrics"] = {
+        f"{phase}_{key}": f"steps/detector/fields/summary/phases/{phase}/{key}"
+        for phase in ("warm", "cool") for key in ("elapsed_s", "sampled_peak_rad", "sampled_peak_s")}
+    for i, state in ((0, "cold"), (9, "warm"), (18, "return")):
+        compare["metrics"][state+"_rad"] = f"steps/detector/fields/samples/{i}/error_rad"
+        compare["metrics"][state+"_K"] = f"steps/mount/fields/observations/optic/history/{i}/area_mean_K"
+    for i, t in enumerate(clock[1:]):
+        for axis in range(2):
+            compare["metrics"][f"axis{axis}_{t}s_rad"] = (
+                f"steps/detector/fields/samples/{i}/reading_rad/{axis}")
+    return job
+
+
 def _lookup(name):
     for key, path, mode, analysis in _entries():
         if key == name:
             data = loads(path.read_text(encoding="utf8"))
+            if key == "workflow/bench_cycle":
+                data = _cycle(load("workflow/post_mount"))
             if key == "workflow/post_mount":
                 job = load("workflow/pulse_design")
                 job["source"] = "Synthetic direct feet versus two solid 20 mm posts"

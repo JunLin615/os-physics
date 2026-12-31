@@ -639,3 +639,45 @@ extra joint resistance, bolt threads or initial-stress stiffness is modeled.
 合成限值 16 微弧度。质量增至三倍，采样峰值应力从 1.002 增至 1.036 MPa。
 area_mean_K 按参考面面积平均。粗 P1 网格，脉冲冻结 3 s 温场，不含额外
 接头热阻、真实螺纹与初应力几何刚度。
+
+## When does the bench reading settle? / 台架读数何时稳定？
+
+```sh
+os-physics --run-example workflow/bench_cycle --fields steps/compare/fields/rows/0/values,steps/compare/fields/rows/1/values
+os-physics --example workflow/bench_cycle > bench.json
+```
+
+Run the exported inputs/design alone with workflow.solve(**design) for full
+fields. The two planes sample a fixed passive spot in the stationary mount
+frame. A 1 s seating step precedes 0.1 W on the hot mount for 300 s and
+300 s off. Compare signed axis histories and absolute readings separately
+from drift. ray_monitor criteria.phases names inclusive sampled intervals
+(start_s, end_s), each with a reference_s on the same clock. elapsed_s
+starts at phase entry and ends at the first sample within limit_rad that
+stays inside through the phase end for at least dwell_s. A miss breaks
+the run. Null means unresolved or missing reference. No interpolation.
+The warm reference is the last heated sample, not an equilibrium estimate.
+Cooling targets the seated reading.
+
+import_contact accepts gravity_m_s2 in assembly axes, thermal iteration
+relaxation and baths with face, temperature_K and conductance_W_m2K.
+A consistent triangle Robin matrix integrates heat to each reservoir.
+Positive bath_out_W leaves the solid, included in rejected_J. Synthetic
+10 mm feet and integral 20 mm posts use a distributed spring and a finite
+thermal resistance at the bench. At 1 µrad and 40 s dwell, sampled warm
+and cool times are both 20 s direct and 80 s on posts. Reducing conductance
+from 2000 to 250 W/(m² K) gives 200 and 120 s respectively. The post face
+is still 0.46 K above ambient after that insulated cycle. Separate pairs
+halve stiffness, increase tie shortening 1 µm or turn gravity sideways.
+Coarse P1 and time sampling, no fastener heat capacity or measured inputs.
+
+导出后可将 inputs/design 单独交给 workflow.solve(**design) 获取完整场。
+固定台架光斑，重力按装配轴。先就位 1 秒，热侧 0.1 W 加热 300 秒，
+再冷却 300 秒。两轴有符号曲线、绝对读数和相对漂移分别给出。
+criteria.phases 按采样起止时刻与参考时刻分段。预热参考停热前末样，
+不代表热平衡，冷却参考就位读数。进入 1 微弧度内至段末保持至少
+40 秒，漏检打断，未判定或缺参考返回空值，不插值。底脚三角形按一致
+矩阵传热，bath_out_W 向外为正并计入 rejected_J。合成直装和整体接杆
+冷热两段分别均需 20、80 秒，底脚热导从 2000 降至 250 W/(m² K)
+后变为 200、120 秒，此时接杆方案光学面末温仍高 0.46 K。另对比地基
+刚度减半、拉杆多缩短 1 微米及横向重力。限粗剖分和采样，不含紧固件热容或实测。
