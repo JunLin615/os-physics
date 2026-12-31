@@ -573,7 +573,7 @@ intersected with the actual final mesh and integrated against its linear
 shape functions. Inspect audits.b.restored for area, centroid, node tags
 and weights. The approved packet uses face_weights in ascending mesh
 node index order, normalized to one for each total force or power.
-Never reuse weights after remeshing. No partial-face restraints.
+Never reuse weights after remeshing. For restraints use conformal mode below.
 
 在多体审核的单个实例 registration 中指定合并关系，整个新组统一配准，
 原有几何期望如需替换则按新组给出。分步力与热源沿用旧名，约束、观测和
@@ -582,3 +582,49 @@ Never reuse weights after remeshing. No partial-face restraints.
 分区均布力与热源。test_restore_partition 用 Gmsh 将合成 4 mm 方顶面
 从 1+3 mm 分区合为单面。左区 −1 N 产生 (−2,0.5,0) mN m，右区
 2 W 作用 0.1 秒，双体共储热 0.2 J。
+
+### Restore partial restraints and contact / 恢复局部约束与接触
+
+For an instance with old planar roles left and right merged into port,
+use the previous assembly example with these edits before review.
+
+```python
+cap = job["instances"]["b"]
+cap["registration"].update(partitions={"port":["left","right"]}, conformal=True)
+cap.update(fixed_axes={"left":[0,1,2]}, fixed_K={"left":300})
+job["stages"][0]["heaters"] = [dict(face=["b","right"], power_W=2)]
+packet = cad_rebuild.review_assembly(**job)
+print(packet["placed"]["b"]["imprint"]["left"])
+```
+
+Check the union in audits, then inspect each child's final common area,
+uncovered facets and node tags in placed before approval. Registration,
+expected geometry and shifts use the union name. Use the original child
+names for all solver inputs, including datum, observations and contacts.
+Shared edge nodes belong to both sides and must have compatible prescribed
+values. To pair two partitions with distinct laws, split both mating faces
+and use each contact triangle once. The same registration keywords work
+in cad_rebuild.review for a single solid or rebind followed by cad.solve.
+Use the original split reference for subsequent rebuilds.
+
+Gmsh fragments the selected solid in memory with registered reference
+triangles before meshing. Check cost and mesh quality, especially for fine
+references and small features near CAD tolerances. This retains old triangle
+edges and can add nodes. Require one intact solid and matching planar
+footprints on the final mesh. Curved partitions are unsupported.
+
+合并面用并集名给配准、位姿和几何期望。开启 conformal 后，用已配准的
+旧三角形在内存中分割目标实体表面，再剖分并逐区检查覆盖。审核时查看
+audits 的并集与 placed 各分区的交叠面积、漏面和节点标签。所有求解
+输入使用旧分区名，包括固支、定温、基准、观测与接触。共边节点的规定位移
+和温度须兼容。两区不同接触律要对两侧都分区，避免重复使用同一接触三角。
+单体 review 或 rebind 后接 cad.solve 同样适用。后续重建仍从原分区
+参考件开始。限平面，须保持单个完整实体。保留旧三角边会增加网格开销，
+细小特征需查 CAD 容差和网格质量。
+
+Synthetic checks / 合成核对（Gmsh 5，tests/test_cad_rebuild.py）
+* test_conformal 用 4 mm² 左区固支定温，12 mm² 右区加热 2 W，
+  0.1 秒末右区最高约 311.154 K，左区保持 300 K。
+* test_conformal_single 单体右区受压 10 kPa，反力 0.12 N，
+  关于装配原点的反力矩 (0.24,−0.30,0) mN m。
+* test_conformal_contact 对侧绕 x 轴转半圈，两区独立预压，均完全覆盖。
