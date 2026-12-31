@@ -254,6 +254,11 @@ def _report(case, result, surfaces, restraints, observations, vibration, *, fitt
         from . import _mount_modes
         output["vibration"] = _mount_modes.solve(case, result, surfaces, restraints, **vibration)
         response = output["vibration"]
+        if observations is not None and "harmonic" in response:
+            from ._tag_pose import harmonic
+            state = result["history"][response["stage"]]["structure"]
+            harmonic(xyz, surfaces, np.asarray(state["displacement_m"]), observations,
+                     response["harmonic"]["responses"])
         if observations is not None and "transient" in response:
             initial = result["history"][response["stage"]]
             offset = np.asarray(initial["structure"]["displacement_m"])
