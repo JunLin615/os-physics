@@ -5,7 +5,7 @@ from . import gmsh, solve as model
 
 
 def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None,
-          beams=None, vibration=None, retrace=None, gravity_m_s2=None, baths=(), relaxation=None):
+          beams=None, vibration=None, retrace=None, gravity_m_s2=None, baths=(), relaxation=None, instrument=None):
     """Build a replayable staged contact case from named boundary groups."""
     if not isinstance(bodies, dict) or len(bodies) < 2 or not materials or not pairs:
         raise ValueError("provide bodies, named materials and contact pairs")
@@ -150,7 +150,13 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
         background = [step.get("extra_power_W", [0.]*len(nodes)) for step in case["steps"]]
         case["metadata"]["beams"] = {
             name: _beam(case, surfaces, **job) for name, job in beams.items()}
-    if retrace is None:
+    if instrument is not None:
+        if retrace is not None:
+            raise ValueError("choose either registered instrument or beam retrace")
+        from .instrument import couple
+        result, audit = couple(case, surfaces, observations, **instrument)
+        case["metadata"]["instrument"] = audit
+    elif retrace is None:
         result = model(case)
     else:
         if beams is None:
