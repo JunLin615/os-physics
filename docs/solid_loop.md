@@ -124,3 +124,21 @@ or internal boundary. Jackets and body joints still use rectangles.
 3 W、1 W。与内格面重合时给坐标正侧，外边界给内侧，重叠热源叠加。
 另查节点、面积、实加功率和误差。只在参考几何内加源，不切分单元或
 产生新热阻和内边界。夹套和体间接头仍用矩形。
+
+## Faceted jacket / 折面夹套
+
+Run `os-physics --analysis solid_loop studies/faceted_jacket.json --fields surfaces,patch_nodes,steps/0/thermal/surface_W`.
+Give each triangle in jackets a body and vertices_m as for a heater,
+one local fluid node and effective cell-to-fluid h_W_m2K. Each clipped
+piece links its two global patch_nodes by h times actual area. Positive
+patch_W goes into the fluid. Include conduction to the sheet in h.
+Rectangular face jackets still add the solid half-cell resistance.
+Triangulate curved channels externally and check coverage and convergence.
+Embedded sheets add even where overlapping. They neither remove solid
+volume nor detect overlap with other surfaces.
+
+按热片方式给夹套三角形及局部流体节点。有效换热系数含格心至片面的热阻，
+裁剪后按真实面积乘热导系数连接 patch_nodes 两端，正值流入流体。
+矩形夹套仍另加半格热阻。合成两折面与三格基座交叠，每格有效面积
+100√1.9 mm²。曲面需自行三角化并核对加密和覆盖，重叠片叠加，
+未扣除流道体积，未检测与其余面的重叠。

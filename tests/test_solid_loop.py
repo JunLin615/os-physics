@@ -130,3 +130,24 @@ class TriangleHeat(unittest.TestCase):
         v[1][2] = .021
         with self.assertRaisesRegex(ValueError,"covered"):
             solid_loop.solve(**job)
+
+
+class FacetedJacket(unittest.TestCase):
+    def test_folded_sheet(self):
+        from pathlib import Path
+        job = json.loads((Path(__file__).parents[1]/"studies/faceted_jacket.json").read_text())
+        r = solid_loop.solve(**job)
+        # Each half has the same slopes in absolute value, covering the base once.
+        area = 1e-4*np.sqrt(1+.3**2+.9**2)
+        for row in r["surfaces"][1:]:
+            self.assertAlmostEqual(row["area_m2"], 1.5*area)
+        for i, step in enumerate(r["steps"]):
+            t = np.array(r["history_K"][i+1])
+            watts = 2000*area*(t[:3]-t[-1]).sum()
+            heat = step["thermal"]
+            self.assertAlmostEqual(sum(heat["surface_W"][1:]), watts)
+            dt = r["times_s"][i+1]-r["times_s"][i]
+            self.assertAlmostEqual((t[-1]-r["history_K"][i][-1])/dt,
+                                   watts+(300 if i == 0 else 299)-t[-1])
+            for pair, a, q in list(zip(r["patch_nodes"], r["patch_area_m2"], heat["patch_W"]))[4:]:
+                self.assertAlmostEqual(q, 2000*a*(t[pair[0]]-t[pair[1]]))
