@@ -1134,3 +1134,54 @@ base transfer check.
 无塑性滑移记忆，不额外产热。制动摩擦仅用于另一独立机构。频谱冻结
 已限幅的剪力向量。基座可绕世界系 pivot_m 施加实角加速度，按当前行程
 计入力臂。查看各台体绝对六轴加速度和探头绝对加速度复幅，限小转角。
+
+### Retain plastic shear on the hot track / 热轨塑性滑移历史
+
+With coupled_mu positive and equal positive x,y flexure rates you can add
+a rate-dependent material memory to the error springs. To reproduce a
+synthetic example with the installed package and tests on PYTHONPATH,
+run from a directory with the checkout benchmarks available.
+
+```python
+import json
+from test_stage_plastic import plastic_case
+j = plastic_case()
+p = j["motion"]["thermal"]["brake_tracks"]["plate"]["elastic"]
+p["plastic"] = dict(yield_fraction=.5,viscosity_Ns_m=2.)
+with open("plastic.json","x") as f:
+    json.dump(j,f)
+```
+
+```sh
+os-physics plastic.json --fields motion/samples/2/track_plastic_J,motion/samples/2/brake_tracks/plate/elastic/plastic_m
+```
+
+The synthetic 20 µs sample gives 352.461 nJ and x offsets 1.25630 and
+1.23381 µm. Each material cell carries its own vector offset p. Subtract
+it from relative spring displacement before solving for the coupled
+backing. For capped shear magnitude F, limit L = coupled_mu times local
+normal force and Gaussian fraction w, use the following slip speed along
+the force on the backing.
+
+    max(0, F - yield_fraction * L) / (viscosity_Ns_m * w)
+
+Use 0 ≤ yield_fraction < 1 and positive viscosity. At zero weight or
+on opening the offset freezes until reentry. The active cell receives
+F times slip speed as heat. Read plastic_m_s, cell_loss_W and cell_loss_J
+locally. The latter sum to plastic_J. Their contribution to absorbed_J
+and stored heat is separate from the brake fraction. Signed port work
+already includes the force on the stage, so plastic heat does not enter
+the carriage balance again. flexure_J integrates the capped force law
+at fixed pressure and footprint. Changes in those parameters can also
+change storage. The local harmonic spectrum freezes plastic offsets.
+Check max_step_s against viscosity divided by spring rate and inspect
+restart sensitivity. This finite-rate model needs independently supplied
+material data. It does not give rate-independent sliding.
+
+在耦合模型上指定正且相等的双向弹簧刚度、正摩擦上限系数，可添加黏塑性
+历史。屈服比例取 [0,1)，黏度为正。逐材料格扣除残余滑移后联算法剪，
+剪力超过屈服力的部分除以按足迹分配的黏度给滑移速率。脱离后保留偏移，
+重入继续。剪力乘滑移速率直接加热对应表面格，已包含在端口功中，不重复
+计台体机械损失。合成例 20 µs 累积热 352.461 nJ，两格滑移约 1.25630 和
+1.23381 µm。频谱冻结滑移状态，按黏度与弹簧刚度之比复核时间步。材料参数
+需独立给定，不能当作速率无关的滑动解。
