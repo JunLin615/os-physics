@@ -3058,3 +3058,38 @@ audit=True for full decoded prefix checks. Keep journals static.
 跳变无时长，失联不跨接，不指定代次则分别计入各代。代次身份须外核。
 首次改形无前置时段。audit_indices 在预算外复核指定已提交记录，不能
 发现未抽中改动或认证来源。完整已读前缀复核用 audit=True，文件须静止。
+
+### Resolve readings inside a contact interval / 接触步内读数
+
+```sh
+os-physics --run-example analysis/line_cycle --fields steps/4/reservoirs/1/temperature_K
+os-physics --run-example analysis/pulse_swept --fields steps/0/slip_J
+os-physics --run-example analysis/partition_contact --fields history/1/interval/contact_J
+```
+
+The [finite reservoirs](docs/return_tanks.md) end at 291.391644 K on
+the right. The [moving patch](docs/hot_modes.md) dissipates 2.397068 mJ.
+The [partitioned support](docs/follower_solid.md) receives 48 mJ across
+both sides. These are separate synthetic cases.
+
+```python
+from os_physics import examples, segment_store as store, history_compare as hc
+j = examples.load("analysis/partition_contact")
+store.create("contact.db",j,analysis="partition_history",source="synthetic",revision="demo")
+store.advance("contact.db",revision="demo")
+a = dict(path="contact.db",material_point="base",field="temperature_K",unit="K",site="base")
+print(hc.compare(a,dict(a,contact_samples=True))["peak"])
+```
+
+The two edit endpoints miss 0.09773 K at 0.5 s. contact_samples inserts
+accepted follower substeps using the pre-edit tetrahedron and its own
+material temperature trace. The final substep is already the left limit.
+Other intervals still use the two endpoints. Even an identical mesh
+can smooth nodal data on projection. Here max_edit_jump is 0.615893 K
+(#2689). Compare external readings against the correct side of an edit.
+
+三个独立合成例依次为右箱末温、随动斑滑功和双侧合计摩擦热。
+contact_samples 按改形前单元及该材料独立热迹插入随动子步，末子步
+已计入左极限，其他区间仍取端点。只看端点在半秒时漏掉 0.09773 K。
+相同网格投影也可能平滑节点值，本例最大跳变 0.615893 K，外测须核对
+改形时刻的侧别。

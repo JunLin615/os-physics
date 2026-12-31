@@ -71,3 +71,17 @@ class Edits(unittest.TestCase):
         os.utime(self.path,ns=(0,checkpoint["state"]["a"]["stamp"][1]))
         with self.assertRaisesRegex(ValueError,"sampled segment"):
             hc.compare(side,other,checkpoint=checkpoint)
+
+    def test_contact_samples(self):
+        job = examples.load("analysis/partition_contact")
+        self.archive("partition_history",job)
+        side = dict(path=self.path,material_point="base",field="temperature_K",
+                    unit="K",site="base",contact_samples=True,audit=True)
+        result = hc.compare(side,side,budget=1)
+        while not result["complete"]:
+            result = hc.compare(side,side,budget=1,checkpoint=result["checkpoint"])
+        self.assertEqual(result["left"]["samples"],3)
+        a = store.sample(self.path,0)["result"]["history"][0]["lineage"]["base"]["after"]
+        b,c = store.sample(self.path,1)["result"]["history"][0]["interval"]["contact_steps"]
+        self.assertAlmostEqual(result["left_integral"][0],
+            (a["temperature_K"]+2*b["temperature_K"][0]+c["temperature_K"][0])/4)

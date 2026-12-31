@@ -47,6 +47,9 @@ class InstalledExamples(unittest.TestCase):
     def test_thermal_mechanical_replay(self):
         from os_physics import project
         for sample, path, unit in [
+                ("line_cycle","steps/0/liquid_m3","m3"),
+                ("partition_contact","history/1/interval/contact_J","J"),
+                ("pulse_swept","steps/0/slip_J","J"),
                 ("partition_history","totals/after_J","J"),
                 ("follower_wear","history/0/cuts/shoe/removed_m3","m3"),
                 ("hot_modes","states/0/frequency_Hz/0","Hz"),
