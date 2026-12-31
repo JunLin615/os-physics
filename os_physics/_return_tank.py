@@ -70,6 +70,20 @@ class Tank:
                 self.gravity = _schedule(data.pop("gravity_m_s2"), None, "gravity_m_s2")[0]
                 if "density" not in data:
                     raise ValueError("give tank density for hydrostatic feedback")
+        self.discharge = None
+        if "overflow_m2_s" in data:
+            if not np.isfinite(self.rim):
+                raise ValueError("give overflow_m with overflow_m2_s")
+            self.discharge = _schedule(data.pop("overflow_m2_s"), None, "overflow_m2_s")[0]
+        self.elevation = None
+        self.lift = 0.
+        if "base_m" in data or "line_density_kg_m3" in data:
+            self.elevation = data.pop("base_m", None)
+            if (self.gravity is None or type(self.elevation) not in (float, int)
+                    or not np.isfinite(self.elevation) or "line_density_kg_m3" not in data):
+                raise ValueError("give finite base_m, line_density_kg_m3 and gravity_m_s2")
+            rho = _schedule(data.pop("line_density_kg_m3"), None, "line_density_kg_m3")[0]
+            self.lift = self.gravity*rho*self.elevation
         self.table = None
         if "density" in data:
             law = data.pop("density")
@@ -102,7 +116,9 @@ class Tank:
         self.capacity, self.initial, self.ua, self.bath = np.array(
             [_cell(cell) for cell in cells], float).T
         self.limit = np.inf if self.area is None else self.area*self.rim*cv
-        if self.capacity.sum() > self.limit:
+        if self.capacity[:-1].sum() >= self.limit:
+            raise ValueError("place overflow_m above the base of the top layer")
+        if self.discharge is None and self.capacity.sum() > self.limit:
             raise ValueError("initial level exceeds overflow_m")
         self.density(self.initial)
         self.state = np.tile(self.initial, (len(commands), 1))
@@ -136,10 +152,16 @@ class Tank:
             raise ValueError("tank layer outside density temperature_K table")
         return np.interp(t, temp, rho)
 
+    def excess_fraction(self, dt):
+        """Fraction of excess above the outlet retained by backward Euler."""
+        if self.discharge is None:
+            return 0.
+        return 1./(1.+dt*self.discharge/self.area)
+
     def column(self, j, dt, top_m3):
         """Unloaded pressure rise, hydraulic resistance and spill threshold."""
         weight = self.gravity*self.density(self.state[j])/self.area
-        fixed = weight[:-1] @ (self.capacity[:-1]/self.cv)
+        fixed = self.lift + weight[:-1] @ (self.capacity[:-1]/self.cv)
         free = top_m3 + dt*(self.flow[j]-self.drain[j])
         rim = (self.limit-self.capacity[:-1].sum())/self.cv
         return fixed + weight[-1]*free, dt*weight[-1], fixed + weight[-1]*rim
@@ -151,7 +173,7 @@ class Tank:
         drain = self.drain[j]*self.cv
         new = capacity.copy()
         new[-1] += dt*((fill-drain)+(rate-draw))
-        spill = max(0., new.sum()-self.limit)
+        spill = max(0., new.sum()-self.limit)*(1.-self.excess_fraction(dt))
         new[-1] -= spill
         if new[-1] <= 0:
             raise ValueError(f"tank top layer exhausted at step {j}, reduce net withdrawal")
@@ -222,6 +244,9 @@ class Tank:
                 if self.gravity is not None:
                     record.update(hydrostatic_Pa=float(self.gravity*(rho @ volumes)/self.area),
                                   supply_rate_W_K=float(draw))
+            if self.elevation is not None:
+                record.update(elevation_head_Pa=float(self.lift),
+                              surface_m=float(self.elevation+record["level_m"]))
             if self.buoyancy:
                 record["buoyancy_J"] = (dt*convection).tolist()
             capacity = new
