@@ -352,3 +352,31 @@ class Curved(unittest.TestCase):
             curved_contact.solve(**model, curved_edges=[edge, dict(edge, edge=[0, 4])])
         with self.assertRaisesRegex(ValueError, "conflicts"):
             curved_contact.solve(**model, curved_edges=[dict(edge, edge=[0, 2])])
+
+    def test_spring_work(self):
+        from os_physics import curved_contact
+        model = self.split()
+        out = curved_contact.solve(**model)
+        left = np.r_[np.arange(5), 10+np.flatnonzero(np.array(out["mid_edges"])[:, 0] < 5)]
+        u = np.zeros_like(out["nodes_m"])
+        u[left, 2] = 2e-6
+        model.update(mu=.5, kt_Pa_m=1e9, times_s=[0., .25, 2.],
+                     steps=[dict(preload_Pa=[2000., 0.], fixed_m=u.ravel()), {}])
+        first, last = curved_contact.solve(**model)["history"]
+        for row in first, last:
+            e = row["energy"]
+            for k in e:
+                self.assertAlmostEqual(e[k], sum(c["energy"][k] for c in row["contacts"]))
+            self.assertAlmostEqual(e["shear_work_J"], e["shear_change_J"]+e["friction_J"]
+                                   +e["shear_reset_J"]+e["shear_defect_J"])
+        e = first["energy"]
+        self.assertAlmostEqual(e["normal_spring_J"], 2.)
+        self.assertAlmostEqual(e["normal_work_J"], 4.)
+        self.assertAlmostEqual(e["shear_spring_J"], .0005)
+        self.assertAlmostEqual(e["shear_work_J"], .002)
+        self.assertAlmostEqual(e["shear_defect_J"], .0005)
+        self.assertAlmostEqual(e["friction_J"], .001)
+        self.assertAlmostEqual(first["friction_W"], .004)
+        self.assertAlmostEqual(last["energy"]["normal_defect_J"], 2.)
+        self.assertAlmostEqual(last["energy"]["shear_reset_J"], .0005)
+        self.assertAlmostEqual(last["friction_W"], 0.)
