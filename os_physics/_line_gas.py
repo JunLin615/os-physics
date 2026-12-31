@@ -21,7 +21,7 @@ def validate(tanks, cmd):
             raise ValueError("check both gas states, tank geometry and optional gas wall")
 
 
-def stroke(tanks, cmd, v, cap, gas, gamma, resistance, duration, limits):
+def stroke(tanks, cmd, v, cap, gas, gamma, resistance, duration, limits, path):
     """One monotone stroke. Integrate work and heat independently of final inventories."""
     wet = [a["wet"] for a in tanks]
     pump = [h if w else 0. for w, h in zip(wet, cmd.get("pump_Pa", [0., 0.]))]
@@ -120,8 +120,10 @@ def stroke(tanks, cmd, v, cap, gas, gamma, resistance, duration, limits):
             out[:, j] = (rhs(s, trial)-base)/(scale*1e-8)
         return out
 
-    sol = solve_ivp(rhs, (0, duration), [0.]*8, method="Radau", events=events, jac=jac,
+    sol = solve_ivp(rhs, (0, duration), [0.]*8, method="Radau",dense_output=path is not None, events=events, jac=jac,
                     rtol=1e-10, atol=[cap*1e-13]*2+[max(heads)*cap*1e-13]*6)
+    if path is not None:
+        path.extend([sol.sol,sol.y[:2,0]])
     event = next((k for k, times in zip(labels, sol.t_events) if len(times)), None)
     y = sol.y[:, -1].tolist()
     dv = y[:2]

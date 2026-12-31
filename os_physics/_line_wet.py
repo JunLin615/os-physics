@@ -1,0 +1,72 @@
+"""Characteristic liquid paths over a monotone stroke with implicit finite walls."""
+from math import expm1
+
+import numpy as np
+
+
+def exchange(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, filled, clock):
+    """Integrate parcels including their travel before spilling and after entering."""
+    n = len(segments)
+    bounds = np.cumsum([0.]+[s["volume_m3"] for s in segments])
+    rate = [a*s["wall_m2"]/(cv*s["volume_m3"]) for a,s in zip(h,segments)]
+    nodes, weights = np.polynomial.legendre.leggauss(8)
+    # Last coefficient is the constant in an affine function of final walls.
+    heat = np.zeros((n,n+1))
+    exposure = np.zeros(n)
+    parcels = [[],[]]
+    ports = np.zeros((2,n+1))
+    for i,col in enumerate(columns):
+        if full and i!=int(dv[0]<0):
+            continue
+        d = dv[i]
+        if full and i:
+            col = columns[0][::-1]
+        points = bounds[-1]-bounds[::-1] if i else bounds
+        cuts = np.unique(np.r_[points,points-d])
+        start = -max(d,0.)
+        if d>0:
+            ports[i,-1] = d*feeds[i]
+        for vol,temp in ([(d,feeds[i])] if d>0 else [])+col:
+            stop = start+vol
+            edges = [start,*cuts[(cuts>start)&(cuts<stop)],stop]
+            start = stop
+            for lo,hi in zip(edges,edges[1:]):
+                mid = .5*(lo+hi)
+                mean = np.zeros(n+1)
+                for node,weight in zip(nodes,weights):
+                    x = mid+node*.5*(hi-lo)
+                    expr = np.zeros(n+1)
+                    expr[-1] = temp
+                    for k in (range(n) if d>=0 else reversed(range(n))):
+                        j = n-1-k if i else k
+                        a,b = points[k:k+2]
+                        if d:
+                            first,last = sorted(((a-x)/d,(b-x)/d))
+                            if first>=1 or last<=0:
+                                continue
+                            elapsed = clock(i,min(last,1.))-clock(i,max(first,0.))
+                        elif a<=x<b:
+                            elapsed = dt
+                        else:
+                            continue
+                        delta = -expr.copy()
+                        delta[j] += 1
+                        delta *= -expm1(-rate[j]*elapsed)
+                        expr += delta
+                        heat[j] += .5*(hi-lo)*weight*cv*delta
+                        exposure[j] += .5*(hi-lo)*weight*elapsed
+                    mean += .5*weight*expr
+                if 0<=mid+d<points[-1]:
+                    parcels[i].append((float(hi-lo),mean))
+                else:
+                    ports[1-i if full else i] -= (hi-lo)*mean
+    solution = np.linalg.solve(np.diag(capacities)+heat[:,:n],
+                               np.multiply(capacities,walls)-heat[:,-1])
+    if not np.all(np.isfinite(solution)&(solution>0)):
+        raise ValueError("unresolved wet walls")
+    walls[:] = solution.tolist()
+    coeff = np.r_[solution,1.]
+    liquid = [[(v,float(expr@coeff)) for v,expr in col] for col in parcels]
+    if filled:
+        liquid = [liquid[0]+liquid[1][::-1],[]]
+    return liquid,(ports@coeff).tolist(),(heat@coeff).tolist(),exposure.tolist()
