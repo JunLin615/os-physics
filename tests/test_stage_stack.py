@@ -233,3 +233,31 @@ class DampingHeat(unittest.TestCase):
         job["stages"][0]["pads"]["SW"]["child_fraction"] = 1.1
         with self.assertRaisesRegex(ValueError,"child_fraction"):
             solve(job)
+
+
+class DrivenGuide(unittest.TestCase):
+    def test_acceleration_and_opening(self):
+        rows = solve(examples.load("stage_drive"))["positions"]
+        for row, a in zip(rows, [0, 1, -1]):
+            pads = row["static"]["pads"]
+            for key, expected in (("X", [4.5*a, 2*a, 20]), ("Y", [1.5*a, 2*a, 10])):
+                forces = [p["force_on_child_N"] for p in pads[key].values()]
+                np.testing.assert_allclose(np.sum(forces, axis=0), expected, atol=1e-12)
+            for p in pads["Y"].values():
+                self.assertAlmostEqual(p["force_on_child_N"][2], 3e6*max(0, -p["signed_gap_m"]))
+            self.assertEqual(pads["Y"]["0"]["closed"], a != -1)
+        # With the fourth reaction zero, moments determine each opposite edge load.
+        pads = rows[2]["static"]["pads"]["Y"]
+        h = rows[2]["centres_m"][1][2] - pads["0"]["point_m"][2]
+        self.assertAlmostEqual(pads["1"]["force_on_child_N"][2], (10-2*h/.036)/2)
+        self.assertAlmostEqual(pads["2"]["force_on_child_N"][2], (10-(.2+1.5*h)/.04)/2)
+        self.assertLess(rows[2]["natural_Hz"][0], rows[1]["natural_Hz"][0])
+
+    def test_loss_of_constraint(self):
+        job = examples.load("stage_drive")
+        job["gravity_m_s2"] = [0, 0, 100]
+        with self.assertRaisesRegex(ValueError, "singular guide"):
+            solve(job)
+        job["history"] = {}
+        with self.assertRaisesRegex(ValueError, "static snapshots"):
+            solve(job)
