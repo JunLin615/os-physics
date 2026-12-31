@@ -79,7 +79,7 @@ def _methods():
     from .study import compare
     from . import solid_gauges
     from . import angle_stability
-    from .photonics import beam_face
+    from .photonics import beam_face, beam_series
     from . import gmsh, import_loads, panel_partition, panel_jump
     from .polynomial_exposure import temperature_duration
     from . import thermal_slopes
@@ -110,6 +110,7 @@ def _methods():
                "import_contact": import_contact.solve,
                "import_solid": gmsh.import_solid,
                "beam_face": beam_face,
+               "beam_series": beam_series,
                "import_loads": import_loads.solve,
                "panel_partition": panel_partition.solve,
                "panel_jump": panel_jump.solve,
