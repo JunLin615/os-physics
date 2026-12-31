@@ -79,7 +79,42 @@ def _contact_rows(db,key,index,row,point):
     yield dict(row,contact_step=steps[-1])
 
 
-def _steps(db, spec, key, cursor, count, contact_point=None):
+def _wear_rows(db,spec,key,index,result,body,point,field):
+    """Sample both sides of each recession in undeformed material coordinates."""
+    from . import gmsh
+    old = spec["base"] if index==0 else segment_store._saved(
+        db,key,index-1)["result"]["job"]
+    new = result["job"]
+
+    def probe(job,required):
+        mesh = gmsh.read(**job["geometry"]["bodies"][body]["mesh"])
+        try:
+            return _probe(mesh,field,point,"nodes",{},None,None)
+        except _Uncovered:
+            if required:
+                raise
+            return None
+
+    sample = probe(old,index==0)
+    current = result["history"][0]
+    steps = current["run"]["history"]
+    for i,step in enumerate(steps):
+        before = after = None
+        if sample:
+            before = after = {field:sample(step["bodies"][body]).tolist()}
+            if i==len(steps)-1 and current["cuts"]:
+                final = probe(new,False)
+                after = None
+                if final:
+                    meshes = new["geometry"]["bodies"]
+                    offset = sum(len(gmsh.read(**meshes[k]["mesh"])["nodes_m"])
+                                 for k in meshes if k<body)
+                    values = new["restart"][field][offset:]
+                    after = {field:final({field:values}).tolist()}
+        yield dict(step,lineage={body:dict(before=before,after=after)})
+
+
+def _steps(db, spec, key, cursor, count, contact_point=None,wear=None):
     for i in range(cursor.get("index",0),count):
         result = segment_store._saved(db,key,i)["result"]
         results = (piece["result"] for piece in result["steps"][0]["pieces"]) if (
@@ -88,7 +123,9 @@ def _steps(db, spec, key, cursor, count, contact_point=None):
         j = 0
         for item in results:
             rows = item.get("history", item.get("steps"))
-            if contact_point is not None:
+            if wear is not None:
+                rows = _wear_rows(db,spec,key,i,item,*wear)
+            elif contact_point is not None:
                 rows = _contact_rows(db,key,i,rows[0],contact_point)
             for row in rows:
                 j += 1
@@ -107,7 +144,7 @@ def _lines(stream, cursor):
         yield project.loads(line.decode("utf8"))
 
 
-def _source(stack, path, cursor, through_index, contact_point=None):
+def _source(stack, path, cursor, through_index, contact_point=None,wear=None):
     restart = None
     path = Path(path)
     if path.is_dir():
@@ -147,7 +184,7 @@ def _source(stack, path, cursor, through_index, contact_point=None):
                     or spec["analysis"]!="follower_stream"):
                 raise ValueError("select a committed follower_stream index")
             count = through_index+1
-        rows = _steps(db, spec, key, cursor, count, contact_point)
+        rows = _steps(db, spec, key, cursor, count, contact_point, wear)
         base = spec["base"]
         model = base.get("model", base)
         model = model.get("structure", model.get("geometry"))
@@ -181,6 +218,10 @@ def _lookup(row, path):
         return None
 
 
+class _Uncovered(ValueError):
+    pass
+
+
 def _probe(model, field, point_m, location, info, mids, edges):
     if (mids or edges) and location != "p2":
         raise ValueError("use p2 for midpoint data")
@@ -199,7 +240,9 @@ def _probe(model, field, point_m, location, info, mids, edges):
         w = np.r_[1-weights.sum(), weights]
         if min(w) >= -1e-12:
             hits.append((i, cell, w))
-    if not hits or (location == "cells" and len(hits) != 1):
+    if not hits:
+        raise _Uncovered("uncovered point or ambiguous cell trace")
+    if location == "cells" and len(hits) != 1:
         raise ValueError("uncovered point or ambiguous cell trace")
     if len({frozenset(j for j,v in zip(c,w) if v>1e-12) for _,c,w in hits})>1:
         raise ValueError("ambiguous disconnected material traces")
@@ -475,7 +518,7 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
            location=None, offset_s=0., mask=None, max_gap_s=None, reset=None,
            body=None, mids=None, edges=None, through_index=None, from_restart=False,
            expected_journal=None, conditions=(), controls=(), audit=False, missing_reason=None,
-           material_point=None, generation=None, audit_indices=None, contact_samples=False):
+           material_point=None, generation=None, audit_indices=None, contact_samples=False, wear_material=None):
     for r in conditions:
         if (not isinstance(r,dict) or set(r)-{"path","min","max","hold"} or
                 not isinstance(r.get("path"),str) or not r["path"] or
@@ -499,8 +542,23 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
     cursor = {} if audit else state
     if type(contact_samples)!=bool or (contact_samples and not material_point):
         raise ValueError("contact samples need a named material point")
+    wear = None
+    if wear_material is not None:
+        if (not body or not wear_material or point_m is None or material_point is not None
+                or location!="nodes" or kind!="point" or from_restart or generation is not None
+                or field not in ("temperature_K","displacement_m")):
+            raise ValueError("give wear body, material and nodal temperature or displacement point")
+        wear = (body,point_m,field)
     rows, model, start, info, fields, restart = _source(
-        stack,path,cursor,through_index,material_point if contact_samples else None)
+        stack,path,cursor,through_index,material_point if contact_samples else None,wear)
+    if wear:
+        if info["analysis"]!="follower_wear":
+            raise ValueError("wear probes require a follower_wear journal")
+        with segment_store._open(path) as db:
+            if segment_store._header(db)[0]["base"]["materials"][body]!=wear_material:
+                raise ValueError("wear material mismatch")
+        start = None
+        info.update(body=body,material=wear_material,material_point=body,generation=1)
     if contact_samples:
         info["contact_samples"] = True
     if audit:
@@ -546,7 +604,7 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
         if not from_restart or info["analysis"]!="follower_stream":
             raise ValueError("missing material needs a follower restart")
         info.update(missing_reason=missing_reason,body=body)
-    elif body is not None:
+    elif body is not None and not wear:
         from . import gmsh
         if info["analysis"] not in ("follower_stream","follower_solid") or point_m is None:
             raise ValueError("use body for follower material probes")
@@ -578,7 +636,7 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
             if location=="p2" and edges is None:
                 edges = "structure/mid_edges"
     sample = (lambda row: None) if missing_reason else _probe(
-        model, field, point_m, location, info, mids, edges)
+        model, field, None if wear else point_m, None if wear else location, info, mids, edges)
     if generation is not None and (not material_point or type(generation)!=int or generation<1):
         raise ValueError("give a positive material point generation")
     if material_point is not None:
@@ -588,6 +646,8 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
         with segment_store._open(path) as db:
             probe = segment_store._header(db)[0]["base"]["points"][material_point]
         info.update(material_point=material_point,generation=generation,**probe)
+    if wear:
+        material_point,generation = body,1
     if from_restart and "info" not in state:
         initial = None if missing_reason else sample(initial_row).tolist()
         state["prev"] = initial
