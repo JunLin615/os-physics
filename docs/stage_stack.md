@@ -1590,7 +1590,7 @@ six central wrench probes per sign (step 10⁻⁶ times max(1,|wᵢ|) in N
 or N m). The source uses ±linear_step, including the transported changes
 in prior states. Advance those states with w ± linear_step w′. Inspect
 the unscaled Jacobian condition number and refine both increments.
-A reported contact or rail event during these probes ends the implicit
+By default a reported contact or rail event during these probes ends the implicit
 series, leaving null entries. Check for unreported switches, saturation
 and grazing separately. This is a finite horizon. Memory grows with the
 trajectory and no periodic steady state or stability is inferred.
@@ -1604,7 +1604,92 @@ fields 从台体样本 stage、实体末步 solid 或队列 controller 选数值
 
 给正 linear_step 后，在名义区间内用六分量反力失配雅可比求反力变分，
 沿两侧扰动延续实体、热态及控制器队列。检查条件数和差分步长敏感性。
-探测到切换后停止隐式序列，仍保留完整扰动。未处理漏检、擦边及饱和
+默认探测到切换后停止隐式序列，仍保留完整扰动。未处理漏检、擦边及饱和
 的变分跳跃。历程占用随周期增长，不能据此保证稳定。合成双质量两周期
 末 0.5 ms 处，位移对初速的隐式方向响应约 153.760769 µs，完整扰动
 同精度一致，连续解析 exp(−2000t) sin(2000t)/2000 约 154.780 µs。
+
+### Coupled heat, impulses and moving switches / 联立导热、瞬时冲量和移动切换
+
+Use the same stage_reaction CLI or Python job. Reproduce from the
+repository with the package installed and tests on PYTHONPATH.
+
+~~~sh
+python -c 'from test_stage_transfer import heated; import json; print(json.dumps(heated()))' > heated.json
+python -m os_physics.stage_reaction heated.json > exchange.json
+python -c 'from test_stage_transfer import crossing; import json; print(json.dumps(crossing()))' > crossing.json
+python -m os_physics.stage_cycle_response crossing.json > shift.json
+python -c 'from test_stage_transfer import returning; import json; print(json.dumps(returning()))' > returning.json
+python -m os_physics.stage_return returning.json > return.json
+~~~
+
+An optional bridge with conductance_W_K and nonnegative unit-sum nodal
+weights adds a seventh simultaneous residual. Held to_mount_W equals
+conductance times the final stage temperature minus the weighted final
+mount temperature, with the difference taken before multiplication.
+The stage loses that power and the solid receives it in the same weights
+through both half steps. Inspect residual_W against tolerance_W (default
+1e−8 W). The solid input_J includes to_mount_J. Stage motion.power_W
+specifies additional held power in W. Retain its key across restarts,
+including at zero. Stage supplied_J integrates the net supply including
+the bridge. This models one lumped port. Refine max_exchange_s for
+transients. The synthetic two-capacity test checks the backward Euler
+temperature difference ratio 1/(1+dt G (1/C1+1/C2)).
+
+At each original load interval's **start**, optional loads entries
+impulse_N_s (one xyz row per solid node) and impulse_Ns_Nms (xyz linear
+then xyz angular at the carriage centre) apply once in the common frame,
+including after checkpoint resumption. Free P1 velocities are eliminated
+from the consistent mass matrix. The remaining six equations include the
+carriage and attached payload inertia. Interval impulse gives the jump,
+reaction, momentum defect and kinetic work at mean absolute velocities,
+separately from subsequent finite-time energy. Supply an explicit initial
+stage state for a first impulse. Excludes preloaded solids, simultaneous
+capture of moving restraints and constrained brake velocities. These are
+commanded impulses. Contact with a compliant stop still acts over time.
+
+With track_events=true and linear_step, stage_cycle_response performs two
+extra complete solves at ±linear_step. Their detected exchange boundaries
+move both endpoints of each local residual evaluation, transporting state
+and timing through the jump. The local Jacobian includes heat when enabled.
+Read start_shift_s and end_shift_s per unit direction, and impulse for the
+jump derivative. Compare against event_shift_s and the full responses at
+±epsilon. A changed reported sequence, different partition or mismatched
+accepted probe stops the implicit series. This is a discrete numerical
+sensitivity. Timing comes from re-detection. Check both increments, branch
+identity, bracket quantization, missed events and one-sided splits. A
+scales map on selected output fields also gives the Euclidean norm of the
+scaled direction and cycle_gain at the same phase when defined.
+
+For a projected state transition use stage_return.solve(job=..., cycles=...,
+scales=..., epsilon=...). Each scales key names an explicit scalar initial
+stage pose or velocity, or solid relative displacement or velocity. Its value
+gives the physical increment per unit coordinate. Select independent free
+coordinates. Perturb each once by ±epsilon scaled units. Carry all other
+states through the commanded cycles and sample the same coordinates at each
+cycle end. The matrix maps initial perturbations to that end, with singular
+gain and spectral radius suppressed on reported event mismatch. Inspect
+directional_split and both one-sided matrices. The synthetic two-mass example
+has first-cycle radius 0.60653 but maximum gain 1.35134 at the chosen scales.
+A partial projection or nonperiodic trajectory cannot establish full
+asymptotic stability.
+
+上例均为合成。bridge 给出单个等效热端口，weights 是非负、和为一的节点
+权重。以区间末台体温度减去加权实体温度，乘 conductance_W_K，作为联立的
+第七个未知量 to_mount_W。实体按同一权重分热，台体等量扣减。检查
+residual_W 和步长敏感性。实体 input_J 已含 to_mount_J，台体 supplied_J
+累计净输入。motion.power_W 可另加恒功率，续算保持此键。
+
+每个原载荷段起点可给各节点三向 impulse_N_s 和台心六向 impulse_Ns_Nms，
+共用坐标系，断点续算也只施加一次。一致质量凝聚实体自由速度，解含偏心
+载重的台体速度跳跃。impulse 单列反冲、动量余差、平均惯性速度下的功和
+动能差。首段需要台体显式初态。不含实体预紧、同步捕获运动支承及约束制动。
+柔性限位仍按连续力求解。
+
+track_events=true 通过 ±linear_step 两次完整联立重检切换时刻，在移动区间
+上解局部反力及热流方向变分，含指令冲量跳跃。与 ±epsilon 的 event_shift_s
+和整程响应对照。分支、分段或接受状态不匹配时停给隐式序列。保留时间括区
+量化误差，须另核漏检及单侧差。scales 可按输出尺度比较跨周期同相增益。
+stage_return 的 scales 改为台体或实体初始自由位移、速度的路径到物理尺度
+映射，逐列正负扰动一次，完整延续至每周期末，返回投影转移矩阵、奇异增益
+与谱半径。切换失配只列单侧响应。有限投影和未收敛周期不能证明整体稳定。

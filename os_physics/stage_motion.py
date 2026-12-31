@@ -170,7 +170,7 @@ def _disk_balance(block, rhs, limits, group, fixed):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"wrench_N_Nm", "variation", "spectrum", "perturbation", "restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"power_W", "wrench_N_Nm", "variation", "spectrum", "perturbation", "restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -777,8 +777,13 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 previous = time
             index += 1
 
+    powered = "power_W" in motion
+    if powered and "thermal" not in motion:
+        raise ValueError("power_W requires stage thermal capacity")
+    supply = float(_numbers(motion.get("power_W", 0.), (), "power_W"))
+
     def temperature_change(y):
-        if baths or windings or zones or tracks:
+        if powered or baths or windings or zones or tracks:
             return y[storage]/capacity
         # Insulated: friction integrals duplicate a subset of pad loss.
         heat = sum(y[2*size:heat_end]) + sum(y[wall_start:storage]) + sum(y[-2-brake_count:-2])
@@ -972,7 +977,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     heat_index = {a: heat_end+b for b, a in enumerate([*sliding, *locks])}
     wall_start = heat_end+len(heat_index)
     storage = wall_start+len(walls)
-    servo_start = storage+len(baths)+int(bool(baths or windings or zones or tracks))
+    servo_start = storage+len(baths)+int(bool(powered or baths or windings or zones or tracks))
+    if powered:
+        servo_start += 1
     motor_start = servo_start+len(servos)
     motor_end = motor_start+len(motors)
     zone_start = motor_end+len(windings)
@@ -1040,7 +1047,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         from .stage_variation import Variation
         if "restart" in motion and saved["variation"] is None:
             raise ValueError("missing variation restart")
-        node = (storage, capacity) if baths or windings or zones or tracks else None
+        node = (storage, capacity) if powered or baths or windings or zones or tracks else None
         tangent = Variation(motion["variation"], state, n, node, commands if sampled else None,
                             saved["variation"] if "restart" in motion else None)
 
@@ -1087,7 +1094,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         brake_heat = [info[k]["loss_W"] for k in labels[:brake_count]]
         motor_heat = [control[k]["loss_W"] for k in motors]
         coil_power = [control[k]["loss_W"]-control[k]["to_stage_W"] for k in windings]
-        if baths or windings or zones or tracks:
+        if powered or baths or windings or zones or tracks:
             # Pad loss already includes the friction channels.
             power = sum(loss) + sum(w["loss_W"] for w in contacts.values())
             power += sum(brake_heat) + sum(control[k].get("to_stage_W", control[k]["loss_W"])
@@ -1100,7 +1107,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             power += sum(port_data[track][-1]["elastic"]["plastic_W"]
                          for track in tracks.values() if track.plastic)
             power -= sum(net for _, net in track_rates)
-            heat.extend([power-sum(out)-sum(local_power), *out])
+            heat.extend([power+supply-sum(out)-sum(local_power), *out])
+            if powered:
+                heat.append(supply)
         heat.extend(item["power_W"] for item in control.values())
         heat.extend(motor_heat)
         heat.extend(coil_power)
@@ -1152,7 +1161,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         if type(lift) is not bool or lift != sampled:
             raise ValueError("use continuous servos or select sampled_at_tick with a controller")
         mode = np.array([info[key]["_mode"] for key in labels])
-        explicit = bool(baths or windings or zones or tracks)
+        explicit = bool(powered or baths or windings or zones or tracks)
         increments = np.zeros_like(state)
         increments[:size] = 1e-10
         increments[size:2*size] = 1e-7
@@ -1352,9 +1361,12 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             if motors:
                 row["motor_loss_J"] = float(sum(state[motor_start:motor_end]))
                 generated += row["motor_loss_J"]
-            stored = float(state[storage]) if baths or windings or zones or tracks else generated
+            stored = float(state[storage]) if powered or baths or windings or zones or tracks else generated
             row["temperature_K"] = initial + stored/capacity
-            if baths or windings or zones or tracks:
+            if powered or baths or windings or zones or tracks:
+                if powered:
+                    row["supplied_J"] = float(state[servo_start-1])
+                    generated += row["supplied_J"]
                 auxiliary = sum(state[motor_end:zone_start+len(zones)])
                 if zones:
                     row["brake_zones"] = {

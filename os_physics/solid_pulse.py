@@ -337,6 +337,15 @@ def _force(drive, x, r, M):
     return base, _array(drive.get("loads_N", np.zeros_like(x)), x.shape, "loads_N").ravel() - M @ base
 
 
+def _model_key(structure, thermal, links, pivot_m, preload, sparse_modes, stops):
+    key = _digest(
+        ["solid-pulse-1", structure, thermal, links, pivot_m] + ([] if preload is None else [preload])
+    )
+    if sparse_modes is not None:
+        key = _digest([key, sparse_modes])
+    return _digest([key, stops]) if stops else key
+
+
 def solve(
     *,
     structure,
@@ -371,11 +380,7 @@ def solve(
     if min(bath) <= 0 or min(conductance) < 0:
         raise ValueError("check bath_K and bath_W_K")
     sparse = sparse_modes is not None
-    key = _digest(
-        ["solid-pulse-1", structure, thermal, links, pivot_m] + ([] if preload is None else [preload])
-    )
-    if sparse:
-        key = _digest([key, sparse_modes])
+    key = _model_key(structure, thermal, links, pivot_m, preload, sparse_modes, stops)
     active = isinstance(stops, dict)
     swept = active and stops.get("search") == "swept"
     area_search = swept or (active and stops.get("search") == "area")
@@ -399,8 +404,6 @@ def solve(
                        state=[], shear_Pa=np.empty((0, 3)), conductance_W_K=[])
     else:
         contact = _Stops(stops, n) if stops else None
-    if contact:
-        key = _digest([key, stops])
     if type(equilibrium) is not bool:
         raise ValueError("equilibrium must be boolean")
     if restart is not None:

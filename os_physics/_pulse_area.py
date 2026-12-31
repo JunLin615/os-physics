@@ -297,9 +297,10 @@ def curve_candidates(patches, start, end, endpoint_step, fraction, resolution, m
                 axes = np.cross(n, np.vstack(edges))
                 delta = np.array([(x[left,None]-x[right]).reshape(-1,3)
                                   for x in (start, control, end)])
+                topology = []
                 if moving:
                     from ._pulse_bisector import windows
-                    spans = windows(*(x[[left,right]] for x in (start,control,end)))
+                    spans = windows(*(x[[left,right]] for x in (start,control,end)), topology=topology)
                 else:
                     # Nonnegative Bernstein weights let us move the maximum
                     # over vertex pairs inside the sum for an upper bound.
@@ -325,6 +326,8 @@ def curve_candidates(patches, start, end, endpoint_step, fraction, resolution, m
                 for lo,hi in spans:
                     candidates.append(dict(pair=[i,j,k], window=[float(lo),float(hi)],
                                            speed_bound_m=float(speed), altitude_m=float(altitude)))
+                    if topology:
+                        candidates[-1]["topology"] = [t for t in topology if lo < t < hi]
                     if hi <= lo:
                         continue
                     if lo < turn < hi and resolution < turn < 1.-resolution:

@@ -3,7 +3,7 @@ import numpy as np
 from numpy.polynomial import chebyshev as cheb
 
 
-def windows(start, control, end):
+def windows(start, control, end, *, topology=None):
     """Partition trial time at projected vertex/edge coincidences."""
     # Use x in [-1,1] so u=(x+1)/2 is the fraction of the trial.
     def geometry(x):
@@ -49,8 +49,16 @@ def windows(start, control, end):
     # cross(edge, ray) dot bisector is positive on its interior side.
     sign = np.where(np.sum(unit[:,0]*unit[:,1],axis=1) < 0, -1., 1.)
     bisector = unit + sign[:,None,None]*unit[:,::-1]
-    support = np.einsum("nfijk,nfk->nfij",cross,bisector).max(axis=-1)
+    tests = np.einsum("nfijk,nfk->nfij",cross,bisector)
+    support = tests.max(axis=-1)
     overlap = np.all(support > 0,axis=(1,2))
+    if topology is not None:
+        # A change in a projected edge-side test can change the clipped
+        # polygon while the pair remains in contact. Suppress extraneous
+        # radical roots where no sign actually changes.
+        changes = np.any((tests[:-1] > 0) != (tests[1:] > 0), axis=(1,2,3))
+        hit = changes & overlap[:-1] & overlap[1:]
+        topology.extend(((cuts[1:-1][hit]+1)/2).tolist())
     spans = []
     for lo, hi, inside in zip(cuts[:-1],cuts[1:],overlap):
         if inside:
