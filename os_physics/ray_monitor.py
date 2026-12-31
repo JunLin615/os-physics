@@ -41,7 +41,7 @@ def _hit(nodes, reference, faces, origin, direction, axes):
 
 
 def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
-          near, far, snapshots=None, base_response=None, criteria=None):
+          near, far, snapshots=None, base_response=None, criteria=None, spot=None):
     """Project calibrated material coordinates onto two common readout axes."""
     if not all(isinstance(s, str) and s.strip() for s in (frame, source)):
         raise ValueError("name the frame and source")
@@ -56,21 +56,27 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
         if snapshots is not None or base_response is not None:
             raise ValueError("supply only near and far observations for separate meshes")
         return _observations(near, far, frame=frame, source=source, origin_m=origin.tolist(),
-                             criteria=criteria,
+                             criteria=criteria, spot=spot,
                              direction=ray.tolist(), axes=axes.tolist(), baseline_m=baseline_m)
     reference = _xyz(nodes_m, "nodes_m")
     patches = [_faces(f, len(reference)) for f in (near, far)]
 
-    def measure(nodes):
-        left, right = [_hit(nodes, reference, f, origin, ray, axes) for f in patches]
+    def pair(nodes, start):
+        left, right = [_hit(nodes, reference, f, start, ray, axes) for f in patches]
         ok = left["status"] == right["status"] == "hit"
         if ok and left["distance_m"] >= right["distance_m"]:
             raise ValueError("place the far patch downstream of the near patch")
         return dict(near=left, far=right, detected=ok)
 
+    if spot is None:
+        def measure(nodes):
+            return pair(nodes, origin)
+    else:
+        measure = _bundle(pair, origin, axes, patches, **spot)
+
     zero = measure(reference)
     if not zero["detected"]:
-        raise ValueError("the reference ray must reach both detectors")
+        raise ValueError("require valid readings on both reference detectors")
     if base_response is not None:
         if snapshots is not None or base_response["frame"] != frame:
             raise ValueError("use one displacement source in the detector frame")
@@ -108,10 +114,64 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
             delta = np.array(row["far"]["shift_m"])-row["near"]["shift_m"]
             angles = np.arctan2(delta, baseline_m).tolist()
         rows.append(dict(index=i, time_s=time, reading_rad=angles, **row))
+    summary = _summary(rows, **({} if criteria is None else criteria))
+    if spot is not None:
+        summary["partial_indices"] = [r["index"] for r in sorted(rows, key=lambda r: r["time_s"])
+                                      if any(r[k]["partial"] for k in ("near", "far"))]
     return dict(frame=frame, source=source, base_relative=base_response is not None,
-                summary=_summary(rows, **({} if criteria is None else criteria)),
+                summary=summary,
                 baseline_m=baseline_m, axes=axes.tolist(),
                 direction=ray.tolist(), origin_m=origin.tolist(), reference=zero, samples=rows)
+
+
+def _bundle(pair, origin, axes, patches, *, offsets_m, power_W, near, far):
+    offsets, power = np.asarray(offsets_m), np.asarray(power_W)
+    if (power.ndim != 1 or not len(power) or offsets.shape != (len(power), 2)
+            or any(v.dtype.kind not in "iuf" or not np.isfinite(v).all() for v in (offsets, power))
+            or np.any(power <= 0)):
+        raise ValueError("supply transverse offsets_m pairs and matching positive power_W")
+    starts = origin + offsets @ axes
+    power = power.astype(float)
+
+    def detector(faces, *, responsivity_A_W, minimum_A=0.):
+        gain = np.asarray(responsivity_A_W)
+        if (gain.shape not in ((), (len(faces),)) or gain.dtype.kind not in "iuf"
+                or not np.isfinite(gain).all() or np.any(gain < 0)):
+            raise ValueError("use nonnegative responsivity_A_W globally or per detector triangle")
+        if type(minimum_A) not in (int, float) or not np.isfinite(minimum_A) or minimum_A < 0:
+            raise ValueError("use a nonnegative minimum_A per detector")
+        gain = np.broadcast_to(gain, (len(faces),))
+
+        def collect(hits):
+            # Independent passive planes. A miss upstream does not erase a downstream hit.
+            mask = np.array([h["status"] == "hit" for h in hits])
+            current = np.zeros(len(hits))
+            uv = np.zeros((len(hits), 2))
+            for i, h in enumerate(hits):
+                if mask[i]:
+                    current[i] = power[i]*gain[h["triangle"]]
+                    uv[i] = h["uv_m"]
+                h.update(power_W=float(power[i]), current_A=float(current[i]))
+            signal = float(current.sum())
+            status = ("miss" if not mask.any() else
+                      "weak" if signal == 0 or signal < minimum_A else "hit")
+            return dict(status=status, rays=hits, partial=bool(mask.any() and not mask.all()),
+                        incident_W=float(power.sum()), captured_W=float(power[mask].sum()),
+                        missed_W=float(power[~mask].sum()), current_A=signal, minimum_A=minimum_A,
+                        optical_uv_m=np.average(uv[mask], axis=0, weights=power[mask]).tolist()
+                        if mask.any() else None,
+                        uv_m=(current @ uv / signal).tolist() if signal else None)
+        return collect
+
+    sensors = [detector(f, **spec) for f, spec in zip(patches, (near, far))]
+
+    def measure(nodes):
+        traces = [pair(nodes, start) for start in starts]
+        row = {k: collect([trace[k] for trace in traces])
+               for k, collect in zip(("near", "far"), sensors)}
+        row["detected"] = all(r["status"] == "hit" for r in row.values())
+        return row
+    return measure
 
 
 def _observations(near, far, **calibration):

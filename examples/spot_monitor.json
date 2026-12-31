@@ -1,0 +1,23 @@
+{
+  "kind":"ray_monitor", "source":"Synthetic weighted spot through two triangular sensors",
+  "frame":"bench", "origin_m":[-0.1,0,0], "direction":[1,0,0],
+  "axes":[[0,1,0],[0,0,1]], "baseline_m":0.1,
+  "spot":{
+    "offsets_m":[[-0.004,0],[0,0],[0.004,0]], "power_W":[0.001,0.002,0.001],
+    "near":{"responsivity_A_W":0.4}, "far":{"responsivity_A_W":0.5,"minimum_A":0.0014}
+  },
+  "criteria":{"limit_rad":0.005,"dwell_s":1},
+  "nodes_m":[[0,-0.01,-0.01],[0,0.01,-0.01],[0,0,0.01],
+             [0.1,-0.01,-0.01],[0.1,0.01,-0.01],[0.1,0,0.01]],
+  "near":[[0,1,2]], "far":[[3,4,5]],
+  "snapshots":[
+    {"index":0,"time_s":0,"structure":{"frame":"bench","displacement_m":[
+      [0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]}},
+    {"index":1,"time_s":1,"structure":{"frame":"bench","displacement_m":[
+      [0,0,0],[0,0,0],[0,0,0],[0,0.002,0],[0,0.002,0],[0,0.002,0]]}},
+    {"index":2,"time_s":2,"structure":{"frame":"bench","displacement_m":[
+      [0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]}},
+    {"index":3,"time_s":3,"structure":{"frame":"bench","displacement_m":[
+      [0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]}}
+  ]
+}
