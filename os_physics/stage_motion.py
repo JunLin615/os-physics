@@ -6,7 +6,7 @@ from scipy.integrate import solve_ivp
 from scipy.interpolate import CubicHermiteSpline
 from scipy.optimize import minimize
 
-from .stage_stack import _name, _numbers, _point, _seat, _spec
+from .stage_stack import _beam, _name, _numbers, _point, _seat, _spec
 
 
 def _geometry(stages, axes, pads):
@@ -1217,6 +1217,11 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         heat.extend(brake_heat)
         return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
 
+    # A beam has no relative travel axis. Both ends share the translation
+    # of the parent, so the force and couple operators are constant.
+    beam_reads = {names[i]: _beam(stage["beam"], centres, i, np.zeros(3))[1]
+                  for i,stage in enumerate(stages) if "beam" in stage}
+
     def describe(delta, acceleration=None):
         if not np.isfinite(delta).all() or (acceleration is not None and not np.isfinite(acceleration).all()):
             raise ValueError("nonfinite perturbation response")
@@ -1224,6 +1229,12 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                       velocity_m_rad_s=delta[size:2*size].reshape(-1,6).tolist(),
                       probes={k:dict(relative_m=(op @ delta[:size]).tolist())
                               for k,op in operators.items()})
+        if beam_reads:
+            # Only linear observables admit separate real/imaginary reads.
+            record["beams"] = {
+                name: {key: value for key,value in read(delta[:size]).items()
+                       if key in ("force_on_tip_N", "moment_on_tip_Nm", "relative_rotation_rad")}
+                for name,read in beam_reads.items()}
         if acceleration is not None:
             record["absolute_m_s2_rad_s2"] = acceleration.reshape(-1,6).tolist()
             for k, op in operators.items():
@@ -1355,6 +1366,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                    mechanical_J=float(.5*(dq @ M @ dq + q @ beam @ q)+energy),
                    loss_J=float(np.sum(state[2*size:heat_end])), effective_work_J=float(state[-2]),
                    guide_work_J=float(state[-1]))
+        if beam_reads:
+            row["beams"] = {name: {key: value for key,value in read(q).items()
+                                    if key not in ("root_m", "tip_m")}
+                            for name,read in beam_reads.items()}
         if tangent is not None:
             if labels:
                 held = np.array([item["sticking"] for item in info.values()])

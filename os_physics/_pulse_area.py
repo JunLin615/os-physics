@@ -76,28 +76,71 @@ def _partition(cell, mask):
     return cell, outside
 
 
-def _shared(x, patches, normals):
+def _eligible(cell, owners, depths, target):
+    """Split overlapping projections at the affine zero-compression lines."""
+    if len(owners) == 1:
+        yield cell, 1
+        return
+    regions = [(cell, ())]
+    for owner in owners:
+        depth = depths[owner]
+        scale = np.max(abs(depth))
+        if not scale:
+            continue
+        plane = (depth/scale)[:, None]
+        updated = []
+        for polygon, active in regions:
+            inside, outside = _partition(polygon, plane)
+            if inside is None:
+                updated.append((polygon, active))
+            else:
+                updated.extend((strip, active) for strip in outside)
+                updated.append((inside, active+(owner,)))
+        regions = updated
+    for polygon, active in regions:
+        # Keep all candidates on a separated region for subsequent closure.
+        if not active or target in active:
+            yield polygon, len(active or owners)
+
+
+def _shared(x, patches, normals, law):
     """Equal shares on the actual overlap in each source material chart."""
     for _, group in groupby(_pieces(x, patches, normals, masks=True), key=lambda p: p[:2]):
         pieces = list(group)
         partners = {p[2]: p[-1] for p in pieces}
+        if len(partners) == 1:
+            for piece in pieces:
+                yield (*piece[:-1], 1)
+            continue
+        depths = {}
+        for i,j,k,n,_,_,_,transform in pieces:
+            if k not in depths:
+                left = x[patches[i]["faces"][j]]
+                right = x[patches[i]["other"][k]]
+                # Evaluate separation on the source vertices, extrapolating
+                # the opposing plane. Subtract a common origin first.
+                gap = ((left-left[0])-transform @ (right-left[0])) @ n
+                depths[k] = law[4,i]/law[0,i]-law[3,i]-gap
         for i,j,k,n,area,L,R,_ in pieces:
             # Work in barycentric coordinates of this clipped triangle.
-            cells = [(np.eye(3), 1)]
+            cells = [(np.eye(3), (k,))]
             for other, transform in partners.items():
                 if other == k:
                     continue
                 mask = L @ transform
                 updated = []
-                for cell, count in cells:
+                for cell, owners in cells:
                     inside, strips = _partition(cell, mask)
                     if inside is None:
-                        updated.append((cell, count))
+                        updated.append((cell, owners))
                     else:
-                        updated.extend((strip, count) for strip in strips)
-                        updated.append((inside, count+1))
+                        updated.extend((strip, owners) for strip in strips)
+                        updated.append((inside, owners+(other,)))
                 cells = updated
-            for cell, count in cells:
+            local = {key: L @ d for key, d in depths.items()}
+            tiles = (tile for polygon, owners in cells
+                     for tile in _eligible(polygon, owners, local, k))
+            for cell, count in tiles:
                 for t in range(2, len(cell)):
                     H = cell[[0,t-1,t]]
                     size = area*abs(np.linalg.det(H))/count
@@ -128,7 +171,7 @@ class Area(Search):
         if not np.allclose(predicted, faces.gap, atol=1e-12, rtol=1e-10):
             raise ValueError("area search needs geometric gaps without extra wear offsets")
         self.previous = {}
-        for i, j, k, n, area, L, R, count in _shared(x, patches, self.normals):
+        for i, j, k, n, area, L, R, count in _shared(x, patches, self.normals, self.law):
             self.previous.setdefault((i,j), []).append((L[:,1:],count))
         faces.q = faces.q0
         self.old_positions = faces.pos
@@ -175,7 +218,7 @@ class Area(Search):
         material = []
         added = 0.
         multiplicity = []
-        for i, j, k, n, area, L, R, copies in _shared(current, self.patches, self.normals):
+        for i, j, k, n, area, L, R, copies in _shared(current, self.patches, self.normals, self.law):
             multiplicity.extend([copies]*3)
             patch = self.patches[i]
             left, right = patch["faces"][j], patch["other"][k]
