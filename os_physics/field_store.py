@@ -418,6 +418,8 @@ def audit(directory, *, start=0, stop=None):
 
     initial = np.asarray(row(start-1)["temperature_K"] if start else thermal["initial_K"])
     source = deposited = outside = work = fixed = baths = stored = 0.
+    coolant = thermal.get("coolant_streams", [])
+    out = np.zeros(len(coolant))
     baseline = sum(thermal["nodal_power_W"])
     for i in range(start, end):
         step = row(i)
@@ -433,6 +435,8 @@ def audit(directory, *, start=0, stop=None):
             wall += dt*np.asarray(watts)
         for key, matrix in pairs.items():
             matrix += dt*np.asarray(step["cavity_pairs_W"][key])
+        for j, report in enumerate(step.get("coolant_streams", [])):
+            out[j] += dt*report["heat_out_W"]
         stored += step["stored_J"]
         for key, values in links.items():
             for j, link in enumerate(step["structure"].get(key, [])):
@@ -454,7 +458,20 @@ def audit(directory, *, start=0, stop=None):
         change += tie_change
     external = {str(i): float(cavity[i].sum()) for i, c in enumerate(thermal.get("cavities", []))
                 if c.get("surroundings_K") is not None}
+    fluid = {}
     rejected = fixed + baths + float(contact[rigid].sum()) + sum(external.values())
+    if coolant:
+        previous = row(start-1)["coolant_streams"] if start else None
+        gains = np.zeros(len(coolant))
+        for j, stream in enumerate(coolant):
+            for k, seg in enumerate(stream["segments"]):
+                if "capacity_J_K" in seg:
+                    old = previous[j]["segments"][k]["outlet_K"] if start else seg["initial_K"]
+                    new = step["coolant_streams"][j]["segments"][k]["outlet_K"]
+                    gains[j] += seg["capacity_J_K"]*(new-old)
+        fluid = dict(coolant_storage_J=gains.tolist(), coolant_out_J=out.tolist())
+        change += float(gains.sum())
+        rejected += float(out.sum())
     return dict(start=start, stop=end, interval_s=[times[start], times[end]], source_J=source,
                 friction_deposited_J=deposited, friction_external_J=outside, slip_work_J=work,
                 friction_enabled=case.get("friction_heat_to_faces") is not None,
@@ -465,7 +482,7 @@ def audit(directory, *, start=0, stop=None):
                 **(dict(cavity_surroundings_J=external) if external else {}),
                 **(dict(cavity_out_J=[v.tolist() for v in cavity]) if cavity else {}),
                 **(dict(cavity_pairs_J={k: v.tolist() for k, v in pairs.items()}) if pairs else {}),
-                summed_storage_J=stored, imbalance_J=source+deposited-rejected-change)
+                summed_storage_J=stored, imbalance_J=source+deposited-rejected-change, **fluid)
 
 
 def main():

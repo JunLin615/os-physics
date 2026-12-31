@@ -5135,3 +5135,47 @@ grow the mesh and can perturb stick/slip. Use a fresh local time axis.
 与累计功守恒。积分点位置改变可能影响力矩和粘滑，需对照转移账与原步
 合量。每次细分片数增加。示例在滑动后重建，以新时间轴续算开离和再压，
 体焓从 0.995016067 J 接续。
+
+### Stopping and restarting coolant / 停泵和复流
+
+```python
+from os_physics import examples, layer_contact
+job = examples.load("analysis/layer_contact")
+job["thermal"]["coolant_streams"] = [dict(
+    capacity_rate_W_K=[.2, 0., 0., .1], inlet_K=[295., 330., 290., 298.],
+    segments=[dict(face=[name, 0, "all"], h_W_m2K=[1000., 250., 250., 800.],
+                   capacity_J_K=.4, initial_K=295.)
+              for name in ("cap", "pad", "base")])]
+for row in layer_contact.solve(**job)["result"]["history"]:
+    s, = row["coolant_streams"]
+    print(s["outlet_K"], s["wall_out_W"], s["heat_out_W"], s["storage_W"])
+```
+
+In a transient solve, give scalar or per-interval capacity rate, inlet
+temperature and wall coefficient. Give both constant capacity_J_K and
+initial_K per stored segment. All segments need storage for zero flow.
+The backward Euler balance in W is
+`h A (Twall − Tout) = rate (Tout − Tin) + capacity (Tout − Told)/dt`.
+Thus wall_out_W is heat leaving the solid, heat_out_W is net heat
+advected out (in rejected_J), and storage_W charges the fluid (in stored_J).
+During a stop, outlet_K gives the local mixed temperature. No transport
+between cells. Supply h independently even at zero flow. Check time
+resolution and mixing assumptions. Flow reversal and axial conduction
+are outside this model.
+
+Use [body, group] for each face in import_contact. Thermal pulse feedback
+holds the preload interval settings and advances the stored fluid state
+on accepted steps. Layer travel retains fluid by stream and segment index.
+For fixed material pairs use field_store.stream for restart. Its audit
+returns coolant_out_J integrated over time and coolant_storage_J computed
+from the endpoint temperatures, both by stream.
+
+瞬态热容流率、入口温度、壁面换热系数可给常数或每时段一值。储热段同时给
+热容和初温，停流时所有段均须储热，独立指定停流换热系数。后向欧拉下，
+壁面流出功率等于净带走功率加储热率，后两项分别计入排热和储热。
+合成例停流两秒，各段独立混合，末段温度增至 297.832 K，流体总储热约
+0.844 J，带走 0 J。复流一秒末温度 298.408 K，带走 0.04076 J。
+不含逆流、轴向导热和水力求解，须核对混合假设及步长。
+导入装配按 [体名, 面组] 指定，脉冲沿用预载时段设置，接受步才更新流温。
+层行程按流道和分段序号传递流温。固定配对用 field_store.stream 续算，
+audit 逐流道积分净带走热量，并由首末温度独立计算储热量。

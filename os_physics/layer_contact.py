@@ -70,16 +70,8 @@ def build(*, frame, source, size_m, shape, layers, materials, interfaces, fixtur
         raise ValueError("set fixed_K on fixtures")
     heat = dict(thermal, fixed_K=baths)
     if "coolant_streams" in thermal:
-        heat["coolant_streams"] = []
-        for stream in thermal["coolant_streams"]:
-            segments = []
-            for segment in stream["segments"]:
-                key = tuple(segment["face"])
-                if (set(segment) != {"face", "h_W_m2K"} or key not in faces
-                        or len(key) != 3 or type(key[1]) is not int):
-                    raise ValueError("give layer, hole index and side for coolant face and h_W_m2K")
-                segments.append(dict(faces=faces[key], h_W_m2K=segment["h_W_m2K"]))
-            heat["coolant_streams"].append(dict(stream, segments=segments))
+        from ._wall_coolant import resolve
+        heat["coolant_streams"] = resolve(thermal["coolant_streams"], faces, holes=True)
     heat.setdefault("nodal_power_W", [0.]*len(points))
     for key in ("conductivity_W_mK", "capacity_J_m3K"):
         if key in thermal:
@@ -145,6 +137,11 @@ def solve(*, travel_m=None, **job):
             if patch.get("overlap_m2") is None:
                 patch["overlap_m2"] = _common(footprints[a], footprints[b])
         if times is not None:
+            if case["thermal"].get("coolant_streams"):
+                from ._wall_coolant import interval_streams
+                previous = results[-1]["summary"][0]["coolant_streams"] if i else None
+                case["thermal"]["coolant_streams"] = interval_streams(
+                    case["thermal"]["coolant_streams"], count, i, previous)
             case["thermal"]["times_s"] = [0., times[i+1]-times[i]]
             if i:
                 case["thermal"]["initial_K"] = results[-1]["result"]["history"][0]["temperature_K"]

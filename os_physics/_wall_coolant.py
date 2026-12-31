@@ -1,0 +1,114 @@
+"""Ordered, well-mixed cells coupled implicitly to P1 wall triangles."""
+import numpy as np
+from scipy.sparse import csr_matrix
+
+from . import assembly
+
+
+def _schedule(value, count, name, zero=False):
+    values = value if isinstance(value, list) else [value]*(count or 1)
+    if ((isinstance(value, list) and count is None) or len(values) != (count or 1)
+            or any(type(v) not in (int, float) or not (0 < v < np.inf or (zero and v == 0))
+                   for v in values)):
+        raise ValueError(f"give coolant {name} constant or per transient interval, "
+                         + ("nonnegative" if zero else "positive"))
+    return values
+
+
+def prepare(x, cells, streams, count):
+    exterior = assembly._patch_reader(x, cells)
+    records = []
+    for stream in streams:
+        if set(stream) != {"capacity_rate_W_K", "inlet_K", "segments"} or not stream["segments"]:
+            raise ValueError("give coolant capacity_rate_W_K, inlet_K and ordered segments")
+        rates = _schedule(stream["capacity_rate_W_K"], count, "capacity_rate_W_K", zero=True)
+        inlets = _schedule(stream["inlet_K"], count, "inlet_K")
+        segments = []
+        for segment in stream["segments"]:
+            keys = set(segment)-{"faces", "h_W_m2K"}
+            if not {"faces", "h_W_m2K"} <= set(segment) or (keys and (
+                    keys != {"capacity_J_K", "initial_K"} or count is None)):
+                raise ValueError("give coolant faces and h_W_m2K, optional transient capacity_J_K and initial_K")
+            if not keys and 0 in rates:
+                raise ValueError("stopped flow requires capacity_J_K and initial_K for each segment")
+            capacity = _schedule(segment["capacity_J_K"], None, "capacity_J_K")[0] if keys else 0.
+            initial = _schedule(segment["initial_K"], None, "initial_K")[0] if keys else 0.
+            h = _schedule(segment["h_W_m2K"], count, "h_W_m2K")
+            R, w, _, area = assembly._bath(x, exterior, 1, segment["faces"], 1., inlets[0])
+            segments.append((R, w, area, h, capacity, initial))
+        records.append((rates, inlets, segments))
+    return records
+
+
+def eliminate(records, interval, dt, previous, H, supply):
+    """Each outlet equals offset + trace @ T. Carry this affine map downstream."""
+    reports = []
+    for i, (rates, inlets, segments) in enumerate(records):
+        rate, inlet = rates[interval], inlets[interval]
+        offset = inlet
+        trace = csr_matrix((1, H.shape[0]))
+        rows = []
+        for j, (R, weights, area, h, capacity, initial) in enumerate(segments):
+            old = initial if previous is None else previous[i]["segments"][j]["outlet_K"]
+            storage = capacity/dt if capacity else 0.
+            w = weights*h[interval]
+            denom = rate+w.sum()+storage
+            offset = (rate*offset+storage*old)/denom
+            trace = (rate*trace+csr_matrix(w))/denom
+            H = H + R*h[interval] - csr_matrix(w).T @ trace
+            supply = supply + w*offset
+            rows.append((w, area, storage, old))
+        reports.append((rate, inlet, rows))
+    return H, supply, reports
+
+
+def balance(temp, rate, inlet, segments):
+    rows = []
+    upstream = inlet
+    for w, area, storage, old in segments:
+        ua = w.sum()
+        wall = float(w @ temp/ua)
+        rise = (ua*(wall-upstream)+storage*(old-upstream))/(rate+ua+storage)
+        outlet = float(upstream+rise)
+        if not 0 < outlet < np.inf:
+            raise ValueError("check coolant temperature range")
+        rows.append(dict(area_m2=area, wall_K=wall, inlet_K=upstream, outlet_K=outlet,
+                         heat_out_W=float(rate*rise), wall_out_W=float(ua*(wall-outlet)),
+                         storage_W=float(storage*(outlet-old))))
+        upstream = outlet
+    return dict(inlet_K=inlet, outlet_K=upstream, segments=rows, capacity_rate_W_K=rate,
+                heat_out_W=sum(row["heat_out_W"] for row in rows),
+                wall_out_W=sum(row["wall_out_W"] for row in rows),
+                storage_W=sum(row["storage_W"] for row in rows))
+
+
+def interval_streams(streams, count, i, previous):
+    """Build independent single-step inputs without resetting fluid storage."""
+    result = []
+    for k, stream in enumerate(streams):
+        spec = dict(stream, segments=[])
+        for key in ("capacity_rate_W_K", "inlet_K"):
+            spec[key] = _schedule(stream[key], count, key, zero=key == "capacity_rate_W_K")[i]
+        for j, segment in enumerate(stream["segments"]):
+            h = _schedule(segment["h_W_m2K"], count, "h_W_m2K")[i]
+            item = dict(segment, h_W_m2K=h)
+            if previous and "initial_K" in segment:
+                item["initial_K"] = previous[k]["segments"][j]["outlet_K"]
+            spec["segments"].append(item)
+        result.append(spec)
+    return result
+
+
+def resolve(streams, faces, *, holes=False):
+    """Replace named layer holes or imported boundary groups with triangles."""
+    result = []
+    for stream in streams:
+        segments = []
+        for segment in stream["segments"]:
+            item = dict(segment)
+            key = tuple(item.pop("face", ()))
+            if "faces" in item or key not in faces or (holes and (len(key) != 3 or type(key[1]) is not int)):
+                raise ValueError("give a named coolant face on a layer hole or imported body")
+            segments.append(dict(item, faces=faces[key]))
+        result.append(dict(stream, segments=segments))
+    return result
