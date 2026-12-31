@@ -593,6 +593,21 @@ def _copy_capture(db,out,index,field,chunk,source,dest,*,compare=False):
                     (index,field,offset,raw,_digest(new+str(offset)+raw)))
 
 
+def _field_meta(db,data,key,saved,index,field):
+    raw,signature = _entry(db,index,field,-1)
+    if field in data.get("capture",{}):
+        token = "capture"
+    else:
+        digest = db.execute("SELECT digest FROM field_cache WHERE idx=?", (index,)).fetchone()
+        token = digest[0] if digest else None
+    if not token or _digest(key+_dump(saved)+token+raw) != signature:
+        raise ValueError("partition checksum mismatch")
+    meta = json.loads(raw)
+    if meta["index"] != index or meta["field"] != field or meta["total"] < 0 or meta["chunk"] < 1:
+        raise ValueError("invalid field cursor or partition")
+    return meta,signature
+
+
 def slice_field(path, index, field, *, start=0, limit=100):
     """Read archived data without solving, loading the full cache or requiring its runtime."""
     if (type(index) is not int or index < 0 or type(start) is not int or start < 0
@@ -608,16 +623,8 @@ def slice_field(path, index, field, *, start=0, limit=100):
             raise ValueError("misaligned field index")
         if "error" in saved["result"] and field in data.get("capture",{}):
             raise ValueError("no captured field for failed solve")
-        raw,signature = _entry(db,index,field,-1)
-        if field in data.get("capture",{}):
-            token = "capture"
-        else:
-            digest = db.execute("SELECT digest FROM field_cache WHERE idx=?", (index,)).fetchone()
-            token = digest[0] if digest else None
-        if not token or _digest(key+_dump(saved)+token+raw) != signature:
-            raise ValueError("partition checksum mismatch")
-        meta = json.loads(raw)
-        if meta["index"] != index or meta["field"] != field or start > meta["total"]:
+        meta,signature = _field_meta(db,data,key,saved,index,field)
+        if start > meta["total"]:
             raise ValueError("invalid field cursor or partition")
         chunk = meta["chunk"]
         end = min(meta["total"],start+limit)

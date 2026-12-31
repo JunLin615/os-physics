@@ -64,3 +64,33 @@ class Review(unittest.TestCase):
         self.assertAlmostEqual(r["mean_norm"],3)
         self.assertEqual(r["peak"]["target_minus_source"],[3])
         self.assertAlmostEqual(mesh_review._volume(b,a,True)["target_minus_overlap_m3"],0)
+
+    def test_independent_studies(self):
+        job = examples.load("analysis/bracket_frontier")
+        fields = ["result/case/structure/nodes_m","result/case/structure/tetrahedra",
+                  "result/fields/temperature_K"]
+        options = dict(indices=[0,0],field=fields[-1],unit="K",frame="fixture",block=3)
+        with TemporaryDirectory() as root:
+            paths = [Path(root)/str(i) for i in range(3)]
+            for i,path in enumerate(paths):
+                if i:
+                    job["base"]["shape"] = [8,2]
+                if i==2:
+                    job["base"]["gravity_m_s2"][2] = -10
+                frontier_store.advance(path,source="synthetic",revision=str(i),
+                    capture=dict.fromkeys(fields,11+i),shard=[0,1],**job)
+            with self.assertRaisesRegex(ValueError,"mesh peers"):
+                mesh_review.compare(*paths[:2],**options)
+            options["mesh_paths"] = ["shape"]
+            with self.assertRaisesRegex(ValueError,"outside mesh_paths"):
+                mesh_review.compare(paths[0],paths[2],**options)
+            result = mesh_review.compare(*paths[:2],**options)
+            self.assertGreater(result["on_right"]["peak"]["norm"],0.)
+            self.assertEqual(result["on_right"]["unmapped_count"],0)
+            self.assertGreater(result["records"][0]["temporary_bytes"],0)
+            db = sqlite3.connect(paths[1])
+            db.execute("UPDATE field_pages SET payload='[]' WHERE field=? AND start=12",(fields[-1],))
+            db.commit()
+            db.close()
+            with self.assertRaisesRegex(ValueError,"checksum"):
+                mesh_review.compare(*paths[:2],**options)

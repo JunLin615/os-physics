@@ -5,23 +5,39 @@ from fractions import Fraction
 from itertools import combinations
 import json
 import sqlite3
+from time import perf_counter
 
 import numpy as np
 
 from . import frontier_store as store
 from ._material_stress import _bary
-from .study import _Grid
+from .study import _Grid, _edited
 from .voxel import _integrate
 
 
-def _rows(path, index, field, block):
-    start = 0
-    while True:
-        page = store.slice_field(path,index,field,start=start,limit=block)
-        yield from page["rows"]
-        start = page["next"]
-        if start == page["total"]:
+def _rows(db,data,key,saved,index,field,block):
+    meta,signature = store._field_meta(db,data,key,saved,index,field)
+    chunk = meta["chunk"]
+    for offset in range(0,meta["total"],chunk):
+        rows = json.loads(store._checked_chunk(db,index,field,offset,signature))
+        if len(rows) != min(chunk,meta["total"]-offset):
+            raise ValueError("wrong field chunk length")
+        for start in range(0,len(rows),block):
+            yield from rows[start:start+block]
+
+
+def _index(db):
+    # RTree bounds are float32. Use the scan if outward rounding failed
+    # (e.g. subnormals), and always filter again with original doubles.
+    if db.execute("SELECT sqlite_compileoption_used('ENABLE_RTREE')").fetchone()[0]:
+        db.execute("CREATE VIRTUAL TABLE boxes USING rtree(i,x0,x1,y0,y1,z0,z1)")
+        db.execute("INSERT INTO boxes SELECT i,x0,x1,y0,y1,z0,z1 FROM tet")
+        if not db.execute("""SELECT 1 FROM boxes b JOIN tet t USING(i)
+            WHERE b.x0>t.x0 OR b.y0>t.y0 OR b.z0>t.z0
+               OR b.x1<t.x1 OR b.y1<t.y1 OR b.z1<t.z1 LIMIT 1""").fetchone():
             return
+        db.execute("DROP TABLE boxes")
+    db.execute("CREATE VIEW boxes AS SELECT i,x0,x1,y0,y1,z0,z1 FROM tet")
 
 
 def _ids(row,n):
@@ -91,6 +107,7 @@ def _build(db, nodes, cells, values, location, edges=(), mids=()):
             db.execute("SELECT 1 FROM vertex WHERE used=0 LIMIT 1").fetchone() or
             db.execute("SELECT 1 FROM edge WHERE used=0 LIMIT 1").fetchone()):
         raise ValueError("empty mesh or unused field entries")
+    _index(db)
     db.commit()
     return width
 
@@ -106,9 +123,11 @@ def _points(db):
 
 
 def _candidates(db,lo,hi):
-    return db.execute("""SELECT i,xyz,v FROM tet WHERE x0<=? AND x1>=?
-        AND y0<=? AND y1>=? AND z0<=? AND z1>=? ORDER BY i""",
-        tuple(float(s) for pair in zip(hi,lo) for s in pair))
+    params = tuple(float(s) for pair in zip(hi,lo) for s in pair)
+    return db.execute("""SELECT t.i,t.xyz,t.v FROM boxes b CROSS JOIN tet t
+        WHERE b.x0<=? AND b.x1>=? AND b.y0<=? AND b.y1>=? AND b.z0<=? AND b.z1>=?
+          AND t.i=b.i AND t.x0<=? AND t.x1>=? AND t.y0<=? AND t.y1>=?
+          AND t.z0<=? AND t.z1>=? ORDER BY t.i""",params*2)
 
 
 def _sample(source,target,limit):
@@ -190,8 +209,13 @@ def _volume(source,target,compare_cells):
 def compare(left, right, *, indices, field, unit, frame, location="nodes",
             nodes="result/case/structure/nodes_m", cells="result/case/structure/tetrahedra",
             edges="result/fields/structure/mid_edges", mids="result/fields/structure/mid_displacement_m",
-            volume=False, block=1024, missing_limit=1024):
-    """Require the same ordered study and selections differing only by mesh label."""
+            volume=False, block=1024, missing_limit=1024, mesh_paths=None):
+    """Compare mesh peers, or opt into independent studies with named mesh edits."""
+    started = perf_counter()
+    if mesh_paths is not None and (not isinstance(mesh_paths,(list,tuple)) or
+            any(not isinstance(p,str) or not p or p.split("/")[0] in {"frame","kind","source"}
+                for p in mesh_paths)):
+        raise ValueError("name individual discretization paths")
     if (len(indices)!=2 or not all(isinstance(v,str) and v.strip() for v in (field,unit,frame))
             or location not in ("nodes","p2","cells") or type(block) is not int or block<1
             or type(missing_limit) is not int or missing_limit<0):
@@ -200,30 +224,49 @@ def compare(left, right, *, indices, field, unit, frame, location="nodes",
     identity = peer = width = None
     with ExitStack() as stack:
         for path,index in zip((left,right),indices):
-            with store._open(path) as db:
-                data,_,_ = store._header(db)
+            db = stack.enter_context(store._open(path))
+            db.execute("BEGIN")
+            data,key,_ = store._header(db)
+            first,last = data.get("shard",[0,data["total"]])
+            if type(index) is not int or not first <= index < last:
+                raise ValueError("index outside journal")
+            saved = next(store._rows(db,key,index-first,index-first+1))
             grid = _Grid(**data["job"])
             point = grid.point(index)
             case = grid.inputs(point)
             if case.get("frame",frame) != frame:
                 raise ValueError("expected the common frame")
-            if records and (identity != store._dump([data["source"],data["job"]]) or
-                            point["select"][:2]+point["select"][3:] != peer or
-                            point["select"][2] == records[0]["select"][2]):
-                raise ValueError("select distinct mesh peers of the same study")
-            if len(grid.meshes)<2:
-                raise ValueError("study requires mesh peers")
-            identity = store._dump([data["source"],data["job"]])
-            peer = point["select"][:2]+point["select"][3:]
-            records.append(dict(index=index,revision=data["revision"],select=point["select"]))
+            if saved["index"] != index or any(saved[k]!=v for k,v in point.items()):
+                raise ValueError("selection differs from archived record")
+            if mesh_paths is None:
+                if len(grid.meshes)<2:
+                    raise ValueError("study requires mesh peers")
+                current = store._dump([data["source"],data["job"]])
+                if records and (identity != current or point["select"][:2]+point["select"][3:] != peer
+                                or point["select"][2] == records[0]["select"][2]):
+                    raise ValueError("select distinct mesh peers of the same study")
+                peer = point["select"][:2]+point["select"][3:]
+            else:
+                masked = _edited(case,dict.fromkeys(mesh_paths))
+                current = store._dump([data["source"],grid.analysis,masked])
+                if records and current != identity:
+                    raise ValueError("source, analysis or resolved inputs outside mesh_paths differ")
+            identity = current
+            records.append(dict(index=index,revision=data["revision"],select=point["select"],
+                                environment=data.get("environment"),journal_sha256=key,
+                                inputs_sha256=store._digest(store._dump(case))))
             mesh = stack.enter_context(closing(sqlite3.connect("")))
             def read(name):
-                return _rows(path,index,name,block)
+                return _rows(db,data,key,saved,index,name,block)
             extra = (read(edges),read(mids)) if location=="p2" else ()
             components = _build(mesh,read(nodes),read(cells),read(field),location,*extra)
             if width is not None and width!=components:
                 raise ValueError("field component counts differ")
             width = components
+            records[-1].update(
+                spatial_index=mesh.execute("SELECT type FROM sqlite_master WHERE name='boxes'").fetchone()[0]=="table",
+                temporary_bytes=mesh.execute("PRAGMA page_size").fetchone()[0] *
+                                mesh.execute("PRAGMA page_count").fetchone()[0])
             meshes.append(mesh)
 
         def direction(a,b):
@@ -235,7 +278,8 @@ def compare(left, right, *, indices, field, unit, frame, location="nodes",
             return result
 
         return dict(source=data["source"],frame=frame,unit=unit,field=field,records=records,
-                    location=location,on_right=direction(*meshes),on_left=direction(*meshes[::-1]))
+                    location=location,on_right=direction(*meshes),on_left=direction(*meshes[::-1]),
+                    mesh_paths=mesh_paths,elapsed_s=perf_counter()-started)
 
 
 def main():
@@ -245,6 +289,7 @@ def main():
     parser.add_argument("--indices",nargs=2,type=int,required=True)
     for k in ("field","unit","frame","nodes","cells","edges","mids","location"):
         parser.add_argument("--"+k,required=k not in ("nodes","cells","edges","mids","location"),default=argparse.SUPPRESS)
+    parser.add_argument("--mesh-path",action="append",dest="mesh_paths")
     parser.add_argument("--volume",action="store_true")
     parser.add_argument("--block",type=int,default=1024)
     parser.add_argument("--missing-limit",type=int,default=1024)
