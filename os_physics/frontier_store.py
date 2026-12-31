@@ -53,10 +53,10 @@ def advance(path, *, source, revision, resume=False, budget=None, shard=None, in
     start, end = 0, grid.size
     extra = {}
     if capture is not None:
-        if (shard is not None or not isinstance(capture,dict) or not capture
+        if (not isinstance(capture,dict) or not capture
                 or any(not isinstance(k,str) or not k or type(v) is not int or v<1
                        for k,v in capture.items())):
-            raise ValueError("use unsharded capture with field paths and positive chunk lengths")
+            raise ValueError("use capture with field paths and positive chunk lengths")
         extra["capture"] = capture
     if interleave:
         if shard is not None:
@@ -235,7 +235,8 @@ def merge(path, parts):
         raise ValueError("incomplete partition or changed environment")
     with TemporaryDirectory(dir=target.parent) as root:
         tmp = Path(root)/"merged.sqlite"
-        advance(tmp,source=data["source"],revision=data["revision"],budget=0,**data["job"])
+        advance(tmp,source=data["source"],revision=data["revision"],budget=0,
+                capture=data.get("capture"),**data["job"])
         with _open(tmp,True) as out, out:
             _,dest,_ = _header(out)
             for start,end,part,expected in ranges:
@@ -248,6 +249,9 @@ def merge(path, parts):
                             raise ValueError(f"misaligned shard at {i}")
                         raw = _dump(row)
                         out.execute("INSERT INTO samples VALUES (?,?,?)",(i,raw,_digest(dest+raw)))
+                        if "error" not in row["result"]:
+                            for field,chunk in data.get("capture",{}).items():
+                                _copy_capture(db,out,i,field,chunk,key+raw,dest+raw)
             out.execute("UPDATE study SET completed=?", (position,))
         os.link(tmp,target)
     return dict(completed=position,total=position,shards=len(ranges))
@@ -362,18 +366,54 @@ def _capture(db,key,row,pages):
         _write_pages(db,key+row+"capture",meta,values)
 
 
-def _write_pages(db,prefix,meta,values):
-    index,field,chunk = meta["index"],meta["field"],meta["chunk"]
+def _write_meta(db,prefix,meta):
+    index,field = meta["index"],meta["field"]
     raw = _dump(meta)
     signature = _digest(prefix+raw)
     db.execute("CREATE TABLE IF NOT EXISTS field_pages "
                "(idx INTEGER, field TEXT, start INTEGER, payload TEXT, digest TEXT,"
                "PRIMARY KEY(idx,field,start))")
     db.execute("INSERT INTO field_pages VALUES (?,?,?,?,?)",(index,field,-1,raw,signature))
+    return signature
+
+
+def _write_pages(db,prefix,meta,values):
+    signature = _write_meta(db,prefix,meta)
+    index,field,chunk = meta["index"],meta["field"],meta["chunk"]
     for start in range(0,len(values),chunk):
         raw = _dump(values[start:start+chunk])
         db.execute("INSERT INTO field_pages VALUES (?,?,?,?,?)",
                    (index,field,start,raw,_digest(signature+str(start)+raw)))
+
+
+def _entry(db,index,field,offset):
+    row = db.execute("SELECT payload,digest FROM field_pages "
+                     "WHERE idx=? AND field=? AND start=?",(index,field,offset)).fetchone()
+    if not row:
+        raise ValueError("missing field partition or chunk")
+    return row
+
+
+def _checked_chunk(db,index,field,offset,signature):
+    raw,check = _entry(db,index,field,offset)
+    if _digest(signature+str(offset)+raw) != check:
+        raise ValueError("field chunk checksum mismatch")
+    return raw
+
+
+def _copy_capture(db,out,index,field,chunk,source,dest):
+    raw,signature = _entry(db,index,field,-1)
+    if _digest(source+"capture"+raw) != signature:
+        raise ValueError("partition checksum mismatch")
+    meta = json.loads(raw)
+    if (meta["index"] != index or meta["field"] != field or meta["chunk"] != chunk
+            or not meta["captured"] or meta["total"] < 0):
+        raise ValueError("invalid captured partition")
+    new = _write_meta(out,dest+"capture",meta)
+    for offset in range(0,meta["total"],chunk):
+        raw = _checked_chunk(db,index,field,offset,signature)
+        out.execute("INSERT INTO field_pages VALUES (?,?,?,?,?)",
+                    (index,field,offset,raw,_digest(new+str(offset)+raw)))
 
 
 def slice_field(path, index, field, *, start=0, limit=100):
@@ -383,16 +423,15 @@ def slice_field(path, index, field, *, start=0, limit=100):
         raise ValueError("give nonnegative index and start and positive limit")
     with _open(path) as db:
         data,key,_ = _header(db)
-        saved = next(_rows(db,key,index,index+1))
+        first,last = data.get("shard",[0,data["total"]])
+        if not first <= index < last:
+            raise ValueError("index outside journal")
+        saved = next(_rows(db,key,index-first,index-first+1))
+        if saved["index"] != index:
+            raise ValueError("misaligned field index")
         if "error" in saved["result"] and field in data.get("capture",{}):
             raise ValueError("no captured field for failed solve")
-        def entry(offset):
-            row = db.execute("SELECT payload,digest FROM field_pages "
-                             "WHERE idx=? AND field=? AND start=?",(index,field,offset)).fetchone()
-            if not row:
-                raise ValueError("missing field partition or chunk")
-            return row
-        raw,signature = entry(-1)
+        raw,signature = _entry(db,index,field,-1)
         if field in data.get("capture",{}):
             token = "capture"
         else:
@@ -407,9 +446,7 @@ def slice_field(path, index, field, *, start=0, limit=100):
         end = min(meta["total"],start+limit)
         rows = []
         for offset in range(start-start%chunk,end if end>start else 0,chunk):
-            raw,check = entry(offset)
-            if _digest(signature+str(offset)+raw) != check:
-                raise ValueError("field chunk checksum mismatch")
+            raw = _checked_chunk(db,index,field,offset,signature)
             rows.extend(json.loads(raw)[max(start-offset,0):end-offset])
         return dict(**meta,source=data["source"],revision=data["revision"],
                     environment=data.get("environment"),start=start,next=end,rows=rows)

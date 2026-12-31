@@ -395,3 +395,30 @@ class Storage(unittest.TestCase):
         check = store.recheck(self.path,0,revision="v2",field=field)
         self.assertEqual(check["comparison"]["peak"]["absolute"],0.)
         self.assertEqual(store.report(self.path),study.frontier(**self.job))
+
+    def test_merge_capture(self):
+        field = "temperature_K"
+        a,b = self.path.with_name("a"),self.path.with_name("b")
+        spec = dict(self.spec,capture={field:2})
+        store.advance(a,shard=[0,3],**spec)
+        store.advance(b,shard=[3,12],budget=1,**spec)
+        before = store.slice_field(b,3,field,start=1)
+        with self.assertRaisesRegex(ValueError,"outside"):
+            store.slice_field(b,0,field)
+        store.resume(b,revision="v1")
+        with patch("os_physics.project.run",side_effect=AssertionError):
+            store.merge(self.path,[b,a])
+            self.assertEqual(before,store.slice_field(self.path,3,field,start=1))
+            with self.assertRaisesRegex(ValueError,"failed solve"):
+                store.slice_field(self.path,6,field)
+        self.assertEqual(store.report(self.path),study.frontier(**self.job))
+        self.assertEqual(store.recheck(self.path,4,revision="v1",field=field)["comparison"]["peak"]["absolute"],0)
+
+    def test_merge_damaged_pages(self):
+        a = self.path.with_name("a")
+        store.advance(a,shard=[0,12],capture={"temperature_K":2},**self.spec)
+        with sqlite3.connect(a) as db:
+            db.execute("UPDATE field_pages SET payload='[]' WHERE idx=5 AND start=2")
+        with self.assertRaisesRegex(ValueError,"chunk checksum"):
+            store.merge(self.path,[a])
+        self.assertFalse(self.path.exists())
