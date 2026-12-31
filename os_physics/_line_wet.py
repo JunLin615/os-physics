@@ -4,7 +4,7 @@ from math import expm1
 import numpy as np
 
 
-def prepare(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, filled, clock):
+def prepare(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, filled, clock, islands=()):
     """Integrate parcels including their travel before spilling and after entering."""
     n = len(segments)
     bounds = np.cumsum([0.]+[s["volume_m3"] for s in segments])
@@ -60,6 +60,22 @@ def prepare(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, fi
                     parcels[i].append((float(hi-lo),mean))
                 else:
                     ports[1-i if full else i] -= (hi-lo)*mean
+    # Both faces of an isolated horizontal slug see the same pressure.
+    stationary = []
+    for start, part in islands:
+        x = start
+        for v, temp in part:
+            for j, (a, b) in enumerate(zip(bounds, bounds[1:])):
+                width = float(min(b, x+v)-max(a, x))
+                if width <= 0:
+                    continue
+                delta = np.zeros(n+1)
+                delta[j], delta[-1] = 1., -temp
+                delta *= -expm1(-rate[j]*dt)
+                heat[j] += width*cv*delta
+                exposure[j] += width*dt
+                stationary.append((part, width, temp, delta))
+            x += v
     lhs = np.diag(capacities)+heat[:,:n]
     rhs = np.multiply(capacities,walls)-heat[:,-1]
 
@@ -68,6 +84,10 @@ def prepare(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, fi
             raise ValueError("unresolved wet walls")
         walls[:] = solution.tolist()
         coeff = np.r_[solution,1.]
+        for _, part in islands:
+            part.clear()
+        for part, width, temp, delta in stationary:
+            part.append([width, float(temp+delta@coeff)])
         liquid = [[(v,float(expr@coeff)) for v,expr in col] for col in parcels]
         if filled:
             liquid = [liquid[0]+liquid[1][::-1],[]]
