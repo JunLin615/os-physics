@@ -194,7 +194,7 @@ def _enclosure(*, nodes, emissivity, source, area_m2=None, view_factors=None, ge
 
 def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
           times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler",
-          path_energy=False, coolant_streams=(), grid_probes=None, solid_storage=()):
+          path_energy=False, coolant_streams=(), grid_probes=None, solid_storage=(), generation_history=None):
     """Steady balance, backward Euler or linear exponential propagation."""
     if type(path_energy) is not bool or (path_energy and times_s is None):
         raise ValueError("path_energy must be boolean and needs a transient network when enabled")
@@ -440,6 +440,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             neighbors[j].add(i)
 
     transient = times_s is not None
+    if generation_history is not None and not transient:
+        raise ValueError("generation_history requires a transient grid")
     if transient:
         times = _vector(times_s, len(times_s), "times_s")
         if len(times) < 2 or times[0] != 0 or np.any(np.diff(times) <= 0):
@@ -466,6 +468,11 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             extra = np.asarray(extra_power_W, dtype=float)
             if extra.shape != (len(steps), n) or not np.isfinite(extra).all():
                 raise ValueError("extra_power_W requires one finite nodal vector per interval")
+        if generation_history is not None:
+            from ._generation import generation
+            mean, source_reports = generation(generation_history, geometry, times, n)
+            extra = mean if extra_power_W is None else extra+mean
+            extra_power_W = extra
     else:
         if capacity_J_K is not None or initial_K is not None or extra_power_W is not None:
             raise ValueError("supply times_s for a transient solve")
@@ -776,6 +783,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                   environment_W=loss.tolist(), residual_W=peak, iterations=counts)
     if transient:
         result.update(integrator=integrator, times_s=times.tolist(), history_K=history, intervals=energy)
+    if generation_history is not None:
+        result["generation_history"] = source_reports
     if mixers:
         result["mixers"] = [dict(stream_index=k,**report(index,temp[ids[-1]],None))
                             for k,ids,report in mixers]
