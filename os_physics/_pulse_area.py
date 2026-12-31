@@ -71,11 +71,46 @@ class Area(Search):
         faces.q = faces.q0
         self.old_positions = faces.pos
 
+    def source_memory(self, faces, seed=None):
+        """Lift P1 nodal values or return full-source L2 moments with zero extension."""
+        from .solid_pulse import shear_basis
+        from .frame import _array
+
+        starts = np.cumsum([0]+[len(p["faces"]) for p in self.patches])
+        basis = shear_basis(self.normals)
+        shape = (3*starts[-1], 2)
+        if seed is None:
+            rhs = np.zeros(shape)
+            coverage = np.zeros(starts[-1])
+        else:
+            values = _array(seed, shape, "source_shear_Pa")
+            out = np.zeros_like(faces.q)
+        for k, (i, j, L, weight) in enumerate(self.material):
+            slot = starts[i]+j
+            vertices = slice(3*slot, 3*slot+3)
+            points = slice(3*k, 3*k+3)
+            a, n = self.normals[i], faces.normal[3*k]
+            # Shortest rotation of the reference basis to the current bisector.
+            axes = basis[i]-np.outer(basis[i] @ n, a+n)/(1+a @ n)
+            if seed is None:
+                rhs[vertices] += weight * L.T @ (faces.q[points] @ axes.T)
+                coverage[slot] += 3*weight
+            else:
+                out[points] = L @ values[vertices] @ axes
+        if seed is not None:
+            return out
+        # Inverse of the P1 consistent mass matrix divided by triangle area.
+        blocks = rhs.reshape(-1,3,2)
+        nodal = 12*blocks-3*blocks.sum(axis=1,keepdims=True)
+        return dict(source_shear_Pa=nodal.reshape(shape).tolist(),
+                    source_coverage=coverage.tolist())
+
     def map(self, faces, u):
         reference = self.x+faces.offset.reshape(self.x.shape)
         current = reference+u.reshape(self.x.shape)
         indices, source, target, normal, areas, columns, weights, shear = ([] for _ in range(8))
         next_regions = {}
+        material = []
         added = 0.
         for i, j, k, n, area, L, R in _pieces(current, self.patches, self.normals):
             patch = self.patches[i]
@@ -84,6 +119,7 @@ class Area(Search):
             next_regions.setdefault((i,j), []).append(triangle)
             old = self.previous.get((i,j), [])
             reference_area = .5*abs(np.linalg.det(L))
+            material.append((i, j, TRIANGLE_RULE @ L, 2*reference_area/3))
             covered = sum(size for previous in old for size, _ in _clip(triangle, previous))
             if reference_area:
                 added += area*max(0., 1-covered/reference_area)
@@ -140,6 +176,7 @@ class Area(Search):
         self.old_positions = left @ self.x
         self.target = target
         faces.pos = self.positions
+        self.material = material
         self.previous = next_regions
         self.geometry = dict(source=source, target=target, area_m2=areas,
                              projected_m2=float(sum(areas)), entered_m2=float(added),

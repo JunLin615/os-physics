@@ -425,8 +425,8 @@ def solve(
     else:
         state = {} if initial is None else initial
         allowed = {"relative_m", "velocity_m_s", "base_velocity_m_rad_s", "temperature_K"}
-        if faces and not area_search:
-            allowed.add("shear_tangent_Pa")
+        if faces:
+            allowed.add("source_shear_Pa" if area_search else "shear_tangent_Pa")
         if active and contact.ties.cores:
             allowed.add("tie_core_K")
         if set(state) - allowed:
@@ -467,6 +467,11 @@ def solve(
                     contact.q = _array(state["shear_Pa"], (len(contact.area),3), "shear_Pa")
                 elif state["shear_Pa"] != []:
                     raise ValueError("unexpected shear outside area")
+            elif "source_shear_Pa" in state:
+                if state["source_shear_Pa"] is None:
+                    raise ValueError("give source_shear_Pa as a nodal table")
+                trial = contact.search.source_memory(contact, state["source_shear_Pa"])
+                _,contact.q,_,initial_return,_,_ = contact.trial(u,u,trial)
             else:
                 contact.q = contact.trial(u, np.zeros_like(u), contact.q)[1]
         elif restart is None and "shear_tangent_Pa" in state:
@@ -681,6 +686,8 @@ def solve(
                                                       != (contact.depth(u)>0))
                     detail["changed"] = sorted(set(detail["changed"]).union(switch_face.tolist()))
             final = contact.report(u, contact.q)
+            if area_search:
+                final.update(contact.search.source_memory(contact))
             sampled["energy_J"] += final["energy_J"]
             rhs += contact.reaction(np.asarray(final["pressure_Pa"]), contact.q)
             result["stops"] = dict(**final, **detail, transferred_J=transferred)
