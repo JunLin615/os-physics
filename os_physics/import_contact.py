@@ -126,7 +126,7 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
         output["observations"] = observe(xyz, surfaces, result, observations)
     if vibration is not None:
         from . import _mount_modes
-        output["vibration"] = _mount_modes.solve(case, result, **vibration)
+        output["vibration"] = _mount_modes.solve(case, result, surfaces, **vibration)
     return output
 
 

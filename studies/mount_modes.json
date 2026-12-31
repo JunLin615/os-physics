@@ -1,1 +1,8 @@
-{"stage":1,"count":6}
+{
+  "stage": 1, "count": 6,
+  "harmonic": {
+    "drive_Hz": [0, 5000, 5502],
+    "mass_per_s": 500,
+    "loads": [{"face": ["hot", "mount"], "force_N": [0, 1, 0]}]
+  }
+}
