@@ -154,6 +154,36 @@ class QuadraticContact(unittest.TestCase):
             self.assertAlmostEqual(row["imbalance_J"],0.)
         self.assertEqual(result["refraction"]["displaced"][0]["status"],"transmitted")
 
+    def test_barrel_sectors(self):
+        job = examples.load("lens_seat")
+        job["shape"] = [2,6,1]
+        job["curvature_per_m"][0] = 0.
+        job["order"] = job["thermal"]["order"] = 2
+        job["refraction"]["quadratic"] = True
+        job["thermal"]["times_s"] = [0,1]
+        job["seat"]["moves_m"] = [[5e-6,0,1e-6]]
+        barrel = job["seat"]["barrel"] = dict(height_m=.006, layers=1, conductivity_W_mK=15.,
+            radial_bands=1, capacity_J_m3K=2e6, initial_K=300., conductance_W_m2K=500.,
+            material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+        old = solve(job)
+        barrel["sector_splits"] = [3,1,1,1,1,2]
+        result = solve(dict(job, remesh_from=old))
+        patch = result["case"]["patches"][0]
+        self.assertEqual((len(patch["faces"]),len(patch["other"])), (12,18))
+        ring = np.array(result["case"]["structure"]["nodes_m"])[np.unique(patch["other"])][:9]
+        np.testing.assert_allclose(ring[[1,-1],:2]/job["clear_radius_m"],
+                                   [[5/6,np.sqrt(3)/6],[.75,-np.sqrt(3)/4]])
+        area = 3*np.sin(np.pi/3)*(job["radius_m"]**2-job["clear_radius_m"]**2)
+        self.assertAlmostEqual(result["contact"]["overlap"]["0"]["area_m2"],area,14)
+        for body in result["remesh"]["materials"]:
+            self.assertAlmostEqual(body["before_J"],body["after_J"],12)
+        self.assertAlmostEqual(result["contact"]["history"][0]["imbalance_J"],0.)
+        self.assertEqual(result["refraction"]["displaced"][0]["status"],"transmitted")
+        for bad in (True, 0, [2]*5, [1]*5+[0]):
+            barrel["sector_splits"] = bad
+            with self.assertRaisesRegex(ValueError,"sector_splits"):
+                solve(job)
+
     def test_remesh_barrel(self):
         from tempfile import TemporaryDirectory
         from os_physics import quadratic_remesh, field_store
