@@ -326,7 +326,7 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
     """Iterate the complete wall history against branch temperature tables.
 
     Optional return_tanks maps closed-circuit node names to mixed or
-    layered stores with optional equal makeup and bleed flows.
+    layered stores with optional makeup, bleed, level and buoyancy mixing.
     Several tanks can share one circuit and its single pressure gauge.
     """
     from . import layer_contact
