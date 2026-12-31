@@ -73,7 +73,18 @@ class Continuation(TestCase):
             kw = dict(job, source="synthetic", revision="run1")
             result = bench.journal(root+"/run",**kw)
             self.assertEqual(result["continuation"]["completed_cycles"],5)
+            recent = bench.rolling(root+"/run",3)
+            self.assertEqual(recent["nominal_cycles"],3)
+            for row, full in zip(recent["rows"],result["repetition"]["rows"][2:],strict=True):
+                for key in ("cycle","end_s","input_J","slip_work_J"):
+                    self.assertEqual(row[key],full[key])
+            with self.assertRaisesRegex(ValueError, "window"):
+                bench.rolling(root+"/run",1,through=6)
+            from pathlib import Path
+            Path(root+"/run/periods.json").rename(root+"/saved")
+            self.assertEqual(bench.rolling(root+"/run",1)["rows"][0]["cycle"],3)
             self.assertEqual(result, bench.journal(root+"/run",resume=True,**kw))
+            self.assertEqual(bench.rolling(root+"/run",3),recent)
             self.assertEqual(result, bench.solve(**job))
 
     def test_rolling(self):

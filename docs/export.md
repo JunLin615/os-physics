@@ -841,9 +841,10 @@ Use `bench.rolling("cycles", 2)` during or after a journal run. For a
 specific two-cycle window ending at nominal cycle 3 use through=3.
 Only selected rows are read and checksummed. A single writer and a
 contiguous journal prefix are assumed. Run full resume for a complete
-audit. The window excludes seating, partial cycles, added confirmation
-cycles and cooling extensions. Statistics weight each cycle equally.
+audit. The window includes added confirmation cycles committed in periods.json.
+It excludes seating, partial periods and cooling extensions. Resume an
+older journal with the same inputs and provenance to rebuild this marker. Statistics weight each cycle equally.
 
-按最近完整的原定周期或指定末轮读取，逐步核验选中窗口，假定单写者且前缀连续。
-不含就位、不完整周期、追加确认轮与展期。逐轮给输入、滑功、固体及杆芯
+按最近完整的周期（含已提交的追加确认轮）或指定末轮读取，逐步核验选中窗口，假定单写者且前缀连续。
+不含就位、不完整周期与冷却展期。旧日志按原参数续算可补建 periods.json。逐轮给输入、滑功、固体及杆芯
 采样峰温，按轮等权统计均值、最大值和总体标准差。全历史核验仍用续算入口。
