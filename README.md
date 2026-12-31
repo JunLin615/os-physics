@@ -1572,7 +1572,7 @@ visits split the clock. Within visits, use the right endpoint pressure
 and downward conductive flux from the median region containing the upper
 material site, including background transfer when open. Sum only mapped
 intervals. Check unmapped_s, sample indices and step sensitivity. Positive
-pressure defines pressed time. Excludes friction generation and does not
+pressure defines pressed time. Conductive flux excludes friction and does not
 locate pressure transitions within a step.
 
 材料点在上体未放置坐标系给出。几何覆盖分段后取步末所在三角中线区的压力
@@ -1615,3 +1615,15 @@ Keep single-writer access. Reuse transfers summaries only.
 指定 --cache 时首次核对重算摘要后在本库保存全场，命中时直接读取，
 field_runtime 记录重算时的线性代数库与线程请求。省略该选项总是重算。
 仅限单写，reuse 不复制全场缓存。
+
+With carry_friction, inspect dose.samples for contact state, assembly-axis
+shear, anchor and incremental slip at the selected median region. Sum
+slip_work_J_m2 separately from conduction. upper_friction_J_m2 and
+lower_friction_J_m2 count only enabled heat deposition. Exclude seed work
+and separate departure quadrature. This is a sampled local history. Use
+seat totals for global energy balance.
+
+启用摩擦延续后，材料点按步末中线区记录状态、装配轴剪力、锚点、滑距和
+滑功密度。上下分热仅计已启用回热部分。排除历史种子功和单独离场积分，
+整体守恒另查接座总账。test_site_sliding 合成穿越首次映射松弛后滑行
+27.5 mm，扣除弹性伸长 0.2 µm，20 kPa 下累计 549.996 J/m²。

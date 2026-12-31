@@ -687,13 +687,18 @@ def _site_dose(history, step, names, footprints):
         shift = step["summary"][0]["travel_m"].get(name,[0.,0.])
         xy = np.asarray([s["site_m"] for s in sites])
         location = center + (xy+shift-center) @ _spin(spec.get("yaw",0.))
-        ids = np.flatnonzero(np.asarray(result["patch_index"]) == names.index(name)-1)
+        patch = names.index(name)-1
+        shares = step["case"].get("friction_heat_to_faces")
+        upper = shares[patch] if shares is not None else None
+        ids = np.flatnonzero(np.asarray(result["patch_index"]) == patch)
         samples = np.asarray(result["sample_m"]).reshape(-1,3)[ids,:2].reshape(-1,3,2)
         triangles = 2*samples-samples.mean(axis=1,keepdims=True)
         _, source = sample_anchors(location,triangles,np.zeros((len(ids),2)),np.ones(len(ids),bool))
         for site, k in zip(sites,source):
             dose = site.setdefault("dose",dict(pressed_s=0.,unmapped_s=0.,pressure_Pa_s=0.,
                                                heat_down_J_m2=0.,pressed_heat_down_J_m2=0.,
+                                               slip_m=0.,slip_work_J_m2=0.,
+                                               upper_friction_J_m2=0.,lower_friction_J_m2=0.,
                                                samples=[]))
             if not any(a <= end-.5*dt <= b for a,b in site["intervals_s"]):
                 continue
@@ -706,7 +711,19 @@ def _site_dose(history, step, names, footprints):
             i = int(ids[k])
             pressure = row["pressure_Pa"][i]
             flux = row["heat_out_W"][i]/result["weight_m2"][i]
-            sample.update(index=i,status="pressed" if pressure > 0 else "open",
+            work = row["slip_work_J"][i]/result["weight_m2"][i]
+            slip = row["slip_m"][i]
+            a = work*upper if upper is not None else 0.
+            b = work-a if upper is not None else 0.
+            dose["slip_m"] += slip
+            dose["slip_work_J_m2"] += work
+            dose["upper_friction_J_m2"] += a
+            dose["lower_friction_J_m2"] += b
+            sample.update(state=row["state"][i],shear_Pa=row["shear_Pa"][i],
+                          anchor_m=row["anchor_m"][i],slip_m=slip,slip_work_J_m2=work,
+                          cumulative_slip_work_J_m2=dose["slip_work_J_m2"],
+                          upper_friction_J_m2=a,lower_friction_J_m2=b,
+                          index=i,status="pressed" if pressure > 0 else "open",
                           pressure_Pa=pressure,heat_down_W_m2=flux)
             dose["heat_down_J_m2"] += flux*dt
             if pressure > 0:
