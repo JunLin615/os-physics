@@ -109,45 +109,81 @@ def _intercept(solid, surfaces, previous, *, stage, port, targets, origin_m, fra
     return stop
 
 
-def _refine_stops(case, solve, levels):
-    """Replay on a refined clock so slip and temperature propagate past crossings."""
+def _split_stops(case, counts):
+    """Subdivide between prescribed poses. No command is given at t=0."""
     steps = case["steps"]
-    if type(levels) is not int or levels < 1 or "solid_stops" not in steps[0]:
-        raise ValueError("stop_refinements needs a positive integer and a coupled solid_stop")
+    times = case["thermal"]["times_s"]
+    clock, commands = list(times[:2]), [steps[0]]
+    inserted = []
+    for i, count in enumerate(counts, 1):
+        start, end = steps[i-1:i+1]
+        for j in range(1, count):
+            f = j/count
+            time = times[i] + f*(times[i+1]-times[i])
+            if not clock[-1] < time < times[i+1]:
+                raise ValueError("stop refinement exceeds time resolution")
+            step = deepcopy(end)
+            for key in ("support_m", "rotation_rad"):
+                if key in end:
+                    step[key] = ((1-f)*np.asarray(start[key])+f*np.asarray(end[key])).tolist()
+            if "prescribed_m" in end:
+                initial = dict(start["prescribed_m"])
+                step["prescribed_m"] = [[k, (1-f)*initial[k]+f*v] for k,v in end["prescribed_m"]]
+            commands.append(step)
+            inserted.append(time)
+            clock.append(time)
+        clock.append(times[i+1])
+        commands.append(end)
+    case["steps"] = commands
+    case["thermal"]["times_s"] = clock
+    return inserted
+
+
+def _refine_stops(case, solve, levels, sweep):
+    """Replay on a refined clock so slip and temperature propagate past crossings."""
+    if "solid_stops" not in case["steps"][0]:
+        raise ValueError("stop refinement needs a coupled solid_stop")
+    if levels is not None and (type(levels) is not int or levels < 1):
+        raise ValueError("stop_refinements needs a positive integer")
     times = case["thermal"]["times_s"]
     audit = dict(command_times_s=list(times), inserted_s=[])
+    if sweep is not None:
+        if type(sweep) not in (int, float) or not 0 < sweep < np.inf:
+            raise ValueError("stop_sweep_s needs a positive finite spacing")
+        intervals = np.diff(np.asarray(times, float))
+        if not np.all(np.isfinite(intervals) & (intervals > 0)):
+            raise ValueError("stop sweep needs increasing finite times")
+        counts = [int(np.ceil(dt/sweep)) for dt in intervals[1:]]
+        audit["sweep_s"] = _split_stops(case, counts)
 
     def signature(row):
         return [[tuple(hit["face"] for hit in path["hits"]) for path in report["paths"]]
                 for report in row["solid_stops"].values()]
 
-    for level in range(levels+1):
+    for level in range((levels or 0)+1):
         result = solve(case)
+        times = case["thermal"]["times_s"]
         paths = list(map(signature, result["history"]))
         changed = [i for i in range(1, len(paths)) if paths[i-1] != paths[i]]
-        if not changed or level == levels:
+        if not changed or level == (levels or 0):
             audit["remaining_brackets_s"] = [[times[i], times[i+1]] for i in changed]
+            # Only the accepted replay deposits energy. Keep optical truncation
+            # separate from both escaped light and contact dissipation.
+            energy = {}
+            for dt, row in zip(np.diff(times), result["history"], strict=True):
+                for name, report in row["solid_stops"].items():
+                    ledger = energy.setdefault(name, dict(incident_J=0., absorbed_J=0.,
+                                                          escaped_J=0., unresolved_J=0.))
+                    ledger["absorbed_J"] += float(dt*sum(report["absorbed_W"]))
+                    for key in ("incident", "escaped", "unresolved"):
+                        ledger[key+"_J"] += float(dt*report[key+"_W"])
+            audit["energy"] = energy
             case["metadata"]["stop_refinement"] = audit
             return result
-        inserted = []
-        times = list(times)
-        for i in reversed(changed):
-            start, end = steps[i-1:i+1]
-            midpoint = deepcopy(end)
-            for key in ("support_m", "rotation_rad"):
-                if key in end:
-                    midpoint[key] = ((np.asarray(start[key])+np.asarray(end[key]))/2).tolist()
-            if "prescribed_m" in end:
-                initial = dict(start["prescribed_m"])
-                midpoint["prescribed_m"] = [[k, (initial[k]+v)/2] for k,v in end["prescribed_m"]]
-            time = times[i] + (times[i+1]-times[i])/2
-            if not times[i] < time < times[i+1]:
-                raise ValueError("stop refinement exceeds time resolution")
-            inserted.append(time)
-            times.insert(i+1, time)
-            steps.insert(i, midpoint)
-        audit["inserted_s"].append(inserted[::-1])
-        case["thermal"]["times_s"] = times
+        counts = [1]*(len(paths)-1)
+        for i in changed:
+            counts[i-1] = 2
+        audit["inserted_s"].append(_split_stops(case, counts))
 
 
 def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fraction,
@@ -159,6 +195,7 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
     if thermal.pop("order", 1) != case["order"]:
         raise ValueError("use a heated P1 lens or set both orders to 2")
     levels = thermal.pop("stop_refinements", None)
+    sweep = thermal.pop("stop_sweep_s", None)
     if set(thermal) != {"reference_K", "conductivity_W_mK", "sources", "times_s",
                         "initial_K", "capacity_J_m3K"}:
         raise ValueError("provide transient lens properties and sources, with bath on contact only")
@@ -277,7 +314,8 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         # replayable on its own while reporting elapsed time across rebuilds.
         offset = remesh_from.get("remesh", {}).get("offset_s", 0.)
         ledger["offset_s"] = offset + ledger["previous_end_s"]
-    contact = solve(resolved) if levels is None else _refine_stops(resolved, solve, levels)
+    contact = (solve(resolved) if levels is None and sweep is None
+               else _refine_stops(resolved, solve, levels, sweep))
     return resolved, contact, ledger
 
 
