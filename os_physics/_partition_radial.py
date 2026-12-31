@@ -87,13 +87,16 @@ def overlap(old,new,origin,lanes,left=None,right=None):
         center = origin
         if atlas:
             group = origin["after"][face]
-            center = origin["centers_m"][group]
+            routes = origin.get("exchange",[])
         covered = 0.
         for i,(parent,s,w) in enumerate(a):
             if old["material"][parent]!=new["material"][face]:
                 continue
-            if atlas and origin["before"][parent]!=group:
-                continue
+            if atlas:
+                source = origin["before"][parent]
+                if source!=group and [source,group] not in routes:
+                    continue
+                center = origin["centers_m"][source]
             for u,r,_ in clips(s,t,center):
                 used[i] += u
                 covered += r
@@ -115,6 +118,109 @@ def overlap(old,new,origin,lanes,left=None,right=None):
     return expand(donors),expand(receivers)
 
 
+def _partition(rows,old,new,parents):
+    """Keep ambiguous cap ancestors together, then join compatible neighbours."""
+    from itertools import combinations
+    from scipy.cluster.hierarchy import DisjointSet
+
+    components = DisjointSet(range(len(rows)))
+    children = [[] for _ in rows]
+    for j,hits in enumerate(parents):
+        if not hits:
+            raise ValueError("missing radial cap ancestry")
+        children[hits[0]].append(j)
+        for i in hits[1:]:
+            components.merge(hits[0],i)
+
+    def fit(group):
+        sides = [[old[i] for i in sorted(group)],
+                 [new[j] for i in sorted(group) for j in children[i]]]
+        faces = sides[0]+sides[1]
+        center = kernel([f[2] for f in faces],[f[3] for f in faces])
+        for side in sides:
+            validate([f[2] for f in side],[f[3] for f in side],center)
+        return center
+
+    # Preserve a feasible whole component before trying any cuts.
+    from ._partition_facets import components as connected
+    tags = connected(rows)
+    edges = {}
+    for i,row in enumerate(rows):
+        for edge in combinations(sorted(row),2):
+            edges.setdefault(edge,[]).append(i)
+    pairs = sorted((-float(old[i][3] @ old[j][3]),i,j)
+                   for incident in edges.values() for i,j in combinations(incident,2))
+    for hits in parents:
+        if len({tags[i] for i in hits})>1:
+            raise ValueError("ambiguous radial cap across components")
+    groups = {}
+    for i,tag in enumerate(tags):
+        groups.setdefault(tag,[]).append(i)
+    complete = {}
+    for group in groups.values():
+        try:
+            complete[group[0]] = fit(group)
+        except ValueError:
+            continue
+        for i in group:
+            components.merge(group[0],i)
+    for _,i,j in pairs:
+        if components.connected(i,j):
+            continue
+        try:
+            fit(components.subset(i)|components.subset(j))
+        except ValueError:
+            continue
+        components.merge(i,j)
+    labels = [None]*len(rows)
+    centers = {}
+    for group in components.subsets():
+        first = min(group)
+        name = str(first)
+        centers[name] = complete[first] if first in complete else fit(group)
+        for i in group:
+            labels[i] = name
+    return labels,[labels[p[0]] for p in parents],centers
+
+
+def _exchange(atlas,tables,routes):
+    """Check disjoint cones per donor and disjoint images per receiver."""
+    from .overlap import _clip
+    if not isinstance(routes,list):
+        raise ValueError("list directed radial exchange pairs")
+    targets = {k:[k] for k in atlas["centers_m"]}
+    for pair in routes:
+        if (not isinstance(pair,list) or len(pair)!=2
+                or not all(isinstance(k,str) and k in targets for k in pair)
+                or pair[1] in targets[pair[0]]):
+            raise ValueError("give distinct directed radial exchange pairs")
+        targets[pair[0]].append(pair[1])
+    images = {}
+    for k,groups in targets.items():
+        center = atlas["centers_m"][k]
+        faces = [f for g in groups for f in tables[1][g]]
+        validate([f[2] for f in faces],[f[3] for f in faces],center)
+        for g in groups:
+            for j,target in enumerate(tables[1][g]):
+                prior = images.setdefault((g,j),[])
+                for donor in tables[0][k]:
+                    if donor[1]!=target[1]:
+                        continue
+                    for _,area,q in clips(donor[2],target[2],center):
+                        if area<=1e-13*target[4]:
+                            continue
+                        # Two different donor centers can send the same material
+                        # into one part of a face even with low total coverage.
+                        for other,tri,size in prior:
+                            if k==other:
+                                continue
+                            ratio = 2*sum(a for a,_ in _clip(q[:,:2],tri))
+                            if ratio*target[4]>1e-8*min(area,size):
+                                raise ValueError("overlapping radial exchange images")
+                        prior.append((k,q[:,:2],area))
+    atlas["exchange"] = routes
+
+
 def resolve(reference,rebuilt,name,request,retreat):
     """Bind a radial atlas to this edit's face order, before any gauge clipping."""
     from .partition_surfaces import _exterior
@@ -122,7 +228,7 @@ def resolve(reference,rebuilt,name,request,retreat):
     from .overlap import _array
 
     left,right = reference["faces"][name],rebuilt["faces"][name]
-    if set(request)-{"before","after","centers_m"}:
+    if set(request)-{"before","after","centers_m","partition","exchange"}:
         raise ValueError("unknown radial atlas setting")
     before = request.get("before",components(left))
     def labels(side,faces):
@@ -131,25 +237,40 @@ def resolve(reference,rebuilt,name,request,retreat):
                 or len({tuple(sorted(t)) for t in faces})!=len(faces)):
             raise ValueError("give one radial group per distinct face")
     labels(before,left)
+    auto = "partition" in request
+    if auto and (request["partition"]!="auto" or set(request)&{"before","after","centers_m"}):
+        raise ValueError("use partition auto without manual groups or centers")
     after = request.get("after")
+    supplied = request.get("centers_m",{})
     if after is None:
-        if not retreat or not any(name in [cut["patch"],*cut["aliases"]]
-                                  for cut in retreat["cuts"].values()):
+        if retreat and any(name in [cut["patch"],*cut["aliases"]]
+                           for cut in retreat["cuts"].values()):
+            _,roots = lineage(reference,retreat["cuts"])
+        elif auto and retreat is None and ({tuple(sorted(t)) for t in left}==
+                                            {tuple(sorted(t)) for t in right}):
+            roots = range(len(reference["nodes_m"]))
+        else:
             raise ValueError("give rebuilt radial groups without wear ancestry")
-        _,roots = lineage(reference,retreat["cuts"])
         incident = {}
         for i,t in enumerate(left):
             for node in t:
                 incident.setdefault(node,set()).add(i)
-        after = []
-        for t in right:
-            hits = set.intersection(*(incident.get(roots[k],set()) for k in t))
-            tags = {before[i] for i in hits}
-            if len(tags)!=1:
-                raise ValueError("ambiguous radial seam, supply explicit after groups")
-            after.append(tags.pop())
+        parents = [sorted(set.intersection(*(incident.get(roots[k],set()) for k in t)))
+                   for t in right]
+        if auto:
+            def records(mesh,rows):
+                exterior = _exterior(mesh)
+                return [exterior[tuple(sorted(t))] for t in rows]
+            before,after,supplied = _partition(left,records(reference,left),
+                                               records(rebuilt,right),parents)
+        else:
+            after = []
+            for hits in parents:
+                tags = {before[i] for i in hits}
+                if len(tags)!=1:
+                    raise ValueError("ambiguous radial seam, supply explicit after groups")
+                after.append(tags.pop())
     labels(after,right)
-    supplied = request.get("centers_m",{})
     if (set(before)!=set(after) or not isinstance(supplied,dict)
             or set(supplied)-set(before)):
         raise ValueError("match radial groups across the edit")
@@ -169,4 +290,7 @@ def resolve(reference,rebuilt,name,request,retreat):
             centers[k] = kernel([f[2] for f in faces],[f[3] for f in faces])
         for table in tables:
             validate([f[2] for f in table[k]],[f[3] for f in table[k]],centers[k])
-    return dict(before=before,after=after,centers_m=centers)
+    atlas = dict(before=before,after=after,centers_m=centers)
+    if "exchange" in request:
+        _exchange(atlas,tables,request["exchange"])
+    return atlas

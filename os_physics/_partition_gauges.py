@@ -81,7 +81,10 @@ def track(reference,rebuilt,fields,gauges,step,previous):
             if atlas:
                 group = lookup[tuple(piece["face"])]
                 center = origin["centers_m"][group]
-                radial_keys = targets_by_group[group]
+                radial_keys = list(targets_by_group[group])
+                for src,dst in origin.get("exchange",[]):
+                    if src==group:
+                        radial_keys.extend(targets_by_group[dst])
             targets = (radial_keys if origin is not None else
                        [keys[j] for j in sorted(candidates(tri.min(axis=0)-tol,tri.max(axis=0)+tol))])
             for face in targets:
@@ -99,6 +102,9 @@ def track(reference,rebuilt,fields,gauges,step,previous):
                     integral += weight*np.r_[v,m @ v[1:]]
                     fragments.append(dict(face=list(face),parent=index,root=piece["root"],
                         vertices_m=(shape @ t).tolist(),material=material,area_m2=weight))
+                    if center is not None:
+                        volume = (donor*((tri[0]-center) @ n)-weight*((t[0]-center) @ m))/3
+                        account["swept_m3"] = account.get("swept_m3",0.)+float(volume)
                     covered += donor
                     mapped += weight
             if covered>area*(1+1e-8):
