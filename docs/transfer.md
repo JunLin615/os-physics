@@ -331,3 +331,44 @@ transfer 的 surface_history 操作沿用 surface 的参考网格、坐标和测
 不共线节点作随动基准。对 projected_m 加残差，依次施加 relative 和
 datum 变换，或直接取 deformed_m，避免重复运动。二次位移请用 series，
 单独的末时刻 surface 步只取顶点位移。无时间插值、重剖分或光学反馈。
+
+## Instrument face exchange / 仪器面交换
+
+```sh
+os-physics --run-example workflow/instrument --fields steps/surface/fields
+```
+
+Use transfer operation instrument with source, frame, packet, instance,
+face, observation and index. The example feeds a synthetic subset of
+[Mech observe](https://github.com/JunLin615/os-mech/blob/4aaa65afc94c96e04954efefe855059d5789a540/docs/observation.md).
+Declare the same right-handed world frame as the FE observation.
+vertices_mm already includes the part transform. Select one triangle_faces
+label in that packet only. The adapter takes the tagged P1 motion at
+history index, preserving the original CAD vertices plus interpolated
+displacements. Check mapping for distances, temperature and missing indices.
+Any miss suppresses both outputs.
+
+[Optics Pose](https://github.com/JunLin615/os-optics/blob/edf7a9e28d51be02d736c5dc08bbd1c3da8c2996/src/os_optics/math/pose.py)
+takes rotation and translation_mm as arrays and applies once to local_mm.
+The latter includes residual shape in reference coordinates. rms_m refers
+to the original FE area fit. The separate mapping.pose fits projected
+samples with equal weights. [Render scene](https://github.com/JunLin615/os-render/blob/393e3ab8674db05e403b78e44636a332b20abd12/os_render/scene.py)
+receives physical world vertices directly in mm. With both engines on
+the Python path run `python -m benchmarks.instrument_check`. Calling check
+with those native source modules in isolation gave 7.11e-15 mm maximum
+coordinate difference for five vertices and four triangles.
+
+Optional absorbed takes points_mm on the **deformed** FE face, integrated
+power_W and total_W. Check return_heat.unmapped_W and balance_error_W
+before using nodal_power_W in nodes order. This maps one external update,
+without CAD pick, solid meshing, optical tracing or iteration.
+
+使用同一右手世界系，Mech 点已含装配位姿，面号仅在当前包内有效。
+合成输入只含所需字段。按 index 取 P1 观测面位移，插值到原 CAD 顶点。
+查看 mapping 距离、温度和漏点，缺点时不发几何。Optics 的 local_mm
+已含参考系残差，只应用一次旋转和平移。rms_m 为原有限元面面积拟合，
+mapping.pose 另按投影点等权拟合。Render 直接取世界系毫米坐标，
+无显示放大。隔离调用两个原生源码模块，五点四三角形最大坐标差
+7.11e-15 毫米。可传 absorbed 中的热态有限元面交点 points_mm、各点功率
+power_W 和总功率 total_W，检查漏功率与热账后按 nodes 顺序取节点热源。
+仅单次交换，未执行 CAD 拾取、体剖分、光学追迹或迭代。
