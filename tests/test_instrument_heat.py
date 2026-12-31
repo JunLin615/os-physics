@@ -363,6 +363,7 @@ class ReverseStack(unittest.TestCase):
             self.assertAlmostEqual(stage["detected_W"], 1.4 if polarized else 1.3)
             self.assertAlmostEqual(sensor["hits"][0]["point_m"][0], .475+.45/sqrt(.19))
             self.assertEqual(sensor["hits"][0]["incident_n"], 1.)
+            self.assertAlmostEqual(sensor["hits"][0]["optical_path_m"], 1.5*.5/.8+.5/sqrt(.19), places=13)
             self.assertEqual(stage["exits"][0]["incident_n"], 1.5)
             self.assertAlmostEqual(stage["balance_error_W"], 0.)
 
@@ -620,3 +621,24 @@ class CoherentPorts(unittest.TestCase):
         self.spec["unitary"][0][0] = [0,0]
         with self.assertRaisesRegex(ValueError, "unitary"):
             instrument.combine([self.hit, other], **self.spec)
+
+    def test_complex_visibility(self):
+        self.spec.pop("optical_offsets_m")
+        a = dict(self.hit, optical_path_m=0.)
+        b = dict(self.hit, optical_path_m=133e-9)
+        gamma = [[[1,0],[0,.5]],[[0,-.5],[1,0]]]
+        r = instrument.combine([a,b], coherence=gamma, **self.spec)
+        for port, expected in zip(r["ports"], [3.,1.]):
+            self.assertAlmostEqual(port["incident_W"], expected)
+            self.assertAlmostEqual(port["coherency_xyz"][0][0][0], 1.)
+        gamma[0][1][1], gamma[1][0][1] = 1.2,-1.2
+        with self.assertRaisesRegex(ValueError, "semidefinite"):
+            instrument.combine([a,b], coherence=gamma, **self.spec)
+
+    def test_incoherent_orthogonal_ports(self):
+        b = dict(self.hit, jones_xyz=[[0,0],[1,0],[0,0]])
+        gamma = [[[1,0],[0,0]],[[0,0],[1,0]]]
+        for port in instrument.combine([self.hit,b], coherence=gamma, **self.spec)["ports"]:
+            self.assertAlmostEqual(port["incident_W"], 2.)
+            self.assertAlmostEqual(port["coherency_xyz"][0][0][0], .5)
+            self.assertAlmostEqual(port["coherency_xyz"][0][1][0], 0.)

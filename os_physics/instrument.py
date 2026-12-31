@@ -444,7 +444,7 @@ def filmports_grid(observation, packets, *, source, temperature_K):
     return pair
 
 
-def combine(hits, *, source, wavelength_m, optical_offsets_m, unitary):
+def combine(hits, *, source, wavelength_m, unitary, optical_offsets_m=None, coherence=None):
     """Combine matched coherent Jones ports with a polarization-neutral scattering matrix."""
     from ._instrument_jones import initial
 
@@ -452,6 +452,10 @@ def combine(hits, *, source, wavelength_m, optical_offsets_m, unitary):
     if (n < 2 or not isinstance(source, str) or not source.strip()
             or type(wavelength_m) not in (float, int) or not 0 < wavelength_m < np.inf):
         raise ValueError("provide coherent source, wavelength_m and two or more input ports")
+    if any(h.get("wavelength_m", wavelength_m) != wavelength_m for h in hits):
+        raise ValueError("match wavelength_m on all input ports")
+    if optical_offsets_m is None:
+        optical_offsets_m = [h.get("optical_path_m") for h in hits]
     offsets = np.asarray(optical_offsets_m, float)
     pairs = np.asarray(unitary, float)
     if (offsets.shape != (n,) or not np.isfinite(offsets).all()
@@ -472,6 +476,30 @@ def combine(hits, *, source, wavelength_m, optical_offsets_m, unitary):
     vectors = np.asarray(initial(dict(directions=directions, jones_xyz=[h["jones_xyz"] for h in hits])))
     phase = 2*np.pi*(np.remainder(offsets, wavelength_m)/wavelength_m)
     fields = (vectors[..., 0]+1j*vectors[..., 1])*(np.sqrt(watts)*np.exp(1j*phase))[:, None]
+    if coherence is not None:
+        # Gamma_ij = E[a_i conj(a_j)] for random scalar launch factors.
+        # Factor before summation so dark-port powers remain nonnegative.
+        raw = np.asarray(coherence, float)
+        if raw.shape != (n, n, 2) or not np.isfinite(raw).all():
+            raise ValueError("give coherence as a square matrix of finite real/imaginary pairs")
+        gamma = raw[..., 0]+1j*raw[..., 1]
+        values, axes = np.linalg.eigh((gamma+gamma.conj().T)/2)
+        if (np.max(abs(gamma-gamma.conj().T)) > 1e-10
+                or np.max(abs(gamma.diagonal()-1)) > 1e-10 or min(values) < -1e-10):
+            raise ValueError("coherence must be Hermitian positive semidefinite with unit diagonal")
+        modes = axes*np.sqrt(np.maximum(values, 0.))
+        ports = []
+        for row, incoherent in zip(matrix, abs(matrix)**2 @ watts):
+            amplitudes = fields.T @ (row[:, None]*modes)
+            c = amplitudes @ amplitudes.conj().T
+            value = float(c.trace().real)
+            polarization = np.stack((c.real, c.imag), axis=-1)/value if value else None
+            ports.append(dict(incident_direction=directions[0].tolist(), incident_W=value,
+                              incoherent_W=float(incoherent), interference_W=float(value-incoherent),
+                              coherency_xyz=None if value == 0 else polarization.tolist()))
+        return dict(source=source, wavelength_m=wavelength_m, optical_offsets_m=offsets.tolist(),
+                    coherence=raw.tolist(), unitary=pairs.tolist(), input_W=float(watts.sum()),
+                    ports=ports, balance_error_W=float(watts.sum()-sum(p["incident_W"] for p in ports)))
     outgoing = matrix @ fields
     power = np.sum(abs(outgoing)**2, axis=1)
     ports = []

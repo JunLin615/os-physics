@@ -957,3 +957,28 @@ This operation is monochromatic and excludes feedback and partial coherence.
 实虚对，偏振无关且无损。两路各 1.624980 W，光程差 0、133、266 nm 时
 首端为 3.249959、1.624980、约 0 W，次端互补，合计误差小于 1e−15 W。
 零功率端无偏振，近暗端归一相位不可靠。单色，不含反馈或部分相干。
+
+### Partial coherence / 部分相干
+
+Scene hits accumulate optical_path_m from each launch, using each actual
+leg length times incident_n. No numerical restart shift enters the length.
+Bulk electric phase is additional to this baseline. Omit optical_offsets_m
+in combine to use these paths. Explicit offsets replace the entire list.
+Keep one wavelength and matched spatial modes. A supplied coherence matrix
+gives E[a_i conj(a_j)] for unit mean-square scalar multipliers on the Jones
+inputs, as real/imaginary pairs. It must be Hermitian positive semidefinite
+with unit diagonal. Outputs carry normalized coherency_xyz (null at zero
+power). Cross-port correlations are not retained for a second coupler.
+
+场景按各段介质折射率乘真实长度累计光程，体相位张量另加，避免重复计入。
+省略 optical_offsets_m 自动取各路光程，显式列表则全量替代。单波长模式
+匹配下可给发射场随机复系数的相关矩阵，实虚对表示，须厄米半正定、对角为一。
+各端口输出归一偏振相干矩阵，暗端为空，不保留端口间互相关。
+沿用上例，半相干同相输入使合计功率按 3 比 1 分配。
+
+```python
+partial = instrument.combine(inputs, source="synthetic equal paths",
+    wavelength_m=532e-9, coherence=[[[1,0],[.5,0]],[[.5,0],[1,0]]],
+    unitary=[[[q,0],[q,0]],[[q,0],[-q,0]]])
+print(partial["optical_offsets_m"], [p["incident_W"] for p in partial["ports"]])
+```
