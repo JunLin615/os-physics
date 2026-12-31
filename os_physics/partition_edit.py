@@ -55,6 +55,9 @@ def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
         raise ValueError("check frame, datum and tolerance")
     old, new = (_split(m, capacity_J_m3K) for m in (reference, rebuilt))
     previous, added = _flatten(fields, old), _flatten(fill, new)
+    carry = any("memory" in v for table in (previous,added) for v in table.values())
+    if carry and not all("memory" in v for table in (previous,added) for v in table.values()):
+        raise ValueError("supply memory for every material and fill")
     reports, output, lineage = {}, {}, {}
     for key in sorted(old.keys() | new.keys()):
         body, material = key
@@ -95,6 +98,11 @@ def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
                        retained_m3=0., added_m3=volume)
             dest = dict(nodes=b["nodes"], temperature_K=[temp]*len(b["nodes"]),
                         displacement_m=[shift.tolist() for _ in b["nodes"]])
+        if carry:
+            from ._partition_memory import transfer
+            memory = transfer(old,new,previous,added,key)
+            if key in new:
+                dest["memory"] = memory
         if key in new:
             output.setdefault(body, {})[material] = dest
         row.update(source_cells=old.get(key, {}).get("cells", []),
@@ -148,6 +156,9 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
             if (previous is None or set(state)!={"fields","source"} or
                     not isinstance(state["source"],str) or not state["source"].strip()):
                 raise ValueError("give sourced fields between edits")
+            if (any("memory" in v for group in fields.values() for v in group.values())
+                    and not all("memory" in v for group in state["fields"].values() for v in group.values())):
+                raise ValueError("missing solved memory")
             fields = state["fields"]
         result = solve(reference,step["rebuilt"],fields=fields,fill=step["fill"],
                        capacity_J_m3K=capacity_J_m3K,reference_K=reference_K,

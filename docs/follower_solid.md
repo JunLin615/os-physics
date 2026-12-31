@@ -605,3 +605,37 @@ step and mesh sensitivity, particularly #2682 and #2664.
 全约束算例法向力 50 N，滑移发热 0.048 J。第二项检查释放一个法向自由度。
 限小应变准静态及单侧步末积分，切簧仅在本次 advance 内延续，未跨改形，
 无自动开闭定位。另查步长、网格及 #2682、#2664。
+
+### Inertial continuation / 惯性续算
+
+Opt into dynamic partition contact by including memory in **all** material
+fields and fills. For a four-node, one-cell region use
+
+```python
+field["memory"] = dict(velocity_m_s=[[.01,0,0]]*4,
+    eigenstrain=[[1e-4,0,0,0,0,0]],internal=dict(age_s=[6]))
+fill["memory"] = dict(velocity_m_s=[0,0,0],
+    eigenstrain=[0]*6,internal=dict(age_s=3))
+```
+
+Velocity follows the local node list. Eigenstrain (xx yy zz xy yz zx,
+engineering shear) and named passive scalar variables follow the region's
+cells in mesh order. Fill values are spatial constants. The edit projects
+velocity with consistent P1 mass and averages cell data over same-material
+intersections and new fill. Internal variables have no evolution law here.
+Using a zero eigenstrain fill on one third of the new volume reduces uniform
+100 microstrain to 66.667 microstrain. On each follower advance give
+rho_kg_m3 per material and keep placement fixed throughout the motion.
+The solver joins projected displacement and velocity in the mass metric
+with fixed DOFs suppressed. Backward Euler updates elastic motion with
+consistent inertia and thermal and eigenstrain loads. Read kinetic_J and
+momentum_Ns separately from the thermal balance. Projection and integration
+can dissipate mechanical energy. No transfer of exterior friction anchors.
+See test_partition_memory for analytic and segment restart checks.
+
+全部材料场与补料加 memory 后启用动力接触。速度按材料节点顺序，预应变
+（工程剪切）与具名被动变量按该区单元顺序，补料给常量。同材交集上速度
+用一致质量投影，单元变量体积平均，未加演化律。补入三分之一零预应变
+材料后，原 100 微应变降至 66.667。各材料给密度，保持基座位置不变。
+约束投影后按一致质量、后向欧拉和预应变荷载推进，投影及积分可能耗能。
+动能与动量另列，外皮切簧仍不跨改形。
