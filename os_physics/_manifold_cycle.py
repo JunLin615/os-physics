@@ -131,6 +131,10 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         if gas_bypass or any(a.get("convective_adjustment") for a in tanks):
             raise ValueError("use sealed cushions without gas_bypass or instant adjustment")
         network = _manifold_cushions.initial(cushions,columns,capacities)
+        if cushions.get("return_checks"):
+            if any(not a["expose_m3"]<a["immerse_m3"]<=a["liquid_m3"] for a in tanks):
+                raise ValueError("return checks need a reset level above exposure at or below initial level")
+            network["return_checks"] = True
         full = [a is None for a in cushions["ends"]]
     _check_layers(tanks)
     finite_mixing = any("overturn_m3_s" in a for a in tanks)
@@ -167,7 +171,7 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
                 vents = [b["vent"] for b in last["branches"]]
 
     rows = []
-    while sealed and (gas_bypass or not exposed) and loads[-1]-t>8*np.spacing(t) and (budget is None or len(rows)<budget):
+    while sealed and (dual or gas_bypass or not exposed) and loads[-1]-t>8*np.spacing(t) and (budget is None or len(rows)<budget):
         k = int(loads.searchsorted(t+8*np.spacing(t),side="right"))-1
         j = int(stops.searchsorted(t+8*np.spacing(t),side="right"))
         cmd = commands[j]
@@ -185,6 +189,9 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
             g.append(f/r[0])
         previous = [dict(a) for a in tanks]
         dry = next((i for i,a in enumerate(tanks) if not a["wet"]),None)
+        if dual:
+            # Each isolated pickup retains a separate submerged return.
+            dry = None
         limits = [a["liquid_m3"]-a["expose_m3"] for a in tanks]
         heads_in = list(cmd["pump_Pa"])
         # With a dry pickup, the bypass joins all voids to that tank.
@@ -232,6 +239,7 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         path = []
         before = [dict(a) for a in hydraulic]
         if dual:
+            heads_in = [h if a["wet"] else 0. for a,h in zip(tanks,heads_in)]
             dt,flows,trajectory,loss,heads,meters,audit,header,losses = _manifold_cushions.stroke(
                 hydraulic,network,heads_in,g,header_Pa_s_m3,gamma,horizon)
             sealed = audit["event"] != "seal"
@@ -331,7 +339,11 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         for i,(a,d,q) in enumerate(zip(tanks,ports,flux)):
             vol = a["liquid_m3"]
             new = vol-d
-            if a["wet"] and d>0 and audit["event"]=="trip" and abs(new-a["expose_m3"])<1e-11*cap:
+            if dual:
+                if i in audit.get("switched_pickups",[]):
+                    a["wet"] = not a["wet"]
+                    new = a["immerse_m3"] if a["wet"] else a["expose_m3"]
+            elif a["wet"] and d>0 and audit["event"]=="trip" and abs(new-a["expose_m3"])<1e-11*cap:
                 a["wet"] = False
                 new = a["expose_m3"]
             elif not a["wet"] and new>=a["immerse_m3"]-1e-11*cap:

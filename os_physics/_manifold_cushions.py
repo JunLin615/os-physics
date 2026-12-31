@@ -10,11 +10,13 @@ def initial(config, columns, capacities):
     """Truncate the two liquid columns independently at their specified fronts."""
     plenum = dict(config["plenum"])
     ports = config["ends"]
-    if (set(config) != {"plenum", "ends", "tank_conductance_J_K_s_Pa"}
+    if (set(config)-{"return_checks"} != {"plenum", "ends", "tank_conductance_J_K_s_Pa"}
             or set(plenum) != {"volume_m3", "gas_Pa", "gas_K"}
             or not all(0 < x < np.inf for x in plenum.values())
             or len(ports) != len(columns) or not any(ports)):
         raise ValueError("give a finite common plenum and one ends entry per jacket")
+    if type(config.get("return_checks", False)) != bool:
+        raise ValueError("return_checks must be boolean")
     conductance = list(config["tank_conductance_J_K_s_Pa"])
     if len(conductance) != 2 or any(not 0 <= x < np.inf for x in conductance):
         raise ValueError("give two nonnegative tank gas conductances")
@@ -75,8 +77,20 @@ def stroke(tanks, network, pump, g, header, gamma, duration):
             k += 1
     G = factor.sum(axis=0)
     B = D[:2]
-    mobility = np.linalg.solve(np.eye(n) + .5*header*(G[:, None]*B.T)@B,
-                               np.diag(G))
+    dry = [i for i, a in enumerate(tanks) if not a["wet"]]
+    # With both pickups isolated no through leg can conduct. In either
+    # orientation its upstream end would have to supply liquid.
+    if len(dry) == 2:
+        G[np.all(B != 0, axis=0)] = 0.
+    resistance = .5*header*(B.T@B)
+    mobility = {}
+
+    def rates_for(active):
+        key = active.tobytes()
+        if key not in mobility:
+            mobility[key] = np.linalg.solve(np.eye(n)+active[:, None]*resistance,
+                                             np.diag(active))
+        return mobility[key]
     slope = np.array([a["hydro_Pa_m"]/a["area_m2"] for a in tanks])
     gravity = np.array([a["hydro_Pa_m"]*a["base_m"] for a in tanks])
     liquid = np.array([a["liquid_m3"] for a in tanks])
@@ -103,7 +117,18 @@ def stroke(tanks, network, pump, g, header, gamma, duration):
         return z, u/z, u/mass, heat
 
     def flow(y, p):
-        return mobility@(D.T@p+B.T@(gravity+pump-slope*(B@y[:n])))
+        drive = D.T@p+B.T@(gravity+pump-slope*(B@y[:n]))
+        active = G.copy()
+        while True:
+            q = rates_for(active)@drive
+            if not dry:
+                return q
+            # Removing a wrong-way leg raises the return backpressure.
+            # The remaining checks have the same orientation at that tank.
+            blocked = (active > 0) & np.any(B[dry]*q > 0., axis=0)
+            if not blocked.any():
+                return q
+            active[blocked] = 0.
 
     def rhs(_, y):
         _, p, temp, heat = state(y)
@@ -119,8 +144,16 @@ def stroke(tanks, network, pump, g, header, gamma, duration):
     margins = np.array([a["liquid_m3"]-a["expose_m3"] for a in tanks]
                        + [a["liquid_m3"] for a in cells])
 
+    direction = np.ones(m-1)
+    for i in dry:
+        margins[i] = tanks[i]["immerse_m3"]-liquid[i]
+        direction[i] = -1.
+
+    def remaining(y):
+        return margins-direction*(D[:-1]@y[:n])
+
     def limit(_, y):
-        return min(np.min(margins-D[:-1]@y[:n]), np.min(volumes+D@y[:n]))
+        return min(np.min(remaining(y)), np.min(volumes+D@y[:n]))
 
     limit.terminal = True
     size = min(volumes)
@@ -158,8 +191,10 @@ def stroke(tanks, network, pump, g, header, gamma, duration):
     z, p, temp, heat = state(y)
     dv = D@y[:n]
     if (not np.all((z > 0) & (p > 0) & (temp > 0))
-            or np.min(margins-dv[:-1]) < -size*1e-10):
+            or np.min(remaining(y)) < -size*1e-10):
         raise ValueError("invalid gas cushion state")
+    if event == "seal" and network.get("return_checks") and min(remaining(y)[2:]) > size*1e-10:
+        event = "pickup"
     meters = []
     for i, a in enumerate(gases):
         a.update(gas_Pa=float(p[i]), gas_K=float(temp[i]))
@@ -178,6 +213,10 @@ def stroke(tanks, network, pump, g, header, gamma, duration):
                  gas_nR_in_J_K=inventory.tolist(), inventory_error_J_K=fsum(inventory),
                  vent_enthalpy_in_J=y[-m:-1].tolist(), piston_work_in_J=y[n:n+m].tolist(),
                  energy_error_J=fsum(stored)-fsum(y[n:n+m+2]))
+    if network.get("return_checks"):
+        audit["isolated_pickups"] = dry
+        audit["switched_pickups"] = ([i for i in range(2) if remaining(y)[i] <= size*1e-10]
+                                     if event == "pickup" else [])
     nodes, weights = np.polynomial.legendre.leggauss(6)
     losses = np.zeros(n)
     common = np.zeros(2)

@@ -360,3 +360,36 @@ separate discretization sensitivity. A crossing pair inside a gas solver
 step can escape detection. No gas entrainment, liquid inertia, direct jet
 short circuit or water hammer. 需检查步长与离散敏感性，同一气体内步两次
 过零可能漏检。未解卷气、液体惯性、射流短接与水锤。
+
+### Independent return checks / 独立回液止回
+
+Set cushions.return_checks to true only for separate return diffusers that
+stay submerged below expose_m3. A tank reaching expose_m3 disconnects
+its pump and blocks withdrawal on **each** liquid leg. Its returns still
+see the tank gas and liquid static head. Both pickups may be exposed at
+once. Then through legs close, while either or both end cushions may still
+return liquid. Reopen independently at immerse_m3 above expose_m3 and at
+most the initial volume. Gas pipes stay open. A jacket losing its own
+liquid seal still stops the solve. The level switches are ideal and have
+no time delay. Refine the time step for missed short reversals and check
+the stroke count for repeated switching.
+
+仅在另设回液扩散口且该口低于露口液位、持续淹没时启用
+cushions.return_checks。到 expose_m3 停该端泵并逐支禁止抽液，
+回液仍承受气压和液体静压。两箱同时露口时贯流管关闭，
+两端气垫仍可各自向箱回液。各箱到 immerse_m3 独立复位，
+复位值高于露口且不高于初始液量。气路常通。夹套自身液封
+丧失仍停止。理想液位开关不含时延，需加密核对短时换向及频繁启停。
+
+gas_network.isolated_pickups lists the zero-based isolated tanks **during**
+a stroke, switched_pickups those toggled at its end. 逐步列出步内隔离的
+箱号与步末切换的箱号，从零起算。Synthetic / 合成复算：
+
+```sh
+python -c 'from test_manifold_cushions import returns; import json; print(json.dumps(returns()))' > returns.json
+python -m os_physics.parallel_cycle returns.json > result.json
+```
+
+Right then left exposure / 右、左露口 0.709, 0.838 ms. First left reset /
+左侧首次复位 1.393 ms after / 回灌量 3 µL. This is a level balance
+check, not experimental validation. 只核对液量，未做实测。
