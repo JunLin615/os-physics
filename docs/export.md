@@ -282,3 +282,36 @@ pulse=True 按机械瞬态索引。一次四面体应力按 xx、yy、zz、xy、
 总位移、总约束反力与地基力、相对速度、绝对加速度、可用时的温度（启用 transient.heat 时更新）
 及配套参考接触点云。机械时钟从零起，元数据保留预紧步及平衡时刻。
 JSON 瞬态 reaction_N 和 foundation_N 仍为增量，连接张力见完整工程。
+
+## Read selected rows / 按行读取大场
+
+```python
+from os_physics import examples, field_store
+
+result = examples.solve("workflow/blade_pulse")["steps"]["mount"]["fields"]
+fields = dict(u=dict(path="vibration/transient/1/relative_m", unit="m", dtype="float64"),
+              cells=dict(path="case/structure/tetrahedra", unit="index", dtype="int64"))
+field_store.write("pulse-fields", result, fields, frame="mount", source="synthetic pulse step 1",
+                  revision="local study", block_rows=3)
+print(field_store.array("pulse-fields", "u")[2:5])
+```
+
+```sh
+python -m os_physics.field_store pulse-fields
+python -m os_physics.field_store pulse-fields --field u --start 2 --count 3
+```
+
+Choose a new directory. Move it as a unit. The last file, manifest.json,
+lists source paths, caller-declared units, frame, revision, shapes and
+NumPy files. Use --create job.json with case, optional analysis, fields,
+frame, source, revision and optional block_rows to solve and export.
+The solver still retains the full result. Only export conversion is
+blocked and array reads are memory mapped. For trusted local results,
+without integrity or replay checks. The displacement here is incremental
+in the moving base, not total laboratory motion.
+
+使用新目录，整体拷贝。最后写出的 manifest.json 保存来源路径、调用方
+声明的单位与参考系、修订、形状和 NumPy 文件名。可用 --create job.json，
+其中给出 case、可选 analysis、fields、frame、source、revision 和可选
+block_rows。求解仍保留全结果，导出时分块转换，读取时只读映射。
+限可信本地结果，不做完整性或复算验证。这里的位移是随动基座系增量。
