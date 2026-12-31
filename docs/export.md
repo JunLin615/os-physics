@@ -912,15 +912,20 @@ Add `kw["checkpoint"] = True` before the first online call above. Each
 completed period atomically replaces cycle-1.json with the latest gates,
 signed drift runs, pair counters and first confirmation. Use only with
 trusted, unchanged local history. Resume checks case identity, checkpoint
-checksum, step names, the anchor step and any later fields. It reads
-the last period again for comparison when advancing. Earlier payloads
-are trusted. Directory enumeration and clock advancement still scale
-with history length. An interrupted checkpoint write leaves the last
+checksum, the anchor step and any later fields. It reads
+the last period again for comparison when advancing. Earlier files and names
+are trusted. Before each step rename, bench-next.json announces its
+index. Resume reads from the checkpoint through the announced step,
+allowing an unpublished final step, and advances the clock from the
+anchor time. Older journals without the index still enumerate names.
+Keep the same writer version. Use a full scan after changing writers. An interrupted checkpoint write leaves the last
 complete checkpoint or none. Later accepted steps are reused. Omit
 checkpoint to verify and reconstruct the entire history independently.
 
 上例首次运行前在 kw 加 checkpoint=True。每轮结束原子替换检查点，保存
 曝光、连续漂移、配对计数及首次确认。仅适用可信未改动的本地历史。恢复
-核对算例、检查点校验和、步名、锚点步和后续场，推进时另读末轮作比较。
-更早场文件不逐一核验，目录枚举和时钟仍随历史增长。写入中断后从旧检查点
+核对算例、检查点校验和、锚点步和后续场，推进时另读末轮作比较。
+更早文件及步名须可信。每步提交前在 bench-next.json 预告序号，恢复
+仅查锚点至预告步，末步允许尚未发布。时钟从锚点继续。旧库缺预告时
+仍枚举目录。保持写入程序版本一致，换版后先做全量核验。写入中断后从旧检查点
 或开头恢复，复用之后的已提交步。去掉该选项可独立全量核验并重建判稳状态。

@@ -604,7 +604,24 @@ class Journal:
         self.key = _digest(record)
         self.count = 0
         self.time_s = None
-        for path in sorted(self.root.glob("step-*")):
+        self.intent = self.root/"bench-next.json" if (
+            isinstance(case,dict) and case.get("analysis")=="bench_stream") else None
+        if _trusted_steps and self.intent and self.intent.exists():
+            # The writer announces the next directory before publishing it.
+            # An interrupted rename can leave the announced last step absent.
+            record = project.loads(self.intent.read_text(encoding="utf8"))
+            index = record["index"]
+            if (type(index) is not int or index < _trusted_steps-1
+                    or record["case"] != self.key):
+                raise ValueError("invalid bench journal append index")
+            stop = index + int(self._path(index).exists())
+            if self._path(index+1).exists():
+                raise ValueError("stale bench journal append index")
+            self.count = _trusted_steps-1
+            paths = (self._path(i) for i in range(self.count,stop))
+        else:
+            paths = sorted(self.root.glob("step-*"))
+        for path in paths:
             if path != self._path(self.count):
                 raise ValueError("missing step in journal")
             if self.count+1 < _trusted_steps:
@@ -643,6 +660,10 @@ class Journal:
             _json(stage/"row.json", row)
             hashes = {p.name: _digest(p) for p in stage.iterdir()}
             _json(stage/"checks.json", dict(case=self.key, step=target.name, files=hashes))
+            if self.intent:
+                intent = Path(work)/"next"
+                _json(intent,dict(case=self.key,index=self.count))
+                intent.replace(self.intent)
             stage.rename(target)
         self.time_s = end
         self.count += 1

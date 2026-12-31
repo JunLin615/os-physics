@@ -175,7 +175,8 @@ class Continuation(TestCase):
             def recent(step,key):
                 self.assertGreaterEqual(int(step.name[5:]),first["steps"]-len(job["assembly"]["stages"]))
                 return read(step,key)
-            with patch.object(field_store,"_read_step",recent):
+            with patch.object(field_store,"_read_step",recent), patch.object(
+                    Path,"glob",side_effect=AssertionError("history enumeration")):
                 stop = bench.stream_cycles(path,stop_on_confirmation=True,**args)
                 self.assertEqual(stop["completed"],5)
                 self.assertEqual(stop,bench.stream_cycles(path,stop_on_confirmation=True,**args))

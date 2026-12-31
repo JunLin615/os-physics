@@ -174,3 +174,23 @@ class DynamicJournal(unittest.TestCase):
                 f.write(" ")
             with self.assertRaisesRegex(ValueError,"checksum"):
                 fs.Journal(root, resume=True, **spec)
+
+    def test_bench_append_interrupt(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import patch
+        from os_physics import field_store as fs
+        spec = dict(fields=dict(t=dict(path="T",unit="K",dtype="float64")),
+                    frame="lab",revision="v",source="synthetic",case={"analysis":"bench_stream"})
+        with TemporaryDirectory() as d:
+            root = Path(d)/"fields"
+            j = fs.Journal(root,**spec)
+            j.append(dict(time_s=1,T=[301]))
+            with patch.object(Path,"rename",side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                j.append(dict(time_s=2,T=[302]))
+            j = fs.Journal(root,resume=True,_trusted_steps=1,**spec)
+            self.assertEqual(j.count,1)
+            j.append(dict(time_s=2,T=[302]))
+            self.assertEqual(fs.Journal(root,resume=True,_trusted_steps=1,**spec).time_s,2)
+            (root/"bench-next.json").rename(root/"unused")
+            self.assertEqual(fs.Journal(root,resume=True,_trusted_steps=1,**spec).count,2)
