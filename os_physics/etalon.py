@@ -10,7 +10,7 @@ def solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.):
 
 
 def _solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.,
-           rear_m=None, nominal_m=None):
+           rear_m=None, nominal_m=None, cavity=None):
     waves = aperture_waves.solve(packet, impedance_ohm=impedance_ohm,forward_m=forward_m)
     beam = waves["forward"]
     plane = beam["plane"]
@@ -57,6 +57,13 @@ def _solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.,
     def pair(x):
         return np.stack((np.real(x),np.imag(x)),axis=-1).tolist()
 
+    extra = {}
+    if cavity is not None:
+        from ._etalon_backing import circulate
+        front = rear_m-(sum(thickness)-nominal_m)
+        e,ledger = circulate(e, load*np.exp(2j*k0*n0*front), plane, weight, **cavity)
+        incident = weight*(abs(e)**2).sum(axis=0)
+        extra["cavity"] = ledger
     rows = []
     f = 1.
     for i,(gain,right) in enumerate(reversed(factors)):
@@ -106,7 +113,9 @@ def _solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.,
         return dict(source=source,origin_nm=[x,y],input_z_nm=z,
                     plane=dict(plane,ex=pair(ex),ey=pair(ey)))
 
-    return dict(source=source,waves=waves,incident_W=total,reflected_W=reflected,
+    if cavity is not None:
+        ledger["imbalance_W"] = ledger["incident_W"]-ledger["reflected_W"]-out-absorbed
+    return dict(**extra,source=source,waves=waves,incident_W=total,reflected_W=reflected,
                 transmitted_W=out,absorbed_W=absorbed,imbalance_W=total-out-reflected-absorbed,
                 reflection=pair(load),transmission=pair(transmitted),layers=rows,
                 reflected=dict(request=emit(True)),transmitted=dict(request=emit(False)))
