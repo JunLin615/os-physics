@@ -462,3 +462,33 @@ class ReturnTank(unittest.TestCase):
         self.assertEqual(rows[1]["bleed_K"], 290.)
         self.assertEqual(rows[1]["air_m3"], .75)
         self.assertEqual(rows[1]["imbalance_J"], 0.)
+
+    def test_pickup_rim_events(self):
+        from math import exp, log
+        from os_physics._return_tank import Tank
+        for finite in [False, True]:
+            spec = dict(area_m2=1., pickup_m=2.5, overflow_m=2., initial_K=300.,
+                        capacity_J_K=1., makeup=dict(flow_m3_s=[1., 0.], bleed_m3_s=[0., 1.],
+                                                    temperature_K=300.))
+            if finite:
+                spec["overflow_m2_s"] = 1.
+            path = Tank(spec, 1., [0, 1], 2).events([0., 3., 6.])
+            times = sorted(path[0]+[1.5])
+            index = [int(t > 3.) for t in times[1:]]
+            tank = Tank(spec, 1., index, 2)
+            tank.sample(times, path)
+            steps = [b-a for a, b in zip(times, times[1:])]
+            rows, _ = tank.history("t", [], [{"coolant_streams": []}]*len(steps), steps)
+            for r in rows:
+                self.assertAlmostEqual(r["imbalance_J"], 0.)
+            if finite:
+                # Rise to 3-exp(-2), then fall with a 1 m³/s drain.
+                self.assertAlmostEqual(times[3], 1.+log(2.))
+                self.assertAlmostEqual(times[-2], 5.+log(2.-exp(-2.)))
+                self.assertAlmostEqual(rows[1]["level_m"], 3.-exp(-.5))
+                self.assertAlmostEqual(rows[1]["overflow_m3"], exp(-.5)-.5)
+                self.assertFalse(rows[3]["pickup_dry"])
+            else:
+                self.assertEqual(times, [0., 1., 1.5, 3., 5., 6.])
+                self.assertTrue(all(r["pickup_dry"] for r in rows))
+                self.assertEqual(sum(r["overflow_out_J"] for r in rows), 600.)

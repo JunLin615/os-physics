@@ -354,12 +354,12 @@ entrainment remain unsupported.
 Use the first example with a constant 200 Pa head command. This separate
 mode inserts layer, pickup and bleed crossings into the coupled time grid.
 It applies to a balanced loop with one gauge, no inertia and no hydrostatic
-or overflow model for this tank. Give heights above the bottom in metres.
+model for this tank. Give heights above the bottom in metres.
 The tank may be mixed or layered. Layer exposure is automatic. Omit
 `supply_layer` and `bleed_layer`. A port on a layer boundary draws from above.
 
 沿用首例，将泵指令设为恒定 200 Pa。此模式将跨层、供液口及排液口事件插入
-耦合时间网格。适用单压力参考点、无惯性的平衡回路，此箱不设静压和溢流。
+耦合时间网格。适用单压力参考点、无惯性的平衡回路，此箱不设静压。
 高度从箱底起算，单位米。可用混合箱或分层箱，自动处理露层。省略
 `supply_layer` 与 `bleed_layer`。恰在层间边界的端口从上层取液。
 
@@ -389,3 +389,22 @@ The synthetic example stops at 0.375 s, empties at 0.75 s and restarts at
 液面停在排口时最多抽取同期补入量。`air_m3` 是箱内条件下未吸到液体的抽吸
 体积，不模拟气体输运与换热。空箱温度为空，停用冷浴。合成例 0.375 秒停泵，
 0.75 秒排空，2.375 秒重启，排口抽液 1.5 mL、吸气 2.5 mL。
+
+### Overflow between pump commands / 泵指令间的溢流
+
+With `pickup_m`, optionally set `overflow_m` and keep `bleed_m` at or below
+the rim. A perfect overflow caps the liquid at the rim. For finite
+`overflow_m2_s`, the excess volume X above the rim satisfies
+dX/dt = fill − bleed − k X, with k = overflow_m2_s / area_m2.
+This mode integrates volume analytically between crossings, even across
+extra thermal samples. The heat ledger uses that interval's spill volume
+and the implicit top temperature. For example, use a 1 m² tank initially
+1 m deep, rim at 2 m, k = 1/s and 1 m³/s fill. The level reaches the rim
+at 1 s, then wets a 2.5 m pickup at 1 + ln(2) s.
+
+启用 `pickup_m` 后可给 `overflow_m`，要求排液口 `bleed_m` 不高于溢流口。
+理想限高时多余来液直接排出。给定有限 `overflow_m2_s` 后，高于溢流口的
+体积 X 满足 dX/dt = 补液流量 − 排液流量 − k X，其中 k 为泄流系数除以截面积。
+事件间按解析解更新体积，含额外热采样点。溢流热量按分步溢出体积与隐式顶层
+温度计算。例如截面 1 m²、初深 1 m、溢流口 2 m、k 为 1/s、补液 1 m³/s，
+液面在第 1 秒到达溢流口，1 + ln(2) 秒后到达 2.5 m 供液口。

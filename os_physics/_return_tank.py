@@ -100,8 +100,8 @@ class Tank:
             raise ValueError("give boolean expose_layers for tank layers with area_m2")
         self.pickup = None
         if "pickup_m" in data:
-            if self.area is None or self.gravity or np.isfinite(self.rim) or "supply_layer" in data:
-                raise ValueError("pickup_m needs area_m2 without gravity, overflow or supply_layer")
+            if self.area is None or self.gravity or "supply_layer" in data:
+                raise ValueError("pickup_m needs area_m2 without gravity or supply_layer")
             self.pickup = self.area*cv*_schedule(data.pop("pickup_m"), None, "pickup_m", zero=True)[0]
             self.expose = True
         self.buoyancy = data.pop("buoyancy", False)
@@ -167,7 +167,10 @@ class Tank:
 
     def events(self, clock):
         """Capacity path in J/K. Balanced circulation leaves only prescribed fill and suction."""
-        edges = np.unique(np.r_[np.cumsum(self.capacity)[:-1], self.pickup, self.suction])
+        if self.suction > self.limit:
+            raise ValueError("place bleed_m at or below overflow_m")
+        edges = np.unique(np.r_[np.cumsum(self.capacity)[:-1], self.pickup, self.suction, self.limit])
+        edges = edges[np.isfinite(edges)]
         levels = [self.capacity.sum()]
         times = [0.]
         for end, fill, drain in zip(clock[1:], self.flow, self.drain):
@@ -177,13 +180,27 @@ class Tank:
                 actual = (drain if level > self.suction else
                           min(fill, drain) if level == self.suction else 0.)
                 slope = (fill-actual)*self.cv
+                # Above the rim the excess capacity obeys X' = net - k X.
+                # The ideal rim instead clips positive net inflow immediately.
+                k = 0.
+                if level > self.limit or (level == self.limit and slope > 0):
+                    if self.discharge is None:
+                        slope = 0.
+                    else:
+                        k = self.discharge/self.area
+                        slope -= k*(level-self.limit)
                 stop = end
-                final = level+slope*(end-start)
+                duration = end-start
+                final = level+slope*(-np.expm1(-k*duration)/k if k else duration)
                 if slope:
                     candidates = edges[edges > level] if slope > 0 else edges[edges < level]
                     if candidates.size:
                         boundary = candidates[0 if slope > 0 else -1]
-                        crossing = start+(boundary-level)/slope
+                        delta = (boundary-level)/slope
+                        if k and k*delta >= 1.:
+                            crossing = np.inf
+                        else:
+                            crossing = start+(-np.log1p(-k*delta)/k if k else delta)
                         if crossing <= end+8*np.spacing(end):
                             stop = end if abs(crossing-end) <= 8*np.spacing(end) else crossing
                             final = boundary
@@ -195,12 +212,26 @@ class Tank:
 
     def sample(self, times, path):
         level = np.interp(times, *path)
+        if self.discharge is not None:
+            # Stage, motion and other tank cuts can lie inside a spilling arc.
+            t, y = map(np.asarray, path)
+            i = np.searchsorted(t, times[1:])-1
+            mask = (np.maximum(y[i], y[i+1]) > self.limit) & (times[1:] != t[i+1])
+            j = i[mask]
+            k = self.discharge/self.area
+            f = np.expm1(-k*(np.asarray(times[1:])[mask]-t[j]))/np.expm1(-k*(t[j+1]-t[j]))
+            level[1:][mask] = y[j]+f*(y[j+1]-y[j])
         self.end = level[1:]
         self.dry = np.maximum(level[:-1], self.end) <= self.pickup
         self.request = self.drain
         self.drain = np.where(np.maximum(level[:-1], self.end) > self.suction, self.request,
                               np.where(np.minimum(level[:-1], self.end) < self.suction, 0.,
                                        np.minimum(self.flow, self.request)))
+        excess = np.diff(times)*(self.flow-self.drain)*self.cv-np.diff(level)
+        spilling = np.maximum(level[:-1], self.end) > self.limit
+        if self.discharge is None:
+            spilling = np.minimum(level[:-1], self.end) == self.limit
+        self.spills = np.where(spilling, np.maximum(0., excess), 0.)
 
     def density(self, t):
         if self.table is None:
@@ -235,11 +266,14 @@ class Tank:
                 # At a dry bottom drain, any makeup passes straight through.
                 target = np.full_like(previous, self.source[j]) if fill else previous
                 return target, np.zeros_like(self.axial), capacity, np.zeros_like(self.axial), 0.
-        elif total <= 0.:
-            raise ValueError(f"tank exhausted at step {j}, reduce net withdrawal")
-        spill = max(0., total-self.limit)*(1.-self.excess_fraction(dt))
-        bounds = np.minimum(np.cumsum(self.capacity), total-spill)
-        bounds[-1] = total-spill
+            spill = self.spills[j]
+        else:
+            if total <= 0.:
+                raise ValueError(f"tank exhausted at step {j}, reduce net withdrawal")
+            spill = max(0., total-self.limit)*(1.-self.excess_fraction(dt))
+            total -= spill
+        bounds = np.minimum(np.cumsum(self.capacity), total)
+        bounds[-1] = total
         new = np.diff(np.r_[0., bounds])
         # With event cuts a cell draining to exactly zero still transports
         # enthalpy until the cut. Keep its outgoing flux in the implicit solve.
