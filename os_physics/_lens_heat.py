@@ -72,7 +72,7 @@ def evaluate(case, patches, *, sources, baths, order=1, **options):
 
 
 def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fraction,
-              barrel=None, sleeve=None):
+              barrel=None, sleeve=None, flange=None):
     """P1 lens in a separate elastic guide, moving rear seat and bath."""
     from . import solve
 
@@ -106,10 +106,24 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
                   patches=[dict(faces=surfaces["back_band"].tolist(), **contact)],
                   steps=[dict(support_m=[move]) for move in moves_m],
                   friction_heat_to_faces=[friction_fraction])
+    extension = None
+    if flange is not None:
+        if (barrel is None or sleeve is None or sleeve.get("shell") is None
+                or set(flange) != {"contact", "friction_fraction"}
+                or {"other", "faces", "bath_K", "nonmatching", "interior_level"} & set(flange["contact"])):
+            raise ValueError("flange needs elastic barrel and sleeve, paired contact and friction_fraction")
+        extension = (rim, sleeve["shell"])
     if barrel is not None:
-        _extrude(params, 0, **barrel)
+        pair = _extrude(params, 0, extension=extension, **barrel)
     if sleeve is not None:
         _sleeve(params, rim, **sleeve)
+    if flange is not None:
+        rear, side = pair
+        params["patches"].append(dict(faces=rear.tolist(), other=side.tolist(), **flange["contact"]))
+        params["friction_heat_to_faces"].append(flange["friction_fraction"])
+        for step in params["steps"]:
+            step["support_m"].append([0., 0., 0.])
+            step["rotation_rad"].append([0., 0., 0.])
     resolved = dict(kind="surface_contact", **params, metadata=dict(sources=sources))
     return resolved, solve(resolved)
 
@@ -132,8 +146,42 @@ def _sleeve(params, rim, *, contact, moves_m, friction_fraction, rotation_rad=No
         _extrude(params, 1, **shell)
 
 
+def _radial(points, layers, height_m):
+    direction = points.copy()
+    direction[:, 2] = 0.
+    direction /= np.linalg.norm(direction, axis=1)[:, None]
+    return points+np.linspace(0., height_m, layers+1)[:, None, None]*direction
+
+
+def _flange(x, ids, rim, shell):
+    """Match the sleeve bottom triangles, sharing the barrel's outer top ring."""
+    side = np.unique(rim)
+    ring = np.intersect1d(side, ids)
+    layers = shell["layers"]
+    if type(layers) is not int or layers < 1:
+        raise ValueError("positive integer sleeve layers required")
+    rings = _radial(x[ring], layers, shell["height_m"])
+    extra = rings[1:].reshape(-1, 3)
+    # The first ring is shared with the back band. Successive rings are new.
+    barrel = np.r_[np.searchsorted(ids, ring), len(ids)+np.arange(len(extra))]
+    sleeve = np.searchsorted(side, ring)+len(side)*np.arange(layers+1)[:, None]
+    triangles = []
+    lower = set(ring)
+    for face in np.sort(rim, axis=1):
+        # Only rim triangles with a lower edge contribute. Sleeve prisms
+        # use the diagonal from the smaller inner to the larger outer ID.
+        edge = [i for i in face if i in lower]
+        if len(edge) == 2:
+            i, j = np.searchsorted(ring, edge)
+            n = len(ring)
+            for k in range(layers):
+                u, v = i+k*n, j+k*n
+                triangles.extend([[u,v,v+n], [u,u+n,v+n]])
+    return extra, len(x)+barrel[triangles], sleeve.ravel()[triangles]
+
+
 def _extrude(params, index, *, height_m, layers, material, conductivity_W_mK,
-             capacity_J_m3K, initial_K, conductance_W_m2K):
+             capacity_J_m3K, initial_K, conductance_W_m2K, extension=None):
     """Extrude the rear band in -z or the rim radially outward, pairing interface nodes."""
     if (type(layers) is not int or layers < 1 or not 0 < height_m < np.inf
             or not 0 < initial_K < np.inf):
@@ -148,15 +196,17 @@ def _extrude(params, index, *, height_m, layers, material, conductivity_W_mK,
     faces = inverse.reshape(-1,3)
     top = len(x)+faces
     patch["other"] = top.tolist()
-    count = len(ids)
+    points = x[ids]
+    if extension is not None:
+        extra, rear, side = _flange(x, ids, *extension)
+        top = np.vstack((top, rear))
+        points = np.vstack((points, extra))
+    count = len(points)
     if index == 1:
-        direction = x[ids].copy()
-        direction[:,2] = 0.
-        direction /= np.linalg.norm(direction, axis=1)[:,None]
+        stack = _radial(points, layers, height_m)
     else:
-        direction = np.array([0.,0.,-1.])
-    offsets = np.linspace(0., height_m, layers+1)[:,None,None]*direction
-    xyz = (x[ids]+offsets).reshape(-1,3)
+        stack = points+np.linspace(0., height_m, layers+1)[:,None,None]*[0.,0.,-1.]
+    xyz = stack.reshape(-1,3)
     cells = []
     # Sorting fixes the same diagonal on every shared prism side.
     for j in range(layers):
@@ -189,3 +239,6 @@ def _extrude(params, index, *, height_m, layers, material, conductivity_W_mK,
                 capacity_J_m3K=list(heat["capacity_J_m3K"])+[capacity_J_m3K],
                 baths=heat.get("baths", [])+[dict(faces=base.tolist(), temperature_K=patch.pop("bath_K"),
                                                   conductance_W_m2K=conductance_W_m2K)])
+    if extension is not None:
+        # The sleeve is extruded immediately after this solid.
+        return rear, len(nodes)+side

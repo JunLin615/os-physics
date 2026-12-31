@@ -229,16 +229,44 @@ With shell, omit interior_level on this patch and give barrel properties
 using height_m for radial thickness at the vertices. The outer wall
 follows the prescribed motion and exchanges heat with the sleeve bath.
 The elastic shell blocks incident rays (blocked_sleeve). The rear barrel
-is optional. No contact between barrel and sleeve. Check fixed pairs and
+is optional. By default the barrel and sleeve do not touch. Check fixed pairs and
 small motions at the corners.
 
 在分离背座上增设覆盖整个多边形外缘的第二接触区，逐段给绝对平移和
 可选绕原点小转角向量。gap_m 表示重合面间的法向接触偏置，网格及遮挡
 轮廓不变。省略 shell 时为无光学实体的刚性热支撑。弹性套取消该区
 interior_level，沿顶点径向挤出 height_m，外壁按指定运动夹持并连接
-侧套热浴，检查入射遮挡。可独立选用弹性背筒，两者之间无接触，限小位移
+侧套热浴，检查入射遮挡。可独立选用弹性背筒，两者之间默认无接触，限小位移
 固定配对。合成例侧套 x 向力为 2.020、0、−1.993 N，第一条光线光程为
 6.523308、6.523218、6.523106 mm，另两条分别被背筒和侧套遮挡。
+
+### Barrel flange against sleeve / 背筒法兰与侧套接触
+
+Continue the radial sleeve example with both elastic parts.
+在上述双弹性件算例中继续运行。
+
+```python
+law = {k:v for k,v in seat["contact"].items() if k != "bath_K"}
+seat["flange"] = dict(contact=dict(law, mu=.02), friction_fraction=.6)
+result = solve(job)
+for row in result["contact"]["history"]:
+    face = row["resultants"][2]
+    print(face["force_N"][2], face["closed_m2"], face["cumulative_slip_work_J"])
+```
+
+The barrel extends to the outer radius of the sleeve over its full depth,
+including the driven base and thermal bath. The third contact pairs its new
+top annulus with the sleeve's rear face. Use the paired P1 contact law,
+without bath or interior subdivision. The fraction of slip heat assigned
+to the barrel is 0.6 here. Use small motion relative to facet size.
+Synthetic axial load on the barrel is −15.279, 0, −15.304 N. The third
+ray now encounters barrel material before the sleeve.
+
+背筒全深度扩展至侧套外径，底面随动和热浴一同扩展。第三接触区使用一阶
+配对节点连接法兰顶面和侧套后端面，不另设热浴或内部细分，要求位移远小于
+面片尺寸。例中滑移热的 60% 归背筒。合成算例闭合面积依次为 192、0、
+192 mm²，背筒轴向接触力依次为 −15.279、0、−15.304 N，累计滑功
+0.5061 µJ。第三条光线先被背筒遮挡。
 
 ### Reflected fields at the two interfaces / 双界面反射场
 

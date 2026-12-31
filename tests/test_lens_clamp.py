@@ -353,6 +353,53 @@ class Lens(unittest.TestCase):
             self.assertGreater(row["resultants"][0]["force_N"][2],0.)
             self.assertLess(np.mean(row["structure"]["displacement_m"][n:n+24],axis=0)[2],1e-6)
 
+    def test_barrel_flange(self):
+        job = examples.load("lens_seat")
+        job["seat"]["sleeve"] = dict(
+            contact=dict(job["seat"]["contact"], gap_m=2e-7, bath_K=299.),
+            moves_m=[[1e-6,0,0], [0,0,0], [-1e-6,0,0]],
+            rotation_rad=[[0,0,0], [0,0,0], [0,0,1e-5]], friction_fraction=.5)
+        seat = job["seat"]
+        seat["contact"].pop("interior_level")
+        seat["sleeve"]["contact"].pop("interior_level")
+        seat["barrel"] = dict(height_m=.006, layers=2, conductivity_W_mK=15.,
+            capacity_J_m3K=2e6, initial_K=300., conductance_W_m2K=500.,
+            material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+        seat["sleeve"]["shell"] = dict(seat["barrel"], height_m=.002)
+        job["refraction"]["origins_m"][2] = [.016,.0001,-.01]
+        seat["flange"] = dict(contact={k:v for k,v in seat["contact"].items() if k != "bath_K"}, friction_fraction=.6)
+        seat["flange"]["contact"]["mu"] = .02
+        result = solve(job)
+        self.assertEqual(solve(result["case"]), result["contact"])
+        area = 3*(.017**2-.015**2)
+        seat_volume = 3*(.017**2-.01125**2)*.006
+        ids = np.array(result["case"]["structure"]["material_ids"])
+        self.assertAlmostEqual(np.sum(np.array(result["fields"]["volume_m3"])[ids == 1]),
+                               seat_volume, places=15)
+        weight = 9.81*(2200*result["volume_m3"]+2000*(
+            sum(result["fields"]["volume_m3"])-result["volume_m3"]))
+        for i, row in enumerate(result["contact"]["history"]):
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+            force = np.sum(row["structure"]["reaction_N"], axis=0)
+            force += np.sum(row["structure"]["foundation_loads_N"], axis=0)
+            np.testing.assert_allclose(force, [0,0,weight], atol=1e-8)
+            flange = row["resultants"][2]
+            self.assertAlmostEqual(flange["area_m2"], area)
+            self.assertAlmostEqual(flange["closed_m2"], 0. if i == 1 else area)
+            if i == 1:
+                self.assertEqual(flange["force_N"], [0.,0.,0.])
+            else:
+                self.assertLess(flange["force_N"][2], 0.)
+                self.assertGreater(flange["slip_work_J"], 0.)
+            ray = result["optical_history"][i]["refraction"]["displaced"][2]
+            self.assertEqual(ray["status"], "blocked_barrel")
+
+    def test_flange_needs_two_solids(self):
+        job = examples.load("lens_seat")
+        job["seat"]["flange"] = dict(contact={}, friction_fraction=.5)
+        with self.assertRaisesRegex(ValueError, "flange"):
+            solve(job)
+
     def test_radial_sleeve(self):
         job = examples.load("lens_seat")
         seat = job["seat"]
