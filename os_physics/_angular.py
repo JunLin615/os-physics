@@ -39,7 +39,14 @@ def propagate(field, pitch, wavelength, path, distance, shift, padding):
         # Remove the on-axis carrier. The path term supplies it separately.
         cycles = ((path[i]%wavelength)/wavelength - shift[i,0]*fx - shift[i,1]*fy
                   - z[i]/wavelength*r2/(1+kz))
-        wave = np.fft.ifft2(spectrum*np.exp(2j*np.pi*cycles),norm="ortho")
+        phased = spectrum*np.exp(2j*np.pi*cycles)
+        wave = np.fft.ifft2(phased,norm="ortho")
+        # The impedance-scaled magnetic envelope is k_hat cross E per bin.
+        # Sum incoherent components only after forming the local signed flux.
+        hx = np.fft.ifft2(axis[1]*phased[2]-axis[2]*phased[1], norm="ortho")
+        hy = np.fft.ifft2(axis[2]*phased[0]-axis[0]*phased[2], norm="ortho")
+        normal = (wave[0]*hy.conj()-wave[1]*hx.conj()).real.sum(axis=0)
+        crop = normal[:ny, :nx]
         output[i] = wave[...,:ny,:nx]
         outside.append(float(np.sum(abs(wave[...,ny:,:])**2)+np.sum(abs(wave[...,:ny,nx:])**2)))
         pixels = np.sum(abs(output[i])**2, axis=(0,1))
@@ -49,6 +56,7 @@ def propagate(field, pitch, wavelength, path, distance, shift, padding):
                              for d,m in zip(pitch,(nx,ny))],
             guard_xy_m=guard.tolist(), outside_guard_W=float(bins[at_risk].sum()),
             propagating_W=float(bins.sum()), cropped_W=float(pixels.sum()),
+            normal_pixel_W=crop.tolist(), outside_normal_W=float(normal.sum()-crop.sum()),
             flux_xyz_W=np.sum(axis[:,0]*bins, axis=(1,2)).tolist(),
             sampled_peak_W=float(pixels[peak]), sampled_peak_yx=list(map(int,peak)),
             continuous_peak_W=None, continuous_upper_W=upper))

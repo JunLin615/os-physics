@@ -84,3 +84,29 @@ class Angular(unittest.TestCase):
                 [x.mean(),0.,np.sqrt(1-x**2).mean()],atol=1e-14)
             self.assertAlmostEqual(audit["outside_guard_W"],3/8 if padding == 2 else 0.)
             self.assertAlmostEqual(row["balance_error_W"],0.)
+
+    def test_normal_heat(self):
+        from os_physics import mesh, quadratic_heat
+        hit = dict(incident_direction=[0,0,1], incident_W=1., jones_xyz=[[0,0],[1,0],[0,0]])
+        profiles = np.zeros((2,1,4,2))
+        profiles[:,0,1,0] = 1.
+        stage = dict(unitary=[[[1,0],[0,0]],[[0,0],[1,0]]], angular_m=[0.,0.], padding=2)
+        row, = instrument.grid_cascade([hit, dict(hit, incident_W=0.)], [stage],
+            profiles=profiles, pitch_m=[1.,1.], wavelength_m=1., finite=True,
+            source="synthetic", optical_offsets_m=[0.,0.])
+        # TE delta at x=1. E vanishes elsewhere. H at that point sums all cosines.
+        expected = np.sqrt(1-(np.arange(-4,4)/8)**2).mean()
+        audit = row["angular_audit"][0]
+        np.testing.assert_allclose(audit["normal_pixel_W"], [[0,expected,0,0]], atol=1e-15)
+        block = mesh.solve([1,1,1],[4,1,1],"lab")
+        inputs = dict(nodes_m=block["nodes_m"], faces=block["faces"]["z-"],
+                      origin_m=[0,0], exposure_s=2.)
+        result = instrument.normal_absorber(row, 0, [[0,.5,0,0]], **inputs)
+        self.assertAlmostEqual(result["absorbed_J"], expected)
+        self.assertAlmostEqual(result["imbalance_J"], 0.)
+        heat = quadratic_heat.solve(block["nodes_m"], block["tetrahedra"], [0]*6, [1.], 300.,
+            fluxes=result["fluxes"], initial_K=300., times_s=[0.,2.], capacity_J_m3K=[1.])
+        self.assertAlmostEqual(heat["history"][0]["storage_W"]*2, expected)
+        audit["normal_pixel_W"][0][0] = -.01
+        with self.assertRaisesRegex(ValueError, "backflow"):
+            instrument.normal_absorber(row, 0, .5, **inputs)
