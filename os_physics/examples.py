@@ -52,6 +52,7 @@ def _entries():
     yield "workflow/pulse_design", studies/"pulse_design.json", "workflow", None
     yield "workflow/pulse_monitor", studies/"pulse_monitor.json", "workflow", None
     yield "workflow/absorbing_scan", studies/"absorption.json", "workflow", None
+    yield "workflow/spectral_pulse", studies/"spectral_pulse.json", "workflow", None
     yield "workflow/live_pulse", studies/"live_pulse.json", "workflow", None
     yield "workflow/stack_scan", studies/"stack_scan.json", "workflow", None
     yield "workflow/tracked_scan", studies/"retrace.json", "workflow", None
@@ -132,6 +133,20 @@ def _lookup(name):
                 detector["bind"] = dict(near="steps/mount/fields/vibration/observations/optic",
                                         far="steps/mount/fields/vibration/observations/reference")
                 job["source"] = "Synthetic thermal preload, mechanical pulse and gated spot readout"
+                data = job
+            if key == "workflow/spectral_pulse":
+                job = load("workflow/live_pulse")
+                assembly = job["inputs"]["assembly"]
+                green = assembly["retrace"]["stacks"]["scan"]
+                assembly["retrace"]["stacks"]["scan"] = dict(by_band=dict(green=green, red=data))
+                for calc in assembly["beams"]["scan"]["calculations"].values():
+                    bands = {}
+                    for ray, label in zip(calc["input"]["rays"], ("green", "red")):
+                        ray["band"] = label
+                        bands[label] = {k: v*ray["power_W"]
+                                        for k, v in calc["result"]["bands"]["green"].items()}
+                    calc["result"]["bands"] = bands
+                job["source"] = "Synthetic green s and red p heating on a moving pad"
                 data = job
             if key == "workflow/live_pulse":
                 job = load("workflow/pulse_monitor")

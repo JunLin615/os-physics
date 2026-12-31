@@ -4132,7 +4132,7 @@ os-physics --run-example workflow/stack_scan --fields steps/mount/fields/case/me
 ```
 
 In import_contact, retrace.stacks maps each chosen beam to an independent
-monochromatic s-polarized stack, mutually exclusive with absorption on that
+stack specification, mutually exclusive with absorption on that
 beam. The audited reference powers initialize iteration. At every hit the
 incident watts drive a coherent plane-wave calculation using the deformed
 outward normal and local temperature. Enter layers from ambient to substrate
@@ -4141,16 +4141,16 @@ Apply linear dn_per_K, dk_per_K and fractional thickness slope alpha_per_K
 relative to reference_K inside range_K. The recursion sums internal reflections
 and deposits 1−R−T entirely on the face. Exterior indices are real, the exit
 wave must propagate. No roughness, multiple bodies in the ray path, stress
-optics, film thermal resistance or rerouting of outgoing light. Each beam
+optics, film thermal resistance or rerouting of outgoing light. By default each beam
 uses a single wavelength and coating regardless of reference band names.
 The synthetic example gives 0.38525, 0.77793 and 0 J. See test_stack_scan
 for a separate characteristic-matrix check. No external optical engine needed.
 
-retrace.stacks 按束设置独立单色 s 偏振膜系，同束不能再设吸收倍率。
+retrace.stacks 按束设置独立膜系（默认单色 s 偏振），同束不能再设吸收倍率。
 原始吸收功率只作迭代初值。逐射线用入射功率、变形面外法线和交点温度，
 从入射介质到基底给各层折射率实部、消光系数与纳米厚度。相对参考温度
 分别线性修改两项光学常数与厚度。递推计入膜内多次反射，把剩余吸收热
-全部加在表面。外介质无损，基底须有传播波。每束独立指定单一波长与膜系，
+全部加在表面。外介质无损，基底须有传播波。默认每束独立指定单一波长与膜系，
 不沿用原波段标签。未计粗糙度、多体遮挡、应力光学、膜热阻与出射光再追迹。
 合成输入与独立矩阵核对均非实测，也未调用外部引擎。
 
@@ -4178,6 +4178,30 @@ friction heat. The common gate error is about 6.013 µrad.
 总输入已含分束吸收热。默认关闭并保持原分布。未计步内光源改变、遮挡。
 合成 20 微秒储热 7.77976 微焦，含光吸收约 7.77928 微焦和摩擦热约 0.48745 纳焦，
 同窗误差约 6.013 微弧度。
+
+## Spectral heating / 分谱段受热
+
+```sh
+os-physics --run-example workflow/spectral_pulse --fields steps/mount/fields/case/metadata/beams/scan/absorbed_J,steps/mount/fields/vibration/pulse_heat
+```
+
+Give a single stack with optional polarization (s by default, or p), or
+set retrace.stacks.scan.by_band to a map from explicit incident ray band
+labels to stacks. The selected stack supplies wavelength, polarization
+relative to the local incidence plane and optical constants. Use separate
+rays for incoherent components. These settings replace the reference
+response even if its labels describe different optical data. Inspect the
+band and stack at each hit and export the converged stage requests with
+photonics.stack_requests. The synthetic example uses 532 nm s and 633 nm p
+at distinct positions. Its first two stages absorb 0.27226 and 0.70124 J,
+then the mechanical pulse at stage index 1 absorbs about 7.01241 µJ.
+
+单膜系可设 polarization 为 s（默认）或 p，也可按入射射线的显式 band 名称，
+用 retrace.stacks.scan.by_band 指定各自的波长、相对局部入射面的偏振与光学常数。
+非相干分量分别给射线。即便参考光学计算采用不同数据，也以此处设置重算。
+逐交点可查 band 和 stack，收敛阶段可用 photonics.stack_requests 导出。
+合成例在不同位置入射 532 nm s 光与 633 nm p 光，前两段吸收约 0.27226 和
+0.70124 J，从第二段末开始的机械脉冲另吸收约 7.01241 µJ。
 
 ### Reintegrate branch changes / 分支切换重积分
 

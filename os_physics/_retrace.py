@@ -102,8 +102,14 @@ def project(xyz, moved, temperatures, i, name, faces, d, calc, upstream_m, laws,
             rays = calc["optical"]["beam_input"].get("rays")
             if not rays:
                 raise ValueError("stack requires audited incident rays")
-            hit["stack"] = response(moved[nodes], d, temperature, rays[j]["power_W"],
-                                    **stacks[name])
+            spec = stacks[name]
+            if "by_band" in spec:
+                band = rays[j].get("band")
+                if set(spec) != {"by_band"} or not band or band not in spec["by_band"]:
+                    raise ValueError("match each incident ray band to a stack in by_band")
+                hit["band"] = band
+                spec = spec["by_band"][band]
+            hit["stack"] = response(moved[nodes], d, temperature, rays[j]["power_W"], **spec)
             watts = hit["stack"]["absorbed_W"]
         elif name in laws:
             law = laws[name]

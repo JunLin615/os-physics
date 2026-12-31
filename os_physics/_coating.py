@@ -1,4 +1,4 @@
-"""Local coherent s-polarized stack on a deformed triangle."""
+"""Local coherent s- or p-polarized stack on a deformed triangle."""
 from cmath import exp, sqrt
 from math import acos, degrees, isfinite, pi
 
@@ -15,7 +15,9 @@ def _layer(delta, *, n, thickness_nm, dn_per_K=0., dk_per_K=0., alpha_per_K=0.):
 
 
 def response(triangle, direction, temperature, incident, *, source, wavelength_nm,
-             ambient_n, substrate_n, layers, range_K, reference_K):
+             ambient_n, substrate_n, layers, range_K, reference_K, polarization="s"):
+    if polarization not in ("s", "p"):
+        raise ValueError("select s or p polarization")
     low, high = range_K
     if (not isinstance(source, str) or not source.strip() or not layers
             or not all(0 < x < np.inf for x in (ambient_n, substrate_n, wavelength_nm))
@@ -40,6 +42,9 @@ def response(triangle, direction, temperature, incident, *, source, wavelength_n
         phases.append(exp(2j*pi*kz*thickness/wavelength_nm))
         films.append(dict(n=[index.real, index.imag], thickness_nm=thickness))
     q.append((substrate_n**2-p2)**.5)
+    # Admittance for tangential electric field. The phase always uses kz.
+    if polarization == "p":
+        q = [kz+p2/kz for kz in q]
     # Sum internal round trips, starting from the exit interface.
     r = (q[-2]-q[-1])/(q[-2]+q[-1])
     t = 1+r
