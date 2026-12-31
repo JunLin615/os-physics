@@ -315,3 +315,40 @@ in the moving base, not total laboratory motion.
 其中给出 case、可选 analysis、fields、frame、source、revision 和可选
 block_rows。求解仍保留全结果，导出时分块转换，读取时只读映射。
 限可信本地结果，不做完整性或复算验证。这里的位移是随动基座系增量。
+
+## Solve directly to disk / 求解时逐步落盘
+
+```sh
+python - <<'PY'
+from os_physics import examples, field_store
+case = examples.load("surface_contact")
+case["thermal"].update(initial_K=[320.]*8, capacity_J_m3K=[1e6], times_s=[0,.1,1,2])
+case.update(friction_heat_to_faces=[.8], slip_substeps=3)
+field_store.stream("pads", case, source="synthetic", revision="trial-1", stop=2)
+PY
+python -m os_physics.field_store pads --resume
+python -m os_physics.field_store pads --replay-from 1
+python -m os_physics.field_store pads/step-000000002 --field temperature --count 3
+```
+
+Use --stream job.json for the same keyword arguments (except directory).
+Transient surface_contact only, fixed material pairs, no rail or external
+checkpoint. Keep one writer on a trusted local filesystem. The solver keeps
+the inputs, operators and current step, discards accepted history after writing
+row.json and memory-mappable temperature (K), displacement (m) and pressure (Pa).
+Each step directory becomes visible by rename after writing checksums.
+A process interruption can leave ignored temporary files. This does not
+guarantee durability on hardware failure. Resume checks the last step and
+case identity, including caller-supplied source and revision. Keep the
+same software environment. replay_from re-solves from the preceding state,
+checking files and exact row equality through stop (exclusive). Start at
+0 to check the entire history. No tolerance or cross-version equivalence
+is implied. The geometry return includes the full prescribed clock even
+when stop limits the computed interval.
+
+限瞬态面接触固定配对，不含滑轨或外部检查点。--stream 读含 case、source、
+revision 等参数的 JSON。可信本地目录单写入者，每收敛一步保存完整行与温度、
+位移、压力映射文件，校验和写好后重命名提交，内存不积累结果历史。进程中断可
+留下忽略的临时文件，不保证断电持久性。续算核对输入与末步，从原时钟和摩擦历史
+继续。保持软件环境一致。replay_from 从前一步恢复，逐步校验文件并精确比较至
+stop 前一行，索引从零起，零表示从头复算。返回几何含全计划时钟。
