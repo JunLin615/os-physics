@@ -624,3 +624,64 @@ def lens_port(refraction, ray, *, jones_xyz, power_W, plane_z_m=None, return_ind
                 point_m=(front["point_m"]+exit_length*direction).tolist(),
                 incident_direction=direction.tolist(), incident_W=float(power_W*gain**2),
                 jones_xyz=np.column_stack((field.real, field.imag)).tolist())
+
+
+def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
+                 optical_offsets_m=None, coherence=None):
+    """Propagate scalar envelopes and Jones correlations on a periodic transverse grid."""
+    from ._instrument_jones import initial
+
+    n = len(hits)
+    p = np.asarray(profiles, float)
+    pitch = np.asarray(pitch_m, float)
+    if (not stages or p.ndim != 4 or p.shape[0] != n or p.shape[-1] != 2
+            or min(p.shape[1:3]) < 1 or pitch.shape != (2,) or min(pitch) <= 0
+            or not np.isfinite(pitch).all() or not np.isfinite(p).all()):
+        raise ValueError("give stages, port by y by x complex profiles and positive xy pitch_m")
+    identity = np.stack((np.eye(n), np.zeros((n,n))), axis=-1)
+    launch = combine(hits, source=source, wavelength_m=wavelength_m, unitary=identity,
+                     optical_offsets_m=optical_offsets_m, coherence=coherence, cross_output=True)
+    gamma = np.asarray(launch["coherence"])
+    gamma = gamma[...,0]+1j*gamma[...,1]
+    values, axes = np.linalg.eigh((gamma+gamma.conj().T)/2)
+    factors = axes*np.sqrt(np.maximum(values,0.))
+    directions = np.asarray([h["incident_direction"] for h in hits])
+    j = np.asarray(initial(dict(directions=directions, jones_xyz=[h["jones_xyz"] for h in hits])))
+    jones = j[...,0]+1j*j[...,1]
+    watts = np.asarray([h["incident_W"] for h in hits])
+    offsets = np.asarray(launch["optical_offsets_m"])
+    envelope = p[...,0]+1j*p[...,1]
+    norm = np.linalg.norm(envelope,axis=(1,2))
+    if min(norm) <= 0 or not np.isfinite(norm).all():
+        raise ValueError("each launch profile needs positive finite norm")
+    scale = np.sqrt(watts)*np.exp(2j*np.pi*(offsets % wavelength_m)/wavelength_m)/norm
+    field = np.einsum("i,iyx,ip,im->ipmyx",scale,envelope,jones,factors)
+    fx = np.fft.fftfreq(p.shape[2],pitch[0])
+    fy = np.fft.fftfreq(p.shape[1],pitch[1])[:,None]
+    results = []
+    for stage in stages:
+        if set(stage)-{"unitary","path_m","walkoff_m","fresnel_m"} or "unitary" not in stage:
+            raise ValueError("give a unitary coupler and optional path_m, walkoff_m, fresnel_m")
+        pairs = np.asarray(stage["unitary"],float)
+        path = np.asarray(stage.get("path_m",np.zeros(n)),float)
+        shift = np.asarray(stage.get("walkoff_m",np.zeros((n,2))),float)
+        z = np.asarray(stage.get("fresnel_m",np.zeros(n)),float)
+        if (pairs.shape != (n,n,2) or path.shape != (n,) or z.shape != (n,) or shift.shape != (n,2)
+                or any(not np.isfinite(a).all() for a in (pairs,path,shift,z))):
+            raise ValueError("align stage arrays with input ports")
+        u = pairs[...,0]+1j*pairs[...,1]
+        if not np.allclose(u.conj().T @ u,np.eye(n),atol=1e-10,rtol=0):
+            raise ValueError("unitary stage required")
+        # Keep the carrier independent of envelope diffraction distance.
+        cycles = ((path % wavelength_m)[:,None,None]/wavelength_m
+                  -shift[:,0,None,None]*fx-shift[:,1,None,None]*fy
+                  -.5*wavelength_m*z[:,None,None]*(fx**2+fy**2))
+        spectra = np.fft.fft2(field)*np.exp(2j*np.pi*cycles)[:,None,None,:,:]
+        field = np.einsum("oi,ipmyx->opmyx",u,np.fft.ifft2(spectra))
+        power = np.sum(abs(field)**2,axis=(1,2))
+        cross = np.einsum("ipmyx,jqmyx->ijpq",field,field.conj())
+        results.append(dict(source=source, wavelength_m=wavelength_m, pitch_m=pitch.tolist(),
+            pixel_W=power.tolist(), port_W=power.sum(axis=(1,2)).tolist(),
+            cross_xyz_W=np.stack((cross.real,cross.imag),axis=-1).tolist(),
+            balance_error_W=float(watts.sum()-power.sum())))
+    return results

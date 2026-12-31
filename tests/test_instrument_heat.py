@@ -669,6 +669,36 @@ class CoherentPorts(unittest.TestCase):
             self.assertAlmostEqual(last["balance_error_W"], 0.)
 
 
+    def test_walkoff_recovery(self):
+        import numpy as np
+        splitter = dict(unitary=self.spec.pop("unitary"))
+        shift = dict(unitary=[[[1,0],[0,0]],[[0,0],[1,0]]],
+                     walkoff_m=[[0,0],[.001,0]])
+        profiles = np.zeros((2,3,5,2))
+        profiles[:,1,1,0] = 1
+        kw = dict(self.spec, profiles=profiles, pitch_m=[.001,.002])
+        hits = [self.hit, dict(self.hit,incident_W=0.)]
+        first, middle, last = instrument.grid_cascade(hits,[splitter,shift,splitter],**kw)
+        self.assertAlmostEqual(middle["pixel_W"][1][1][2],1.)
+        np.testing.assert_allclose(last["port_W"], [1,1])
+        self.assertAlmostEqual(last["balance_error_W"],0.)
+        back = dict(shift,walkoff_m=[[0,0],[-.001,0]])
+        rows = instrument.grid_cascade(hits,[splitter,shift,back,splitter],**kw)
+        np.testing.assert_allclose(rows[-1]["port_W"], [2,0], atol=1e-14)
+
+    def test_grid_coherence(self):
+        import numpy as np
+        stage = dict(unitary=self.spec.pop("unitary"),fresnel_m=[.2,.2])
+        profiles = np.array([[[[1,0],[1,0]]],[[[0,1],[0,0]]]])
+        self.spec["optical_offsets_m"][0] = 133e-9
+        gamma = [[[1,0],[.5,0]],[[.5,0],[1,0]]]
+        first, = instrument.grid_cascade([self.hit]*2,[stage],profiles=profiles,
+            pitch_m=[1e-4,1e-4],coherence=gamma,**self.spec)
+        expected = instrument.combine([self.hit]*2,unitary=stage["unitary"],coherence=gamma,
+            spatial_modes=dict(profiles=profiles[:,0],area_m2=[1.,1.]),cross_output=True,**self.spec)
+        np.testing.assert_allclose(first["cross_xyz_W"],expected["cross_xyz_W"],atol=1e-14)
+
+
 class Receiver(unittest.TestCase):
     def test_displacement_only(self):
         from unittest.mock import patch
