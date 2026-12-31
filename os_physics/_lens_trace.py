@@ -115,7 +115,7 @@ def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
 
 
 def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1., path_optic=None,
-             gradient=False, quadratic=False, reflections=False):
+             gradient=False, quadratic=False, reflections=False, dispersion=None):
     if type(reflections) is not bool:
         raise ValueError("reflections must be boolean")
     origins = np.asarray(origins_m, float)
@@ -250,6 +250,26 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
             results.append(result)
         return results
 
-    return dict(source=source, frame=case["frame"], index=index, ambient_index=ambient_index,
+    report = dict(source=source, frame=case["frame"], index=index, ambient_index=ambient_index,
                 origins_m=origins.tolist(), directions=rays.tolist(), facets=len(faces),
                 reference=trace(x), displaced=trace(x+d, True))
+    if path_optic is not None:
+        report["wavelength_m"] = path_optic["wavelength_m"]
+    if dispersion is not None:
+        if not path_optic or not isinstance(dispersion, list) or not dispersion:
+            raise ValueError("dispersion requires path_optic and additional spectral rows")
+        seen = {path_optic["wavelength_m"]}
+        report["spectrum"] = []
+        for row in dispersion:
+            keys = {"wavelength_m", "index", "ambient_index", "dn_per_K", "coefficient_per_Pa"}
+            if (not isinstance(row, dict) or set(row) != keys
+                    or any(type(v) not in (int, float) or not np.isfinite(v) for v in row.values())
+                    or row["wavelength_m"] in seen):
+                raise ValueError("give distinct dispersion wavelengths and finite index and material data")
+            seen.add(row["wavelength_m"])
+            law = {k: row[k] for k in ("wavelength_m", "dn_per_K", "coefficient_per_Pa")}
+            report["spectrum"].append(evaluate(
+                case, motion, surfaces, source=source, origins_m=origins, directions=rays,
+                index=row["index"], ambient_index=row["ambient_index"], path_optic=dict(path_optic, **law),
+                gradient=gradient, quadratic=quadratic, reflections=reflections))
+    return report

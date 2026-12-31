@@ -436,3 +436,22 @@ class Lens(unittest.TestCase):
         self.assertAlmostEqual((op @ y)[1], (.9-1j*np.sqrt(.44))/(.9+1j*np.sqrt(.44)))
         np.testing.assert_allclose(op.conj().T @ op, np.eye(3)-np.outer(ray,ray), atol=1e-12)
         np.testing.assert_allclose(reflected @ op, 0., atol=1e-12)
+
+    def test_dispersive_ports(self):
+        from os_physics import instrument
+        job = examples.load("lens_gradient")
+        job.pop("thermal")
+        job.pop("stress_optic")
+        job.update(curvature_per_m=[0,0], pad_stops=[], gravity_m_s2=[0,0,0])
+        red = dict(wavelength_m=650e-9, index=1.4, ambient_index=1., dn_per_K=0., coefficient_per_Pa=0.)
+        job["refraction"].update(origins_m=[[.002,.001,-.001]], directions=[[0,0,1]], dispersion=[red])
+        result = solve(job)["refraction"]
+        ports = []
+        for row in [result, *result["spectrum"]]:
+            port = instrument.lens_port(row, 0, jones_xyz=[[1,0],[0,0],[0,0]], power_W=2., plane_z_m=.006)
+            n = row["index"]
+            self.assertAlmostEqual(port["optical_path_m"], .002+n*.005, places=12)
+            self.assertAlmostEqual(port["incident_W"], 2*(4*n/(1+n)**2)**2)
+            ports.append(port)
+        with self.assertRaisesRegex(ValueError, "wavelength"):
+            instrument.combine(ports, wavelength_m=650e-9, source="synthetic", unitary=[])
