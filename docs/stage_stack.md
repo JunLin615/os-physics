@@ -1365,12 +1365,18 @@ in the mass metric. Each sample gives cumulative brake_loss_J per ε by
 name (legacy for one unnamed brake). Fixed-time controller jumps retain
 their nominal time.
 
-For deflected_overlap without pad locks, use the actual carriage motion
+For deflected_overlap including pad locks, use the actual carriage motion
 for all four rail corners. Each trial extends the current overlap law
 to the switching instant. The crossing record identifies lo/hi and
 inner/outer corners, with time shift in seconds per ε. Require resolved
-transverse roots away from knots. Paired brake switches, seating of a lock,
-coincident roots and grazing are unsupported. Detected ambiguous switches
+transverse roots away from knots. The two axes of a disk use one
+static margin and radial capture guard. The sliding unit direction is
+linearized about the nominal velocity. With independent kinetic components,
+the larger reaction releases first. A sliding lock leaving or returning
+at an outer edge or normal gap shares that root's time shift (opening
+or seating). A moving held constraint includes the change of lever arm.
+Unrelated coincident roots, tied releases, capture at seating, changes of
+rank or contact order and grazing are unsupported. Detected ambiguous switches
 raise an error. As with ordinary integration, multiple
 crossings inside a step may escape detection. Refine max_step_s and
 difference_scale independently. Compare finite trajectories near grazing,
@@ -1389,16 +1395,19 @@ ambiguous. Finite-time amplification alone cannot establish stability.
 轨迹以两种步长三点后差分求滑速或静摩擦余量斜率，差值须在细步斜率的
 1% 内。方向差分含保持指令，捕获后按质量度量消除残余速度误差。
 按制动名列出累计耗散导数 brake_loss_J，单制动默认 legacy。控制器
-定时跳变仍在原时刻发生。无垫锁时可启用 deflected_overlap，跟踪实际
+定时跳变仍在原时刻发生。垫锁也可启用 deflected_overlap，跟踪实际
 交叠四个内外拐点，沿当前分支外推至切换时刻。仅限远离结点的孤立
-横穿根，成对制动切换、锁接合、同刻多根和擦边不适用，识别到歧义会
+横穿根，制动盘两轴共用静态余量与径向捕获事件，沿名义滑速线性化方向。
+独立动摩擦分量先释放反力较大的轴。滑动锁离开或重入与外缘或法向间隙
+共用一次时移，静锁考虑力臂变化。无关多根、等载释放、落座同时捕获、
+约束变秩、事件顺序变化和擦边不适用，识别到歧义会
 报错。单步多次过零可能漏检。分别细化时间步与差分乘数，
 擦边、饱和、屈服及物性拐点附近用完整有限扰动复核。有限时长放大不能
 直接判定稳定性。合成例见 tests/test_stage_variation.py，其中热台初偏
 10 nm 在 0.73 ms 时对应 3.7543 nm 变化，与 ±0.1 nm 完整轨迹差分核对。
 另用单质量解析解核对阻尼入壁、出壁和 20 周期延迟控制。
 
-Run `python -m unittest test_stage_switch` with tests on PYTHONPATH
+Run `python -m unittest test_stage_switch test_stage_joint` with tests on PYTHONPATH
 and benchmarks linked in the working directory. Synthetic checks include
 10 nm initial offset delaying release by 10 µs, full ±0.1 nm differences
 for three switch types and a four-cycle two-inertia beam under 0.1 N m
@@ -1451,3 +1460,15 @@ queue_tolerance_N 检查周期末的队列和保持请求。逐路径比较同�
 选定观测，不能保证未采样峰值或稳定性。预算耗尽仍须检查 confirmed。
 同一工况另传 restart=saved 延续物理状态，连续达标计数重新开始。
 合成例第八周期确认，两相读数 390.482、359.518 nm 与解析振子周期映射一致。
+
+
+The paired thermal example gives a release delay of 17.778 µs per
+10 nm initial offset. The locked pad runs off at 195.829 µs and returns
+at 797.413 µs in the separate rail test. Compare full trajectories
+before using a local forecast. In particular, oblique perturbations
+can miss the tiny disk capture circle, see
+[issue #2766](https://github.com/JunLin615/os-physics/issues/2766).
+
+合成热释放例初偏 10 nm 对应延迟 17.778 µs。另一带锁导轨例在
+195.829 µs 离轨、797.413 µs 再入轨。必须核对完整轨迹的切换顺序，
+特别是斜向扰动可错过盘的微小捕获圈，保留 #2766 差异。
