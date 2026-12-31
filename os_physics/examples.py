@@ -8,6 +8,7 @@ _ANALYSES = {
     "beam_face": "beam_face",
     "remesh": "remesh",
     "recovery_pulse": "bench",
+    "thermal_cycles": "bench",
     "beam_series": "beam_series",
     "mount_variants": "variants",
     "base_pulse": "base_history", "nodal_history": "base_history", "base_sweep": "base_sweep",
