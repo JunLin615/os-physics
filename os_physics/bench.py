@@ -141,16 +141,64 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
 
 def journal(directory, *, revision, source, resume=False, **job):
     """Persist the nominal transient and any added cycles or cooling steps."""
-    from .field_store import Journal
-
-    fields = dict(temperature=dict(path="temperature_K", unit="K", dtype="float64"),
-                  displacement=dict(path="structure/displacement_m", unit="m", dtype="float64"))
-    log = Journal(directory, fields, frame=job["assembly"]["frame"], revision=revision,
-                  source=source, case=dict(analysis="bench", job=job), resume=resume)
+    log = _open_series(directory, "bench", job, source, revision, resume)
     result = _run(**job, log=log)
     if len(result["mount"]["result"]["history"]) != log.count:
         raise ValueError("saved history extends past the current bench decision")
     return result
+
+
+def _open_series(directory, analysis, job, source, revision, resume):
+    from .field_store import Journal
+
+    fields = dict(temperature=dict(path="temperature_K", unit="K", dtype="float64"),
+                  displacement=dict(path="structure/displacement_m", unit="m", dtype="float64"))
+    return Journal(directory, fields, frame=job["assembly"]["frame"], revision=revision,
+                   source=source, case=dict(analysis=analysis, job=job), resume=resume)
+
+
+def stream_cycles(directory, assembly, cycles, *, revision, source, seating_steps=1,
+                  resume=False, through=None):
+    """Solve a fixed number of periods without retaining prior fields in memory."""
+    through = cycles if through is None else through
+    if (type(cycles) is not int or type(through) is not int or not 1 <= through <= cycles
+            or type(seating_steps) is not int or not 1 <= seating_steps < len(assembly["stages"])):
+        raise ValueError("give a seating prefix and a positive cycle range")
+    case = deepcopy(assembly)
+    case.pop("observations",None)
+    if {"beams","retrace","vibration","instrument","contact_state"} & case.keys():
+        raise ValueError("use a fixed contact assembly without optical feedback or pulse")
+    compiled = import_contact._assemble(**case)[0]
+    args = {k:v for k,v in compiled.items() if k not in ("kind","metadata")}
+    clock = args["thermal"]["times_s"]
+    end = len(args["steps"])
+    if len(clock) != end+1:
+        raise ValueError("give one time interval per stage")
+    offsets = [t-clock[seating_steps] for t in clock[seating_steps+1:]]
+    width = len(offsets)
+    job = dict(assembly=assembly, cycles=cycles, seating_steps=seating_steps)
+    log = _open_series(directory,"bench_stream",job,source,revision,resume)
+    if log.count > seating_steps+through*width:
+        raise ValueError("through precedes committed steps")
+
+    def accept(index,row):
+        if index+shift != log.count:
+            raise ValueError("bench step out of sequence")
+        log.append(row)
+
+    for period in range(through):
+        shift = period*width
+        if period:
+            base = clock[-1]
+            clock[seating_steps:] = [base]+[base+t for t in offsets]
+        start = log.count-shift
+        if start >= end:
+            continue
+        prior = log.read(log.count-1) if log.count else None
+        if prior and prior["time_s"] != clock[start]:
+            raise ValueError("bench clock changed")
+        surface_contact._advance(**args,start=start,restart=prior,accept=accept)
+    return dict(completed=through,steps=log.count,end_s=log.time_s)
 
 
 def rolling(directory, window, *, through=None):
@@ -161,7 +209,7 @@ def rolling(directory, window, *, through=None):
     root = Path(directory)
     record = root/"case.json"
     spec = project.loads(record.read_text(encoding="utf8"))
-    if spec["format"] != "os-physics/journal-1" or spec["case"].get("analysis") != "bench":
+    if spec["format"] != "os-physics/journal-1" or spec["case"].get("analysis") not in ("bench","bench_stream"):
         raise ValueError("give a bench journal")
     key = store._digest(record)
     job = spec["case"]["job"]

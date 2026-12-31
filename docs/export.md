@@ -848,3 +848,27 @@ older journal with the same inputs and provenance to rebuild this marker. Statis
 按最近完整的周期（含已提交的追加确认轮）或指定末轮读取，逐步核验选中窗口，假定单写者且前缀连续。
 不含就位、不完整周期与冷却展期。旧日志按原参数续算可补建 periods.json。逐轮给输入、滑功、固体及杆芯
 采样峰温，按轮等权统计均值、最大值和总体标准差。全历史核验仍用续算入口。
+
+### Stream repeated loads / 周期载荷逐步落盘
+
+~~~python
+from os_physics import bench, posts
+assembly = posts.periodic()["assembly"]
+args = dict(assembly=assembly, cycles=100, revision="local", source="synthetic")
+bench.stream_cycles("long-run", through=2, **args)
+print(bench.rolling("long-run", 2))
+bench.stream_cycles("long-run", resume=True, **args)
+~~~
+
+Use a new directory and one writer. Seat once (seating_steps defaults to
+one), then repeat the remaining assembly stages on the same clock. Store
+each accepted field and contact state immediately. Resume checks the
+committed prefix and continues even from a partial period. Only the current
+period's load schedule and current restart fields are needed during stepping.
+Restart scans prior steps and lists their paths. Provide space for every
+step. Use bench.journal separately for detector, recovery and trigger decisions.
+
+单写新目录，首次就位后按原时钟重复后续载荷，周期总数固定。through 指
+本次算到的周期号。每接受一步就保存全场与接触状态，支持周期中断点续算。
+推进时无需保留历次全场，重启会列出并核验历史步。rolling 仅读完整周期。
+不计算观察面、曝光、恢复与脉冲触发。合成三轮中途重启逐步对照完整台架结果。
