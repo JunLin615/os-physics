@@ -302,10 +302,11 @@ def _digest(geometry, bodies, pairs, controls, track_motion):
 
 
 def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None, release=None,
-          track_motion=False):
+          track_motion=False, coupled_pulse=None):
     """Use cad_shared.prepare output or a frame and a mapping of named MSH body records."""
     return _solve(geometry=geometry,bodies=bodies,pairs=pairs,steps=steps,restart=restart,
-                  controls=controls,release=release,track_motion=track_motion)
+                  controls=controls,release=release,track_motion=track_motion,
+                  coupled_pulse=coupled_pulse)
 
 
 def _advance_piece(*, geometry, bodies, pairs, steps, cursor, restart=None, controls=None,
@@ -318,7 +319,7 @@ def _advance_piece(*, geometry, bodies, pairs, steps, cursor, restart=None, cont
 
 
 def _solve(*, geometry, bodies, pairs, steps, restart, controls, release,
-           track_motion, stream=False, cursor=None):
+           track_motion, stream=False, cursor=None, coupled_pulse=None):
     frame = geometry["frame"]
     if (not steps or not pairs or set(geometry["bodies"]) != set(bodies)
             or any(not isinstance(a, str) or not a.strip() for a in bodies)):
@@ -374,6 +375,11 @@ def _solve(*, geometry, bodies, pairs, steps, restart, controls, release,
     result = dict(frame=frame, history=history, restart=dict(model=digest, **restart))
     if stream:
         return result, cursor
+    if coupled_pulse is not None:
+        if release is not None:
+            raise ValueError("choose coupled_pulse or single-body release")
+        from ._follower_pulse import export
+        result["pulse"] = export(parts, bodies, pairs, history[-1], steps[-1], frame, **coupled_pulse)
     if release is not None:
         result["pulse"] = _release(parts, bodies, history[-1], steps[-1], frame, **release)
     return result

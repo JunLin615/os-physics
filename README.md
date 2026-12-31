@@ -4861,3 +4861,9 @@ mesh_pulse. 分体网格可从热预紧续算开合及滑移，逐侧查应力�
 ```sh
 os-physics --run-example mesh_contact --fields interfaces/0/history/3/a,detector/exposures/0/reading_rad
 ```
+
+After a follower move, [keep all bodies](docs/contact129.md#continue-after-a-partner-change--换伴后保留各体)
+with coupled_pulse. 随动换伴后可保留全部实体，继续计算小运动开合。
+See also [disk relay](docs/relay129.md), [coolant cells](docs/flow129.md),
+[sweep coverage](docs/geo129.md) and [section spectra](docs/dyn129.md).
+双向场分块、冷却格速、扫掠并集和频谱截面力见各链接。

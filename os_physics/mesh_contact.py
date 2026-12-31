@@ -42,8 +42,16 @@ def traces(pulse, pairs, response):
     """Sample each side with the very same overlap weights used for contact."""
     s, p = pulse["structure"], pulse["preload"]
     x = np.asarray(s["nodes_m"])
-    patch, _, normal, _, _, jump, _, _ = surface_contact._interfaces(
-        x, s["tetrahedra"], p["patches"], True, s["frame"])
+    projected = "projection" in p
+    if projected:
+        from ._follower_pulse import operators
+        patch, _, normal, _, jump, _, shares = operators(x, p)
+        if pairs != p["projection"]["pairs"]:
+            raise ValueError("use the exported follower pair order")
+    else:
+        patch, _, normal, _, _, jump, _, _ = surface_contact._interfaces(
+            x, s["tetrahedra"], p["patches"], True, s["frame"])
+        shares = np.full(len(patch), .5)
     owners = {tuple(sorted(f)): i for i, cell in enumerate(s["tetrahedra"])
               for f in combinations(cell, 3)}
     offset = np.asarray(p["displacement_m"])
@@ -51,11 +59,18 @@ def traces(pulse, pairs, response):
     for i, pair in enumerate(pairs):
         ids = np.flatnonzero(patch == i)
         if not ids.size:
+            if projected:
+                continue
             raise ValueError("need initial positive overlap for each contact pair")
         rows = jump[ids]
         sides = {}
         for label, key, sign in (("a", "faces", 1), ("b", "other", -1)):
-            nodes = np.unique(p["patches"][i][key])
+            if projected:
+                samples = p["projection"]["samples"]
+                side = slice(0,3) if sign == 1 else slice(3,6)
+                nodes = np.unique([samples[j]["nodes"][side] for j in ids])
+            else:
+                nodes = np.unique(p["patches"][i][key])
             shape = sign * rows[:, nodes]
             cells = [owners[tuple(sorted(nodes[row.indices]))] for row in shape]
             sides[label] = (nodes, shape, cells, sign)
@@ -74,6 +89,7 @@ def traces(pulse, pairs, response):
                 def sample(key):
                     return shape @ np.asarray(step[key])[nodes]
 
+                share = shares[ids] if sign == 1 else 1-shares[ids]
                 row[label] = dict(
                     temperature_K=sample("temperature_K").tolist(),
                     relative_m=sample("total_relative_m").tolist(),
@@ -81,7 +97,7 @@ def traces(pulse, pairs, response):
                     absolute_accel_m_s2=sample("absolute_accel_m_s2").tolist(),
                     stress_Pa=np.asarray(step["total_stress_Pa"])[cells].tolist(),
                     traction_Pa=(sign*traction).tolist(),
-                    conducted_in_J=(-sign*transfer).tolist(), slip_heat_J=(slip/2).tolist())
+                    conducted_in_J=(-sign*transfer).tolist(), slip_heat_J=(slip*share).tolist())
             history.append(row)
         result.append(dict(**pair, sample_indices=ids.tolist(),
                            cells={k: v[2] for k, v in sides.items()}, history=history))
