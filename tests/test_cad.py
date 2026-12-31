@@ -65,3 +65,23 @@ class Step(unittest.TestCase):
         np.testing.assert_allclose((x+row["residual_m"]) @ np.transpose(row["rotation"])
                                    + row["translation_m"], x+row["displacement_m"], atol=1e-14)
         self.assertEqual(solve(out["case"]), r)
+
+        packet = dict(schema="os-mech/observation/1", observation_id="known",
+                      units="mm", coordinates="world", winding="ccw_outward",
+                      instances=[dict(id=None, vertices_mm=(1000*x).tolist(),
+                                      triangles=wall["triangles"],
+                                      triangle_faces=[0]*len(wall["triangles"]))])
+        options = dict(instance=None, face=0, observation_id="known",
+                       tolerance_m=1e-10, max_angle_deg=5)
+        mapped = cad.return_face(out, "wall", packet, **options)
+        self.assertTrue(mapped["complete"])
+        vertices = mapped["render"]["objects"][0]["vertices"]
+        np.testing.assert_allclose(vertices, 1000*(x+row["displacement_m"]), atol=1e-10)
+        packet["instances"][0]["triangles"] = [tri[::-1] for tri in wall["triangles"]]
+        reversed_face = cad.return_face(out, "wall", packet, **options)
+        self.assertFalse(reversed_face["complete"])
+        self.assertIsNone(reversed_face["optics"])
+        self.assertIsNone(reversed_face["render"])
+        packet["observation_id"] = "other"
+        with self.assertRaisesRegex(ValueError, "observation"):
+            cad.return_face(out, "wall", packet, **options)

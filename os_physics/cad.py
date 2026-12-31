@@ -128,6 +128,47 @@ def solve(step, *, geometry, source, material, fixed_axes, fixed_K, reference_K,
     return dict(case=case, result=result, surfaces=surfaces, faces=faces)
 
 
+def return_face(solved, group, packet, *, observation_id, instance, face,
+                tolerance_m, max_angle_deg):
+    """Check a Mech observation in the solved frame before releasing deformation."""
+    from ._instrument import sample
+    from .transfer import _project
+
+    if (not observation_id or packet.get("observation_id") != observation_id
+            or packet.get("units") != "mm" or packet.get("coordinates") != "world"
+            or packet.get("winding") != "ccw_outward"):
+        raise ValueError("require the selected outward world-space Mech observation in mm")
+    surface = solved["surfaces"][group]
+    mapped = sample(surface["frame"], packet, instance, face, surface, 0, tolerance_m)
+    part = next(item for item in packet["instances"] if item["id"] == instance)
+    cad_nodes = np.asarray(part["vertices_mm"])/1000
+    cad_faces = np.asarray(part["triangles"])[np.asarray(part["triangle_faces"]) == face]
+    fe_nodes = np.asarray(surface["points_m"])
+    fe_faces = np.asarray(surface["triangles"])
+
+    def check(nodes, triangles, target, other):
+        points = nodes[triangles]
+        a, b, c = points.transpose(1, 0, 2)
+        normals = np.cross(b-a, c-a)
+        area = np.linalg.norm(normals, axis=1)/2
+        if not np.all(area > 0):
+            raise ValueError("need nondegenerate triangles")
+        _, _, stats = _project(points.mean(axis=1), target, other, tolerance_m,
+                               normals/(2*area[:, None]), max_angle_deg)
+        return dict(area_m2=float(area.sum()),
+                    sampled_area_m2=float(area[stats["covered_indices"]].sum()), **stats)
+
+    forward = check(cad_nodes, cad_faces, fe_nodes, fe_faces)
+    reverse = check(fe_nodes, fe_faces, cad_nodes, cad_faces)
+    complete = not any(row["uncovered_indices"] for row in (mapped["mapping"], forward, reverse))
+    if not complete:
+        mapped.update(render=None, optics=None)
+    return dict(**mapped, complete=complete, frame=surface["frame"], group=group,
+                step_sha256=solved["case"]["metadata"]["cad"]["step_sha256"],
+                versions=packet.get("versions"), design_id=part.get("design_id"),
+                max_angle_deg=max_angle_deg, cad_centers=forward, mesh_centers=reverse)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("step")

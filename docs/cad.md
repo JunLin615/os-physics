@@ -59,3 +59,39 @@ and stress need refinement. No measurements or contact in this job.
 3931.78 mm³，Mech 为 3934.84 mm³。峰温 300.179 K，内壁残差
 RMS 12.98 nm。座半径由 11.5 改为 11.7 mm 后拒绝旧绑定。
 线性几何与应力仍需加密，无接触和实测。
+
+## Return to a Mech mesh / 回传到 Mech 网格
+
+Run `os-mech observe ../os-mech/examples/sleeve.json > packet.json`
+on the same design. Select the cylinder in that specific observation
+(face 5 in the run above, instance None). Retain its observation_id
+with the selection. Supply the solved target frame in Mech world axes.
+Check both exports came from the same design separately.
+
+同一设计另导出观测，选该次观测中的圆柱面，记录其 observation_id。
+本次单件实例为 None，第 5 号面。求解目标坐标系须与 Mech 世界系一致。
+仍需独立核对两次导出的设计来源。
+
+~~~python
+import json
+from pathlib import Path
+from os_physics import cad
+packet = json.loads(Path("packet.json").read_text())
+solved = json.loads(Path("solved.json").read_text())
+selection = dict(observation_id=packet["observation_id"], instance=None, face=5)
+row = cad.return_face(solved, "seat", packet, **selection,
+                      tolerance_m=.00025, max_angle_deg=15)
+print(row["complete"], row["mapping"]["max_distance_m"])
+~~~
+
+All 98 vertices and both sets of triangle centers pass here. Maximum
+vertex projection distance is 90.62 µm. At 1 µm only four vertices
+pass. Any missed vertex or center withholds render and optics. Center
+checks include normal agreement. Sampled area counts each triangle at
+its centroid, without guaranteeing continuous coverage. The physical
+displacement adds to original CAD vertices, preserving the chord offset.
+
+本例两侧三角形心及 98 个顶点全覆盖，顶点最大投影距离 90.62 µm。
+门槛收至 1 µm 仅四个顶点通过。形心还检查法向，任一缺失不交付
+显示与光学对象。按形心计面积不能证明连续覆盖。位移只加在原始
+CAD 顶点上一次，保留弦差。
