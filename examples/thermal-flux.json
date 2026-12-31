@@ -1,0 +1,21 @@
+{
+  "kind": "thermal",
+  "metadata": {"source": "Synthetic insulated slab with an optical pulse and a reversible heat pump"},
+  "grid": {
+    "shape": [1, 1, 1], "spacing_m": [0.1, 1, 1], "frame": "bench",
+    "k_W_mK": 1, "capacity_J_m3K": 1000,
+    "faces": {
+      "x+": {
+        "absorption": {
+          "frame": "bench", "source": "Synthetic pulse", "axes": "yz",
+          "flux_W_m2": [[[50]], [[0]]], "total_W": [50, 0]
+        },
+        "external_flux": {
+          "frame": "bench", "source": "Synthetic pump", "axes": "zy",
+          "flux_W_m2": [[[10]], [[-30]]], "total_W": [10, -30]
+        }
+      }
+    }
+  },
+  "initial_K": [300], "times_s": [0, 5, 15], "path_energy": true
+}
