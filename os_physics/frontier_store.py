@@ -252,7 +252,7 @@ def report(path):
         return grid.report(r["result"] for r in _rows(db,key,0,count))
 
 
-def recover(path, index, *, revision):
+def recover(path, index, *, revision, cache=False):
     """Recompute one committed witness from its stored inputs and declared revision."""
     if type(index) is not int or index < 0:
         raise ValueError("give a nonnegative index")
@@ -265,12 +265,38 @@ def recover(path, index, *, revision):
         saved = next(_rows(db,key,index,index+1))
         grid = _Grid(**data["job"])
         case = grid.inputs(grid.point(index))
+        if cache and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                "AND name='field_cache'").fetchone():
+            entry = db.execute("SELECT payload,digest FROM field_cache WHERE idx=?",(index,)).fetchone()
+            if entry:
+                payload,digest = entry
+                if _digest(key+_dump(saved)+payload) != digest:
+                    raise ValueError("cached field checksum mismatch")
+                record = json.loads(payload)
+                if grid.summary(grid.point(index),case,record["fields"]) != saved["result"]:
+                    raise ValueError("cached summary changed")
+                return dict(saved=saved,source=data["source"],revision=revision,inputs=case,
+                            environment=data.get("environment"),summary_verified=True,
+                            analysis=grid.analysis,cache_hit=True,**record)
     from .project import run
     fields = run(case,grid.analysis)
     summary = grid.summary(grid.point(index),case,fields)
     if summary != saved["result"]:
         raise ValueError(f"recomputed summary changed at {index}")
-    return dict(saved=saved,source=data["source"],revision=revision,inputs=case,
+    extra = {}
+    if cache:
+        from .project import _environment as runtime
+        extra.update(cache_hit=False,field_runtime=runtime())
+        payload = _dump(dict(fields=fields,field_runtime=extra["field_runtime"]))
+        with _open(path,True) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if _header(db)[1] != key or next(_rows(db,key,index,index+1)) != saved:
+                raise ValueError("journal changed during recovery")
+            db.execute("CREATE TABLE IF NOT EXISTS field_cache "
+                       "(idx INTEGER PRIMARY KEY, payload TEXT, digest TEXT)")
+            db.execute("INSERT INTO field_cache VALUES (?,?,?)",
+                       (index,payload,_digest(key+_dump(saved)+payload)))
+    return dict(saved=saved,source=data["source"],revision=revision,inputs=case,**extra,
                 environment=data.get("environment"), summary_verified=True,
                 analysis=grid.analysis,fields=fields)
 
@@ -467,6 +493,7 @@ def main():
             command.add_argument("--metrics",help="replacement metrics JSON or - for stdin")
         if action == "recover":
             command.add_argument("index",type=int)
+            command.add_argument("--cache",action="store_true")
         if action in ("page","screen","recover","paired"):
             command.add_argument("--fields",help="comma-separated output paths")
 

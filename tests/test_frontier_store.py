@@ -255,3 +255,21 @@ class Storage(unittest.TestCase):
         self.assertEqual(store.page(a)["rows"][0]["result"]["missing"],["T"])
         with self.assertRaisesRegex(ValueError,"conflicting"):
             store.reuse(self.path.with_name("conflict"),[self.path,a])
+
+    def test_cache_selected(self):
+        store.advance(self.path,budget=2,interleave=True,**dict(self.spec,designs=dict(a={},b={})))
+        first = store.recover(self.path,6,revision="v1",cache=True)
+        self.assertFalse(first["cache_hit"])
+        self.assertIn("linear_algebra_build",first["field_runtime"])
+        with patch("os_physics.project.run",side_effect=AssertionError):
+            second = store.recover(self.path,6,revision="v1",cache=True)
+            self.assertEqual(dict(first,cache_hit=True),second)
+            with self.assertRaises(AssertionError):
+                store.recover(self.path,6,revision="v1")
+        db = sqlite3.connect(self.path)
+        self.addCleanup(db.close)
+        with db:
+            db.execute("UPDATE field_cache SET payload='{}'")
+        with self.assertRaisesRegex(ValueError,"checksum"):
+            store.recover(self.path,6,revision="v1",cache=True)
+        self.assertEqual(store.page(self.path)["completed"],2)
