@@ -4464,3 +4464,46 @@ hits/.../secondary for the second intersection.
 计入挡片吸收 13.164 微焦及总光热 14.885 微焦。逐次反射功率见 reflected_W，
 未继续吸收的能量见 reflected_blade_J。解析对照见 tests/test_multiblade.py，
 倾斜平面把光折回至横向，2 秒内有 0.8 秒落在移动收集面，二次吸收 0.08 焦。
+
+## Local viscous damping / 局部黏性阻尼
+
+```python
+from os_physics import examples, import_contact
+job = examples.load("analysis/mount_supports")
+p = job["vibration"]["transient"]
+p.update(event_step_s=1e-7, dashpots=[
+    dict(a=["hot","mount"], b=["cold","mount"], axis=[0,1,0],
+         damping_N_s_m=10, heat_fractions=[.2,.5]),
+    dict(a=["hot","joint"], b=["cold","joint"], axis=[0,1,0],
+         damping_N_s_m=40, heat_fractions=[.5,.5])])
+p["heat"]["damping_fraction"] = .8
+v = import_contact.solve(**job)["vibration"]
+print(v["dashpot_loss_J"], v["pulse_heat"])
+```
+
+Each massless dashpot acts along a fixed assembly unit axis. Project
+area-mean velocity of a minus b onto that axis. The force on a equals
+minus damping_N_s_m times this speed, with the opposite force on b.
+The same reference area weights distribute forces. This generally
+nonproportional damping enters the pulse residual, tangent, reactions
+and drag_N. The link stays active across contact opening. It does not
+change the modal or harmonic solve.
+
+dashpot_loss_J gives work per device in input order, per accepted step
+and summed over the pulse. Use the mean of endpoint speeds squared
+after averaging, times coefficient and step length. Optional heat_fractions
+default to [0,0]. Nonzero shares require pulse heat and return that
+fraction to a and b by area. The remainder leaves the model. Inspect
+heat/dashpot_nodal_J and pulse_heat/dashpot_J for the deposited part.
+damping_fraction and damping_J apply only to mass drag.
+
+沿装配系固定单位轴投影两面参考面积平均速度差 a−b，乘负阻尼系数得
+作用在 a 上的有符号力，b 受反力。无质量元件在接触开离时仍连接，按面积
+分力，计入脉冲残量、切线、反力与 drag_N；不改变模态或谐响应。
+每个接受步先平均两端时刻的速度差再平方，乘阻尼与时长得耗散。
+dashpot_loss_J 按输入顺序逐步及累计给出。heat_fractions 默认均为零，
+非零须启用脉冲热，按面积向 a、b 回热，余量离开模型。damping_J 仅为
+质量阻尼回热。合成双支点各产生相反的 0.3 m/s 末速度，第一件末力 −6 N，
+耗散 46.994 µJ，回热 32.896 µJ。第二件耗散 3.223 µJ 全回热。
+含外热、摩擦和质量阻尼后储热 57.524 µJ。测试另将斜向元件替换为按
+面速度重建的等效载荷，逐步复核位移及接触状态。
