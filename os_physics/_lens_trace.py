@@ -94,7 +94,7 @@ def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
 
 
 def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1., path_optic=None,
-             gradient=False):
+             gradient=False, quadratic=False):
     origins = np.asarray(origins_m, float)
     rays = np.asarray(directions, float)
     if (not isinstance(source, str) or not source.strip() or not 0 < index < np.inf
@@ -114,23 +114,25 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
         d = np.vstack((d, motion["mid_displacement_m"]))
     if type(gradient) is not bool or (gradient and path_optic is None):
         raise ValueError("gradient needs path_optic")
+    if type(quadratic) is not bool or (quadratic and not gradient):
+        raise ValueError("quadratic requires gradient")
     if path_optic is not None:
         required = {"wavelength_m", "coefficient_per_Pa", "max_difference_Pa"}
-        if (mids or set(path_optic)-{"dn_per_K"} != required
+        if ((mids and not quadratic) or set(path_optic)-{"dn_per_K"} != required
                 or not all(type(v) in (float, int) and np.isfinite(v) for v in path_optic.values())
                 or min(path_optic["wavelength_m"], path_optic["max_difference_Pa"]) <= 0):
-            raise ValueError("path_optic needs linear tetrahedra and finite optical coefficients")
+            raise ValueError("path_optic needs linear tetrahedra or quadratic gradient and finite optical coefficients")
     faces, labels = [], []
     for face, count in counts.items():
         if count != 1:
             continue
-        if mids:
+        if mids and not quadratic:
             a,b,c = face
             ab,ac,bc = [mids[e] for e in combinations(face,2)]
             faces.extend([(a,ab,ac),(b,ab,bc),(c,ac,bc),(ab,ac,bc)])
         else:
             faces.append(face)
-        labels.extend([clear.get(face, "opaque")]*(4 if mids else 1))
+        labels.extend([clear.get(face, "opaque")]*(4 if mids and not quadratic else 1))
     epsilon = np.linalg.norm(np.ptp(x,axis=0))*1e-11
 
     def trace(nodes, displaced=False):
@@ -140,7 +142,7 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
         medium = None
         if displaced and gradient:
             from ._lens_gradient import Medium
-            medium = Medium(case, motion, nodes, index, faces, path_optic)
+            medium = Medium(case, motion, nodes[:len(case["nodes_m"])], index, faces, path_optic, quadratic)
         results = []
         for origin, ray in zip(origins, rays):
             launch = ray
@@ -152,6 +154,8 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                     hit, ray, interior, report, local = medium.follow(hits[0]["facet"], origin, ray)
                     result["path"] = report
                     ratio = local/ambient_index
+                elif medium and quadratic:
+                    hit = medium.quadratic.first(origin, ray, epsilon)
                 else:
                     hit = _first(triangles, origin, ray, epsilon)
                 if hit is None:
