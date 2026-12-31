@@ -89,3 +89,14 @@ class Monitor(unittest.TestCase):
         self.assertEqual(a["settling"]["confirmed_s"],1)
         self.assertEqual(b["settling"]["possible_s"],1)
         self.assertIsNone(b["settling"]["confirmed_s"])
+
+    def test_overlapping(self):
+        self.job["windows_s"] = [[1,11],[2,8],[3,6]]
+        r = archive_monitor.expose(self.mount,**self.job,keep_knots=False)
+        self.assertEqual([g["knot_count"] for g in r["exposures"]],[4,4,2])
+        for g in r["exposures"]:
+            self.assertNotIn("knots_s",g)
+            single = archive_monitor.expose(self.mount,**dict(self.job,windows_s=[g["window_s"]]))
+            ref = single["exposures"][0]
+            for key in ("reading_rad","mean_shear_Pa","planes","near","far"):
+                self.assertEqual(g[key],ref[key])

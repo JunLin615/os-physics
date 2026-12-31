@@ -68,33 +68,75 @@ def _sample(t, contact, shift, spin, pivot):
     return fields, R, d
 
 
-def _read(times, samples, xyz, surfaces, observations, labels, detector, window):
-    def trace(base_only):
-        history = []
-        for t, (fields, R, d) in zip(times, samples):
-            x = xyz if base_only else xyz+fields["u"]
-            history.append(dict(time_s=t, temperature_K=fields["temperature_K"],
-                                structure=dict(displacement_m=x@R.T+d-xyz)))
-        faces = observe(xyz, surfaces, dict(frame=detector["frame"],history=history), observations)
-        report = ray_monitor.solve(**detector, **{k:faces[name] for k,name in labels.items()},
-            exposures=[dict(near_s=window,far_s=window)])
-        return report["exposures"][0], faces
+def _endpoint(t, sample, xyz, surfaces, observations, labels, detector):
+    fields,R,d = sample
+    def trace(x):
+        state = dict(time_s=t,temperature_K=fields["temperature_K"],
+                     structure=dict(displacement_m=x@R.T+d-xyz))
+        faces = observe(xyz,surfaces,dict(frame=detector["frame"],history=[state]),observations)
+        subset = {k:faces[name] for k,name in labels.items()}
+        return ray_monitor._trace_faces(**subset,**detector),subset
 
-    row, faces = trace(False)
-    base, _ = trace(True)
-    row["base_reading_rad"] = base["reading_rad"]
-    rigid = row["rigid_reading_rad"]
-    row["mount_rigid_rad"] = (None if rigid is None or not base["detected"] else
-                              (np.asarray(rigid)-base["reading_rad"]).tolist())
-    dt = np.diff(times)
-    weights = (np.r_[dt,0]+np.r_[0,dt])/(2*sum(dt))
-    for key in ("anchor_m", "shear_Pa"):
-        row["mean_"+key] = np.tensordot(weights, [s[0][key] for s in samples], axes=1).tolist()
-    row["planes"] = {}
-    for k, name in labels.items():
-        history = faces[name]["history"]
-        row["planes"][k] = dict(mean_K=float(weights@[r["area_mean_K"] for r in history]),
-            peak_rms_m=max(r["rms_m"] for r in history), end_pose=history[-1])
+    (actual,rigid),faces = trace(xyz+fields["u"])
+    (base,_),_ = trace(xyz)
+    def signal(row):
+        u,v = row["uv_m"] or [0.,0.]
+        current = row["current_A"]
+        return [row["captured_W"],row["missed_W"],current,current*u,current*v,row.get("blocked_W",0.)]
+    signals = np.array([[signal(trace["samples"][0][side]) for side in ("near","far")]
+                        for trace in (actual,rigid,base)])
+    planes = {k:f["history"][0] for k,f in faces.items()}
+    data = dict(signals=signals,anchor_m=fields["anchor_m"],shear_Pa=fields["shear_Pa"],
+                temperature=np.array([r["area_mean_K"] for r in planes.values()]))
+    return data,planes,actual["reference"]
+
+
+def _accumulate(g, t, endpoint, keep_knots):
+    data,planes,reference = endpoint
+    if keep_knots:
+        g["times"].append(t)
+    if "previous" not in g:
+        g.update(totals={k:np.zeros_like(v,dtype=float) for k,v in data.items()},
+                 correction={k:np.zeros_like(v,dtype=float) for k,v in data.items()},
+                 peak={k:0. for k in planes},reference=reference,count=0)
+    else:
+        for k,v in data.items():
+            delta = (v+g["previous"][k])*((t-g["time"])/2)
+            adjusted = delta-g["correction"][k]
+            old = g["totals"][k]
+            new = old+adjusted
+            g["correction"][k] = (new-old)-adjusted
+            g["totals"][k] = new
+    for k,r in planes.items():
+        g["peak"][k] = max(g["peak"][k],r["rms_m"])
+    g.update(previous=data,time=t,planes=planes,count=g["count"]+1)
+
+
+def _read(g,baseline):
+    bounds = np.array([g["start_s"],g["end_s"]])
+    duration = bounds[1]-bounds[0]
+    totals = g["totals"]
+    def reading(signals):
+        planes = {k:ray_monitor._gate(g["reference"][k],bounds,v)
+                  for k,v in zip(("near","far"),signals)}
+        ok = all(p["status"]=="hit" for p in planes.values())
+        angle = None
+        if ok:
+            diff = np.asarray(planes["far"]["shift_m"])-planes["near"]["shift_m"]
+            angle = np.arctan2(diff,baseline).tolist()
+        return dict(**planes,detected=ok,reading_rad=angle)
+    row,rigid,base = map(reading,totals["signals"])
+    def difference(a,b):
+        if a["detected"] and b["detected"]:
+            return (np.asarray(a["reading_rad"])-b["reading_rad"]).tolist()
+    row.update(base_reading_rad=base["reading_rad"],rigid_reading_rad=rigid["reading_rad"],
+               shape_contribution_rad=difference(row,rigid),mount_rigid_rad=difference(rigid,base),
+               knot_count=g["count"],planes={})
+    for key in ("anchor_m","shear_Pa"):
+        row["mean_"+key] = (totals[key]/duration).tolist()
+    for i,(k,r) in enumerate(g["planes"].items()):
+        row["planes"][k] = dict(mean_K=float(totals["temperature"][i]/duration),
+            peak_rms_m=g["peak"][k],end_pose=dict(r,index=g["count"]-1))
     return row
 
 
@@ -185,7 +227,7 @@ def _tail(gates,dwell):
 
 
 def expose(path, *, translation, rotation, detector, windows_s, near, far, pivot_m=(0,0,0),
-           offset_s=0., max_gap_s=None, opaque=None, observed=None):
+           offset_s=0., max_gap_s=None, opaque=None, observed=None, keep_knots=True):
     """Trace at every common knot and shutter edge. Never bridge missing time."""
     frame = detector["frame"]
     pivot = np.asarray(pivot_m, float)
@@ -195,12 +237,13 @@ def expose(path, *, translation, rotation, detector, windows_s, near, far, pivot
     labels = dict(near=near, far=far)
     if opaque is not None:
         labels["opaque"] = opaque
-    gates = [dict(hc._gate(w), times=[], samples=[], slip_J=0.) for w in windows_s]
+    gates = [dict(hc._gate(w), times=[], slip_J=0.) for w in windows_s]
     with ExitStack() as stack:
         mount, info, xyz, surfaces, observations = _contact(stack,path,frame,hc._number(offset_s),max_gap_s)
         shift, pos = _base(stack,translation,frame,"m")
         spin, rot = _base(stack,rotation,frame,"rad")
         for a,b,p,q,r in _overlaps([mount,shift,spin]):
+            cache = {}
             for g in gates:
                 lo,hi = max(a,g["start_s"]),min(b,g["end_s"])
                 if lo >= hi:
@@ -210,10 +253,11 @@ def expose(path, *, translation, rotation, detector, windows_s, near, far, pivot
                 g["covered_s"] += hi-lo
                 g["slip_J"] += p[4]*(hi-lo)/(p[1]-p[0])
                 if not g["gap"]:
-                    for t in ([hi] if g["times"] else [lo,hi]):
-                        sample = _sample(t,p,q,r,pivot)
-                        g["times"].append(t)
-                        g["samples"].append(sample)
+                    for t in ([hi] if "previous" in g else [lo,hi]):
+                        if t not in cache:
+                            cache[t] = _endpoint(t,_sample(t,p,q,r,pivot),xyz,surfaces,
+                                                 observations,labels,detector)
+                        _accumulate(g,t,cache[t],keep_knots)
                     # A zero-duration base reset cannot be joined by interpolation.
                     for stream, index in ((q,0),(r,1)):
                         value = hc._value(stream,lo)
@@ -226,8 +270,9 @@ def expose(path, *, translation, rotation, detector, windows_s, near, far, pivot
         row = dict(window_s=window,complete=complete,covered_s=g["covered_s"],
                    covered_slip_J=g["slip_J"],reading_rad=None)
         if complete:
-            row.update(knots_s=g["times"], **_read(g["times"],g["samples"],xyz,surfaces,
-                       observations,labels,detector,window))
+            row.update(_read(g,detector["baseline_m"]))
+            if keep_knots:
+                row["knots_s"] = g["times"]
         rows.append(row)
     result = dict(contact=info,translation=pos,rotation=rot,exposures=rows)
     if observed is not None:
