@@ -45,3 +45,24 @@ class QuadraticHeat(unittest.TestCase):
         self.assertAlmostEqual(result["thermal"]["history"][0]["bath_W"][0], .23)
         path = result["refraction"]["displaced"][0]["path"]
         self.assertEqual(path["temperature"], "quadratic_heat")
+
+    def test_stream_intervals(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store
+        case = dict(self.model, initial_K=300, times_s=[0,1,3], capacity_J_m3K=[1,2])
+        with TemporaryDirectory() as root:
+            path = root+"/thermal"
+            quadratic_heat.stream(path, frame="bench", source="pair", revision="local",
+                                  block_rows=2, **case)
+            def read(name):
+                return field_store.array(path, name)
+            np.testing.assert_allclose(read("input"), [1,2])
+            np.testing.assert_allclose(read("stored"), [1,2])
+            np.testing.assert_allclose(read("imbalance"), 0., atol=1e-12)
+            for j in (0,1):
+                expected = quadratic_heat.solve(**dict(case, times_s=case["times_s"][:j+2]))
+                temp = expected["temperature_K"]+expected["mid_temperature_K"]
+                np.testing.assert_allclose(read("temperature").reshape(2,-1)[j], temp)
+                self.assertAlmostEqual(read("peak")[j], max(temp))
+                np.testing.assert_allclose(read("cell_mean").reshape(2,-1)[j],
+                                           300+np.array(expected["moments"]["cell_mean_K"]))
