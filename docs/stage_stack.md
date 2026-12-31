@@ -478,3 +478,43 @@ at 0.316228 ms and yaw about the remaining lock. No hardware data.
 可能遗漏多次过零，须细化步长复核。合成对照中 10 MN/m 导轨行程为
 t² m（t 取秒），0.4 ms 两侧各承载 0.8 N，0.5 ms 同时起滑，等分热量。
 改成两侧限值 0.5、100 N 后，0.316228 ms 单侧起滑，绕另一侧偏航。无实测。
+
+### Axial pad locks / 随法向力变化的逐垫轴向锁
+
+~~~python
+from os_physics import examples, solve
+job = examples.load("stage_motion")
+for pad in job["stages"][1]["pads"].values():
+    pad["lock"] = dict(static_mu=.25, kinetic_mu=.1)
+out = solve(job)["motion"]
+print(out["events"][:4], out["imbalance_J"])
+print(sum(p["lock"]["loss_J"] for p in out["samples"][-1]["pads"]["Y"].values()))
+~~~
+
+For a unilateral gap_z_m pad on a horizontal travel axis use lock in
+place of sliding. It acts only along that axis. Independent guide springs
+and dampers still act. The instantaneous compressive load including normal
+damping and overlap sets each pad's static and kinetic limits (coefficients
+0 ≤ kinetic_mu < static_mu). Open pads have no lock force. Coincident
+axial slip rows share the static reaction in proportion to instantaneous
+static limits. Other rows and any brakes must be linearly independent.
+Use pad.lock for signed child force, slip and heat. These contributions
+are already included in the pad totals. Check max_step_s refinement near
+closely spaced switches. This rigid axial model omits transverse stiction,
+creep and temperature feedback.
+
+The synthetic example releases pads 0 and 2 at 0.304255 ms and the other
+pair at 0.497067 ms. Pad 0 lifts, returns and sticks again. Together the
+four locks dissipate 17.867 µJ over 6 ms. In test_load_dependent_locks
+four pads bearing 2.5 N each give a combined 2.5 N static limit and
+1 N kinetic drag, matching the symmetric brake calculation above.
+
+水平轴单向 gap_z_m 垫可用 lock 替代 sliding，只限制沿轴运动，独立导向
+弹簧和阻尼仍作用。静、动限值等于当下压紧力（含法向阻尼和覆盖率）
+乘对应系数，0 ≤ kinetic_mu < static_mu。开离时无锁力。轴向滑移行
+相同的垫按各自当前静限值比例分担静反力，其他约束行与制动器须线性
+无关。pad.lock 给出对子级的有符号力、滑速和耗散，力和热已计入垫
+总量。相近事件须细化 max_step_s 复核，未计横向静锁、蠕变及温度反馈。
+合成示例中 0、2 号垫在 0.304255 ms 起滑，另一对在 0.497067 ms 起滑。
+0 号垫开离后回压再锁，四垫 6 ms 锁耗散共 17.867 µJ。另用四垫各压
+2.5 N 核对总静限值 2.5 N、动阻力 1 N，复现上节对称制动结果。
