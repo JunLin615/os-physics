@@ -350,3 +350,13 @@ sweep_intervals=2。每轮热迭代从上次提交位置（首次默认未变形
 可能不在最终面上。samples 含相对时间、权重和投影面积。也可用两套
 同序米制坐标单独调用 cad.swept_window。短暂遮挡或弯曲路径需加密
 积分和热步，步内不另求力学平衡。
+
+Using a fresh Mech 4aaa65af gripper export and synthetic loads, mean
+power in the second step is 2.49110 mW versus the rigid ramp estimate
+of 2.5 mW. Total stored energy is 0.249307 mJ, agreeing with both
+exposures within 4e-15 J. Peak 300.10185 K. Both faces pass the
+1 nm sampling check at both times. No physical measurements.
+
+实跑 Mech 4aaa65af 重新导出的双爪与合成载荷。第二步平均 2.49110 mW，
+刚体匀速参照 2.5 mW。总储热 0.249307 mJ，和两步吸热相差小于
+4e-15 J。峰温 300.10185 K，两面两步均通过 1 纳米采样检查，无实测。
