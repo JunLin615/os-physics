@@ -171,3 +171,18 @@ class ExportTests(unittest.TestCase):
         self.assertNotIn("nodal_power_W",initial.read_text())
         with self.assertRaisesRegex(ValueError,"snapshot"):
             write_vtk(self.path.with_name("missing.vtk"),case,solve(case),snapshot_index=1)
+
+
+class Render(unittest.TestCase):
+    def test_recover_physical_hit(self):
+        from os_physics import export
+        face = dict(frame="lab",points_m=[[0,0,0],[.001,0,0],[0,.001,0]],triangles=[[0,1,2]],
+                    history=[dict(time_s=2,displacement_m=[[0,0,1e-6]]*3,
+                                  temperature_K=[300,301,302])])
+        packet = export.render_faces(dict(pad=face),0,source="synthetic",magnification=100)
+        hit = dict(id="pad",triangle=0,weights=[.7,.1,.2],mesh_point_mm=[.1,.2,.1])
+        result = export.render_hit(packet,hit)
+        self.assertAlmostEqual(result["temperature_K"],300.5)
+        self.assertAlmostEqual(result["deformed_m"][2],1e-6)
+        with self.assertRaisesRegex(ValueError,"match"):
+            export.render_hit(packet,dict(hit,mesh_point_mm=[.1,.2,.001]))
