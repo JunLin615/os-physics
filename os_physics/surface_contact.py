@@ -657,7 +657,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
 def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
           report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
-          slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=(),
+          slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=(), joints=(),
           *, start=0, stop=None, restart=None, accept=None):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if type(clip_normal) is not bool or (clip_normal and (rail is not None or slip_rule == "chord")):
