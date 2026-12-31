@@ -3621,3 +3621,18 @@ bound continuum bias.
 上例按 1 rad 限值，超限 1 s，最长达标与末段达标均为 1.5 s。
 可另给独立加密结果 comparison，按同一后验权重计算配对差和抽样标准误。
 窗均值风险仍单列。时间离散偏差须单独判断，保留 #94 和 #78。
+
+For contact or partition journals set `trajectory=true` in archive_monitor
+compare. This additionally traces all common knots between the first
+opening and last close, including shutter gaps. In continuous replace
+scenarios with `"archive_factors_rad":{"one":{}}` for scenario one with
+no latent correction. Supply a coefficient map for every scenario id.
+The experiment selects each trajectory from the corresponding level,
+draw and design. A missing interval, jump within the trace, weak knot
+or lost reference prevents continuous inference. This mode stores each
+instantaneous reading. Refine the original clocks to detect narrow peaks.
+
+接触或分材库可加 trajectory，追迹首开至末闭间全部公共节点，包含空窗。
+按情景给 archive_factors_rad，自动选层、抽样和设计，使用与窗均值相同
+的参考零位。缺段、跳变、弱信号或零位缺失时拒绝连续判定。
+不含惯性脉冲库。合成双窗漏峰复算见 tests/test_archive_monitor.py。

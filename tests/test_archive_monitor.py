@@ -100,3 +100,26 @@ class Monitor(unittest.TestCase):
             ref = single["exposures"][0]
             for key in ("reading_rad","mean_shear_Pa","planes","near","far"):
                 self.assertEqual(g[key],ref[key])
+
+    def test_between_shutters(self):
+        from os_physics.experiment_posterior import predict
+        self.job["rotation"] = self.channel("rad",[[0,0,x] for x in (0,1e-4,0)])
+        self.job["windows_s"] = [[1,1.1],[10.9,11]]
+        pair = dict(a=dict(path=self.mount),b=dict(path=self.mount))
+        report = archive_monitor.compare(draws=[dict(probability=1,designs=pair)],
+                    **self.job,limit_rad=5e-5,trajectory=True,reference_index=0)
+        design = report["draws"][0]["designs"]["a"]
+        self.assertIn(6,design["trajectory"]["times_s"])
+        self.assertFalse(design["failed"])
+        row = dict(experiment="run",design="a",window=0)
+        path = dict(name="a",experiment="run",design="a",dwell_s=1,factors_rad={},
+                    continuous=dict(archive_factors_rad=dict(one={})))
+        job = dict(experiments=dict(run=dict(results=dict(mesh=report))),
+                   scenarios=[dict(id="one",probability=1,choices=dict(run=["mesh",0]))],
+                   source="synthetic",observations=[dict(row,delta_rad=[0,0])],targets=[row],
+                   noise_rad2=np.eye(2).tolist(),paths=dict(series=[path],count=2,seed=1))
+        result = predict(**job)["paths"]["series"]["a"]
+        self.assertEqual(result["continuous"]["estimates"]["any_failure"]["mean"],1)
+        design["trajectory"]["complete"] = False
+        with self.assertRaisesRegex(ValueError,"complete archived"):
+            predict(**job)
