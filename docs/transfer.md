@@ -1025,3 +1025,23 @@ acts identically on all samples with no differential spatial evolution.
 不含级间走离。test_cascade 合成单端 2 W 经两次均分，第二级前加半波光程
 使输出从第一端切换到第二端。test_sampled_modes 面积比 1:3 时重叠 −0.5i，
 补偿相位后首端 3 W，发射相干度减半后 2.5 W。
+
+### Interstage walk-off / 级间走离
+
+Use `instrument.grid_cascade(hits, stages, profiles=p, pitch_m=[dx,dy], **settings)`
+with the same launch settings as cascade except spatial_modes.
+Supply scalar real/imaginary pairs in port, y, x order in shared
+transverse axes, one Jones vector per input. Profiles normalize to
+incident_W on this grid. Each stage first applies per-input optical
+carrier path_m, xy walkoff_m and vacuum paraxial envelope propagation
+fresnel_m, then its unitary matrix. Distances default to zero. Include
+the carrier distance in path_m yourself. Positive shifts increase the
+sample index. The FFT boundary wraps. Pad the grid, resolve the phase
+and check the window size. No apertures or vector diffraction.
+
+每级先施加各路载波光程、横移和真空近轴包络衍射，再以幺正矩阵混合。
+三项均按输入端口给米数，默认零。传播距离不自动加入载波光程。
+复场顺序为端口、行 y、列 x、实虚对，采样间距按 x、y。
+返回逐像素功率 pixel_W、端口总功率 port_W 和积分互相关 cross_xyz_W。
+周期边界会绕回，需自行补零并检查窗口与间距。合成 2 W 单端均分，
+错开一格再合束得各 1 W，反向移回再合束恢复 2、0 W。
