@@ -285,3 +285,52 @@ def signal_deadline(job, channel, cycles, consecutive, *, label="detected", hold
         result["holdout"] = dict(first_cycle=observed,
                                  brier=(result["by_deadline"]-int(observed is not None))**2)
     return result
+
+
+def calibrate_gate(*, source, train, holdout=None):
+    """Conditional MLE from independent, directly observed gate state sequences."""
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("describe independent gate control source")
+
+    def counts(traces):
+        table = [[0, 0], [0, 0]]
+        if not isinstance(traces, list) or not traces:
+            raise ValueError("give independent gate sequences")
+        for path in traces:
+            if (not isinstance(path, list) or len(path) < 2
+                    or any(type(x) is not bool for x in path)):
+                raise ValueError("each gate sequence needs at least two boolean states")
+            for x, y in zip(path, path[1:]):
+                table[int(x)][int(y)] += 1
+        return table
+
+    matrix = counts(train)
+    off, on = matrix
+    if not sum(off) or not sum(on) or not off[1]+on[0]:
+        raise ValueError("observe transitions from both states and at least one switch")
+    up, down = off[1]/sum(off), on[0]/sum(on)
+    persistence = max(0., 1-(up+down))
+    # Negative association lies outside the retain-or-redraw family.
+    # On its independence boundary both rows share the pooled success rate.
+    enable = up/(up+down) if persistence else (off[1]+on[1])/(sum(off)+sum(on))
+    probabilities = [(1-persistence)*enable, 1-(1-persistence)*(1-enable)]
+
+    def score(table):
+        total = sum(map(sum, table))
+        loss = surprise = 0.
+        impossible = 0
+        for row, prob in zip(table, probabilities):
+            for n, p in zip(row, (1-prob, prob)):
+                loss += n*(1-p)**2
+                if p:
+                    surprise -= n*math.log(p)
+                else:
+                    impossible += n
+        return dict(transitions=table, count=total, brier=loss/total,
+                    log_probability=None if impossible else -surprise, impossible=impossible)
+
+    result = dict(source=source, enable_probability=enable, persistence=persistence,
+                  next_on=probabilities, train=score(matrix))
+    if holdout is not None:
+        result["holdout"] = score(counts(holdout))
+    return result

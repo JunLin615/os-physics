@@ -644,3 +644,32 @@ false reports. This is conditional on the assumed paths and calibration.
 共用一条合成未来路径。可按原抽样顺序逐行给布尔序列。历史条件化仍用原固定
 真值，未来分别累计开门时误报和漏报的计数。连续两次肯定报告概率 7.059%，
 包含误报，取决于给定未来路径和校准假设。
+
+### Independent trigger controls / 独立门控标定
+
+```python
+from os_physics import ensemble, examples
+train = [[False,False]]*7 + [[False,True]]*3 + [[True,False]] + [[True,True]]*9
+fit = ensemble.calibrate_gate(source="synthetic", train=train, holdout=[[False,True,True]])
+job = examples.load("analysis/signal_controls")
+for spec in job["signals"].values():
+    if spec.get("gate", {}).get("name") == "trigger":
+        spec["gate"]["enable_probability"] = fit["enable_probability"]
+job["gate_persistence"] = {"trigger": fit["persistence"]}
+print(fit, ensemble.signal_deadline(job, "exposures/0", 5, 2))
+```
+
+Use directly observed boolean enables at the study cadence. Each sequence
+conditions on its own first state. Rows and columns of transitions are
+off then on. Here on follows off with probability .3 and on with .9,
+giving persistence .6 and stationary enable .75. Conditional maximum
+likelihood pools the rows at zero persistence for negative association.
+Require both starting states and a switch. Holdout Brier is .25 here.
+Impossible transitions give null log probability and a count. No parameter
+uncertainty propagation. A lost signal alone cannot establish gate state.
+
+按研究采样间隔直接观测布尔门状态，不能把漏检直接当作关门。每段以首状态
+为条件，段间不连，行列均按关、开排列。合成例从关到开为 .3，开到开为 .9，
+条件极大似然给保持率 .6、稳态开启率 .75。负相关时在零保持率边界合并两行。
+须两类起态和至少一次切换。留出 Brier 为 .25。不可能转移单列次数，对数概率
+为空。未传播参数不确定度。

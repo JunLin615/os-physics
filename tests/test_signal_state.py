@@ -210,3 +210,27 @@ class SignalState(unittest.TestCase):
         self.assertAlmostEqual(r["by_deadline"], 16*17/(20*21)*.1)
         with self.assertRaisesRegex(ValueError, "future_truth"):
             ensemble.signal_deadline(job, key, 3, 3, future_truth=[[1,0,1]])
+
+    def test_direct_gate_controls(self):
+        # P(on|off)=3/10, P(off|on)=1/10 with independent two-state trials.
+        train = ([[False,False]]*7+[[False,True]]*3+[[True,False]]+[[True,True]]*9)
+        fit = ensemble.calibrate_gate(source="synthetic", train=train,
+                                      holdout=[[False,True,True]])
+        self.assertAlmostEqual(fit["enable_probability"], .75)
+        self.assertAlmostEqual(fit["persistence"], .6)
+        self.assertEqual(fit["train"]["count"], 20)
+        self.assertAlmostEqual(fit["holdout"]["brier"], .25)
+        alt = ensemble.calibrate_gate(source="synthetic", train=train, holdout=[[True,False]])
+        self.assertEqual(fit["next_on"], alt["next_on"])
+
+    def test_gate_boundaries(self):
+        fit = ensemble.calibrate_gate(source="synthetic", train=[[True,False,True,False]])
+        self.assertEqual(fit["persistence"], 0.)
+        self.assertAlmostEqual(fit["enable_probability"], 1/3)
+        fit = ensemble.calibrate_gate(source="synthetic", train=[[False,True,True]],
+                                      holdout=[[True,False]])
+        self.assertEqual(fit["holdout"]["impossible"], 1)
+        self.assertIsNone(fit["holdout"]["log_probability"])
+        for data in ([[False,True]], [[True,True],[False,False]], [[1,0,1]]):
+            with self.assertRaises(ValueError):
+                ensemble.calibrate_gate(source="synthetic", train=data)
