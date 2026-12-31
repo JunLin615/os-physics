@@ -8,7 +8,7 @@ from scipy.linalg import eigh
 from scipy.sparse import csr_matrix, diags, issparse
 from scipy.sparse.linalg import eigsh, splu, norm as sparse_norm
 
-from . import _sparse
+from . import _sparse, _pulse_faces
 
 from . import solid, solid_modes, _pulse_preload
 from ._pulse_preload import from_mount as from_mount
@@ -374,7 +374,16 @@ def solve(
     )
     if sparse:
         key = _digest([key, sparse_modes])
-    contact = _Stops(stops, n) if stops else None
+    faces = stops == "preload_faces"
+    if faces:
+        contact = _pulse_faces.Faces(preload, structure, x)
+        if equilibrium or harmonic is not None:
+            raise ValueError("preload_faces supports transient drives only")
+        # Keep ties, foundation and bonds. Exclude the entire frozen interface.
+        preload = dict(preload, patches=[], effective_gap_m=[], pressure_Pa=[],
+                       state=[], shear_Pa=np.empty((0, 3)), conductance_W_K=[])
+    else:
+        contact = _Stops(stops, n) if stops else None
     if contact:
         key = _digest([key, stops])
     if type(equilibrium) is not bool:
@@ -396,6 +405,9 @@ def solve(
         _array(state.get(k, np.zeros_like(x)), x.shape, k).ravel().copy()
         for k in ("relative_m", "velocity_m_s", "shift_m", "speed_m_s")
     ]
+    if faces:
+        contact.q = (_array(state["shear_Pa"], contact.q0.shape, "shear_Pa")
+                     if restart is not None else contact.trial(u, np.zeros_like(u), contact.q0)[1])
     model = _model(structure, links, x, T, reference, preload, T0, sparse)
     steps = []
     invalid_s = state.get("invalid_since_s")
@@ -425,10 +437,14 @@ def solve(
         delta = np.zeros((x.size, 2))
         delta[fixed] = -np.column_stack((u[fixed], v[fixed]))
         delta[free] = _linear(M[grid], -(M @ delta)[free])
+        if faces and np.any(delta[:, 0]):
+            contact.q = contact.trial(u+delta[:, 0], u, contact.q)[1]
         u, v = u + delta[:, 0], v + delta[:, 1]
         projected = fields(u, v)
         tangent = K
-        if contact:
+        if faces:
+            tangent = contact.tangent(K, u)
+        elif contact:
             start = contact.depth(u)
             tangent = contact.add(K, contact.B, contact.k*(start > 0))
         result = _response(tangent, M, C, free, harmonic, x, r, sparse_modes)
@@ -438,7 +454,12 @@ def solve(
         base, force = _force(segment, x, r, M)
         system = M + dt*C/2 + dt**2*K/4
         demand = M @ v + dt*(force + R - K @ u)/2
-        if contact:
+        if faces:
+            result["entry_stops"] = contact.report(u, contact.q)
+            mid, h, friction, numerical, detail = contact.advance(system, demand, free, u, dt)
+            H = _Stops.add(H, contact.G, h)
+            result.update(slip_J=float(friction.sum()), shear_discretization_J=float(numerical))
+        elif contact:
             mid, closed = contact.balance(system, demand, free, start, dt)
             H = contact.add(H, contact.G, contact.h*closed)
             result["entry_stops"] = contact.report(u)
@@ -452,6 +473,9 @@ def solve(
         time += dt
         drive = float(dt * force @ mid)
         loss = dt * dissipation(mid)
+        damping = float(loss.sum())
+        if faces:
+            loss += friction
         power = _array(segment.get("power_W", np.zeros(n)), (n,), "power_W")
         previous = T
         T = _linear(
@@ -466,7 +490,12 @@ def solve(
         # Acceleration on the updated thermal state, before the next switch.
         rhs = force + end_R - end_C @ v - end_K @ u
         parameter = sampled["energy_J"] - fields(u, v)["energy_J"]
-        if contact:
+        if faces:
+            final = contact.report(u, contact.q)
+            sampled["energy_J"] += final["energy_J"]
+            rhs += contact.reaction(np.asarray(final["pressure_Pa"]), contact.q)
+            result["stops"] = dict(**final, **detail, transferred_J=(dt*h*(contact.G @ T)).tolist())
+        elif contact:
             final = contact.report(u)
             sampled["energy_J"] += final["energy_J"]
             rhs -= contact.B.T @ final["force_N"]
@@ -507,14 +536,14 @@ def solve(
             switch_J=switch,
             drive_J=drive,
             parameter_work_J=parameter,
-            damping_J=float(loss.sum()),
+            damping_J=damping,
             deposited_J=loss.tolist(),
             stored_J=stored,
             rejected_J=rejected,
             input_J=float(dt * power.sum()),
             thermal_residual_J=float(stored + rejected - dt * power.sum() - loss.sum()),
             mechanical_residual_J=float(
-                sampled["energy_J"] - before - switch - drive + loss.sum() - parameter
+                sampled["energy_J"] - before - switch - drive + loss.sum() - parameter + (numerical if faces else 0.)
             ),
         )
         if preload is not None:
@@ -536,6 +565,8 @@ def solve(
         shift_m=shift.reshape(x.shape).tolist(),
         speed_m_s=speed.reshape(x.shape).tolist(),
     )
+    if faces:
+        state["shear_Pa"] = contact.q.tolist()
     output = dict(frame=frame, mass_kg=mass, steps=steps)
     if preload is not None:
         state["invalid_since_s"] = invalid_s
