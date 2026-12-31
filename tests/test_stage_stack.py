@@ -178,3 +178,35 @@ class Payload(unittest.TestCase):
             for part in ("real", "imag"):
                 np.testing.assert_allclose(x[part]["displacement_m"]["west"],
                                            y[part]["displacement_m"]["west"], atol=1e-17)
+
+
+class Rail(unittest.TestCase):
+    def test_opposite_rails(self):
+        for rides, sign in (("parent",-1),("child",1)):
+            job = examples.load("stage_stack")
+            job["travel_m"] = [[sign*.02,0]]
+            stage = job["stages"][0]
+            for pad in stage["pads"].values():
+                pad.update(rides=rides, rail=dict(length_m=.01,span_m=[-.03,.02]))
+            r = solve(job)["positions"][0]
+            pad = r["static"]["pads"]["X"]["0"]
+            self.assertAlmostEqual(pad["rail"]["fraction"],.5)
+            shift = -.0025
+            self.assertAlmostEqual(pad["point_m"][0],-.064+shift+(.02 if sign==1 else 0))
+            # Moment about the shifted pad group. Half stiffness per pad.
+            arm = (0 if sign==1 else -.02)-shift
+            self.assertAlmostEqual(r["static"]["pose_m_rad"][0][4],
+                                   (.2+20*arm)/(10e6*.064**2),places=15)
+
+    def test_detached_guide(self):
+        job = examples.load("stage_stack")
+        job["travel_m"] = [[.03,0]]
+        pads = job["stages"][0]["pads"]
+        pads["0"]["rail"] = dict(length_m=.01,span_m=[-.02,.02])
+        pad = solve(job)["positions"][0]["static"]["pads"]["X"]["0"]
+        self.assertEqual(pad["rail"]["fraction"],0.)
+        self.assertEqual(pad["force_on_child_N"],[0.,0.,0.])
+        for p in pads.values():
+            p["rail"] = pads["0"]["rail"]
+        with self.assertRaisesRegex(ValueError,"underconstrained"):
+            solve(job)

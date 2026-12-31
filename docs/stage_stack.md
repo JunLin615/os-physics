@@ -20,7 +20,7 @@ axis. Omit axis on a stationary table with zero travel. Stage i and its loads
 and probes follow the cumulative travel through i. The compliant interface
 to the previous stage (floor for the first) acts at coincident points.
 Pads move with the child by default. Set rides to parent for stationary
-bearings along which the child slides. Check rail engagement at each position.
+bearings along which the child slides. Use rail below to check engagement at each position.
 All rows are independent settled configurations with drives locked.
 
 Use rigid bodies with world-aligned principal moments about the COM in xyz
@@ -44,7 +44,7 @@ No measurements are involved.
 的零位坐标。travel_m 每行按级给出沿单位轴的有符号行程。固定平台省略轴，
 行程填零。各级质心、载荷和测点叠加本级及之前的全部行程。每组垫连接本级与
 上一级，首级接地，两侧在同一点传力。垫默认随本级移动，固定轴承设 rides
-为 parent。请逐位置核对导轨有效范围。每行都在驱动锁定后独立求解。
+为 parent。可用下文 rail 核对导轨有效范围。每行都在驱动锁定后独立求解。
 
 刚体质心主惯量沿全局 xyz 排列，附加质量计入质心和惯量。外力不附带惯量。
 垫沿全局三轴独立、双向线弹性，参数需另行标定，若受拉应核实预紧与防脱。
@@ -138,3 +138,27 @@ the removed force, while the added inertia lowers the first frequency.
 可选自身质心处沿 xyz 的主惯量 inertia_kg_m2，默认质点。随台移动，计入重力及
 平移转动耦合惯量。请勿重复加载。combined 列出各级加载后的质量、质心，
 位姿仍以空台质心为准。上例重力与删除的 5 N 力等效，附加惯量降低首频。
+
+## Finite guide engagement / 有限导轨搭接
+
+```python
+from os_physics import examples, solve
+job = examples.load("stage_stack")
+for pad in job["stages"][0]["pads"].values():
+    pad["rail"] = dict(length_m=.01, span_m=[-.03,.02])
+print(solve(job)["positions"][1]["static"]["pads"]["X"]["0"])
+```
+
+length_m is the full pad length along the stage axis. On the opposite
+body specify rail endpoints relative to the pad centre at home. At
+each locked position scale full-pad stiffness and damping by the overlap
+fraction and shift the point spring to the overlap midpoint. With rides
+set to parent the rail travels with the carriage. Zero overlap removes
+the pad's force. Check for insufficient constraints. The sampled
+configuration stays fixed during vibration. This lumped approximation
+ignores torsion within a pad, edge effects and transverse misalignment.
+
+沿台体行程轴给出垫长，以零位垫中心为原点指定对侧导轨端点。若垫固定
+在上一级，导轨随本级移动。合成例正移 20 mm 时各垫覆盖一半，作用点相对
+垫中心移 −2.5 mm。按覆盖比例缩放全垫刚度与阻尼，脱轨后不再传力，
+约束不足时报错。振动冻结锁定位置。忽略单垫内部抗扭、边缘效应和横向偏移。
