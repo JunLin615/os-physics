@@ -48,13 +48,50 @@ def _phase(samples, history, target, limit_rad, limit_K, dwell_s, missing):
                 missed_s=[r["time_s"] for r in rows if r["reading_rad"] is None])
 
 
+def _cycles(samples, history, targets, width, switch, cycles,
+            limit_rad, limit_K, dwell_s, missing):
+    """Nominal deadlines exclude any extra recovery steps after the last cycle."""
+    rows = []
+    for n in range(cycles):
+        first = n*width
+        last = first+width
+        window = slice(first+switch, last+1)
+        cool = _phase(samples[window], history[window], targets["cool"],
+                      limit_rad, limit_K, dwell_s, missing)
+        end = history[last]
+        path = history[first+1:last+1]
+        row = dict(cycle=n+1, end_s=end["time_s"], recovery=cool["status"],
+                   elapsed_s=cool["elapsed_s"], missed_s=cool["missed_s"],
+                   slip_work_J=sum(sum(h["slip_work_J"]) for h in path),
+                   input_J=sum(h["input_J"] for h in path),
+                   anchor_change_m=np.subtract(end["anchor_m"], history[first]["anchor_m"]).tolist(),
+                   anchor_from_seating_m=np.subtract(end["anchor_m"], history[0]["anchor_m"]).tolist())
+        if n:
+            angles = []
+            temperatures = []
+            for j in range(first, last+1):
+                a, b = history[j], history[j-width]
+                temperatures.append(float(np.max(abs(np.subtract(a["temperature_K"], b["temperature_K"])))))
+                x, y = samples[j]["reading_rad"], samples[j-width]["reading_rad"]
+                if (x is not None and y is not None and a["time_s"] not in missing
+                        and b["time_s"] not in missing):
+                    angles.append(float(np.linalg.norm(np.subtract(x, y))))
+            row["previous"] = dict(max_delta_K=max(temperatures), paired=len(angles),
+                                   total=width+1, max_observed_delta_rad=max(angles, default=None))
+        rows.append(row)
+    missed = [r["cycle"] for r in rows if r["recovery"] != "settled"]
+    return dict(rows=rows, unconfirmed_cycles=missed, unconfirmed_fraction=len(missed)/cycles)
+
+
 def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
-          extension_s, max_extensions, missing_s=(), trigger=None):
+          extension_s, max_extensions, missing_s=(), trigger=None, cycles=1):
     """Hold the final stage through bounded cooling extensions. Replay friction from seating."""
     if (any(type(x) not in (int, float) or not 0 <= x < np.inf
             for x in [switch_s, limit_K, limit_rad, dwell_s, extension_s, *missing_s])
             or not extension_s or type(max_extensions) is not int or max_extensions < 0):
         raise ValueError("use nonnegative limits and count, positive extension_s")
+    if type(cycles) is not int or cycles < 1:
+        raise ValueError("cycles must be a positive integer")
     case = deepcopy(assembly)
     clock = case["thermal"]["times_s"]
     stages = case["stages"]
@@ -78,6 +115,15 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
         targets[name] = dict(reading_rad=measure(field, True)[0]["reading_rad"],
                              **{k: step[k] for k in ("input_W", "balance_W", "residual_W",
                                                      "temperature_K", "mismatch_K")})
+    # Seat once. Repeat every subsequent interval, including changes in preload.
+    width = len(stages)-1
+    offsets = [t-clock[1] for t in clock[2:]]
+    template = stages[1:]
+    for _ in range(cycles-1):
+        base = clock[-1]
+        clock.extend(base+dt for dt in offsets)
+        stages.extend(deepcopy(template))
+    start = (cycles-1)*width
     attempts = []
     for count in range(max_extensions+1):
         field = import_contact.solve(**case)
@@ -85,7 +131,7 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
         history = field["result"]["history"]
         phases = {name: _phase(samples[s], history[s], targets[name], limit_rad,
                                limit_K, dwell_s, missing_s)
-                  for name, s in (("warm", slice(None, i+1)), ("cool", slice(i, None)))}
+                  for name, s in (("warm", slice(start, start+i+1)), ("cool", slice(start+i, None)))}
         cool = phases["cool"]
         attempts.append(dict(end_s=clock[-1], status=cool["status"],
                              last=cool["samples"][-1]))
@@ -94,6 +140,9 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
         stages.append(deepcopy(stages[-1]))
         clock.append(clock[-1]+extension_s)
     extra = {}
+    if cycles > 1:
+        extra["repetition"] = _cycles(samples, history, targets, width, i, cycles,
+                                      limit_rad, limit_K, dwell_s, missing_s)
     if trigger is not None:
         if "stage" in trigger or "transient" not in trigger:
             raise ValueError("provide a transient trigger without stage")
