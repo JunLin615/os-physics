@@ -834,3 +834,21 @@ from the body ledgers. Pulse heat and bench recovery include the core.
 合成首秒末芯温 308.429 K，同步长两端定温 300 K 时为 308.333 K。
 无机械惯量。用 field_store 续算，跨网格延续时芯温独立于各体搬移。
 脉冲热反馈与台架判稳均计入芯温。不指定时仍沿用端面分摊热容。
+
+### Paired deadline risk / 配对超期风险
+
+```sh
+os-physics --run-example workflow/bench_risk --fields steps/risk/fields/comparison/effects
+```
+
+For each full path, failed_fraction allows missing angles to satisfy
+the sampled dwell rule. unconfirmed_fraction treats them as interruptions.
+Both retain all computed temperatures and observed deviations. Set a
+zero limit on each fraction to bound the probability of any missed
+deadline under the supplied joint draws. The two cycles of a draw share
+the same contact history. A numerical failure stops the comparison.
+
+合成两轮台架，两底脚热导同时取 250 或 2000 W/(m² K)，权重各为 25% 和
+75%。保持 40 秒且满足 0.05 K 和 1 微弧度的采样判据。至少一次超期的条件
+概率，整体接杆为 100%，直装为 25%。缺测角分别按可能达标和打断保持处理，
+保留温度与已观测角差约束。未把两个周期当成独立抽样，未计模型或离散误差。

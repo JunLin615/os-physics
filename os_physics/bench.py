@@ -61,9 +61,20 @@ def _cycles(samples, history, targets, width, switch, cycles,
         window = slice(first+switch, last+1)
         cool = _phase(samples[window], history[window], targets["cool"],
                       limit_rad, limit_K, dwell_s, missing)
+        # Optimistic tail admits unobserved angles, but retains every
+        # measured violation and all computed temperatures.
+        earliest = history[last]["time_s"]-dwell_s
+        possible = False
+        for sample in reversed(cool["samples"]):
+            angle = sample["error_rad"]
+            if sample["max_error_K"] > limit_K or (angle is not None and angle > limit_rad):
+                break
+            if sample["time_s"] <= earliest:
+                possible = True
+                break
         end = history[last]
         path = history[first+1:last+1]
-        row = dict(cycle=n+1, end_s=end["time_s"], recovery=cool["status"],
+        row = dict(cycle=n+1, deadline_failed=int(not possible), end_s=end["time_s"], recovery=cool["status"],
                    elapsed_s=cool["elapsed_s"], missed_s=cool["missed_s"],
                    slip_work_J=sum(sum(h["slip_work_J"]) for h in path),
                    input_J=sum(h["input_J"] for h in path),
@@ -85,7 +96,9 @@ def _cycles(samples, history, targets, width, switch, cycles,
                                    total=width+1, max_observed_delta_rad=max(angles, default=None))
         rows.append(row)
     missed = [r["cycle"] for r in rows if r["recovery"] != "settled"]
-    return dict(rows=rows, unconfirmed_cycles=missed, unconfirmed_fraction=len(missed)/cycles)
+    failed = [r["cycle"] for r in rows if r["deadline_failed"]]
+    return dict(rows=rows, unconfirmed_cycles=missed, unconfirmed_fraction=len(missed)/cycles,
+                failed_cycles=failed, failed_fraction=len(failed)/cycles)
 
 
 def _extend(case, result, extension_s):
@@ -197,6 +210,24 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
                                     far=pulse["observations"][far], **detector))
     return dict(**extra, targets=targets, phases=phases, attempts=attempts, extensions=count,
                 end_s=clock[-1], mount=field, samples=samples)
+
+
+def risk_example():
+    """Pair post and direct designs under the same correlated thermal contacts."""
+    def design(post):
+        case = example(post)
+        case.update(cycles=2, max_extensions=0)
+        return case
+
+    paths = [f"assembly/baths/{i}/conductance_W_m2K" for i in (0, 1)]
+    readings = {f"repetition/{name}_fraction": "1" for name in ("failed", "unconfirmed")}
+    criteria = {path: dict(target=0, limit=0, tie=0) for path in readings}
+    return dict(source="Synthetic common foot finish. Require every sampled cooling deadline.",
+                analysis="bench", model=design(True), parameters=dict.fromkeys(paths, "W/(m² K)"),
+                readings=readings, samples=[
+                    dict(probability=p, values=dict.fromkeys(paths, h))
+                    for p, h in ((.25, 250), (.75, 2000))],
+                comparison=dict(model=design(False), criteria=criteria))
 
 
 if __name__ == "__main__":

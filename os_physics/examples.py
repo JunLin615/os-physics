@@ -50,6 +50,7 @@ def _entries():
     yield "workflow/instrument", studies/"instrument.json", "workflow", None
     yield "workflow/assembly", studies/"assembly_workflow.json", "workflow", None
     yield "workflow/assembly_audit", studies/"assembly_audit.json", "workflow", None
+    yield "workflow/bench_risk", studies/"post_mount.json", "workflow", None
     yield "workflow/bench_cycle", studies/"post_mount.json", "workflow", None
     yield "workflow/post_mount", studies/"post_mount.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
@@ -169,6 +170,11 @@ def _lookup(name):
                         comparison["metrics"][f"{sensor}_{time}s_K"] = (
                             f"steps/mount/fields/observations/{sensor}/history/{i}/area_mean_K")
                 data = job
+            if key == "workflow/bench_risk":
+                from .bench import risk_example
+                case = risk_example()
+                data = dict(source=case["source"], inputs={},
+                            steps=[dict(name="risk", analysis="ensemble", case=case)])
             if key == "workflow/sensor_censor":
                 from ._sensor_selection import exposure_example
                 data = exposure_example(load("workflow/sensor_selection"))
