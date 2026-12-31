@@ -1078,6 +1078,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         acceleration[:, :3] = np.cumsum(ddx[:, None]*axes, axis=0)
         inertia = M @ acceleration.ravel()
         external = F - inertia
+        if load is not None:
+            external = external + load
         dq = y[size:2*size]
         net -= inertia
         heat = [values[2] for values in friction.values()]
@@ -1443,12 +1445,12 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             event.gradient = gradient
             return event
 
-        def variation_rate(time, y, servo_delta, branch, base=None):
+        def variation_rate(time, y, servo_delta, branch, base=None, load=None):
             reference = None
             if disks and base is not None and np.any(mode == 3):
                 A, _, nominal = constraints(path(time), path(time, 1), y=base)
                 reference = nominal + A @ base[size:2*size]
-            return rate_vector(time, path(time), path(time,1), path(time,2), y, region, mode,
+            return rate_vector(time, path(time), path(time,1), path(time,2), y, region, mode, load=load,
                                servo_delta=servo_delta, branch=branch, reference=reference)
 
         channels = np.flatnonzero(unilateral)
@@ -1518,7 +1520,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                         release(ratio.argmax(), [item["force_N"] for item in trial.values()], mode)
 
             def switch_at(h, scalar=False):
-                def switch(time, y, servo_delta=None):
+                def switch(time, y, servo_delta=None, load=None):
                     if mode[h] == 2:
                         return np.nextafter(-engagement(h, time, y), np.inf)
                     if mode[h]:
@@ -1530,7 +1532,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                             slip = mode[h]*(nominal[h] + A[h] @ y[size:2*size])
                         return min(slip, engagement(h, time, y)) if h in monitored and not scalar else slip
                     need = evaluate(time, path(time), path(time, 1), y, region, mode,
-                                    servo_delta=servo_delta)[-1]
+                                    servo_delta=servo_delta, load=load)[-1]
                     item = need[labels[h]]
                     if h in paired:
                         margin = np.nextafter(1., np.inf) - item["_ratio"]
