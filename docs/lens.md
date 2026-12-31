@@ -812,16 +812,17 @@ watts enter the thermal solve, distributed uniformly on each hit reference
 triangle. Friction and other sources add separately. Refine samples per
 pixel axis and the mesh. The initial geometry defaults to reference.
 For P2 continuation on the same mesh, previous uses the last displaced
-vertices. All powers hold throughout the new run. Use one interval per run
-to update at every step. Mid-edge motion and in-step changes are excluded
-from interception. The optical detector still uses the newly solved figure.
+vertices and edge midpoints. Both modes hold power throughout the new
+run. Use [coupled](lens_stop.md) to retrace at each P2 contact iteration.
+The optical detector still uses the newly solved figure.
 
 在带背筒的热接触座上可直接接收网格功率。按镜片坐标系从左下角沿 +z 发射。
 显式给出不重叠的不透明目标及吸收率，余量镜面反射，未列面不参与遮挡。
 查看逐面吸热、逸出与反射截断未决量，只有吸热按命中三角片参考面积均布。
 摩擦热和其他热源单列。默认用参考几何，二阶同网格续算可按前次末态顶点
-重新追迹。每次求解内保持功率，逐步更新可每次只算一段。未计拦截面的
-边中点变形与步内移动。按 samples 和网格检查收敛。
+与边中点重新追迹。两种模式在每次求解内保持功率。
+选 [coupled](lens_stop.md) 可在每次二阶接触热迭代中重追。
+按 samples 和网格检查收敛。
 
 test_barrel_interception 合成双圈六扇区入射 0.6 W，背筒吸热 0.3 W、
 逸出 0.3 W。首秒前表面残余面形 RMS 从无光时 0.572 nm 变为

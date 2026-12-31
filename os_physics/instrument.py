@@ -1012,8 +1012,10 @@ def absorber_flux(stage, port, *, nodes_m, faces, origin_m):
 
 
 def solid_stop(stage, port, *, nodes_m, faces, absorptance, origin_m, frame,
-               max_hits, samples=1, displacement_m=None):
-    """Terminate a +z grid port on opaque triangles and return P2 reference fluxes."""
+               max_hits, samples=1, displacement_m=None, mid_edges=None,
+               mid_displacement_m=None):
+    """Terminate a +z grid on opaque P1 or displaced P2 faces in reference order."""
+    from .transfer import _edge_correction
     from ._retrace import reflection
 
     xyz = _xyz(nodes_m,"nodes_m")
@@ -1039,6 +1041,14 @@ def solid_stop(stage, port, *, nodes_m, faces, absorptance, origin_m, frame,
     area = np.linalg.norm(np.cross(v-u,w-u),axis=1)/2
     if min(area)<=0 or len(np.unique(np.sort(tri,axis=1),axis=0))!=len(tri):
         raise ValueError("give distinct nondegenerate reference triangles")
+    deviation = None
+    if mid_edges is not None or mid_displacement_m is not None:
+        if displacement_m is None or mid_edges is None or mid_displacement_m is None:
+            raise ValueError("give displacement_m, mid_edges and mid_displacement_m together")
+        midweights = np.tile([[.5,.5,0], [0,.5,.5], [.5,0,.5]], (len(tri),1))
+        deviation = _edge_correction(tri, np.repeat(tri, 3, axis=0), midweights,
+                                     np.asarray(displacement_m), mid_edges,
+                                     mid_displacement_m).reshape(-1,3,3)
     ids = np.arange(len(tri))
     heat = np.zeros(len(tri))
     escaped = unresolved = 0.
@@ -1051,7 +1061,8 @@ def solid_stop(stage, port, *, nodes_m, faces, absorptance, origin_m, frame,
             hits = []
             active = ids
             for _ in range(max_hits):
-                hit = _hit(moved,xyz,tri[active],point,direction,np.eye(3)[:2]) if len(active) else {}
+                hit = _hit(moved, xyz, tri[active], point, direction, np.eye(3)[:2],
+                           None if deviation is None else deviation[active]) if len(active) else {}
                 if hit.get("status")!="hit":
                     escaped += power
                     break
@@ -1062,7 +1073,13 @@ def solid_stop(stage, port, *, nodes_m, faces, absorptance, origin_m, frame,
                 heat[face] += absorbed
                 power -= absorbed
                 point = np.asarray(hit["point_m"])
-                direction = reflection(moved[tri[face]],direction)
+                tangent = moved[tri[face]].copy()
+                if deviation is not None:
+                    # Differentiate the P2 correction in barycentrics (r,s,t),
+                    # with r = 1-s-t. Translate tangent vectors to corner zero.
+                    r, s, t = hit["weights"]
+                    tangent[1:] += 4*np.array([[r-s,t,-t],[-s,s,r-t]]) @ deviation[face]
+                direction = reflection(tangent, direction)
                 hits.append(dict(face=face,point_m=point.tolist(),absorbed_W=float(absorbed),
                                  reflected_W=float(power),direction=direction.tolist()))
                 if not power:

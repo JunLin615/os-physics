@@ -823,6 +823,8 @@ def audit(directory, *, start=0, stop=None):
         step = row(i)
         dt = times[i+1]-times[i]
         source += dt*(baseline + sum(case["steps"][i].get("extra_power_W", [])))
+        for stop_report in step.get("solid_stops", {}).values():
+            source += dt*sum(stop_report["absorbed_W"])
         deposited += dt*sum(step.get("friction_nodal_W", []))
         outside += dt*step.get("friction_external_W", 0.)
         work += sum(step["slip_work_J"])

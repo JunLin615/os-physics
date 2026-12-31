@@ -153,3 +153,39 @@ def audit_mesh(x, cells, patches, frame, thermal, volume):
         area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
         power += float(np.sum(area*flux["inward_W_m2"]))
     return index, (np.array(edges), indices), power
+
+
+def stop_load(structure, x, edges, specs):
+    """Prepare grid rays and consistent P2 heat loads on reference faces."""
+    from collections import Counter
+    from .instrument import solid_stop
+
+    if not isinstance(specs, dict) or not specs:
+        raise ValueError("give named solid_stops")
+    boundary = Counter(tuple(sorted(f)) for tet in structure["tetrahedra"]
+                       for f in combinations(tet, 3))
+    edge_ids = {tuple(sorted(e)): len(x)+i for i, e in enumerate(edges)}
+    targets = {}
+    for name, spec in specs.items():
+        faces = spec["faces"]
+        if (spec["frame"] != structure["frame"] or len(spec["patches"]) != len(faces)
+                or any(boundary[tuple(sorted(f))] != 1 for f in faces)):
+            raise ValueError("solid_stops need aligned exterior faces in the structure frame")
+        targets[name] = [[edge_ids[tuple(sorted(e))] for e in combinations(f, 2)] for f in faces]
+
+    def evaluate(u):
+        moved = u.reshape(-1, 3)
+        watts = np.zeros(len(moved))
+        reports = {}
+        for name, spec in specs.items():
+            args = dict(spec)
+            patches = args.pop("patches")
+            report = solid_stop(**args, nodes_m=x, displacement_m=moved[:len(x)],
+                                mid_edges=edges, mid_displacement_m=moved[len(x):])
+            report.update(geometry="coupled", faces=spec["faces"], patches=patches)
+            reports[name] = report
+            # Uniform flux on a P2 triangle integrates to zero at each
+            # vertex and one third of the total at each edge midpoint.
+            np.add.at(watts, targets[name], np.asarray(report["absorbed_W"])[:, None]/3)
+        return watts, reports
+    return evaluate
