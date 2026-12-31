@@ -109,7 +109,7 @@ class Sweep:
 
 
 def inertial_sweep(t, dt, xyz, moved, temperature, stage, name, faces, d, calc,
-                   upstream, laws, stacks, blade, surfaces, translation, sweep=None):
+                   upstream, laws, stacks, blade, surfaces, translation, sweep=None, *, thermal_path=None):
     """Integrate on each visibility interval of a cubic rigid translation."""
     group = screens(blade) if blade else []
     meshes = [np.asarray(surfaces[tuple(b["face"])]) for b in group]
@@ -144,7 +144,12 @@ def inertial_sweep(t, dt, xyz, moved, temperature, stage, name, faces, d, calc,
             if sweep is not None:
                 for ids, offset in zip(sweep.ids, start+s*delta):
                     shifted[ids] += offset
-            q, hits = project(xyz, shifted, temperature, stage, name, faces, d, calc,
+            trial = temperature
+            if thermal_path is not None:
+                initial, index, count = thermal_path
+                fraction = (index+s)/count
+                trial = initial + fraction*(temperature-initial)
+            q, hits = project(xyz, shifted, trial, stage, name, faces, d, calc,
                               upstream, laws, stacks, blade, surfaces, allow_miss=True)
             average += w*q
             width = dt*w
@@ -156,6 +161,8 @@ def inertial_sweep(t, dt, xyz, moved, temperature, stage, name, faces, d, calc,
                                    for h in hits if "blade" in h)
             samples.append(dict(time_s=float(time), weight_s=width,
                                 base_translation_m=shift.tolist(), hits=hits))
+            if thermal_path is not None:
+                samples[-1]["temperature_fraction"] = float(fraction)
     report = dict(samples=samples, nodal_W=average.tolist(), missed_reference_J=missed,
                   absorbed_J=float(average.sum()*dt))
     if blade:
@@ -165,7 +172,7 @@ def inertial_sweep(t, dt, xyz, moved, temperature, stage, name, faces, d, calc,
     return average, report
 
 
-def predicted_sweep(t, dt, xyz, moved, *args, previous, mean_velocity, slices):
+def predicted_sweep(t, dt, xyz, moved, *args, previous, mean_velocity, slices, initial_K=None):
     """Freeze Newmark quadratic motion at slice midpoints, preserving base sweeps."""
     v0 = np.asarray(previous["relative_velocity_m_s"])
     v1 = 2*mean_velocity.reshape(-1,3)-v0
@@ -176,7 +183,8 @@ def predicted_sweep(t, dt, xyz, moved, *args, previous, mean_velocity, slices):
         # Integrate linearly varying velocity backwards from the trial end.
         geometry = moved-dt*(1-s)*(v1-.5*(1-s)*(v1-v0))
         end = t-dt*((slices-i-1)/slices)
-        q, part = inertial_sweep(end,dt/slices,xyz,geometry,*args)
+        path = None if initial_K is None else (initial_K, i, slices)
+        q, part = inertial_sweep(end, dt/slices, xyz, geometry, *args, thermal_path=path)
         power += q/slices
         for sample in part["samples"]:
             sample["shape_fraction"] = s

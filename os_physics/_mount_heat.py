@@ -70,10 +70,12 @@ class PulseHeat:
         self.crossings = False
         self.feedback_step = None
         self.shape_slices = None
+        self.feedback_change = None
         if inertial is not None:
-            keys = {"velocity_m_s", "substeps", "turns", "crossings", "feedback_step_s", "shape_slices"}
+            keys = {"velocity_m_s", "substeps", "turns", "crossings", "feedback_step_s", "shape_slices",
+                    "feedback_change_K"}
             if not retrace or not isinstance(inertial, dict) or set(inertial)-keys:
-                raise ValueError("inertial requires retrace and optional velocity_m_s, substeps, turns, crossings, feedback_step_s")
+                raise ValueError(f"inertial requires retrace and optional fields {sorted(keys)}")
             self.crossings = inertial.get("crossings", False)
             if type(self.crossings) is not bool:
                 raise ValueError("use boolean inertial crossings")
@@ -86,6 +88,12 @@ class PulseHeat:
                 if not self.crossings or type(step) not in (int, float) or not 0 < step < np.inf:
                     raise ValueError("use positive finite feedback_step_s with crossings=True")
                 self.feedback_step = step
+            if "feedback_change_K" in inertial:
+                change = inertial["feedback_change_K"]
+                if (not self.shape_slices or not self.feedback_step or type(change) not in (int, float)
+                        or not 0 < change < np.inf):
+                    raise ValueError("positive feedback_change_K needs feedback_step_s and shape_slices")
+                self.feedback_change = change
             self.turns = inertial.get("turns", False)
             if type(self.turns) is not bool:
                 raise ValueError("use boolean inertial turns")
@@ -180,9 +188,14 @@ class PulseHeat:
         return grid
 
     def feedback_cut(self, start, end, ledger):
-        """Bisect only intervals containing actual changes of optical path."""
+        """Refine on optical path switches and optional nodal temperature changes."""
         if self.feedback_step is None or end-start <= self.feedback_step:
             return False
+
+        if self.feedback_change is not None:
+            change = np.max(np.abs(ledger["temperature_K"]-self.previous))
+            if change > self.feedback_change:
+                return True
 
         def path(hit):
             bounce = hit.get("secondary", {})
@@ -258,7 +271,9 @@ class PulseHeat:
                     run, options = inertial_sweep, {}
                     if self.shape_slices:
                         run = predicted_sweep
-                        options = dict(previous=previous,mean_velocity=velocity,slices=self.shape_slices)
+                        options = dict(previous=previous, mean_velocity=velocity, slices=self.shape_slices)
+                        if self.feedback_change is not None:
+                            options["initial_K"] = self.previous
                     power, projections[name] = run(
                         t, dt, self.xyz, moved, temperature, self.stage, name, faces,
                         np.asarray(settings["directions"][name]), calc, settings["upstream_m"],

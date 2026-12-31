@@ -466,5 +466,12 @@ def _feedback(coupling, rows):
             substep_peak_K=float(temperatures[k,node]), continuous_peak_K=None,
             peak_K=float(temperatures[k, node]), peak_time_s=segment[k]["time_s"],
             peak_node_index=int(node), end_max_K=float(temperatures[-1].max())))
+        if coupling.feedback_change is not None:
+            changes = np.max(np.abs(np.diff(temperatures, axis=0)), axis=1)
+            intervals[-1].update(max_node_change_K=float(changes.max()),
+                                 over_limit_steps=np.flatnonzero(changes > coupling.feedback_change).tolist())
         first = i
-    return dict(feedback_step_s=coupling.feedback_step, intervals=intervals)
+    result = dict(feedback_step_s=coupling.feedback_step, intervals=intervals)
+    if coupling.feedback_change is not None:
+        result["feedback_change_K"] = coupling.feedback_change
+    return result

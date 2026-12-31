@@ -5890,3 +5890,49 @@ With yaw, set yaw_scans and check refinement for multiple crossings within
 a scan cell. Coverage ignores elastic displacement and normal separation.
 Only selected sites trigger extra cuts. Check friction work under spatial
 and temporal refinement.
+
+### Temperature during a sweep / 扫斑步内温度
+
+On a fresh workflow/blade_pulse assembly, keep the original retrace
+and use the following transient in place of the optical clock example.
+
+从新加载的 workflow/blade_pulse 装配输入开始，保留原有 retrace，
+用下列瞬态替换上文光路切换时钟示例，不另加挡片运动。
+
+~~~python
+pulse = job["vibration"]["transient"]
+pulse.update(times_s=[0,20e-6], loads=[[],[]])
+pulse["heat"].update(inertial=dict(crossings=True, shape_slices=2,
+    feedback_step_s=2.5e-6, feedback_change_K=5e-5))
+v = import_contact.solve(**job)["vibration"]
+print(v["optical_feedback"])
+~~~
+
+Positive feedback_change_K enables linear nodal temperature interpolation
+from the accepted start to the implicit trial end at each optical Gauss
+point. Inspect temperature_fraction alongside the frozen midpoint
+shape_fraction. If any nodal endpoint change exceeds the requested
+kelvin increment and the step exceeds feedback_step_s, discard the trial
+and solve both halves, including contact, dynamics and heat. Check
+max_node_change_K and over_limit_steps (zero-based within each drive
+interval) for increments remaining above the target. This is a refinement
+trigger. Small endpoint changes can hide interior extrema. Omit
+feedback_change_K to retain endpoint optical temperatures.
+
+给正温变目标后，按每个光学高斯点的时刻在已接受起温和试算末温间
+线性插值节点温度。温度插值比例与形变中点比例分列。任一节点温变
+超过目标且步长大于指定时限，就放弃试步，分两半各自重算接触、动力与热。
+每个驱动区间内报告最大节点温变及仍超目标的步号（从零开始）。
+该目标只触发加密，端点温变小仍可能漏掉内部极值。省略时沿用末温。
+
+Synthetic example above uses four accepted steps, input 13.171786 µJ,
+node sample maximum 323.479159 K. Only accepted increments enter the
+energy ledger. substep_peak_K covers accepted endpoints, including the
+initial node values. continuous_peak_K stays null. The separate analytic
+test_temperature_quadrature integrates a linear 300 to 310 K ramp,
+doubling absorbed power from 0.2 W over 2 s, to 0.6 J.
+
+上述合成例接受四步，输入 13.171786 微焦，节点采样峰 323.479159 K。
+能量账只累计接受步，采样峰含起点和接受步末节点，连续峰仍未知。
+独立解析对照为 2 秒内温度由 300 K 线性升至 310 K，吸收功率由
+0.2 W 线性加倍，累计 0.6 J。
