@@ -3501,3 +3501,28 @@ law applies to every scenario. No fitting of hyperparameters is implied.
 within_rad2 为各分量共同协方差。archive_only 仅重加权原始档案的风险
 及沉降判定，未将连续差异重新施加到门槛。合成解析输入和跨试件协方差
 见 tests/test_experiment_posterior.py。#94、#78 原误差保留，未作实测验证。
+
+### Propagate discrepancies through all windows / 全窗差异传播
+
+Add `paths` to the experiment job. Give a two-axis **delta** coefficient per
+window for each independent standard normal, matching any observation or
+target on that path. Set reference-window coefficients to zero. For example,
+with the synthetic two-experiment job in tests/test_experiment_posterior.py:
+
+```json
+{"count":20000,"seed":12,"series":[{"name":"new","experiment":"b","design":"A","dwell_s":1,"factors_rad":{"model":[[1,0]],"part2":[[1,0]]}}]}
+```
+
+Each replica uses one conditional Gaussian realization across all series.
+Scenario probabilities are integrated by weighted summation with common
+random numbers. Pairs are lower and upper probabilities under missing data.
+Inspect window_risk, any-window risk, joint any_failure and the CDF of the
+start of a contiguous passing suffix at window openings. mc_se estimates
+Monte Carlo standard error only. Check multiple seeds and counts, especially
+for rare events. Runtime scales with scenarios, replicas, windows and factors.
+
+在原任务加 paths，逐窗给相对基准的双轴差异系数，基准窗为零。同名因子
+跨试件和时窗共享，每次抽样都按观测条件化。各情景按后验加权。缺测时
+报告上下概率，空档中断沉降尾段，按各开窗时刻统计满足保持时长的尾段
+起点累计概率。限窗均值，未加入未来读出噪声。抽样标准误不含模型、网格
+和时间误差。合成例见上述测试。

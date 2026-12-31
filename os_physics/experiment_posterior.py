@@ -10,7 +10,85 @@ from . import project
 from .mount_posterior import _summary
 
 
-def predict(*, experiments, scenarios, observations, targets, noise_rad2, source):
+def _paths(paths, factors, selected, signatures, weights, shifts, gain, A, noise, rows):
+    """One conditional latent vector per replica shared across every archive."""
+    n, seed = paths["count"], paths["seed"]
+    if type(n)!=int or n<2 or type(seed)!=int or seed<0:
+        raise ValueError("give at least two replicas and a nonnegative integer seed")
+    rng = np.random.default_rng(seed)
+    # Conditional simulation by correcting independent prior and noise draws.
+    z = rng.standard_normal((n,len(factors)))
+    eps = rng.standard_normal((n,len(A))) @ np.linalg.cholesky(noise).T
+    z -= (z@A.T+eps)@gain.T
+
+    def estimate(replicas):
+        return dict(probability=replicas.mean(axis=0).tolist(),
+                    mc_se=(replicas.std(axis=0,ddof=1)/np.sqrt(n)).tolist())
+
+    union = np.zeros((len(weights),n,2),bool)
+    joint = np.zeros((n,2))
+    results = {}
+    for path in paths["series"]:
+        name,key,design = path["name"],path["experiment"],path["design"]
+        if not name or name in results:
+            raise ValueError("give unique path names")
+        limit,_,reference,schedule = signatures[key]
+        windows = np.asarray(schedule[design],float)
+        m = len(windows)
+        dwell = path["dwell_s"]
+        if (not m or windows.shape!=(m,2) or not np.isfinite(windows).all()
+                or np.any(windows[:,0]>=windows[:,1]) or np.any(windows[1:,0]<windows[:-1,1])
+                or not 0<=dwell<np.inf or not 0<=limit<np.inf):
+            raise ValueError("check ordered nonoverlapping windows, dwell and limit")
+        B = np.zeros((len(factors),m,2))
+        for k,v in path["factors_rad"].items():
+            if not k.strip() or np.shape(v)!=(m,2) or not np.isfinite(v).all():
+                raise ValueError("supply two finite coefficients per exposure")
+            B[factors.index(k)] = v
+        for r in rows:
+            if (r["experiment"],r["design"])==(key,design) and any(
+                    not np.array_equal(B[i,r["window"]],r.get("factors_rad",{}).get(k,[0,0]))
+                    for i,k in enumerate(factors)):
+                raise ValueError("match path and prediction factors")
+        if reference is not None and np.any(B[:,reference]):
+            raise ValueError("use delta factors zero at the reference")
+        risk = np.zeros((n,2))
+        cdf = np.zeros((n,m,2))
+        marginal = np.zeros_like(cdf)
+        for i,(row,w,shift) in enumerate(zip(selected[key],weights,shifts)):
+            gates = row["designs"][design]["exposures"]
+            vals = np.asarray([g.get("delta_rad",[0.,0.]) for g in gates],float)
+            if vals.shape!=(m,2) or not np.isfinite(vals).all():
+                raise ValueError("check archived drift vectors")
+            delta = vals+np.einsum("nf,ftc->ntc",z+shift,B)
+            known = np.array(["delta_rad" in g for g in gates])
+            failed = (np.linalg.norm(delta,axis=2)>limit)&known
+            bounds = np.stack((failed,failed|~known),axis=2)
+            marginal += w*bounds
+            any_bad = bounds.any(axis=1)
+            risk += w*any_bad
+            union[i] |= any_bad
+            # A passing contiguous suffix beginning at or before each deadline.
+            suffix = np.ones((n,2),bool)
+            settled = np.zeros_like(bounds)
+            for j in reversed(range(m)):
+                if j+1<m and windows[j,1]!=windows[j+1,0]:
+                    break
+                suffix &= ~bounds[:,j,::-1]
+                if windows[-1,1]-windows[j,0]>=dwell:
+                    settled[:,j] = suffix
+            cdf += w*np.logical_or.accumulate(settled,axis=1)
+        results[name] = dict(windows_s=windows.tolist(),limit_rad=limit,dwell_s=dwell,
+                             risk=estimate(risk),window_risk=estimate(marginal),
+                             settled_by_open_s=estimate(cdf))
+    if not results:
+        raise ValueError("select at least one path")
+    for w,events in zip(weights,union):
+        joint += w*events
+    return dict(count=n,seed=seed,series=results,any_failure=estimate(joint))
+
+
+def predict(*, experiments, scenarios, observations, targets, noise_rad2, source, paths=None):
     """Each named factor is one independent standard-normal latent variable."""
     if not isinstance(source,str) or not source.strip() or not observations or not targets or not experiments:
         raise ValueError("identify experiments, observations, targets and source")
@@ -22,6 +100,8 @@ def predict(*, experiments, scenarios, observations, targets, noise_rad2, source
         raise ValueError("duplicate scenario id")
     rows = observations+targets
     factors = sorted({k for r in rows for k in r.get("factors_rad",{})})
+    if paths is not None:
+        factors = sorted(set(factors).union(*(p["factors_rad"] for p in paths["series"])))
     B = np.zeros((2*len(rows),len(factors)))
     for j,r in enumerate(rows):
         if r["experiment"] not in experiments or type(r["window"])!=int or r["window"]<0:
@@ -49,6 +129,7 @@ def predict(*, experiments, scenarios, observations, targets, noise_rad2, source
     G = T@gain
     within = residual@residual.T+G@N@G.T
     scores,means,selected = [],[],{k:[] for k in experiments}
+    shifts = []
     signatures = {}
     windows = None
     for s,p in zip(scenarios,prior):
@@ -76,6 +157,7 @@ def predict(*, experiments, scenarios, observations, targets, noise_rad2, source
         if values.shape!=(len(rows),2) or not np.isfinite(values).all():
             raise ValueError("need complete predictions for selected gates")
         error = y.ravel()-values.ravel()[:d]
+        shifts.append(gain@error)
         z = np.linalg.solve(L,error)
         scores.append(np.log(p)-.5*(z@z))
         means.append(values.ravel()[d:]+G@error)
@@ -85,12 +167,15 @@ def predict(*, experiments, scenarios, observations, targets, noise_rad2, source
     mean = weights@means
     centered = means-mean
     covariance = within+centered.T@(weights[:,None]*centered)
-    return dict(source=source,probabilities=dict(zip(ids,weights.tolist())),
+    result = dict(source=source,probabilities=dict(zip(ids,weights.tolist())),
                 target_mean_rad=mean.reshape(-1,2).tolist(),target_covariance_rad2=covariance.tolist(),
                 component_means_rad=np.asarray(means).reshape(len(ids),-1,2).tolist(),
                 within_rad2=within.tolist(),
                 archive_only={k:_summary(draws,weights,list(draws[0]["designs"]))
                               for k,draws in selected.items()})
+    if paths is not None:
+        result["paths"] = _paths(paths,factors,selected,signatures,weights,shifts,gain,A,N,rows)
+    return result
 
 
 if __name__=="__main__":
