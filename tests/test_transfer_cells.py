@@ -157,3 +157,26 @@ class Projection(unittest.TestCase):
                 run("q", "cells", "/bad")
             with self.assertRaises(FileNotFoundError):
                 field_store.catalog(root+"/badq")
+
+    def test_disk_nodal(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store, volume_map
+        with TemporaryDirectory() as root:
+            for name, mesh in [("/s", self.mesh), ("/d", self.split)]:
+                fields = dict(x=dict(path="nodes_m", unit="m", dtype="float64"),
+                              t=dict(path="tetrahedra", unit="index", dtype="int64"),
+                              q=dict(path="q", unit="W/m3", dtype="float64"))
+                field_store.write(root+name, dict(mesh, q=np.array(mesh["nodes_m"])[:, :2]*12),
+                                  fields, frame="lab", source=name, revision="local")
+            for steps in (0, 72):
+                dest = root+str(steps)
+                report = volume_map.transfer(root+"/s", root+"/d", dest, field="q",
+                    location="nodes", provenance="test", revision="local", block_rows=1,
+                    nodal_steps=steps)
+                np.testing.assert_allclose(report["projected_integral"], [.5,.5])
+                q = field_store.array(dest, "nodal")
+                if steps:
+                    np.testing.assert_allclose(q, np.array(self.split["nodes_m"])[:, :2]*12,
+                                               atol=3e-12)
+                else:
+                    self.assertGreater(q.min(), 0.)

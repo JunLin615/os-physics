@@ -629,3 +629,17 @@ The same mesh validity and P0 coverage limits apply as above.
 单元宜按空间邻近排列，无序时可退化为所有块两两扫描。
 沿用上述网格和覆盖限制。test_disk_cross_cut 用两种剖分交叉映射，
 每块一单元，双分量积分为 5/12、1/12，源未全覆盖计数另报。
+
+Add `nodal_steps=0` for a lumped P1 field named nodal alongside mean.
+It divides exact overlap shape loads by nodal volumes and smooths gradients.
+Positive steps apply that many matrix-free consistent mass corrections.
+Each sweep contracts the lumped-norm error by at most 2/3 in exact arithmetic
+but may introduce negative values. Inspect last_max_change per component
+and projected_integral. All target nodes must be used. Scratch arrays
+require one nodal volume and up to three nodal vectors per node on disk.
+
+设 nodal_steps=0 另写集中质量节点场 nodal，按节点体积分配交叠载荷，
+保总量但会平滑梯度。正整数给出一致质量迭代遍数，每遍重读目标网格，
+不组装全局质量矩阵。精确算术下集中质量范数误差每遍至多余 2/3，
+可能出现负值。须使用所有目标节点，查末遍最大改变量与积分。
+test_disk_nodal 的两分量线性场经 72 遍复现，集中与一致结果积分各为 0.5。
