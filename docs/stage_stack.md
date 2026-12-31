@@ -445,3 +445,36 @@ as contact events. No spatial gradients or mechanical feedback.
 热浴不变。合成双浴 280、320 K 各 5 W/K，热容 0.01 J/K，初温 310 K，
 中途重启后 2 毫秒温度按解析式为 300 + 10 exp(−2) K。步长须兼顾热时间
 常数和接触事件，不含空间梯度和受力反馈。
+
+### Coupled axial brakes / 多点轴向制动
+
+~~~python
+from os_physics import examples, solve
+job = examples.load("stage_motion")
+job["motion"]["brakes"] = {
+    side: dict(stage="X", point_m=[0, y, .015], static_N=1.25, kinetic_N=.5)
+    for side, y in (("left", -.048), ("right", .048))}
+out = solve(job)["motion"]
+print(out["events"], out["samples"][-1]["brakes"])
+~~~
+
+Use named brakes instead of the single brake field. They can span several
+stages. Axial Jacobian rows A must be linearly independent. At rest the
+solver imposes zero material acceleration simultaneously via A M⁻¹ Aᵀ.
+Overloads release in descending required/static force ratio, recalculated
+after each release. This is a deterministic choice for competing limits.
+During slip, hold_required_N assumes the other locks stay engaged and
+the other moving brakes maintain kinetic drag. Events name the brake.
+Check step refinement for multiple zero crossings within a step.
+In synthetic test_coupled_brakes a 10 MN/m drive under travel t² m loads
+each side to 0.8 N at 0.4 ms. Both release at 0.5 ms and share heat equally.
+Reducing one limit to 0.5 N with the other at 100 N gives first release
+at 0.316228 ms and yaw about the remaining lock. No hardware data.
+
+用 motion.brakes 代替单个 brake，可跨级。轴向雅可比各行须线性无关，
+以 A M⁻¹ Aᵀ 联立约束静止制动点的材料加速度为零。多个点同时超限时按
+所需力与静限值之比从大到小依次释放并重算。滑动时 hold_required_N
+假定其他静锁保持、其他滑动点保持动摩擦。事件给出制动器名。一次步进
+可能遗漏多次过零，须细化步长复核。合成对照中 10 MN/m 导轨行程为
+t² m（t 取秒），0.4 ms 两侧各承载 0.8 N，0.5 ms 同时起滑，等分热量。
+改成两侧限值 0.5、100 N 后，0.316228 ms 单侧起滑，绕另一侧偏航。无实测。

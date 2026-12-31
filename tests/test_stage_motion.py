@@ -256,3 +256,50 @@ class StageMotion(unittest.TestCase):
         self.assertGreater(row["bath_out_J"]["base"], 0.)
         self.assertGreater(row["stored_J"], 0.)
         self.assertAlmostEqual(row["brake"]["loss_J"], row["stored_J"]+row["bath_out_J"]["base"], 13)
+
+    def test_coupled_brakes(self):
+        job = self.brake_job()
+        motion = job["motion"]
+        motion.pop("brake")
+        motion.update(brakes={key: dict(stage="X", point_m=[0, y, .015],
+                                        static_N=1.25, kinetic_N=.5)
+                              for key, y in (("right", .048), ("left", -.048))},
+                      thermal=dict(initial_K=300., capacity_J_K=.01,
+                                   baths=dict(base=dict(temperature_K=300., conductance_W_K=10.))))
+        result = solve(job)["motion"]
+        held, released = result["samples"][1:]
+        self.assertEqual({e["brake"] for e in result["events"]}, {"left", "right"})
+        for event in result["events"]:
+            self.assertEqual(event["event"], "breakaway")
+            self.assertAlmostEqual(event["time_s"], .0005, places=12)
+        for brake in held["brakes"].values():
+            self.assertTrue(brake["sticking"])
+            self.assertAlmostEqual(brake["force_N"], -.8)
+        for brake in released["brakes"].values():
+            self.assertEqual(brake["force_N"], -.5)
+            self.assertAlmostEqual(brake["loss_J"], released["loss_J"]/2, places=13)
+        self.assertAlmostEqual(released["loss_J"], 1e-6+released["pose_m_rad"][0][0], places=13)
+        self.assertLess(abs(released["thermal_imbalance_J"]), 1e-12)
+        self.assertLess(abs(result["imbalance_J"]), 1e-12)
+        motion.update(restart=json.loads(json.dumps(result["restart"], sort_keys=True)),
+                      times_s=[.001, .0012], velocity_m_s=[[.002], [.002]])
+        job["travel_m"] = [[1e-6], [1.4e-6]]
+        self.assertEqual(released, solve(job)["motion"]["samples"][0])
+        motion["brakes"]["right"]["point_m"][1] = -.048
+        with self.assertRaisesRegex(ValueError, "independent axial"):
+            solve(job)
+
+    def test_one_brake_holds(self):
+        job = self.brake_job()
+        motion = job["motion"]
+        motion.pop("brake")
+        motion["brakes"] = {key: dict(stage="X", point_m=[0, y, .015],
+                                      static_N=f, kinetic_N=.1)
+                            for key, y, f in (("right", .048, .5), ("left", -.048, 100.))}
+        result = solve(job)["motion"]
+        self.assertEqual([e["brake"] for e in result["events"]], ["right"])
+        self.assertAlmostEqual(result["events"][0]["time_s"], np.sqrt(1e-7), places=12)
+        row = result["samples"][-1]
+        self.assertAlmostEqual(row["brakes"]["left"]["slip_m_s"], 0., places=13)
+        self.assertGreater(row["brakes"]["right"]["loss_J"], 0.)
+        self.assertLess(abs(result["imbalance_J"]), 1e-12)
