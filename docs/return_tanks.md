@@ -440,3 +440,67 @@ density, negligible surface speed and no gas heat or entrainment.
 为箱顶以下气体体积，vent_in_m3 为本步通气补入量，独立于抽吸缺液 air_m3。
 沿用固定取液口限制，不同时补液或溢流。水力密度恒定，忽略液面速度、
 气体换热与夹气输运。
+
+## Sealed receiver with a moving liquid level / 密闭变液位容器
+
+```python
+from os_physics import sealed_tank
+case = sealed_tank.example()
+for row in sealed_tank.solve(**case)["steps"]:
+    print(row["level_m"], row["gas_Pa"], row["flow_m3_s"], row["imbalance_J"])
+closed = sealed_tank.solve(**dict(case, lines=[]))
+```
+
+This independent model uses **absolute pressures** everywhere. Set the rigid
+roof height and initial liquid depth above the same bottom datum. The ideal
+gas inventory nR equals initial pressure times headspace divided by initial
+gas temperature. Its constant heat capacity is nR/(gamma−1). Give the liquid
+a constant density and volumetric heat capacity. Liquid, gas and wall each
+have one temperature. Give constant pair conductances in W/K. The wall
+exchanges heat with a bath. bath_K, signed wall_power_W and each line's
+reservoir pressure_Pa and temperature_K are scalar or per interval.
+
+Supply zero or more lines at the bottom datum, with positive linear
+resistance R, optional quadratic drag D and inertance I. Positive q enters
+the receiver. The coupled solve at each endpoint satisfies
+
+```text
+p_reservoir − p_bottom = R q + D |q| q + I (q − q_old)/dt
+V_liquid = V_old + dt sum(q)
+p_bottom = nR T_gas / V_gas + density gravity level
+```
+
+Each pressure trial first compresses or expands the gas adiabatically,
+multiplying T by (old gas volume / new gas volume)^(gamma−1). Its energy
+change is gas_work_in_J. Then at fixed volume solve all three temperatures
+by backward Euler with upwind enthalpy. The liquid leaves at its new mixed
+temperature. Incoming temperature is the specified reservoir value.
+Check pressure_error_Pa and imbalance_J separately. The latter subtracts
+gas work, advected sensible heat and net wall input from total storage.
+The liquid temperature reference for storage and transport is 0 K.
+Hydraulic dissipation, kinetic and gravitational energies are outside
+this thermal balance. No entrained gas, phase change, liquid dilation,
+emptying event or wall compliance. A failed bracket or dry step requires
+inspection. This model assumes a single operating point.
+
+In the synthetic example the level rises from 100 to 107.491 mm after
+1 s at 110685.38 Pa gas pressure. Flow reverses in the next second.
+The time split has real error even with small balance residuals. In
+tests/test_sealed_tank.py the first second with line inertia removed gives
+310.429565 K by independent continuous integration. Absolute gas temperature
+errors for 8, 16, 32 and 64 steps are 0.5045, 0.2589, 0.1312 and 0.0660 K.
+
+独立模型统一用**绝对压强**。箱底为基准，给刚性箱顶高度和初始液深。
+理想气体封闭，nR 为初始气压乘气腔体积除以初始气温，定容热容为
+nR/(gamma−1)。液体密度和体积热容恒定，气、液、壁各自均温，
+两两之间给定常热导。浴温、壁面有符号加热功率、各液路外端压强和温度
+可给常数或逐段值。空列表表示封闭液路，液位不变。多支路以流入为正，
+按上式联立求解阻力、惯性、静压和气压。
+
+每个试算先按气体绝热关系计算变容功，再按新体积后向欧拉联立换热。
+流出按步末混合液温，流入按外端温度。储热之和扣除气体受功、净输运
+显热及壁面净输入即热账差，液体储热和输运以 0 K 为基准。另查压差残余。
+不计水力耗散回热、动能与重力势能，未解夹气、相变、液体热膨胀、
+排空事件和壁面柔度。假设单一工作点。合成首秒气压 110685.38 Pa，
+液面升至 107.491 mm，次秒反流。去惯性后与连续积分独立核对，
+首秒 8 步至 64 步气温绝对差从 0.5045 K 降至 0.0660 K，须检查时间步。
