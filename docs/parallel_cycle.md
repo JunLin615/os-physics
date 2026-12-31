@@ -295,3 +295,68 @@ overturn_m3 为单向累计交换量（本步）。层温差按两层体积倒�
 
 Synthetic fixed-volume inversion / 合成定容倒置例：16 K × exp(−1.6 t/s),
 12.3421 µJ released in 0.6 s / 0.6 秒释放 12.3421 微焦，独立核对两层质心。
+
+## Opposing flows and two gas cushions / 支间反流与双端气垫
+
+```sh
+# Installed package and tests path as above / 安装后按上文设置测试路径
+python -c 'from test_manifold_cushions import cushions; import json; print(json.dumps(cushions()))' > cushions.json
+python -m os_physics.parallel_cycle cushions.json > result.json
+python -m unittest test_manifold_cushions
+```
+
+For a sealed accumulator jacket, supply manifold.cushions, omit gas_bypass
+and vents, and keep both tank outlets submerged. A central partition divides
+the jacket into equal volumes. Each end contains a liquid column from its
+own header and an independent gas cushion against the partition. Such a
+jacket can charge or discharge at either end and has no through flow. Include
+ordinary full lines for through cooling. This replaces the float and check
+valves only on equipment with these separate chambers. For a jacket that
+drains on exposure and spills on refill use the earlier float model.
+
+密封蓄液夹套用 manifold.cushions，省略 gas_bypass 和 vents，两箱吸口
+均须淹没。中隔板等容分成两半，各自从集管到隔板依次为液柱、独立气垫。
+两端可各自进出液，隔板不通液，可混接满管支路贯流冷却。仅此分腔设备
+可替换前述浮阀和止回约束。露口排空与回灌溢流仍用原浮阀模型。
+
+* plenum has positive volume_m3, gas_Pa (absolute) and gas_K. Two nonnegative
+  tank_conductance_J_K_s_Pa connect the tank gases to this finite plenum.
+  In ends give one entry per jacket, null for full, otherwise a pair in tank
+  order. Each end specifies positive liquid_m3 below half capacity, gas_Pa,
+  gas_K and conductance_J_K_s_Pa to the same plenum. Use the previous linear
+  gas throttling law. station_K initializes the liquid where present.
+* plenum 给正容积 volume_m3、绝压 gas_Pa 与气温 gas_K。两项非负
+  tank_conductance_J_K_s_Pa 将箱气接至有限共腔。ends 按夹套排列，
+  满管给 null，分腔按箱序给两端正值 liquid_m3（小于半容量）、gas_Pa、
+  gas_K 和至共腔的 conductance_J_K_s_Pa。沿用上文线性节流，初液温按 station_K。
+* Each header takes half header_Pa_s_m3 on its own net flow. Each half
+  jacket takes half the branch resistance. Solve for all signed flows together.
+  Resistance and layer density are frozen per stroke. Gas arrays list tanks,
+  then split ends in branch order, then the plenum. Signed enthalpy imports
+  omit the plenum whose import is minus the sum. Branch share is null.
+  An observed sign change splits the stroke. seal ends integration when a
+  liquid column empties or a pickup emerges. Check complete and gas_network.event.
+* 每侧集管以本侧净流量计一半总管阻力，每半支取原支阻力一半。各流量
+  联立带符号求解，每步冻结阻力与层密度。气态数组依次为两箱、分腔各端、
+  共腔，净输入焓省略共腔（其值为负和）。支路 share 为空。检测换向则分步，
+  液柱排空或吸口露出则以 seal 停算，查 complete 和 gas_network.event。
+* Separate withdrawal and return paths communicate through the tank.
+  Withdraw withdrawn_m3 from below before adding returned_m3 on top and
+  mixing. Use finite overturn or conduction, no instantaneous adjustment.
+  At jacket elevation zero, potential_change_J integrates density times g
+  times layer centroid height over the actual tank volumes. advection_heat_J
+  restores the difference between released potential and hydraulic work
+  after accounting for mixing heat, including the density change of this
+  uniform correction. system_error_J includes potential and rejected losses.
+* 独立抽回液通道经箱体连通。先从底层取 withdrawn_m3，再在上层加入
+  returned_m3，随后有限翻层或导热，不用瞬时调整。夹套高度为零，
+  potential_change_J 按实际层容积、密度、重力和质心高度算势能变化。
+  advection_heat_J 在扣除已有混合热后将释放势能与静压功之差均匀回热，
+  含修正引起的密度变化。system_error_J 包括势能及外排损耗。
+
+Synthetic first reversal / 合成首次换向 6.145 ms. Left volumes / 左端流入量
+−11.063, +9.434 µL. Plenum / 共腔 100823.553 Pa. Check max_step_s and
+separate discretization sensitivity. A crossing pair inside a gas solver
+step can escape detection. No gas entrainment, liquid inertia, direct jet
+short circuit or water hammer. 需检查步长与离散敏感性，同一气体内步两次
+过零可能漏检。未解卷气、液体惯性、射流短接与水锤。
