@@ -4507,3 +4507,45 @@ dashpot_loss_J 按输入顺序逐步及累计给出。heat_fractions 默认均�
 耗散 46.994 µJ，回热 32.896 µJ。第二件耗散 3.223 µJ 全回热。
 含外热、摩擦和质量阻尼后储热 57.524 µJ。测试另将斜向元件替换为按
 面速度重建的等效载荷，逐步复核位移及接触状态。
+
+### Local harmonic damping and moving supports / 频域局部阻尼与运动支点
+
+```sh
+os-physics --run-example analysis/mount_harmonic --fields vibration/harmonic/responses/1/branch,vibration/harmonic/responses/1/dashpot_loss_W,vibration/harmonic/responses/1/mean_power_W
+```
+
+In vibration.harmonic, use stage-format moves and moves_imag for real
+and imaginary translations on fixed axes relative to the common base.
+Likewise loads_imag adds a quadrature component to loads. Use peak
+phasors, exp(+iωt), the same for every frequency. DC needs real inputs.
+Specify dashpots here separately from transient. Use the same faces,
+unit axes and coefficients as in the transient, without heat return.
+The full modal system retains off-diagonal damping, including the effect
+of prescribed motion on the free equations. With local dampers the dense
+complex solve costs O(n³) per positive frequency for n free DOFs.
+At a pole without mass damping, the dampers must span the resonant
+subspace (rank tolerance 1e−12 times the full modal trace Frobenius norm).
+
+With these options mean_power_W balances signed mean work rates from
+loads, equivalent base inertia and support reactions against mass and
+local damping losses, all in the common base frame. Internal pair forces
+cancel in the net force. Read dashpot_speed and dashpot_force_on_a
+along the axis in input order. Each dashpot_loss_W equals c|v|²/2.
+At 5000 Hz the synthetic supports move 10 nm in quadrature, so the first
+10 N s/m damper loses 0.987 µW. The second between free faces loses
+1.024 µW. Check branch before interpreting these trial results.
+
+vibration.harmonic 的 moves 和 moves_imag 沿用静载格式，给出相对共同
+基座的约束轴平移实虚部。loads_imag 补充面力虚部。各频率共用峰值
+相量，按 exp(+iωt) 读，直流只接受实数。此处另设 dashpots，面、轴和
+系数与瞬态同义，不回热。全模态保留非对角阻尼和运动支点对自由方程
+的作用。局部阻尼每个正频率做稠密复数求解，n 个自由度代价 O(n³)。
+无质量阻尼且遇共振时，各阻尼器须覆盖共振子空间，判秩容差为全部
+模态在阻尼器上投影矩阵 Frobenius 范数的 1e−12 倍。
+
+上述选项下，mean_power_W 在共同基座系中核对面力、基座等效惯性力和
+支点反力的有符号平均功率与质量阻尼及局部耗散。内力成对抵消。
+dashpot_speed 与 dashpot_force_on_a 按输入顺序沿轴取值。每个
+dashpot_loss_W 为 c|v|²/2。合成例 5000 Hz 两支点振幅各 10 nm，
+相差四分之一周期，首个 10 N s/m 阻尼器耗散 0.987 µW，自由面间的
+第二个耗散 1.024 µW。先检查 branch 判定该分支是否可用。
