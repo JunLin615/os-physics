@@ -72,7 +72,7 @@ def evaluate(case, patches, *, sources, baths, order=1, **options):
 
 
 def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fraction,
-              barrel=None, sleeve=None, flange=None):
+              barrel=None, sleeve=None, flange=None, *, remesh_from=None):
     """P1 or P2 lens in a separate elastic guide, moving rear seat and bath."""
     from . import solve
 
@@ -135,7 +135,16 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         heat["fluxes"] = fluxes
         params["relaxation"] = 1.
     resolved = dict(kind="surface_contact", **params, metadata=dict(sources=sources))
-    return resolved, solve(resolved)
+    ledger = None
+    if remesh_from is not None:
+        from .quadratic_remesh import transfer
+        ledger = transfer(remesh_from["case"], remesh_from["contact"], resolved)
+        resolved = ledger.pop("case")
+        # Previous steps run on local clocks. Keep the resolved contact case
+        # replayable on its own while reporting elapsed time across rebuilds.
+        offset = remesh_from.get("remesh", {}).get("offset_s", 0.)
+        ledger["offset_s"] = offset + ledger["previous_end_s"]
+    return resolved, solve(resolved), ledger
 
 
 def _sleeve(params, rim, *, contact, moves_m, friction_fraction, rotation_rad=None, shell=None):

@@ -158,8 +158,7 @@ class QuadraticContact(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from os_physics import quadratic_remesh, field_store
         job = examples.load("lens_seat")
-        job.pop("refraction")
-        job.pop("stress_optic")
+        job["refraction"]["quadratic"] = True
         job["shape"] = [2,6,1]
         job["curvature_per_m"][0] = 0.
         job["order"] = job["thermal"]["order"] = 2
@@ -177,6 +176,19 @@ class QuadraticContact(unittest.TestCase):
             self.assertAlmostEqual(body["before_J"],body["after_J"],12)
         after = solve(r["case"])
         self.assertIn("pairs",after["contact_transfer"])
+        continued = solve(dict(job, remesh_from=old))
+        self.assertEqual(continued["contact"], after)
+        self.assertEqual(continued["remesh"]["materials"], r["materials"])
+        self.assertEqual(continued["optical_history"][0]["elapsed_s"], 2.)
+        trace = continued["refraction"]["displaced"][0]["path"]
+        self.assertEqual(trace["temperature"], "quadratic_heat")
+        self.assertNotEqual(trace["optical_path_m"],
+                            new["refraction"]["displaced"][0]["path"]["optical_path_m"])
+        job["thermal"]["times_s"] = [0,.25,1.]
+        job["seat"]["moves_m"] *= 2
+        final = solve(dict(job, remesh_from=continued))
+        self.assertEqual([row["elapsed_s"] for row in final["optical_history"]], [2.25, 3.])
+        self.assertEqual(final["optical_history"][-1]["stress_optic"], final["stress_optic"])
         prior = sum(old["contact"]["history"][0]["slip_work_J"])
         self.assertGreater(prior,0)
         row = after["history"][0]
