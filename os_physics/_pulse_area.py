@@ -256,3 +256,83 @@ def chord_candidates(patches, start, end, fraction):
                 candidates.append(dict(pair=[i,j,k], window=[float(lo),float(hi)],
                                        travel_m=float(travel), altitude_m=float(altitude)))
     return candidates, float(limit)
+
+
+def _positive_windows(p, control, q):
+    """Intervals with nonnegative quadratic Bernstein support, including touches."""
+    # Rescale before squaring. For nearly linear motion avoid subtracting
+    # similar roots by recovering the smaller root from the product.
+    scale = max(abs(p), abs(control), abs(q))
+    if scale == 0. or min(p, control, q) >= 0.:
+        return [(0., 1.)]
+    if max(p, control, q) < 0.:
+        return []
+    p, control, q = p/scale, control/scale, q/scale
+    a, b = p-2*control+q, control-p
+    disc = control*control-p*q
+    if not a:
+        root = -.5*p/b
+        return [(0., root)] if p >= 0. and q < 0. else [(root, 1.)]
+    if disc == 0. and a > 0.:
+        return [(0., 1.)]
+    if disc < 0.:
+        return [(0., 1.)] if a > 0. else []
+    v = -b-np.copysign(np.sqrt(disc), b)
+    lo, hi = sorted((v/a, p/v)) if v else (0., 0.)
+    spans = [(lo, hi)] if a < 0. else [(0., lo), (hi, 1.)]
+    return [(max(0., x), min(1., y)) for x,y in spans if y >= 0. and x <= 1.]
+
+
+def curve_candidates(patches, start, end, endpoint_step, fraction, resolution):
+    """Projected quadratic bounds matching both endpoint velocities of a midpoint step."""
+    control = end-.5*endpoint_step
+    candidates, limit = [], 1.
+    for i, patch in enumerate(patches):
+        for j, left in enumerate(patch["faces"]):
+            for k, right in enumerate(patch["other"]):
+                a, b = start[left], start[right]
+                na, nb = _normal(a), _normal(b)
+                n = _unit(na+nb if na @ nb >= 0 else na-nb)
+                edges = [np.roll(face, -1, axis=0)-face for face in (a,b)]
+                axes = np.cross(n, np.vstack(edges))
+                delta = np.array([(x[left,None]-x[right]).reshape(-1,3)
+                                  for x in (start, control, end)])
+                # Nonnegative Bernstein weights let us move the maximum
+                # over vertex pairs inside the sum for an upper bound.
+                spans = [(0., 1.)]
+                for axis in np.vstack((axes,-axes)):
+                    support = (delta @ axis).max(axis=1)
+                    windows = _positive_windows(*support)
+                    spans = [(max(x,u), min(y,v)) for x,y in spans for u,v in windows
+                             if max(x,u) <= min(y,v)]
+                    if not spans:
+                        break
+                if not spans:
+                    continue
+                altitude = min(np.linalg.norm(np.cross(e[0],e[1]))/
+                               np.linalg.norm(e,axis=1).max() for e in edges)
+                speed = 2*np.linalg.norm(np.diff(delta,axis=0),axis=2).max()
+                # Split at closest approach to zero relative centroid
+                # speed, so retracing the same displacement cannot
+                # cancel both halves of a resolved friction excursion.
+                initial, final = np.diff(delta.mean(axis=1),axis=0)
+                change = final-initial
+                turn = -(initial @ change)/(change @ change) if change.any() else -1.
+                for lo,hi in spans:
+                    candidates.append(dict(pair=[i,j,k], window=[float(lo),float(hi)],
+                                           speed_bound_m=float(speed), altitude_m=float(altitude)))
+                    if hi <= lo:
+                        continue
+                    if lo < turn < hi and resolution < turn < 1.-resolution:
+                        candidates[-1]["turn"] = float(turn)
+                        limit = min(limit,turn)
+                    if speed > fraction*altitude:
+                        limit = min(limit,max(.95*lo,fraction*altitude/speed))
+                    if 0. < lo and hi < 1.:
+                        # Even a tiny corner crossing can be shorter than
+                        # the altitude limit. Try an interior witness.
+                        limit = min(limit,.5*(lo+hi))
+                if len(spans) > 1 and spans[0][1] < spans[1][0]:
+                    # Already loaded, then separate and reload.
+                    limit = min(limit,.5*(spans[0][1]+spans[1][0]))
+    return candidates, float(limit)

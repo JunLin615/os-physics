@@ -649,3 +649,42 @@ pivot_m. Separated faces with shear can carry a net couple.
 分离表面的切力可有净力偶。合成算例 40 ms 内约 1、11 ms 进出，
 原规则漏检。比例 .5/.25/.125/.0625 滑功约 3.9155/4.0006/3.9880/3.9875 J，
 恒速几何参照 4 J，最细例机械残差约 −12.27 µJ。保留 #2683 原结果。
+
+### Reverse during a sweep / 步内转向与擦边
+
+```python
+from test_pulse_swept import turning, corner
+from os_physics import event_pulse
+for job in (turning(), corner()):
+    job["segments"][0].update(sweep_fraction=1., sweep_curve="quadratic")
+    r = event_pulse.solve(**job)["steps"][0]
+    print(r["events"], r["slip_J"], r["mechanical_residual_J"])
+```
+
+Opt in per command alongside sweep_fraction. A quadratic Bézier trial
+through both positions uses end position minus half the step times end
+velocity as control. The midpoint update also matches the projected
+initial velocity. On each fixed entry separating axis, the maximum
+projected vertex difference at each control bounds the support polynomial
+from above. Intersect its nonnegative windows, including disconnected
+intervals. In sweep_trials the speed_bound_m is per unit trial fraction,
+and turn marks a resolved minimum of relative centroid speed. Try interior
+overlap or separation windows, shorten at turns and re-solve before
+accepting any history. A point touch alone has no integrated area.
+
+Bounds concern that interpolant and fixed projection. A shorter nonlinear
+solve can move a root, and face rotation, local deformation and multiple
+changes may still hide encounters. Compare slip and heat separately from
+event timing. The 25 m/s synthetic turnaround at 20 ms produced 0.3544,
+0.3701, 0.4073 and 0.4100 mJ at fractions 1, 1/4, 1/16 and 1/64.
+The finest mechanical residual was −0.959 nJ. See #2683.
+
+在 sweep_fraction 旁启用二次轨迹。控制点为终点减去半步末速位移，
+与中点算法的投影初速一致。用各控制点的顶点差最大投影构造支撑上界，
+求各初始分离轴非负区间的交，保留多段候选。在短暂重叠或分离窗内试算，
+相对形心速率极小时拆步，重算后再接受。零时长相切本身没有面积时积。
+speed_bound_m 按单位试步比例计，turn 为可分辨的速率极小点。
+限固定投影插值，转面、局部变形和多次变化仍可能漏检。合成转向在
+11.056、28.945 ms 左右进出，窄角擦边在 11.617、13.384 ms 左右进出，
+原弦线规则在相同比例 1 均漏检。事件已检出不保证滑功收敛，
+转向四档滑功仍有上列偏差，保留 #2683。
