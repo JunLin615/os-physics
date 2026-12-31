@@ -410,3 +410,53 @@ peak 303.75 K and reaction 0.16 N under 10 kPa. Width changes of
 合成试验端面 16 mm²、加热 1 W、热导率 100 W/(m K)、底面 300 K，
 峰温 303.75 K，10 kPa 下反力 0.16 N。宽度变化 ±1 mm 检出每端
 4 mm² 缺失或多余，不交付绑定。
+
+### Review rotated roles and run named cases / 旋转后复核角色并成批求解
+
+For the same 4 → 6 mm bar, turn the rebuilt local Z axis towards
+world X and translate its base by 10 mm. Give each reference role a
+proper rotation (row axes, identity by default) and a translation in
+the placed frame, so `x_new = x_old @ axes + translation_m[role]`.
+For rotation around c add `c - c @ axes` to the translation.
+Placement positions the rebuilt STEP independently. Pressure follows
+the new inward normal. Traction, gravity, fixed axes, expected patch
+checks and windows remain in the target frame.
+
+同一根加长杆将局部 Z 转向全局 X，底部平移 10 mm。重建件用 placement
+定位。旧件各面组在定位后坐标系内先按行轴矩阵旋转（默认不转），再平移。
+绕 c 转时平移量加上 `c - c @ axes`。压力随内法线，牵引、重力、约束轴、
+几何检查与窗口均沿目标坐标系解释。
+
+~~~python
+from os_physics import cad_rebuild
+
+axes = [[0, 0, -1], [0, 1, 0], [1, 0, 0]]
+base = dict(source="synthetic", material=dict(E_Pa=1e10, nu=.25, alpha_per_K=1e-5),
+            fixed_axes=dict(clamp=[0, 1, 2]), fixed_K=dict(clamp=300), reference_K=300,
+            conductivity_W_mK=100, datum="clamp", observe=["port"])
+jobs = dict(warm=dict(base, power_W=dict(port=1), pressure_Pa=dict(port=1e4)),
+            hot=dict(base, power_W=dict(port=2), traction_Pa=dict(port=[0, 0, 1e4])))
+packet = cad_rebuild.review(reference, "long.step", jobs,
+    placement=dict(local_frame="stock", axes=axes, origin_m=[.01, 0, 0]),
+    rotation_axes=dict(clamp=axes, port=axes),
+    translation_m=dict(clamp=[.01, 0, 0], port=[.012, 0, 0]))
+print(packet["audit"], packet["sha256"])
+for name, entry in packet.get("cases", {}).items():
+    print(name, entry["job"], entry["surface_force_N"], entry["windows"])
+# After review, supply the separately recorded digest.
+results = cad_rebuild.batch("long.step", packet, approved_sha256=approved_digest)
+~~~
+
+Review each job with its role coverage, surface forces (excluding
+gravity), window powers and transient schedules. Keep the approved
+SHA-256 separately. This checks consistency only. A rejected role
+yields no digest. Invalid load bindings raise before solving. The
+JSON packet includes full mesh cases, so use modest batches. Each
+case returns `output` as in cad.solve or an `error` for model failures.
+Synthetic steady peaks are 303.75 and 307.5 K. Reactions are 0.16 N
+along +X and −Z respectively.
+
+逐项复核覆盖、面力（不含重力）、窗口功率和时序，单独记录审核通过的
+SHA-256，仅用于一致性检查。角色未通过则无摘要，错绑载荷在求解前报错。
+JSON 包含每项完整网格，适合小批次。逐项查看 output 或模型失败的 error。
+合成稳态峰温分别为 303.75 和 307.5 K，反力均为 0.16 N，沿 +X、−Z。

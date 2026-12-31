@@ -289,14 +289,26 @@ def solve(step, *, geometry, source, material, fixed_axes, fixed_K, reference_K,
           pressure_Pa=None, traction_Pa=None, gravity_m_s2=(0, 0, 0),
           transient=None, binding=None, windows=None):
     """Apply CAD group loads and local heaters and return physical P1 face motion."""
-    groups = geometry["groups"]
+    if geometry.get("region", "body") != "body":
+        raise ValueError("use body for single-solid solves")
+    prepared = prepare(step, **geometry)
+    resolved = _resolve(prepared, source=source, material=material, fixed_axes=fixed_axes,
+                        fixed_K=fixed_K, reference_K=reference_K, conductivity_W_mK=conductivity_W_mK,
+                        datum=datum, observe=observe, power_W=power_W, baths=baths,
+                        pressure_Pa=pressure_Pa, traction_Pa=traction_Pa, gravity_m_s2=gravity_m_s2,
+                        transient=transient, binding=binding, windows=windows)
+    return _finish(**resolved)
+
+
+def _resolve(prepared, *, source, material, fixed_axes, fixed_K, reference_K,
+             conductivity_W_mK, datum, observe, power_W=None, baths=None,
+             pressure_Pa=None, traction_Pa=None, gravity_m_s2=(0, 0, 0),
+             transient=None, binding=None, windows=None):
+    groups = prepared["audit"]["groups"]
     used = (set(fixed_axes) | set(fixed_K) | set(power_W or {}) | set(baths or {})
             | set(pressure_Pa or {}) | set(traction_Pa or {}) | {datum} | set(observe))
     if not isinstance(observe, list) or not observe or used-set(groups):
         raise ValueError("list observations and bind every used group to CAD signatures")
-    if geometry.get("region", "body") != "body":
-        raise ValueError("use body for single-solid solves")
-    prepared = prepare(step, **geometry)
     imported = gmsh.import_solid(mesh=prepared["mesh"], source=source, materials={"body": material},
                                  fixed_axes=fixed_axes, pressure_Pa=pressure_Pa,
                                  traction_Pa=traction_Pa, gravity_m_s2=gravity_m_s2)
@@ -356,8 +368,13 @@ def solve(step, *, geometry, source, material, fixed_axes, fixed_K, reference_K,
         case["metadata"]["binding"] = binding
     if transient is not None:
         _pulse(case, **transient)
+    return dict(case=case, faces=faces, datum=datum, observe=observe)
+
+
+def _finish(case, faces, datum, observe):
+    structure = case["structure"]
     result = model(case)
-    history = [result] if transient is None else [
+    history = [result] if "times_s" not in case else [
         dict(row, temperature_K=result["history_K"][row["index"]]) for row in result["snapshots"]]
     frame = structure["frame"]
     surfaces = fit_faces(np.array(structure["nodes_m"]), {("body", k): v for k,v in faces.items()},

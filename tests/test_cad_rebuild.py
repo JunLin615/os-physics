@@ -77,3 +77,38 @@ class Rebuild(unittest.TestCase):
             translation_m={role: [0, 0, .001] for role in old["audit"]["groups"]})
         self.assertIsNone(shifted["geometry"])
         self.assertIn("expected", shifted["roles"]["port"]["reason"])
+
+    def test_reviewed_batch(self):
+        self.box(4, 6)
+        axes = [[0, 0, -1], [0, 1, 0], [1, 0, 0]]
+        registration = dict(placement=dict(local_frame="stock", axes=axes, origin_m=[.01, 0, 0]),
+                            rotation_axes=dict(clamp=axes, port=axes),
+                            translation_m=dict(clamp=[.01, 0, 0], port=[.012, 0, 0]))
+        base = dict(source="synthetic", material=dict(E_Pa=1e10, nu=.25, alpha_per_K=1e-5),
+                    fixed_axes=dict(clamp=[0, 1, 2]), fixed_K=dict(clamp=300), reference_K=300,
+                    conductivity_W_mK=100, datum="clamp", observe=["port"])
+        jobs = dict(warm=dict(base, power_W=dict(port=1), pressure_Pa=dict(port=1e4)),
+                    hot=dict(base, power_W=dict(port=2), traction_Pa=dict(port=[0, 0, 1e4])))
+        packet = cad_rebuild.review(self.old, self.path, jobs, **registration)
+        approved = packet["sha256"]
+        np.testing.assert_allclose(packet["cases"]["warm"]["surface_force_N"]["port"],
+                                   [-.16, 0, 0], atol=1e-12)
+        result = cad_rebuild.batch(self.path, json.loads(json.dumps(packet)), approved_sha256=approved)
+        self.assertTrue(result["complete"])
+        for key, peak, force in [("warm", 303.75, [.16, 0, 0]), ("hot", 307.5, [0, 0, -.16])]:
+            row = result["cases"][key]["output"]["result"]
+            self.assertAlmostEqual(max(row["temperature_K"]), peak)
+            np.testing.assert_allclose(np.sum(row["structure"]["reaction_N"], axis=0),
+                                       force, atol=1e-10)
+        with self.assertRaisesRegex(ValueError, "approval"):
+            cad_rebuild.batch(self.path, packet, approved_sha256="stale")
+        self.box(4, 7)
+        with self.assertRaisesRegex(ValueError, "STEP changed"):
+            cad_rebuild.batch(self.path, packet, approved_sha256=approved)
+        packet["cases"]["warm"]["resolved"]["case"]["reference_K"] = 301
+        with self.assertRaisesRegex(ValueError, "approval"):
+            cad_rebuild.batch(self.path, packet, approved_sha256=approved)
+
+    def test_reflection(self):
+        with self.assertRaisesRegex(ValueError, "right-handed"):
+            cad_rebuild.rebind(self.old, self.path, rotation_axes=dict(port=-np.eye(3)))
