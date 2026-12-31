@@ -87,7 +87,8 @@ def reshape(reference, rebuilt, *, temperature_K, capacity_J_m3K, reference_K,
     removed = old_c*(cut*dT).sum(axis=1)
     incoming = new_c[:, None]*fill*(np.array([added_K[k] for k in new])-reference_K)[:, None]
     capacity = np.bincount(dst.ravel(), np.repeat(new_v*new_c/4, 4))
-    initial = reference_K + np.bincount(dst.ravel(), (heat+incoming).ravel())/capacity
+    delta = np.bincount(dst.ravel(), (heat+incoming).ravel())/capacity
+    initial = reference_K + delta
     if not np.isfinite(initial).all() or initial.min() <= 0:
         raise ValueError("invalid projected temperatures")
     after = new_c*new_v*(initial[dst]-reference_K).mean(axis=1)
@@ -111,7 +112,8 @@ def reshape(reference, rebuilt, *, temperature_K, capacity_J_m3K, reference_K,
               for k in sorted(set(old) | set(new))}
     return dict(frame=frame, reference_K=reference_K, added_K=added_K,
                 step_sha256=[m["step_sha256"] for m in (reference, rebuilt)],
-                initial_K=initial.tolist(), bodies=bodies,
+                initial_K=initial.tolist(), initial_delta_K=delta.tolist(),
+                projected_J=float(capacity @ delta), bodies=bodies,
                 source={k:v.tolist() for k,v in source.items()},
                 target={k:v.tolist() for k,v in target.items()}, **total)
 

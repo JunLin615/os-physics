@@ -127,6 +127,15 @@ def remesh(*, geometry, rebuilt, bodies, pairs, restart, controls=None):
     return dict(job=job, transfer=reports, traction=traction)
 
 
+def solve(*, geometry, rebuilt, bodies, pairs, before, after, controls=None):
+    """Advance to a mesh change, project committed fields, then resume on the new mesh."""
+    base = dict(geometry=geometry,bodies=bodies,pairs=pairs,controls=controls)
+    start = follower_solid.solve(**base,steps=before,track_motion=True)
+    mapping = remesh(**base,rebuilt=rebuilt,restart=start["restart"])
+    end = follower_solid.solve(**mapping["job"],steps=after)
+    return dict(before=start,mapping=mapping,after=end)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job", type=argparse.FileType("r", encoding="utf-8"))

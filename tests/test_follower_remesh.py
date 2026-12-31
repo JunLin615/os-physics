@@ -50,3 +50,18 @@ class Transfer(unittest.TestCase):
             self.assertAlmostEqual(report["traction"]["shoe"][side]["moment_Nm"][2], expected, places=12)
         last = follower_solid.solve(**report["job"], steps=[twist])["history"][-1]
         self.assertAlmostEqual(last["contact"]["bodies"]["shoe"]["moment_Nm"][2],expected,places=12)
+
+    def test_installed_transfer(self):
+        from os_physics import project
+        for name,path,expected in (("cad_reshape","projected_J",-2.),
+                                   ("follower_remesh","after/restart/cumulative_slip_J",24e-6)):
+            job = examples.load("analysis/"+name)
+            record = project.record(job,analysis=name,source="synthetic",revision="r",
+                                    readings={path:dict(unit="J",absolute=0.)})
+            self.assertTrue(project.replay(record)["within"])
+            from os_physics.study import read
+            self.assertAlmostEqual(read(project.run(job,name),path),expected,places=13)
+
+    @unittest.expectedFailure  # #2670, absolute temperature round trip
+    def test_absolute_round_trip(self):
+        self.assertAlmostEqual(examples.solve("analysis/cad_reshape")["after_J"],-2.,places=13)

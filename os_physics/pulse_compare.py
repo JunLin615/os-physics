@@ -7,13 +7,14 @@ from .segment_store import _open, _header, _pulses
 from .study import read
 
 
-def _intervals(samples, stats, gap):
+def _intervals(samples, stats, gap, interpolation, exclude_changes):
     previous = None
     for t,y,jump,changed in samples:
         if not math.isfinite(t) or (previous and t<=previous[0]):
             raise ValueError("expected strictly increasing finite sample clocks")
         if y is not None and (type(y) not in (int,float) or not math.isfinite(y)):
             raise ValueError("expected finite scalar or missing sample")
+        stats["samples"] = stats.get("samples",0)+1
         if previous is None:
             stats["first_s"] = t
         stats["last_s"] = t
@@ -27,20 +28,24 @@ def _intervals(samples, stats, gap):
             if long:
                 stats["gaps"] = stats.get("gaps",0)+1
                 stats.setdefault("first_gap_s",a)
-            if not long and not jump and v is not None and y is not None:
-                yield a,t,v,y
+            if (not long and not jump and not (changed and exclude_changes)
+                    and v is not None and y is not None):
+                yield a,t,(y if interpolation=="end" else v),y
         previous = t,y
 
 
-def integrate(left,right,*,limit,max_gap_s=None,max_windows=100):
+def integrate(left,right,*,limit,max_gap_s=None,max_windows=100,
+              interpolation="linear",exclude_changes=False):
     """Each sample is (time_s, value or None, jump since last, branch changed)."""
     if (type(limit) not in (float,int) or not 0<=limit<math.inf or
             type(max_windows) is not int or max_windows<0 or
             (max_gap_s is not None and
              (type(max_gap_s) not in (float,int) or not 0<max_gap_s<math.inf))):
         raise ValueError("check limit, max_gap_s and max_windows")
+    if interpolation not in ("linear","end") or type(exclude_changes) is not bool:
+        raise ValueError("give linear or end interpolation and a boolean exclude_changes")
     diagnostics = [{},{}]
-    l,r = (_intervals(samples,stats,max_gap_s)
+    l,r = (_intervals(samples,stats,max_gap_s,interpolation,exclude_changes)
            for samples,stats in zip((left,right),diagnostics))
     x,y = next(l,None),next(r,None)
     duration = norm = excess = 0.
@@ -60,7 +65,8 @@ def integrate(left,right,*,limit,max_gap_s=None,max_windows=100):
             dt = hi-lo
             duration += dt
             # Simpson quadrature is exact for a squared affine difference.
-            norm = math.hypot(norm,math.sqrt(dt/6)*math.hypot(a,b,a+b))
+            piece = abs(a)*math.sqrt(dt) if a==b else math.sqrt(dt/6)*math.hypot(a,b,a+b)
+            norm = math.hypot(norm,piece)
             if not math.isfinite(norm):
                 raise ValueError("difference integral overflow")
             for t,d in ((lo,a),(hi,b)):
@@ -100,20 +106,31 @@ def integrate(left,right,*,limit,max_gap_s=None,max_windows=100):
     return dict(left=diagnostics[0],right=diagnostics[1],overlap_s=overlap,
                 compared_s=duration,excluded_s=max(0.,overlap-duration),
                 rms=norm/math.sqrt(duration) if duration else None,peak=peak,
+                interpolation=interpolation,exclude_changes=exclude_changes,max_gap_s=max_gap_s,
                 limit=limit,above_s=excess,window_count=count,windows=windows)
 
 
 def _samples(db,spec,key,field):
+    previous = None
     for _,result in _pulses(db,spec,key):
-        row = result["steps"][0]
-        try:
-            y = read(row,field)
-        except ValueError:
-            y = None
-        if result.get("invalid_since_s") is not None:
-            y = None
-        yield (row["time_s"],y,any(any(v) for v in row["projection_m"]),
-               bool(row.get("stops",{}).get("changed")))
+        rows = result["history"] if spec["analysis"]=="follower_solid" else result["steps"]
+        for row in rows:
+            try:
+                y = read(row,field)
+            except ValueError:
+                y = None
+            if result.get("invalid_since_s") is not None:
+                y = None
+            if spec["analysis"]=="follower_solid":
+                from .follower_solid import _sites
+                sites = [s[:-1] for s in _sites(row)]
+                changed = previous is not None and sites!=previous
+                previous = sites
+                jump = False
+            else:
+                changed = bool(row.get("stops",{}).get("changed"))
+                jump = any(any(v) for v in row["projection_m"])
+            yield row["time_s"],y,jump,changed
 
 
 def compare(left,right,*,field,unit,right_field=None,**options):
@@ -125,12 +142,13 @@ def compare(left,right,*,field,unit,right_field=None,**options):
         for db,path in ((a,field),(b,right_field or field)):
             db.execute("BEGIN")
             spec,key = _header(db)
-            if spec["analysis"] not in ("solid_pulse","event_stream","event_pulse"):
-                raise ValueError("expected solid or event pulse")
-            base = spec["base"] if spec["analysis"]=="solid_pulse" else spec["base"]["model"]
+            base = spec["base"]
+            if spec["analysis"] in ("event_stream","event_pulse"):
+                base = base["model"]
+            model = base["geometry" if spec["analysis"]=="follower_solid" else "structure"]
             traces.append(_samples(db,spec,key,path))
             metadata.append(dict(journal_sha256=key,source=spec["source"],field=path,
-                                 frame=base["structure"]["frame"],revision=spec["revision"]))
+                                 frame=model["frame"],analysis=spec["analysis"],revision=spec["revision"]))
         if metadata[0]["frame"]!=metadata[1]["frame"]:
             raise ValueError("different reference frames")
         report = integrate(*traces,**options)
@@ -147,6 +165,8 @@ def main():
     p.add_argument("--right-field")
     p.add_argument("--unit",required=True)
     p.add_argument("--limit",required=True,type=float)
+    p.add_argument("--interpolation",choices=("linear","end"),default="linear")
+    p.add_argument("--exclude-changes",action="store_true")
     p.add_argument("--max-gap-s",type=float)
     p.add_argument("--max-windows",type=int,default=100)
     try:

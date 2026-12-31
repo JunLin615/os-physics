@@ -43,3 +43,31 @@ class Clocks(unittest.TestCase):
             self.assertEqual(r["left"]["change"],2)
             self.assertGreater(r["rms"],0)
             self.assertIsNone(pc.compare(a,b,right_field="absent",**kw)["rms"])
+
+    def test_end_hold(self):
+        a = [(t,0,False,False) for t in (0,.5,1.5,2)]
+        b = [(t,t,False,t==2) for t in range(3)]
+        r = pc.integrate(a,b,limit=1,interpolation="end")
+        self.assertAlmostEqual(r["rms"],math.sqrt(2.5))
+        self.assertEqual(r["above_s"],1.)
+        r = pc.integrate(a,b,limit=1,interpolation="end",exclude_changes=True)
+        self.assertEqual(r["rms"],1.)
+        self.assertEqual(r["compared_s"],1.)
+
+    def test_travel(self):
+        with TemporaryDirectory() as root:
+            paths = [root+"/a",root+"/b"]
+            job = examples.load("analysis/follower_slip")
+            for body in job["bodies"].values():
+                body["fixed_axes"] = {"z-":[0,1,2], "z+":[0,1,2]}
+            job.update(track_motion=True,steps=[job["steps"][0],job["steps"][-1]])
+            for path,n in zip(paths,(4,8)):
+                job["steps"][-1].update(scans=n,event_s=.01)
+                store.create(path,job,analysis="follower_solid",source="test",revision="r")
+                store.advance(path,revision="r")
+            kw = dict(field="contact/closed_m2",unit="m2",limit=0,interpolation="end")
+            r = pc.compare(*paths,**kw)
+            self.assertGreater(r["left"]["samples"],4)
+            self.assertGreater(r["right"]["change"],0)
+            self.assertEqual(r["compared_s"],1.)
+            self.assertGreater(pc.compare(*paths,exclude_changes=True,**kw)["excluded_s"],0)

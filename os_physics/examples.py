@@ -5,6 +5,7 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "cad_reshape": "cad_reshape", "follower_remesh": "follower_remesh",
     "event_pulse": "event_pulse",
     "hot_etalon": "hot_etalon",
     "etalon": "etalon",

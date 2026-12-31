@@ -2654,3 +2654,36 @@ not plan replay. Each stream holds one segment including any nested pieces.
 自行核对物理测点、单位、方向与时钟原点。缺测或失效剔除相邻区间，
 投影跳变与超长间隔剔除前段，接触切换仍计入。窗口条数可限，统计
 不截尾。仅核读出结果校验和，计划另回放。可混读三种脉冲存档。
+
+### Rebuild a loaded model / 载荷下改形与换网
+
+```sh
+os-physics --run-example analysis/cad_reshape --fields before_J,removed_J,added_J,after_J
+os-physics --run-example analysis/follower_remesh --fields mapping/traction/shoe/after/force_N,after/restart/cumulative_slip_J
+```
+
+The first [thermal edit](docs/cad.md) removes 11 J from a 16 J tetrahedron
+and adds material at −7 J relative to 300 K. Compare after_J with the
+ledger and inspect imbalance_J from rounded nodal temperatures. Use
+initial_delta_K and projected_J for the projection before adding the
+reference temperature. Keep the absolute round-trip discrepancy (#2670)
+separate. The second
+[fixed-domain remesh](docs/follower_solid.md) runs before, transfers the
+loaded state, then resumes after. Two square faces change diagonals.
+The synthetic sliding shoe retains −6 N tangential force and 24 µJ slip
+work at rest. Export either input with --example. Use cad_shared.reshape
+or follower_remesh.solve in Python. Use follower_remesh.remesh directly
+for an existing tracked restart. Verify material identity separately.
+
+pulse_compare also reads follower_solid archives including nested travel.
+Try --field contact/closed_m2 --unit m2 --limit 0 --interpolation end
+to hold each accepted area over its preceding interval. The first sample
+still sets the start of coverage. Use --exclude-changes to omit intervals
+ending in a reported stop change or a change of follower partner, face or
+closure. These flags cannot detect unseen events between samples.
+
+首例按 300 K 参考温度显式核对新增、删除和保留材料，节点绝对温度舍入
+可留微小余差，另列加回参考温度前的温差与投影热量（#2670）。第二例不改材料域，先按 before 加载，传递热场、压剪与
+锚点，再按 after 续算。仅限同伴体、共面全受压摩擦源面。对照随动库
+时包含步内行程，end 按步末保持，首个样本之前不计。可排除末端出现
+换伴、换面或开闭的区间，无法发现采样间漏检的切换。
