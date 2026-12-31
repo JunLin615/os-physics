@@ -373,3 +373,40 @@ class ReturnTank(unittest.TestCase):
         self.specs["tank"]["base_m"] = .02
         with self.assertRaisesRegex(ValueError, "line_density"):
             self.run_loop()
+
+    def test_expose_and_refill(self):
+        self.branches[0]["pump"]["head_Pa"] = 0.
+        self.specs["tank"] = dict(
+            area_m2=1e-4, expose_layers=True,
+            layers=[dict(initial_K=t, capacity_J_K=1.) for t in (290., 300., 310.)],
+            makeup=dict(flow_m3_s=[0., 0., 1.25e-6, 0.], bleed_m3_s=[1.25e-6, 0., 0., 0.],
+                        temperature_K=304., inlet_layer=2))
+        rows = self.run_loop()["return_tanks"]["tank"]
+        self.assertEqual([r["surface_layer"] for r in rows], [0, 0, 2, 2])
+        self.assertEqual(rows[0]["layer_K"], [300., None, None])
+        self.assertEqual(rows[0]["interface_m3_s"], [-1.e-6, -5.e-7])
+        self.assertEqual(rows[1]["interface_m3_s"], [0., 0.])
+        self.assertEqual(rows[2]["interface_m3_s"], [-2.5e-7, -7.5e-7])
+        self.assertEqual(rows[2]["layer_K"], [302., 304., 304.])
+        for r in rows:
+            self.assertAlmostEqual(r["imbalance_J"], 0.)
+
+    def test_exposed_density_column(self):
+        self.columns()
+        store = self.specs["tank"]
+        del store["initial_K"], store["capacity_J_K"]
+        store.update(expose_layers=True, axial_W_K=.1, buoyancy=True,
+                     layers=[dict(initial_K=t, capacity_J_K=c)
+                             for t, c in [(299., 2.), (300., 1.9), (301., .1)]],
+                     density=dict(temperature_K=[280., 320.], kg_m3=[1100., 900.]))
+        store["layers"][-1].update(bath_K=290., conductance_W_K=.02)
+        out = self.run_loop()
+        first = out["return_tanks"]["tank"][0]
+        self.assertEqual(first["surface_layer"], 1)
+        self.assertEqual(first["layer_bath_out_J"][-1], 0.)
+        self.assertIsNone(first["density_kg_m3"][-1])
+        self.assertEqual(out["return_tanks"]["tank"][1]["surface_layer"], 2)
+        for j, row in enumerate(out["return_tanks"]["tank"]):
+            p = sum((2500.-5*t)*v*1.e5 for t, v in zip(row["layer_K"], row["layer_m3"]) if v)
+            self.assertAlmostEqual(out["hydraulic"]["pressure_Pa"]["tank"][j], p)
+            self.assertAlmostEqual(row["imbalance_J"], 0.)

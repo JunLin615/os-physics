@@ -78,7 +78,10 @@ def _storage_point(incidence, p, k, slope, driving, curves, columns, top, j, dt)
         limit = (tank.limit-tank.capacity[:-1].sum())/tank.cv
         top[i] += dt*(tank.flow[j]-tank.drain[j]-rate)
         top[i] -= max(0., top[i]-limit)*(1.-tank.excess_fraction(dt))
-        if top[i] <= 0:
+        if tank.expose:
+            if top[i]+tank.capacity[:-1].sum()/tank.cv <= 0.:
+                raise ValueError(f"tank exhausted at step {j}, reduce net withdrawal")
+        elif top[i] <= 0:
             raise ValueError(f"tank top layer exhausted at step {j}, reduce net withdrawal")
     return q
 
