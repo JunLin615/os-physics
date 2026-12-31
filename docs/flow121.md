@@ -59,3 +59,43 @@ inertia, pressure-driven flow solution, valve travel, rebound or measurements.
 浓度，保留 250 微秒超过 2 毫开判据的失败。另核解析压缩功和含 40 毫焦
 泵损的总热。平均流给定，忽略稀疏气泡排液和热容，管内气温瞬时平衡。
 未解平均惯性、压力驱动流量、阀行程和反弹，无实测。
+
+## Sliding valves and rebound / 滑阀行程与反弹
+
+~~~sh
+python -c 'from test_coolant_valves import job; import json; print(json.dumps(job()))' > travel.json
+python -m os_physics.coolant_valves travel.json > travel.out
+python -m unittest test_coolant_valves test_manifold_capture test_manifold_columns
+~~~
+
+Wrap a parallel_cycle manifold job as case. Omit conductance_fraction and
+optionally give delta_m_s per spool at the start of each command. Supply
+valves in line order with position_m from the closed stop, signed speed_m_s,
+mass_kg, travel_m, positive overlap_m below travel and restitution from zero
+to one. A free spool coasts after each kick. Conductance is zero through
+overlap and increases linearly to full opening. A stop reverses velocity
+with the specified restitution. An impact within eight floating point
+spacings of the command end counts before the next kick.
+
+将 parallel_cycle 集管输入放入 case，删去给定开度，允许每段开始给
+各阀芯速度增量。valves 按管给距关闭端的位置、有符号初速、质量、
+总行程、正遮蔽行程及零到一的恢复系数。阀芯受冲量后自由滑行，两端反弹，
+遮蔽段全闭，其后导通率线性增至一。距指令末八个浮点间距以内的碰撞
+在下一冲量之前处理。
+
+compile_case returns a reusable parallel_cycle case and full prescribed
+valve_schedule, even if the hydraulic run ends early. Split at impacts and
+port edges, then average conductance over subintervals up to max_step_s.
+Refine independently of the hydraulic time step. Keep the spool support
+impulse and heat separate from liquid column stopping impulse and heat.
+No fluid force feedback on spools or housing heat transfer. The synthetic
+4 mm stroke closes the port at 30 ms and reopens it at 60 ms. A separate
+free-flight check gives hits at 40, 120, 280 and 600 ms. DOP853 checks
+flooded-column displacement and stopping impulse for the discretized
+aperture. This does not verify convergence to continuous throttling.
+
+可用 compile_case 导出集管输入和完整阀程，即使水力提前停止也列全日程。
+按碰撞和遮蔽边界分段，再按外层步长上限取时均导通率，须与水力步长分别
+加密。阀芯冲量与碰撞热和液柱制动分账，无液动力回馈阀芯或外壳传热。
+合成 4 毫米行程在 30 毫秒关闭、60 毫秒重开。另核四次自由反弹，
+用独立连续方程核分段开度下的液柱位移和制动冲量，未证连续节流收敛。
