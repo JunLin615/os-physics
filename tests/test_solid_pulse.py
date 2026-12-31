@@ -1,0 +1,105 @@
+import json
+import unittest
+from importlib.resources import files
+
+import numpy as np
+
+from os_physics import mesh, solid_pulse
+
+
+class Pulse(unittest.TestCase):
+    def setUp(self):
+        self.job = json.loads(files("os_physics.study_inputs").joinpath("solid_pulse.json").read_text())
+
+    def test_two_mass(self):
+        # Each unit tetrahedron has V=1/6. Its only free axial tip has
+        # m=rho V/10=1, k=EV=1000, and base participation rho V/4=2.5.
+        a, b, c = solid_pulse.solve(**self.job)["steps"]
+        np.testing.assert_allclose(a["frequency_Hz"], np.sqrt([1000, 2000]) / (2 * np.pi))
+        w = 8 * np.pi
+        h = a["harmonic"]
+        self.assertLess(h["peak_difference_m"], 1e-16)
+        ref = -2.5 / (1000 - w**2 + 1j * w)
+        for i in (1, 5):
+            self.assertAlmostEqual(h["relative_real_m"][i][0] + 1j * h["relative_imag_m"][i][0], ref)
+            self.assertAlmostEqual(h["inertial_real_m"][i][0], ref.real - 1 / w**2)
+            v = -2.5 * 0.005 / (1 + 0.005 + 0.005**2 * 1000)
+            self.assertAlmostEqual(a["relative_m"][i][0], 0.01 * v)
+            self.assertAlmostEqual(a["velocity_m_s"][i][0], 2 * v)
+        self.assertAlmostEqual(a["damping_J"], 0.02 * v**2)
+        self.assertAlmostEqual(b["relative_m"][1][0], 0)
+        self.assertAlmostEqual(b["velocity_m_s"][1][0], 0)
+        k = 1000 - 20 * (np.mean(a["temperature_K"][:4]) - 300)
+        self.assertAlmostEqual(b["switch_J"], 0.5 * ((500 - k) * (0.01 * v) ** 2 - (2 * v) ** 2))
+        self.assertLess(c["frequency_Hz"][0], a["frequency_Hz"][0])
+        self.assertAlmostEqual(c["inertial_m"][5][1], 0.0006)
+        self.assertAlmostEqual(b["absolute_accel_m_s2"][5][1], 4.0)
+        for step in (a, b, c):
+            self.assertLess(abs(step["thermal_residual_J"]), 1e-11)
+            self.assertLess(abs(step["mechanical_residual_J"]), 1e-15)
+            self.assertAlmostEqual(sum(step["deposited_J"]), step["damping_J"])
+
+    def test_mass_projection(self):
+        seed = np.zeros((8, 3))
+        seed[0, 0] = 1
+        self.job["initial"] = dict(relative_m=seed * 0.0001, velocity_m_s=seed)
+        a = solid_pulse.solve(**self.job)["steps"][0]
+        # M_10/M_11=1/2 in a P1 tetrahedron.
+        self.assertAlmostEqual(a["projection_m"][1][0], 0.00005)
+        self.assertAlmostEqual(a["impulse_N_s"][1][0], 0.0)
+        self.assertAlmostEqual(a["impulse_N_s"][0][0], -0.75)
+
+    def test_restart(self):
+        full = solid_pulse.solve(**self.job)
+        segments = self.job.pop("segments")
+        restart = None
+        for i, segment in enumerate(segments):
+            part = solid_pulse.solve(**self.job, segments=[segment], restart=restart)
+            self.assertEqual(part["steps"], [full["steps"][i]])
+            restart = json.loads(json.dumps(part["restart"]))
+        self.assertEqual(restart, full["restart"])
+        restart["state"]["time_s"] = 17.0
+        with self.assertRaisesRegex(ValueError, "restart"):
+            solid_pulse.solve(**self.job, segments=segments, restart=restart)
+        self.job["structure"]["frame"] = "moved"
+        with self.assertRaisesRegex(ValueError, "restart"):
+            solid_pulse.solve(**self.job, segments=segments, restart=full["restart"])
+
+    def test_thermal_expansion_and_bath(self):
+        self.job["thermal"].update(initial_K=[301.0] * 8, bath_W_K=[1.0] * 8)
+        self.job["structure"]["materials"][0]["alpha_per_K"] = 1e-5
+        self.job["segments"] = [dict(dt_s=0.01)]
+        a = solid_pulse.solve(**self.job)["steps"][0]
+        self.assertGreater(a["relative_m"][1][0], 0)
+        self.assertAlmostEqual(a["relative_m"][1][0], -a["relative_m"][5][0])
+        self.assertGreater(a["rejected_J"], 0.0)
+        self.assertLess(abs(a["thermal_residual_J"]), 1e-11)
+
+    def test_unrestrained(self):
+        self.job["structure"]["fixed"] = []
+        with self.assertRaisesRegex(ValueError, "unrestrained"):
+            solid_pulse.solve(**self.job)
+
+    def test_cantilever(self):
+        # Uniform square beam. Euler-Bernoulli comparison, no fitted constants.
+        reference = 1.8751040687**2 / (2 * np.pi) * np.sqrt(1e6 * 0.1**2 / (12 * 1000))
+        values = []
+        for m in (6, 12):
+            a = mesh.solve([m, 2, 2], [1.0, 0.1, 0.1], "bench")
+            n = len(a["nodes_m"])
+            s = {k: a[k] for k in ("nodes_m", "tetrahedra", "frame")}
+            material = dict(
+                E_Pa=1e6, nu=0.0, rho_kg_m3=1000.0, capacity_J_m3K=1e6, conductivity_W_mK=1.0
+            )
+            s.update(
+                materials=[material],
+                material_ids=[0] * len(a["tetrahedra"]),
+                fixed=[3 * i + j for i in a["node_sets"]["x-"] for j in range(3)],
+            )
+            step = solid_pulse.solve(
+                structure=s,
+                thermal=dict(initial_K=[300] * n, reference_K=300),
+                segments=[dict(dt_s=0.01)],
+            )["steps"][0]
+            values.append(step["frequency_Hz"][0])
+        self.assertLess(abs(values[1] - reference), abs(values[0] - reference))
