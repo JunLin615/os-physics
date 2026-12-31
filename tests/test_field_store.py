@@ -147,3 +147,30 @@ class DirectBlocks(unittest.TestCase):
                         shape=[2], dtype="int64")), [("t",offset,chunk)],
                         frame="lab", source="synthetic", revision="local")
                 self.assertFalse((d/"manifest.json").exists())
+
+
+class DynamicJournal(unittest.TestCase):
+    def test_variable_rows(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store as fs
+        spec = dict(fields=dict(t=dict(path="T",unit="K",dtype="float64")),
+                    frame="lab", revision="v", source="synthetic", case={"mesh":"adaptive"})
+        with TemporaryDirectory() as d:
+            root = d+"/fields"
+            j = fs.Journal(root, **spec)
+            j.append(dict(time_s=0,T=[301]))
+            with self.assertRaises(ValueError):
+                j.append(dict(time_s=0,T=[302]))
+            with self.assertRaises(ValueError):
+                j.append(dict(time_s=.3,T=[float("nan")]))
+            j = fs.Journal(root, resume=True, **spec)
+            self.assertEqual(j.count,1)
+            path = j.append(dict(time_s=.4,T=[300,302]))
+            self.assertEqual(fs.array(path,"t").tolist(),[300,302])
+            self.assertEqual(j.read(0)["T"], [301])
+            with self.assertRaisesRegex(ValueError,"changed"):
+                fs.Journal(root, resume=True, **dict(spec,revision="w"))
+            with (path/"row.json").open("a") as f:
+                f.write(" ")
+            with self.assertRaisesRegex(ValueError,"checksum"):
+                fs.Journal(root, resume=True, **spec)

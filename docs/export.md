@@ -710,3 +710,26 @@ still span many blocks.
 original_cell 指向原单元行号。按包围盒归一化单元中心，以每轴 21 位
 交织码在临时 SQLite 索引排序。需额外磁盘，长单元仍可能跨多块。
 可比较 transfer 返回的 block_pairs。
+
+### Open-ended histories / 不定长历程
+
+```python
+from os_physics import field_store
+spec = dict(frame="lab", source="synthetic", revision="run1", case={"mesh":"adaptive"},
+            fields=dict(t=dict(path="T",unit="K",dtype="float64")))
+j = field_store.Journal("run", **spec)
+j.append(dict(time_s=0,T=[301]))
+j = field_store.Journal("run", resume=True, **spec)
+path = j.append(dict(time_s=.4,T=[300,302]))
+print(j.count, j.read(0), field_store.array(path,"t"))
+```
+
+Single writer on trusted local storage. Supply JSON states including any
+changing geometry and restart variables. Each strictly increasing time
+commits a complete row plus selected arrays by directory rename. Resume
+checks all steps and provenance. This costs one full history read. No
+power-loss durability guarantee or automatic state projection.
+
+本地单写者，逐步给出严格递增时间和可序列化状态。可变行数，变网格时自行
+记录几何和重启变量。目录改名发布整步及指定数组。重启通读既有记录并核验
+来源和文件，不保证断电持久性，不自动投影。示例从一节点变为两节点。
