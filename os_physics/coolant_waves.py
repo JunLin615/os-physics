@@ -24,7 +24,8 @@ def _vector(values, n):
     return x
 
 
-def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jacket=None):
+def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jacket=None,
+            transport=None):
     """Stream each implicit midpoint step. Pressures are perturbations in Pa."""
     n = len(junction_m3_Pa)
     C = list(_vector(junction_m3_Pa,n))
@@ -79,14 +80,21 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jac
     if jacket is not None:
         from ._coolant_jacket import Jacket
         jacket = Jacket(groups, R, **jacket)
+    keys = {"duration_s", "injection_m3_s"}
+    if transport is not None:
+        from ._coolant_transport import Transport
+        transport = Transport(pipes, transport, groups, junction_m3_Pa, jacket)
+        keys.add("streams")
     time = 0.
     for index,cmd in enumerate(commands):
-        if set(cmd) != {"duration_s", "injection_m3_s"}:
-            raise ValueError("give duration_s and injection_m3_s")
+        if set(cmd) != keys:
+            raise ValueError(f"give command keys {sorted(keys)}")
         duration = cmd["duration_s"]
         if not 0 < duration < np.inf:
             raise ValueError("give positive command duration")
         injection = np.pad(_vector(cmd["injection_m3_s"],n),(0,len(C)-n))
+        if transport is not None:
+            transport.prepare(cmd["streams"], jacket, duration)
         windows = jacket.intervals(duration) if jacket is not None else [(duration, R)]
         for block, (window, R) in enumerate(windows):
             steps = ceil(window/max_step_s)
@@ -119,6 +127,19 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jac
                                   for nodes,s in groups])
                 if jacket is not None:
                     row["jacket"] = jacket.collect(loss, work, change, step+1 == steps)
+                if transport is not None and step+1 == steps:
+                    update = transport.advance(C, M, p, q, transit)
+                    budget = row["jacket"]
+                    budget["transport"] = update
+                    budget["total_wave_change_J"] = budget["wave_change_J"] + update["parameter_work_J"]
+                    # Return post-exchange states. Step ledgers still describe
+                    # the midpoint interval before this instantaneous exchange.
+                    update["before_junction_Pa"] = row["junction_Pa"]
+                    row["junction_Pa"] = p[:n].tolist()
+                    for result, (nodes, s) in zip(row["pipes"], groups):
+                        result.update(before_pressure_Pa=result["pressure_Pa"],
+                                      before_flow_m3_s=result["flow_m3_s"],
+                                      pressure_Pa=p[nodes].tolist(), flow_m3_s=q[s].tolist())
                 yield row
         time += duration
 

@@ -28,9 +28,12 @@ class Jacket:
                 raise ValueError("give one jacket node per reach in pipe order")
         self.ids = np.concatenate(nodes)
 
-    def intervals(self, duration):
+    def clock(self, duration):
         blocks = ceil(duration/self.limit)
-        self.duration = duration/blocks
+        return blocks, duration/blocks
+
+    def intervals(self, duration):
+        blocks, self.duration = self.clock(duration)
         for _ in range(blocks):
             self.loss = np.zeros_like(self.base)
             self.work = self.change = 0.
