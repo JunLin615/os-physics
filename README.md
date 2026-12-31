@@ -2866,3 +2866,39 @@ Preserve body names and material IDs and confirm the site lies in both meshes.
 The retained site jumps from 300.00000768 to 300.70833870 K at the edit.
 Lumped projection mixes fill into the retained region despite global energy
 balance (#2689). 集总投影虽守恒，局部仍因补料混入跳升 0.70833 K，保留偏差。
+
+### Energy while conditions coincide / 多条件同时满足的能量
+
+For a synthetic pressure-front run with the installed package, put the
+checkout tests directory on PYTHONPATH and choose a fresh directory.
+
+```python
+from test_pressure_front import case
+from os_physics import lens_cooling, history_compare as hc
+lens_cooling.stream_loop("front",case(),frame="bench",source="synthetic",revision="demo")
+prefix = "step/cooling/sealed/fronts/0/"
+pump = dict(path="front",site="pump",field=prefix+"drive_input_J",kind="interval",unit="J",
+            conditions=[dict(path=prefix+"branch_m3",min=0,hold="end"),
+                        dict(path=prefix+"fill_fraction",min=.01,hold="end")])
+r = hc.compare(pump,pump)
+print(r["compared_s"],r["left_integral"],r["left"]["outside_s"])
+```
+
+This selects the two intervals with nonnegative delivered branch volume
+and at least 1% final fill. Input energy is 0.37909231 J over 2 s.
+Use end for a scalar label applying to the preceding interval. By default
+each condition varies linearly between adjacent readings. Intersect all
+inclusive min or max bounds in stored units on each side. For example,
+temperature ≥301 K on a 300+2t ramp and pressure ≥8.25 Pa on a 10−t
+ramp select 0.5 to 1.75 s, hence 12.5 J for a constant 10 W.
+Clip only after forming rates on the full interval. No redistribution
+to qualifying times. For otherwise valid intervals, outside_s records
+excluded duration and condition_missing_s records unavailable conditions.
+A gate containing excluded time remains incomplete. An absent path counts
+as missing. Check units and sample density, especially at flow reversal.
+
+例中按步末标记筛选支路体积非负且末端充液率至少 1% 的两段，2 秒驱动
+输入 0.37909231 J。默认对标量条件按原单位作线性插值，取各闭区间交集；
+hold 为 end 时将末读数用于前一整段。先算全段速率再截窗，不重分配能量。
+有效段中条件不符与条件缺测时长分列，缺路径算缺测，闸门部分覆盖仍不给
+整窗值。注意检查步长和换向敏感性（#2684）。
