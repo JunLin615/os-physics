@@ -1813,3 +1813,21 @@ Use independent standards and record their origin in calibration.
 范围，仍参与回归。温度计可加 check_sync=[[105,0.51]]，跟踪仪可加
 check_sync=[[11,0.49]]，两路插值减基准分别为 −10、+10 ms。检查脉冲
 不得复用同步时刻，不自动纠偏。须另行核实标定记录来源与独立性。
+
+### Start a high-dimensional study / 高维预算选点
+
+Use `refine(..., strategy="star")` or `refine --strategy star` on an
+interleaved journal. After completing pending peers, sample the grid
+center (lower middle for even counts) and each axial extreme through it.
+This costs at most 1 + 2d levels for d ranges. Bisect observed crossings
+as above. Otherwise maximize distance to the nearest sampled point over
+64 pseudorandom draws plus one reachable line proposal, normalized by
+axis spans. The draw seed is the number of completed levels. This heuristic
+can miss interactions. Save proposals and inspect pending_samples before
+ranking. The default corners strategy remains available.
+
+交错库可用 star 策略。补齐同条件项后先取中心（偶数取偏低点）及逐轴两端，
+d 维至多 1+2d 个参数点。优先加密跨限区，否则从 64 次伪随机抽样和一个
+可达的轴线提议中按归一化最近距离择远。以完整参数点数作种子。保存提议，
+核对待算数，未排除高维交互。test_star_budget 五维热网络两方案 972 项，
+第 21 次求解已加密 6 W 限值，随后补齐同条件项，最终与直接枚举一致。

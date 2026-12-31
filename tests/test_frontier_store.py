@@ -342,3 +342,31 @@ class Storage(unittest.TestCase):
         self.assertEqual(r["completed"],108)
         self.assertEqual(store.report(self.path),study.frontier(**{k:v for k,v in spec.items()
                           if k not in ("source","revision")}))
+
+    def test_star_budget(self):
+        spec = dict(self.spec, designs=dict(a={}, b={}),
+                    ranges={"power_W/0":[0,8,9], "fixed_K/2":[300,302,3],
+                            "links/0/2":[2,4,3], "links/1/2":[1,2,3], "power_W/1":[0,1,2]})
+        spec["metrics"]["P"] = dict(path="inputs/power_W/0", unit="W", max=6)
+        store.advance(self.path, interleave=True, budget=0, **spec)
+        def run(budget):
+            return store.refine(self.path, revision="v1", budget=budget, strategy="star")
+        first = run(21)
+        self.assertEqual(first["proposals"][0]["level"], [1,1,1,4,0])
+        self.assertEqual(first["proposals"][-1]["level"], [1,1,1,6,0])
+        self.assertEqual(first["proposals"][-1]["reason"], "limit_crossing")
+        following = run(5)
+        self.assertEqual([p["reason"] for p in following["proposals"]],
+                         ["complete_peers","limit_crossing","spread"])
+        self.assertEqual(store.screen(self.path, provisional=True)["provisional_frontier"], [])
+        store.resume(self.path, revision="v1")
+        self.assertEqual(store.report(self.path), study.frontier(**{k:v for k,v in spec.items()
+                          if k not in ("source","revision")}))
+
+    def test_star_completion(self):
+        spec = dict(self.spec, ranges={"power_W/0":[0,8,3], "fixed_K/2":[300,302,3]})
+        store.advance(self.path, interleave=True, budget=0, **spec)
+        result = store.refine(self.path, revision="v1", budget=100, strategy="star")
+        self.assertEqual(result["completed"], 18)
+        self.assertEqual(store.report(self.path), study.frontier(**{k:v for k,v in spec.items()
+                          if k not in ("source","revision")}))
