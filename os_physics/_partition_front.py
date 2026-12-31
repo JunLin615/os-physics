@@ -31,6 +31,32 @@ def report(skins,search):
     return dict(closed_m2=sum(p["area_m2"] for p in patches),patches=patches)
 
 
+def seed(rows,search,levels):
+    """Dyadic material subdivision once, before the first return map."""
+    triangles = [np.eye(3)]
+    for _ in range(levels):
+        refined = []
+        for a,b,c in triangles:
+            x,y,z = (a+b)/2,(b+c)/2,(c+a)/2
+            refined.extend([np.array(t) for t in ((a,x,z),(x,b,y),(y,c,z),(x,y,z))])
+        triangles = refined
+    return {name:[triangles for _ in rows[name]] for name in search}
+
+
+def integrate(contact):
+    """Separate pressure, conduction and Coulomb work on the actual split rule."""
+    values = dict(normal_N=0.,conduction_to_source_W=0.,sliding_m2=0.,
+                  sticking_m2=0.,slip_J=0.,wear_m3=0.)
+    for s in contact["samples"]:
+        values["conduction_to_source_W"] += s.get("heat_W",0.)
+        values["normal_N"] += s["area_m2"]*s.get("pressure_Pa",0.)
+        if "sliding" in s:
+            values["sliding_m2" if s["sliding"] else "sticking_m2"] += s["area_m2"]
+            values["slip_J"] += s["slip_work_J"]
+            values["wear_m3"] += s.get("wear_m3",0.)
+    return values
+
+
 def _window(delta,targets):
     # For a fixed candidate set the minimum of affine gaps is concave.
     # The open times are the intersection of all strict positive half lines.
