@@ -97,10 +97,33 @@ def _rectangles(block):
         yield -1, origin+size*lo, origin+size*hi
 
 
+def _spin(angle):
+    """Positive rotation of row vectors about +z."""
+    c, s = np.cos(angle), np.sin(angle)
+    return np.array([[c, s], [-s, c]])
+
+
+def _center(spec):
+    return spec["origin_m"] + .5*np.asarray(spec["size_m"])
+
+
+def _turned(spec):
+    center = _center(spec)
+    for sign, lo, hi in _rectangles(spec):
+        vertices = np.array([lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]])
+        xy = center + (vertices-center) @ _spin(spec["yaw"])
+        for ids in ([0, 1, 2], [0, 2, 3]):
+            yield sign, xy[ids]
+
+
 def _common(a, b, allow_empty=False):
     # Inclusion-exclusion is exact for nonintersecting holes within each layer.
     area = sum(sa*sb*np.prod(np.maximum(0., np.minimum(ha, hb)-np.maximum(la, lb)))
                for sa, la, ha in _rectangles(a) for sb, lb, hb in _rectangles(b))
+    if a.get("yaw") or b.get("yaw"):
+        from .overlap import _clip
+        area = sum(sa*sb*weight for sa, left in _turned(a) for sb, right in _turned(b)
+                   for weight, _ in _clip(left, right))
     if area <= 0 and not allow_empty:
         raise ValueError("travel requires positive overlap at every seat")
     return max(0., float(area))
@@ -108,20 +131,25 @@ def _common(a, b, allow_empty=False):
 
 def _residence(points, delta, footprint):
     """Fraction since last geometric entry, tracing upper sites backwards."""
+    if np.ndim(delta) == 2:
+        center = _center(footprint)
+        rotation = _spin(-footprint["yaw"])
+        points = center + (points-center) @ rotation
+        delta = delta @ rotation
+    velocity = np.broadcast_to(delta, points.shape)
     residence = np.ones(len(points))
     for sign, lo, hi in _rectangles(footprint):
         enter, leave = np.zeros(len(points)), np.ones(len(points))
-        for k, speed in enumerate(delta):
-            if speed == 0:
+        for k, speed in enumerate(velocity.T):
+            moving = speed != 0
+            if sign < 0:
                 # Motion along a hole rim does not traverse the void.
                 outside = (points[:, k] <= lo[k]) | (points[:, k] >= hi[k])
-                if sign < 0:
-                    leave[outside] = 0.
-                continue
-            a = (points[:, k]-lo[k])/speed
-            b = (points[:, k]-hi[k])/speed
-            enter = np.maximum(enter, np.minimum(a, b))
-            leave = np.minimum(leave, np.maximum(a, b))
+                leave[outside & ~moving] = 0.
+            a = (points[moving, k]-lo[k])/speed[moving]
+            b = (points[moving, k]-hi[k])/speed[moving]
+            enter[moving] = np.maximum(enter[moving], np.minimum(a, b))
+            leave[moving] = np.minimum(leave[moving], np.maximum(a, b))
         if sign > 0:
             residence = np.clip(leave, 0., 1.)
         else:
@@ -129,7 +157,17 @@ def _residence(points, delta, footprint):
     return residence
 
 
-def _carry(case, names, travel, previous, charts, project_shear, entry, trace_normal):
+def _motion(name, footprints, travel, previous):
+    spec = footprints[name]
+    last = previous["summary"][0]
+    delta = np.subtract(travel.get(name, [0.,0.]), last["travel_m"].get(name, [0.,0.]))
+    spin = _spin(spec["yaw"] - last["yaw_rad"].get(name, 0.))
+    end = _center(spec)
+    start = end-delta
+    return spin, start, end
+
+
+def _carry(case, names, travel, previous, charts, project_shear, entry, trace_normal, turns):
     from . import contact_chart, surface_contact
 
     mesh = case["structure"]
@@ -164,14 +202,25 @@ def _carry(case, names, travel, previous, charts, project_shear, entry, trace_no
             work.append(0.)
             report.append(dict(carried_m2=0., prior_J=0.))
             continue
-        values, source = contact_chart.sample_anchors(points[ids, :2]-upper, triangles, prior, closed)
+        xy = points[ids, :2]
+        donor_xy = xy-upper
+        delta = np.broadcast_to(upper-lower, xy.shape)
+        if previous and turns:
+            upper_spin, u0, u1 = _motion(b, turns, travel, previous)
+            lower_spin, l0, l1 = _motion(a, turns, travel, previous)
+            donor_xy = u0 + (xy-u1) @ upper_spin.T
+            delta = xy - (l1 + (donor_xy-l0) @ lower_spin)
+            prior = prior @ lower_spin
+            old_jump[ids, :2] = old_jump[ids, :2] @ lower_spin
+            anchors[ids, :2] = old_jump[ids, :2]
+        values, source = contact_chart.sample_anchors(donor_xy, triangles, prior, closed)
         keep = source >= 0
         audit = {}
         if previous and entry is not None:
-            fraction = _residence(points[ids, :2], upper-lower, entry[a])
+            fraction = _residence(xy, delta if turns else upper-lower, entry[a])
             fresh = fraction < 1.
             keep &= ~fresh
-            anchors[ids[fresh], :2] -= fraction[fresh, None]*(upper-lower)
+            anchors[ids[fresh], :2] -= fraction[fresh, None]*delta[fresh]
             audit.update(entered_m2=float(weights[ids[fresh]].sum()),
                          residence_fraction=fraction.tolist())
         if previous and project_shear:
@@ -182,16 +231,18 @@ def _carry(case, names, travel, previous, charts, project_shear, entry, trace_no
             anchors[ids, :2] += projected/case["patches"][j]["kt_Pa_m"]
             anchors[ids[keep], :2] -= upper-lower
         else:
-            anchors[ids[keep], :2] = values[keep]-(upper-lower)
+            anchors[ids[keep], :2] = values[keep]-delta[keep]
         if previous and trace_normal:
             residence[ids] = fraction
-            old_jump[ids, :2] -= upper-lower
+            old_jump[ids, :2] -= delta
             anchors[ids[~keep], :2] = old_jump[ids[~keep], :2]
             # Carry the donor spring extension and effective gap exactly,
             # even when the destination interpolates another lower facet.
             donor = source[keep]
             patch = case["patches"][j]
             traction = np.asarray(row["shear_Pa"]).reshape(-1, 3)[mask][donor]
+            if turns:
+                traction[:, :2] = traction[:, :2] @ lower_spin
             old_jump[ids[keep]] = anchors[ids[keep]]-traction/patch["kt_Pa_m"]
             gap = np.asarray(row["effective_gap_m"])[mask][donor]
             old_jump[ids[keep]] += normals[ids[keep]]*(
@@ -214,14 +265,23 @@ def _departures(case, previous, names, footprints, travel, report):
     labels = np.asarray(old["patch_index"], int)
     xy = np.asarray(old["sample_m"]).reshape(-1, 3)[:, :2]
     fractions = np.ones(len(labels))
-    shifts = []
+    shifts = np.zeros((len(labels), 3))
+    spins = []
     for j, (a, b) in enumerate(zip(names, names[1:])):
         upper = np.subtract(travel.get(b, [0.,0.]), last.get(b, [0.,0.]))
         lower = np.subtract(travel.get(a, [0.,0.]), last.get(a, [0.,0.]))
-        shifts.append([*(upper-lower), 0.])
         mask = labels == j
         # Express the starting site in the final lower footprint's frame.
-        fractions[mask] = _residence(xy[mask]+lower, lower-upper, footprints[a])
+        if "yaw" in footprints[a]:
+            top, u0, u1 = _motion(b, footprints, travel, previous)
+            bottom, l0, l1 = _motion(a, footprints, travel, previous)
+            start = l1 + (xy[mask]-l0) @ bottom
+            shifts[mask, :2] = u1 + (xy[mask]-u0) @ top - start
+            fractions[mask] = _residence(start, -shifts[mask, :2], footprints[a])
+            spins.append(bottom.tolist())
+        else:
+            shifts[mask, :2] = upper-lower
+            fractions[mask] = _residence(xy[mask]+lower, lower-upper, footprints[a])
         report[j].update(exit_fraction=fractions[mask].tolist(),
                          exited_m2=float(np.asarray(old["weight_m2"])[mask & (fractions < 1)].sum()))
     if np.any(fractions < 1):
@@ -230,15 +290,15 @@ def _departures(case, previous, names, footprints, travel, report):
             nodes_m=previous["case"]["structure"]["nodes_m"], sample_m=old["sample_m"],
             overlap_m2=previous["summary"][0]["overlap_m2"],
             displacement_m=row["structure"]["displacement_m"], anchor_m=row["anchor_m"],
-            shift_m=np.asarray(shifts).tolist(), fraction=fractions.tolist())
+            sample_shift_m=shifts.tolist(), fraction=fractions.tolist(), spins=spins)
 
 
-def _path(job, names, travels, times, subdivisions):
+def _path(job, names, travels, times, subdivisions, turning=False):
     """Split relative affine motion at all changes of rectangle edge order."""
     if subdivisions is not None and (type(subdivisions) is not int or subdivisions < 2):
         raise ValueError("travel_substeps must be an integer >= 2")
     edges = {}
-    for name in (names if subdivisions else []):
+    for name in (names if subdivisions and not turning else []):
         spec = dict(size_m=job["size_m"], origin_m=[0., 0.], holes=job.get("holes") or [])
         spec.update((job.get("footprints") or {}).get(name, {}))
         edges[name] = np.array([p for _, lo, hi in _rectangles(spec) for p in (lo, hi)])
@@ -252,7 +312,7 @@ def _path(job, names, travels, times, subdivisions):
         splits = 1
         if i and subdivisions:
             splits = subdivisions
-            for k, (a, b) in enumerate(zip(names, names[1:])):
+            for k, (a, b) in enumerate(zip(names, names[1:]) if edges else []):
                 gap = (edges[a][:, None]+start[k])-(edges[b]+start[k+1])
                 speed = (end[k+1]-start[k+1])-(end[k]-start[k])
                 for axis in np.flatnonzero(speed):
@@ -292,7 +352,7 @@ def _local_work(step, jump, previous):
 
 def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_friction=False,
           initial_charts=None, project_shear=False, trace_entry=False, trace_normal=False,
-          trace_exit=False, **job):
+          trace_exit=False, yaw_rad=None, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
     if type(carry_friction) is not bool or (carry_friction and travel_m is None):
         raise ValueError("carry_friction requires travel_m and a boolean")
@@ -310,6 +370,11 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
         raise ValueError("allow_detach requires travel_m and a boolean")
     if travel_substeps is not None and travel_m is None:
         raise ValueError("travel_substeps requires travel_m")
+    if yaw_rad is not None:
+        if travel_m is None or project_shear or initial_charts is not None:
+            raise ValueError("yaw_rad requires travel_m without projection or initial charts")
+        if len(yaw_rad) != len(travel_m):
+            raise ValueError("give one yaw_rad map per stage")
     if travel_m is None:
         return _solve(build(**job))
     if not carry_friction and (job.get("friction_heat_to_faces") is not None
@@ -325,7 +390,13 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
     results = []
     previous_time = 0.
     previous_moves = {}
-    for i, fraction, travel, time in _path(job, names, travel_m, times, travel_substeps):
+    if yaw_rad is not None:
+        for row in yaw_rad:
+            if (not isinstance(row, dict) or set(row)-set(names)
+                    or any(type(v) not in (int, float) or not np.isfinite(v) for v in row.values())):
+                raise ValueError("give finite yaw_rad keyed by layer")
+    for i, fraction, travel, time in _path(job, names, travel_m, times, travel_substeps,
+                                           yaw_rad is not None):
         if not isinstance(travel, dict) or (set(base) | set(travel))-set(names):
             raise ValueError("key footprints and travel_m by layer name")
         footprints = {}
@@ -338,6 +409,17 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             spec["origin_m"] = (shift+spec.get("origin_m", [0., 0.])).tolist()
             footprints[name] = spec
         case = build(**dict(job, footprints=footprints, stages=[job["stages"][i]]))
+        if yaw_rad is not None:
+            xyz = np.asarray(case["structure"]["nodes_m"])
+            for name, (lo, hi) in case["metadata"]["layer_nodes"].items():
+                spec = footprints[name]
+                angle = yaw_rad[i].get(name, 0.)
+                if fraction < 1:
+                    angle = (1-fraction)*yaw_rad[i-1].get(name, 0.) + fraction*angle
+                spec["yaw"] = angle
+                center = _center(spec)
+                xyz[lo:hi, :2] = center + (xyz[lo:hi, :2]-center) @ _spin(angle)
+            case["structure"]["nodes_m"] = xyz.tolist()
         if travel_substeps:
             step = case["steps"][0]
             target = dict(step["prescribed_m"])
@@ -363,7 +445,8 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
         if carry_friction:
             carry, jump = _carry(case, names, travel, results[-1] if i else None,
                                initial_charts or [None]*len(case["patches"]), project_shear,
-                               footprints if trace_entry else None, trace_normal)
+                               footprints if trace_entry else None, trace_normal,
+                               footprints if yaw_rad is not None else None)
             if trace_exit and i:
                 _departures(case, results[-1], names, footprints, travel, carry)
         step = _solve(case)
@@ -376,6 +459,8 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             step["summary"][0]["time_s"] = time
         step["summary"][0].update(travel_m=travel, overlap_m2=[
             step["result"]["overlap"][str(j)]["area_m2"] for j in range(len(case["patches"]))])
+        if yaw_rad is not None:
+            step["summary"][0]["yaw_rad"] = {n: footprints[n]["yaw"] for n in names}
         results.append(step)
     return dict(stages=results, summary=[step["summary"][0] for step in results])
 
