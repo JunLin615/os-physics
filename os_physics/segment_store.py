@@ -1,6 +1,7 @@
 """Single-writer restart and exact replay of segmented solid histories."""
 import argparse
 import json
+import math
 from pathlib import Path
 import sqlite3
 from time import perf_counter
@@ -77,12 +78,48 @@ def sample(path,index,*,fields=()):
                     source=spec["source"],journal_sha256=key,**row)
 
 
-def advance(path, *, revision, budget=None, time_budget_s=None, replay=False):
-    """Verify the archived plan and committed prefix, then extend or recompute it."""
+def _summary(totals, fields, result, index, time_s):
+    for field in fields:
+        v = read(result,field)
+        if type(v) not in (float,int) or not math.isfinite(v):
+            raise ValueError(f"expected finite scalar at {field} in segment {index}")
+        point = dict(value=v,index=index,time_s=time_s)
+        row = totals.setdefault(field,dict(min=point,max=point,sum=0.))
+        if v<row["min"]["value"]:
+            row["min"] = point
+        if v>row["max"]["value"]:
+            row["max"] = point
+        row["last"] = point
+        row["sum"] += v
+        if not math.isfinite(row["sum"]):
+            raise ValueError(f"sum overflow at {field}")
+
+
+def _plan(db, i, chain):
+    item = db.execute("SELECT raw,digest FROM plan WHERE i=?",(i,)).fetchone()
+    if not item or _digest(chain+item[0])!=item[1]:
+        raise ValueError(f"damaged schedule at {i}")
+    return item
+
+
+def _boundary(db,key,n):
+    if not n:
+        return None,None
+    row = _saved(db,key,n-1)
+    return row["result"]["restart"],db.execute(
+        "SELECT digest FROM results WHERE i=?",(n-1,)).fetchone()[0]
+
+
+def advance(path, *, revision, budget=None, time_budget_s=None, replay=False,
+            checkpoint=None, fields=()):
+    """Full verification by default. A trusted checkpoint checks only the boundary and new work."""
     start = perf_counter()
     clock = _Clock(time_budget_s)
     if budget is not None and (type(budget) is not int or budget<0):
         raise ValueError("use a nonnegative segment budget")
+    if (not isinstance(fields,(list,tuple)) or any(not isinstance(f,str) or not f for f in fields)
+            or len(fields)!=len(set(fields))):
+        raise ValueError("give unique field paths")
     with _open(path,not replay) as db:
         spec,key = _header(db)
         if spec["revision"]!=revision or project._environment()!=spec["environment"]:
@@ -92,30 +129,49 @@ def advance(path, *, revision, budget=None, time_budget_s=None, replay=False):
         total = spec.pop("count")
         expected = spec.pop("plan_sha256")
         chain = _digest(_dump(spec))
-        done = db.execute("SELECT count(*) FROM results").fetchone()[0]
-        if done>total:
+        done = db.execute("SELECT coalesce(max(i)+1,0) FROM results").fetchone()[0]
+        if not 0<=done<=total:
             raise ValueError("unexpected extra results")
-        restart = None
         cumulative = 0.
-        count = 0
-        for i,raw,token in db.execute("SELECT i,raw,digest FROM plan ORDER BY i"):
-            chain = _digest(chain+raw)
-            if i!=count or chain!=token:
-                raise ValueError(f"damaged schedule at {count}")
-            count += 1
-            if i<done:
-                row = _saved(db,key,i)
-                cumulative += row["solve_s"]
-                if not replay:
-                    restart = row["result"]["restart"]
-        if count!=total or chain!=expected:
-            raise ValueError("incomplete schedule")
+        totals = {}
         first,last = (0,done) if replay else (done,total)
+        if checkpoint is None:
+            if (db.execute("SELECT count(*) FROM results").fetchone()[0]!=done or
+                    db.execute("SELECT count(*) FROM plan").fetchone()[0]!=total):
+                raise ValueError("incomplete schedule or results")
+            cursor = chain
+            for i in range(total):
+                _,cursor = _plan(db,i,cursor)
+                if i<done:
+                    row = _saved(db,key,i)
+                    cumulative += row["solve_s"]
+                    if not replay:
+                        chain = cursor
+                        _summary(totals,fields,row["result"],i,row["time_s"])
+            if cursor!=expected:
+                raise ValueError("incomplete schedule")
+            restart,boundary = _boundary(db,key,first)
+        else:
+            raw = checkpoint["state"]
+            if _digest(_dump(raw))!=checkpoint["sha256"]:
+                raise ValueError("checkpoint checksum mismatch")
+            state = json.loads(_dump(raw))
+            first = state["next"]
+            if (state["journal"]!=key or state["done"]!=done or state["replay"]!=replay
+                    or not 0<=first<=last or (not replay and first!=done)
+                    or state["fields"]!=list(fields)):
+                raise ValueError("stale or incompatible checkpoint")
+            restart,boundary = _boundary(db,key,first)
+            if boundary!=state["boundary"]:
+                raise ValueError("changed checkpoint boundary")
+            cumulative,chain,totals = state["solve_s"],state["chain"],state["summary"]
         advanced = 0
         for i in range(first,last):
             if advanced==budget or clock.expired():
                 break
-            raw = db.execute("SELECT raw FROM plan WHERE i=?",(i,)).fetchone()[0]
+            raw,chain = _plan(db,i,chain)
+            if i+1==total and chain!=expected:
+                raise ValueError("schedule checksum mismatch")
             case = dict(spec["base"], **{sequence:[json.loads(raw)]})
             if restart is not None:
                 case.pop("initial",None)
@@ -127,17 +183,25 @@ def advance(path, *, revision, budget=None, time_budget_s=None, replay=False):
                 raise ValueError(f"{name} segment {i} pending: {exc}") from exc
             seconds = perf_counter()-tick
             restart = result["restart"]
+            time_s = result[history][-1]["time_s"]
+            _summary(totals,fields,result,i,time_s)
             if replay:
                 if result != _saved(db,key,i)["result"]:
                     raise ValueError(f"replay differs at segment {i}")
             else:
-                row = _dump(dict(result=result,solve_s=seconds,time_s=result[history][-1]["time_s"]))
+                row = _dump(dict(result=result,solve_s=seconds,time_s=time_s))
                 with db:
                     db.execute("INSERT INTO results VALUES(?,?,?)",(i,row,_digest(key+str(i)+row)))
                 cumulative += seconds
             advanced += 1
-        return dict(total=total,committed=done if replay else done+advanced,
-                    advanced=advanced,replay=replay,complete=first+advanced==last,
+        end = first+advanced
+        committed = done if replay else end
+        _,boundary = _boundary(db,key,end)
+        state = dict(journal=key,done=committed,next=end,replay=replay,boundary=boundary,
+                     chain=chain,solve_s=cumulative,fields=list(fields),summary=totals)
+        return dict(total=total,committed=committed,advanced=advanced,replay=replay,
+                    complete=end==last,verified="full" if checkpoint is None else "local",
+                    summary=totals,processed=end,checkpoint=dict(state=state,sha256=_digest(_dump(state))),
                     archived_solve_s=cumulative,elapsed_s=perf_counter()-start,
                     bytes=Path(path).stat().st_size,journal_sha256=key)
 
@@ -260,12 +324,18 @@ def main():
             cmd.add_argument("--schedule",type=Path,help="one segment per JSON line")
             cmd.add_argument("--analysis",choices=_KEYS,required=True)
             cmd.add_argument("--source",required=True)
+        if name!="start":
+            cmd.add_argument("--from-report",type=Path)
+        cmd.add_argument("--field",dest="fields",action="append",default=[])
         cmd.add_argument("--revision",required=True)
         cmd.add_argument("--budget",type=int)
         cmd.add_argument("--time-budget-s",type=float)
     args = vars(parser.parse_args())
     action = args.pop("action")
     try:
+        report = args.pop("from_report",None)
+        if report:
+            args["checkpoint"] = project.loads(report.read_text(encoding="utf8"))["checkpoint"]
         if action=="start":
             case = project.loads(args.pop("input").read_text(encoding="utf8"))
             path = args.pop("schedule")
