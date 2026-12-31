@@ -283,7 +283,7 @@ def _carry(case, names, travel, previous, charts, project_shear, entry, trace_no
                 shear = shear @ lower_spin
                 destination = xy
             projected, audit["projection"] = project(
-                triangles, shear, destination, weights[ids], keep if entry is not None else None)
+                triangles, shear, destination, weights[ids], keep if entry is not None or memory is not None else None)
             if turns:
                 audit["projection"]["coordinates"] = "current_world_xy"
             anchors[ids, :2] += projected/case["patches"][j]["kt_Pa_m"]
@@ -626,10 +626,10 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
     if reentry_rate_per_s is not None:
         rate_value = reentry_rate_per_s
         if (not carry_friction or initial_charts is not None or
-                trace_entry or project_shear or "times_s" not in job["thermal"] or
+                trace_normal or "times_s" not in job["thermal"] or
                 type(rate_value) not in (int,float) or not np.isfinite(rate_value) or rate_value < 0):
             raise ValueError("give nonnegative reentry_rate_per_s with timed unseeded "
-                             "carry_friction without projection or entry tracing")
+                             "carry_friction without trace_normal")
     if type(wear_feedback) is not bool or (wear_feedback and wear_m3_J is None):
         raise ValueError("wear_feedback requires a boolean and wear_m3_J when enabled")
     if wear_m3_J is not None:

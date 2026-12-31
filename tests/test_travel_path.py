@@ -451,3 +451,27 @@ class TravelPath(unittest.TestCase):
             stage["material_wear_m3"][side] = (np.asarray(row)*1000).tolist()
         with self.assertRaisesRegex(ValueError,"inverted"):
             layer_contact.worn_state(stage)
+
+    def test_reentry_projection_entry(self):
+        job = crossing()
+        job.update(travel_substeps=None, stages=[{}]*4,
+                   travel_m=[{}, dict(cap=[.01,0]), dict(cap=[.08,0]), dict(cap=[.01,0])],
+                   project_shear=True, reentry_rate_per_s=0.,
+                   wear_m3_J=dict(upper=1e-12,lower=2e-12))
+        job["thermal"]["times_s"] = list(range(5))
+        for trace in (False,True):
+            out = layer_contact.solve(**job,trace_entry=trace)
+            before,last = out["stages"][-2:]
+            history = last["summary"][0]["friction_history"][1]
+            self.assertAlmostEqual(history["reentered_m2"], .0012)
+            self.assertEqual(history["projection"]["retained_m2"], 0.)
+            # Reverse over a 30 mm strip. Remove two spring extensions.
+            work = 24*(.015-4e-7) if trace else 0.
+            seat = last["summary"][0]["seats"][1]
+            self.assertAlmostEqual(seat["force_N"][0],24 if trace else -24)
+            self.assertAlmostEqual(seat["slip_work_J"],work,places=11)
+            self.assertAlmostEqual(sum(last["result"]["history"][0]["friction_nodal_W"]),
+                                   work,places=11)
+            for side,c in job["wear_m3_J"].items():
+                new = sum(last["material_wear_m3"][side])-sum(before["material_wear_m3"][side])
+                self.assertAlmostEqual(new/c,work,places=11)
