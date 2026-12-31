@@ -181,6 +181,13 @@ def read(text, frame, length_m, placement=None, expected=None):
             regions.append(names[key])
     if not cells or len(np.unique(cells)) != len(x) or set(names.values()) != set(regions)|set(faces):
         raise ValueError("all nodes and named groups must be used by this solid mesh")
+    return _registered(x, cells, regions, faces, frame, length_m, placement,
+                       expected, list(index), cell_tags)
+
+
+def _registered(x, cells, regions, faces, frame, length_m, placement,
+                expected, node_tags, cell_tags):
+    """Check connectivity and orient an owned copy of the tagged triangles."""
     tips = {}
     for tag, cell in zip(cell_tags, cells):
         p = x[cell]
@@ -212,7 +219,7 @@ def read(text, frame, length_m, placement=None, expected=None):
                 raise ValueError(f"check group {name}, resolved {patches.get(name)}")
     return dict(frame=frame, length_m=length_m, nodes_m=x.tolist(), tetrahedra=cells,
                 placement=placement, patches=patches,
-                node_tags=list(index), cell_tags=cell_tags, cell_regions=regions,
+                node_tags=node_tags, cell_tags=cell_tags, cell_regions=regions,
                 region_counts=dict(Counter(regions)), faces=faces,
                 node_sets={key: np.unique(group).tolist() for key, group in faces.items()},
                 unlabelled_faces=sum(i is not None for i in tips.values()))

@@ -36,6 +36,7 @@ _MODELS += ("force_gates",)
 _MODELS += ("ray_monitor",)
 _MODELS += ("component",)
 _MODELS += ("lens_clamp",)
+_MODELS += ("mesh_project",)
 
 
 def capabilities():

@@ -145,6 +145,8 @@ os-physics examples/shutter_random.json --fields linear_covariance_rad2
 
 ## Build a case from engineering inputs / 从工程输入建模
 
+[Reuse named loads on tagged tetrahedral meshes · 异名四面体网格复用载荷](docs/mesh_project.md)
+
 [STEP to labelled thermoelastic fields · STEP 曲面标记与热弹性场](docs/cad.md)
 
 | Input / 输入 | Guide / 指南 |
