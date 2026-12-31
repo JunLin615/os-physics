@@ -773,3 +773,31 @@ and power on the back side.
 合成 532 nm 双层膜 2 W 背面入射，探测约 1.520560 W、膜吸收
 0.034551 W、反射 0.444889 W。与同一引擎反序膜层双探测的归一复场
 和功率逐项差均小于 5e-16，非独立物理求解器或实测。
+
+### Moving film ports / 变角温变双端口
+
+Use `scene.update(instrument.filmports_grid("sheet", rows, source="...", temperature_K=[295,305]))`.
+Each temperature row holds (s,p) packet pairs at the same increasing front
+angles. Keep exterior indices and wavelength fixed. Use one stack per
+temperature and archive the packets. Each polarized hit samples the moving
+normal and P1 temperature. Bilinear weights in K and transverse momentum
+n sin θ mix power fractions. Phases follow the argument of interpolated
+complex amplitudes, avoiding artificial heating at phase wraps. Inspect
+unit_probes for weights in row-major order and reference planes in nm.
+Use a dense grid around zeros or rapid phase variation. Phase cancellation
+and extrapolation are rejected. Only one incident port per ray is active.
+
+With [Photonics a5fee07](https://github.com/JunLin615/os-photonics/tree/a5fee07a68bb93e556bf04ae2377d4b331da7dd2)
+on PYTHONPATH and Node, run `python -m benchmarks.thermal_ports`.
+Synthetic rotating sheet, 2 W at 532 nm. Compared with direct forward
+and reversed beam calculations in the same engine, the two diagonal
+knots on each side agree within 1e-14 W and 1e-14 in normalized field.
+At 300 K and 30° front angle the largest differences are 2.48 µW and
+0.000167. These are interpolation checks, without measured data.
+
+温度每行按相同递增前侧角给出 s、p 包对，外界折射率和波长固定，
+每温度一个膜系。按当前面法向、线性温度和切向动量在表内双线性插值，
+功率取加权和，相位取加权复振幅辐角。拒绝外推与相位抵消，
+过零或相位快变处应加密。单光线仅一端入射。上述合成算例以同引擎正反序
+膜层直接计算对照，300 K、前侧 30° 留出最大功率差 2.48 微瓦，
+归一场分量差 0.000167，无实测。

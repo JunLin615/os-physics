@@ -80,6 +80,8 @@ def scatter(face, index, hit, direction, watts, law):
             if "calculation" in probe:
                 amplitude = probe["calculation"]["result"]["samples"][0][key[0]]
                 phase = np.angle(complex(*amplitude))
+            elif "r_phase_rad" in probe:
+                phase = probe[key[0]+"_phase_rad"]
             elif law is not None:
                 phase = float(channel.get(key[0]+"_phase_rad", 0.))
             if not np.isfinite(phase):
