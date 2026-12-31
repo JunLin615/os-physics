@@ -243,7 +243,7 @@ In both methods set `nodal_loads.nodes` to distinct zero-based vertex
 indices and supply `nodal_loads.forces_N` indexed by input time, listed
 node, then xyz in the structure frame. Values are applied forces in N,
 including at time zero. Distribute a known resultant over its loaded
-area before entry. Components at constrained DOFs must be zero.
+area before entry. Forces on fixed DOFs change only support reactions.
 Omit both base inputs for stationary supports, or add either
 `base_m_s2` or `acceleration_logs`. Forces interpolate linearly on
 `times_s`. The returned load table includes any extra acceleration log
@@ -253,12 +253,45 @@ step size and mode count before using local stresses near point loads.
 
 两个入口的 `nodal_loads.nodes` 均为从零起算、不重复的顶点编号。
 `nodal_loads.forces_N` 按输入时间、所列节点、结构系 xyz 排列，
-单位 N，包含初始时刻。在输入前按受力面积分配合力，约束分量填零。
+单位 N，包含初始时刻。在输入前按受力面积分配合力，约束分量仅改变支承反力。
 省略两种基座输入时支座静止，也可叠加 `base_m_s2` 或
 `acceleration_logs` 之一。节点力在 `times_s` 之间线性插值，
 返回力表含加速度日志插入的时间点。模态探针和省略模态估计均计入
 节点力。Newmark 功按总等效力与相对运动计算。使用集中力附近的局部
 应力前，应检查网格、时间步与保留阶数。
+
+### What do the supports transmit? / 支承传递了什么力？
+
+```sh
+os-physics --run-example analysis/nodal_history --fields support_reactions/resultant_N,support_reactions/moment_Nm
+```
+
+Pass distinct `support_nodes` to either history solver. Each vertex must
+have at least one fixed component. With no selection, a nonzero force on
+a constrained DOF requests all supports automatically. Otherwise recovery
+is off by default. The example sums nodes 0–2 and gives +4.20 N along z
+at the 4 ms sample.
+
+两个时程入口均可用 `support_nodes` 指定不重复的支承节点，每个节点
+至少约束一个分量。省略时，约束方向有非零外力就自动输出全部支承，
+否则默认不计算。上例合计节点 0–2，4 ms 采样时 z 向合力为 +4.20 N。
+
+`support_reactions.forces_N` is support on solid at each returned time,
+in listed node order and structure xyz. Free components are zero, see
+`fixed_xyz`. Only the selected nodes enter `resultant_N` and the
+right-hand `moment_Nm` about the structure origin at undeformed positions.
+On constrained rows use M times absolute acceleration, plus Rayleigh
+damping on relative velocity and stiffness on relative displacement, minus
+applied nodal forces. Fixed loads do no relative work. If `truncated` is
+true, these reactions use retained motion only. Check convergence in
+mode count as omitted free-row dynamics can affect balance.
+
+`support_reactions.forces_N` 为各返回时间的支承对结构作用力，按所列
+节点及结构系 xyz 排列，自由分量填零，见 `fixed_xyz`。`resultant_N`
+和 `moment_Nm` 仅合计所选节点，力矩按未变形位置相对结构系原点取右手方向。
+在约束行上以一致质量乘绝对加速度，加上相对速度的瑞利阻尼力和相对位移的
+弹性力，再扣除节点外力。约束上的外力不做相对功。`truncated` 为真时
+仅用保留模态恢复反力，遗漏的自由行响应可能影响平衡，需核查阶数收敛。
 
 ### Which tetrahedra carry the largest transient stress? / 哪些单元的瞬态应力最大？
 

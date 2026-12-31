@@ -88,19 +88,25 @@ def _full_system(nodes_m, tetrahedra, materials, material_ids, fixed, frame):
     return free, K, M, total
 
 
-def _sparse_system(*args, **kwargs):
+def _partition_system(*args, dense, **kwargs):
     free, K, M, total = _full_system(*args, **kwargs)
     grid = np.ix_(free, free)
     k, m = K[grid], M[grid]
+    if dense:
+        k, m = k.toarray(), m.toarray()
+        if np.linalg.matrix_rank(k) < len(free):
+            raise ValueError("check fixed DOFs, rigid motion and mesh conditioning")
+    return free, k, m, K, M, total
+
+
+def _sparse_system(*args, **kwargs):
+    free, k, m, _, M, total = _partition_system(*args, dense=False, **kwargs)
     return free, k, m, M, total
 
 
 def _system(*args, **kwargs):
-    free, k, m, M, total = _sparse_system(*args, **kwargs)
-    k, m, M = k.toarray(), m.toarray(), M.toarray()
-    if np.linalg.matrix_rank(k) < len(free):
-        raise ValueError("check fixed DOFs, rigid motion and mesh conditioning")
-    return free, k, m, M, total
+    free, k, m, _, M, total = _partition_system(*args, dense=True, **kwargs)
+    return free, k, m, M.toarray(), total
 
 
 def _quadratic_mass():
