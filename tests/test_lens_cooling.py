@@ -77,3 +77,56 @@ class Jacket(unittest.TestCase):
         branches[1]["law"] = dict(temperature_K=[299.,303.], segment_resistance_Pa_s_m3=[[1.,1.]])
         with self.assertRaisesRegex(ValueError, "outside"):
             lens_cooling.solve(net, [0.]*3, 0, **dict(args, tolerance_K=10.))
+
+    def test_closed_return(self):
+        # Two branches and a stirred tank. Reverse the circulation by
+        # alternating pumps, then hold while heat still enters branch zero.
+        net = dict(times_s=[0,2], initial_K=[306.,300.,299.], capacity_J_K=[1.,2.,5.],
+                   path_energy=True, extra_power_W=[[.25,0.,0.]])
+        circuit = dict(ports=dict(tank=dict(pressure_Pa=0.)), return_nodes={"tank":2},
+                       heat_capacity_J_m3K=1., tolerance_K=1e-11, source="synthetic",
+                       flow_times_s=[0,.25,1.,2.],
+                       branches=[dict(a=a, b=b, nodes=[i], resistance_Pa_s_m3=1.,
+                                      pump=dict(head_Pa=head, curve_Pa_s2_m6=0.))
+                                 for i,(a,b,head) in enumerate([("tank","j",[2,0,0]),
+                                                               ("tank","j",[0,2,0])])])
+        heat, jacket = lens_cooling.solve(net, [.75,0.,0.], 0, **circuit)
+        state = np.array(net["initial_K"])
+        self.assertEqual(heat["times_s"], circuit["flow_times_s"])
+        self.assertEqual(len(heat["intervals"]), 3)
+        for dt, q, T, r, energy in zip([.25,.75,1.], [1.,-1.,0.], heat["history_K"][1:],
+                                       jacket["substeps"], heat["intervals"]):
+            self.assertAlmostEqual(r["network"]["flow_m3_s"][0][0], q)
+            previous = state
+            m = np.diag(net["capacity_J_K"])/dt
+            advection = abs(q)*(np.eye(3)-np.roll(np.eye(3), int(q), axis=0))
+            state = np.linalg.solve(m+advection, m@previous+[1.,0.,0.])
+            np.testing.assert_allclose(state, T, atol=1e-10, rtol=0.)
+            tank = r["returns"]["tank"]
+            self.assertAlmostEqual(tank["stored_J"], 5*(state[2]-previous[2]), places=10)
+            self.assertAlmostEqual(tank["advected_J"], tank["stored_J"], places=10)
+            self.assertAlmostEqual(r["junction_residual_W"]["tank"], 0., places=10)
+            self.assertAlmostEqual(energy["stored_J"], dt, places=10)
+            self.assertAlmostEqual(energy["paths"]["stored_J"][2], tank["stored_J"])
+        for invalid in [dict(return_nodes={"tank":0}), dict(return_nodes={"absent":2}),
+                        dict(flow_times_s=[0,1,1,2]), dict(flow_times_s=[0,1,3])]:
+            with self.assertRaises(ValueError):
+                lens_cooling.solve(net, [0.]*3, 0, **dict(circuit, **invalid))
+
+    def test_unsynchronised_commands(self):
+        from os_physics import examples
+        job = examples.load("analysis/mirror_transient")
+        job["cooling"]["flow_times_s"] = [0,.25,2.,4.]
+        result = instrument.mirror_transient(**job)
+        q = 0.
+        for step, indices in zip(result["steps"], [[0,1],[1,2],[2]]):
+            rows = step["cooling"]["substeps"]
+            self.assertEqual([r["command_index"] for r in rows], indices)
+            self.assertEqual(len(step["thermal"]["intervals"]), len(rows))
+            self.assertAlmostEqual(sum(r["input_J"] for r in step["thermal"]["intervals"]),
+                                   step["applied_J"]+step["cooling"]["deposited_J"])
+            for row in rows:
+                dt = row["end_s"]-row["start_s"]
+                head = [50.,0.,-100.][row["command_index"]]
+                q = (head+q*1e9/dt)/(row["resistance_Pa_s_m3"][0]+1e9/dt)
+                self.assertAlmostEqual(q, row["network"]["flow_m3_s"][0][0], delta=1e-19)

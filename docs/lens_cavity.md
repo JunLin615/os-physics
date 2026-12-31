@@ -511,3 +511,62 @@ network 保留单步水力诊断，streams 给实际输运顺序和混合入口�
 仅 heat_to_segments 指定份额的泵损和流阻耗散计入 deposited_J，
 已含于热输入。水力功和惯性离散损失不自动转热。可用标量指令单独调用
 lens_cooling.solve。双材料镜体的独立四容积递推核对见 tests/test_lens_cooling.py。
+
+## Separate pump clock and mixed returns / 独立流体时钟与有限回流箱
+
+```python
+from os_physics import examples, project, lens_cooling
+job = examples.load("analysis/mirror_transient")
+job["cooling"]["flow_times_s"] = [0,.25,2.,4.]
+result = project.run(job, "mirror_transient")
+for step in result["steps"]:
+    for r in step["cooling"]["substeps"]:
+        print(r["end_s"], r["network"]["flow_m3_s"])
+```
+
+List commands now follow flow_times_s from zero through the last optical
+time. Advance pressure, inertia and the complete thermal network at the union
+of both clocks. Hold the trial optical power and background over the optical
+interval. Retrace at its end and replay all substeps on every correction.
+Inspect thermal.times_s (local), history_K and intervals, including path_energy
+when enabled. Each cooling.substeps row gives global seconds and the zero-based
+command index. At cooling level deposited_J sums the window and residuals_K
+concatenates iterations. Flow and other instantaneous diagnostics describe
+the last substep. Refine both clocks separately.
+
+指令数组改按 flow_times_s 分段，须从零到光学末时刻。两钟并集上联立水力、
+惯性与完整热网络。光学区间内试算功率和背景保持，末端重追光线，每次修正
+均从区间初态重算全部子步。热历程用局部秒，substeps 给全局秒及零基指令号。
+外层 deposited_J 为区间总量，residuals_K 串接各步，流量等瞬时量取末子步。
+合成例在 0.25、1、2、3、4 秒的流量依次为 3.574、0.429、0.040、−9.182、
+−9.891 µL/s。需分别检查两钟加密。
+
+```python
+net = dict(initial_K=[306.,300.,299.], capacity_J_K=[1.,2.,5.], times_s=[0,2])
+branches = [dict(a="tank", b="j", nodes=[i], resistance_Pa_s_m3=1.,
+                 pump=dict(head_Pa=h, curve_Pa_s2_m6=0.))
+            for i,h in enumerate([[2,0,0],[0,2,0]])]
+heat, jacket = lens_cooling.solve(
+    net, [1.,0.,0.], 0, ports=dict(tank=dict(pressure_Pa=0.)), branches=branches,
+    heat_capacity_J_m3K=1., tolerance_K=1e-11, source="synthetic",
+    flow_times_s=[0,.25,1.,2.], return_nodes={"tank":2})
+print(heat["history_K"], jacket["substeps"][1]["returns"])
+```
+
+Map each selected junction (including a closed loop pressure datum) to a
+distinct free auxiliary node with positive capacity_J_K equal to liquid
+volume times heat_capacity_J_m3K. Use the same option in mirror cooling.
+All outlets draw the implicit tank temperature. Incoming streams mix by
+capacity rate. Each tank adds one stream after the branches. Its advected_J
+is positive inward and already contributes to stored_J alongside local
+loads and links. Junction residuals subtract that advective contribution.
+No level dynamics, gas phase or stratification. The synthetic closed loop
+has unit volumetric capacity and alternates two opposing pumps before
+stopping. See the independent three-volume balance in test_lens_cooling.py.
+
+回流箱映射混合接头或闭环表压基准到独占自由附加节点，正热容等于液体体积
+乘体积热容。镜片夹套同用。各出口取隐式箱温，入口按热容流率混合。
+各箱在支路之后追加一条流股。advected_J 正值流入，与本地载荷及导热共同
+计入 stored_J，不重复累加。接头残差已扣除箱内对流净输入。单相定容全混，
+不解液位、气相或分层。合成闭环两泵交替后停流，5 J/K 箱温从 299 K 经
+299.07309、299.62478 K 后保持。三容积独立递推见 test_lens_cooling.py。
