@@ -273,3 +273,32 @@ blocker count and fragment count. Check mesh and grazing sensitivity.
 求解器使用选中实体的全部外表面。全遮挡按空窗报错。仅静态平行光，
 未计散射、其他实体和精确曲率。计算量随接收面与遮挡面数量乘积、
 裁剪碎片数增长，须复核剖分与掠射敏感性。
+
+### Moving shadows across instances / 多实例运动遮挡
+
+For cad.assemble or import_contact.solve with thermal data, add a windows
+mapping to each illuminated stage. For example, in tests/test_cad.py
+Step.test_instances, add the following before solving.
+
+```python
+job["stages"][0]["windows"] = dict(
+    lamp=dict(face=["b","top"], lower_m=[-.01]*3, upper_m=[.01]*3,
+              ray_direction=[0,0,-1], irradiance_W_m2=62500))
+```
+
+The box and parallel rays stay in assembly axes. Each thermal iteration
+reclips the displaced P1 receiver against the box and every upstream
+tetrahedral boundary, including unlabelled faces on other solids. Only
+the receiver absorbs. Use absorbed irradiance per projected area.
+Overlapping sources add. Inspect result/history/0/windows/lamp for nodal
+watts and projected centroid. A fully hidden or missed receiver returns
+zero and null centroid. No reflections, diffraction or integration across
+motion within the step. Check mesh size, time sampling and convergence
+near shadow edges. The all-face search suits small meshes.
+
+热分析每个受光步可按上例设置命名窗口。光线和窗口固定在装配轴系，
+热迭代按实体位移更新裁切和遮挡，计入所有实体未命名外面。仅指定面
+按投影面积吸热，多个源相加。完全遮挡或未命中时功率为零、质心为空。
+两个合成 4 mm 方块上下叠放，上表面 1 W、被挡下块顶面 0 W。上块顶面
+向右移 10 微米，窗口右界取 4 mm 后接收 0.9975 W。全外面检索适合小网格，
+无反射、衍射或步内扫动积分，阴影边缘需核对剖分、时间采样和收敛。

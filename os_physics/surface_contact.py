@@ -912,8 +912,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 first_corner = np.asarray(restart["pair_corner_first_exceeded"])
     for step_id in range(start, len(steps) if stop is None else stop):
         step = steps[step_id]
-        if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W", "prescribed_m", "shortening_m"}:
-            raise ValueError("step allows loads_N, support_m, rotation_rad, prescribed_m, shortening_m and extra_power_W")
+        if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W", "prescribed_m", "shortening_m", "windows"}:
+            raise ValueError("step allows loads_N, support_m, rotation_rad, prescribed_m, shortening_m, windows and extra_power_W")
         if ties:
             links.set_shortening(step.get("shortening_m", [0.]*len(ties)))
         elif "shortening_m" in step:
@@ -928,6 +928,24 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 raise ValueError("prescribed_m requires unique fixed DOFs and finite metres")
             u[dof] = value
             seen.add(dof)
+        if "windows" in step:
+            from collections import Counter
+            from itertools import combinations
+            from .cad import window
+            if thermal is None or not isinstance(step["windows"], dict) or not step["windows"]:
+                raise ValueError("windows need named receivers and thermal inputs")
+            boundary = Counter(tuple(sorted(f)) for tet in structure["tetrahedra"]
+                               for f in combinations(tet, 3))
+            opaque = [f for f, count in boundary.items() if count == 1]
+            for spec in step["windows"].values():
+                if (set(spec) != {"faces","irradiance_W_m2","lower_m","upper_m","ray_direction"}
+                        or spec["ray_direction"] is None
+                        or type(spec["irradiance_W_m2"]) not in (int, float)
+                        or not 0 <= spec["irradiance_W_m2"] < np.inf):
+                    raise ValueError("provide directed windows with nonnegative finite irradiance_W_m2")
+                keys = [tuple(sorted(f)) for f in spec["faces"]]
+                if len(set(keys)) != len(keys) or any(boundary[f] != 1 for f in keys):
+                    raise ValueError("window needs distinct exterior triangles")
         if "extra_power_W" in step and thermal is None:
             raise ValueError("extra_power_W requires thermal")
         extra = _array(step.get("extra_power_W", np.zeros(len(x))), (len(x),), "extra_power_W")
@@ -1054,6 +1072,16 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             if friction_heat_to_faces is not None:
                 friction = deposit @ (work/dt)
                 source = extra + friction
+            if "windows" in step:
+                illuminated = {}
+                moved = x + u.reshape(x.shape)
+                for name, spec in step["windows"].items():
+                    args = dict(spec)
+                    density = args.pop("irradiance_W_m2")
+                    row = window(moved, opaque_faces=opaque, allow_dark=True, **args)
+                    watts = density*np.asarray(row["nodal_projected_area_m2"])
+                    source = source + watts
+                    illuminated[name] = dict(row, power_W=float(watts.sum()), nodal_power_W=watts.tolist())
             conductance = _conductance(area, params, law[0], law[5])
             if clip_heat:
                 exchange, blocks = _front_exchange(patches, index, area, -params[0]*law[5], params)
@@ -1071,6 +1099,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 target, heat = balance(G, baths, conductance, source, previous, dt, displacement=u)
             if friction_heat_to_faces is not None:
                 heat.update(friction_nodal_W=friction.tolist(), friction_external_W=float(external @ work/dt))
+            if "windows" in step:
+                heat["windows"] = illuminated
             mismatch = float(np.max(abs(target-temperature)))
             trace.append(mismatch)
             if mismatch <= tolerance_K:

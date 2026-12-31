@@ -120,7 +120,7 @@ def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
     return dict(mesh=mesh, audit=audit)
 
 
-def window(nodes_m, faces, lower_m, upper_m, *, ray_direction=None, opaque_faces=None):
+def window(nodes_m, faces, lower_m, upper_m, *, ray_direction=None, opaque_faces=None, allow_dark=False):
     """Integrate P1 area weights inside a target-frame box on faceted surfaces."""
     from ._halfplane import clip
     from .base_probe_patch import _pieces
@@ -173,6 +173,10 @@ def window(nodes_m, faces, lower_m, upper_m, *, ray_direction=None, opaque_faces
                 area += piece
         areas.append(float(area))
     total = weights.sum()
+    if total == 0 and allow_dark and ray_direction is not None:
+        return dict(ray_direction=ray.tolist(), projected_area_m2=0., projected_centroid_m=None,
+                    nodal_projected_area_m2=projected.tolist(), lower_m=lo.tolist(), upper_m=hi.tolist(),
+                    area_m2=0., centroid_m=None, face_area_m2=areas, nodal_area_m2=weights.tolist())
     if not total > 0:
         raise ValueError("window misses the selected surface")
     illumination = {}

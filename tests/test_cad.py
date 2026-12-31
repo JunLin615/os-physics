@@ -166,6 +166,21 @@ class Step(unittest.TestCase):
         self.assertAlmostEqual(mapped["time_s"], .2)
         self.assertEqual(mapped["step_sha256"], out["case"]["metadata"]["cad_instances"]["b"]["step_sha256"])
 
+        def lamp(body):
+            return dict(face=[body,"top"], lower_m=[-.01]*3, upper_m=[.01]*3,
+                        ray_direction=[0,0,-1], irradiance_W_m2=62500)
+        job["stages"][0]["windows"] = dict(clear=lamp("b"), hidden=lamp("a"))
+        job["stages"][1].update(windows=dict(edge=dict(lamp("b"), upper_m=[.004,.01,.01])),
+                                moves=[dict(face=["b","top"], translation_m=[1e-5,0,0])])
+        lit = cad.assemble(**job)
+        first = lit["result"]["history"][0]
+        self.assertAlmostEqual(first["windows"]["clear"]["power_W"], 1.)
+        self.assertAlmostEqual(first["windows"]["hidden"]["power_W"], 0.)
+        self.assertAlmostEqual(first["input_J"], .2)
+        self.assertAlmostEqual(first["imbalance_J"], 0.)
+        self.assertAlmostEqual(lit["result"]["history"][1]["windows"]["edge"]["power_W"], .9975)
+        self.assertEqual(solve(lit["case"]), lit["result"])
+
     def test_local_heater(self):
         bounds = dict(lower_m=[-.01, -.01, .003], upper_m=[.01, .01, .007])
         out = cad.solve(self.path, geometry=dict(groups=self.groups, size_mm=2),
