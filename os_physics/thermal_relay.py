@@ -15,16 +15,40 @@ def _plane(field, grid, wavelength):
                 wavelength_nm=wavelength,dx_nm=grid["dx_nm"],dy_nm=grid["dy_nm"])
 
 
-def _hop(source, plane, frame, target, reverse=False):
-    from os_photonics.aperture_path import solve
+def _hop(source, plane, frame, target, reverse=False, normal=False, window=None):
+    from os_photonics.aperture_path import _path
     if reverse:
         # Reverse chart normal while keeping the same physical sample positions.
         v = np.array(frame["v"])
         origin = frame["origin_nm"]+(len(plane["ex"])-1)*plane["dy_nm"]*v
         frame = dict(frame,v=(-v).tolist(),origin_nm=origin.tolist())
         plane = dict(plane,ex=plane["ex"][::-1],ey=(-np.array(plane["ey"])[::-1]).tolist())
-    wave = solve(source=source,plane=plane,frame=frame,steps=[target])["steps"][0]
-    return np.stack([_complex(wave["plane"][k],tuple(target["shape"])) for k in ("ex","ey")],axis=-1)
+    wave = _path(source=source,plane=plane,frame=frame,steps=[target],window=window)["steps"][0]
+    shape = tuple(target["shape"] if window is None else window[1])
+    components = [_complex(wave["plane"][k],shape) for k in ("ex","ey")]
+    if normal:
+        # Use signed Z0 H in the receiving chart. Both directions then have
+        # the same power form and residual units as E.
+        scale = -376.730313 if reverse else 376.730313
+        components.extend(scale*_complex(wave["H_A_m"][k],shape) for k in "xy")
+    return np.stack(components,axis=-1)
+
+
+def _tiles(cache, remaining, rows, source, plane, frame, target, reverse=False, normal=False):
+    """Cache completed receiver rows, preserving global sample coordinates."""
+    if rows is None:
+        return _hop(source,plane,frame,target,reverse,normal)
+    name = _digest([source,plane,frame,target,reverse,normal])
+    saved = cache.setdefault(name,[])
+    height,width = target["shape"]
+    while len(saved)<height:
+        if not remaining[0]:
+            return None
+        block = [min(rows,height-len(saved)),width]
+        wave = _hop(source,plane,frame,target,reverse,normal,([len(saved),0],block))
+        saved.extend(_pairs(wave))
+        remaining[0] -= 1
+    return _complex(saved,(height,width,4 if normal else 2))
 
 
 def _scatter(front, back, absorption, reflection, phase, coverage):
@@ -37,7 +61,12 @@ def _scatter(front, back, absorption, reflection, phase, coverage):
 
 
 def _watts(field, grid):
-    return (abs(field)**2).sum(axis=-1)*grid["dx_nm"]*grid["dy_nm"]*1e-18/(2*376.730313)
+    if field.shape[-1]==4:
+        ex,ey,hx,hy = np.moveaxis(field,-1,0)
+        density = (ex*hy.conj()-ey*hx.conj()).real
+    else:
+        density = (abs(field)**2).sum(axis=-1)
+    return density*grid["dx_nm"]*grid["dy_nm"]*1e-18/(2*376.730313)
 
 
 def _digest(data):
@@ -45,37 +74,63 @@ def _digest(data):
 
 
 def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, tolerance_W,
-          checkpoint=None):
+          checkpoint=None, normal_flux=False, tile_rows=None, tile_budget=None):
     """Simultaneous fixed point on both incoming tangential fields in V/m."""
     if (not drives or not sheets or type(iterations)!=int or iterations<1 or
             not 0<tolerance_W<np.inf or not 0<tolerance_V_m<np.inf):
         raise ValueError("check sources, sheets, iteration budget and positive tolerances")
     key = _digest([packet,source,drives,sheets,tolerance_V_m,tolerance_W])
+    if type(normal_flux)!=bool:
+        raise ValueError("normal_flux must be boolean")
+    if normal_flux:
+        key = _digest([key,"normal_flux"])
     wavelength = drives[0]["plane"]["wavelength_nm"]
     grids = [s["grid"] for s in sheets]
     if any(set(g)-{"frame","shape","dx_nm","dy_nm","subcells"} for g in grids):
         raise ValueError("grid must contain geometry and optional source subdivision only")
     if len({s["station"]["pick"]["instance"] for s in sheets})!=len(sheets):
         raise ValueError("use one sheet per independent thermal body")
+    if (tile_rows is not None or tile_budget is not None) and any(
+            type(x)!=int or x<1 for x in (tile_rows,tile_budget)):
+        raise ValueError("supply positive integer tile_rows and tile_budget")
+    cache = {}
+    remaining = [tile_budget]
+    history = []
+    incoming = None
+    if checkpoint is not None:
+        state = checkpoint["state"]
+        if state["job"]!=key or _digest(state)!=checkpoint["digest"]:
+            raise ValueError("relay inputs or restart changed")
+        cache = {k:list(v) for k,v in state.get("tiles",{}).items()}
+        history = list(state["history"])
+        if state["incoming"] is not None:
+            incoming = [_complex(v,(2,*g["shape"],4 if normal_flux else 2))
+                        for v,g in zip(state["incoming"],grids,strict=True)]
+
+    def pause():
+        state = dict(job=key,tiles=cache,history=history,
+                     incoming=None if incoming is None else [_pairs(x) for x in incoming])
+        return dict(source=source,converged=False,history=history,partial_sweep=True,
+                    checkpoint=dict(state=state,digest=_digest(state)))
+
     fields = []
     for drive in drives:
         plane = drive["plane"]
         angle = drive.get("phase_rad",0.)
         if plane.get("n",1)!=1 or plane["wavelength_nm"]!=wavelength or not np.isfinite(angle):
             raise ValueError("match coherent vacuum sources")
-        fields.append(_hop(source,plane,drive["frame"],grids[0])*np.exp(1j*angle))
+        wave = _tiles(cache,remaining,tile_rows,source,plane,drive["frame"],grids[0],normal=normal_flux)
+        if wave is None:
+            return pause()
+        fields.append(wave*np.exp(1j*angle))
+    drive_keys = {_digest([source,d["plane"],d["frame"],grids[0],False,normal_flux])
+                  for d in drives} if tile_rows else set()
     launch = sum(fields)
     individual = [float(_watts(f,grids[0]).sum()) for f in fields]
     power = float(_watts(launch,grids[0]).sum())
-    history = []
-    incoming = [np.zeros((2,*g["shape"],2),complex) for g in grids]
-    incoming[0][0] = launch
-    if checkpoint is not None:
-        state = checkpoint["state"]
-        if state["job"]!=key or _digest(state)!=checkpoint["digest"]:
-            raise ValueError("relay inputs or restart changed")
-        incoming = [_complex(v,x.shape) for v,x in zip(state["incoming"],incoming,strict=True)]
-        history = list(state["history"])
+    if incoming is None:
+        incoming = [np.zeros((2,*g["shape"],4 if normal_flux else 2),complex) for g in grids]
+        incoming[0][0] = launch
 
     for _ in range(iterations):
         next_fields = [np.zeros_like(x) for x in incoming]
@@ -88,7 +143,10 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
             if (not 0<=a<=1 or not 0<=r<=1-a or not station.get("coherent_cells")
                     or station.get("retain_modes")):
                 raise ValueError("require passive scalar powers and finite coherent cells without mode export")
-            watts = _watts(front,grid)+_watts(back,grid)
+            front_W,back_W = _watts(front,grid),_watts(back,grid)
+            if min(front_W.min(),back_W.min())<0:
+                raise ValueError("local reverse flux cannot drive a passive scalar absorber")
+            watts = front_W+back_W
             # The probe with Ex=1 measures the complex reflected constant mode
             # including the area factor. Heat follows the two actual illuminations.
             probe = np.zeros_like(front)
@@ -100,7 +158,8 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
                 1j*np.asarray([[0 if v is None else v for v in row] for row in screen["phase_rad"]]))
             coverage = np.asarray(hot["audit"]["coverage"])
             plus,minus = _scatter(front,back,a,r,phase,coverage)
-            outgoing = _watts(plus,grid)+_watts(minus,grid)
+            forward_W,reverse_W = _watts(plus,grid),_watts(minus,grid)
+            outgoing = forward_W+reverse_W
             audit = hot["audit"]
             losses.append((watts*a*coverage).tolist())
             results.append(dict(solution=hot["solution"],phase_rad=screen["phase_rad"],
@@ -110,14 +169,24 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
                 blocked_W=audit["unreturned_W"],unresolved_modes_W=float(
                     (watts*(1-a)*coverage-outgoing).sum()),
                 forward=_plane(plus,grid,wavelength),reverse=_plane(minus,grid,wavelength)))
+            if normal_flux:
+                results[i].update(forward_W=float(forward_W.sum()),reverse_W=float(reverse_W.sum()),
+                                  front_pixel_W=front_W.tolist(),back_pixel_W=back_W.tolist())
             if i+1<len(sheets):
-                next_fields[i+1][0] = _hop(source,results[i]["forward"],grid["frame"],grids[i+1])
+                wave = _tiles(cache,remaining,tile_rows,source,results[i]["forward"],grid["frame"],grids[i+1],normal=normal_flux)
+                if wave is None:
+                    return pause()
+                next_fields[i+1][0] = wave
             if i:
-                next_fields[i-1][1] = _hop(source,results[i]["reverse"],grid["frame"],grids[i-1],True)
+                wave = _tiles(cache,remaining,tile_rows,source,results[i]["reverse"],grid["frame"],grids[i-1],True,normal_flux)
+                if wave is None:
+                    return pause()
+                next_fields[i-1][1] = wave
         change = max(float(abs(x-y).max()) for x,y in zip(incoming,next_fields))
         heat = None if not history else sum(float(abs(np.subtract(x,y)).sum())
                    for x,y in zip(history[-1]["pixel_heat_W"],losses))
         history.append(dict(residual_V_m=change,change_W=heat,pixel_heat_W=losses))
+        cache = {k:cache[k] for k in drive_keys}
         incoming = next_fields
         converged = change<=tolerance_V_m and heat is not None and heat<=tolerance_W
         if converged:
@@ -126,6 +195,8 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
     gaps = []
     for left,right in zip(results,results[1:]):
         def emitted(row,side):
+            if normal_flux:
+                return row[side+"_W"]
             p = row[side]
             return float(sum(np.square(p[k]).sum() for k in ("ex","ey"))*
                          p["dx_nm"]*p["dy_nm"]*1e-18/(2*376.730313))
@@ -133,8 +204,12 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
                          reverse_W=emitted(right,"reverse")-left["back_W"]))
     report = dict(gap_difference=gaps,source=source,branch_W=individual,launched_W=power,
                   interference_W=power-sum(individual),sheets=results,history=history,converged=converged)
+    if normal_flux:
+        report["normal_flux"] = True
     if not converged:
         state = dict(job=key,incoming=[_pairs(x) for x in incoming],history=history)
+        if tile_rows:
+            state["tiles"] = cache
         report["checkpoint"] = dict(state=state,digest=_digest(state))
     return report
 
