@@ -48,3 +48,24 @@ def compare(groups):
         rows[name] = dict(settings=settings, phases=result["phases"], end_s=result["end_s"],
                           targets=result["targets"])
     return rows
+
+
+def lift_off(offset_m=.001, gap_m=1e-7, guide_N_m3=1e10, lift_N=.5,
+             kn_Pa_m=5e11, kt_Pa_m=1e11, mu=.3, background_W_m2K=50.,
+             slope_W_KN=.01):
+    """Guided pads seat under gravity, unload during heating, then reseat."""
+    job = example(offset_m)
+    a = job["assembly"]
+    clock = a["thermal"]["times_s"]
+    for seat in a.pop("joints"):
+        pad, foot = seat["a"]
+        # The separate guide remains attached when the post loses contact.
+        a["bodies"][pad]["foundations"] = {foot: dict(stiffness_N_m3=guide_N_m3)}
+        a["pairs"].append(dict(a=seat["a"], b=seat["b"], overlap_m2=seat["overlap_m2"],
+                               gap_m=gap_m, kn_Pa_m=kn_Pa_m, kt_Pa_m=kt_Pa_m, mu=mu,
+                               background_W_m2K=background_W_m2K, slope_W_KN=slope_W_KN))
+        for t, stage in zip(clock[1:], a["stages"]):
+            if clock[1] < t <= job["switch_s"]:
+                stage.setdefault("loads", []).append(dict(face=seat["a"], force_N=[0, 0, lift_N]))
+    job["max_extensions"] = 0
+    return job

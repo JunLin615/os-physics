@@ -786,3 +786,22 @@ can reveal accumulating offsets but cannot establish plastic strain.
 三次原定冷却期限均未确认恢复。缺测也计入未确认，需核对配对数。
 这是同一路径的频次，不能推断总体失效概率。摩擦锚点的有符号变化包含
 开离重置，只作棘变线索。仅最后一轮可展期和触发，原期限记录保留。
+
+### Guided seats with clearance / 带间隙的导向接座
+
+```sh
+os-physics --run-example analysis/lift_off --fields mount/result/history/1/resultants/1/force_N,mount/result/history/10/resultants/1/closed_m2
+```
+
+Use posts.lift_off() to change the uniform clearance gap_m, offset_m,
+guide_N_m3, upward force lift_N per pad or friction law. Each upper pad
+has a separate isotropic elastic guide to ground. The post seat carries
+compression and Coulomb friction only. The thermal path retains the
+specified background conductance even when open. The synthetic 0.1 µm
+gap changes the contact law at coincident reference surfaces, leaving
+the mesh and detector geometry unchanged. Inspect resultants 1 and 2.
+
+合成接座在参考重合面设 0.1 微米法向间隙，几何及探测器不移动。
+上垫各有独立对地各向同性弹簧导向。加热时每垫向上施加 0.5 N，
+两座脱开，导向承载，保留背景热导。303 秒撤力后两座采样闭合面积
+约 17.86 和 17.12 平方毫米。限小位移、固定配对与准静态载荷。
