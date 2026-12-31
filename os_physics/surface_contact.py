@@ -60,9 +60,16 @@ def _interfaces(x, cells, patches, coupled, frame):
 
     def patch(index, faces, kn_Pa_m, kt_Pa_m, mu, other=None, gap_m=0., preload_Pa=0.,
               bath_K=None, background_W_m2K=0., slope_W_KN=0., nonmatching=False,
-              overlap_m2=None, interior_level=None):
+              overlap_m2=None, interior_level=None, gap_film=None):
+        k, depth = 0., 1.
+        if gap_film is not None:
+            if not isinstance(gap_film, dict) or set(gap_film) != {"k_W_mK", "depth_m"}:
+                raise ValueError("give gap_film k_W_mK and depth_m")
+            k, depth = gap_film["k_W_mK"], gap_film["depth_m"]
+            if any(type(v) not in (float, int) or not 0 < v < np.inf for v in (k, depth)):
+                raise ValueError("give positive finite gap_film k_W_mK and depth_m")
         params = _array([kn_Pa_m, kt_Pa_m, mu, gap_m, preload_Pa, background_W_m2K,
-                         slope_W_KN], (7,), "patch properties")
+                         slope_W_KN, k, depth], (9,), "patch properties")
         if not faces or min(params[:2]) <= 0 or min(params[2:]) < 0:
             raise ValueError("need faces, positive stiffness and nonnegative patch properties")
         if type(nonmatching) is not bool or (nonmatching and other is None):
@@ -71,7 +78,7 @@ def _interfaces(x, cells, patches, coupled, frame):
             raise ValueError("provide one other triangle per face")
         if bath_K is not None and (other is not None or bath_K <= 0 or not coupled):
             raise ValueError("positive bath_K only for rigid thermal supports")
-        if any(params[-2:]) and (not coupled or (other is None and bath_K is None)):
+        if any(params[5:8]) and (not coupled or (other is None and bath_K is None)):
             raise ValueError("conductance needs thermal model and other or bath_K")
         if overlap_m2 is not None and not nonmatching:
             raise ValueError("overlap_m2 requires nonmatching faces")
@@ -249,6 +256,14 @@ def _front_normal(patches, index, area, signed):
         blocks.append(3*area[j]*block)
     ids = np.arange(len(index)).reshape(-1, 3)
     return _sparse.matrix(ids, np.asarray(blocks), len(index))
+
+
+def _conductance(area, params, pressure, gap):
+    """Parallel pressure, fixed and stagnant film paths at the current opening."""
+    h = params[5]+params[6]*pressure
+    if np.any(params[7]):
+        h += params[7]/(params[8]+np.maximum(gap, 0.))
+    return area*h
 
 
 def _front_exchange(patches, index, area, signed, params):
@@ -790,6 +805,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
     index, area, normals, params, baths, G, positions, reports = _interfaces(
         x, structure["tetrahedra"], patches, thermal is not None, structure["frame"])
+    if np.any(params[7]) and (clip_heat or rail is not None):
+        raise ValueError("gap_film requires endpoint heat with fixed pairs")
     B = kron(G, eye(3), format="csr")
     ids = np.arange(B.shape[0]).reshape(-1, 3)
     if clip_normal:
@@ -1037,7 +1054,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             if friction_heat_to_faces is not None:
                 friction = deposit @ (work/dt)
                 source = extra + friction
-            conductance = area*(params[5]+params[6]*law[0])
+            conductance = _conductance(area, params, law[0], law[5])
             if clip_heat:
                 exchange, blocks = _front_exchange(patches, index, area, -params[0]*law[5], params)
                 conductance = np.asarray(exchange.sum(axis=1)).ravel()

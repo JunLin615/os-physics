@@ -32,3 +32,53 @@ class LayerContact(unittest.TestCase):
         self.assertAlmostEqual(row["layers"]["cap"]["peak_K"], 300+4*resistance)
         for flow in row["heat_down_W"]:
             self.assertAlmostEqual(flow, 4.)
+
+    def test_offset_pad(self):
+        job = examples.load("analysis/layer_contact")
+        job["footprints"] = {"pad": dict(origin_m=[.013, .004], size_m=[.03, .032],
+                                         shape=[3, 3], holes=[])}
+        for seat in job["interfaces"]:
+            seat.update(overlap_m2=.027*.032-.017*.02,
+                        gap_film=dict(k_W_mK=.024, depth_m=20e-6))
+        out = layer_contact.solve(**job)
+        for i, (a, b) in enumerate(((436, 676), (676, 436))):
+            info = out["result"]["overlap"][str(i)]
+            self.assertAlmostEqual(info["area_m2"], 524e-6)
+            self.assertAlmostEqual(info["uncovered_a_m2"], a*1e-6)
+            self.assertAlmostEqual(info["uncovered_b_m2"], b*1e-6)
+        for step in out["result"]["history"]:
+            self.assertAlmostEqual(step["imbalance_J"], 0., places=7)
+            for seat in step["resultants"]:
+                for err in seat["transfer"]["balance_Nm"]:
+                    self.assertAlmostEqual(err, 0.)
+        _, sliding, lifted, seated = out["summary"]
+        self.assertGreater(sliding["seats"][1]["slip_work_J"], 0.)
+        self.assertEqual(lifted["seats"][1]["closed_m2"], 0.)
+        self.assertGreater(seated["seats"][1]["closed_m2"], 0.)
+        self.assertLess(lifted["conductance_W_K"][1], 524e-6*(20+1200))
+        job["interfaces"][0]["overlap_m2"] = .03*.032
+        with self.assertRaisesRegex(ValueError, "overlap_m2"):
+            layer_contact.solve(**job)
+
+    def test_open_film_series(self):
+        case = examples.load("analysis/layer_contact")
+        case.update(shape=[2, 2], holes=[], stages=case["stages"][2:3])
+        case.pop("friction_heat_to_faces")
+        for k in ("initial_K", "times_s", "capacity_J_m3K"):
+            case["thermal"].pop(k)
+        for material in case["materials"].values():
+            material.update(alpha_per_K=0.)
+        for seat in case["interfaces"]:
+            seat.update(background_W_m2K=0., gap_m=5e-6,
+                        gap_film=dict(k_W_mK=.024, depth_m=20e-6))
+        row = layer_contact.solve(**case)["summary"][0]
+        # Top moves another 8 micrometres. Both seats carry only heat.
+        resistance = (.004/150+.0005+.002/25+58e-6/.024)/.0016
+        self.assertAlmostEqual(row["layers"]["cap"]["peak_K"], 300+4*resistance)
+        for i, thickness in enumerate((25e-6, 33e-6)):
+            self.assertEqual(row["seats"][i]["closed_m2"], 0.)
+            self.assertAlmostEqual(row["conductance_W_K"][i], .0016*.024/thickness)
+            self.assertAlmostEqual(row["heat_down_W"][i], 4.)
+        case["interfaces"][0]["gap_film"]["depth_m"] = 0.
+        with self.assertRaisesRegex(ValueError, "gap_film"):
+            layer_contact.solve(**case)

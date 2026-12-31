@@ -135,7 +135,7 @@ class PulseHeat:
             slip[mask], work[mask] = stroke, energy
             details["opening_J"] = float(energy.sum())
         deposit = self.deposit @ work
-        conductance = self.area*(self.params[5]+self.params[6]*pressure)
+        conductance = surface_contact._conductance(self.area, self.params, pressure, law[5])
         source = self.extra+deposit/dt
         if devices:
             loss = devices.loss(velocity, dt)
