@@ -59,6 +59,53 @@ class _Body:
         return self.spacing[axis]/(2*self.k[axis, i])
 
 
+def _triangle(body, vertices_m):
+    """Clip in barycentric coordinates. Twice parameter area is the power fraction."""
+    from ._halfplane import clip
+
+    points = np.asarray(vertices_m, float)
+    if points.shape != (3, 3) or not np.isfinite(points).all():
+        raise ValueError("give three finite xyz vertices per heat triangle")
+    edges = points[1:]-points[0]
+    area = np.linalg.norm(np.cross(*edges))*.5
+    if not 0 < area < np.inf:
+        raise ValueError("give a nondegenerate heat triangle")
+    parts = [((), [(0.,0.), (1.,0.), (0.,1.)])]
+    for axis, n in enumerate(body.shape):
+        planes = body.origin[axis]+np.arange(n+1)*body.spacing[axis]
+        xyz = points[:, axis]
+        if xyz.min() < planes[0] or xyz.max() > planes[-1]:
+            raise ValueError("heat triangle must be covered by its body")
+        # Assign a sheet exactly on an interior grid plane to the positive side.
+        first, last = planes[1:-1].searchsorted([xyz.min(), xyz.max()], side="right")
+        d, e = edges[:, axis]
+        pieces = []
+        for index, polygon in parts:
+            for i in range(first, last+1):
+                if not polygon:
+                    break
+                if i == last:
+                    piece = polygon
+                else:
+                    a = planes[i+1]-xyz[0]
+                    piece = clip(polygon, a, -d, -e)
+                    polygon = clip(polygon, -a, d, e)
+                if len(piece) >= 3:
+                    pieces.append((index+(i,), piece))
+        parts = pieces
+    shares = []
+    for index, p in parts:
+        x, y = p[0]
+        fraction = sum((u-x)*(t-y)-(v-y)*(s-x)
+                       for (u,v),(s,t) in zip(p[1:],p[2:]))
+        if fraction > 0:
+            shares.append((np.ravel_multi_index(index,body.shape,order="F"), fraction))
+    if not np.isclose(sum(f for _,f in shares), 1., rtol=1e-12, atol=0.):
+        raise ValueError("unresolved heat triangle clipping")
+    cells, weights = map(np.asarray,zip(*shares))
+    return cells, area*weights
+
+
 def _surface(body, side, window=None):
     axis, _, cells, lo, hi = body.face(side)
     if window is None:
@@ -146,13 +193,21 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
                 raise ValueError("overlapping jacket or interface coverage")
         zones.append(window)
 
-    def heater(face, power_W, window_m=None):
-        a, side = get(face)
-        _, cells, areas, _ = _surface(a, side, window_m)
+    def heater(power_W, face=None, window_m=None, body=None, vertices_m=None):
+        if vertices_m is None and body is None:
+            a, side = get(face)
+            _, cells, areas, _ = _surface(a, side, window_m)
+            location = dict(face=face)
+        else:
+            if body not in solids or face is not None or window_m is not None:
+                raise ValueError("give body and vertices_m instead of a rectangular face")
+            a = solids[body]
+            cells, areas = _triangle(a, vertices_m)
+            location = dict(body=body, vertices_m=vertices_m)
         watts = thermal._vector(power_W, len(times)-1, "heater power_W")
         applied = watts[:, None]*(areas/areas.sum())
         extra[:, a.start+cells] += applied
-        sources.append(dict(face=face, nodes=(a.start+cells).tolist(), area_m2=areas.tolist(),
+        sources.append(dict(**location, nodes=(a.start+cells).tolist(), area_m2=areas.tolist(),
                             applied_W=applied.tolist(), error_W=(applied.sum(axis=1)-watts).tolist()))
 
     def add(a, axis, i, j, area, r, b=None):

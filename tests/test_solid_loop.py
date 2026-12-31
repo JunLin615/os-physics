@@ -102,3 +102,31 @@ class SolidLoop(unittest.TestCase):
             job["heaters"][0]["power_W"][0] += 1
             with self.assertRaisesRegex(ValueError, "changed"):
                 run(resume=True)
+
+
+class TriangleHeat(unittest.TestCase):
+    def test_inclined(self):
+        job = solid_loop.example()
+        vertices = [[0,0,.01],[.03,0,.02],[0,.01,.01]]
+        job["heaters"] = [dict(body="plate", vertices_m=vertices, power_W=[4,0])]
+        result = solid_loop.solve(**job)
+        row = result["heaters"][0]
+        np.testing.assert_allclose(row["applied_W"], [[3,1],[0,0]])
+        self.assertAlmostEqual(sum(row["area_m2"]), .005*np.hypot(.03,.01))
+        self.assertAlmostEqual(result["totals"]["input_J"],4)
+        # The same two material volumes with these total heat rates.
+        job["heaters"] = [dict(face=["plate","z+"], window_m=[[x,0],[x+.015,.01]],
+                               power_W=[p,0]) for x,p in ((0,3),(.015,1))]
+        np.testing.assert_allclose(solid_loop.solve(**job)["history_K"],result["history_K"],
+                                   rtol=0,atol=1e-10)
+
+    def test_internal_face(self):
+        job = solid_loop.example()
+        v = [[.015,0,.01],[.015,0,.02],[.015,.01,.01]]
+        job["heaters"] = [dict(body="plate",vertices_m=v,power_W=[1,2])]
+        result = solid_loop.solve(**job)
+        self.assertEqual(result["heaters"][0]["nodes"],[4])
+        self.assertAlmostEqual(result["totals"]["input_J"],3)
+        v[1][2] = .021
+        with self.assertRaisesRegex(ValueError,"covered"):
+            solid_loop.solve(**job)
