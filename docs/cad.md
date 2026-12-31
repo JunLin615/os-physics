@@ -1,11 +1,11 @@
 # STEP to thermoelastic fields / STEP 到热弹性场
 
 Install Physics and optional Gmsh (tested with 5.0.0 and system libGLU).
-Use a trusted single solid. For the public [sleeve](https://github.com/JunLin615/os-mech/blob/4aaa65afc94c96e04954efefe855059d5789a540/examples/sleeve.json)
+Use trusted solids. For the public [sleeve](https://github.com/JunLin615/os-mech/blob/4aaa65afc94c96e04954efefe855059d5789a540/examples/sleeve.json)
 export once with OS Mech at that commit in its environment. Only the
 STEP file crosses into Physics. Run in fresh output paths.
 
-安装 Physics 及可选 Gmsh，测试环境有系统 libGLU。限可信单实体。
+安装 Physics 及可选 Gmsh，测试环境有系统 libGLU。限可信实体。
 公开阶梯套筒在上述版本 Mech 环境中导出一次。仅 STEP 传入 Physics。
 在新路径运行以下命令。
 
@@ -140,7 +140,7 @@ other options as `import_contact.solve`. Replace bodies with instances.
 Each instance has step (file path), geometry (groups, size_mm, optional
 placement and expected), region (material name distinct from its face
 names), fixed_axes, optional fixed_K, foundations and binding. Reuse a
-file at several poses or mix files. Use a single solid per file.
+file at several poses or mix files. Select one solid per instance.
 Only signature-selected groups enter the contact mesh as named faces.
 Unselected exterior triangles remain on the volume boundary. Inspect
 case.metadata.cad_instances and case.metadata.bodies for both local
@@ -149,7 +149,7 @@ are independent and only explicit pairs link faces. For return_face,
 group is the observation name, index zero is the first completed stage.
 
 Python 多体入口沿用 import_contact.solve 的材料、接触对、热学、
-阶段及观测设置。以 instances 替代 bodies。每个实例给单实体 STEP
+阶段及观测设置。以 instances 替代 bodies。每个实例给 STEP
 路径 step、含面组及剖分尺寸的 geometry、与面组不重名的材料名
 region、约束 fixed_axes，可选定温、弹性支座及来源绑定。可重复使用
 同一文件，也可混用多份。仅签名匹配的面可按名引用，其余仍为体边界。
@@ -194,3 +194,47 @@ source or the exact analytic CAD surface. Empty intersections fail.
 面积与形心。独立接口逐三角形在参考坐标中裁剪并积分线性形函数。
 节点面积除以总面积可用于面平均测温。包括盒内背向面，未计投影、
 遮挡或移动，不代表解析 CAD 曲面。交集为空时报错。
+
+## One STEP assembly / 单文件多实体装配
+
+For multiple solids, `cad.prepare(step)` returns `solids` and a `tree`
+from Gmsh slash-separated labels. Blank paths stay at the root. Use
+indices for browsing only. Copy a reviewed row's `solid` into
+`geometry.solid` and select groups from its own `faces`. The label,
+volume, center and bounds must match exactly and uniquely. Reinspect
+after changing kernels. Each mesh excludes siblings. STEP positions
+are already applied. The tree cannot recover omitted assembly metadata
+or distinguish embedded slashes. For a multi-solid binding supply the
+same signature to `cad.bind`. Optionally supply the Mech assembly report
+to check assembly, pose, part, frame and label suffix against the
+observation. Review the initial STEP pairing separately because the
+report identifies a file by name without a content hash.
+
+多实体时按 Gmsh 的斜杠分隔标签浏览 tree，空路径归根，编号仅供浏览。
+将一行的 solid 复制到 geometry.solid，仅从该行 faces 挑选面。标签、
+体积、形心与边界框须精确唯一匹配，换内核后需复核。仅剖分选中实体，
+已含 STEP 姿态。无法恢复丢失的装配信息或区分标签内的斜杠。多实体
+绑定须给同一 solid，可给 Mech 装配报告核对装配、姿态、零件、坐标系
+及标签后缀。报告只记文件名，首次配对仍须复核。
+
+Run [cad_stack.py](cad_stack.py) with the public Mech revision above,
+using absolute paths to each environment's installed command in a fresh
+directory. The script reposes two copies of the public gripper jaw.
+用上文 Mech 版本和独立安装的 Physics，在新目录中运行。脚本将公开
+夹爪重新定位为上下叠装。
+
+~~~sh
+# P is the absolute path to the Physics checkout, M to Mech
+python "$P/docs/cad_stack.py" "$M/examples/gripper.json" > stack.json
+os-mech assembly stack.json --step stack.step > report.json
+os-mech observe stack.json > packet.json
+python "$P/docs/cad_stack.py" > returned.json
+~~~
+
+Actual Mech exports with synthetic material, preload and heating.
+Two 16 mm³ jaws store 0.1000 J from 1 W for 0.1 s. At 0.2 s the peak
+is 302.8974 K and cap face 4 passes both center checks and all four
+vertices at 1 nm. This is a sampled return, without measurements.
+实际 Mech 导出，合成材料、预紧和热源。两件各 16 mm³，1 W 加热
+0.1 s 储热 0.1000 J。0.2 s 峰温 302.8974 K，上件第 4 面双侧形心
+与四顶点均过 1 nm 门槛。仅采样回传，无实测。
