@@ -1,13 +1,34 @@
-"""Map cell-average inward irradiance to a matching Cartesian face."""
+"""Map cell-average inward irradiance to a Cartesian face."""
 from math import fsum
 
 import numpy as np
 
 
-def absorbed_map(spec, face, frame, shape, area, times):
+def _overlap(edges, axis, shape, origin, spacing, spill):
+    """Sparse target-by-source lengths. Cut at every edge of either mesh."""
+    from scipy.sparse import csr_matrix
+    i = "xyz".index(axis)
+    target = origin[i] + spacing[i]*np.arange(shape[i]+1)
+    source = np.asarray(edges, float)
+    for a in (source, target):
+        if (a.ndim != 1 or len(a) < 2 or not np.isfinite(a).all()
+                or np.any(np.diff(a) <= 0)):
+            raise ValueError("use finite strictly increasing pixel edges in metres")
+    if not spill and (source[0] < target[0] or source[-1] > target[-1]):
+        raise ValueError("raster extends outside the face, check registration or set allow_spill")
+    cuts = np.union1d(source, target)
+    cuts = cuts[(cuts >= max(source[0], target[0])) & (cuts <= min(source[-1], target[-1]))]
+    if len(cuts) < 2:
+        raise ValueError("raster has no overlap with the face")
+    indices = tuple(np.searchsorted(a, cuts[:-1], side="right")-1 for a in (target, source))
+    weights = csr_matrix((np.diff(cuts), indices), shape=(shape[i], len(source)-1))
+    return weights, source, np.diff(np.clip(source, target[0], target[-1]))
+
+
+def absorbed_map(spec, face, frame, shape, area, times, origin, spacing):
     required = {"frame", "source", "axes", "flux_W_m2", "total_W"}
     if (not isinstance(spec, dict) or not required <= spec.keys()
-            or spec.keys()-required-{"max_abs_error_W"}):
+            or spec.keys()-required-{"max_abs_error_W", "edges_m", "allow_spill"}):
         raise ValueError("absorption needs frame, source, axes, flux_W_m2 and total_W")
     if (spec["frame"] != frame or not isinstance(spec["source"], str)
             or not spec["source"].strip()):
@@ -18,16 +39,38 @@ def absorbed_map(spec, face, frame, shape, area, times):
         raise ValueError(f"absorption axes for {face} must be {canonical} or {canonical[::-1]}")
     image = np.asarray(spec["flux_W_m2"], float)
     size = tuple(shape["xyz".index(axis)] for axis in axes)
+    raster = "edges_m" in spec
+    if raster:
+        edges = spec["edges_m"]
+        spill = spec.get("allow_spill", False)
+        if type(spill) is not bool or not isinstance(edges, dict) or set(edges) != set(axes):
+            raise ValueError("supply edges_m by axis name and an optional boolean allow_spill")
+        (rows, x, u), (cols, y, v) = (
+            _overlap(edges[a], a, shape, origin, spacing, spill) for a in axes)
+        size = rows.shape[1], cols.shape[1]
+    elif "allow_spill" in spec:
+        raise ValueError("allow_spill requires edges_m")
     if image.shape == size:
         image = image[None, ...]
     elif times is None or image.shape != (len(times)-1, *size):
         raise ValueError(f"absorption needs a {size} map or one such map per interval")
     if not np.isfinite(image).all() or np.any(image < 0):
         raise ValueError("absorbed flux must be finite and nonnegative")
+    extra = {}
+    if raster:
+        # Integrate over intersected rectangles, never interpolate point samples.
+        source = np.array([np.diff(x) @ m @ np.diff(y) for m in image])
+        outside = [(np.diff(x)-u) @ m @ np.diff(y) + u @ m @ (np.diff(y)-v) for m in image]
+        if not np.isfinite(source).all() or not np.isfinite(outside).all():
+            raise ValueError("nonfinite raster power")
+        image = np.stack([(cols @ (rows @ m).T).T for m in image])
+        extra = dict(edges_m={axes[0]: x.tolist(), axes[1]: y.tolist()},
+                     covered_area_m2=float(u.sum()*v.sum()), source_W=source.tolist(),
+                     outside_W=np.asarray(outside).tolist())
     if axes != canonical:
         image = image.swapaxes(1, 2)
     # Flatten in the same order as the plane extracted by thermal._grid.
-    power = area*image.reshape(len(image), -1)
+    power = (1 if raster else area)*image.reshape(len(image), -1)
     if not np.isfinite(power).all():
         raise ValueError("absorbed patch powers exceed finite range")
     declared = np.asarray(spec["total_W"], float)
@@ -37,12 +80,14 @@ def absorbed_map(spec, face, frame, shape, area, times):
         raise ValueError("use a nonnegative total_W or one per supplied map")
     total = np.array([fsum(row) for row in power])
     mismatch = total-declared
+    if raster:
+        extra["mapping_residual_W"] = (total+outside-source).tolist()
     if "max_abs_error_W" in spec:
         limit = spec["max_abs_error_W"]
         if type(limit) not in (int, float) or not np.isfinite(limit) or limit < 0:
             raise ValueError("use a finite nonnegative max_abs_error_W")
-        if np.any(abs(mismatch) > limit):
+        if np.any(abs(mismatch) > limit) or (raster and np.any(abs(source-declared) > limit)):
             raise ValueError(f"absorbed power mismatch on {face} exceeds max_abs_error_W")
     return power, dict(source=spec["source"], frame=frame, axes=axes,
                        integrated_W=total.tolist(), declared_W=declared.tolist(),
-                       difference_W=mismatch.tolist())
+                       difference_W=mismatch.tolist(), **extra)

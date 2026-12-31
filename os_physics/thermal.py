@@ -71,7 +71,7 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
                 positions = centers[ids].copy()
                 positions[:, axis] = origin[axis]+(0 if side == "-" else d[axis]*shape[axis])
                 surfaces.append(SurfaceCooling(letter+side, bc, ids, positions, area,
-                                               half_r[ids], times, SIGMA, frame, shape))
+                                               half_r[ids], times, SIGMA, frame, shape, origin, d))
                 continue
             for i in plane.flat:
                 if set(bc) == {"flux_W_m2"}:

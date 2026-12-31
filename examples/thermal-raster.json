@@ -1,0 +1,18 @@
+{
+  "kind": "thermal",
+  "metadata": {"source": "Synthetic offset rectangular spot on a cooled plate"},
+  "grid": {
+    "shape": [2, 3, 1], "spacing_m": [0.01, 0.01, 0.002],
+    "frame": "plate", "k_W_mK": 2,
+    "faces": {
+      "z+": {
+        "h_W_m2K": 15, "ambient_K": 300, "emissivity": 0.9, "surroundings_K": 295,
+        "absorption": {
+          "source": "Two uniform strips", "axes": "yx", "frame": "plate",
+          "edges_m": {"x": [0.005, 0.012, 0.015], "y": [0.005, 0.025]},
+          "flux_W_m2": [[1000, 500]], "total_W": 0.17, "max_abs_error_W": 1e-12
+        }
+      }
+    }
+  }
+}

@@ -3,7 +3,8 @@ import numpy as np
 
 
 class SurfaceCooling:
-    def __init__(self, name, bc, nodes, positions, area, resistance, times, sigma, frame, shape):
+    def __init__(self, name, bc, nodes, positions, area, resistance, times, sigma, frame, shape,
+                 origin, spacing):
         required = {"emissivity", "surroundings_K"}
         if set(bc)-{"absorption"} not in (required, required | {"h_W_m2K", "ambient_K"}):
             raise ValueError("radiating face needs emissivity and surroundings_K, "
@@ -35,7 +36,7 @@ class SurfaceCooling:
         if "absorption" in bc:
             from ._absorbed_map import absorbed_map
             self.maps, self.report["absorption"] = absorbed_map(
-                bc["absorption"], name, frame, shape, area, times)
+                bc["absorption"], name, frame, shape, area, times, origin, spacing)
         if times is not None:
             self.report["interval_end_K"] = []
 
