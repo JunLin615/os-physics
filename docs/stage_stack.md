@@ -1377,3 +1377,41 @@ ambiguous. Finite-time amplification alone cannot establish stability.
 直接判定稳定性。合成例见 tests/test_stage_variation.py，其中热台初偏
 10 nm 在 0.73 ms 时对应 3.7543 nm 变化，与 ±0.1 nm 完整轨迹差分核对。
 另用单质量解析解核对阻尼入壁、出壁和 20 周期延迟控制。
+
+### Repeat a forced stroke / 周期行程复算
+
+With tests on PYTHONPATH and a regular installation / 非编辑安装并将 tests 加入 PYTHONPATH：
+
+```python
+from test_stage_servo import carriage
+from os_physics.stage_cycles import stream
+job = carriage()
+job["motion"]["times_s"] = [0., .0005, .001]
+job["travel_m"][1] = [1e-7]
+for row in stream(job, limits={"pose_m_rad/0/0": 1e-13, "velocity_m_rad_s/0/0": 1e-9},
+                  event_tolerance_s=1e-7, max_cycles=12, confirmations=2):
+    print(row["cycle"], row["comparison"], row["confirmed"])
+saved = row["result"]["motion"]["restart"]
+```
+
+Close the travel, velocity and brake commands. Sampled drives require
+whole ticks per cycle and queue_tolerance_N for the boundary queue and
+held requests. Each comparison takes the largest absolute change over
+all corresponding knots and components of each numeric sample path in
+its original units. Check event order and times as well. Use separate
+paths for metres and radians. Include all fields that matter, such as
+temperature_K and brake_tracks/plate/temperature_K. Cumulative meters
+generally drift. Confirmed means successive comparisons passed at these
+observations, without guaranteeing unsampled peaks or stability. Inspect
+confirmed even on budget exhaustion. Continue with restart=saved and the
+same cycle job. Physical state continues, confirmation count starts fresh.
+The synthetic example confirms on cycle 8. Phase readings 390.482 and
+359.518 nm agree with the exact affine oscillator period map.
+
+行程、速度和制动指令首尾需一致。采样控制要求周期为整拍数，并给
+queue_tolerance_N 检查周期末的队列和保持请求。逐路径比较同相位各点
+各分量的最大绝对差，同时核对事件顺序与时移。按原单位设限，位移和转角
+分开选，按需加入台温及热轨温度。累计分账通常不重复。连续通过仅适用于
+选定观测，不能保证未采样峰值或稳定性。预算耗尽仍须检查 confirmed。
+同一工况另传 restart=saved 延续物理状态，连续达标计数重新开始。
+合成例第八周期确认，两相读数 390.482、359.518 nm 与解析振子周期映射一致。
