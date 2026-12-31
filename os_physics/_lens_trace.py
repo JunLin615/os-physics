@@ -78,7 +78,7 @@ def _response(operator, launch):
 
 
 def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
-          max_difference_Pa, dn_per_K=0.):
+          max_difference_Pa, dn_per_K=0., absorption_per_m=0.):
     from ._lens_optic import _retarder
     from .transmission import _ray
 
@@ -94,8 +94,21 @@ def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
     optical = 0.
     records = []
     temperatures = np.asarray(case["delta_K"])
+    deposits = {}
+    depth = 0.
     for ids, a, b, fraction, i in segments:
         length = distance*fraction
+        if absorption_per_m:
+            # Integrate P1 shape functions against exponential power loss.
+            tau = length*absorption_per_m
+            absorbed = -np.expm1(-tau)
+            centroid = (.5-tau/12+tau**3/720 if tau < .001
+                        else 1/tau-np.exp(-tau)/absorbed)
+            weights = np.maximum(a+(b-a)*centroid, 0.)
+            for node, weight in zip(ids, weights/weights.sum()):
+                deposits[int(node)] = deposits.get(int(node), 0.)+float(
+                    weight*absorbed*np.exp(-depth))
+            depth += tau
         delta = temperatures[ids]
         n = index+dn_per_K*(np.stack([a, b]) @ delta)
         if np.any(n <= 0):
@@ -110,15 +123,21 @@ def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
         matrix = _retarder(*pair, np.pi*length*coefficient_per_Pa/wavelength_m) @ matrix
         records.append(dict(cell=int(i), length_m=float(length), index=n.tolist(),
                             transverse_difference_and_twice_shear_Pa=np.asarray(pair).tolist()))
-    return basis @ matrix @ basis.T, dict(segments=records, optical_path_m=float(optical),
-                                         transverse_basis=basis.tolist())
+    report = dict(segments=records, optical_path_m=float(optical), transverse_basis=basis.tolist())
+    if deposits:
+        report.update(nodes=list(deposits), absorbed_fraction=list(deposits.values()))
+    return np.exp(-depth/2)*(basis @ matrix @ basis.T), report
 
 
 def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1., path_optic=None,
              gradient=False, quadratic=False, reflections=False, dispersion=None, return_plane_z_m=None,
              return_orders=1, transmission_plane_z_m=None, external_mirror=False,
              mirror_bounces=1, mirror_radius_m=None, max_visits=4096, mirror_absorptance=0.,
-             mirror_surface=None):
+             mirror_surface=None, absorption_per_m=0.):
+    if (type(absorption_per_m) not in (int, float) or not 0 <= absorption_per_m < np.inf
+            or (absorption_per_m and (gradient or not path_optic or dispersion is not None
+                                      or not external_mirror))):
+        raise ValueError("absorption_per_m needs nonnegative loss, external_mirror and straight single-band path_optic")
     if mirror_surface is not None:
         if not external_mirror or mirror_radius_m is not None:
             raise ValueError("mirror_surface replaces mirror_radius_m and requires external_mirror")
@@ -290,8 +309,13 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                     return
                 if not medium and displaced and path_optic is not None:
                     pair = [dict(point_m=start, direction=reflected), dict(point_m=point)]
-                    transport, report["path"] = _path(case, motion, nodes, pair, index, **path_optic)
+                    transport, report["path"] = _path(case, motion, nodes, pair, index,
+                                                      absorption_per_m=absorption_per_m, **path_optic)
+                    if absorption_per_m:
+                        deposit(operator, report["path"])
                     operator = transport @ operator
+                if absorption_per_m and not displaced:
+                    operator = np.exp(-absorption_per_m*np.linalg.norm(point-start)/2)*operator
                 inside += (report["path"]["optical_path_m"] if "path" in report
                            else index*np.linalg.norm(point-start))
                 ratio = local/ambient_index
@@ -310,6 +334,10 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 operator = mirror @ operator
                 start, facet = point, faces[i]
 
+        def deposit(operator, path):
+            losses.append(dict(nodes=path["nodes"], absorbed_fraction=path["absorbed_fraction"],
+                               **_response(operator, launch)))
+
         results = []
         for origin, ray in zip(starts, axes):
             launch = ray
@@ -317,6 +345,8 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
             interior = np.eye(3)
             hits = []
             result = dict(hits=hits, status="transmitted")
+            if absorption_per_m and displaced:
+                losses = result["losses"] = []
             for side, ratio in ((entry_side,ambient_index/index), (exit_side,index/ambient_index)):
                 if medium and hits:
                     hit, ray, interior, report, local = medium.follow(hits[0]["facet"], origin, ray)
@@ -360,7 +390,12 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 outgoing = _bend(incoming, normal, ratio)
                 if (side == exit_side and displaced and not medium and path_optic is not None
                         and (reflections or outgoing is not None)):
-                    interior, result["path"] = _path(case, motion, nodes, hits, index, **path_optic)
+                    interior, result["path"] = _path(case, motion, nodes, hits, index,
+                                                     absorption_per_m=absorption_per_m, **path_optic)
+                    if absorption_per_m:
+                        deposit(transmission[0], result["path"])
+                if absorption_per_m and side == exit_side and not displaced:
+                    interior *= np.exp(-absorption_per_m*np.linalg.norm(origin-hits[0]["point_m"])/2)
                 if reflections:
                     reflected, operator = _reflect(ray, normal, ratio)
                     if side == exit_side:
@@ -445,6 +480,11 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                         visit = dict(transmission_index=orders[0], orders=orders, direction=direction.tolist(),
                                      point_m=beam["point_m"], optical_path_m=beam["optical_path_m"],
                                      status=back["status"], hits=back["hits"], **_response(mirror, launch))
+                        if "losses" in back:
+                            visit["losses"] = back["losses"]
+                            for loss in visit["losses"]:
+                                field = np.asarray(loss["real"])+1j*np.asarray(loss["imag"])
+                                loss.update(_response(field @ mirror, launch))
                         if "path" in back:
                             visit["path"] = back["path"]
                         # Plane operators and OPL refer to the original launch.
@@ -463,6 +503,8 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
     report = dict(source=source, frame=case["frame"], index=index, ambient_index=ambient_index,
                 origins_m=origins.tolist(), directions=rays.tolist(), facets=len(faces),
                 reference=trace(x), displaced=trace(x+d, True))
+    if absorption_per_m:
+        report.update(absorption_per_m=absorption_per_m, lens_nodes=len(case["nodes_m"]))
     if external_mirror:
         report.update(external_mirror=True, mirror_bounces=mirror_bounces,
                       mirror_absorptance=mirror_absorptance,
