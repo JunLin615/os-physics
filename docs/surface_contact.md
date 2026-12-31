@@ -5693,6 +5693,46 @@ temperature mismatch only. The outlet is a lumped proxy for the branch.
 明确报错。出口仅代表集中温度，容差仅约束温度迭代差。
 test_feedback 用合成 100 Pa 泵和换向压差核对流量、正向驱动及反向回收。
 
+### Optical feedback clock / 光路切换反馈时钟
+
+```python
+from os_physics import examples, import_contact
+job = examples.load("workflow/blade_pulse")["inputs"]["assembly"]
+pulse = job["vibration"]["transient"]
+pulse.update(times_s=[0,20e-6], loads=[[],[]])
+pulse["heat"].update(
+    inertial=dict(velocity_m_s=[0,500,0], crossings=True, feedback_step_s=1e-6),
+    blade_sweeps=dict(scan=dict(times_s=[0,20e-6],
+                                translation_m=[[0,0,0],[0,.002,0]])))
+v = import_contact.solve(**job)["vibration"]
+print(v["optical_feedback"]["intervals"])
+```
+
+With crossings enabled, positive feedback_step_s bisects a trial when
+samples within it change hit status, triangle or blade on either leg.
+Each half solves mechanics, optical deposition and heat again, until the
+change disappears or the step meets the specified duration. The elastic
+shape and temperature still use each substep's implicit endpoint. Use
+substeps to refine smooth motion or changes hidden by the endpoint shape.
+Restart on the original merged grid, outside adaptive subdivisions.
+
+Intervals follow transient.times_s clipped to the returned history.
+Energy sums use accepted steps only. The first sampled peak includes
+both ends and gives a zero-based assembly node index. Check peak and
+energy convergence separately. In this synthetic example 16 accepted
+steps deposit 12.88208 µJ with peak 323.479129 K at 10 µs and final
+maximum 323.478837 K.
+
+启用 crossings 后，若同一试步内任一段光路的命中状态、三角形或挡片
+发生变化，正数 feedback_step_s 触发二分。两半分别联算动力、光照和热，
+直到变化消失或步长满足要求。弹性形状和温度仍取各子步隐式末值。
+平滑运动或末态形状掩盖的变化需用 substeps 另加密。断点选原合并网格时刻。
+
+intervals 按 transient.times_s 分段并裁到返回时段。能量仅累加接受步。
+节点峰温含两端，取首次采样最大值，装配节点序号从零起。峰温与能量
+要分别检查收敛。合成例接受 16 步，沉积 12.88208 µJ，10 µs 时峰温
+323.479129 K，末态最高 323.478837 K。
+
 ### Work up to departure / 移动层退出功
 
 With `layer_contact.solve`, add `trace_exit=True` to `trace_entry=True`

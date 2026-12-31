@@ -68,13 +68,19 @@ class PulseHeat:
                 raise ValueError("pulse retrace requires a retraced illuminated equilibrium stage")
         self.inertial = None
         self.crossings = False
+        self.feedback_step = None
         if inertial is not None:
-            keys = {"velocity_m_s", "substeps", "turns", "crossings"}
+            keys = {"velocity_m_s", "substeps", "turns", "crossings", "feedback_step_s"}
             if not retrace or not isinstance(inertial, dict) or set(inertial)-keys:
-                raise ValueError("inertial requires retrace and optional velocity_m_s, substeps, turns, crossings")
+                raise ValueError("inertial requires retrace and optional velocity_m_s, substeps, turns, crossings, feedback_step_s")
             self.crossings = inertial.get("crossings", False)
             if type(self.crossings) is not bool:
                 raise ValueError("use boolean inertial crossings")
+            if "feedback_step_s" in inertial:
+                step = inertial["feedback_step_s"]
+                if not self.crossings or type(step) not in (int, float) or not 0 < step < np.inf:
+                    raise ValueError("use positive finite feedback_step_s with crossings=True")
+                self.feedback_step = step
             self.turns = inertial.get("turns", False)
             if type(self.turns) is not bool:
                 raise ValueError("use boolean inertial turns")
@@ -167,6 +173,25 @@ class PulseHeat:
                         added.append(t)
                 grid = np.sort(np.r_[grid, added])
         return grid
+
+    def feedback_cut(self, start, end, ledger):
+        """Bisect only intervals containing actual changes of optical path."""
+        if self.feedback_step is None or end-start <= self.feedback_step:
+            return False
+
+        def path(hit):
+            bounce = hit.get("secondary", {})
+            return (hit["status"], hit.get("blade"), hit.get("triangle"),
+                    bounce.get("blade"), bounce.get("triangle"))
+
+        for beam in ledger["projections"].values():
+            previous = None
+            for sample in beam["samples"]:
+                current = [path(hit) for hit in sample["hits"]]
+                if previous is not None and previous != current:
+                    return True
+                previous = current
+        return False
 
     def translation(self, t):
         j = max(0, self.clock.searchsorted(t)-1)

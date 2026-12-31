@@ -67,3 +67,36 @@ class SweepHeat(unittest.TestCase):
         self.assertAlmostEqual(q["blade_J"]["scan"]+q["reflected_blade_J"]["scan"],
                                q["intercepted_J"]["scan"], places=15)
         self.assertAlmostEqual(q["input_J"], q["stored_J"], places=12)
+
+    def test_optical_clock_reintegrates_and_keeps_interior_peak(self):
+        from os_physics import import_contact
+
+        job = examples.load("workflow/blade_pulse")["inputs"]["assembly"]
+        pulse = job["vibration"]["transient"]
+        pulse.update(times_s=[0,20e-6], loads=[[],[]])
+        pulse["heat"].update(
+            inertial=dict(velocity_m_s=[0,500,0], crossings=True, feedback_step_s=1e-6),
+            blade_sweeps=dict(scan=dict(times_s=[0,20e-6],
+                                        translation_m=[[0,0,0],[0,.002,0]])))
+        v = import_contact.solve(**job)["vibration"]
+        rows = v["transient"]
+        window, = v["optical_feedback"]["intervals"]
+        self.assertEqual(window["accepted_steps"], len(rows)-1)
+        self.assertGreater(window["peak_K"], window["end_max_K"])
+        self.assertGreater(window["peak_time_s"], 0.)
+        self.assertLess(window["peak_time_s"], 20e-6)
+        t = [r["time_s"] for r in rows]
+        self.assertEqual(window["peak_K"], rows[t.index(window["peak_time_s"])][
+            "temperature_K"][window["peak_node_index"]])
+        self.assertAlmostEqual(window["input_J"], window["stored_J"], places=12)
+        self.assertEqual(window["absorbed_J"], v["pulse_heat"]["absorbed_J"])
+        self.assertGreater(max(np.diff(t)), 1e-6)
+        self.assertLess(min(np.diff(t)), 1e-6)
+        # Independent time prescription without any rejected trials.
+        del pulse["heat"]["inertial"]["feedback_step_s"]
+        pulse.update(times_s=t, loads=[[] for _ in t])
+        fixed = import_contact.solve(**job)["vibration"]
+        np.testing.assert_allclose([r["temperature_K"] for r in rows],
+                                   [r["temperature_K"] for r in fixed["transient"]],
+                                   rtol=0, atol=1e-10)
+        self.assertAlmostEqual(window["input_J"], fixed["pulse_heat"]["input_J"], places=14)

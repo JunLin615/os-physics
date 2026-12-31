@@ -231,6 +231,8 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
             offset = np.asarray(saved["offset"])
             if update is not None:
                 K = update(u, sample)
+    short_steps = event_step_s is not None or (
+        coupling is not None and coupling.feedback_step is not None)
     pending = union[::-1].tolist()
     while pending:
         i = len(samples)
@@ -269,7 +271,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
             # On short event steps solve directly for the Newmark
             # correction to avoid subtracting nearly equal displacements.
             def evaluate(unknown):
-                if event_step_s is None:
+                if not short_steps:
                     q, delta = unknown, unknown-predictor
                 else:
                     q, delta = predictor+unknown, unknown
@@ -289,13 +291,14 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
 
             failure = f"transient contact unresolved at index {i}, refine times_s"
             unknown = .25*dt**2*prescribed
-            if event_step_s is None:
+            if not short_steps:
                 unknown = predictor + unknown
             thermal_force = 0.
             trace = []
             iterations = []
             if coupling is not None:
                 temperature = coupling.previous
+            optical_cut = False
             for _ in range(1 if coupling is None else coupling.limit):
                 if coupling is not None:
                     thermal_force, correction = coupling.mechanics(temperature, links, dt)
@@ -305,7 +308,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                         devices.refresh(temperature)
                 for iteration in range(max_iterations+1):
                     error, residual, law, force, a, v = evaluate(unknown)
-                    u = unknown if event_step_s is None else predictor+unknown
+                    u = unknown if not short_steps else predictor+unknown
                     if error <= tolerance_N:
                         break
                     if iteration == max_iterations:
@@ -332,6 +335,11 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 iterations.append(iteration)
                 target, ledger = coupling.update(
                     t, dt, law, anchors, u, temperature, samples[-1], .5*(start[1]+v), mass_per_s, devices)
+                # A long optical step need not converge before we can
+                # identify a path switch. Discard the entire trial.
+                optical_cut = coupling.feedback_cut(samples[-1]["time_s"], t, ledger)
+                if optical_cut:
+                    break
                 trace.append(float(np.max(abs(target-temperature))))
                 if trace[-1] <= coupling.tolerance:
                     heat.update(temperature_K=ledger.pop("temperature_K"),
@@ -342,6 +350,13 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 temperature = target
             else:
                 raise RuntimeError(f"pulse heat unresolved at index {i}, refine times_s")
+            if optical_cut:
+                middle = samples[-1]["time_s"] + .5*dt
+                if not samples[-1]["time_s"] < middle < t:
+                    raise RuntimeError("feedback_step_s below time resolution")
+                u, v, a = start
+                pending.extend((t, middle))
+                continue
             pressure, shear, _, state, updated, gap = law
 
         error = float(np.max(abs(residual[free])))
