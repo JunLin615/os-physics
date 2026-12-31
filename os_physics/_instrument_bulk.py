@@ -50,12 +50,64 @@ def _attenuate(a, b, length):
     return tau, mean
 
 
-def _dichroism(tensor, direction, field, distance):
+def _retardance(loss, phase, basis, field, distance):
+    """Joint amplitude and heat propagation, including noncommuting axes."""
+    from scipy.linalg import expm
+
+    raw = np.asarray(field)
+    mixed = raw.ndim == 3
+    c = basis.T @ (raw[..., 0]+1j*raw[..., 1])
+    if mixed:
+        c = c @ basis
+        c /= c.trace().real
+        density = c
+    else:
+        c /= np.linalg.norm(c)
+        density = np.outer(c, c.conj())
+    depth = distance*(basis.T @ loss @ basis)
+    delay = distance*(basis.T @ phase @ basis)
+    generator = 1j*delay - .5*depth
+    transfer = expm(generator)
+    propagated = transfer @ c
+    if mixed:
+        propagated = propagated @ transfer.conj().T
+        propagated = (propagated + propagated.conj().T)/2
+        out = basis @ propagated @ basis.T
+        norm = out.trace().real
+    else:
+        out = basis @ propagated
+        norm = np.linalg.norm(out)
+    if norm > 0:
+        out /= norm
+        field[:] = np.stack((out.real, out.imag), axis=-1).tolist()
+
+    lost, mean = 0., .5
+    if depth.any():
+        # Along normalized distance u integrate C'=G C+C G†, Q'=tr(depth C),
+        # H'=Q. Then Q(1)-H(1) is the first moment of deposited heat.
+        system = np.zeros((6, 6), complex)
+        system[:4, :4] = np.kron(generator, np.eye(2)) + np.kron(np.eye(2), generator.conj())
+        system[4, :4] = depth.T.ravel()
+        system[5, 4] = 1.
+        total, integral = (expm(system)[4:, :4] @ density.ravel()).real
+        lost = float(np.clip(total, 0., 1.))
+        if lost:
+            mean = float(np.clip(1-integral/lost, 0., 1.))
+    survival = float(norm if mixed else norm**2) if depth.any() else 1.
+    return survival, lost, mean, dict(transverse_axes=basis.T.tolist(),
+                                      phase_matrix_rad=delay.tolist(),
+                                      optical_depth_matrix=depth.tolist(),
+                                      heat_centroid_fraction=mean if lost else None)
+
+
+def _dichroism(tensor, direction, field, distance, phase=None):
     """Diagonalize the co-rotated power loss on the transverse electric plane."""
     d = np.asarray(direction)
     u = np.cross(d, np.eye(3)[np.argmin(abs(d))])
     u /= np.linalg.norm(u)
     basis = np.column_stack((u, np.cross(d, u)))
+    if phase is not None:
+        return _retardance(tensor, phase, basis, field, distance)
     mu, vectors = np.linalg.eigh(basis.T @ tensor @ basis)
     mu = np.maximum(mu, 0.)
     axes = basis @ vectors
@@ -95,8 +147,16 @@ class Bulk:
         if not isinstance(laws, dict) or not laws or not laws.keys() <= set(names):
             raise ValueError("give bulk absorption for named bodies")
         self.profiles = {}
-        electric = {}
+        electric, phases = {}, {}
         for name, law in laws.items():
+            if isinstance(law, dict) and "electric_phase_rad_per_m" in law:
+                law = dict(law)
+                phase = np.asarray(law.pop("electric_phase_rad_per_m"))
+                if (phase.shape != (3, 3) or phase.dtype.kind not in "iuf"
+                        or not np.isfinite(phase).all() or not np.array_equal(phase, phase.T)):
+                    raise ValueError("use a real symmetric electric_phase_rad_per_m matrix")
+                phases[name] = phase.astype(float)
+                law.setdefault("electric_loss_per_m", np.zeros((3, 3)))
             if isinstance(law, dict) and set(law) == {"source", "electric_loss_per_m"}:
                 values = np.asarray(law["electric_loss_per_m"])
                 if values.shape != (3, 3):
@@ -118,7 +178,7 @@ class Bulk:
         except np.linalg.LinAlgError as exc:
             raise ValueError("degenerate deformed bulk tetrahedron") from exc
         self.grad = np.concatenate((-inv.sum(axis=1, keepdims=True), inv), axis=1)
-        self.electric = {}
+        self.electric, self.phases = {}, {}
         if electric:
             reference = np.asarray(volume.get("reference_nodes_m"), float)
             if reference.shape != nodes.shape or not np.isfinite(reference).all():
@@ -136,6 +196,8 @@ class Bulk:
                 if np.linalg.det(rotation) <= 0:
                     raise ValueError("inverted electric loss cell")
                 self.electric[k] = rotation @ electric[body] @ rotation.T
+                if body in phases:
+                    self.phases[k] = rotation @ phases[body] @ rotation.T
         self.power = np.zeros(len(nodes))
         self.segments = []
         self.legs = 0
@@ -161,6 +223,9 @@ class Bulk:
                 if k in self.electric and previous in self.electric and not np.allclose(
                         self.electric[k], self.electric[previous], atol=1e-12, rtol=1e-12):
                     raise ValueError("ambiguous electric loss along shared face")
+                if k in self.phases and previous in self.phases and not np.allclose(
+                        self.phases[k], self.phases[previous], atol=1e-12, rtol=1e-12):
+                    raise ValueError("ambiguous electric phase along shared face")
                 shared = set(self.cells[k]) & set(self.cells[previous])
                 middle = at[k]+rate[k]*(lo[k]+min(end, hi[k]))/2
                 if body != self.bodies[previous] or any(
@@ -174,7 +239,8 @@ class Bulk:
             if k in self.electric:
                 if field is None:
                     raise ValueError("electric loss requires jones_xyz or coherency_xyz")
-                survival, loss, mean, info = _dichroism(self.electric[k], direction, field, distance)
+                survival, loss, mean, info = _dichroism(
+                    self.electric[k], direction, field, distance, self.phases.get(k))
                 p1 = np.maximum(0., at[k]+rate[k]*(start+distance*mean))
                 self.power[self.cells[k]] += watts*loss*p1/p1.sum()
                 self.segments.append(dict(ray=ray, route=route, body=body, cell=self.original[k],
