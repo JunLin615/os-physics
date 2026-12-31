@@ -1,4 +1,5 @@
 """Dynamic sources for fixed-beam exposure comparisons."""
+import json
 import numpy as np
 
 from . import history_compare as hc, segment_store, partition_edit
@@ -106,3 +107,29 @@ def rebind(path,frame,offset,gap,bindings):
             for piece in stream:
                 yield (*piece,meta["index"],geometry)
     return intervals(),dict(edits=info,bindings=bindings),None,None,None
+
+
+def partition_inputs(path, info, routes):
+    """Reopen the verified case, retaining only explicitly requested edit rows."""
+    with segment_store._open(path) as db:
+        db.execute("BEGIN")
+        spec,key = segment_store._header(db)
+        if key!=info.get("edits",[info])[0]["journal_sha256"]:
+            raise ValueError("partition journal changed")
+        case = dict(spec["base"])
+        selected = [route for route in routes if isinstance(route,list) and route[:1]==["edits"]]
+        if selected:
+            total = spec.pop("count")
+            expected = spec.pop("plan_sha256")
+            if any(len(r)<2 or type(r[1])!=int or not 0<=r[1]<total for r in selected):
+                raise ValueError("select explicit edit indices")
+            indices = {r[1] for r in selected}
+            chain = segment_store._digest(segment_store._dump(spec))
+            case["edits"] = [None]*total
+            for i in range(total):
+                raw,chain = segment_store._plan(db,i,chain)
+                if i in indices:
+                    case["edits"][i] = json.loads(raw)
+            if chain!=expected:
+                raise ValueError("partition plan changed")
+    return case

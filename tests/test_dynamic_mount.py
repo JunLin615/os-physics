@@ -84,8 +84,11 @@ class Dynamic(unittest.TestCase):
                         spot=dict(offsets_m=[[0,0]],power_W=[1],
                                   near=dict(responsivity_A_W=1),far=dict(responsivity_A_W=1)))
         options = dict(detector=detector,near="a",far="b",windows_s=[[0,2],[0,1],[1,2]])
-        full,left,right = monitor.expose(self.path,partition=dict(bindings=bindings),
-                                        **options)["exposures"]
+        out = monitor.expose(self.path,partition=dict(bindings=bindings),**options,
+            identity_paths=dict(capacity=["capacity_J_m3K"],clock=["edits",2,"time_s"]))
+        self.assertEqual(out["identity_inputs"]["clock"]["value"],2.)
+        self.assertEqual(out["identity_inputs"]["capacity"]["value"],job["capacity_J_m3K"])
+        full,left,right = out["exposures"]
         self.assertEqual(full["knots_s"],[0.,.5,1.,1.,1.5,2.])
         self.assertAlmostEqual(full["covered_slip_J"],.096)
         self.assertAlmostEqual(full["reading_rad"][0],np.arctan2(.00125,.6))
