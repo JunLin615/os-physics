@@ -1264,3 +1264,26 @@ Exclude chart seed work. Do not add the copies. Thermal shares apply separately.
 新覆盖点先松弛，脱开步不补算，需加密检查，不定位受力开闭的精确时刻。
 New coverage starts relaxed and departing points drop out. Refine for
 work and thermal histories. Force-driven events remain sampled.
+
+### Transfer shear between overlap meshes / 交叠网格间传递剪力
+
+Set `project_shear=True` with `carry_friction=True` in the crossing
+example. From the second solve onward, reconstruct affine shear in
+each old triangle. Integrate it against new triangle shapes on their
+intersection in upper material coordinates. Use the projected shear
+divided by tangential stiffness as elastic extension at the previous
+displacement on the new traces. Apply travel only to samples selected
+by the previous closed median regions. Inspect friction_history at
+each seat. projection reports retained force and xy first moments
+about the previous global origin, and transfer errors before applying
+travel and solving equilibrium. Check collapsed triangle counts.
+Projection can overshoot the friction cone. Return mapping may then
+produce slip. No guarantee of local energy conservation.
+
+上例可加 project_shear=True。从第二次求解起，按上体材料坐标裁剪旧新
+三角形，分片线性剪力对新形函数积分，按切向刚度换算弹性伸长。
+行程仍仅施于旧闭合中线区覆盖的样点。projection 给出保留区合力、相对
+前步全局原点的 xy 一阶矩和投影误差，另计秩亏跳过的三角形数。
+守恒只指施加行程及重求平衡前，不保证局部能量，投影超出摩擦锥可致滑移。
+tests/test_travel_path.py 的 40 mm 方座连续两次右移 10 mm，第二次保留
+800 mm²，剪力 −16 N，新增滑功 0.16 J。

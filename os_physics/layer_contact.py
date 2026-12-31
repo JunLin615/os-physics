@@ -106,7 +106,7 @@ def _common(a, b, allow_empty=False):
     return max(0., float(area))
 
 
-def _carry(case, names, travel, previous, charts):
+def _carry(case, names, travel, previous, charts, project_shear):
     from . import contact_chart, surface_contact
 
     mesh = case["structure"]
@@ -141,9 +141,18 @@ def _carry(case, names, travel, previous, charts):
             continue
         values, source = contact_chart.sample_anchors(points[ids, :2]-upper, triangles, prior, closed)
         keep = source >= 0
-        anchors[ids[keep], :2] = values[keep]-(upper-lower)
+        audit = {}
+        if previous and project_shear:
+            from ._seat_transfer import project
+            shear = np.asarray(row["shear_Pa"]).reshape(-1, 3)[mask, :2]
+            projected, audit["projection"] = project(
+                triangles, shear, points[ids, :2]-upper, weights[ids])
+            anchors[ids, :2] += projected/case["patches"][j]["kt_Pa_m"]
+            anchors[ids[keep], :2] -= upper-lower
+        else:
+            anchors[ids[keep], :2] = values[keep]-(upper-lower)
         work.append(energy)
-        report.append(dict(carried_m2=float(weights[ids[keep]].sum()), prior_J=energy))
+        report.append(dict(carried_m2=float(weights[ids[keep]].sum()), prior_J=energy, **audit))
     case["contact_state"] = dict(ordered=True, frame=mesh["frame"], sample_m=points.tolist(),
                                  patch_index=labels.tolist(), normal=normals.tolist(),
                                  anchor_m=anchors.tolist(), cumulative_J=work)
@@ -205,10 +214,13 @@ def _local_work(step, jump, previous):
     step["material_work_J"] = fields
 
 
-def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_friction=False, initial_charts=None, **job):
+def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_friction=False,
+          initial_charts=None, project_shear=False, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
     if type(carry_friction) is not bool or (carry_friction and travel_m is None):
         raise ValueError("carry_friction requires travel_m and a boolean")
+    if type(project_shear) is not bool or (project_shear and not carry_friction):
+        raise ValueError("project_shear requires carry_friction and a boolean")
     if initial_charts is not None and (not carry_friction or len(initial_charts) != len(job["interfaces"])):
         raise ValueError("provide one initial chart or null per seat with carry_friction")
     if type(allow_detach) is not bool or (allow_detach and travel_m is None):
@@ -267,7 +279,7 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
                 case["thermal"]["initial_K"] = results[-1]["result"]["history"][0]["temperature_K"]
         if carry_friction:
             carry, jump = _carry(case, names, travel, results[-1] if i else None,
-                           initial_charts or [None]*len(case["patches"]))
+                               initial_charts or [None]*len(case["patches"]), project_shear)
         step = _solve(case)
         if carry_friction:
             _local_work(step, jump, results[-1] if i else None)

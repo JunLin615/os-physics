@@ -43,3 +43,30 @@ class TravelPath(unittest.TestCase):
         out = layer_contact.solve(**job)
         self.assertEqual(out["summary"][4]["input_stage"], 1)
         self.assertEqual(out["stages"][4]["case"]["steps"][0]["prescribed_m"][2][1], 5e-7)
+
+    def test_project_reversed_diagonal(self):
+        from os_physics._seat_transfer import project
+        from os_physics.overlap import TRIANGLE_RULE
+        a,b,c,d = np.array([[0.,0.],[1.,0.],[1.,1.],[0.,1.]])
+        old = np.array([[a,b,c],[a,d,c]])
+        new = np.array([[a,b,d],[d,c,b]])
+        samples = (TRIANGLE_RULE @ new).reshape(-1,2)
+        # A jump in traction on x=y. Each half carries a different vector.
+        shear = np.repeat([[2.,0.],[0.,4.]], 3, axis=0)
+        mapped, audit = project(old, shear, samples, np.full(6, 1/6))
+        np.testing.assert_allclose(mapped.sum(axis=0)/6, [1,2])
+        np.testing.assert_allclose(samples.T @ mapped/6, [[2/3,2/3],[1/3,4/3]])
+        self.assertAlmostEqual(audit["retained_m2"], 1.)
+
+    def test_partial_projection(self):
+        job = crossing()
+        job.update(project_shear=True, travel_substeps=None,
+                   travel_m=[{}, {"cap":[.01,0]}, {"cap":[.02,0]}],
+                   stages=[{}, {}, {}])
+        job["thermal"]["times_s"] = [0,1,2,3]
+        row = layer_contact.solve(**job)["summary"][-1]
+        p = row["friction_history"][1]["projection"]
+        self.assertAlmostEqual(p["retained_m2"], .0008)
+        self.assertAlmostEqual(p["retained_N"][0], -16.)
+        np.testing.assert_allclose(p["error_first_Nm"], 0., atol=1e-14)
+        self.assertAlmostEqual(row["seats"][1]["slip_work_J"], .16)
