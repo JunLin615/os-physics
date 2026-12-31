@@ -24,7 +24,7 @@ overloaded disk and re-evaluate the others. During sliding, kinetic_mu replaces
 static_mu and the force opposes local slip, regularized within the existing
 1e−10 m/s capture speed. Breakaway and arrest appear once per switching pad.
 At the exact static limit roundoff can change which pads release. Check both
-sides of the limit. Combine with scalar pad locks on other pads. Keep separate from
+sides of the limit. Combine with scalar pad locks on other pads. The solver also supports
 standalone brake constraints. Each pad retains its elastic support.
 
 静锁时垫的两个水平滑速都为零。静摩擦盘半径为指令乘以 static_mu 和当前
@@ -32,7 +32,7 @@ standalone brake constraints. Each pad retains its elastic support.
 各盘利用率的最大值。此分配约定下逐垫静反力仍可能不唯一。释放超限盘后
 重新平衡其余垫。滑动时改用 kinetic_mu，力与局部滑速反向，沿用
 1e−10 m/s 捕获速度以内的正则化。释放与重新静锁按垫记录。恰达静摩擦极限
-时舍入可能影响释放，应检查极限两侧。其他垫可用单向锁，不可混用独立制动约束。
+时舍入可能影响释放，应检查极限两侧。其他垫可用单向锁，可混用独立制动约束。
 垫的弹性支承仍然存在。
 
 Read `motion.samples[i].pads.X["0"].lock` for `slip_xy_m_s`,
@@ -79,3 +79,47 @@ four when both commands decrease to half.
 3 在 13.034 µs 脱离，时间与四弹簧均受压时的双轴自由振动解吻合。
 余下三垫承受 1 N 驱动，净偏航力矩为零。另一个水平工况中，驱动为 2 N，
 两组指令同时降至一半时四垫释放。
+
+## Independent brakes and corner return / 独立制动器与角垫重入
+
+Add these devices to the mixed pad job above. Each is a separate physical
+brake with its own friction budget. A linked disk uses the specified guide
+load as a scaling signal. Avoid counting the same friction surface twice.
+
+在上面的混合垫工况中加入以下独立制动器。各装置具有单独摩擦容量。
+关联盘以指定垫的法向力缩放容量，避免重复计入同一摩擦面。
+
+```python
+m = job["motion"]
+spec = dict(stage="X", point_m=[0, 0, .015], static_N=2., kinetic_N=.5)
+m["brakes"] = dict(a=spec, b=spec, c=dict(spec, direction=[0, 1, 0]))
+m["brake_pairs"] = [dict(disk=["c", "a"], normal=dict(pads=["2"], reference_N=2.5))]
+```
+
+With planar pads, the static minimax solve includes the standalone lines
+and disks even for redundant constraints. For a list pair with one line
+sliding, its kinetic force counts against the shared radius. In sampled
+`brakes`, a moving device's `hold_required_N` is the trial force if captured
+with all other moving devices still sliding. Vector disks are tried as a
+unit. Inspect standalone pairs in `brake_pairs` and the guides in
+`pad_brakes`. Add the separate device losses once.
+
+含二维垫时，独立制动线、盘与导轨共用最大利用率最小化求解，允许冗余约束。
+列表式配对的一条线滑动时，其动摩擦力仍占用共享容量。采样输出
+`brakes` 中滑动装置的 `hold_required_N` 假设该装置静锁，其他滑动装置
+保持滑动，矢量盘按整盘试锁。独立配对和垫组分列于 `brake_pairs` 与
+`pad_brakes`，各自损耗只计一次。
+
+Run / 运行 `PYTHONPATH=.:tests python -m unittest test_pad_brakes.CombinedBrakes`.
+
+Synthetic tests / 合成测试
+
+- A 5.1 N by 2.7 N drive uses 75% of the constant capacities. Projecting
+  on (0.8, 0.6) gives 5.7 N out of 7.6 N available.
+  恒定容量下，沿该方向投影的解析下界为 75%，求解达到下界。
+- With initial roll and pitch of 6 and 5 µrad and rates −0.4 and −0.3 rad/s,
+  corner 2 returns at 2.811 µs. Its linked disk regains 1.107 N capacity at
+  10 µs. Initial clearance is 0.108 µm.
+  初始滚转和俯仰使角垫 2 悬空 0.108 µm，重入后关联盘恢复承载。
+- Under a 10 N initial demand the two independent devices and pads together
+  dissipate 2 J/m along x. 初始驱动需求 10 N 时，沿 x 滑动每米共耗散 2 J。

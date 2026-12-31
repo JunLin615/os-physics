@@ -92,7 +92,7 @@ def _cuts(path, rails):
     return sorted(cuts.items())
 
 
-def _disk_balance(block, rhs, limits, second):
+def _disk_balance(block, rhs, limits, group, fixed):
     """Balance held accelerations with minimum peak friction disk use."""
     if not len(rhs):
         return rhs
@@ -112,14 +112,16 @@ def _disk_balance(block, rhs, limits, second):
     if not rank:
         return reaction
     part = vh[:rank].T @ ((u[:, :rank].T @ rhs) / singular[:rank])
-    # Each surviving disk contributes two adjacent components. A scalar
-    # lock contributes one, even if other disks have opened or slipped.
-    starts = np.flatnonzero(~second[live])
+    # Standalone components can be separated by other named brakes.
+    # Include any sliding component of a partially held pair.
+    order = np.argsort(group[live], kind="stable")
+    ids, starts = np.unique(group[live][order], return_index=True)
+    offset = fixed[ids]
 
     def grouped(values):
-        return np.add.reduceat(values, starts, axis=0)
+        return np.add.reduceat(values[order], starts, axis=0)
 
-    radii = np.sqrt(grouped(part**2))
+    radii = np.sqrt(grouped(part**2) + offset)
     peak = radii.max()
     # Equal disk use attains the lower bound from least squares.
     if rank < len(part) and np.ptp(radii) > 1e-11 * peak:
@@ -130,7 +132,7 @@ def _disk_balance(block, rhs, limits, second):
             return base + null @ x[:-1]
 
         def margin(x):
-            return x[-1] - grouped(traction(x)**2)
+            return x[-1] - grouped(traction(x)**2) - offset/peak**2
 
         def jacobian(x):
             grad = -2 * traction(x)[:, None] * null
@@ -436,10 +438,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         groups[h].append(a)
         locks[a] = (h, static, dynamic)
 
-    if planar and brake_count:
-        raise ValueError("use planar pad groups separately from standalone brakes")
-
     if labels:
+        capacity_group = np.arange(len(labels))
+        for a, b in pairs:
+            capacity_group[b] = a
         second_axis = np.zeros(len(labels), dtype=bool)
         for a in planar:
             second_axis[locks[a][0]+1] = True
@@ -473,7 +475,16 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         initial_mobility = mobility_for(constraints(travel[0], speed[0])[0])
         varying = bool(moving_rows or slopes.any())
 
-    def reactions(free, mobility, velocity, mode, limits, kinetic):
+    def reactions(free, mobility, velocity, mode, limits, kinetic, report):
+        def balance(held, reaction):
+            block = mobility[np.ix_(held, held)]
+            rhs = -(free + mobility @ reaction)[held]
+            if not planar:
+                return np.linalg.solve(block, rhs)
+            used = np.divide(reaction, limits, out=np.zeros_like(reaction), where=limits > 0)
+            fixed = np.bincount(capacity_group, weights=used**2, minlength=len(labels))
+            return _disk_balance(block, rhs, limits[held], capacity_group[held], fixed)
+
         choose = mode is None
         if choose:
             mode = np.where(abs(velocity) > 1e-12, np.sign(velocity), 0.)
@@ -488,10 +499,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 if mode[a] == 3:
                     slip = velocity[[a, b]]
                     reaction[[a, b]] = -kinetic[a]*slip/max(capture_speed, np.hypot(*slip))
-            block = mobility[np.ix_(held, held)]
-            rhs = -(free + mobility @ reaction)[held]
-            reaction[held] = (_disk_balance(block, rhs, limits[held], second_axis[held]) if planar
-                              else np.linalg.solve(block, rhs))
+            reaction[held] = balance(held, reaction)
             ratio = utilization(reaction, mode, limits)
             if not choose or ratio.max() <= 1:
                 break
@@ -500,7 +508,22 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         # Force needed to capture each moving brake with all current
         # locks preserved (diagonal of the reduced mobility).
         demand = reaction.copy()
+        if planar and report:
+            # A redundant locked set has no invertible Schur complement.
+            # Recompute each standalone capture with the other sliding
+            # reactions fixed, using the same static sharing convention.
+            for h in range(brake_count):
+                if held[h] or not limits[h] or (h in disks and disks[h][0] != h):
+                    continue
+                selected = disks.get(h, [h])
+                trial = held.copy()
+                trial[selected] = True
+                loads = reaction.copy()
+                loads[trial] = 0.
+                loads[trial] = balance(trial, loads)
+                demand[selected] = loads[selected]
         if not planar and not held.all():
+            block = mobility[np.ix_(held, held)]
             cross = mobility[held][:, ~held]
             reduced = mobility[~held][:, ~held] - cross.T @ np.linalg.solve(block, cross)
             demand[~held] -= (free + mobility @ reaction)[~held]/reduced.diagonal()
@@ -675,7 +698,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                                     for name, law in pad_brakes.items()}
         return result
 
-    def evaluate(time, x, v, state, region=None, mode=None):
+    def evaluate(time, x, v, state, region=None, mode=None, report=False):
         q, dq = state[:size], state[size:2*size]
         B, D, area, rate, mid = patch(x, v, state, region)
         deformation = B @ q
@@ -788,7 +811,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 multiplier = sum(force[support, 2])/ref
                 limits[disks[h]] *= multiplier
                 kinetic[disks[h]] *= multiplier
-            reaction, demand, modes, ratio = reactions(free, mobility, velocity, mode, limits, kinetic)
+            reaction, demand, modes, ratio = reactions(free, mobility, velocity, mode, limits, kinetic, report)
             net += A.T @ reaction
             drive -= reaction @ nominal
             for h, key in enumerate(labels):
@@ -888,7 +911,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     def sample(j):
         q, dq = state[:size], state[size:2*size]
-        _, force, loss, _, energy, sep, rate, area, mid, control, friction, contacts, info = evaluate(t[j], travel[j], speed[j], state)
+        _, force, loss, _, energy, sep, rate, area, mid, control, friction, contacts, info = evaluate(t[j], travel[j], speed[j], state, report=True)
         offsets = np.vstack((np.zeros(3), np.cumsum(axes*travel[j,:,None], axis=0)))
         position = locations(offsets, mid)
         reactions = {name: {} for name in names}
@@ -962,12 +985,12 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             row["servos"] = control
             row["servo_work_J"] = sum(item["work_J"] for item in control.values())
         if brake_count:
-            capacities = {a: info[labels[a]]["_limit"] for a, _ in pairs}
+            capacities = {a: info[labels[a]]["_limit"] for a, _ in pairs[:len(raw_pairs)]}
             info = {key: {k: v for k, v in info[key].items() if not k.startswith("_")}
                     for key in labels[:brake_count]}
-            if pairs:
+            if raw_pairs:
                 row["brake_pairs"] = []
-                for a, b in pairs:
+                for a, b in pairs[:len(raw_pairs)]:
                     force = np.array([info[labels[h]]["force_N"] for h in (a, b)])
                     row["brake_pairs"].append(dict(
                         brakes=[labels[a], labels[b]], force_N=(force @ np.array([directions[a], directions[b]])).tolist(),

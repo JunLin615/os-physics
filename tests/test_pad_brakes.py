@@ -263,3 +263,80 @@ class MixedPads(unittest.TestCase):
                                            [-1., 0., 0.], atol=1e-12)
                 self.assertAlmostEqual(sum(b["yaw_Nm"] for b in banks), 0., places=12)
                 self.assertEqual(sum(b["loss_J"] for b in banks), 0.)
+
+
+def combined_job():
+    job = planar_job()
+    spec = dict(stage="X", point_m=[0, 0, .015], static_N=2., kinetic_N=.5)
+    # The disk axes are nonadjacent in name order.
+    job["motion"].update(brakes=dict(a=spec, b=spec, c=dict(spec, direction=[0,1,0])),
+                         brake_pairs=[dict(disk=["c","a"])])
+    return job
+
+
+class CombinedBrakes(unittest.TestCase):
+    def test_static_split(self):
+        job = combined_job()
+        del job["motion"]["servos"]
+        job["stages"][0]["loads"] = [dict(point_m=[0, 0, .015], force_N=[5.1, 2.7, 0.])]
+        # Projection on (.8,.6) bounds the load by utilization times
+        # 6 N of disk capacity plus .8 times the 2 N scalar capacity.
+        row = solve(job)["motion"]["samples"][-1]
+        pair, = row["brake_pairs"]
+        self.assertAlmostEqual(pair["static_fraction"], .75)
+        np.testing.assert_allclose(pair["force_N"], [-1.2, -.9, 0.], atol=1e-7)
+        np.testing.assert_allclose(row["pad_brakes"]["bank"]["force_N"], [-2.4, -1.8, 0.], atol=1e-7)
+        self.assertAlmostEqual(row["brakes"]["b"]["force_N"], -1.5)
+        self.assertEqual(row["loss_J"], 0.)
+
+    def test_corner_return(self):
+        job = combined_job()
+        m = job["motion"]
+        m["pad_brakes"] = mixed_job()["motion"]["pad_brakes"]
+        m["brake_pairs"][0]["normal"] = dict(pads=["2"], reference_N=2.5)
+        m["initial"]["pose_m_rad"][0][3:5] = [6e-6, 5e-6]
+        m["initial"]["velocity_m_rad_s"][0][3:5] = [-.4, -.3]
+        m["servos"]["x"]["trim_m"] = 1e-6
+        result = solve(job)["motion"]
+        event, = result["events"]
+        self.assertEqual((event["event"], event["pad"]), ("impact", "2"))
+        self.assertLess(event["gap_rate_m_s"], 0.)
+        for i, row in enumerate(result["samples"]):
+            pad = row["pads"]["X"]["2"]
+            pair, = row["brake_pairs"]
+            self.assertEqual(pad["lock"]["sticking"], i > 0)
+            self.assertEqual(pair["sticking"], i > 0)
+            self.assertAlmostEqual(pair["static_N"], .8*pad["force_on_child_N"][2])
+            banks = row["pad_brakes"].values()
+            force = np.sum([b["force_N"] for b in banks], axis=0) + pair["force_N"]
+            force[0] += row["brakes"]["b"]["force_N"]
+            np.testing.assert_allclose(force, [-1., 0., 0.], atol=1e-11)
+            self.assertAlmostEqual(sum(b["yaw_Nm"] for b in banks), 0.)
+            self.assertEqual(row["loss_J"], 0.)
+
+    def test_joint_sliding_heat(self):
+        job = combined_job()
+        job["motion"]["servos"]["x"]["trim_m"] = 10e-6
+        end = solve(job)["motion"]["samples"][-1]
+        # 1 N from the pads and .5 N from each independent device.
+        x = end["pose_m_rad"][0][0]
+        self.assertGreater(x, 0.)
+        self.assertAlmostEqual(end["loss_J"], 2*x, delta=1e-14)
+        self.assertAlmostEqual(end["temperature_K"], 300+1000*end["loss_J"])
+        self.assertAlmostEqual(end["brakes"]["b"]["hold_required_N"], -(10-11e6*x-1.5))
+        self.assertAlmostEqual(sum(b["loss_J"] for b in end["brakes"].values()) +
+                               end["pad_brakes"]["bank"]["loss_J"], end["loss_J"], places=15)
+
+    def test_one_axis_sliding(self):
+        job = combined_job()
+        m = job["motion"]
+        del m["servos"]
+        m["brake_pairs"] = [["a", "c"]]
+        m["brakes"]["b"] = dict(m["brakes"]["c"])
+        m["initial"]["velocity_m_rad_s"][0][0] = .01
+        job["stages"][0]["loads"] = [dict(point_m=[0, 0, .015], force_N=[0., 1., 0.])]
+        row = solve(job)["motion"]["samples"][0]
+        # The sliding line spends .5/sqrt(2) N of the 2 N disk.
+        # Equal utilization requires c² + .125 = (1-c)².
+        self.assertAlmostEqual(row["brakes"]["c"]["force_N"], -.4375)
+        self.assertAlmostEqual(row["brakes"]["b"]["force_N"], -.5625)
