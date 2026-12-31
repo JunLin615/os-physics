@@ -81,6 +81,7 @@ def _cylinder(a, b, spec, tolerance, full):
     left, right = overlap._coverage(aa, ca, 1e-10), overlap._coverage(ab, cb, 1e-10)
     if full and (left["uncovered_faces"] or right["uncovered_faces"]):
         raise ValueError("incomplete coverage, specify overlap_m2 for partial contact")
+    left["face_areas_m2"] = aa
     report = dict(area_m2=float(ca.sum()), plane_error_m=0., samples=samples, a=left, b=right)
     return report, dict(radius_m=radius, radial_error_m=error)
 
@@ -107,6 +108,49 @@ def _pressure_mass(surface, areas, corners, signed_Pa, slope_W_m2K_Pa, backgroun
             block += weight*slope_W_m2K_Pa*(basis.T @ (triple @ (bary @ p)) @ basis)
     return blocks, dict(pressed_m2=active, pressure_integral_N=force,
                         conductance_W_K=background_W_m2K*areas.sum()+slope_W_m2K_Pa*force)
+
+
+def surface_pressure(result, *, frame, patch_index, step, kn_Pa_m, slope_W_m2K_Pa,
+                     background_W_m2K=0.):
+    """Prepare a surface_contact history step for a nonmatching P2 thermal law."""
+    if (frame != result["frame"] or type(patch_index) is not int or patch_index < 0
+            or type(step) is not int or not -len(result["history"]) <= step < len(result["history"])
+            or type(kn_Pa_m) not in (float, int) or not 0 < kn_Pa_m < np.inf):
+        raise ValueError("check frame, patch_index, step and positive kn_Pa_m")
+    row = result["history"][step]
+    mask = np.asarray(result["patch_index"]) == patch_index
+    signed = -kn_Pa_m*np.asarray(row["effective_gap_m"])[mask]
+    if (not mask.any() or not np.isfinite(signed).all()
+            or not np.allclose(np.maximum(signed, 0.), np.asarray(row["pressure_Pa"])[mask],
+                               rtol=1e-10, atol=0.)):
+        raise ValueError("check selected pressure and contact stiffness")
+    source = dict(frame=frame, step=step % len(result["history"]), patch_index=patch_index,
+                  signed_Pa=signed.tolist())
+    for key in ("sample_m", "weight_m2", "normal"):
+        source[key] = np.asarray(result[key])[mask].tolist()
+    return dict(surface_pressure=source, slope_W_m2K_Pa=slope_W_m2K_Pa,
+                background_W_m2K=background_W_m2K)
+
+
+def _transfer_pressure(a, source, areas, tolerance):
+    """Pull back signed P1 pressures per face, conserving compression on development."""
+    from . import overlap
+    xyz = a["nodes_m"][a["triangles"]]
+    n = 3*len(xyz)
+    points = overlap._array(source["sample_m"], (n, 3), "sample_m").reshape(-1, 3, 3)
+    normals = overlap._array(source["normal"], (n, 3), "normal").reshape(-1, 3, 3)
+    weights = overlap._array(source["weight_m2"], (n,), "weight_m2").reshape(-1, 3)
+    values = overlap._array(source["signed_Pa"], (n,), "signed_Pa").reshape(-1, 3)
+    cross = np.cross(xyz[:, 1]-xyz[:, 0], xyz[:, 2]-xyz[:, 0])
+    chord = np.linalg.norm(cross, axis=1)/2
+    if (not np.allclose(weights, chord[:, None]/3, atol=0., rtol=1e-10)
+            or not np.allclose(normals, (-cross/(2*chord[:, None]))[:, None], atol=1e-10, rtol=0.)):
+        raise ValueError("check surface_pressure side A areas and inward normals")
+    if not np.allclose(points, xyz, atol=tolerance, rtol=0.):
+        if not np.allclose(points, overlap.TRIANGLE_RULE @ xyz, atol=tolerance, rtol=0.):
+            raise ValueError("align surface_pressure samples with side A faces in vertex order")
+        values = values @ np.linalg.inv(overlap.TRIANGLE_RULE).T
+    return values if areas is None else values*(chord/areas)[:, None]
 
 
 def _common(patch, expand, surface, spec, node_count):
@@ -150,12 +194,23 @@ def _common(patch, expand, surface, spec, node_count):
     jump = np.concatenate((first, -second), axis=2)
     weights = np.array([r["weight_m2"] for r in samples])
     if isinstance(h, dict):
-        if set(h)-{"background_W_m2K"} != {"signed_Pa", "slope_W_m2K_Pa"}:
-            raise ValueError("give signed_Pa, slope_W_m2K_Pa and optional background_W_m2K")
-        p = np.asarray(h["signed_Pa"], float)
-        if p.shape != (node_count,) or not np.isfinite(p).all():
-            raise ValueError("give one finite signed_Pa per mesh vertex")
-        mass, audit = _pressure_mass(surface, 3*weights, corners, **dict(h, signed_Pa=p[left[:, :3]]))
+        law = h.copy()
+        if "surface_pressure" in law:
+            source = law.pop("surface_pressure")
+            if "signed_Pa" in law:
+                raise ValueError("choose a single pressure source")
+            areas = report["a"]["face_areas_m2"] if "cylinder" in spec else None
+            values = _transfer_pressure(a, source, areas, tolerance)
+            law["signed_Pa"] = values[[r["a_face"] for r in samples]]
+            details["source"] = {k: source[k] for k in ("frame", "step", "patch_index")}
+        else:
+            p = np.asarray(law.get("signed_Pa"), float)
+            if p.shape != (node_count,) or not np.isfinite(p).all():
+                raise ValueError("give one finite signed_Pa per mesh vertex")
+            law["signed_Pa"] = p[left[:, :3]]
+        if set(law)-{"background_W_m2K"} != {"signed_Pa", "slope_W_m2K_Pa"}:
+            raise ValueError("give pressure, slope_W_m2K_Pa and optional background_W_m2K")
+        mass, audit = _pressure_mass(surface, 3*weights, corners, **law)
         details.update(audit)
         weighted = mass @ jump
         blocks = jump.transpose(0, 2, 1) @ weighted

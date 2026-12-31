@@ -92,6 +92,41 @@ class Cylinder(unittest.TestCase):
             return row["contact_W"][0]
         self.assertAlmostEqual(solve(0.), solve(.77), places=11)
 
+    def test_structural_front(self):
+        from os_physics import surface_contact
+        model = sector()
+        spec = model.pop("contacts")[0]
+        structure = dict(frame="bench", nodes_m=model["nodes_m"][:5].tolist(),
+                         tetrahedra=model["tetrahedra"][:2], materials=[dict(E_Pa=1e9, nu=0.)],
+                         material_ids=[0, 0], fixed=list(range(15)))
+        patch = dict(faces=spec["faces"], kn_Pa_m=1e6, kt_Pa_m=1e6, mu=0.)
+        steps = [dict(support_m=[[1e-6, 0., 0.]], rotation_rad=[[0., a, 0.]])
+                 for a in (0., -2e-6)]
+        for level in (None, 0):
+            solid = surface_contact.solve(structure, [dict(patch, interior_level=level)], steps)
+
+            def law(k, frame="bench"):
+                return heat.surface_pressure(solid, frame=frame, patch_index=0, step=k,
+                                             kn_Pa_m=1e6, slope_W_m2K_Pa=4.)
+
+            loads = [dict(contacts=[dict(spec, h_W_m2K=law(k))]) for k in (0, 1)]
+            cold, hot = heat.solve(**model, times_s=[0., 1., 2.], initial_K=300.,
+                                   capacity_J_m3K=[5.], generation_W_m3=[3.]*2+[0.]*6,
+                                   loads=loads)["history"]
+            self.assertEqual(cold["contact_W"], [0.])
+            self.assertGreater(hot["contact_W"][0], 0.)
+            audit = hot["contact_coverage"]["0"]
+            self.assertAlmostEqual(audit["pressed_m2"], 1.)
+            self.assertAlmostEqual(audit["pressure_integral_N"], np.sin(.5))
+            self.assertAlmostEqual(audit["conductance_W_K"], 4*np.sin(.5))
+            self.assertEqual(audit["source"]["step"], 1)
+            self.assertAlmostEqual(hot["storage_W"], hot["input_W"])
+            with self.assertRaisesRegex(ValueError, "frame"):
+                law(0, "other")
+            wrong = dict(spec, h_W_m2K=law(1), faces=spec["faces"][::-1])
+            with self.assertRaisesRegex(ValueError, "align"):
+                heat.solve(**model, contacts=[wrong])
+
     def test_bad_chart(self):
         model = sector()
         spec = model["contacts"][0]

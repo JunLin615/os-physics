@@ -61,3 +61,40 @@ the chart leaves the transfer unchanged. The scalar compression integral
 is π N over 2π m² of active area on a 2 m radius cylinder.
 整圈合成测试采用四块内板与错开七块外板。旋转展开基准不改变传热，
 半径 2 m 时受压面积 2π m²，压力标量积分 π N。
+
+## Mechanical history / 结构历程
+
+```python
+from os_physics import quadratic_heat, surface_contact
+
+solid = surface_contact.solve(structure, patches, steps)
+loads = []
+for i in range(len(steps)):
+    law = quadratic_heat.surface_pressure(
+        solid, frame="bench", patch_index=0, step=i,
+        kn_Pa_m=patches[0]["kn_Pa_m"], slope_W_m2K_Pa=4.)
+    loads.append(dict(contacts=[dict(contact, h_W_m2K=law)]))
+# quadratic_heat.solve(..., loads=loads, times_s=...) with one interval per step
+```
+
+Use the same reference frame and side A faces in the same order and
+winding. Select a vertex patch or interior_level=0. Each face retains
+its own signed pressure from effective gaps and the original stiffness.
+This preserves the zero crossing even where pressure samples are clipped.
+The scalar compression integral is conserved by scaling chord pressures
+by chord area / developed area before clipping to the thermal footprint.
+The background acts over developed area. The transfer is one-way and
+piecewise constant in time. It carries neither shear heating nor
+displacement feedback. Check contact_coverage for source step and patch.
+
+采用同一参考系，A 侧各面及顶点顺序和绕向须一致。选择顶点采样或
+interior_level=0，按原刚度与有效间隙逐片恢复带符号压力，保留开闭边界。
+先按弦面与展开面面积比换算，再裁剪至热接触区，使标量压力积分守恒。
+背景热导按展开面积计算。各段单向传递，不含摩擦热和位移反馈。
+contact_coverage 记录来源步和接触区。
+
+Synthetic tilted support / 合成倾斜支承。A 2 µrad tilt after opening
+leaves half the sector active (1 m²). Compression is sin(0.5) N and
+conductance 4 sin(0.5) W/K for both sampling rules.
+抬离后转动 2 µrad，两种采样均得 1 m² 受压，压力积分约 0.479426 N，
+热导约 1.917702 W/K。
