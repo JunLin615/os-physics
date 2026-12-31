@@ -29,6 +29,11 @@ def _field(path):
                 and all(i.isdecimal() for i in indices)):
             output = {"field_K":"temperature_K", "plastic_m":"elastic/plastic_m"}.get(key,key)
             return f"stage/brake_tracks/{name}/{output}/" + "/".join(indices)
+    prefix = "mount/initial/source_shear_Pa/"
+    if path.startswith(prefix):
+        keys = path[len(prefix):].split("/")
+        if len(keys)==2 and keys[0].isdecimal() and keys[1] in ("0","1"):
+            return "solid/stops/source_shear_Pa/"+"/".join(keys)
     prefix = "mount/initial/shear_tangent_Pa/"
     if path.startswith(prefix):
         keys = path[len(prefix):].split("/")
@@ -64,7 +69,8 @@ def _coordinates(job, units):
     stage, mount = job["stage"], job["mount"]
     motion = stage["motion"]
     search = isinstance(mount.get("stops"), dict) and mount["stops"].get("search")
-    if ((search and search is not True)
+    area = search in ("area", "swept")
+    if ((search and search is not True and not area)
             or any("fixed" in load for load in job.get("loads") or ())):
         raise ValueError("full coordinates require fixed restraints and fixed-size face memory")
     initial = motion["initial"]
@@ -109,14 +115,27 @@ def _coordinates(job, units):
                 include(f"mount/initial/{key}/{i//3}/{i%3}",key)
     if isinstance(mount.get("stops"), (dict,str)):
         face = _pulse_faces.Faces(mount["preload"],structure,np.asarray(structure["nodes_m"],float))
-        if search and np.any(face.params[2]>0) and "material_shear_Pa" not in units:
+        if area:
+            index = 0
+            for i,patch in enumerate(mount["preload"]["patches"]):
+                for _ in patch["faces"]:
+                    if np.any(face.params[2,face.index == i] > 0):
+                        for j in range(index,index+3):
+                            for k in range(2):
+                                include(f"mount/initial/source_shear_Pa/{j}/{k}", "source_shear_Pa")
+                    index += 3
+            if "source_shear_Pa" not in mount["initial"]:
+                if np.any(face.q0) or np.any(mount["initial"]["relative_m"]):
+                    raise ValueError("specify initial source_shear_Pa for displaced or pre-sheared faces")
+                mount["initial"]["source_shear_Pa"] = np.zeros((index,2)).tolist()
+        elif search and np.any(face.params[2]>0) and "material_shear_Pa" not in units:
             raise ValueError("use material_shear_Pa for point-search face memory")
         start = mount["initial"]
         if isinstance(mount["stops"],dict) and face.ties.cores:
             start.setdefault("tie_core_K", [v[-1] for v in face.ties.cores.values()])
             for j in range(len(face.ties.cores)):
                 include(f"mount/initial/tie_core_K/{j}", "tie_core_K")
-        if "shear_tangent_Pa" not in start:
+        if not area and "shear_tangent_Pa" not in start:
             u = np.ravel(start["relative_m"])
             if search:
                 from ._pulse_active import Search
@@ -125,7 +144,7 @@ def _coordinates(job, units):
             shear = face.trial(u,np.zeros_like(u),face.q0)[1]
             basis = solid_pulse.shear_basis(face.normal)
             start["shear_tangent_Pa"] = np.einsum("ijk,ik->ij",basis,shear).tolist()
-        for j,mu in enumerate(face.params[2]):
+        for j,mu in enumerate([] if area else face.params[2]):
             if mu > 0:
                 for k in range(2):
                     include(f"mount/initial/shear_tangent_Pa/{j}/{k}",
