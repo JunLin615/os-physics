@@ -91,21 +91,9 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
     surfaces = _patches(patches)
     heat = dict(thermal)
     sources = heat.pop("sources")
-    power = np.zeros(len(x))
-    fluxes = []
-    for spec in sources.values():
-        if (set(spec) != {"patch", "power_W", "source"} or spec["patch"] not in surfaces
-                or not 0 <= spec["power_W"] < np.inf or not isinstance(spec["source"], str)
-                or not spec["source"].strip()):
-            raise ValueError("give known patch, nonnegative power_W and source")
-        ids = surfaces[spec["patch"]]
-        a, b, c = x[ids].transpose(1, 0, 2)
-        area = np.linalg.norm(np.cross(b-a,c-a),axis=1)/2
-        fluxes.append(dict(faces=ids.tolist(), inward_W_m2=float(spec["power_W"]/area.sum())))
-        np.add.at(power, ids.ravel(), np.repeat(area*spec["power_W"]/(3*area.sum()), 3))
     if np.isscalar(heat["initial_K"]):
         heat["initial_K"] = [heat["initial_K"]]*len(x)
-    heat.update(fixed_K={}, nodal_power_W=power.tolist())
+    heat.update(fixed_K={}, nodal_power_W=[0.]*len(x))
     params = dict(structure=dict(case), thermal=heat,
                   foundations=[dict(faces=surfaces["front_band"].tolist(), **guide)],
                   patches=[dict(faces=surfaces["back_band"].tolist(), **contact)],
@@ -129,6 +117,44 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         for step in params["steps"]:
             step["support_m"].append([0., 0., 0.])
             step["rotation_rad"].append([0., 0., 0.])
+    x = np.asarray(params["structure"]["nodes_m"])
+    if barrel is not None:
+        surfaces["barrel_base"] = np.asarray(heat["baths"][0]["faces"])
+        surfaces["barrel_contact"] = np.asarray(params["patches"][0]["other"])
+    power = np.zeros(len(x))
+    fluxes = []
+    for spec in sources.values():
+        if (set(spec) != {"patch", "power_W", "source"} or spec["patch"] not in surfaces
+                or not 0 <= spec["power_W"] < np.inf or not isinstance(spec["source"], str)
+                or not spec["source"].strip()):
+            raise ValueError("give known patch, nonnegative power_W and source")
+        ids = surfaces[spec["patch"]]
+        a, b, c = x[ids].transpose(1, 0, 2)
+        area = np.linalg.norm(np.cross(b-a,c-a),axis=1)/2
+        fluxes.append(dict(faces=ids.tolist(), inward_W_m2=float(spec["power_W"]/area.sum())))
+        np.add.at(power, ids.ravel(), np.repeat(area*spec["power_W"]/(3*area.sum()), 3))
+    heat["nodal_power_W"] = power.tolist()
+    if barrel is not None and barrel.get("radial_bands") and np.ptp(x[surfaces["back_band"],2]):
+        # A single glass band is planar within each sector. Keep one contact
+        # law per plane so clipping, normal and moment all use that sector.
+        rear = params["patches"][0]
+        nt = len(patches["back"]["pads"])
+        splits = barrel["sector_splits"]
+        if type(splits) is int:
+            splits = [splits]*nt
+        sectors = np.tile(np.repeat(np.arange(nt), splits), 2*barrel["radial_bands"])
+        for i, glass in enumerate(patches["back"]["pads"]):
+            partner = surfaces["barrel_contact"][sectors == i]
+            part = dict(rear, faces=glass.tolist(), other=partner.tolist())
+            if i == 0:
+                params["patches"][0] = part
+            else:
+                params["patches"].append(part)
+                params["friction_heat_to_faces"].append(friction_fraction)
+                for step in params["steps"]:
+                    step["support_m"].append([0., 0., 0.])
+                    if "rotation_rad" in step:
+                        step["rotation_rad"].append([0., 0., 0.])
     if case["order"] == 2:
         heat.pop("fixed_K")
         heat.pop("nodal_power_W")
@@ -218,9 +244,10 @@ def _extrude(params, index, *, height_m, layers, material, conductivity_W_mK,
     faces = inverse.reshape(-1,3)
     points = x[ids]
     if radial_bands is not None:
-        if (index or extension is not None or solid["order"] != 2 or np.ptp(points[:,2])
+        if (index or extension is not None or solid["order"] != 2
+                or (np.ptp(points[:,2]) and (sector_splits is None or len(points) != len(faces)))
                 or type(radial_bands) is not int or radial_bands < 1):
-            raise ValueError("radial_bands needs a flat P2 rear band, positive count and no flange")
+            raise ValueError("radial_bands needs flat P2 or one faceted band with sector_splits, positive count and no flange")
         # Keep both polygon boundaries. Rebuild the intervening rings
         # independently of glass band count and glass diagonals.
         radii = np.linalg.norm(points[:,:2], axis=1)

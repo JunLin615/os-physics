@@ -154,6 +154,31 @@ class QuadraticContact(unittest.TestCase):
             self.assertAlmostEqual(row["imbalance_J"],0.)
         self.assertEqual(result["refraction"]["displaced"][0]["status"],"transmitted")
 
+    def test_curved_heater(self):
+        job = examples.load("lens_seat")
+        job["shape"] = [2,6,1]
+        job["order"] = job["thermal"]["order"] = 2
+        job["refraction"]["quadratic"] = True
+        job["thermal"]["times_s"] = [0,1]
+        job["seat"]["moves_m"] = [[5e-6,0,1e-6]]
+        barrel = job["seat"]["barrel"] = dict(height_m=.006, layers=1, conductivity_W_mK=15.,
+            radial_bands=1, capacity_J_m3K=2e6, initial_K=300., conductance_W_m2K=500.,
+            material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+        barrel["sector_splits"] = [3,1,1,1,1,2]
+        job["thermal"]["sources"]["foil"] = dict(patch="barrel_base", power_W=.1, source="synthetic")
+        result = solve(job)
+        case = result["case"]
+        self.assertEqual(len(case["patches"]), 6)
+        xyz = np.array(case["structure"]["nodes_m"])
+        for i, patch in enumerate(case["patches"]):
+            a,b,c = xyz[patch["faces"]].transpose(1,0,2)
+            area = np.linalg.norm(np.cross(b-a,c-a),axis=1).sum()/2
+            self.assertAlmostEqual(result["contact"]["overlap"][str(i)]["area_m2"],area,14)
+        row = result["contact"]["history"][0]
+        self.assertAlmostEqual(row["input_W"], .33+sum(row["slip_work_J"]), places=12)
+        self.assertAlmostEqual(row["imbalance_J"], 0.)
+        self.assertEqual(result["refraction"]["displaced"][1]["status"], "blocked_barrel")
+
     def test_barrel_sectors(self):
         job = examples.load("lens_seat")
         job["shape"] = [2,6,1]
