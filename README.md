@@ -1888,3 +1888,25 @@ sample order only. Review provisional counts and the actual mesh fields.
 逐限值固定设计、载荷和成组物性比较各网格，缺测不投票。优先二分
 分歧集合发生变化的轴线区间，其次持续分歧、普通跨限，余下同 star。
 仅调整次序，无网格收敛或未算点保证。
+
+### Stop before a weak or unaffordable proposal / 按收益与整组预算停止
+
+Use `refine --strategy gain --min-gain 1 --whole-levels --budget 20`
+with a revision and an interleaved journal. In Python pass strategy="gain",
+min_gain=1 and whole_levels=True. After star initialization count bound
+comparisons switching between mesh agreement and disagreement along
+each sampled line interval. Require every mesh reading at both ends.
+Multiply by unsampled interior levels and divide by solves per level.
+Bisect the largest score, using star coverage when all scores vanish.
+A score below min_gain stops before the next solve. Existing partial
+levels and initialization have null gain and bypass this cutoff.
+whole_levels reserves enough budget for all missing peers before starting
+a level. Interruptions can still leave partial levels. See pending and needed
+on early return. Use resume to enumerate the rest.
+
+各轴线相邻已算点间按条件和限值统计网格分歧状态变化数，要求两端各网格
+齐全。乘区间内待算点数，除以每点求解数，优先二分高分区间。低于阈值
+则停，初始星形与已有残组补齐不受此限。整组预算不足也可提前停，返回
+下一提议与所需次数。合成双网格热网预算 7 用 6 次，下一组得分 1.5，
+追加后降至 0.5，阈值 1 时停于 8/18。此启发式可能漏掉未见的分歧，
+不代表收敛或未算点可通过。仍可续算补齐。

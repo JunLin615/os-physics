@@ -630,20 +630,20 @@ def _proposal(db,key,grid,strategy):
         levels.setdefault(tuple(keys[3:stop]),{})[peer] = row["result"].get("values",{})
     for k in sorted(levels):
         if len(levels[k]) != peers:
-            return k,"complete_peers"
+            return k,"complete_peers",peers-len(levels[k]),None
     if strategy == "corners":
         for k in product(*[(0,n-1) for n in sizes]):
             if k not in levels:
-                return k,"endpoint"
+                return k,"endpoint",peers,None
     else:
         center = tuple((n-1)//2 for n in sizes)
         if center not in levels:
-            return center,"center"
+            return center,"center",peers,None
         for axis,n in enumerate(sizes):
             for endpoint in (0,n-1):
                 k = center[:axis]+(endpoint,)+center[axis+1:]
                 if k not in levels:
-                    return k,"axial"
+                    return k,"axial",peers,None
 
     def crosses(left,right):
         for peer,values in levels[left].items():
@@ -668,10 +668,13 @@ def _proposal(db,key,grid,strategy):
                     if bound in spec:
                         bad = value < spec[bound] if bound == "min" else value > spec[bound]
                         tag = (peer[:2]+peer[3:],name,bound)
-                        statuses.setdefault(tag,set()).add(bad)
-        return {tag for tag,states in statuses.items() if len(states)==2}
+                        statuses.setdefault(tag,[]).append(bad)
+        return {tag:len(set(states))==2 for tag,states in statuses.items()
+                if strategy == "mesh" or len(states)==len(grid.axes[2])}
 
-    splits = {p:disagreements(p) for p in levels} if strategy == "mesh" else {}
+    splits = {p:disagreements(p) for p in levels} if strategy in ("mesh","gain") else {}
+    if strategy == "mesh":
+        splits = {p:{t for t,v in tags.items() if v} for p,tags in splits.items()}
     best = None
     for axis,n in enumerate(sizes):
         lines = {}
@@ -685,7 +688,7 @@ def _proposal(db,key,grid,strategy):
                 point = points[0]
                 k = point[:axis]+(edge,)+point[axis+1:]
                 if k not in levels:
-                    candidate = (1,0,tuple(-v for v in k),k)
+                    candidate = (0,1,0,tuple(-v for v in k),k)
                     if best is None or candidate > best:
                         best = candidate
             for left,right in zip(points,points[1:]):
@@ -693,19 +696,25 @@ def _proposal(db,key,grid,strategy):
                 if gap < 2:
                     continue
                 k = left[:axis]+(left[axis]+gap//2,)+left[axis+1:]
-                if splits and splits[left] != splits[right]:
+                score = 0
+                if strategy == "gain":
+                    a,b = splits[left],splits[right]
+                    changed = sum(a[tag]!=b[tag] for tag in a.keys() & b.keys())
+                    score = Fraction(changed*(gap-1),peers)
+                    rank = 4 if changed else 0
+                elif splits and splits[left] != splits[right]:
                     rank = 4
                 elif splits and splits[left]:
                     rank = 3
                 else:
                     rank = 2 if crosses(left,right) else 0
-                candidate = (rank,Fraction(gap,n-1),
+                candidate = (score,rank,Fraction(gap,n-1),
                              tuple(-v for v in k),k)
                 if best is None or candidate > best:
                     best = candidate
     if best is None:
         raise ValueError("missing indices in adaptive journal")
-    if strategy != "corners" and best[0] < 2:
+    if strategy != "corners" and best[1] < 2:
         # Cover interactions away from the central lines. Always include
         # a reachable unsampled grid point even when the pool is exhausted.
         import random
@@ -716,17 +725,23 @@ def _proposal(db,key,grid,strategy):
             nearest = min(sum(((a-b)/(n-1))**2 for a,b,n in zip(candidate,p,sizes))
                           for p in levels)
             return nearest,tuple(-v for v in candidate)
-        return max(pool-levels.keys(),key=separation),"spread"
-    return best[-1],("widest","endpoint","limit_crossing","mesh_split","mesh_boundary")[best[0]]
+        return max(pool-levels.keys(),key=separation),"spread",peers,0
+    return best[-1],("widest","endpoint","limit_crossing","mesh_split","mesh_boundary")[best[1]],peers,float(best[0])
 
 
-def refine(path, *, revision, budget, strategy="corners"):
+def refine(path, *, revision, budget, strategy="corners", min_gain=None, whole_levels=False):
     """Bisect finite grid lines, prioritizing sampled changes of limit status."""
     from itertools import product
     if type(budget) is not int or budget < 1:
         raise ValueError("give a positive sample budget")
-    if strategy not in ("corners", "star", "mesh"):
-        raise ValueError("choose corners, star or mesh strategy")
+    if strategy not in ("corners", "star", "mesh", "gain"):
+        raise ValueError("choose corners, star, mesh or gain strategy")
+    import math
+    if min_gain is not None and (strategy != "gain" or type(min_gain) not in (int,float)
+                                 or not math.isfinite(min_gain) or min_gain < 0):
+        raise ValueError("min_gain requires gain strategy and a finite nonnegative threshold")
+    if type(whole_levels) is not bool:
+        raise ValueError("whole_levels requires a boolean")
     proposals = []
     with _open(path,True) as db:
         data,key,count = _header(db)
@@ -737,8 +752,17 @@ def refine(path, *, revision, budget, strategy="corners"):
         grid = _Grid(**data["job"])
         end = min(grid.size,count+budget)
         while count < end:
-            k,reason = _proposal(db,key,grid,strategy)
-            proposals.append(dict(level=k[0] if len(k)==1 else list(k),reason=reason,added=0))
+            k,reason,cost,gain = _proposal(db,key,grid,strategy)
+            item = dict(level=k[0] if len(k)==1 else list(k),reason=reason,added=0)
+            if strategy == "gain":
+                item.update(gain=gain)
+            if min_gain is not None and gain is not None and gain < min_gain:
+                return dict(completed=count,total=grid.size,proposals=proposals,
+                            stopped="min_gain",pending=item,needed=cost)
+            if whole_levels and cost > end-count:
+                return dict(completed=count,total=grid.size,proposals=proposals,
+                            stopped="budget",pending=item,needed=cost)
+            proposals.append(item)
             axes = grid.axes.copy()
             axes[3:3+len(k)] = [[v] for v in k]
             for choice in product(*axes):
@@ -835,7 +859,9 @@ def main():
         if action in ("start","resume","refine"):
             command.add_argument("--budget",type=int,required=action=="refine")
         if action == "refine":
-            command.add_argument("--strategy", choices=("corners", "star", "mesh"), default="corners")
+            command.add_argument("--min-gain",type=float)
+            command.add_argument("--whole-levels",action="store_true")
+            command.add_argument("--strategy", choices=("corners", "star", "mesh", "gain"), default="corners")
         if action == "reuse":
             command.add_argument("--retry",action="store_true")
         if action in ("merge","reuse"):
