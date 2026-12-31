@@ -245,7 +245,7 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
     gates = [dict(hc._gate(w), times=[], slip_J=0.) for w in windows_s]
     if trajectory:
         span = [min(w[0] for w in windows_s),max(w[1] for w in windows_s)]
-        gates.append(dict(hc._gate(span),times=[],slip_J=0.,samples=[]))
+        gates.append(dict(hc._gate(span),times=[],slip_J=0.,samples=[],known=[]))
     with ExitStack() as stack:
         if partition is not None:
             if stage is not None or translation is not None or rotation is not None or pivot.any():
@@ -275,21 +275,22 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                 lo,hi = max(a,g["start_s"]),min(b,g["end_s"])
                 if lo >= hi:
                     continue
-                g["gap"] |= g["cursor"] != lo
+                disconnected = g["cursor"] != lo
+                g["gap"] |= disconnected
                 g["cursor"] = hi
                 g["covered_s"] += hi-lo
                 g["slip_J"] += p[4]*(hi-lo)/(p[1]-p[0])
-                if not g["gap"]:
-                    reset = False
+                if not g["gap"] or ("samples" in g and trajectory=="bounds"):
+                    reset = disconnected
                     if len(p)>5:
                         xyz,surfaces,observations = p[6]
-                        reset = "edit" in g and p[5]!=g["edit"]
+                        reset |= "edit" in g and p[5]!=g["edit"]
                         g["edit"] = p[5]
                     for t in ([hi] if "previous" in g and not reset else [lo,hi]):
                         if t not in cache:
                             cache[t] = _endpoint(t,_sample(t,p,q,r,pivot),xyz,surfaces,
                                                  observations,labels,detector)
-                        if reset and t==lo:
+                        if reset and not disconnected and t==lo:
                             g.setdefault("jumps",[]).append(dict(time_s=t,index=p[5],
                                 before_K=g["previous"]["temperature"].tolist(),
                                 after_K=cache[t][0]["temperature"].tolist()))
@@ -302,12 +303,14 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
                             if all(p["status"]=="hit" for p in planes):
                                 diff = np.subtract(planes[1]["shift_m"],planes[0]["shift_m"])
                                 angle = np.arctan2(diff,detector["baseline_m"]).tolist()
+                            if g["samples"]:
+                                g["known"].append(not (disconnected and t==lo))
                             g["samples"].append(angle)
                     # A zero-duration base reset cannot be joined by interpolation.
                     for stream, index in ((q,0),(r,1)):
                         value = hc._value(stream,lo)
-                        if "last" in g and not np.array_equal(value,g["last"][index]):
-                            g["gap"] = True
+                        if not disconnected and "last" in g and not np.array_equal(value,g["last"][index]):
+                            g["gap"] = g["base_reset"] = True
                     g["last"] = [hc._value(x,hi) for x in (q,r)]
     rows = []
     for g, window in zip(gates, windows_s):
@@ -324,9 +327,12 @@ def expose(path, *, translation=None, rotation=None, stage=None, partition=None,
     result = dict(contact=info,translation=pos,rotation=rot,exposures=rows)
     if trajectory:
         g = gates[-1]
-        valid = (not g["gap"] and g["cursor"]==g["end_s"] and not g.get("jumps")
+        valid = (not g["gap"] and g["cursor"]==g["end_s"]
                  and None not in g["samples"])
         result["trajectory"] = dict(complete=valid,times_s=g["times"],reading_rad=g["samples"])
+        if (trajectory=="bounds" and g["times"] and g["times"][0]==g["start_s"]
+                and g["cursor"]==g["end_s"] and None not in g["samples"] and not g.get("base_reset")):
+            result["trajectory"].update(known=g["known"],bounded=True)
     if observed is not None:
         result["validation"] = _check(rows,observed,detector)
     return result
@@ -338,7 +344,7 @@ def _design(spec, detector, windows_s):
     options = dict(spec)
     path = options.pop("pulse")
     observed = options.pop("observed",None)
-    if set(options)-{"near","far","opaque"}:
+    if set(options)-{"near","far","opaque","trajectory"}:
         raise ValueError("inertial pulse faces already include the base")
     gates = [dict(near_s=w,far_s=w) for w in windows_s]
     result = segment_store.expose(path,dict(detector,exposures=gates),**options)
@@ -375,7 +381,7 @@ def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference
             origin = (target if reference_index is None else
                       result["exposures"][reference_index]["reading_rad"])
             trace = result.get("trajectory")
-            if trace and trace["complete"] and origin is not None:
+            if trace and (trace["complete"] or trace.get("bounded")) and origin is not None:
                 trace["delta_rad"] = np.subtract(trace["reading_rad"],origin).tolist()
             observed = []
             for gate in result["exposures"]:

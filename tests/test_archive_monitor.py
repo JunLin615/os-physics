@@ -123,3 +123,15 @@ class Monitor(unittest.TestCase):
         design["trajectory"]["complete"] = False
         with self.assertRaisesRegex(ValueError,"complete archived"):
             predict(**job)
+
+    def test_gap_between_windows(self):
+        self.job["rotation"] = self.channel("rad",[[0,0,0]]*2+[None]+[[0,0,0]]*2)
+        self.job["windows_s"] = [[1,2],[10,11]]
+        pair = dict(a=dict(path=self.mount),b=dict(path=self.mount))
+        report = archive_monitor.compare(draws=[dict(probability=1,designs=pair)],
+                    **self.job,limit_rad=1,trajectory="bounds",reference_index=0)
+        trace = report["draws"][0]["designs"]["a"]["trajectory"]
+        self.assertFalse(trace["complete"])
+        self.assertTrue(trace["bounded"])
+        self.assertEqual(len(trace["delta_rad"]),len(trace["times_s"]))
+        self.assertEqual(np.diff(trace["times_s"])[~np.array(trace["known"])].tolist(),[5.])

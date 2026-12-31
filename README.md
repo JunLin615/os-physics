@@ -3793,7 +3793,7 @@ complete time trace, for example
 Supply instantaneous deltas with the same zero and axes as the archive,
 and one coefficient pair at each knot for each named Gaussian factor.
 Knots can differ between trajectories with equal start and end times.
-Use explicit complete traces only. No interpolation of shutter averages
+Give each observed endpoint explicitly. No interpolation of shutter averages
 is implied. Conditional replicas share the window model's latent draws.
 Intersect each linear segment with the closed tolerance disk to estimate
 mean time outside, longest passing run, passing suffix and probabilities
@@ -3809,20 +3809,20 @@ bound continuum bias.
 可另给独立加密结果 comparison，按同一后验权重计算配对差和抽样标准误。
 窗均值风险仍单列。时间离散偏差须单独判断，保留 #94 和 #78。
 
-For contact or partition journals set `trajectory=true` in archive_monitor
+For contact, inertial pulse or partition journals set `trajectory=true` in archive_monitor
 compare. This additionally traces all common knots between the first
 opening and last close, including shutter gaps. In continuous replace
 scenarios with `"archive_factors_rad":{"one":{}}` for scenario one with
 no latent correction. Supply a coefficient map for every scenario id.
 The experiment selects each trajectory from the corresponding level,
-draw and design. A missing interval, jump within the trace, weak knot
+draw and design. An unmarked gap, weak knot
 or lost reference prevents continuous inference. This mode stores each
 instantaneous reading. Refine the original clocks to detect narrow peaks.
 
-接触或分材库可加 trajectory，追迹首开至末闭间全部公共节点，包含空窗。
+接触、惯性脉冲或分材库可加 trajectory，追迹首开至末闭间全部公共节点，包含空窗。
 按情景给 archive_factors_rad，自动选层、抽样和设计，使用与窗均值相同
-的参考零位。缺段、跳变、弱信号或零位缺失时拒绝连续判定。
-不含惯性脉冲库。合成双窗漏峰复算见 tests/test_archive_monitor.py。
+的参考零位。未标明缺段、弱信号或零位缺失时拒绝连续判定。
+合成双窗漏峰复算见 tests/test_archive_monitor.py。
 
 ### Bound closed shutters and thermal iterations together / 双预算相机续算
 
@@ -3867,3 +3867,29 @@ It may be negative. No rescaling. Refine the CAD skin for local heat.
 固定首面及 2 µm 方形接收范围，源每轴积分从 8 加密到 16，次面 2×2
 入射功率从 152.434 降至 152.367 mW。再单独加密接收网格至 8×8
 得 149.354 mW。保留有限窗差和 #2619，非实测。
+
+### Bound interruptions in a trace / 连续历程的缺段界
+
+The inertial pulse trajectory uses one journal pass, taking current and
+first moments at both segment ends, interpolating them at the outer
+limits and retaining intervening knots. A projection jump still invalidates
+a segment. Partition edits retain both sides at equal times. Supply repeated
+times in explicit paths to encode left and right limits. Zero duration
+adds no time outside. A failing side interrupts a passing run.
+
+For contact and partition comparisons use `"trajectory":"bounds"` to
+retain internal gaps with observed endpoints. In explicit continuous
+paths add `"known":[true,true,false,true]` for times [0,1,1,2,3]
+to leave (1,2) unknown. Unknown intervals must have positive length.
+Replace estimates with lower and upper summaries by treating unknown
+interiors as entirely failing or passing. The bounds cover missing
+time under the linear model, excluding numerical and sampling error.
+Alongside scenarios, optional mesh and time maps independently repeat
+the comparison with the same latent draws. Differences use conservative
+opposite endpoints when either side has gaps.
+
+分材编辑与显式轨迹可用相同时刻的左右值，跳变时不插值。惯性库一次
+读完，按电流和一阶矩插值，投影突跳仍拒绝。接触与分材库可显式开启
+缺段界，保留两端有效的内部断段。例中其余时间均达标时，超限时长
+为 0 至 1 秒，最长连续达标为 1 至 3 秒。mesh、time 分别给同情景的
+独立加密轨迹，沿用条件抽样。仍须核对跨步漏峰及 #2806 末位偏差。
