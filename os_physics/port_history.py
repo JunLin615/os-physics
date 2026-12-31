@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .shutters import Times, Schedule, schedule
 from . import hot_etalon, port_cameras, project
 
 
@@ -80,8 +81,8 @@ def _arm(spec, gates, saved=None, emit=None):
     step = spec.get("motion_step_s")
     if step is not None and not 0<step<math.inf:
         raise ValueError("give a positive motion step")
-    openings = [g[0] for g in gates]
-    edges = [t for g in gates for t in g]
+    openings = Times(gates,0)
+    edges = Times(gates)
     detector = spec["detector"]
     tau = spec.get("tau_s",0.)
     if not 0<=tau<math.inf or any(not 0<=detector.get(k,-1)<math.inf for k in
@@ -254,7 +255,8 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
         raise ValueError("finite_axes must be boolean")
     saved = {}
     if budget is not None:
-        key = _digest(["stream1" if stream else "pixel1",case,reflected,transmitted,windows_s,calibration_rad_m,finite_axes,trials])
+        identity = windows_s.identity if isinstance(windows_s,Schedule) else windows_s
+        key = _digest(["stream1" if stream else "pixel1",case,reflected,transmitted,identity,calibration_rad_m,finite_axes,trials])
         if checkpoint is not None:
             saved = checkpoint["state"]
             if saved["job"]!=key or checkpoint["digest"]!=_digest(saved):
@@ -266,11 +268,16 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
     matrix = np.asarray(calibration_rad_m,float)
     if matrix.shape!=(2,4) or not np.isfinite(matrix).all() or np.linalg.matrix_rank(matrix)<2:
         raise ValueError("give a rank two 2 by 4 centroid calibration")
-    stop = 0.
-    for a,b in windows_s:
-        if not stop<=a<b<math.inf:
-            raise ValueError("give disjoint ordered shutters")
-        stop = b
+    if isinstance(windows_s,Schedule):
+        if window_budget is None:
+            raise ValueError("disk schedules require a window budget")
+        stop = windows_s[-1][1] if windows_s else 0.
+    else:
+        stop = 0.
+        for a,b in windows_s:
+            if not stop<=a<b<math.inf:
+                raise ValueError("give disjoint ordered shutters")
+            stop = b
     if not windows_s or stop>sum(s["dt_s"] for s in case["steps"]):
         raise ValueError("shutters must fit the thermal history")
     state = dict(saved.get("reader",{}))
@@ -293,7 +300,7 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
             (("reflected",reflected),("transmitted",transmitted))}
     start = saved.get("time_s",0.)
 
-    closes = [b for _,b in windows_s]
+    closes = Times(windows_s,1)
     held = None
 
     def accept(index,row,wave,*,resume=False):
@@ -407,6 +414,7 @@ if __name__=="__main__":
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--pixels",type=Path)
     output.add_argument("--page",type=Path)
+    parser.add_argument("--schedule",type=Path)
     args = parser.parse_args()
     job = project.loads(args.job.read_text())
     if args.previous or args.previous_page:
@@ -418,7 +426,12 @@ if __name__=="__main__":
         job["budget"] = args.budget
     if args.window_budget is not None:
         job["window_budget"] = args.window_budget
-    if args.pixels or args.page:
+    if args.schedule:
+        if not args.page or "windows_s" in job:
+            parser.error("use --schedule with --page and omit windows_s")
+        with args.schedule.open() as lines, schedule(lines) as windows:
+            result = publish(args.page,windows_s=windows,**job)
+    elif args.pixels or args.page:
         result = publish(args.pixels or args.page,bundle=bool(args.page),**job)
     else:
         result = solve(**job)

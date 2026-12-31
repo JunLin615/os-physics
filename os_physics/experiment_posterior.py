@@ -10,12 +10,14 @@ from . import project
 from .mount_posterior import _summary
 
 
-def _intervals(times, delta, limit, known=None, passing=False, missing=None):
+def _intervals(times, delta, limit, known=None, passing=False, missing=None, initial=None):
     """Clip every linear segment against the closed two-axis tolerance disk."""
     n = len(delta)
     outside = np.zeros(n)
     tail = np.zeros(n)
     longest = np.zeros(n)
+    if initial is not None:
+        outside,longest,tail = initial.T.copy()
     for j,dt in enumerate(np.diff(times)):
         a,b = delta[:,j],delta[:,j+1]
         good_a = np.linalg.norm(a,axis=1)<=limit
@@ -56,6 +58,48 @@ def _intervals(times, delta, limit, known=None, passing=False, missing=None):
     return np.stack((outside,longest,tail),axis=1)
 
 
+def _disk_intervals(spec, factors, z, shift, limit, passing):
+    """Read one knot at a time. Preserve runs across rows, including jumps."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    names = spec["factors_rad"]
+    if not isinstance(names,list) or len(set(names))!=len(names):
+        raise ValueError("declare distinct trajectory factor names")
+    columns = [factors.index(name) for name in sorted(names)]
+    total = previous = start = None
+    with Path(spec["jsonl"]).open("rb") as rows:
+        for raw in rows:
+            digest.update(raw)
+            row = project.loads(raw)
+            t = row["time_s"]
+            known = row.get("known_from_previous",True)
+            missing = row["delta_rad"] is None
+            base = np.asarray([0.,0.] if missing else row["delta_rad"],float)
+            coeff = row.get("factors_rad",{})
+            if (type(t) not in (float,int) or not np.isfinite(t) or type(known)!=bool
+                    or base.shape!=(2,) or not np.isfinite(base).all() or set(coeff)!=set(names)):
+                raise ValueError("invalid trajectory knot")
+            value = np.broadcast_to(base,(len(z),2)).copy()
+            for k in columns:
+                v = np.asarray(coeff[factors[k]],float)
+                if v.shape!=(2,) or not np.isfinite(v).all():
+                    raise ValueError("give two finite coefficients per factor")
+                value += (z[:,k]+shift[k])[:,None]*v
+            if previous is None:
+                start = t
+            else:
+                before,old,absent = previous
+                if t<before or (t==before and not known) or (t>before and known and (missing or absent)):
+                    raise ValueError("check trajectory order, jumps and missing intervals")
+                total = _intervals([before,t],np.stack([old,value],axis=1),limit,
+                                   [known],passing,[absent,missing],total)
+            previous = t,value,missing
+    if total is None or start>=t or digest.hexdigest()!=spec["sha256"]:
+        raise ValueError("check trajectory span and SHA256")
+    return [start,t],total
+
+
 def _continuous(request, factors, ids, weights, z, shifts, limit, dwell):
     def evaluate(cases,passing=False):
         if set(cases)!=set(ids):
@@ -64,30 +108,34 @@ def _continuous(request, factors, ids, weights, z, shifts, limit, dwell):
         span = None
         for name,w,shift in zip(ids,weights,shifts):
             data = cases[name]
-            times = np.asarray(data["times_s"],float)
-            missing = np.array([v is None for v in data["delta_rad"]],bool)
-            values = np.asarray([[0.,0.] if v is None else v for v in data["delta_rad"]],float)
-            if (times.ndim!=1 or len(times)<2 or not np.isfinite(times).all()
-                    or np.any(np.diff(times)<0) or times[0]>=times[-1] or values.shape!=(len(times),2)
-                    or not np.isfinite(values).all()):
-                raise ValueError("require ordered times spanning a positive interval and complete knot pairs")
+            if "jsonl" in data:
+                extent,durations = _disk_intervals(data,factors,z,shift,limit,passing)
+            else:
+                times = np.asarray(data["times_s"],float)
+                missing = np.array([v is None for v in data["delta_rad"]],bool)
+                values = np.asarray([[0.,0.] if v is None else v for v in data["delta_rad"]],float)
+                if (times.ndim!=1 or len(times)<2 or not np.isfinite(times).all()
+                        or np.any(np.diff(times)<0) or times[0]>=times[-1] or values.shape!=(len(times),2)
+                        or not np.isfinite(values).all()):
+                    raise ValueError("require ordered times spanning a positive interval and complete knot pairs")
+                delta = np.broadcast_to(values,(len(z),*values.shape)).copy()
+                for key,v in data["factors_rad"].items():
+                    if not key.strip() or np.shape(v)!=values.shape or not np.isfinite(v).all():
+                        raise ValueError("give two coefficients at each trajectory knot")
+                    k = factors.index(key)
+                    delta += (z[:,k]+shift[k])[:,None,None]*np.asarray(v)
+                known = np.asarray(data.get("known",[True]*(len(times)-1)))
+                if (known.dtype.kind!="b" or known.shape!=(len(times)-1,)
+                        or np.any(~known & (np.diff(times)==0))):
+                    raise ValueError("give a boolean per interval and keep both sides of jumps")
+                if np.any(known & (np.diff(times)>0) & (missing[1:]|missing[:-1])):
+                    raise ValueError("mark both intervals bordering a missing knot unknown")
+                durations = _intervals(times,delta,limit,known,passing,missing)
+                extent = [times[0],times[-1]]
             if span is None:
-                span = [times[0],times[-1]]
-            if span!=[times[0],times[-1]]:
+                span = extent
+            if span!=extent:
                 raise ValueError("match trajectory spans")
-            delta = np.broadcast_to(values,(len(z),*values.shape)).copy()
-            for key,v in data["factors_rad"].items():
-                if not key.strip() or np.shape(v)!=values.shape or not np.isfinite(v).all():
-                    raise ValueError("give two coefficients at each trajectory knot")
-                k = factors.index(key)
-                delta += (z[:,k]+shift[k])[:,None,None]*np.asarray(v)
-            known = np.asarray(data.get("known",[True]*(len(times)-1)))
-            if (known.dtype.kind!="b" or known.shape!=(len(times)-1,)
-                    or np.any(~known & (np.diff(times)==0))):
-                raise ValueError("give a boolean per interval and keep both sides of jumps")
-            if np.any(known & (np.diff(times)>0) & (missing[1:]|missing[:-1])):
-                raise ValueError("mark both intervals bordering a missing knot unknown")
-            durations = _intervals(times,delta,limit,known,passing,missing)
             metrics[:,:3] += w*durations
             metrics[:,3:] += w*np.column_stack((durations[:,0]>0,durations[:,1:]>=dwell))
         return span,metrics
@@ -100,7 +148,7 @@ def _continuous(request, factors, ids, weights, z, shifts, limit, dwell):
 
     span,nominal = evaluate(request["scenarios"])
     def incomplete(cases):
-        return any(not all(c.get("known",[])) or any(v is None for v in c["delta_rad"]) for c in cases.values())
+        return any("jsonl" in c or not all(c.get("known",[])) or any(v is None for v in c["delta_rad"]) for c in cases.values())
 
     def limits(cases,initial):
         if not incomplete(cases):
