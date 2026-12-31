@@ -226,3 +226,33 @@ class StageMotion(unittest.TestCase):
         self.assertAlmostEqual(row["walls"]["left"]["loss_J"], lost, places=9)
         self.assertAlmostEqual(row["temperature_K"], 300+lost/.01, places=7)
         self.assertLess(abs(out["imbalance_J"]), 1e-9)
+
+    def test_baths_and_continuation(self):
+        job = self.brake_job()
+        job["travel_m"] = [[0]]*3
+        motion = job["motion"]
+        motion.update(velocity_m_s=[[0]]*3, thermal=dict(
+            initial_K=310., capacity_J_K=.01, baths=dict(
+                warm=dict(temperature_K=320, conductance_W_K=5),
+                cold=dict(temperature_K=280, conductance_W_K=5))))
+        result = solve(job)["motion"]
+        row = result["samples"][-1]
+        self.assertAlmostEqual(row["temperature_K"], 300+10*np.exp(-1))
+        self.assertLess(row["bath_out_J"]["warm"], 0)
+        self.assertAlmostEqual(row["thermal_imbalance_J"], 0)
+        motion.update(restart=json.loads(json.dumps(result["restart"], sort_keys=True)),
+                      times_s=[.001,.0014,.002])
+        end = solve(job)["motion"]["samples"][-1]
+        self.assertAlmostEqual(end["temperature_K"], 300+10*np.exp(-2))
+        motion["thermal"]["baths"]["warm"]["conductance_W_K"] = -5
+        with self.assertRaisesRegex(ValueError, "conductances"):
+            solve(job)
+
+    def test_braking_with_heat_loss(self):
+        job = self.brake_job()
+        job["motion"]["thermal"] = dict(capacity_J_K=.01, initial_K=300,
+            baths=dict(base=dict(temperature_K=300, conductance_W_K=10)))
+        row = solve(job)["motion"]["samples"][-1]
+        self.assertGreater(row["bath_out_J"]["base"], 0.)
+        self.assertGreater(row["stored_J"], 0.)
+        self.assertAlmostEqual(row["brake"]["loss_J"], row["stored_J"]+row["bath_out_J"]["base"], 13)
