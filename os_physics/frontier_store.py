@@ -301,6 +301,70 @@ def recover(path, index, *, revision, cache=False):
                 analysis=grid.analysis,fields=fields)
 
 
+def partition(path, index, field, *, revision, chunk=256):
+    """Index one list from a verified recovery. Publish all chunks atomically."""
+    from .study import read
+    if type(chunk) is not int or chunk < 1:
+        raise ValueError("give a positive chunk length")
+    record = recover(path,index,revision=revision,cache=True)
+    values = read(record["fields"],field)
+    if not isinstance(values,list):
+        raise ValueError("select a list under fields")
+    meta = dict(index=index,field=field,total=len(values),chunk=chunk,
+                field_runtime=record["field_runtime"])
+    with _open(path,True) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        data,key,_ = _header(db)
+        saved = next(_rows(db,key,index,index+1))
+        if saved != record["saved"] or data["revision"] != revision:
+            raise ValueError("journal changed during partition")
+        digest, = db.execute("SELECT digest FROM field_cache WHERE idx=?", (index,)).fetchone()
+        raw = _dump(meta)
+        signature = _digest(key+_dump(saved)+digest+raw)
+        db.execute("CREATE TABLE IF NOT EXISTS field_pages "
+                   "(idx INTEGER, field TEXT, start INTEGER, payload TEXT, digest TEXT,"
+                   "PRIMARY KEY(idx,field,start))")
+        db.execute("INSERT INTO field_pages VALUES (?,?,?,?,?)",(index,field,-1,raw,signature))
+        for start in range(0,len(values),chunk):
+            raw = _dump(values[start:start+chunk])
+            db.execute("INSERT INTO field_pages VALUES (?,?,?,?,?)",
+                       (index,field,start,raw,_digest(signature+str(start)+raw)))
+    return meta
+
+
+def slice_field(path, index, field, *, start=0, limit=100):
+    """Read archived data without solving, loading the full cache or requiring its runtime."""
+    if (type(index) is not int or index < 0 or type(start) is not int or start < 0
+            or type(limit) is not int or limit < 1):
+        raise ValueError("give nonnegative index and start and positive limit")
+    with _open(path) as db:
+        data,key,_ = _header(db)
+        saved = next(_rows(db,key,index,index+1))
+        def entry(offset):
+            row = db.execute("SELECT payload,digest FROM field_pages "
+                             "WHERE idx=? AND field=? AND start=?",(index,field,offset)).fetchone()
+            if not row:
+                raise ValueError("missing field partition or chunk")
+            return row
+        raw,signature = entry(-1)
+        digest = db.execute("SELECT digest FROM field_cache WHERE idx=?", (index,)).fetchone()
+        if not digest or _digest(key+_dump(saved)+digest[0]+raw) != signature:
+            raise ValueError("partition checksum mismatch")
+        meta = json.loads(raw)
+        if meta["index"] != index or meta["field"] != field or start > meta["total"]:
+            raise ValueError("invalid field cursor or partition")
+        chunk = meta["chunk"]
+        end = min(meta["total"],start+limit)
+        rows = []
+        for offset in range(start-start%chunk,end if end>start else 0,chunk):
+            raw,check = entry(offset)
+            if _digest(signature+str(offset)+raw) != check:
+                raise ValueError("field chunk checksum mismatch")
+            rows.extend(json.loads(raw)[max(start-offset,0):end-offset])
+        return dict(**meta,source=data["source"],revision=data["revision"],
+                    environment=data.get("environment"),start=start,next=end,rows=rows)
+
+
 def screen(path, *, metrics=None, provisional=False):
     """Rank from disk, with optional new limits/goals on archived readings."""
     from .study import _pareto
@@ -467,7 +531,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action",required=True)
-    for action in ("reuse","merge","start","resume","page","screen","recover","paired"):
+    for action in ("partition","slice","reuse","merge","start","resume","page","screen","recover","paired"):
         command = commands.add_parser(action)
         command.add_argument("path",help="local SQLite study")
         if action == "start":
@@ -485,7 +549,13 @@ def main():
             command.add_argument("parts",nargs="+")
         if action == "paired":
             command.add_argument("reference")
-        if action == "page":
+        if action in ("partition","slice"):
+            command.add_argument("index",type=int)
+            command.add_argument("field")
+        if action == "partition":
+            command.add_argument("--revision",required=True)
+            command.add_argument("--chunk",type=int,default=256)
+        if action in ("page","slice"):
             command.add_argument("--start",type=int,default=0)
             command.add_argument("--limit",type=int,default=100)
         if action == "screen":
@@ -494,7 +564,7 @@ def main():
         if action == "recover":
             command.add_argument("index",type=int)
             command.add_argument("--cache",action="store_true")
-        if action in ("page","screen","recover","paired"):
+        if action in ("partition","slice","page","screen","recover","paired"):
             command.add_argument("--fields",help="comma-separated output paths")
 
     def load(name):
@@ -513,7 +583,7 @@ def main():
         else:
             if options.get("metrics"):
                 options["metrics"] = load(options["metrics"])
-            output = {"reuse":reuse,"merge":merge,"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
+            output = {"partition":partition,"slice":slice_field,"reuse":reuse,"merge":merge,"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
         if fields:
             output = {key:read(output,key) for key in fields.split(",")}
         print(_dump(output))
