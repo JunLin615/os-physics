@@ -93,3 +93,91 @@ def report(path):
             raise ValueError("incomplete study")
         grid = _Grid(**data["job"])
         return grid.report(r["result"] for r in _rows(db,key,0,count))
+
+
+def recover(path, index, *, revision):
+    """Recompute one committed witness from its stored inputs and declared revision."""
+    if type(index) is not int or index < 0:
+        raise ValueError("give a nonnegative index")
+    with _open(path) as db:
+        data,key,count = _header(db)
+        if index >= count or revision != data["revision"]:
+            raise ValueError("select a committed sample with matching revision")
+        saved = next(_rows(db,key,index,index+1))
+        grid = _Grid(**data["job"])
+        case = grid.inputs(grid.point(index))
+    from .project import run
+    return dict(saved=saved,source=data["source"],revision=revision,inputs=case,
+                analysis=grid.analysis,fields=run(case,grid.analysis))
+
+
+def screen(path, *, metrics=None):
+    """Rank from disk, with optional new limits/goals on archived readings."""
+    from .study import _pareto
+
+    with _open(path) as db:
+        data,key,count = _header(db)
+        if count != data["total"]:
+            raise ValueError("incomplete study")
+        job = data["job"]
+        if metrics is None:
+            metrics = job["metrics"]
+        for name,spec in metrics.items():
+            old = job["metrics"].get(name,{})
+            if any(spec.get(k) != old.get(k) for k in ("path","unit")):
+                raise ValueError("keep stored metric names, paths and units")
+        grid = _Grid(**dict(job,metrics=metrics))
+        reports = {}
+        offset = 0
+        width = grid.width // len(grid.meshes)
+        for design in grid.designs:
+            worst, witnesses = {}, {}
+            counts = dict(combinations=0,violated=0,mesh_disagreement=0,incomplete=0)
+            for scenario in grid.scenarios:
+                # Synchronized cursors compare the same parameters on every mesh.
+                streams = [_rows(db,key,i,i+width)
+                           for i in range(offset,offset+grid.width,width)]
+                offset += grid.width
+                for group in zip(*streams,strict=True):
+                    bad, unknown = [], []
+                    counts["combinations"] += 1
+                    for item in group:
+                        result = item["result"]
+                        index = item["index"]
+                        violations, missing = [], []
+                        for name,spec in metrics.items():
+                            value = result.get("values",{}).get(name)
+                            if value is None:
+                                missing.append(name)
+                                continue
+                            if ("min" in spec and value < spec["min"] or
+                                    "max" in spec and value > spec["max"]):
+                                violations.append(name)
+                            if name in grid.directions:
+                                sign = grid.directions[name]
+                                prev = worst.get(name)
+                                if (prev is None or (sign*value,-index) >
+                                        (sign*prev["value"],-prev["index"])):
+                                    worst[name] = dict(scenario=scenario,value=value,index=index,
+                                                       select=item["select"])
+                        if violations:
+                            bad.append(dict(index=index,violations=violations))
+                        if missing:
+                            unknown.append(dict(index=index,missing=missing,error=result.get("error")))
+                    if bad:
+                        kind = "violated" if len(bad)==len(group) else "mesh_disagreement"
+                        counts[kind] += 1
+                        if kind not in witnesses:
+                            witnesses[kind] = dict(indices=[r["index"] for r in group],bad=bad)
+                    if unknown:
+                        counts["incomplete"] += 1
+                        witnesses.setdefault("incomplete",unknown)
+            incomplete = counts["incomplete"] > 0
+            split = counts["mesh_disagreement"] > 0
+            status = "violated" if counts["violated"] else "unresolved" if incomplete or split else "feasible"
+            row = reports[design] = dict(counts=counts,witnesses=witnesses,observed_worst=worst,
+                                         status=status,incomplete=incomplete,mesh_disagreement=split)
+            if not incomplete:
+                row["worst"] = worst
+        result = _pareto(reports,metrics,grid.directions)
+        return dict(result,source=data["source"],revision=data["revision"],total=count)

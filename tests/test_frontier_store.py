@@ -53,3 +53,27 @@ class Storage(unittest.TestCase):
         self.assertEqual(store.page(self.path,start=10)["next"],12)
         with self.assertRaisesRegex(ValueError,"checksum"):
             store.report(self.path)
+
+    def test_screen(self):
+        self.spec["meshes"] = dict(a={},b={"links/1/2":1})
+        self.spec["scenarios"]["second"] = {}
+        store.advance(self.path,**self.spec)
+        limited = dict(T=dict(self.job["metrics"]["T"],max=307))
+        with patch.object(study._Grid,"evaluate",side_effect=AssertionError):
+            self.assertEqual(store.screen(self.path)["frontier"],["good"])
+            result = store.screen(self.path,metrics=limited)
+            self.assertEqual(result["frontier"],[])
+            row = result["designs"]["good"]
+            self.assertEqual(row["status"],"unresolved")
+            self.assertEqual(row["counts"]["mesh_disagreement"],2)
+            self.assertEqual(row["witnesses"]["mesh_disagreement"]["indices"],[5,11])
+            self.assertEqual(row["worst"]["T"]["index"],11)
+            self.assertEqual(result["designs"]["bad"]["counts"]["incomplete"],12)
+            limited["T"]["max"] = 305
+            self.assertEqual(store.screen(self.path,metrics=limited)["designs"]["good"]["status"],"violated")
+            limited["T"]["unit"] = "C"
+            with self.assertRaisesRegex(ValueError,"units"):
+                store.screen(self.path,metrics=limited)
+        run = store.recover(self.path,11,revision="v1")
+        self.assertEqual(run["saved"]["index"],11)
+        self.assertAlmostEqual(run["fields"]["temperature_K"][0],308)
