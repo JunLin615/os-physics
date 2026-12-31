@@ -4488,3 +4488,34 @@ the source combiner or upstream feedback.
 −13.665069 mW，合成 30.118600 mW。四次命中上限时吸收 11.082310 mW，
 截断仍达 15.669662 mW，温度位移迭代停止不代表路径已收敛。
 只在入射面相干合束，不含上游回热或支路间后续衍射。均为合成。
+
+### Heat both sides of a coherent relay / 双向相干回热
+
+~~~sh
+python benchmarks/thermal_relay.py > relay.json
+jq '.iterations=3' relay.json > part.json
+python -m os_physics.thermal_relay part.json > part.out
+python -m os_physics.thermal_relay relay.json --resume part.out > result.json
+~~~
+
+Use OS Photonics aperture_path with separate vacuum vector drives at the same
+wavelength. Each optical frame locates the first sample in nm and gives
+orthonormal u,v in an unfolded relay. The station uses its own CAD origin in
+metres. Register corresponding pixels in the same order. The optical chart
+is prescribed and excludes rigid pose changes. Each sweep propagates both
+ways, reversing row order and the v component on backward emission. Add
+drives with phase_rad before scattering. Set power reflectance R and station
+absorptance A. Each clear area transmits with amplitude sqrt(1-A-R) and
+reflects with i sqrt(R) times the integrated residual phase factor (conjugate
+phase on the back). A times the sum of both incident powers heats the P2
+solid. Inspect gap_difference and unresolved_modes_W separately. The local
+power convention uses transverse peak E squared over twice vacuum impedance,
+a paraxial approximation. Check grid size, pitch and subcells independently.
+
+合成双源分别为 155.821703 与 1.818504 mW，干涉项 +27.975134 mW。
+首片背入射 0.989607 mW，两片吸收 3.732099 与 0.374624 mW。光场
+最大分量变化与逐像元吸收变化绝对值之和同时达标才停止。未收敛时
+可从完整输出续算，iterations 为新增轮数。只保留常量模式，固定光学
+配准，有限遮挡按裁剪区域算，未返回的光不加热遮挡物。间隙功差含
+截光及离散误差。仅近轴薄片模型，非实测。与 facet_paths 的几何
+分支分别求解，后者的路径截断仍见 #2860。
