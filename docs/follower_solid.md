@@ -187,3 +187,51 @@ travel 给子步时长、终点比例、本指令累计试算次数以及事件�
 Synthetic rigid test / 合成全约束对照。20 mm 滑移 1 s，接触面积时间
 积分 50 mm² s，每侧进出交接面积各 100 mm²。累计滑功 59.8108125 mJ，
 低于连续滑移参照 59.928 mJ，按末端接触状态计算会漏掉边界小段。
+
+## Change partitions under load / 受压状态换网
+
+```python
+from copy import deepcopy
+from os_physics import examples, follower_remesh, follower_solid
+job = examples.load("analysis/follower_slip")
+steps = job.pop("steps")
+for b in job["bodies"].values():
+    b["fixed_axes"] = {"z-":[0,1,2], "z+":[0,1,2]}
+rebuilt = deepcopy(job["geometry"])
+for name in ("left","shoe"):
+    rebuilt["bodies"][name]["mesh"]["placement"] = dict(
+        axes=[[0,1,0],[-1,0,0],[0,0,1]], origin_m=[.01,0,0], local_frame="block")
+state = follower_solid.solve(**job, track_motion=True, steps=steps[:2])["restart"]
+request = dict(**job, restart=state, rebuilt=rebuilt)
+mapped = follower_remesh.remesh(**request)
+print(mapped["traction"]["shoe"])
+continued = follower_solid.solve(**mapped["job"], steps=[steps[1]])
+```
+
+Save request as JSON for `python -m os_physics.follower_remesh request.json`.
+Add new steps to the returned job. Recheck all loads and ports on the
+new mesh. Only skin and restraint footprints are audited. Keep body names,
+material domains, constitutive laws and frame fixed. Each body gets a
+[thermal and displacement transfer](rebuild_p1.md). The next solve
+re-equilibrates. Use a tracked restart with the original controls.
+
+For friction each source must have a planar reference skin, fully pressed
+against one unchanged body. Discontinuous linear projection on reference
+triangle overlaps transports tangential spring extension, pressure and
+shear in assembly axes. Compare projected_Pa (pressure and three shear
+components) to the new geometric pressure and shear after tangent and
+Coulomb clipping. New target material anchors start at the current projection.
+Compare actual shear forces and moments about the frame origin on both
+partitions. Clipping and a changed deformed surface may alter them.
+Projection does not produce friction heat. Check mesh sensitivity before
+using cumulative work. Open, mixed and decaying anchors are unsupported.
+
+上例翻转接触双方网格对角线。逐体保持材料域、物性、坐标系和名称，
+按原 controls 与带位姿断点调用。逐体迁移热量和弹性位移，下一步重平衡。
+仅核查皮肤与支承的几何覆盖，须另查载荷端口。摩擦源限参考面共面、
+全部受压且目标体不变。参考面交叠积分投影切向弹簧伸长、压力与剪力，
+在新目标投影点重建材料锚。核查装配系下投影的压力和三个剪应力分量、
+新几何压力以及切平面和摩擦圆盘裁剪后剪应力。变形面积变化与裁剪
+可能改变剪力和关于原点的力矩，迁移本身不产生滑热。脱开、混合接触
+及衰减锚点暂不迁移。合成对照换网后切向合力 −6 N，保持不动累计滑功
+仍为 24 µJ。另以 0.1 mrad 扭转核对方形接触上的解析扭矩。

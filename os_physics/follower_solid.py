@@ -285,6 +285,11 @@ def _travel(parts, search, state, operators, controls, history, *, dt_s, scans,
     return state
 
 
+def _digest(geometry, bodies, pairs, controls, track_motion):
+    model = [geometry, bodies, pairs, controls] + ([True] if track_motion else [])
+    return hashlib.sha256(json.dumps(model, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
 def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None, release=None,
           track_motion=False):
     """Use cad_shared.prepare output or a frame and a mapping of named MSH body records."""
@@ -312,9 +317,7 @@ def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None, releas
                 raise ValueError("skin owner mismatch")
         p = parts[a] = _body(data, n, **bodies[a])
         n += len(p["x"])
-    model = [geometry, bodies, pairs, controls] + ([True] if track_motion else [])
-    digest = hashlib.sha256(json.dumps(model, sort_keys=True,
-                                        allow_nan=False).encode()).hexdigest()
+    digest = _digest(geometry, bodies, pairs, controls, track_motion)
     if restart is None:
         restart = dict(time_s=0., temperature_K=np.concatenate([p["T"] for p in parts.values()]),
                        displacement_m=np.zeros((n, 3)), partners=[])
