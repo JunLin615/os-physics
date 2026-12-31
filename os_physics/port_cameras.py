@@ -7,8 +7,42 @@ import numpy as np
 from . import hot_etalon, project
 
 
-def capture(request, impedance_ohm, power_factor, *, distance_m, padding, detector):
-    """Read a forward-oriented emitted field on a detector normal to its local z."""
+def _tilt(waves,x,y,dx,dy,lam,z,rotvec,centre):
+    """Evaluate the retained angular spectrum on a rotated rectangular grid (mm)."""
+    from scipy.spatial.transform import Rotation
+
+    vector = np.asarray(rotvec,float)
+    if vector.shape!=(3,) or not np.isfinite(vector).all():
+        raise ValueError("use a finite rotation vector in radians")
+    R = Rotation.from_rotvec(vector).as_matrix()
+    cx,cy = centre
+    u,v = x-cx,y-cy
+    if R[2,2]<=0 or z+min(R[2,0]*u)+min(R[2,1]*v)<=0:
+        raise ValueError("require a forward detector grid beyond the port")
+    fx,fy = np.meshgrid(np.fft.fftfreq(len(x),dx),np.fft.fftfreq(len(y),dy))
+    fz2 = lam**-2-fx**2-fy**2
+    active = (fz2>0)&(abs(fx)*lam<=waves[0].band_sine[0])&(abs(fy)*lam<=waves[0].band_sine[1])
+    k = np.column_stack((fx[active],fy[active],np.sqrt(fz2[active])))
+    local = k@R
+    if np.any(abs(local[:,:2])*[dx,dy]>.5+1e-12):
+        raise ValueError("tilted spectrum exceeds grid Nyquist limit")
+    # Phase origin of the FFT is the first sample, not the grid centre.
+    phase = np.exp(2j*np.pi*(k[:,0]*(cx-x[0])+k[:,1]*(cy-y[0])))
+    density = np.zeros(fx.shape)
+    for wave in waves:
+        spectrum = np.fft.fft2(wave.field)[active]*phase/fx.size
+        field = np.zeros(fx.shape,complex)
+        for j in range(0,len(k),512):
+            s = slice(j,j+512)
+            rows = np.exp(2j*np.pi*np.outer(v,local[s,1]))
+            cols = np.exp(2j*np.pi*np.outer(local[s,0],u))
+            field += (rows*spectrum[s])@cols
+        density += abs(field)**2
+    return R[2,2]*density
+
+
+def capture(request, impedance_ohm, power_factor, *, distance_m, padding, detector, rotation_rad=None):
+    """Read a forward-oriented emitted field on a local detector grid."""
     from os_optics.optics.fields.propagation import angular_spectrum
     from os_optics.results.detector import detector_response
 
@@ -34,6 +68,10 @@ def capture(request, impedance_ohm, power_factor, *, distance_m, padding, detect
     y = waves[0].y+y0+(ny-1)*dy/2
     weight = power_factor*1e-6/(2*impedance_ohm)
     density = weight*sum(abs(w.field)**2 for w in waves)
+    parallel_W = float(density.sum()*dx*dy)
+    if rotation_rad is not None:
+        density = weight*_tilt(waves,x,y,dx,dy,wavelength*1e-6/plane["n"],
+                               distance_m*1e3,rotation_rad,detector.get("center_uv_mm",[(x[0]+x[-1])/2,(y[0]+y[-1])/2]))
     grid = dict(u_mm=x.tolist(),v_mm=y.tolist(),shape=list(density.shape),
                 u_edges_mm=(np.r_[x,x[-1]+dx]-dx/2).tolist(),
                 v_edges_mm=(np.r_[y,y[-1]+dy]-dy/2).tolist())
@@ -46,7 +84,8 @@ def capture(request, impedance_ohm, power_factor, *, distance_m, padding, detect
     emitted = float(weight*dx*dy*np.sum(abs(fields)**2))
     plane_W = float(density.sum()*dx*dy)
     return dict(distance_m=distance_m,padding=padding,band_sine=list(waves[0].band_sine),
-                emitted_W=emitted,plane_W=plane_W,band_removed_W=emitted-plane_W,
+                emitted_W=emitted,plane_W=plane_W,band_removed_W=emitted-parallel_W,
+                parallel_W=parallel_W,
                 outside_active_W=plane_W-pixels,irradiance=document,response=response)
 
 

@@ -1,6 +1,7 @@
 """Integrate independent hot-port pixel counters and calibrate differential drift."""
 import argparse
 import json
+import hashlib
 import math
 from pathlib import Path
 
@@ -40,7 +41,7 @@ def _read(signal, detector, duration):
     return dict(row,status="ok",centroid_m=centre.tolist(),covariance_m2=cov.tolist())
 
 
-def _arm(spec, gates):
+def _arm(spec, gates, saved=None):
     detector = spec["detector"]
     tau = spec.get("tau_s",0.)
     if not 0<=tau<math.inf or any(not 0<=detector.get(k,-1)<math.inf for k in
@@ -53,6 +54,10 @@ def _arm(spec, gates):
     counts = [0.]*len(gates)
     rate = 0.
     trace = []
+    if saved is not None:
+        rate = np.asarray(saved["rate"],float)
+        counts = [np.asarray(c,float) for c in saved["counts"]]
+        trace = list(saved["trace"])
 
     def add(start, stop, request, impedance, factor):
         nonlocal rate
@@ -68,6 +73,7 @@ def _arm(spec, gates):
                     det["center_uv_mm"] = pose["center_uv_mm"]
                 image = port_cameras.capture(request,impedance,factor,
                     distance_m=pose.get("distance_m",spec["distance_m"]),
+                    rotation_rad=pose.get("rotation_rad",spec.get("rotation_rad")),
                     padding=spec["padding"],detector=det)
                 q = image["response"]["quantities"]["signal_electrons"]
                 if q["status"]!="MODELED":
@@ -83,13 +89,73 @@ def _arm(spec, gates):
                     counts[j] = counts[j]+amount
                     break
 
-    def finish():
+    def finish(pending=False):
+        if pending:
+            return dict(rate=np.asarray(rate).tolist(),trace=trace,
+                        counts=[np.asarray(c).tolist() for c in counts])
         return dict(history=trace,final_rate_e_s=rate.tolist(),
                     exposures=[_read(c,detector,b-a) for c,(a,b) in zip(counts,gates)])
     return add,finish
 
 
-def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m):
+def _sample(row, detector, rng, count, bias_adu):
+    """Sample a single exposure. Discard clipped observations, keep dark-subtracted signs."""
+    signal = np.asarray(row["signal_e"])
+    charge = rng.poisson(signal+row["dark_e_per_pixel"],size=(count,*signal.shape))
+    gain = detector["gain_e_per_adu"]
+    bits = detector["bit_depth"]
+    if not 0<gain<np.inf or type(bits)!=int or not 1<=bits<=32 or not 0<=bias_adu<2**bits:
+        raise ValueError("check ADC gain, bit depth and pedestal")
+    codes = np.rint((charge+rng.normal(0,detector["read_noise_e"],charge.shape))/gain+bias_adu)
+    clipped = ((charge>=detector["full_well_e"])|(codes<0)|(codes>=2**bits)).any(axis=(1,2))
+    net = ((codes-bias_adu)*gain-row["dark_e_per_pixel"]).reshape(count,-1)
+    total = net.sum(axis=1)
+    xy = np.indices(signal.shape)[::-1].reshape(2,-1).T
+    xy = (xy-(np.array(signal.shape[::-1])-1)/2)*detector["pixel_pitch_mm"]*1e-3
+    valid = ~clipped & (total>0)
+    return (net@xy)/np.where(valid,total,1)[:,None],valid,int(clipped.sum())
+
+
+def _trials(cameras, specs, matrix, finite, *, count, seed, bias_adu):
+    if type(count)!=int or count<=0 or type(seed)!=int or seed<0:
+        raise ValueError("give a positive trial count and nonnegative seed")
+    rng = np.random.default_rng(seed)
+    results = []
+    for j in range(len(cameras["reflected"]["exposures"])):
+        pairs = [_sample(cameras[k]["exposures"][j],specs[k]["detector"],rng,count,bias_adu)
+                 for k in ("reflected","transmitted")]
+        y = np.hstack([p[0] for p in pairs])@matrix.T
+        if finite:
+            y = np.arctan(y)
+        ok = pairs[0][1]&pairs[1][1]
+        if j==0:
+            reference,valid = y,ok
+        use = valid&ok
+        row = dict(usable=int(use.sum()),clipped=[p[2] for p in pairs],
+                   nonpositive=[count-p[2]-int(p[1].sum()) for p in pairs])
+        if use.any():
+            row["quantiles_rad"] = np.quantile((y-reference)[use],[.025,.5,.975],axis=0).tolist()
+        results.append(row)
+    return results
+
+
+def _digest(data):
+    return hashlib.sha256(json.dumps(data,sort_keys=True,allow_nan=False).encode()).hexdigest()
+
+
+def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
+          finite_axes=False, trials=None, budget=None, checkpoint=None):
+    if type(finite_axes)!=bool:
+        raise ValueError("finite_axes must be boolean")
+    saved = {}
+    if budget is not None:
+        key = _digest(["pixel1",case,reflected,transmitted,windows_s,calibration_rad_m,finite_axes,trials])
+        if checkpoint is not None:
+            saved = checkpoint["state"]
+            if saved["job"]!=key or checkpoint["digest"]!=_digest(saved):
+                raise ValueError("camera job or checkpoint changed")
+    elif checkpoint is not None:
+        raise ValueError("give a thermal iteration budget")
     if (case.get("spatial") or {}).get("cavity") is not None:
         raise ValueError("internal reflection is not a free port")
     matrix = np.asarray(calibration_rad_m,float)
@@ -102,9 +168,9 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m):
         stop = b
     if not windows_s or stop>sum(s["dt_s"] for s in case["steps"]):
         raise ValueError("shutters must fit the thermal history")
-    arms = {k:_arm(v,windows_s) for k,v in
+    arms = {k:_arm(v,windows_s,saved.get("arms",{}).get(k)) for k,v in
             (("reflected",reflected),("transmitted",transmitted))}
-    start = 0.
+    start = saved.get("time_s",0.)
 
     def accept(index,row,wave):
         nonlocal start
@@ -113,7 +179,14 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m):
                 case["steps"][index].get("power_factor",1.))
         start = row["time_s"]
 
-    data = hot_etalon._solve(**case,accepted=accept)
+    if budget is None:
+        data = hot_etalon._solve(**case,accepted=accept)
+    else:
+        data = hot_etalon.advance(case,budget=budget,checkpoint=saved.get("heat"),accepted=accept)
+        if not data["complete"]:
+            state = dict(job=key,time_s=start,heat=data.pop("checkpoint"),
+                         arms={k:f(True) for k,(_,f) in arms.items()})
+            return dict(thermal=data,complete=False,checkpoint=dict(state=state,digest=_digest(state)))
     cameras = {k:finish() for k,(_,finish) in arms.items()}
     drift = []
     reference = None
@@ -123,17 +196,38 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m):
         if all(r["status"]=="ok" for r in rows):
             y = matrix@np.concatenate([r["centroid_m"] for r in rows])
             cov = sum(m@r["covariance_m2"]@m.T for m,r in zip(np.hsplit(matrix,2),rows))
+            if finite_axes:
+                scale = 1/(1+y*y)
+                cov = scale[:,None]*cov*scale
+                y = np.arctan(y)
             if j==0:
                 reference = y,cov
             if reference is not None:
                 result.update(status="ok",drift_rad=(y-reference[0]).tolist(),
                               covariance_rad2=(cov+reference[1] if j else 0*cov).tolist())
         drift.append(result)
+    if trials is not None:
+        samples = _trials(cameras,dict(reflected=reflected,transmitted=transmitted),
+                          matrix,finite_axes,**trials)
+        for row,sample in zip(drift,samples):
+            row["trials"] = sample
     return dict(thermal=data,cameras=cameras,drift=drift,
+                **({} if budget is None else dict(complete=True,checkpoint=None)),
                 shared_reference_rad2=None if reference is None else reference[1].tolist())
 
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job",type=Path)
-    print(json.dumps(solve(**project.loads(parser.parse_args().job.read_text())),allow_nan=False))
+    parser.add_argument("--budget",type=int)
+    parser.add_argument("--previous",type=Path)
+    args = parser.parse_args()
+    job = project.loads(args.job.read_text())
+    if args.previous:
+        old = project.loads(args.previous.read_text())
+        if old["complete"]:
+            parser.error("already complete")
+        job["checkpoint"] = old["checkpoint"]
+    if args.budget is not None:
+        job["budget"] = args.budget
+    print(json.dumps(solve(**job),allow_nan=False))

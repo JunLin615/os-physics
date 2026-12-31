@@ -68,3 +68,40 @@ accuracy. Refine both motion and thermal steps.
 不含量化与低计数比值偏差。首窗作零位，后窗共用其协方差。合成例
 特意降低量子效率避免饱和，第二窗关光仍有余响应，第三窗读数约
 (−0.777, 0.378) µrad。须另核标定、步长和 #2619 补零差异。
+
+### Tilt, counting trials and resuming / 倾斜、计数与续算
+
+In port_history specify rotation_rad on an arm or a held pose, a right-hand
+rotation vector about the array centre in its emitted port coordinates.
+Distances refer to that centre. The full sampling grid must remain forward.
+The retained OS Optics spectrum at the centre distance is evaluated at the
+rotated samples using separable Fourier sums. parallel_W is measured before
+tilt. plane_W includes the projected area cosine for near-axial light.
+This scalar approximation neglects polarization mixing and angle-dependent
+detector response. The spectrum is periodic across padded edges, with a
+fixed band for all depths. Check padding, angular spread, grid pitch and
+tilt convergence. Finite grids can gain or lose collected power (#2619).
+
+Set finite_axes to true when the two calibration rows yield tangent slopes.
+Each angle is atan(slope) before subtraction, with a first-order covariance.
+Optional trials={"count":200,"seed":13,"bias_adu":30} draws Poisson signal
+plus dark charge and independent Gaussian read noise, then rounds ADC codes.
+Both arms use that pedestal. A full well or out-of-range rounded code
+invalidates the frame. Net pixels retain signs after dark and bias subtraction.
+A nonpositive total invalidates the centroid. Each draw reuses its own first
+frame. Trial quantiles are marginal 2.5%, 50%, 97.5% conditional on usable
+pairs. Inspect usable and per-arm clipped and nonpositive counts even
+when the mean model reports ok. Memory scales with trials times pixels.
+
+~~~sh
+python benchmarks/port_history.py > job.json
+python -m os_physics.port_history job.json --budget 1 > first.json
+python -m os_physics.port_history job.json --budget 100 --previous first.json > next.json
+~~~
+
+预算按热外迭代计，未接受的热步不累计电子。每页 thermal 只含新增热步，
+最后一页返回全窗计数与漂移。保留两臂各窗像素、延迟速率和光源轨迹，
+内存随像素、窗数及轨迹长度增长。摘要用于检查误改。计数抽样在最后
+一页执行，未建模坏点、相关读噪声和满阱溢出串扰。倾斜角按出射端
+局部旋转矢量给出，按姿态节点保持。有限轴选项将双轴斜率分别取反正切，
+仅限近轴传播。热步不收敛 #2752 及补零差异 #2619 保留。
