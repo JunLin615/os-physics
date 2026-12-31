@@ -56,18 +56,18 @@ class Variation:
         if not lag:
             self.held[:] = self.queue[0]
 
-    def advance(self, trajectory, gaps, rates, step):
+    def advance(self, trajectory, gaps, rates, step, terminal_gap=None):
         """Split the tangent ODE at transverse roots of signed gaps."""
         left, end = trajectory.t[[0,-1]]
         hits = sorted((t, i) for i, ts in enumerate(trajectory.t_events[:len(gaps)])
-                      for t in ts if t > left)
+                      for t in ts if t > left and not (i == terminal_gap and abs(t-end) < 1e-14))
         h = self.scale
         plus = None if self.held is None else self.held*h
         minus = None if self.held is None else -plus
 
         def derivative(t, d):
             y = trajectory.sol(t)
-            return (rates(t, y+h*d, plus, branch) - rates(t, y-h*d, minus, branch))/(2*h)
+            return (rates(t, y+h*d, plus, branch, y) - rates(t, y-h*d, minus, branch, y))/(2*h)
 
         for right, index in [*hits, (end, None)]:
             if left == right:
@@ -82,7 +82,7 @@ class Variation:
             self.delta = out.y[:, -1]
             self.steps += len(out.t)-1
             if index is None:
-                break
+                return branch
             y = trajectory.sol(right)
             normal, speed, key = gaps[index].gradient(right, y)
             if not speed or (speed > 0) != branch[index]:
@@ -98,7 +98,7 @@ class Variation:
             left = right
 
     def brake_shift(self, trajectory, guard):
-        """Differentiate a scalar switch on the incoming constrained orbit."""
+        """Differentiate an isolated guard on the incoming constrained orbit."""
         time = trajectory.t[-1]
         # Use the same incoming mode and command on both sides of the
         # directional difference. In time, sample only the incoming orbit.
