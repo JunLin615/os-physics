@@ -1,0 +1,292 @@
+"""Piecewise drives and constraints on thermally evolving P1 assemblies."""
+
+import hashlib
+import json
+
+import numpy as np
+from scipy.linalg import eigh
+
+from . import solid, solid_modes
+from .frame import _array, _indices
+from .hot_modes import _complex, _law
+
+
+def _digest(obj):
+    return hashlib.sha256(
+        json.dumps(obj, sort_keys=True, allow_nan=False, default=lambda a: a.tolist()).encode()
+    ).hexdigest()
+
+
+def _number(x, name, positive=False):
+    if type(x) not in (int, float) or not 0 <= x < np.inf or (positive and not x):
+        raise ValueError(f"check {name}")
+    return x
+
+
+def _model(structure, links, x, T, reference):
+    """Assemble consistent mass, elastic, viscous and thermal cell operators."""
+    cells = structure["tetrahedra"]
+    ids = structure["material_ids"]
+    laws = structure["materials"]
+    if not laws or any(
+        set(m)
+        - {"E_Pa", "nu", "rho_kg_m3", "alpha_per_K", "viscous_s", "conductivity_W_mK", "capacity_J_m3K"}
+        for m in laws
+    ):
+        raise ValueError("check isotropic pulse materials")
+    n = len(x)
+    ids = _indices(ids, len(laws), "material_ids")
+    if len(ids) != len(cells) or np.asarray(cells).shape != (len(ids), 4):
+        raise ValueError("give one material index per tetrahedron")
+    nodes = _indices(np.ravel(cells), n, "tetrahedra").reshape(-1, 4)
+    mats, temperatures = [], T[nodes].mean(axis=1)
+    for i, temp in zip(ids, temperatures):
+        law = laws[i]
+        mats.append(dict(E_Pa=_law(law["E_Pa"], temp), nu=law["nu"], rho_kg_m3=law["rho_kg_m3"]))
+    k, m, mass = solid_modes._assemble(x, nodes, mats, list(range(len(ids))))
+    K, M = k.toarray(), m.toarray()
+    C, R, H, capacity = np.zeros_like(K), np.zeros(x.size), np.zeros((n, n)), np.zeros(n)
+    records, dampers = [], []
+    for cell, i, mat, temp in zip(nodes, ids, mats, temperatures):
+        law = laws[i]
+        dof = (3 * cell[:, None] + np.arange(3)).ravel()
+        volume, B, D, _, _ = solid._element(x[cell], **mat)
+        alpha = float(_array(law.get("alpha_per_K", 0.0), (), "alpha_per_K"))
+        strain = np.r_[np.full(3, alpha * (temp - reference)), np.zeros(3)]
+        R[dof] += volume * B.T @ D @ strain
+        records.append((dof, B, D, strain, volume))
+        viscous = volume * _law(law.get("viscous_s", 0.0), temp) * B.T @ D @ B
+        C[np.ix_(dof, dof)] += viscous
+        dampers.append((cell, dof, viscous))
+        capacity[cell] += volume * _number(law["capacity_J_m3K"], "capacity", True) / 4
+        grad = np.array([B[j, j::3] for j in range(3)])
+        H[np.ix_(cell, cell)] += volume * _law(law["conductivity_W_mK"], temp) * grad.T @ grad
+
+    traces = []
+    for link in links:
+        if set(link) - {"nodes", "axis", "stiffness_N_m", "damping_N_s_m", "conductance_W_K"}:
+            raise ValueError("check link properties")
+        pair = _indices(link["nodes"], n, "nodes")
+        axis = _array(link["axis"], (3,), "axis")
+        if (
+            len(pair) not in (1, 2)
+            or len(set(pair)) != len(pair)
+            or abs(np.linalg.norm(axis) - 1) > 1e-10
+        ):
+            raise ValueError("give one or two distinct nodes and a unit axis per link")
+        temp = np.mean(T[pair])
+        dof = (3 * pair[:, None] + np.arange(3)).ravel()
+        b = np.r_[axis, -axis][: len(dof)]
+        spring = _law(link.get("stiffness_N_m", 0.0), temp)
+        dashpot = _law(link.get("damping_N_s_m", 0.0), temp)
+        K[np.ix_(dof, dof)] += spring * np.outer(b, b)
+        viscous = dashpot * np.outer(b, b)
+        C[np.ix_(dof, dof)] += viscous
+        dampers.append((pair, dof, viscous))
+        traces.append((dof, b, spring, dashpot))
+        if "conductance_W_K" in link:
+            if len(pair) != 2:
+                raise ValueError("use paired nodes for heat conduction")
+            H[np.ix_(pair, pair)] += _law(link["conductance_W_K"], temp) * np.array([[1, -1], [-1, 1]])
+
+    def fields(u, v):
+        stress, energy = [], 0.5 * v @ M @ v
+        for dof, B, D, strain, volume in records:
+            e = B @ u[dof] - strain
+            stress.append((D @ e).tolist())
+            energy += 0.5 * volume * e @ D @ e
+        forces = []
+        for dof, b, spring, dashpot in traces:
+            elongation = b @ u[dof]
+            energy += 0.5 * spring * elongation**2
+            forces.append(float(spring * elongation + dashpot * (b @ v[dof])))
+        return dict(energy_J=float(energy), stress_Pa=stress, link_force_N=forces)
+
+    def dissipation(mid):
+        power = np.zeros(n)
+        for group, dof, block in dampers:
+            power[group] += (mid[dof] @ block @ mid[dof]) / len(group)
+        return power
+
+    return K, M, C, R, H, capacity, fields, dissipation, mass
+
+
+def _response(K, M, C, free, drive, x, r):
+    grid = np.ix_(free, free)
+    k, m, c = K[grid], M[grid], C[grid]
+    w2, phi = eigh(k, m)
+    if w2[0] <= len(w2) * np.finfo(float).eps * w2[-1]:
+        raise ValueError("unrestrained or unresolved modes, check fixed and links")
+    report = dict(frequency_Hz=(np.sqrt(w2) / (2 * np.pi)).tolist())
+    if drive is None:
+        return report
+    if set(drive) - {"frequency_Hz", "base_m_s2", "angular_rad_s2", "loads_N", "modes"}:
+        raise ValueError("check harmonic drive")
+    w = 2 * np.pi * _number(drive["frequency_Hz"], "frequency_Hz", True)
+    count = drive.get("modes", len(free))
+    solid_modes._check_count(count, w2)
+    basis = phi[:, :count]
+    base, force = _force(drive, x, r, M)
+    D = k - w * w * m + 1j * w * c
+    projected = basis.T @ D @ basis
+    for matrix, scale in [
+        (D, np.linalg.norm(k) + w * w * np.linalg.norm(m) + w * np.linalg.norm(c)),
+        (projected, w2[-1] + w * w + w * np.linalg.norm(basis.T @ c @ basis)),
+    ]:
+        if np.linalg.svd(matrix, compute_uv=False)[-1] <= len(matrix) * np.finfo(float).eps * scale:
+            raise ValueError("unresolved harmonic resonance")
+    u = np.zeros(x.size, complex)
+    modal = np.zeros_like(u)
+    u[free] = np.linalg.solve(D, force[free])
+    modal[free] = basis @ np.linalg.solve(projected, basis.T @ force[free])
+    report["harmonic"] = dict(
+        modes=count,
+        peak_difference_m=float(np.max(abs(u - modal))),
+        **_complex("relative", "m", u.reshape(x.shape)),
+        **_complex("modal", "m", modal.reshape(x.shape)),
+        **_complex("inertial", "m", (u - base / w**2).reshape(x.shape)),
+    )
+    return report
+
+
+def _force(drive, x, r, M):
+    a = _array(drive.get("base_m_s2", [0.0] * 3), (3,), "base_m_s2")
+    alpha = _array(drive.get("angular_rad_s2", [0.0] * 3), (3,), "angular_rad_s2")
+    base = (a + np.cross(alpha, r)).ravel()
+    return base, _array(drive.get("loads_N", np.zeros_like(x)), x.shape, "loads_N").ravel() - M @ base
+
+
+def solve(
+    *,
+    structure,
+    thermal,
+    segments,
+    links=(),
+    pivot_m=(0.0, 0.0, 0.0),
+    initial=None,
+    restart=None,
+    harmonic=None,
+):
+    """Advance nonempty segments. Restart with unchanged model and a new drive list."""
+    if set(structure) - {"nodes_m", "tetrahedra", "materials", "material_ids", "fixed", "frame"}:
+        raise ValueError("check P1 structure")
+    frame = structure["frame"]
+    if not isinstance(frame, str) or not frame.strip() or not segments:
+        raise ValueError("supply frame and segments")
+    n = len(structure["nodes_m"])
+    x = _array(structure["nodes_m"], (n, 3), "nodes_m")
+    r = x - _array(pivot_m, (3,), "pivot_m")
+    reference = _number(thermal["reference_K"], "reference_K", True)
+    if set(thermal) - {"reference_K", "initial_K", "bath_K", "bath_W_K"}:
+        raise ValueError("check thermal inputs")
+    bath = _array(thermal.get("bath_K", [reference] * n), (n,), "bath_K")
+    conductance = _array(thermal.get("bath_W_K", [0.0] * n), (n,), "bath_W_K")
+    if min(bath) <= 0 or min(conductance) < 0:
+        raise ValueError("check bath_K and bath_W_K")
+    key = _digest(["solid-pulse-1", structure, thermal, links, pivot_m])
+    if restart is not None:
+        state = restart["state"]
+        if initial is not None or restart["sha256"] != _digest([key, state]):
+            raise ValueError("restart requires matching model, intact state and no initial")
+    else:
+        state = {} if initial is None else initial
+        if set(state) - {"relative_m", "velocity_m_s"}:
+            raise ValueError("give relative initial position and velocity")
+    time = state.get("time_s", 0.0)
+    T = _array(state.get("temperature_K", thermal["initial_K"]), (n,), "initial_K")
+    if min(T) <= 0:
+        raise ValueError("use positive initial_K")
+    u, v, shift, speed = [
+        _array(state.get(k, np.zeros_like(x)), x.shape, k).ravel().copy()
+        for k in ("relative_m", "velocity_m_s", "shift_m", "speed_m_s")
+    ]
+    model = _model(structure, links, x, T, reference)
+    steps = []
+    for segment in segments:
+        if set(segment) - {"dt_s", "fixed", "loads_N", "base_m_s2", "angular_rad_s2", "power_W"}:
+            raise ValueError("check segment inputs")
+        dt = _number(segment["dt_s"], "dt_s", True)
+        if time + dt <= time or not np.isfinite(time + dt):
+            raise ValueError("unresolved time step")
+        fixed = _indices(segment.get("fixed", structure.get("fixed", [])), x.size, "fixed")
+        free = np.setdiff1d(np.arange(x.size), fixed)
+        if not len(free):
+            raise ValueError("need at least one free DOF")
+        grid = np.ix_(free, free)
+        K, M, C, R, H, capacity, fields, dissipation, mass = model
+        result = _response(K, M, C, free, harmonic, x, r)
+        before = fields(u, v)["energy_J"]
+        # Project both state vectors in the consistent mass metric.
+        delta = np.zeros((x.size, 2))
+        delta[fixed] = -np.column_stack((u[fixed], v[fixed]))
+        delta[free] = np.linalg.solve(M[grid], -(M @ delta)[free])
+        u, v = u + delta[:, 0], v + delta[:, 1]
+        switch = fields(u, v)["energy_J"] - before
+        base, force = _force(segment, x, r, M)
+        mid = np.zeros_like(u)
+        mid[free] = np.linalg.solve(
+            (M + dt * C / 2 + dt**2 * K / 4)[grid], (M @ v + dt * (force + R - K @ u) / 2)[free]
+        )
+        u, v = u + dt * mid, 2 * mid - v
+        shift += dt * speed + 0.5 * dt**2 * base
+        speed += dt * base
+        time += dt
+        drive = float(dt * force @ mid)
+        loss = dt * dissipation(mid)
+        power = _array(segment.get("power_W", np.zeros(n)), (n,), "power_W")
+        previous = T
+        T = np.linalg.solve(
+            np.diag(capacity + dt * conductance) + dt * H,
+            capacity * T + loss + dt * (power + conductance * bath),
+        )
+        if min(T) <= 0 or not np.isfinite(T).all():
+            raise ValueError("invalid temperature after heat step")
+        model = _model(structure, links, x, T, reference)
+        end_K, _, end_C, end_R, _, _, end_fields, _, _ = model
+        sampled = end_fields(u, v)
+        # Acceleration on the updated thermal state, before the next switch.
+        rhs = force + end_R - end_C @ v - end_K @ u
+        acceleration = np.zeros_like(u)
+        acceleration[free] = np.linalg.solve(M[grid], rhs[free])
+        parameter = sampled["energy_J"] - fields(u, v)["energy_J"]
+        stored = float(capacity @ (T - previous))
+        rejected = float(dt * conductance @ (T - bath))
+        result.update(
+            **sampled,
+            time_s=time,
+            fixed=fixed.tolist(),
+            before_J=before,
+            relative_m=u.reshape(x.shape).tolist(),
+            velocity_m_s=v.reshape(x.shape).tolist(),
+            inertial_m=(u + shift).reshape(x.shape).tolist(),
+            inertial_m_s=(v + speed).reshape(x.shape).tolist(),
+            absolute_accel_m_s2=(base + acceleration).reshape(x.shape).tolist(),
+            support_N=(M @ acceleration - rhs).reshape(x.shape).tolist(),
+            projection_m=delta[:, 0].reshape(x.shape).tolist(),
+            impulse_N_s=(M @ delta[:, 1]).reshape(x.shape).tolist(),
+            temperature_K=T.tolist(),
+            switch_J=switch,
+            drive_J=drive,
+            parameter_work_J=parameter,
+            damping_J=float(loss.sum()),
+            deposited_J=loss.tolist(),
+            stored_J=stored,
+            rejected_J=rejected,
+            input_J=float(dt * power.sum()),
+            thermal_residual_J=float(stored + rejected - dt * power.sum() - loss.sum()),
+            mechanical_residual_J=float(
+                sampled["energy_J"] - before - switch - drive + loss.sum() - parameter
+            ),
+        )
+        steps.append(result)
+    state = dict(
+        time_s=time,
+        temperature_K=T.tolist(),
+        relative_m=u.reshape(x.shape).tolist(),
+        velocity_m_s=v.reshape(x.shape).tolist(),
+        shift_m=shift.reshape(x.shape).tolist(),
+        speed_m_s=speed.reshape(x.shape).tolist(),
+    )
+    return dict(
+        frame=frame, mass_kg=mass, steps=steps, restart=dict(state=state, sha256=_digest([key, state]))
+    )

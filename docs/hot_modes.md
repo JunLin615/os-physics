@@ -105,3 +105,87 @@ joint_scale 按粘结接头列表取两侧整面均温的算术平均，部分�
 受迫响应及应力，损耗送入下一热平衡。合成首频两步分别 5711.45 和
 5710.69 Hz，使用前须检查分支状态。连续不中断的冻结温度脉冲只接材料
 及支承倍率。未计松弛谱、脉冲步内模量变化或定值约束切换。
+
+## Segmented P1 pulse / 分段实体脉冲
+
+```python
+from importlib.resources import files
+import json
+from os_physics import solid_pulse
+
+job = json.loads(files("os_physics.study_inputs").joinpath("solid_pulse.json").read_text())
+segments = job.pop("segments")
+state = None
+for segment in segments:
+    out = solid_pulse.solve(**job, segments=[segment], restart=state)
+    row = out["steps"][0]
+    print(row["time_s"], row["frequency_Hz"], row["switch_J"], row["damping_J"])
+    state = out["restart"]
+```
+
+Use small linear assemblies in a common frame. Assemble disjoint bodies by
+concatenating nodes and offsetting cell indices. Use solid_modes P1 structure
+and material indexing. Add conductivity_W_mK and capacity_J_m3K to each
+isotropic material. E_Pa, conductivity and optional viscous_s (a multiplier
+of elastic stiffness for viscous damping) accept constants or hot_modes
+tables at the cell mean temperature. Constant alpha_per_K uses strain
+α(T−reference_K) on each normal axis. Heat capacity is lumped, inertia
+consistent. Give initial_K by node and optionally bath_W_K by node to
+bath_K (default reference_K). Each link acts along axis on its first node
+relative to its second or to ground. Use stiffness_N_m, damping_N_s_m and,
+for two nodes, conductance_W_K at their mean temperature. Off-axis links
+can require external moments. link_force_N is the scalar effort opposing
+extension. No automatic contact pairing, slip or geometric stiffness.
+
+小型线性实体共用坐标系，拼接节点后偏移各体单元下标。沿用 solid_modes
+一次四面体与各向同性材料，另给导热率、体积热容。弹性模量、导热率与
+刚度比例黏性系数可按单元均温查表。热膨胀系数恒定，相对参考温度计算
+三轴热应变。集中热容、一致质量。逐点给初温和可选热浴热导、温度。
+连接件沿指定单位轴，取首节点相对次节点或地基，刚度、黏性阻尼及双节点
+热导按节点均温查表。非轴向连接可能需要外加力偶。连接力正值抵抗拉伸。
+不含自动接触、滑移或几何刚度。
+
+Each positive dt_s holds loads_N (xyz per node), power_W per node,
+base_m_s2 and small angular_rad_s2 about pivot_m constant, default zero.
+fixed replaces the structure's zero-displacement DOFs for that segment
+only (3 × node + axis, zero based). Project relative position and velocity
+onto the constrained space in the mass metric at entry. Inspect projection_m,
+impulse_N_s and switch_J, the resulting signed change of stored plus kinetic
+energy. This ideal reset can add energy. Do not infer impact heat. Give
+initial.relative_m and velocity_m_s only at the first call. Supply the
+previous restart thereafter with unchanged structure, thermal, links and
+pivot. Preserve it as JSON with source, revision and runtime. The checksum
+checks consistency only. Retain the segment sequence separately.
+
+每段给正时长和恒定节点力、热功率、支点平动与绕支点小角加速度，默认零。
+单段 fixed 替代默认零约束，编号从零按三倍节点号加轴号。段首按质量内积
+投影相对位移与速度。查看规整位移、冲量与机械能变化，理想切换可加能，
+不计碰撞热。初次可给相对位移和速度，后续给上次 restart 并保持结构、
+热输入定义、连接和支点不变。另存段序列、来源、版本及环境，摘要仅查一致性。
+
+frequency_Hz and optional independent harmonic response use start temperature
+and current constraints. Use positive frequency_Hz and real amplitudes with
+exp(iωt). Compare all coordinates with modes lowest undamped modes (default
+all) retaining full projected viscous damping. Harmonics add no heat.
+Midpoint dynamics uses the same frozen operators. Distribute damping_J
+equally among each dissipating element's nodes. Advance backward Euler
+heat with left conductivity and update elastic stress (xx,yy,zz,xy,yz,zx)
+and energy at fixed motion. parameter_work_J counts that change externally.
+Check energy_J = before_J + switch_J + drive_J − damping_J + parameter_work_J
+and stored_J + rejected_J = input_J + damping_J. Other fields are endpoints.
+support_N and absolute_accel_m_s2 use updated temperature and the current
+drive before the next switch. Base shift and speed start at zero. Use
+inertial_m directly in the original frame. Dense matrices and a full
+eigensolve per segment. Check both step and mesh sensitivity.
+
+频率及独立谐响应使用段首温度、当前约束。按正频率实幅值比较全坐标和前
+modes 阶模态，保留投影后非对角阻尼，不另加谐波热。中点动力采用相同
+冻结系数。逐单元耗散等分至节点，左端导热率下后向欧拉推进温度，再更新
+弹性应力和储能，温变功单列外账。其余场取段末，反力与绝对加速度按更新温度、
+切换前驱动。基座初位移初速零，惯性位移已含基座运动。逐段稠密全谱求解。
+
+The synthetic two tetrahedra give 5.03292 and 7.11763 Hz initially.
+The second step clamps one tip, removing 0.298207 mJ. The cantilever
+mesh remains too stiff against beam theory (issue #2630).
+合成双四面体初频如上，第二段夹紧一个端点移除约 0.298207 mJ。
+悬臂梁首频仍偏高，须另查网格（#2630）。
