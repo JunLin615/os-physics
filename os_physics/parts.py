@@ -4,6 +4,50 @@ from scipy.spatial import cKDTree
 from . import assembly, mesh, solid
 
 
+def _perforate(grid, holes):
+    """Cut open rectangular z channels at grid lines and remove orphan vertices."""
+    if not isinstance(holes, list):
+        raise ValueError("holes requires a list of xy fraction rectangles")
+    if not holes:
+        return
+    nx, ny, nz = grid["shape"]
+    counts = np.array([nx, ny])
+    boxes = []
+    for hole in holes:
+        rect = np.asarray(hole, float)
+        cells = rect*counts if rect.shape == (2, 2) else None
+        if (cells is None or not np.isfinite(cells).all() or
+                np.any(abs(cells-np.rint(cells)) > 1e-10) or
+                np.any(np.rint(cells[0]) <= 0) or np.any(np.rint(cells[1]) >= counts) or
+                np.any(np.rint(cells[0]) >= np.rint(cells[1]))):
+            raise ValueError("align interior holes with xy mesh lines")
+        lo, hi = np.rint(cells)
+        if any(np.all(np.maximum(a, lo) <= np.minimum(b, hi)) for a, b in boxes):
+            raise ValueError("holes cannot touch or overlap")
+        boxes.append((lo, hi))
+    # Integer grid coordinates avoid loss of precision for translated solids.
+    ij = np.indices((nx+1, ny+1, nz+1))[:2].reshape(2, -1, order="F").T
+
+    def retained(elements):
+        elements = np.asarray(elements)
+        centers = ij[elements].mean(axis=1)
+        keep = np.ones(len(elements), bool)
+        for lo, hi in boxes:
+            keep &= ~np.all((lo < centers) & (centers < hi), axis=1)
+        return elements[keep]
+
+    cells = retained(grid["tetrahedra"])
+    ids = np.unique(cells)
+    index = np.full(len(ij), -1)
+    index[ids] = np.arange(len(ids))
+    grid["nodes_m"] = np.asarray(grid["nodes_m"])[ids].tolist()
+    grid["tetrahedra"] = index[cells].tolist()
+    for side, triangles in grid["faces"].items():
+        active = index[retained(triangles)]
+        grid["faces"][side] = active.tolist()
+        grid["node_sets"][side] = np.unique(active).tolist()
+
+
 def _area(points, triangles):
     a, b, c = np.asarray(points)[triangles].transpose(1, 0, 2)
     return float(np.linalg.norm(np.cross(b-a, c-a), axis=1).sum()/2)
@@ -233,9 +277,10 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
     grids, offsets = {}, {}
     nodes, cells, labels, owners = [], [], [], []
     for name, spec in parts.items():
-        if not name or set(spec) != {"shape","size_m","origin_m","material"}:
+        if not name or set(spec)-{"holes"} != {"shape","size_m","origin_m","material"}:
             raise ValueError("named parts need shape, size_m, origin_m and material")
         grid = mesh.solve(spec["shape"], spec["size_m"], frame, spec["origin_m"], mirror_axes)
+        _perforate(grid, spec.get("holes", []))
         material = spec["material"]
         if material not in materials:
             raise ValueError(f"unknown material on {name}")
@@ -272,6 +317,13 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
         if (len(left) != len(right) or any(len(ids)!=1 for ids in matches)
                 or len({ids[0] for ids in matches}) != len(right)):
             raise ValueError(f"nonconforming bond {a}/{fa} to {b}/{fb}, check mesh and tolerance")
+        if parts[a].get("holes") or parts[b].get("holes"):
+            # Removing a single brick can leave every corner node in place.
+            mapping = {i: right[m[0]]-offsets[b] for i, m in zip(left, matches)}
+            triangles = {tuple(sorted(mapping[i+offsets[a]] for i in tri))
+                         for tri in grids[a]["faces"][fa]}
+            if triangles != {tuple(sorted(tri)) for tri in grids[b]["faces"][fb]}:
+                raise ValueError("holes must match across bonded faces")
         for i, match in zip(left,matches):
             j = right[match[0]]
             parent[root(i)] = root(j)
@@ -310,6 +362,8 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
             if "window_m" in entry:
                 faces, ids, window = _window(name, face, faces, coordinates,
                                              entry["window_m"], tolerance_m)
+            if parts[part].get("holes"):
+                window["area_m2"] = _area(coordinates, faces)
             if "stop" in entry:
                 stop = entry["stop"]
                 if not isinstance(stop,dict) or "faces" in stop:
