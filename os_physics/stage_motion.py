@@ -1315,6 +1315,42 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         evaluate(t[j], travel[j], speed[j], state, report=True)
         return result
 
+    channels = np.flatnonzero(unilateral)
+    first_edge = len(channels)+len(walls)
+
+    def section_acceleration(j, sep, contacts, info):
+        # The commanded frame, dead loads and gravity have zero variation.
+        # Differentiate physical net force on the sampled branch, including
+        # constrained reactions and any held or harmonic drive.
+        x, v = travel[j], speed[j]
+        active = list(sep[unilateral] < 0)
+        active.extend(c["signed_gap_m"] < 0 for c in contacts.values())
+        if feedback:
+            for a, i, sign, lo, hi, half in rails:
+                centre = sign*(x[i]+axial_rows[a] @ state[:size])
+                active.extend([centre <= lo-half, centre >= hi+half,
+                               centre < lo+half, centre > hi-half])
+        branch = np.asarray(active, dtype=bool)
+        mode = np.array([info[key]["_mode"] for key in labels])
+        reference = None
+        if disks and np.any(mode == 3):
+            A, _, nominal = constraints(x, v, y=state)
+            reference = nominal + A @ state[size:2*size]
+        load = tangent.load(t[j])
+        h = tangent.scale
+
+        def force(sign):
+            return evaluate(t[j], x, v, state+sign*h*tangent.delta, mode=mode,
+                            load=None if load is None else sign*load,
+                            servo_delta=None if not sampled else sign*h*tangent.held,
+                            branch=branch, reference=reference)[0]
+
+        change = (force(1)-force(-1))/(2*h)
+        if ports:
+            # The spectrum and thermal readouts use the nominal port cache.
+            evaluate(t[j], x, v, state, report=True)
+        return inverse @ change
+
     def sample(j):
         q, dq = state[:size], state[size:2*size]
         net, force, loss, _, energy, sep, rate, area, mid, control, friction, contacts, info = evaluate(t[j], travel[j], speed[j], state, report=True)
@@ -1383,7 +1419,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     error = slip_delta(travel[j], speed[j], state)
                     if np.any(abs(error[held]) > 1e-12):
                         raise ValueError("variation velocity must respect held brakes")
-            variation = describe(tangent.delta)
+            da = section_acceleration(j, sep, contacts, info) if beam_cuts else None
+            variation = describe(tangent.delta, da)
             if zones:
                 variation["zone_K"] = {k:float(tangent.delta[zone_start+i]/z[0])
                                        for i,(k,z) in enumerate(zones.items())}
@@ -1587,7 +1624,6 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             return rate_vector(time, path(time), path(time,1), path(time,2), y, region, mode, load=load,
                                servo_delta=servo_delta, branch=branch, reference=reference)
 
-        channels = np.flatnonzero(unilateral)
         left = t[j]
         cuts, ticks = intervals(path)
         for right, edges in cuts:
@@ -1680,7 +1716,6 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             while left < right:
                 roots = [crossing(a) for a in channels]
                 roots.extend(wall_crossing(key, wall) for key, wall in walls.items())
-                first_edge = len(roots)
                 for a, i, sign, lo, hi, half in rails:
                     roots.extend([rail_crossing(a, i, sign, lo-half, 1, "lo_outer"),
                                   rail_crossing(a, i, sign, hi+half, -1, "hi_outer")])

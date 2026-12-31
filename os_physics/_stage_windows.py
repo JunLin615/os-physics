@@ -4,7 +4,7 @@ from collections import deque
 import numpy as np
 
 from ._pulse_closure import normals
-from ._pulse_area import _shared, TRIANGLE_RULE
+from ._pulse_area import _partition, _shared, TRIANGLE_RULE
 
 
 def _classify(path, reference):
@@ -63,10 +63,35 @@ def partition(path, reference, resolution, budget):
     return spans
 
 
-def _effective(x, patches, directions, law, front):
+def _fraction_change(first, second):
+    """L1 change of one partner's share on a unit source chart."""
+    # Each list is a disjoint triangulation. Integrate f+g-2 min(f,g)
+    # so that equal areas moving across the face still register.
+    def area(cell):
+        return sum(abs(np.linalg.det(cell[[0,r-1,r]])) for r in range(2,len(cell)))
+
+    difference = sum(area(cell)/count for cell,count in first+second)
+    for cell,count in first:
+        # Columns test the barycentric edge half-spaces of this triangle.
+        # Avoid inverting a possibly very thin clipped tile.
+        det = np.linalg.det(cell)
+        if not det:
+            continue
+        planes = np.sign(det)*np.cross(cell,np.roll(cell,-1,axis=0)).T
+        planes /= np.maximum(abs(planes).max(axis=0),np.finfo(float).tiny)
+        for other,shares in second:
+            common, _ = _partition(other,planes)
+            if common is not None:
+                difference -= 2*area(common)/max(count,shares)
+    return float(max(0.,difference))
+
+
+def _effective(x, patches, directions, law, front, chart=None):
     """Witness the same clipped, loaded partners as the actual search."""
     states = set()
     for i,j,k,n,_,L,R,count in _shared(x,patches,directions,law,front):
+        if chart is not None:
+            chart.setdefault((i,j,k),[]).append((L,count))
         patch = patches[i]
         left, right = x[patch["faces"][j]], x[patch["other"][k]]
         gap = TRIANGLE_RULE @ (L @ left-R @ right) @ n
@@ -91,7 +116,7 @@ def _depth_turns(path,patches,directions,common,visible):
     return turns
 
 
-def audit(mount, steps, event_s, budget):
+def audit(mount, steps, event_s, budget, *, movement=None):
     """Return pair intervals and the first hidden opposite-state witness."""
     patches = mount["preload"]["patches"]
     directions = normals(mount["structure"],patches)
@@ -136,16 +161,33 @@ def audit(mount, steps, event_s, budget):
                 turns = _depth_turns(path,patches,directions,before & after,visible)
                 yield from sorted(turns-probes)
 
-        for u in witnesses():
-            if min(u,1-u)*dt <= event_s:
+        if movement is not None:
+            origin = {}
+            _effective(path[0],patches,directions,law,front,origin)
+            peak = dict(start_s=t,end_s=step["time_s"],fraction=0.,pair=None,time_s=None)
+            movement.append(peak)
+        for u in witnesses() if movement is None else [*witnesses(),1.]:
+            near_end = min(u,1-u)*dt <= event_s
+            if near_end and movement is None:
                 continue
             point = (1-u)**2*path[0]+2*u*(1-u)*control+u*u*end
-            current = _effective(point,patches,directions,law,front)
+            chart = {} if movement is not None else None
+            current = _effective(point,patches,directions,law,front,chart)
+            if movement is not None:
+                # Entry and loss are already discrete events. Here refine
+                # continuous redistribution among persistent partners.
+                for key in sorted(origin.keys() & chart.keys()):
+                    fraction = _fraction_change(origin[key],chart[key])
+                    if fraction > peak["fraction"]:
+                        peak.update(fraction=fraction,pair=list(key),time_s=t+dt*u)
+                if near_end:
+                    continue
             hidden = (current-before-after) | ((before & after)-current)
             if hidden:
                 witness = t+dt*u
                 if cut is None or witness < cut:
                     cut = witness
-                break
+                if movement is None:
+                    break
         t, start = step["time_s"], end
     return report, cut
