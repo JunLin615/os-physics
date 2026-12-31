@@ -60,7 +60,7 @@ def _scatter(direction, field, normal, matrix):
 
 
 def _pass(*,packet,source,stations,rays,wavelength_m,max_hits,ray_budget,clearance_m,
-          previous=None, bases=None):
+          previous=None, bases=None, adaptive=None):
     """Thin two-sided sheets in vacuum. Deposit incoherent powers on P2 solids."""
     from os_render.scene import compile_scene
     from os_render.spatial import prepare,query
@@ -88,6 +88,14 @@ def _pass(*,packet,source,stations,rays,wavelength_m,max_hits,ray_budget,clearan
     meshes = compile_scene(record["scene"],{})
     index,_ = prepare(None,meshes,{},lambda:None)
     objects = {o["id"]:i for i,o in enumerate(record["scene"]["objects"])}
+    if adaptive:
+        coherent,shadow = adaptive
+        def first(point,direction):
+            request = dict(origin=(1000*point).tolist(),direction=direction.tolist())
+            hits = query(meshes,index,[request],1,lambda:None)[0]["hits"]
+            return hits[0]["id"] if hits else None
+        rays,overlay = coherent_launch(**coherent,wavelength_m=wavelength_m,ray_budget=ray_budget,
+                                       first_hit=first,**shadow)
     pending = deque()
     launched = 0.
     for i,ray in enumerate(rays):
@@ -101,6 +109,7 @@ def _pass(*,packet,source,stations,rays,wavelength_m,max_hits,ray_budget,clearan
     leaves = []
     loads = [defaultdict(list) for _ in stations]
     escaped = truncated = absorbed = 0.
+    cut = defaultdict(float)
     used = 0
     while pending:
         path,x,d,e,depth = pending.popleft()
@@ -116,6 +125,7 @@ def _pass(*,packet,source,stations,rays,wavelength_m,max_hits,ray_budget,clearan
                                field_sqrt_W=_pairs(e),power_W=power,limited=limited))
             if limited:
                 truncated += power
+                cut[depth,"hits" if depth>=max_hits else "queries"] += power
             else:
                 escaped += power
             continue
@@ -163,7 +173,10 @@ def _pass(*,packet,source,stations,rays,wavelength_m,max_hits,ray_budget,clearan
         extra = hot["thermal"]["input_W"]-base["thermal"]["input_W"]
         hot["mapping_error_W"] = extra-sum(r[3] for rows in samples.values() for r in rows)
         solutions[station["pick"]["instance"]] = hot
-    return bases,dict(source=source,visits=visits,leaves=leaves,solutions=solutions,
+    detail = dict(truncation=[dict(depth=k,reason=r,power_W=w) for (k,r),w in sorted(cut.items())])
+    if adaptive:
+        detail["overlay"] = overlay
+    return bases,dict(**detail,source=source,visits=visits,leaves=leaves,solutions=solutions,
                 launched_W=launched,absorbed_W=absorbed,escaped_W=escaped,truncated_W=truncated,
                 balance_W=launched-absorbed-escaped-truncated,queries=used)
 
@@ -255,7 +268,8 @@ def wave_rays(wave, center_m, axes):
             rays.append(dict(origin_m=point.tolist(),direction=d.tolist(),field_sqrt_W=_pairs(e)))
     return rays
 
-def coherent_launch(branches, center_m, axes, order, wavelength_m, ray_budget):
+def coherent_launch(branches, center_m, axes, order, wavelength_m, ray_budget, *,
+                    first_hit=None, levels=0, probe_budget=0):
     """Overlay piecewise constant E,H cells on a common vacuum plane.
 
     Offsets are physical transverse centre displacements, independent of the
@@ -302,6 +316,33 @@ def coherent_launch(branches, center_m, axes, order, wavelength_m, ray_budget):
     rays = []
     total = 0.
     cells = 0
+    if any(type(x)!=int or x<0 for x in (levels,probe_budget)) or (levels and first_hit is None):
+        raise ValueError("check shadow levels, probe budget and first-hit callback")
+    probes = splits = 0
+    mixed = unchecked = 0.
+
+    def panels(x0,x1,y0,y1,direction,power,depth):
+        nonlocal probes,splits,mixed,unchecked
+        if not levels:
+            yield x0,x1,y0,y1,power
+            return
+        xm,ym = (x0+x1)/2,(y0+y1)/2
+        if probes+5>probe_budget:
+            unchecked += power
+        else:
+            labels = {first_hit(center+x*u+y*v,direction) for x,y in
+                      ((x0,y0),(x1,y0),(x0,y1),(x1,y1),(xm,ym))}
+            probes += 5
+            if len(labels)>1:
+                if depth<levels and x0<xm<x1 and y0<ym<y1:
+                    splits += 1
+                    for l,r in ((x0,xm),(xm,x1)):
+                        for b,t in ((y0,ym),(ym,y1)):
+                            yield from panels(l,r,b,t,direction,power/4,depth+1)
+                    return
+                mixed += power
+        yield x0,x1,y0,y1,power
+
     edges = np.unique(np.concatenate([g[1] for g in grids]))
     for bottom,top in zip(edges,edges[1:]):
         active = [(x,e[j],h[j]) for x,y,e,h in grids
@@ -329,23 +370,30 @@ def coherent_launch(branches, center_m, axes, order, wavelength_m, ray_budget):
             power = flow[2]*(right-left)*(top-bottom)
             total += power
             cells += 1
-            if len(rays)+order**2>ray_budget:
-                raise ValueError("increase ray budget for the illuminated overlay")
-            for j,i in np.ndindex(order,order):
-                a = left+(1+nodes[i])*(right-left)/2
-                b = bottom+(1+nodes[j])*(top-bottom)/2
-                field = polarization*np.sqrt(power*weights[i]*weights[j]/4)
-                rays.append(dict(origin_m=(center+a*u+b*v).tolist(),direction=(d@frame).tolist(),
-                                 field_sqrt_W=_pairs(field)))
-    return rays,dict(branch_W=separate,interference_W=float(total-sum(separate)),
+            for l,r,b,t,w in panels(left,right,bottom,top,d@frame,power,0):
+                if len(rays)+order**2>ray_budget:
+                    raise ValueError("increase ray budget for the illuminated overlay")
+                for j,i in np.ndindex(order,order):
+                    x = l+(1+nodes[i])*(r-l)/2
+                    y = b+(1+nodes[j])*(t-b)/2
+                    field = polarization*np.sqrt(w*weights[i]*weights[j]/4)
+                    rays.append(dict(origin_m=(center+x*u+y*v).tolist(),direction=(d@frame).tolist(),
+                                     field_sqrt_W=_pairs(field)))
+    audit = {}
+    if levels:
+        audit["shadow"] = dict(probes=probes,splits=splits,mixed_W=float(mixed),
+                               unchecked_W=float(unchecked))
+    return rays,dict(**audit,branch_W=separate,interference_W=float(total-sum(separate)),
                      combined_W=float(total),lit_cells=cells,samples=len(rays))
 
 
 def solve(*,packet,source,stations,wavelength_m,max_hits,ray_budget,clearance_m,
-          rays=None,bundle=None,feedback=None,receivers=None,incident_wave=None,coherent=None):
+          rays=None,bundle=None,feedback=None,receivers=None,incident_wave=None,coherent=None,shadow=None):
     """Retrace a fixed launch on true-scale displacements after each steady solve."""
     if sum(x is not None for x in (rays,bundle,incident_wave,coherent))!=1:
         raise ValueError("choose one launch source")
+    if shadow is not None and (not coherent or not shadow.get("levels") or set(shadow)!={"levels","probe_budget"}):
+        raise ValueError("shadow requires coherent launch, levels and probe_budget")
     if coherent is not None:
         rays,overlay = coherent_launch(**coherent,wavelength_m=wavelength_m,ray_budget=ray_budget)
         if not rays:
@@ -369,11 +417,14 @@ def solve(*,packet,source,stations,wavelength_m,max_hits,ray_budget,clearance_m,
     for _ in range(limit):
         bases,result = _pass(packet=packet,source=source,stations=stations,rays=rays,
             wavelength_m=wavelength_m,max_hits=max_hits,ray_budget=ray_budget,
-            clearance_m=clearance_m,previous=previous,bases=bases)
+            clearance_m=clearance_m,previous=previous,bases=bases,
+            adaptive=(coherent,shadow) if shadow else None)
         current = list(result["solutions"].values())
         row = dict(absorbed_W=result["absorbed_W"],truncated_W=result["truncated_W"],
                    receivers={k:_receiver(result["leaves"],p,wavelength_m)
                               for k,p in (receivers or {}).items()})
+        if shadow:
+            row["shadow"] = result["overlay"]["shadow"]
         history.append(row)
         if previous is not None:
             du = max(float(np.linalg.norm(np.subtract(a["solid"]["displacement_m"],
@@ -390,7 +441,7 @@ def solve(*,packet,source,stations,wavelength_m,max_hits,ray_budget,clearance_m,
         result["receivers"] = row["receivers"]
     if bundle is not None:
         result["gap"] = gap
-    if coherent is not None:
+    if coherent is not None and not shadow:
         result["overlay"] = overlay
     return result
 
@@ -413,8 +464,9 @@ def refine(job, *, levels, truncated_W, change_W, change_m, change_K):
         request = dict(job,coherent=dict(job["coherent"],order=level["order"]),
                        max_hits=level["max_hits"],ray_budget=level["ray_budget"])
         result = solve(**request)
-        resolved = result["feedback"]["converged"] and result["truncated_W"]<=truncated_W
-        row = dict(order=level["order"],max_hits=level["max_hits"],ray_budget=level["ray_budget"],
+        shadow_audit = result.get("overlay",{}).get("shadow",{})
+        resolved = not shadow_audit.get("unchecked_W") and result["feedback"]["converged"] and result["truncated_W"]<=truncated_W
+        row = dict(truncation=result.get("truncation",[]),shadow=shadow_audit,order=level["order"],max_hits=level["max_hits"],ray_budget=level["ray_budget"],
                    absorbed_W=result["absorbed_W"],truncated_W=result["truncated_W"],
                    queries=result["queries"],thermal_converged=result["feedback"]["converged"],
                    eligible=resolved)

@@ -178,3 +178,22 @@ class Paths(unittest.TestCase):
             levels[1]["order"] = 1
             with self.assertRaises(ValueError):
                 check(1)
+
+    def test_shadow_edge(self):
+        def cell(a):
+            return [[[a,0]]]
+        wave = dict(plane=dict(ex=cell(1),ey=cell(0),field_unit_v_m=2,
+                        dx_nm=1e9,dy_nm=1e9,wavelength_nm=500),
+                    ez_V_m=cell(0),flux_z_W_m2=[[1]],
+                    H_A_m=dict(x=cell(0),y=cell(1),z=cell(0)))
+        def run(budget):
+            return paths.coherent_launch([dict(wave=wave,offset_m=[0,0])],
+                [0,0,0],[[1,0,0],[0,1,0]],1,5e-7,100,
+                first_hit=lambda p,d:p[0]<.13,levels=4,probe_budget=budget)
+        rays,audit = run(500)
+        self.assertEqual(len(rays),46)
+        self.assertAlmostEqual(audit["shadow"]["mixed_W"],1/16)
+        power = [paths._power(paths._complex(r["field_sqrt_W"],(3,))) for r in rays]
+        self.assertAlmostEqual(sum(power),1)
+        self.assertAlmostEqual(sum(w for r,w in zip(rays,power) if r["origin_m"][0]<.13),.625)
+        self.assertAlmostEqual(run(5)[1]["shadow"]["unchecked_W"],1)

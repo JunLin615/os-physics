@@ -4647,3 +4647,28 @@ blocks only. Checksums detect accidental damage and do not authenticate input.
 三种日程沿用原校验与断点身份。源文件修改后另建快照，不覆盖旧文件。
 只读事务按需读取并校验，不检查未访问块。实跑首轮用文本，次轮改用三份
 索引可完成三窗。十万窗测试中损坏第二块仍可查首尾，访问坏块时报错。
+
+### Resolve first-hit shadow edges / 首次命中的遮挡边界
+
+~~~sh
+python benchmarks/path_budget.py | jq 'del(.refinement) | .coherent.center_m[2]=0.005997 | .shadow={levels:3,probe_budget:500} | .ray_budget=1000' > shadow.json
+python -m os_physics.facet_paths shadow.json > shadow.out
+jq '[.overlay,.truncation,.balance_W,.feedback.converged]' shadow.out
+~~~
+
+At every thermal iteration, probe the four corners and centre of each
+illuminated rectangle. Split into quarters where the first object differs,
+counting a miss as a distinct outcome. Each final rectangle carries its own
+Gauss rule. The probe budget is separate from ray_budget. Review mixed_W
+at the subdivision limit and unchecked_W after probe exhaustion. These are
+incident powers, not error estimates. Unchecked power precludes refinement
+acceptance. Increase levels independently of order. Five probes can miss
+a small obstacle or a change in later branches. The truncation list assigns
+each stopped path to its depth and limiting budget, hits first on ties.
+
+合成边缘移至 5.997 mm，热迭代每轮按当前形面重新判断首个命中对象。
+末轮 145 次探测，7 次四分，22 条入射线。仍混合 26.544 µW，未检查
+0 W，深度 4 截断 71.966 µW。此例单独检查分层功率，不改变 #2860
+原例或其判据。后续反射遮挡、小于探测间距的细缝仍可能漏检。
+
+[Contact · 接触](docs/geo122.md) · [Stage · 台体](docs/dyn122.md) · [Coolant · 冷却](docs/flow122.md)
