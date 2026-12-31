@@ -71,3 +71,29 @@ class TiePreload(unittest.TestCase):
             del case["bodies"]["cold"]["fixed_K"]
             del case["thermal"]
             run(case, "import_contact")
+
+    def test_pulse(self):
+        data = examples.solve("analysis/tie_pulse")
+        result = data["result"]
+        self.assertEqual(result, solve(data["case"]))
+        for row, energy in zip(result["history"], [2, 2, 0], strict=True):
+            self.assertAlmostEqual(row["input_J"], energy)
+            self.assertAlmostEqual(row["stored_J"], energy)
+            self.assertAlmostEqual(row["imbalance_J"], 0)
+            link = row["structure"]["ties"][0]
+            extension = .2*(np.mean(link["bearings_K"])-300)
+            self.assertAlmostEqual(link["tension_N"], 25*(1-extension/5.5), places=6)
+        self.assertAlmostEqual(np.dot(result["capacity_J_K"], np.array(row["temperature_K"])-300), 4)
+        q = data["case"]["steps"][0]["extra_power_W"]
+        xyz = data["case"]["structure"]["nodes_m"]
+        np.testing.assert_allclose(np.asarray(q) @ xyz, [0, .01, .01])
+
+    def test_pulse_labels(self):
+        case = examples.load("analysis/tie_pulse")
+        case["thermal"]["initial_K"]["hot"] = [300]*7
+        with self.assertRaisesRegex(ValueError, "local node"):
+            run(case, "import_contact")
+        case["thermal"]["initial_K"]["hot"].append(300)
+        case["stages"][0]["heaters"][0]["face"][1] = "missing"
+        with self.assertRaisesRegex(ValueError, "named face"):
+            run(case, "import_contact")

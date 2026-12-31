@@ -13,6 +13,7 @@ _ANALYSES = {
     "support_noise": "identify", "import_solid": "import_solid", "stop_variants": "variants",
     "import_contact": "import_contact",
     "tie_preload": "import_contact",
+    "tie_pulse": "import_contact",
     "calorimetry": "calorimetry", "exchanger": "exchanger", "area_history": "area_history",
     "patch_array": "patch_array", "patch_motion": "patch_motion", "patch_strain": "patch_strain",
     "paired_exposure": "paired_exposure", "coherent_exposure": "coherent_exposure",

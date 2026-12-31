@@ -55,11 +55,31 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=()):
                 metadata=dict(material_names=list(materials), bodies=reports))
     if thermal is not None:
         k = thermal["conductivity_W_mK"]
-        if set(k) != set(materials) or set(thermal) != {"conductivity_W_mK", "reference_K"}:
+        static = {"conductivity_W_mK", "reference_K"}
+        transient = {"times_s", "initial_K", "capacity_J_m3K"}
+        if set(k) != set(materials) or set(thermal) not in (static, static | transient):
             raise ValueError("give thermal reference_K and conductivity_W_mK per material")
         case["thermal"] = dict(conductivity_W_mK=[k[name] for name in materials],
                                fixed_K=temperatures, reference_K=thermal["reference_K"],
                                nodal_power_W=[0.]*len(nodes))
+        if "times_s" in thermal:
+            initial = thermal["initial_K"]
+            cap = thermal["capacity_J_m3K"]
+            if (not isinstance(initial, dict) or set(initial) != set(bodies)
+                    or not isinstance(cap, dict) or set(cap) != set(materials)
+                    or not isinstance(thermal["times_s"], list)):
+                raise ValueError("give times_s, initial_K by body and capacity_J_m3K by material")
+            values = []
+            for name, report in reports.items():
+                n = len(report["node_tags"])
+                start = initial[name]
+                if type(start) in (int, float):
+                    start = [start]*n
+                if not isinstance(start, list) or len(start) != n:
+                    raise ValueError(f"give uniform initial_K or one per local node on {name}")
+                values.extend(start)
+            case["thermal"].update(times_s=thermal["times_s"], initial_K=values,
+                                   capacity_J_m3K=[cap[name] for name in materials])
     if springs:
         case["foundations"] = springs
     if ties:
@@ -96,7 +116,7 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=()):
     return dict(case=case, result=result, reactions=reactions)
 
 
-def _step(xyz, restraints, surfaces, moves=(), loads=(), shortening_m=None):
+def _step(xyz, restraints, surfaces, moves=(), loads=(), shortening_m=None, heaters=()):
     prescribed = {}
     forces = np.zeros_like(xyz)
     for move in moves:
@@ -115,16 +135,31 @@ def _step(xyz, restraints, surfaces, moves=(), loads=(), shortening_m=None):
         key = tuple(load["face"])
         if set(load) != {"face", "force_N"} or key not in surfaces:
             raise ValueError("apply force_N to a named face")
-        triangles = np.asarray(surfaces[key])
-        a, b, c = xyz[triangles].transpose(1, 0, 2)
-        area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
-        share = area[:, None]*_vector(load["force_N"])/(3*area.sum())
-        np.add.at(forces, triangles, share[:, None, :])
+        ids, weights = _weights(xyz, surfaces[key])
+        np.add.at(forces, ids, weights[:, None]*_vector(load["force_N"]))
     step = dict(prescribed_m=[[i, v] for i, v in sorted(prescribed.items())],
                 loads_N=forces.tolist())
     if shortening_m is not None:
         step["shortening_m"] = shortening_m
+    if heaters:
+        power = np.zeros(len(xyz))
+        for heater in heaters:
+            key = tuple(heater["face"])
+            value = heater["power_W"]
+            if (set(heater) != {"face", "power_W"} or key not in surfaces
+                    or type(value) not in (int, float) or not np.isfinite(value)):
+                raise ValueError("apply finite power_W to a named face")
+            ids, weights = _weights(xyz, surfaces[key])
+            np.add.at(power, ids, weights*value)
+        step["extra_power_W"] = power.tolist()
     return step
+
+
+def _weights(xyz, faces):
+    triangles = np.asarray(faces)
+    a, b, c = xyz[triangles].transpose(1, 0, 2)
+    area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+    return triangles.ravel(), np.repeat(area/(3*area.sum()), 3)
 
 
 def _vector(values):
