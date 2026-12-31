@@ -4621,3 +4621,29 @@ reference or asserting that every endpoint combination is attainable.
 首秒缺测，后十秒绝对读数合格，绝对超限时长界为 0 至 1 秒，相对界
 为 0 至 11 秒。磁盘与内存复算见 test_archive_monitor。观测和条件
 预测仍须选完整读数，逐段界仅针对分段线性轨迹。
+
+### Reuse long camera schedules / 复用长日程索引
+
+~~~sh
+python benchmarks/port_history.py > job.json
+jq -c '.windows_s[]' job.json > windows.lines
+jq -c '.case.steps[]' job.json > heat.lines
+jq -c '.transmitted.poses[]' job.json > poses.lines
+jq 'del(.windows_s,.case.steps,.transmitted.poses)' job.json > camera.json
+for kind in windows heat poses; do
+  python -m os_physics.schedule_index "$kind" "$kind.lines" "$kind.db"
+done
+python -m os_physics.port_history camera.json --indexed --schedule windows.db --heat-steps heat.db --transmitted-poses poses.db --page first.db --budget 100 --window-budget 1
+python -m os_physics.port_history camera.json --indexed --schedule windows.db --heat-steps heat.db --transmitted-poses poses.db --previous-page first.db --page second.db --budget 100 --window-budget 2
+~~~
+
+Build once from UTF-8 JSONL into fresh files. Use --indexed for all external
+schedules on a page, including reflected poses if supplied. In Python use
+schedule_index.build(path,kind,lines) then with schedule_index.indexed(path,kind)
+as the schedule context. An index is a standalone snapshot. Rebuild to take
+source edits into account. Each reader checks the catalog and accessed 64 KiB
+blocks only. Checksums detect accidental damage and do not authenticate input.
+
+三种日程沿用原校验与断点身份。源文件修改后另建快照，不覆盖旧文件。
+只读事务按需读取并校验，不检查未访问块。实跑首轮用文本，次轮改用三份
+索引可完成三窗。十万窗测试中损坏第二块仍可查首尾，访问坏块时报错。

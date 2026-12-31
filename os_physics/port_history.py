@@ -431,6 +431,8 @@ if __name__=="__main__":
     parser.add_argument("--schedule",type=Path)
     for arm in ("reflected","transmitted"):
         parser.add_argument("--"+arm+"-poses",type=Path)
+    parser.add_argument("--indexed",action="store_true",
+                        help="read all external schedules from schedule_index databases")
     args = parser.parse_args()
     job = project.loads(args.job.read_text())
     if args.previous or args.previous_page:
@@ -444,23 +446,28 @@ if __name__=="__main__":
         job["window_budget"] = args.window_budget
     from contextlib import ExitStack
     with ExitStack() as stack:
+        def external(path,kind,loader):
+            if args.indexed:
+                from .schedule_index import indexed
+                return stack.enter_context(indexed(path,kind))
+            lines = stack.enter_context(path.open(encoding="utf8"))
+            return stack.enter_context(loader(lines))
+
         for arm in ("reflected","transmitted"):
             path = getattr(args,arm+"_poses")
             if path:
                 if not args.page or "poses" in job[arm]:
                     parser.error("use external poses with --page and omit inline poses")
-                lines = stack.enter_context(path.open(encoding="utf8"))
-                job[arm]["poses"] = stack.enter_context(pose_schedule(lines))
+                job[arm]["poses"] = external(path,"poses",pose_schedule)
         if args.heat_steps:
             if "steps" in job["case"]:
                 parser.error("omit inline steps with --heat-steps")
-            lines = stack.enter_context(args.heat_steps.open(encoding="utf8"))
-            job["case"]["steps"] = stack.enter_context(heat_schedule(lines))
+            job["case"]["steps"] = external(args.heat_steps,"heat",heat_schedule)
         if args.schedule:
             if not args.page or "windows_s" in job:
                 parser.error("use --schedule with --page and omit windows_s")
-            with args.schedule.open() as lines, schedule(lines) as windows:
-                result = publish(args.page,windows_s=windows,**job)
+            windows = external(args.schedule,"windows",schedule)
+            result = publish(args.page,windows_s=windows,**job)
         elif args.pixels or args.page:
             result = publish(args.pixels or args.page,bundle=bool(args.page),**job)
         else:
