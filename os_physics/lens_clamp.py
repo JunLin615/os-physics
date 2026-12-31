@@ -99,8 +99,8 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
         raise ValueError("provide nonnegative clamp force per sector")
     separate = "contact" in seat
     if separate:
-        if order != 1 or thermal is None or delta_K is not None or pad_stops:
-            raise ValueError("rear contact needs a heated P1 lens without front stops or delta_K")
+        if order not in (1,2) or thermal is None or delta_K is not None or pad_stops:
+            raise ValueError("rear contact needs a heated lens without front stops or delta_K")
         if set(seat)-{"barrel", "sleeve", "flange"} != {"guide", "contact", "moves_m", "friction_fraction"}:
             raise ValueError("give guide, contact, moves_m and friction_fraction")
     elif set(seat) != {"normal_N_m3","tangent_N_m3"} or min(seat.values()) <= 0:
@@ -133,6 +133,17 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
         temperature = last["temperature_K"][:len(x)]
         heat = dict(temperature_K=temperature, reference_K=thermal["reference_K"],
                     peak_K=max(temperature), minimum_K=min(temperature))
+        if order == 2:
+            # Barrel and sleeve vertices follow the glass vertices.
+            # Global edge ordering can interleave different bodies in general.
+            glass_edges = [i for i,e in enumerate(contact["mid_edges"]) if max(e)<len(x)]
+            case["thermal_edges"] = [contact["mid_edges"][i] for i in glass_edges]
+            def mid(row):
+                return [row["mid_temperature_K"][i] for i in glass_edges]
+            heat.update(mid_edges=case["thermal_edges"], mid_temperature_K=mid(last))
+            case["mid_delta_K"] = np.asarray(mid(last))-heat["reference_K"]
+            temperatures = temperature+mid(last)
+            heat.update(peak_K=max(temperatures), minimum_K=min(temperatures))
         case["delta_K"] = (np.asarray(heat["temperature_K"])-heat["reference_K"]).tolist()
     elif thermal is None:
         case["delta_K"] = np.broadcast_to(0. if delta_K is None else delta_K, (len(x),)).tolist()
@@ -165,6 +176,9 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
             # The barrel shares contact coordinates, but is a distinct material.
             optical = dict(fields, displacement_m=fields["displacement_m"][:len(x)])
             if separate and len(resolved["structure"]["materials"]) > 1:
+                if order == 2:
+                    optical.update(mid_edges=model["thermal_edges"],
+                                   mid_displacement_m=[fields["mid_displacement_m"][i] for i in glass_edges])
                 combined = resolved["structure"]
                 names = [name for name, patch in zip(("barrel", "sleeve"), resolved["patches"])
                          if "other" in patch]
@@ -183,7 +197,10 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
             report = dict(time_s=row["time_s"], surfaces={
                 key: figure(x, side["clear"], fields) for key, side in patches.items()})
             delta = np.asarray(row["temperature_K"][:len(x)])-thermal["reference_K"]
-            optics(report, dict(case, delta_K=delta.tolist()), fields)
+            model = dict(case, delta_K=delta.tolist())
+            if order == 2:
+                model["mid_delta_K"] = np.asarray(mid(row))-thermal["reference_K"]
+            optics(report, model, fields)
             snapshots.append(report)
         snapshots.append(dict(time_s=last["time_s"], **{
             key: result[key] for key in ("surfaces","stress_optic","refraction") if key in result}))

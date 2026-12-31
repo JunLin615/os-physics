@@ -24,10 +24,8 @@ def _moments(n):
     return mass, mixed
 
 
-def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
-          fluxes=(), baths=(), contacts=(), generation_W_m3=0.,
-          times_s=None, initial_K=None, capacity_J_m3K=None):
-    """Constant loads and conductances. Return temperatures and solid.solve moments."""
+def _operators(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
+               fluxes, baths, contacts, generation_W_m3, capacity_J_m3K):
     x = np.asarray(nodes_m, float)
     cells = np.asarray(tetrahedra)
     mat = np.asarray(material_ids)
@@ -115,6 +113,23 @@ def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
                 links.append((f, bath, g))
     if not np.isfinite(rhs).all():
         raise ValueError("finite heat input required")
+    M = None
+    if capacity_J_m3K is not None:
+        capacity = np.asarray(capacity_J_m3K, float)
+        if capacity.shape != k.shape or not np.isfinite(capacity).all() or min(capacity) <= 0:
+            raise ValueError("positive material capacities required")
+        M = assemble(dofs, (vol*capacity[mat])[:, None, None]*mass)
+    return K, M, rhs, links, dofs, edges, mass, mixed, weights, input_W
+
+
+def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
+          fluxes=(), baths=(), contacts=(), generation_W_m3=0.,
+          times_s=None, initial_K=None, capacity_J_m3K=None):
+    """Constant loads and conductances. Return temperatures and solid.solve moments."""
+    K, M, rhs, links, dofs, edges, mass, mixed, weights, input_W = _operators(
+        nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
+        fluxes, baths, contacts, generation_W_m3, capacity_J_m3K)
+    size = len(rhs)
     if times_s is None:
         if not baths or initial_K is not None or capacity_J_m3K is not None:
             raise ValueError("steady conduction requires baths and no transient inputs")
@@ -125,13 +140,10 @@ def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
         times = [None, None]
     else:
         times = np.asarray(times_s, float)
-        capacity = np.asarray(capacity_J_m3K, float)
         if (times.ndim != 1 or len(times) < 2 or not np.isfinite(times).all()
-                or min(np.diff(times)) <= 0 or capacity.shape != k.shape
-                or not np.isfinite(capacity).all() or min(capacity) <= 0
+                or min(np.diff(times)) <= 0 or M is None
                 or initial_K is None or not 0 < initial_K < np.inf):
             raise ValueError("increasing times, material capacities and uniform positive initial_K required")
-        M = assemble(dofs, (vol*capacity[mat])[:, None, None]*mass)
         d = np.full(size, initial_K-reference_K)
     history = []
     for start, end in zip(times, times[1:]):
@@ -155,7 +167,7 @@ def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
     covariance = centered @ mixed
     covariance -= covariance.mean(axis=1, keepdims=True)
     return dict(reference_K=reference_K, input_W=input_W, history=history,
-                temperature_K=(reference_K+d[:len(x)]).tolist(), mid_edges=np.array(edges).tolist(),
-                mid_temperature_K=(reference_K+d[len(x):]).tolist(),
+                temperature_K=(reference_K+d[:len(nodes_m)]).tolist(), mid_edges=np.array(edges).tolist(),
+                mid_temperature_K=(reference_K+d[len(nodes_m):]).tolist(),
                 moments=dict(cell_mean_K=means.tolist(), cell_covariance_K=covariance.tolist(),
                              cell_variance_K2=((centered @ mass)*centered).sum(axis=1).tolist()))

@@ -73,9 +73,12 @@ def evaluate(case, patches, *, sources, baths, order=1, **options):
 
 def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fraction,
               barrel=None, sleeve=None, flange=None):
-    """P1 lens in a separate elastic guide, moving rear seat and bath."""
+    """P1 or P2 lens in a separate elastic guide, moving rear seat and bath."""
     from . import solve
 
+    thermal = dict(thermal)
+    if thermal.pop("order", 1) != case["order"]:
+        raise ValueError("use a heated P1 lens or set both orders to 2")
     if set(thermal) != {"reference_K", "conductivity_W_mK", "sources", "times_s",
                         "initial_K", "capacity_J_m3K"}:
         raise ValueError("provide transient lens properties and sources, with bath on contact only")
@@ -89,6 +92,7 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
     heat = dict(thermal)
     sources = heat.pop("sources")
     power = np.zeros(len(x))
+    fluxes = []
     for spec in sources.values():
         if (set(spec) != {"patch", "power_W", "source"} or spec["patch"] not in surfaces
                 or not 0 <= spec["power_W"] < np.inf or not isinstance(spec["source"], str)
@@ -97,6 +101,7 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         ids = surfaces[spec["patch"]]
         a, b, c = x[ids].transpose(1, 0, 2)
         area = np.linalg.norm(np.cross(b-a,c-a),axis=1)/2
+        fluxes.append(dict(faces=ids.tolist(), inward_W_m2=float(spec["power_W"]/area.sum())))
         np.add.at(power, ids.ravel(), np.repeat(area*spec["power_W"]/(3*area.sum()), 3))
     if np.isscalar(heat["initial_K"]):
         heat["initial_K"] = [heat["initial_K"]]*len(x)
@@ -124,6 +129,11 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         for step in params["steps"]:
             step["support_m"].append([0., 0., 0.])
             step["rotation_rad"].append([0., 0., 0.])
+    if case["order"] == 2:
+        heat.pop("fixed_K")
+        heat.pop("nodal_power_W")
+        heat["fluxes"] = fluxes
+        params["relaxation"] = 1.
     resolved = dict(kind="surface_contact", **params, metadata=dict(sources=sources))
     return resolved, solve(resolved)
 

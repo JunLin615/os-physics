@@ -1,0 +1,113 @@
+"""Consistent P2 operators for moving, matched or rigid thermal supports."""
+from itertools import combinations
+
+import numpy as np
+from scipy.sparse import coo_matrix, diags
+from scipy.sparse.linalg import spsolve
+
+from . import quadratic_heat, solid
+from ._stops import _integration
+
+
+def interfaces(x, cells, edges, patches, frame):
+    from .surface_contact import _interfaces
+    # Reuse exterior, orientation, partner and material checks at the vertices.
+    plain = [{k:v for k,v in p.items() if k != "interior_level"} for p in patches]
+    if any(p.get("nonmatching") for p in plain):
+        raise ValueError("P2 requires matched or rigid contact")
+    _, areas, normals, params, baths, *_ = _interfaces(x, cells, plain, True, frame)
+    mids = {e:i for i,e in enumerate(edges,len(x))}
+    pos, weights, vertex, index = [], [], [], []
+    entries = [([],[],[]), ([],[],[])]
+    start = 0
+    for i,p in enumerate(patches):
+        depth = p.get("interior_level", 0)
+        if type(depth) is not int or not 0 <= depth <= 5:
+            raise ValueError("P2 interior_level must be an integer in [0,5]")
+        for j,face in enumerate(p["faces"]):
+            for l,w in _integration(depth):
+                shape = [*(l*(2*l-1)), *(4*a*b for a,b in combinations(l,2))]
+                for name,(rows,cols,data) in zip(("faces","other"),entries):
+                    if p.get(name) is not None:
+                        ids = p[name][j]
+                        rows.extend([len(pos)]*6)
+                        cols.extend(ids)
+                        cols.extend(mids[tuple(sorted(e))] for e in combinations(ids,2))
+                        data.extend(shape)
+                pos.append(l @ x[face])
+                index.append(i)
+                vertex.append(start)
+                weights.append(w*3*areas[start])
+            start += 3
+    a,b = [coo_matrix((data,(rows,cols)), shape=(len(pos),len(x)+len(edges))).tocsr()
+           for rows,cols,data in entries]
+    return (np.array(index), np.array(weights), normals[vertex], params[:,vertex], baths[vertex],
+            a-b, np.array(pos), {}, a, b)
+
+
+def expansion(structure, records, size):
+    # B is affine. Integrate its vertex values against <lambda_i N_j>.
+    _, mixed = quadratic_heat._moments(4)
+    x = np.asarray(structure["nodes_m"])
+    strains = np.array([structure["alpha_laws"][i][0] for i in structure["material_ids"]])
+    blocks = []
+    for (_,_,D,_,V), e, cell in zip(records, strains, structure["tetrahedra"]):
+        vertices = x[cell]
+        inv = np.linalg.inv(vertices[1:]-vertices[0]).T
+        grad = np.vstack((-inv.sum(axis=0),inv))
+        B = solid._quadratic_B(grad, np.eye(4))
+        blocks.append(V*(B.transpose(0,2,1) @ (D @ e)).T @ mixed.T)
+    rows = np.array([r[0] for r in records])
+    cols = rows[:,::3]//3
+    operator = coo_matrix((np.ravel(blocks), (np.repeat(rows,10), np.tile(cols,(1,30)).ravel())),
+                          shape=(size,size//3)).tocsr()
+
+    def update(delta):
+        mean = delta[cols] @ mixed.sum(axis=1)
+        return operator @ delta, mean[:,None]*strains
+    return update
+
+
+def thermal(structure, x, *, conductivity_W_mK, capacity_J_m3K, reference_K, initial_K,
+            times_s, fluxes=(), baths=(), generation_W_m3=0.):
+    walls = [dict(faces=b["faces"], bath_K=b["temperature_K"], h_W_m2K=b["conductance_W_m2K"])
+             for b in baths]
+    K,M,rhs,links,_,edges,_,_,weights,input_W = quadratic_heat._operators(
+        x, structure["tetrahedra"], structure["material_ids"], conductivity_W_mK, reference_K,
+        fluxes, walls, (), generation_W_m3, capacity_J_m3K)
+    initial = np.broadcast_to(np.asarray(initial_K, float),(len(x),))
+    if M is None or not np.isfinite(initial).all() or min(initial) <= 0:
+        raise ValueError("P2 needs positive capacity and positive initial_K")
+    initial = np.r_[initial, initial[np.asarray(edges)].mean(axis=1)]
+
+    def balance(G, baths, conductance, extra, previous, dt, **unused):
+        A = M/dt
+        H = K + A + G.T @ diags(conductance) @ G
+        # For a paired face the reference cancels in the temperature jump.
+        ambient = np.where(baths > 0, baths-reference_K, 0.)
+        load = rhs + extra + A @ (previous-reference_K) + G.T @ (conductance*ambient)
+        d = spsolve(H, load)
+        t = reference_K+d
+        if not np.isfinite(t).all() or min(t) <= 0:
+            raise ValueError("unresolved or nonpositive P2 temperatures")
+        flow = conductance*(G @ d-ambient)
+        losses = [float(g @ (d[f] @ weights-b)) for f,b,g in links]
+        rejected = float(sum(losses)+flow[baths>0].sum())
+        stored = float((A @ (d-(previous-reference_K))).sum())
+        power = float(input_W+extra.sum())
+        net = stored+rejected-power
+        return t, dict(input_W=power, temperature_K=t[:len(x)].tolist(),
+                       mid_temperature_K=t[len(x):].tolist(), bath_out_W=losses,
+                       heat_out_W=flow.tolist(), balance_W=net, residual_W=float(max(abs(H @ d-load))),
+                       input_J=dt*power, stored_J=dt*stored, rejected_J=dt*rejected, imbalance_J=-dt*net)
+    return balance, initial, np.asarray(M.sum(axis=1)).ravel()
+
+
+def resultants(count, index, positions, area, nodal, pressure):
+    rows = []
+    for i in range(count):
+        s = index == i
+        rows.append(dict(area_m2=float(area[s].sum()), closed_m2=float(area[s & (pressure>0)].sum()),
+                         force_N=nodal[s].sum(axis=0).tolist(),
+                         moment_Nm=np.cross(positions[s],nodal[s]).sum(axis=0).tolist()))
+    return rows
