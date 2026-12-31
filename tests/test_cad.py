@@ -13,6 +13,26 @@ except (ImportError, OSError):
 
 
 class Binding(unittest.TestCase):
+    def test_swept_shadow(self):
+        # Unit screen uncovers 0..t of a unit receiver. Both also translate
+        # by t in x so the visible strip in space is [t, 2t].
+        x = np.array([[a, b, c] for c in range(2) for b in range(2) for a in range(2)])
+        end = x.copy()
+        end[:, 0] += 1+x[:, 2]
+        faces = [[0, 1, 3], [0, 3, 2]]
+        options = dict(faces=faces, lower_m=[-1]*3, upper_m=[4]*3, ray_direction=[0, 0, -1],
+                       opaque_faces=faces+[[4, 5, 7], [4, 7, 6]])
+        row = cad.swept_window(x, end, sweep_intervals=1, **options)
+        self.assertAlmostEqual(row["projected_area_m2"], .5)
+        np.testing.assert_allclose(row["projected_centroid_m"], [1, .5, 0])
+        q = np.array(row["nodal_projected_area_m2"])
+        np.testing.assert_allclose(q @ x, [1/6, .25, 0])
+        self.assertEqual(sum(q[4:]), 0)
+        hidden = cad.swept_window(x, x, sweep_intervals=1, **options)
+        self.assertIsNone(hidden["projected_centroid_m"])
+        with self.assertRaisesRegex(ValueError, "sweep_intervals"):
+            cad.swept_window(x, end, sweep_intervals=0, **options)
+
     def test_ambiguous_or_reused(self):
         face = dict(type="Plane", center_mm=[0]*3, bounds_mm=[0]*6, area_mm2=2.)
         with self.assertRaisesRegex(ValueError, "review"):
@@ -170,7 +190,8 @@ class Step(unittest.TestCase):
             return dict(face=[body,"top"], lower_m=[-.01]*3, upper_m=[.01]*3,
                         ray_direction=[0,0,-1], irradiance_W_m2=62500)
         job["stages"][0]["windows"] = dict(clear=lamp("b"), hidden=lamp("a"))
-        job["stages"][1].update(windows=dict(edge=dict(lamp("b"), upper_m=[.004,.01,.01])),
+        job["stages"][1].update(windows=dict(edge=dict(lamp("b"), upper_m=[.004,.01,.01]),
+                                             swept=dict(lamp("b"), upper_m=[.004,.01,.01], sweep_intervals=1)),
                                 moves=[dict(face=["b","top"], translation_m=[1e-5,0,0])])
         lit = cad.assemble(**job)
         first = lit["result"]["history"][0]
@@ -179,6 +200,9 @@ class Step(unittest.TestCase):
         self.assertAlmostEqual(first["input_J"], .2)
         self.assertAlmostEqual(first["imbalance_J"], 0.)
         self.assertAlmostEqual(lit["result"]["history"][1]["windows"]["edge"]["power_W"], .9975)
+        second = lit["result"]["history"][1]
+        self.assertAlmostEqual(second["windows"]["swept"]["power_W"], .99875)
+        self.assertAlmostEqual(second["stored_J"], .1*(.9975+.99875))
         self.assertEqual(solve(lit["case"]), lit["result"])
         groups = dict(joint=dict(instance="cap", face=3))
         options = dict(observation_id="hot", tolerance_m=1e-9, max_angle_deg=10)

@@ -162,7 +162,7 @@ def _assemble(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(
                 raise ValueError("provide named windows and thermal inputs")
             result["windows"] = {}
             for name, window in windows.items():
-                if set(window) != {"face", "ray_direction", "lower_m", "upper_m", "irradiance_W_m2"}:
+                if set(window)-{"sweep_intervals"} != {"face", "ray_direction", "lower_m", "upper_m", "irradiance_W_m2"}:
                     raise ValueError("give face, ray_direction, lower_m, upper_m and irradiance_W_m2")
                 spec = dict(window)
                 face = tuple(spec.pop("face"))
