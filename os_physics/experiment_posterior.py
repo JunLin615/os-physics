@@ -279,7 +279,17 @@ def predict(*, experiments, scenarios, observations, targets, noise_rad2, source
         kwargs = dict(experiments=reports,observations=observations,targets=targets,
                       noise_rad2=noise_rad2,source=source)
         result = predict(**kwargs,scenarios=scenarios,paths=paths)
-        if not replay or set(replay)-{"mesh","time"}:
+        if "crossed" in replay:
+            if set(replay)!={"mesh","time","crossed"}:
+                raise ValueError("provide mesh, time and crossed replay together")
+            names = set(replay["crossed"]["levels"])
+            if any(set(spec["levels"])!=names for spec in replay.values()):
+                raise ValueError("cross the same experiments")
+            for name in names:
+                levels = {spec["levels"][name] for spec in replay.values()}
+                if len(levels)!=3 or any(row["choices"][name][0] in levels for row in scenarios):
+                    raise ValueError("use distinct crossed levels")
+        elif not replay or set(replay)-{"mesh","time"}:
             raise ValueError("select mesh or time replay")
         result["replay"] = {}
         for label,spec in replay.items():
@@ -303,6 +313,21 @@ def predict(*, experiments, scenarios, observations, targets, noise_rad2, source
                                                        result["target_mean_rad"]).tolist()
             updated["levels"] = changes
             result["replay"][label] = updated
+        if "crossed" in replay:
+            mesh,time,both = (result["replay"][k] for k in ("mesh","time","crossed"))
+            def contrasts(base,m,t,b):
+                dm = np.subtract(m,base)
+                dt = np.subtract(t,base)
+                return dict(mesh_at_base=dm.tolist(),time_at_base=dt.tolist(),
+                            mesh_at_fine_time=np.subtract(b,t).tolist(),
+                            time_at_fine_mesh=np.subtract(b,m).tolist(),
+                            interaction=(np.subtract(b,m)-dt).tolist())
+            corners = [result,mesh,time,both]
+            result["contrasts"] = dict(
+                mean_rad=contrasts(*(r["target_mean_rad"] for r in corners)),
+                covariance_rad2=contrasts(*(r["target_covariance_rad2"] for r in corners)),
+                probabilities={key:contrasts(*(r["probabilities"][key] for r in corners))
+                               for key in result["probabilities"]})
         return result
     if not isinstance(source,str) or not source.strip() or not observations or not targets or not experiments:
         raise ValueError("identify experiments, observations, targets and source")

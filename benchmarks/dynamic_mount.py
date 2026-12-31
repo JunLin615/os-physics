@@ -29,13 +29,15 @@ def build(root, subdivisions=1, refinements=0):
     return spec
 
 
-def study(root):
+def study(root, *, crossed=False):
     root = Path(root)
     root.mkdir()
     spec = build(root/"coarse")
     spec["levels"] = dict(coarse=spec.pop("draws"),
                           mesh=build(root/"mesh",refinements=1)["draws"],
                           time=build(root/"time",subdivisions=2,refinements=1)["draws"])
+    if crossed:
+        spec["levels"]["clock"] = build(root/"clock",subdivisions=2)["draws"]
     (root/"study.json").write_text(json.dumps(spec))
     return spec
 
@@ -44,5 +46,9 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root")
     parser.add_argument("--levels",action="store_true")
+    parser.add_argument("--crossed",action="store_true")
     args = parser.parse_args()
-    (study if args.levels else build)(args.root)
+    if args.crossed:
+        study(args.root,crossed=True)
+    else:
+        (study if args.levels else build)(args.root)
