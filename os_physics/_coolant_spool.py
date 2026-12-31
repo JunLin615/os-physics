@@ -144,8 +144,15 @@ class Carrier:
                     for side in (1, -1):
                         events.append(wall(i, side))
                         stops.append((i, side))
+            # A rebound starts exactly on a wall. If the first trial step
+            # already comes back to it, an event search can instead find t0.
+            # Resolve a part of the outgoing flight before searching again.
+            acceleration = hydraulic(state)[2]/self.mass
+            departing = [abs(state[2,i]/acceleration[i]) for i in self.valves
+                         if state[1,i] in (0., self.travel[i]) and state[2,i]*acceleration[i] < 0]
+            first = min(self.limit, duration-clock, .25*min(departing)) if departing else None
             sol = solve_ivp(rhs, (clock, duration), state.ravel(), events=events, dense_output=True,
-                            method="DOP853", rtol=1e-10, atol=1e-16, max_step=self.limit)
+                            method="DOP853", first_step=first, rtol=1e-10, atol=1e-16, max_step=self.limit)
             if not sol.success or sol.t[-1] <= clock:
                 raise ValueError("unresolved spool clock, check capture speed and step")
             cuts = {sol.t[-1]}
