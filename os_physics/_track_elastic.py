@@ -11,13 +11,15 @@ from .stage_stack import _numbers, _spec
 
 class TrackElastic:
     def __init__(self, spec, shape, h):
-        _spec(spec, {"E_Pa", "nu", "alpha_per_K", "normal_N", "shoe_N_m"}, set(),
+        _spec(spec, {"E_Pa", "nu", "alpha_per_K", "normal_N", "shoe_N_m"}, {"approach_m"},
               "track elastic")
         E, nu, alpha, self.load, self.spring = _numbers(
             [spec[k] for k in ("E_Pa","nu","alpha_per_K","normal_N","shoe_N_m")],
             (5,), "elastic properties")
         if min(self.load, self.spring) <= 0:
             raise ValueError("give positive normal_N and shoe_N_m")
+        self.approach = (float(_numbers(spec["approach_m"], (), "approach_m"))
+                         if "approach_m" in spec else None)
         D = solid._constitutive(E, nu, None)
         self.shape = shape[:2]
         self.area = h[0]*h[1]
@@ -56,7 +58,7 @@ class TrackElastic:
             self.compliance[j] = H @ u
             self.thermal[j] = u[dof] @ r
 
-    def solve(self, temperature_rise, footprint):
+    def solve(self, temperature_rise, footprint, approach_m=None):
         warp = self.thermal @ temperature_rise.ravel()
         spring = self.spring * footprint.ravel()
         # f = spring * positive(approach - warp - compliance @ f).
@@ -66,24 +68,38 @@ class TrackElastic:
         active = spring > 0
         for _ in range(2*len(root)+10):
             a = root[active]
-            response, offset = np.linalg.solve(A[np.ix_(active, active)],
-                                               np.column_stack((a, a*warp[active]))).T
-            approach = (self.load+a @ offset)/(a @ response)
+            block = A[np.ix_(active, active)]
             force = np.zeros_like(root)
-            force[active] = a*(response*approach-offset)
+            if approach_m is None:
+                response, offset = np.linalg.solve(block, np.column_stack((a, a*warp[active]))).T
+                approach = (self.load+a @ offset)/(a @ response)
+                force[active] = a*(response*approach-offset)
+            else:
+                approach = approach_m
+                if len(a):
+                    force[active] = a*np.linalg.solve(block, a*(approach-warp)[active])
             surface = warp + self.compliance @ force
             update = (spring > 0) & (surface < approach)
             if np.array_equal(update, active):
                 force = np.maximum(force, 0.)
-                if abs(force.sum()-self.load) > 1e-9*self.load:
+                if approach_m is None and abs(force.sum()-self.load) > 1e-9*self.load:
                     break
                 def grid(v):
                     return v.reshape(self.shape).tolist()
+                if approach_m is not None:
+                    residual = force-spring*np.maximum(approach-surface, 0.)
+                    result = dict(free_warp_m=grid(warp), loaded_z_m=grid(surface),
+                                  approach_m=grid(approach), pressure_Pa=grid(force/self.area),
+                                  normal_N=float(force.sum()), residual_N=float(abs(residual).sum()),
+                                  margin_m=float(np.max((approach-warp)[spring > 0])),
+                                  elastic_J=float(.5*force @ (approach-warp)))
+                    weights = (force/force.sum()).reshape(self.shape) if force.any() else footprint
+                    return weights, result
                 result = dict(free_warp_m=grid(warp), loaded_z_m=grid(surface),
                               approach_m=float(approach), pressure_Pa=grid(force/self.area),
                               normal_N=float(force.sum()), residual_N=float(force.sum()-self.load))
                 return (force/force.sum()).reshape(self.shape), result
-            if not update.any():
+            if approach_m is None and not update.any():
                 break
             active = update
         raise ValueError("track pressure unresolved, check load, compliance and mesh")

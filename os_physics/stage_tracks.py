@@ -58,7 +58,40 @@ class Track:
         # Signed slip offsets (2), net heat to stage (1), then cell energies.
         self.width = 3 + int(np.prod(self.shape))
 
-    def contact(self, state):
+    def bind(self, stage, point, directions, centres, travel_axis):
+        # Track +z is the direction into the parent. Local xy follows the
+        # declared material slip axes; complete a single line by a 90° turn.
+        if travel_axis[2] or directions[:, 2].any():
+            raise ValueError("coupled track requires horizontal travel and brakes")
+        self.stage, self.point, self.centres, self.axis = stage, point, centres, travel_axis
+        plane = directions[:, :2]
+        axes = self.axes
+        if len(plane) == 1:
+            def complete(a):
+                x, y = a[0]
+                return np.array([[x, y], [-y, x]])
+            axes, plane = complete(axes), complete(plane)
+        self.rotation = axes.T @ plane
+        self.cells = np.array(np.meshgrid(*[(e[1:]+e[:-1])/2 for e in self.edges],
+                                           indexing="ij")).reshape(2,-1).T
+
+    def port(self, state, x, q, dq):
+        from .stage_stack import _point
+        i = self.stage
+        offsets = (self.cells-self.start-state[:2]) @ self.rotation
+        points = self.point + np.column_stack((offsets, np.zeros(len(offsets))))
+        J = np.array([_point(self.centres, i, p)[2] for p in points])
+        if i:
+            J -= np.array([_point(self.centres, i-1, p+x[i]*self.axis)[2] for p in points])
+        data = self.contact(state, self.elastic.approach + J @ q)
+        face = data[-1]["elastic"]
+        loads = self.elastic.area*np.asarray(face["pressure_Pa"]).ravel()
+        force = -J.T @ loads
+        face.update(generalized_N_Nm=force.reshape(-1, 6).tolist(),
+                    work_W=float(force @ dq))
+        return data, force
+
+    def contact(self, state, approach=None):
         centre = self.start + state[:2]
         fractions = []
         for z, edges, sigma in zip(centre, self.edges, self.sigma):
@@ -75,15 +108,15 @@ class Track:
             raise ValueError("invalid brake track temperature")
         extra = {}
         if self.elastic is not None:
-            weights, extra["elastic"] = self.elastic.solve(T-self.initial, weights)
+            weights, extra["elastic"] = self.elastic.solve(T-self.initial, weights, approach)
         surface = float(np.sum(weights*T[:, :, 0]))
         factor = float(_law(self.factor, surface))
         if factor <= 0:
             raise ValueError("require positive track friction_factor")
         return T, weights, surface, factor, centre, float(covered), extra
 
-    def rates(self, state, stage_K, info, report=False):
-        T, weights, surface, factor, centre, covered, extra = self.contact(state)
+    def rates(self, state, stage_K, info, report=False, data=None):
+        T, weights, surface, factor, centre, covered, extra = self.contact(state) if data is None else data
         if isinstance(self.k, dict):
             if T.min() < self.k["K"][0] or T.max() > self.k["K"][-1]:
                 raise ValueError("track temperature beyond conductivity table")

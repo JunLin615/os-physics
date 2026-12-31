@@ -975,3 +975,49 @@ normal_N。总刚度 shoe_N_m 按归一高斯覆盖分给正面格，各弹簧�
 法向载荷独立指定，调用方核对制动力上限。通过温度和摩擦反馈台体，
 法向功、轨道惯性、切向变形及靴座反力矩未计入台体平衡。凝聚矩阵
 存储量随前表面格数乘总格数增长，适用小网格。
+
+### Couple the shoe to the moving stage / 浮靴与台体耦合
+
+```sh
+os-physics --example stage_track > track.json
+python - <<'PY'
+import json
+job = json.load(open("track.json"))
+plate = job["motion"]["thermal"]["brake_tracks"]["plate"]
+plate["elastic"] = dict(E_Pa=2e11, nu=.25, alpha_per_K=1e-4,
+                        normal_N=.002, shoe_N_m=1e6, approach_m=5.02e-7)
+json.dump(job, open("press.json","w"))
+PY
+os-physics press.json --fields motion/samples/2/brake_tracks/plate/elastic,motion/imbalance_J
+```
+
+Optional signed approach_m is the initial interference at zero pose. +z pushes
+into the parent track. For each cell add child minus parent z motion at the
+current arm to this approach, solve the unilateral springs with Q1 compliance
+and thermal warp, then apply the transpose of that motion map to the negative
+cell loads. generalized_N_Nm contains world forces and moments about each
+stage centre, in stage order. normal_N in the input now calibrates the brake
+ratings. Both ratings scale by actual/reference load and friction_factor.
+Use horizontal travel and brake directions without a second pad normal link.
+A single line assumes no transverse footprint travel and completes local axes by
+a positive quarter turn. At separation the thermal probe uses Gaussian weights.
+
+work_W and work_J measure power and work **on the stages** at perturbation
+velocities. normal_work_J sums the ports, counted once in imbalance_J.
+The shoe and clamped track are outside this mechanical balance. Their
+instantaneous elastic_J includes springs and pressure compliance only.
+Migration and free thermal warp can change that storage independently of
+port work. No normal dissipation or normal heat is assumed. Refine the
+footprint and time step to resolve opening and lever changes.
+
+可选 approach_m 为零位姿时有符号压入量，+z 指向母台轨道。每格按当前
+力臂叠加子台相对母台的 z 位移，用单向弹簧、Q1 柔度和热翘曲求压力，
+按同一映射转置回传反力。generalized_N_Nm 依次列世界系各台力及绕质心
+力矩。输入 normal_N 改为额定参考，静动摩擦限值均乘实际载荷比和
+friction_factor。限水平运动及水平制动方向，不能叠加垫块法向关联。
+单轴假设横向足迹不动，正转九十度补全平面轴。脱离时按高斯权读温。
+
+work_W 和 work_J 按台体扰动速度计入台体，合计 normal_work_J 在
+imbalance_J 中计一次。浮靴和固支轨道在此机械账之外，elastic_J 只计
+当下弹簧和压力柔度储能，足迹迁移与热翘曲也会改变储能。无法向耗散与
+产热。需细化网格和时间步检查开离及力臂变化。
