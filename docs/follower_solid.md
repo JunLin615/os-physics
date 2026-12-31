@@ -399,3 +399,49 @@ Synthetic check / 合成核对。半幅切补各 0.5 mL，补入 1 J。24 µJ �
 绕 z 力矩 0.015 对 0.0129167 N·m。The half-width cut adds 1 J and retains
 12 µJ of sliding history and 12 pL of wear. New shear differs from the uniform
 half-area reference because contact is still sampled once per region (#2682).
+
+### Move a material interface / 移动材料内界面
+
+Use `partition_edit.solve` or `python -m os_physics.partition_edit edit.json` for
+a conforming P1 solid in fixed material coordinates. Meshes carry `frame`, `nodes_m`,
+`tetrahedra`, exterior `faces` (possibly empty) and parallel `cell_bodies`,
+`cell_regions` (material IDs). A shared node stores one independent trace per
+(body, material). Supply sorted global node IDs for each trace. Only the
+intersection of identical pairs survives. This treats an advancing interface
+as replacement with prescribed fill, without advection or latent heat.
+
+`partition_edit.solve` 或 `python -m os_physics.partition_edit edit.json` 在固定材料坐标
+切补共形 P1 网格。逐单元给出所属体和材料，外表标签可空。同一节点每个体和材料组合
+各有一套独立场，按全局节点号升序。界面推进按换材处理，显式填充，不含对流或潜热。
+
+```python
+from os_physics import partition_edit
+import json
+
+def bar(h):
+    return dict(frame="bench", faces={}, nodes_m=[[0,0,0],[1,0,0],[0,1,0],[0,0,h],[0,0,1]],
+                tetrahedra=[[0,1,2,3],[3,1,2,4]], cell_bodies=["bar"]*2, cell_regions=["A","B"])
+
+job = dict(reference=bar(.5), rebuilt=bar(.75), reference_K=300, capacity_J_m3K=dict(A=24,B=48),
+    fields=dict(bar=dict(
+        A=dict(nodes=[0,1,2,3], temperature_K=[302]*4, displacement_m=[[.1,0,0]]*4),
+        B=dict(nodes=[1,2,3,4], temperature_K=[306]*4, displacement_m=[[0,.2,0]]*4))),
+    fill=dict(bar=dict(A=dict(temperature_K=303, displacement_m=[.1,0,0]),
+                       B=dict(temperature_K=301, displacement_m=[0,0,0]))),
+    points=dict(gauge=dict(body="bar", material="B", point_m=[0,0,.625])))
+with open("edit.json","w") as f:
+    json.dump(job, f)
+result = partition_edit.solve(**job)
+print(result["totals"], result["lineage"])
+```
+
+In this synthetic simplex 1/24 m³ changes from B to A. 28 J − 12 J + 3 J =
+19 J. Pass `fields` into the next edit. The mechanical initial guess uses
+consistent projection, with no enforcement of bonding or re-equilibration.
+Lumped temperature transfer preserves energy but can change retained readings
+(#2689). Probe barycentric tolerance is 1e−10. A removed point has no after
+value. A later addition at the same location begins a new history.
+
+合成单纯形内 1/24 m³ 从 B 换为 A。热量 28 − 12 + 3 = 19 J。可把 `fields` 交给下一次改形。
+位移一致投影仅作初猜，未施加粘结或重求平衡。温度集总投影守热量，保留点可能跳变
+(#2689)。测点重心坐标容差 1e−10。切除点无后值，同处新增材料另起历程。

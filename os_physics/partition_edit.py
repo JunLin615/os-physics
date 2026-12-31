@@ -1,0 +1,122 @@
+"""Transfer independent material traces when an internal boundary moves."""
+import argparse
+import json
+
+import numpy as np
+
+from . import cad_reshape, rebuild_p1
+from ._remap import _cells
+from .overlap import _array
+
+
+def _split(mesh, capacity):
+    rebuild_p1._geometry(mesh, capacity)
+    groups = {}
+    for i, key in enumerate(zip(mesh["cell_bodies"], mesh["cell_regions"], strict=True)):
+        if not all(isinstance(k, str) and k.strip() for k in key):
+            raise ValueError("name each body and material")
+        groups.setdefault(key, []).append(i)
+    result = {}
+    for (body, material), ids in groups.items():
+        nodes, indices = np.unique(np.array(mesh["tetrahedra"])[ids], return_inverse=True)
+        result[body, material] = dict(
+            frame=mesh["frame"], nodes_m=np.array(mesh["nodes_m"], float)[nodes].tolist(),
+            tetrahedra=indices.reshape(-1, 4).tolist(), cell_bodies=[body]*len(ids),
+            cell_regions=[material]*len(ids), regions={body:material}, faces={},
+            step_sha256=mesh.get("step_sha256"), nodes=nodes.tolist(), cells=ids)
+    return result
+
+
+def _flatten(table, parts):
+    flat = {(k,m):v for k, group in table.items() for m,v in group.items()}
+    if flat.keys() != parts.keys() or any(not g for g in table.values()):
+        raise ValueError("match all body and material names")
+    return flat
+
+
+def _sample(point, mesh, state):
+    cells, corners, _ = _cells(mesh)
+    for i, tet in enumerate(corners):
+        tail = np.linalg.solve((tet[1:]-tet[0]).T, point-tet[0])
+        shape = np.r_[1-tail.sum(), tail]
+        if shape.min() >= -1e-10:
+            return dict(cell=mesh["cells"][i], shape=shape.tolist(),
+                        temperature_K=float(shape @ np.asarray(state["temperature_K"])[cells[i]]),
+                        displacement_m=(shape @ np.asarray(state["displacement_m"])[cells[i]]).tolist())
+    return None
+
+
+def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
+          points=None, coverage_rtol=1e-8):
+    """Cut and add in fixed material coordinates. Preserve two traces on shared nodes."""
+    frame = reference["frame"]
+    if (frame != rebuilt["frame"] or not isinstance(frame,str) or not frame.strip()
+            or not 0 < reference_K < np.inf or not 0 <= coverage_rtol < 1):
+        raise ValueError("check frame, datum and tolerance")
+    old, new = (_split(m, capacity_J_m3K) for m in (reference, rebuilt))
+    previous, added = _flatten(fields, old), _flatten(fill, new)
+    reports, output, lineage = {}, {}, {}
+    for key in sorted(old.keys() | new.keys()):
+        body, material = key
+        cap = capacity_J_m3K[material]
+        if not 0 < cap < np.inf:
+            raise ValueError("require positive volumetric capacity")
+        if key in old:
+            a = old[key]
+            n = len(a["nodes"])
+            src = previous[key]
+            t = _array(src["temperature_K"], (n,), "temperature_K")
+            u = _array(src["displacement_m"], (n,3), "displacement_m")
+            if src["nodes"] != a["nodes"] or t.min() <= 0:
+                raise ValueError("check source node IDs and temperatures")
+        if key in new:
+            b = new[key]
+            temp = added[key]["temperature_K"]
+            shift = _array(added[key]["displacement_m"], (3,), "fill displacement")
+            if not 0 < temp < np.inf:
+                raise ValueError("require positive fill temperature")
+        if key in old and key in new:
+            row = cad_reshape.reshape(a,b, temperature_K=t, displacement_m=u,
+                capacity_J_m3K=capacity_J_m3K, reference_K=reference_K,
+                added_K={body:temp}, added_displacement_m={body:shift}, coverage_rtol=coverage_rtol)
+            dest = dict(nodes=b["nodes"], temperature_K=row.pop("initial_K"),
+                        displacement_m=row.pop("displacement_m"))
+        elif key in old:
+            cells, _, volumes = _cells(a)
+            energy = float(cap*(volumes @ (t[cells]-reference_K).mean(axis=1)))
+            row = dict(before_J=energy, removed_J=energy, retained_J=0., added_J=0.,
+                       after_J=0., imbalance_J=0., removed_m3=float(volumes.sum()),
+                       retained_m3=0., added_m3=0.)
+        else:
+            volume = float(_cells(b)[2].sum())
+            energy = cap*volume*(temp-reference_K)
+            row = dict(before_J=0., removed_J=0., retained_J=0., added_J=energy,
+                       after_J=energy, imbalance_J=0., removed_m3=0.,
+                       retained_m3=0., added_m3=volume)
+            dest = dict(nodes=b["nodes"], temperature_K=[temp]*len(b["nodes"]),
+                        displacement_m=[shift.tolist() for _ in b["nodes"]])
+        if key in new:
+            output.setdefault(body, {})[material] = dest
+        row.update(source_cells=old.get(key, {}).get("cells", []),
+                   target_cells=new.get(key, {}).get("cells", []))
+        reports.setdefault(body, {})[material] = row
+
+    for name, site in (points or {}).items():
+        key = body, material = site["body"], site["material"]
+        point = _array(site["point_m"], (3,), "point_m")
+        before = _sample(point, old[key], previous[key]) if key in old else None
+        after = _sample(point, new[key], output[body][material]) if key in new else None
+        status = (("retained" if after else "removed") if before else
+                  ("added" if after else "missing"))
+        lineage[name] = dict(site, status=status, before=before, after=after)
+    return dict(frame=frame, reference_K=reference_K, fields=output, lineage=lineage,
+                materials=reports, step_sha256=[m.get("step_sha256") for m in (reference,rebuilt)],
+                totals={k:sum(row[k] for group in reports.values() for row in group.values())
+                        for k in ("before_J","removed_J","retained_J","added_J","after_J",
+                                  "imbalance_J","removed_m3","retained_m3","added_m3")})
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("job", type=argparse.FileType("r", encoding="utf-8"))
+    print(json.dumps(solve(**json.load(parser.parse_args().job)), allow_nan=False))
