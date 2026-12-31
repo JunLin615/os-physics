@@ -235,7 +235,7 @@ def compile_case(*, observations=None, vibration=None, retrace=None, instrument=
 
 def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None,
           beams=None, vibration=None, retrace=None, gravity_m_s2=None, baths=(), relaxation=None,
-          joints=(), instrument=None, contact_state=None, cavities=()):
+          joints=(), instrument=None, contact_state=None, cavities=(), pulse_export=None):
     """Solve the named assembly and evaluate requested downstream analyses."""
     case, surfaces, restraints, background = _assemble(
         frame, bodies, materials, pairs, thermal, stages, ties, beams, gravity_m_s2,
@@ -254,7 +254,25 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
         from . import _retrace
         result, tracking = _retrace.solve(case, surfaces, background, **retrace)
         case["metadata"]["retrace"] = dict(settings=retrace, **tracking)
-    return _report(case, result, surfaces, restraints, observations, vibration)
+    output = _report(case, result, surfaces, restraints, observations, vibration)
+    if pulse_export is not None:
+        output["pulse"] = _export_pulse(output, surfaces, observations, **pulse_export)
+    return output
+
+
+def _export_pulse(mount, surfaces, observations, *, stage, segments, materials=None):
+    from .solid_pulse import from_mount
+    pulse = from_mount(mount, stage)
+    names = mount["case"]["metadata"]["material_names"]
+    for name, updates in (materials or {}).items():
+        if name not in names or set(updates)-{"E_Pa","viscous_s"}:
+            raise ValueError("supply dynamic E_Pa or viscous_s for named materials")
+        pulse["structure"]["materials"][names.index(name)].update(updates)
+    if observations:
+        labels = sorted({tuple(label) for spec in observations.values() for label in spec.values()})
+        pulse["readout"] = dict(observations=observations,
+                                surfaces=[[list(label),surfaces[label]] for label in labels])
+    return dict(pulse,segments=segments)
 
 
 def _report(case, result, surfaces, restraints, observations, vibration, *, fitted=None):

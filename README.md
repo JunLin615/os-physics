@@ -2369,3 +2369,36 @@ counts successful archived calls including result normalization.
 仅指该部分。内存含模型、求解器、页缓存和常数段数据，磁盘随时长增长。
 时间软限在段间检查，实耗含校验及推进，不含初次导入。累计求解时间仅含
 已存调用及结果规范化。
+
+### Read a heated mount on a moving base / 热态装配惯性读数
+
+```sh
+os-physics --run-example workflow/hot_readout --fields steps/pulse/fields/invalid_since_s,steps/detector/fields/exposures/0/reading_rad
+os-physics --run-example analysis/return_ports --fields available_W,truncated_W,reflected/unmapped_yx,combined
+```
+
+Export the workflow to edit import_contact.pulse_export. Select a zero-based
+thermal stage, supply segments and optionally replace E_Pa and viscous_s by
+material name. The pulse input carries the [linearized preload](docs/hot_modes.md)
+and named faces. Use steps/mount/fields/pulse with solid_pulse or segment_store.
+Each inertial_observations history begins at the entry state and includes
+preload plus inertial displacement once. Segment endpoints precede the
+next constraint projection. Do not interpolate through displacement jumps.
+Check the full history for changes of contact, friction or tie branch.
+At the first sampled violation invalid_since_s retains the pulse time
+across restarts and the solver withholds optical histories. Run the pulse
+separately for diagnostics if the detector binding consequently fails.
+
+The synthetic 20 µs exposure sees (−5.0124, 8.9674) µrad under a fixed
+passive beam. Each plane misses 20 nJ. Use only for small base rotations,
+sampled branch checks and piecewise linear signal integration. The
+[separate return ports](docs/lens_cavity.md) example routes the same
+hot first reflection to two modes and recombines their complex amplitudes.
+
+导出首例，在 pulse_export 选零基热预载步，给分段及可选的具名材料动态
+模量和黏性秒数。导出的 pulse 可独立续算。惯性面历史含入口和各段末，
+每次叠加一次预载及惯性位移。段末先于下一次约束投影，位移突跳处勿跨越
+插值。采样接触、摩擦或拉杆切换后，记录首次失效时间并跨重启保留，
+停止返回光学面。此时下游绑定会失败，单算脉冲查看诊断。合成固定光束
+20 微秒内读数约 (−5.0124, 8.9674) 微弧度，每面漏光 20 纳焦。
+限小角度和采样信号线性插值。另例将热态入口首反射分到两端口后相干合束。

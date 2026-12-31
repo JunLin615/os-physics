@@ -189,6 +189,7 @@ def solve(
     restart=None,
     harmonic=None,
     preload=None,
+    readout=None,
 ):
     """Advance nonempty segments. Restart with unchanged model and a new drive list."""
     if set(structure) - {"nodes_m", "tetrahedra", "materials", "material_ids", "fixed", "frame"}:
@@ -228,6 +229,12 @@ def solve(
     ]
     model = _model(structure, links, x, T, reference, preload, T0)
     steps = []
+    invalid_s = state.get("invalid_since_s")
+    if readout is not None:
+        if preload is None:
+            raise ValueError("readout needs a tagged preload")
+        initial_face = np.asarray(preload["displacement_m"]) + (u + shift).reshape(x.shape)
+        history = [dict(time_s=time,temperature_K=T.tolist(),structure=dict(displacement_m=initial_face))]
     for segment in segments:
         if set(segment) - {"dt_s", "fixed", "loads_N", "base_m_s2", "angular_rad_s2", "power_W"}:
             raise ValueError("check segment inputs")
@@ -243,7 +250,10 @@ def solve(
         grid = np.ix_(free, free)
         K, M, C, R, H, capacity, fields, dissipation, mass = model
         result = _response(K, M, C, free, harmonic, x, r)
-        before = fields(u, v)["energy_J"]
+        incoming = fields(u, v)
+        before = incoming["energy_J"]
+        if preload is not None and invalid_s is None and not incoming["branch"]["within"]:
+            invalid_s = time
         # Project both state vectors in the consistent mass metric.
         delta = np.zeros((x.size, 2))
         delta[fixed] = -np.column_stack((u[fixed], v[fixed]))
@@ -261,6 +271,7 @@ def solve(
         u, v = u + dt * mid, 2 * mid - v
         shift += dt * speed + 0.5 * dt**2 * base
         speed += dt * base
+        start_s = time
         time += dt
         drive = float(dt * force @ mid)
         loss = dt * dissipation(mid)
@@ -309,6 +320,15 @@ def solve(
                 sampled["energy_J"] - before - switch - drive + loss.sum() - parameter
             ),
         )
+        if preload is not None:
+            if invalid_s is None and not projected["branch"]["within"]:
+                invalid_s = start_s
+            if invalid_s is None and not sampled["branch"]["within"]:
+                invalid_s = time
+            result["invalid_since_s"] = invalid_s
+        if readout is not None:
+            d = np.asarray(preload["displacement_m"]) + (u + shift).reshape(x.shape)
+            history.append(dict(time_s=time,temperature_K=T.tolist(),structure=dict(displacement_m=d)))
         steps.append(result)
     state = dict(
         time_s=time,
@@ -318,6 +338,15 @@ def solve(
         shift_m=shift.reshape(x.shape).tolist(),
         speed_m_s=speed.reshape(x.shape).tolist(),
     )
-    return dict(
-        frame=frame, mass_kg=mass, steps=steps, restart=dict(state=state, sha256=_digest([key, state]))
-    )
+    output = dict(frame=frame, mass_kg=mass, steps=steps)
+    if preload is not None:
+        state["invalid_since_s"] = invalid_s
+        output["invalid_since_s"] = invalid_s
+    if readout is not None and invalid_s is None:
+        from ._tag_pose import observe
+        surfaces = {tuple(label):faces for label, faces in readout["surfaces"]}
+        if len(surfaces) != len(readout["surfaces"]):
+            raise ValueError("duplicate observation surface")
+        output["inertial_observations"] = observe(
+            x, surfaces, dict(frame=frame,history=history), readout["observations"])
+    return dict(output,restart=dict(state=state,sha256=_digest([key,state])))
