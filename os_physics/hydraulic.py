@@ -238,50 +238,82 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
 
     if (not 0 < tolerance_K < np.inf or type(max_iterations) is not int or max_iterations < 1
             or not 0 < relaxation <= 1 or len(laws) != len(branches)
-            or "coolant_streams" in layer["thermal"] or "travel_m" in layer):
-        raise ValueError("give one law per fixed branch, positive iteration controls and no existing streams")
+            or "coolant_streams" in layer["thermal"]):
+        raise ValueError("give one law per branch, positive iteration controls and no existing streams")
     dt = np.diff(layer["thermal"]["times_s"])
     settings = dict(intervals=len(dt),initial_flow_m3_s=initial_flow_m3_s)
     if any(branch.get("inertance_Pa_s2_m3") for branch in branches):
         settings["dt_s"] = dt.tolist()
-    guess = np.empty((len(branches),len(dt)))
-    tables = []
-    for i,(branch, law) in enumerate(zip(branches,laws)):
-        if (set(law)-{"drive_efficiency"} != {"temperature_K","resistance_Pa_s_m3","seed_K"}
+    guess, tables = [], []
+    for branch, law in zip(branches, laws):
+        segmented = "segment_resistance_Pa_s_m3" in law
+        key = "segment_resistance_Pa_s_m3" if segmented else "resistance_Pa_s_m3"
+        if (set(law)-{"drive_efficiency", "pump_segment"} != {"temperature_K", key, "seed_K"}
                 or "resistance_Pa_s_m3" in branch or ("drive_efficiency" in law and
                 ("pump" not in branch or "drive_efficiency" in branch["pump"]))):
             raise ValueError("put resistance and any variable pump efficiency only in the law")
-        t = np.asarray(law["temperature_K"],float)
+        count = len(branch["segments"])
+        sensor = law.get("pump_segment")
+        if "pump_segment" in law and (type(sensor) is not int or not 0 <= sensor < count
+                                     or "drive_efficiency" not in law or not segmented):
+            raise ValueError("give a zero-based pump_segment with segmented variable efficiency")
+        t = np.asarray(law["temperature_K"], float)
         if (t.ndim != 1 or len(t)<2 or min(t)<=0 or not np.isfinite(t).all()
                 or min(np.diff(t))<=0 or not t[0] <= law["seed_K"] <= t[-1]):
             raise ValueError("give increasing positive temperature_K covering seed_K")
-        values = {}
-        for key in law.keys()-{"temperature_K","seed_K"}:
-            v = np.asarray(law[key],float)
-            if (v.shape != t.shape or not np.isfinite(v).all() or min(v)<=0
-                    or (key=="drive_efficiency" and max(v)>1)):
+        r = np.asarray(law[key], float)
+        shape = (count, len(t)) if segmented else t.shape
+        if not count or r.shape != shape or not np.isfinite(r).all() or np.any(r <= 0):
+            raise ValueError("align positive resistance tables with segments and temperatures")
+        efficiency = None
+        if "drive_efficiency" in law:
+            efficiency = np.asarray(law["drive_efficiency"], float)
+            if efficiency.shape != t.shape or not np.all((efficiency > 0) & (efficiency <= 1)):
                 raise ValueError("align positive table values and bound efficiency by one")
-            values[key] = v
-        tables.append((t,values))
-        guess[i] = law["seed_K"]
+        tables.append((t, r, efficiency, sensor))
+        # Row zero always holds the flow-dependent outlet. Other rows
+        # follow the physical segment numbering even during backflow.
+        guess.append(np.full((1+count if segmented else 1, len(dt)), law["seed_K"], float))
     residuals = []
     for _ in range(max_iterations):
         network = deepcopy(branches)
-        for i,(t,values) in enumerate(tables):
-            for key,v in values.items():
-                dest = network[i] if key=="resistance_Pa_s_m3" else network[i]["pump"]
-                dest[key] = np.interp(guess[i],t,v).tolist()
-        net = solve(ports,network,heat_capacity_J_m3K,**settings)
-        job = dict(layer,thermal=dict(layer["thermal"],coolant_streams=net["coolant_streams"]))
+        local = []
+        for branch, g, (t, r, efficiency, sensor) in zip(network, guess, tables):
+            if r.ndim == 2:
+                parts = np.array([np.interp(cell, t, v) for cell, v in zip(g[1:], r)])
+                local.append(parts.tolist())
+                resistance = parts.sum(axis=0)
+            else:
+                local.append(None)
+                resistance = np.interp(g[0], t, r)
+            branch["resistance_Pa_s_m3"] = resistance.tolist()
+            if efficiency is not None:
+                reading = g[0 if sensor is None else sensor+1]
+                branch["pump"]["drive_efficiency"] = np.interp(reading, t, efficiency).tolist()
+        net = solve(ports, network, heat_capacity_J_m3K, **settings)
+        job = dict(layer, thermal=dict(layer["thermal"], coolant_streams=net["coolant_streams"]))
         wall = layer_contact.solve(**job)
-        measured = np.array([[s["outlet_K"] for s in row["coolant_streams"]]
-                             for row in wall["result"]["history"]]).T
-        for i,(t,_) in enumerate(tables):
-            if not np.all((t[0]<=measured[i]) & (measured[i]<=t[-1])):
-                raise ValueError("branch outlet outside temperature_K table")
-        residuals.append(float(np.max(abs(measured-guess))))
+        rows = [row for row in wall["summary"] if row.get("stage_fraction", 1.) == 1.]
+        measured = []
+        for i, (t, r, _, _) in enumerate(tables):
+            values = []
+            for row in rows:
+                stream = row["coolant_streams"][i]
+                temps = [stream["outlet_K"]]
+                if r.ndim == 2:
+                    temps.extend(cell["outlet_K"] for cell in stream["segments"])
+                values.append(temps)
+            m = np.asarray(values).T
+            if not np.all((t[0] <= m) & (m <= t[-1])):
+                raise ValueError("branch outlet or segment outside temperature_K table")
+            measured.append(m)
+        residuals.append(float(max(np.max(abs(m-g)) for m, g in zip(measured, guess))))
         if residuals[-1] <= tolerance_K:
-            return dict(hydraulic=net, layer=wall, branches=network, evaluated_K=guess.tolist(),
-                        outlet_K=measured.tolist(), residuals_K=residuals)
-        guess += relaxation*(measured-guess)
+            return dict(hydraulic=net, layer=wall, branches=network, residuals_K=residuals,
+                        evaluated_K=[g[0].tolist() for g in guess],
+                        outlet_K=[m[0].tolist() for m in measured],
+                        evaluated_segments_K=[g[1:].tolist() for g in guess],
+                        segment_resistance_Pa_s_m3=local)
+        for g, m in zip(guess, measured):
+            g += relaxation*(m-g)
     raise ValueError(f"unresolved hydraulic feedback, maximum mismatch {residuals[-1]} K")
