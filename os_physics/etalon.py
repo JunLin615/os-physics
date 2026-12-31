@@ -114,7 +114,7 @@ def _solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.,
                     plane=dict(plane,ex=pair(ex),ey=pair(ey)))
 
     if cavity is not None:
-        ledger["imbalance_W"] = ledger["incident_W"]-ledger["reflected_W"]-out-absorbed
+        ledger["imbalance_W"] = ledger["incident_W"]-ledger["reflected_W"]-out-absorbed-ledger.get("removed_W",0.)
     return dict(**extra,source=source,waves=waves,incident_W=total,reflected_W=reflected,
                 transmitted_W=out,absorbed_W=absorbed,imbalance_W=total-out-reflected-absorbed,
                 reflection=pair(load),transmission=pair(transmitted),layers=rows,

@@ -888,3 +888,64 @@ still describes reflection at the stack. Never add both reflected powers.
 内外反射振幅符号相反。15 轮后外部入射 10 mW、反射 2.84321 mW、吸收
 2.03580 mW。膜堆局部与外腔反射勿相加。仅近法向传播频点，未补零，
 此例不解决 #2619，也未做实测。
+
+### Film loading and finite round trips / 膜载荷和有限孔径往返
+
+```python
+from os_physics import examples, hot_etalon
+job = examples.load("analysis/hot_backing")
+job["spatial"]["backing"]["membrane"] = dict(
+    thickness_m=1e-8, stress_Pa=[1e8,2e8,-3e7], slope_Pa_K=[1e6,0,0])
+job["spatial"]["cavity"]["finite"] = dict(
+    padding=3, stack_mask=[[1,.5]], entrance_mask=[[.2,1]])
+step = hot_etalon.solve(**job)["steps"][0]
+print(step["backing"]["membrane"]["force_N"], step["rear_m"], step["cavity"])
+```
+
+Provide an independently characterized membrane over the listed backing
+triangles. Inputs may be uniform or per triangle. Use positive thickness,
+tension-positive [xx,yy,xy] stress at reference_K in backing axes and
+optional slopes per K. Linear backing temperatures drive the prescribed
+stress at each trial. Virtual work on the solid is minus the area integral
+of thickness times stress contracted with in-plane virtual strain.
+A degree-two triangle rule gives vertex and P2 midpoint loads, added to
+existing forces. Inspect these loads, net force and moment about the frame
+origin. No film stiffness, transverse shear, offset couple, delamination or
+inference from optical loss. Avoid duplicating an existing film load.
+
+Omit finite for the periodic model. Otherwise use integer padding ≥ 2.
+At each leg zero-extend the source, propagate scalar transverse amplitudes
+with the full carrier on the padded FFT grid, discard nonpropagating and
+undersampled bins, then crop and multiply by the receiving amplitude mask
+(real 0 to 1, default unity). For wavelength λ in the medium, gap d and
+padded width L, retain |fx|λ ≤ 1/sqrt(1+(2d/L)²), similarly for y.
+stack_mask applies on arrival at the stack and entrance_mask on return
+to the coupler. Direct input reflection bypasses both. The cavity ledger
+uses the two converged coherent fields once. removed_W sums spectral,
+outside-window and stop terms for both legs. Spectral loss depends on the
+numerical grid. No removed power heats the stack. Check aperture, pitch,
+padding and residual independently. The stack's incident_W measures the
+circulating field. cavity.incident_W measures the external input.
+
+For an optional read-only check with Python 3.12 use OS Photonics
+09ed08c0fe423cb85d2244eed7308ce3e1e86b06 and OS Optics
+1d9c85ddb706a3e8d6a5bd394435c904dc61062e with their Python dependencies.
+
+```sh
+PYTHONPATH="$PHOTONICS:$OPTICS/src" python -B benchmarks/finite_feedback.py
+```
+
+The synthetic 8×8 packet uses Photonics vector_half_space. Given the
+same hot reflection coefficients, summing 60 separately propagated beams
+with Optics angular_spectrum agreed within 1.37e-9 V/m at the coupler.
+Padding 2,4,8 gave 20.576,19.385,19.114 µW absorbed. Agreement at each
+discretization does not establish convergence (#2619).
+
+合成两像元例在 10 ms 后背面为 −24.853 和 −113.429 pm。10 mW 入射，
+3.42781 mW 从入口反射，2.68398 mW 被滤频、截窗和光阑去除，膜堆吸收
+1.10603 mW。有限模式每程补零、带限、裁窗并乘接收端振幅掩码，直接反射
+不经过光阑。只按收敛总场分账，滤频损失不作膜热源。省略 finite 保持周期模型。
+膜应力按背板面片或全局给定 [xx,yy,xy]，拉正，可叠加相对参考温度的一次项。
+负内虚功转为顶点和二次边中点载荷，原载荷保留。膜厚和应力需独立给出，
+不含膜刚度、偏心力偶或脱层。上述跨仓检查只核给定网格上的传播，补零
+敏感性仍保留于 #2619，无实测。
