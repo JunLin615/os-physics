@@ -114,7 +114,8 @@ def _trial(stage, name, mount, load, path, previous, i, a, b, w, bridge=None):
 
 def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
             tolerance_N=1e-8, tolerance_Nm=1e-10, max_calls=60, max_exchange_s=None,
-            budget=None, checkpoint=None, bridge=None, tolerance_W=1e-8, auto_impact=None):
+            budget=None, checkpoint=None, bridge=None, tolerance_W=1e-8, auto_impact=None,
+            partner_leaves=None):
     """Return exchange intervals, stage states and a continuous pulse history."""
     if {"restart", "segments", "pivot_m", "readout"} & mount.keys():
         raise ValueError("use a fresh mount without an embedded readout")
@@ -122,6 +123,12 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
         raise ValueError("positive integer interval budget required")
     if max_exchange_s is not None and not 0 < max_exchange_s < np.inf:
         raise ValueError("positive finite max_exchange_s required")
+    if partner_leaves is not None:
+        if (type(partner_leaves) is not int or partner_leaves < 1
+                or not isinstance(mount.get("stops"),dict)
+                or mount["stops"].get("search") != "swept"):
+            raise ValueError("positive partner_leaves requires swept contact")
+        from ._stage_windows import audit
     motion = stage["motion"]
     if "entry_heat_J" in motion:
         raise ValueError("use impact to deposit instantaneous energy")
@@ -161,7 +168,8 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
     request = solid_pulse._digest([stage, name, mount, loads, event_s,
                                    tolerance_N, tolerance_Nm, max_calls, max_exchange_s]
                                    + ([] if bridge is None else [bridge, tolerance_W])
-                                   + ([] if auto_impact is None else [auto_impact]))
+                                   + ([] if auto_impact is None else [auto_impact])
+                                   + ([] if partner_leaves is None else [partner_leaves]))
     if checkpoint is not None:
         state = checkpoint["state"]
         if checkpoint["digest"] != solid_pulse._digest([request, state]):
@@ -223,6 +231,7 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
                            for step in result["pulse"]["steps"])
 
             refinements = 0
+            witnesses = []
             for attempt in range(64):
                 fitted, error, trial = exchange(b)
                 bracket = None
@@ -247,6 +256,11 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
                 events = trajectory["events"] + trajectory.get("rail_events",[])
                 cut = min((e["time_s"] for e in events if a+event_s<e["time_s"]<b-event_s),
                           default=None)
+                if partner_leaves is not None:
+                    windows, witness = audit(mount, trial["pulse"]["steps"], event_s, partner_leaves)
+                    if witness is not None and a < witness < b and (cut is None or witness < cut):
+                        witnesses.append(dict(trial_end_s=b, time_s=witness))
+                        cut = witness
                 if cut is None:
                     break
                 b = cut
@@ -264,6 +278,8 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
                                   solid_bracket_s=bracket,
                                   energy=_ledger(trajectory,pulse,wrench[:6],i,axes),
                                   refinements=attempt+refinements,stage=trajectory))
+            if partner_leaves is not None:
+                intervals[-1].update(partner_windows=windows, partner_probes=witnesses)
             if jump is not None:
                 intervals[-1]["impulse"] = jump
             if bridge is not None:
