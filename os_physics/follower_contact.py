@@ -117,7 +117,7 @@ def _step(skins, search, previous, *, friction=None, split=False, replay=None, o
                     pressure = law["kn_Pa_m"]*max(-gap,0.)
                     force = pressure*area*right["n"][j]
                     difference = v @ right["t"][right["rows"][j]] - w @ left["t"][left["rows"][i]]
-                    if (*key,target,j) in conducting:
+                    if (*key,target,j) in conducting or (source,i) in conducting:
                         sample["conduct_until_open"] = True
                     heat = float(difference*area*(law["h_W_m2K"]+law.get("slope_W_KN",0.)*pressure)
                                  if gap <= 0 or sample.get("conduct_until_open") else 0.)

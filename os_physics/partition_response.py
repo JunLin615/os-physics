@@ -94,10 +94,89 @@ def _readings(result):
             previous = row
 
 
-def solve(*, nominal, plus, minus, step):
-    """Apply nominal endpoint Jacobians to two signed history perturbations."""
+def _path(case,result):
+    """Extensive ledgers follow the actual samples of each accepted path."""
+    released = slip = wear = 0.
+    for i,(edit,row) in enumerate(zip(case["edits"],result["history"],strict=True)):
+        steps = row.get("interval",{}).get("contact_steps",[])
+        if not steps:
+            continue
+        pairs = edit["advance"]["follower"]["pairs"]
+        stiffness = {(p["source"],p["target"]):p["friction"]["kt_Pa_m"]
+                     for p in pairs if "friction" in p}
+        left = result["history"][i-1]["time_s"]
+        previous_time = left
+        impulse = 0.
+        for r in steps:
+            c = r["contact"]
+            current = left+r["elapsed_s"]
+            structure = r["structure"]
+            reaction = structure.get("world_reaction_N",structure["reaction_N"])
+            impulse = impulse+(current-previous_time)*np.asarray(reaction)
+            previous_time = current
+            samples = c["samples"]
+            areas = {(s["source"],s["face"],s["quadrature"]):s["area_m2"] for s in samples}
+            springs = 0.
+            for key,a in r["state"]["anchors"]:
+                if a["active"]:
+                    springs += (.5*areas[tuple(key)]*stiffness[key[0],a["target"]]
+                                *np.dot(a["elastic_m"],a["elastic_m"]))
+            released += c.get("released_J",0.)
+            slip += c.get("slip_work_J",0.)
+            wear += sum(s.get("wear_m3",0.) for s in samples)
+            values = dict(time_s=current,temperature_K=r["temperature_K"],
+                interval_reaction_impulse_Ns=impulse.tolist(),
+                reaction_N=r["structure"]["reaction_N"],displacement_m=r["structure"]["displacement_m"],
+                active_spring_J=float(springs),released_J=released,slip_J=slip,wear_m3=wear,
+                closed_m2=c["closed_m2"],located_wear_m3=sum(v[1] for _,v in r["state"].get("wear",[])),
+                transfer={body:{k:v for k,v in item.items() if k.endswith("_J")}
+                          for body,item in r.get("skin_transfer",{}).items()})
+            if "world_reaction_N" in r["structure"]:
+                values["world_reaction_N"] = r["structure"]["world_reaction_N"]
+            yield i,r,values
+
+
+def _paths(cases,step):
+    results = [_sequence(**case) for case in cases]
+    signatures = [_signature(c,r) for c,r in zip(cases,results)]
+    if any(s!=signatures[0] for s in signatures[1:]):
+        raise ValueError("changed path topology or contact step count")
+    def slope(a,b,h):
+        if isinstance(a,dict):
+            if a.keys()!=b.keys():
+                raise ValueError("changed path fields")
+            return {k:slope(a[k],b[k],h) for k in a}
+        return ((np.asarray(a)-np.asarray(b))/h).tolist()
+    rows = []
+    for points in zip(*[_path(c,r) for c,r in zip(cases,results)],strict=True):
+        (i,r,v),(_,p,a),(_,m,b) = points
+        event = r.get("opening_root",{}).get("sites")
+        for other in (p,m):
+            if (other.get("opening_root",{}).get("sites")!=event or
+                    (not event and other["elapsed_s"]!=r["elapsed_s"]) or
+                    other["trace_nodes"]!=r["trace_nodes"] or
+                    any(other["registration"][k]!=r["registration"][k]
+                        for k in ("fixed","patches","frame"))):
+                raise ValueError("changed event schedule or registration")
+        rows.append(dict(edit=i,nominal=v,forward=slope(a,v,step),backward=slope(v,b,step),
+                         central=slope(a,b,2*step),
+                         same_branch=branch(p["contact"])==branch(r["contact"])==branch(m["contact"]),
+                         opening_roots=[x.get("opening_root") for x in (r,p,m)]))
+    if not rows:
+        raise ValueError("missing contact steps")
+    return dict(method="paths",step=step,steps=rows)
+
+
+def solve(*, nominal, plus, minus, step, method="replay"):
+    """Apply endpoint Jacobians or compare three independently resolved paths."""
     if type(step) not in (float,int) or not 0<step<np.inf:
         raise ValueError("give positive scalar step")
+    if method=="paths":
+        if any("previous" in c for c in (nominal,plus,minus)):
+            raise ValueError("supply complete histories")
+        return _paths((nominal,plus,minus),step)
+    if method!="replay":
+        raise ValueError("choose replay or paths")
     baseline = _Sweep()
     results = []
     for case in (nominal,plus,minus):
