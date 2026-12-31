@@ -216,3 +216,27 @@ slope_W_m2K_Pa，可选 background_W_m2K 和 overlap_m2。各外三角面在
 汇总值，传热按各区 A 到 B 代数相加。热浴系数为正常数，浴温统一或逐段给，
 按 volume_order 对二次曲面求积。bath_W 正值表示流出实体，未指定外表绝热。
 合成双区算例先升温后降温，第二接触区开离，热浴功率 −12.553669、+14.975498 W。
+
+## Common rigid motion / 共同刚体运动
+
+Use `curved_contact.solve(**job, common_point=True)` for infinitesimal
+rotation consistency across mismatched traces. Supply absolute step
+`fixed_m` in the order of unique fixed degrees of freedom (default zero).
+Both P2 displacements are advanced to their physical midpoint using each
+parent's affine corner displacement gradient. Transposing this corrected
+jump for reactions transfers moments to the parent nodes too. The thermal
+traces and trace_mismatch_m remain unchanged. The default False reproduces
+the original uncorrected results. Check mesh sensitivity, particularly for
+thin parents. The correction neither tracks finite rotations nor changes
+registration.
+
+In test_common_rotation, adding a common translation and (1, −2, 3) µrad
+rotation at the restraints under 2 Pa preload changed the synthetic signed
+pressure by at most 0.044834 Pa before correction and about 1.2e−13 Pa after.
+
+各步 fixed_m 按唯一固定自由度顺序给绝对位移，缺省为零。common_point=True
+用两侧母单元角点的仿射位移梯度，将二次位移分别延拓到两采样位置的中点。
+对修正后跳量取转置传力，也将力矩传回母单元节点。热迹线和原始错距不变。
+默认 False 复现旧结果。仅适用小转角与固定配准，薄单元尤其要核对网格敏感性。
+合成例预压 2 Pa，支承共同平移并转动 (1, −2, 3) µrad，带符号压力最大变化
+从 0.044834 Pa 降至约 1.2e−13 Pa。
