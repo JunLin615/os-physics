@@ -1080,3 +1080,23 @@ It omits facet coupling, longitudinal fields and back-reflection.
 合成基模有效折射率 3.1586128，2 W 均分后走离 100 nm，两端
 1.88052944 和 0.11947056 W，与包络循环移十格的归一自相关 1±C 相符。
 注意原报告扩窗、网格和截止诊断。
+
+### Absorbing stops / 光阑吸热
+
+Set stage absorptance by input port, y and x in grid_cascade or
+guided_cascade. Apply it after propagation and before mixing. Transmitted
+amplitude scales by √(1−A). No reflection or mask phase. Each masked
+stage reports absorbed_pixel_W and absorbed_W. The balance subtracts
+cumulative absorbed power. To drive quadratic_heat.solve use
+`fluxes=instrument.absorber_flux(row, 1, nodes_m=x, faces=tri, origin_m=[0,0])`.
+Supply disjoint triangles on a constant-z plane. Place the lower left
+pixel corner at origin_m with increasing x then y. Assign actual physical
+pixel widths, including the represented y width for a slab. The function
+clips triangles against uniform pixels and averages watts over whole faces.
+
+传播后、混合前按输入端口及 y、x 给吸收率，余量透过，无反射和附加相位。
+以左下角给原点，平行 xy 且无重叠的面片需完整覆盖每个有吸热的像素。
+均匀像素按交面积分摊，再在整片上平均。单行导模默认 y 宽同 x 间距，
+其他宽度应另设实际 pitch_m。见 test_absorber_heat，合成 2 W 均分后
+一路两像素吸收 0.5、0.25 W，透过合计 1.25 W。非对齐三角面热流密度
+0.625、0.875 W/m²，绝热体两秒储热 1.5 J，错移漏映射拒绝。

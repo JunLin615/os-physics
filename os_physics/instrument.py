@@ -659,9 +659,10 @@ def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
     fx = np.fft.fftfreq(p.shape[2],pitch[0])
     fy = np.fft.fftfreq(p.shape[1],pitch[1])[:,None]
     results = []
+    absorbed = 0.
     for stage in stages:
-        if set(stage)-{"unitary","path_m","walkoff_m","fresnel_m"} or "unitary" not in stage:
-            raise ValueError("give a unitary coupler and optional path_m, walkoff_m, fresnel_m")
+        if set(stage)-{"unitary","path_m","walkoff_m","fresnel_m","absorptance"} or "unitary" not in stage:
+            raise ValueError("give a unitary coupler and optional path_m, walkoff_m, fresnel_m, absorptance")
         pairs = np.asarray(stage["unitary"],float)
         path = np.asarray(stage.get("path_m",np.zeros(n)),float)
         shift = np.asarray(stage.get("walkoff_m",np.zeros((n,2))),float)
@@ -677,13 +678,26 @@ def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
                   -shift[:,0,None,None]*fx-shift[:,1,None,None]*fy
                   -.5*wavelength_m*z[:,None,None]*(fx**2+fy**2))
         spectra = np.fft.fft2(field)*np.exp(2j*np.pi*cycles)[:,None,None,:,:]
-        field = np.einsum("oi,ipmyx->opmyx",u,np.fft.ifft2(spectra))
+        incoming = np.fft.ifft2(spectra)
+        details = {}
+        if "absorptance" in stage:
+            mask = np.asarray(stage["absorptance"],float)
+            if (mask.shape != envelope.shape or not np.isfinite(mask).all()
+                    or mask.min()<0 or mask.max()>1):
+                raise ValueError("give absorptance in [0,1] per input port, y and x")
+            heat = mask*np.sum(abs(incoming)**2,axis=(1,2))
+            absorbed += float(heat.sum())
+            details.update(absorbed_pixel_W=heat.tolist(), absorbed_W=heat.sum(axis=(1,2)).tolist())
+            incoming *= np.sqrt(1-mask)[:,None,None,:,:]
+        if absorbed or details:
+            details["cumulative_absorbed_W"] = absorbed
+        field = np.einsum("oi,ipmyx->opmyx",u,incoming)
         power = np.sum(abs(field)**2,axis=(1,2))
         cross = np.einsum("ipmyx,jqmyx->ijpq",field,field.conj())
         results.append(dict(source=source, wavelength_m=wavelength_m, pitch_m=pitch.tolist(),
             pixel_W=power.tolist(), port_W=power.sum(axis=(1,2)).tolist(),
             cross_xyz_W=np.stack((cross.real,cross.imag),axis=-1).tolist(),
-            balance_error_W=float(watts.sum()-power.sum())))
+            balance_error_W=float(watts.sum()-power.sum()-absorbed), **details))
     return results
 
 
@@ -786,3 +800,49 @@ def guided_cascade(report, orders, power_W, stages, *, source, lengths_m=None, c
                         wavelength_m=wavelength,coherence=coherence)
     return dict(polarization=pol, x_nm=x.tolist(), launch=audit, stages=rows,
                 warnings=report["warnings"])
+
+
+def absorber_flux(stage, port, *, nodes_m, faces, origin_m):
+    """Average intercepted pixel watts on a disjoint triangulated xy screen."""
+    from ._halfplane import clip
+
+    xyz = np.asarray(nodes_m,float)
+    ids = np.asarray(faces)
+    origin = np.asarray(origin_m,float)
+    pitch = np.asarray(stage["pitch_m"],float)
+    power = np.asarray(stage["absorbed_pixel_W"],float)
+    if (xyz.ndim != 2 or xyz.shape[1]!=3 or not np.isfinite(xyz).all()
+            or ids.ndim!=2 or ids.shape[1]!=3 or not len(ids) or ids.dtype.kind not in "iu"
+            or ids.min()<0 or ids.max()>=len(xyz) or np.ptp(xyz[ids,2])!=0
+            or origin.shape!=(2,) or not np.isfinite(origin).all()
+            or pitch.shape!=(2,) or min(pitch)<=0 or not np.isfinite(pitch).all()
+            or power.ndim!=3 or type(port) is not int or not 0<=port<len(power)
+            or not np.isfinite(power).all() or np.any(power<0)):
+        raise ValueError("align screen port, xy origin and planar triangular faces")
+    pixels = power[port]
+    covered = np.zeros_like(pixels)
+    fluxes = []
+    for face in ids:
+        tri = (xyz[face,:2]-origin)/pitch
+        a,b = tri[1:]-tri[0]
+        area = abs(a[0]*b[1]-a[1]*b[0])*pitch.prod()/2
+        if not area>0:
+            raise ValueError("degenerate screen triangle")
+        left,bottom = np.maximum(0,np.floor(tri.min(axis=0))).astype(int)
+        right,top = np.minimum(pixels.shape[::-1],np.ceil(tri.max(axis=0))).astype(int)
+        watts = 0.
+        for y in range(bottom,top):
+            for x in range(left,right):
+                poly = (tri-[x,y]).tolist()
+                for plane in ((0,1,0),(1,-1,0),(0,0,1),(1,0,-1)):
+                    if not poly:
+                        break
+                    poly = clip(poly,*plane)
+                fraction = abs(sum(u*t-v*s for (u,v),(s,t) in zip(poly,poly[1:]+poly[:1])))/2
+                covered[y,x] += fraction
+                watts += fraction*pixels[y,x]
+        if watts:
+            fluxes.append(dict(faces=[face.tolist()], inward_W_m2=float(watts/area)))
+    if np.any(abs(covered[pixels>0]-1)>1e-9):
+        raise ValueError("require full single coverage of absorbing pixels")
+    return fluxes
