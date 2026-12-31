@@ -67,3 +67,31 @@ class SignalState(unittest.TestCase):
         job["signal_rounds"].pop()
         with self.assertRaisesRegex(ValueError, "align"):
             ensemble.solve(**job)
+
+    def test_shared_gate(self):
+        import math
+        job = examples.load("analysis/signal_gate")
+        r = ensemble.solve(**job)["signals"]
+        first = [.25+.75*.2*.2, .25+.75*.9*.2, .25+.75*.9*.2]
+        terms = [.2*first[0]*.75*.8, .3*first[1]*.75*.1, .5*first[2]*.75*.1]
+        self.assertAlmostEqual(r["evidence_probability"], sum(terms))
+        terms[-1] *= math.exp(-2)
+        weights = [t/sum(terms) for t in terms]
+        active = sum(w*(p-.25)/p for w,p in zip(weights, first))
+        self.assertAlmostEqual(r["gate_enable_posterior"][0]["trigger"], active)
+        self.assertAlmostEqual(r["gate_enable_posterior"][1]["trigger"], 1.)
+        future = .75*(.8*sum(weights[:2])+.1*weights[-1])
+        self.assertAlmostEqual(r["channels"]["exposures/0"]["posterior"]["brier"], (1-future)**2)
+        job["signals"]["samples/2"]["gate"]["enable_probability"] = .6
+        with self.assertRaisesRegex(ValueError, "consistent named gate"):
+            ensemble.solve(**job)
+
+    def test_disabled_and_independent_gates(self):
+        from os_physics._signal_state import likelihood
+        import math
+        rows = [dict(a=dict(detected=True), b=dict(detected=True))]
+        specs = {k: dict(gate=dict(name=k, enable_probability=.5)) for k in "ab"}
+        self.assertAlmostEqual(likelihood(specs, rows, [dict(a="lost", b="lost")])[0], math.log(.25))
+        specs["a"]["gate"]["enable_probability"] = 0
+        self.assertEqual(likelihood(specs, rows, [dict(a="detected")])[0], -math.inf)
+        self.assertEqual(likelihood(specs, rows, [dict(a="missing")])[0], 0.)

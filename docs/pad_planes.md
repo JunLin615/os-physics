@@ -515,3 +515,22 @@ signal_rounds the numeric and discrete updates stay separate.
 留出曝光物理检出率 90.64%，计入误报 10%、漏报 20% 后报告率 73.45%，
 按报告率算 Brier 约 0.07049。证据概率仅指标签，未指定 signal_rounds
 时两种更新独立。
+
+### Shared electronic gate / 同源门控
+
+`os-physics --run-example analysis/signal_gate --fields signals/gate_enable_posterior,signals/channels`
+
+Give channels sharing a trigger the same gate.name and enable_probability.
+One Bernoulli draw per name and round enables all its channels. Disabled
+means a lost report even for false positives. Missing adds no evidence.
+Conditional on enablement, false_positive and false_negative apply
+independently. Meter readings are ungated. gate_enable_posterior conditions
+on the fitted rounds. reported_probability and holdout Brier refer to a
+fresh round with the same physical draw. Trigger states are independent
+between rounds. This does not model persistent electronic faults.
+
+同名触发器每轮共用一次开关，关闭时全部报丢失，缺测不提供证据。开启后
+误报漏报按通道条件独立，数值表读数不受门控。合成先验开启率 75%，首轮
+双丢失、次轮有检出，联合读数后两次开启后验约 16.56%、100%。独立新轮
+留出曝光物理检出率约 95.58%，报告率 57.68%，Brier 0.17910。跨轮触发
+独立，不含持续故障。
