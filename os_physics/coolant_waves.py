@@ -1,0 +1,114 @@
+"""Small-signal water hammer and gas ducts with screened free-piston junctions."""
+import argparse
+import json
+from math import ceil, fsum, isfinite
+
+import numpy as np
+from scipy.sparse import bmat, coo_matrix, diags
+from scipy.sparse.linalg import factorized
+
+
+def tank_compliance(reservoir, gamma):
+    """Equilibrium adiabatic gas volume including dilute, retained bubbles."""
+    volume = reservoir["capacity_m3"]-reservoir["liquid_m3"]
+    pressure = reservoir["gas_Pa"]
+    if not (1 < gamma < np.inf and 0 < volume < np.inf and 0 < pressure < np.inf):
+        raise ValueError("check equilibrium pressure, volume and heat capacity ratio")
+    return volume/(gamma*pressure)
+
+
+def _vector(values, n):
+    x = np.asarray(values, dtype=float)
+    if x.shape != (n,) or not np.isfinite(x).all():
+        raise ValueError("give one finite value per junction")
+    return x
+
+
+def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None):
+    """Stream each implicit midpoint step. Pressures are perturbations in Pa."""
+    n = len(junction_m3_Pa)
+    C = list(_vector(junction_m3_Pa,n))
+    p = list(_vector(initial_Pa if initial_Pa is not None else [0.]*n,n))
+    if (not n or not pipes or not commands or min(C)<0 or not 0 < max_step_s < np.inf):
+        raise ValueError("give nonnegative compliance, connected pipes, commands and positive step")
+    start, end, groups = [], [], []
+    M, R, q, area, transit = [], [], [], [], []
+    for pipe in pipes:
+        if set(pipe)-{"ends","cells","length_m","area_m2","density_kg_m3","speed_m_s",
+                      "resistance_Pa_s_m3","initial_m3_s"}:
+            raise ValueError("unrecognized pipe parameter")
+        i,j = pipe["ends"]
+        k = pipe["cells"]
+        length, a, rho, c = (pipe[key] for key in
+                              ("length_m","area_m2","density_kg_m3","speed_m_s"))
+        drag = pipe.get("resistance_Pa_s_m3",0.)
+        flow = pipe.get("initial_m3_s",0.)
+        if (type(k) != int or k < 1 or any(type(v)!=int or not 0<=v<n for v in (i,j))
+                or i==j or not all(0 < x < np.inf for x in (a,rho,c,length))
+                or not 0 <= drag < np.inf or not isfinite(flow)):
+            raise ValueError("check pipe end indices, cell count, flow and physical constants")
+        dx = length/k
+        capacity = a*dx/(rho*c*c)
+        C[i] += capacity/2
+        C[j] += capacity/2
+        nodes = [i,*range(len(C),len(C)+k-1),j]
+        C.extend([capacity]*(k-1))
+        p.extend(np.linspace(p[i],p[j],k+1)[1:-1])
+        groups.append((nodes, slice(len(q),len(q)+k)))
+        start.extend(nodes[:-1])
+        end.extend(nodes[1:])
+        q.extend([flow]*k)
+        M.extend([rho*dx/a]*k)
+        R.extend([drag/k]*k)
+        area.extend([a]*k)
+        transit.append(dx/c)
+    if min(C)<=0:
+        raise ValueError("isolated zero compliance junction")
+    C, p, M, R, q, area = map(np.array,(C,p,M,R,q,area))
+    count = len(q)
+    B = coo_matrix((np.repeat([1.,-1.],count),
+                    (start+end, np.tile(np.arange(count),2))), shape=(len(C),count)).tocsc()
+    time = 0.
+    for index,cmd in enumerate(commands):
+        if set(cmd) != {"duration_s", "injection_m3_s"}:
+            raise ValueError("give duration_s and injection_m3_s")
+        duration = cmd["duration_s"]
+        if not 0 < duration < np.inf:
+            raise ValueError("give positive command duration")
+        injection = np.pad(_vector(cmd["injection_m3_s"],n),(0,len(C)-n))
+        steps = ceil(duration/max_step_s)
+        dt = duration/steps
+        # Solve increments. Opposite off-diagonal blocks cancel in the
+        # discrete power identity even for dissimilar pipe impedances.
+        solve = factorized(bmat([[diags(C/dt),.5*B],[-.5*B.T,diags(M/dt+.5*R)]],
+                                format="csc"))
+        for step in range(steps):
+            dp,dq = np.split(solve(np.r_[injection-B@q, B.T@p-R*q]),[len(C)])
+            pm,qm = p+.5*dp,q+.5*dq
+            change = .5*(C@((p+dp)**2-p**2)+M@((q+dq)**2-q**2))
+            work = dt*(injection@pm)
+            loss = dt*R*qm**2
+            force = area*(B.T@pm-R*qm)
+            momentum = area*M*dq
+            p,q = p+dp,q+dq
+            if not (np.isfinite(p).all() and np.isfinite(q).all()):
+                raise ValueError("unresolved wave state")
+            yield dict(time_s=time+(step+1)*dt, command=index, duration_s=dt,
+                       max_courant=dt/min(transit), junction_Pa=p[:n].tolist(),
+                       injected_J=float(work), stored_change_J=float(change),
+                       loss_J=float(fsum(loss)), energy_error_J=float(change+fsum(loss)-work),
+                       volume_error_m3=float(C@dp-dt*fsum(injection)),
+                       pipes=[dict(pressure_Pa=p[nodes].tolist(), flow_m3_s=q[s].tolist(),
+                                   loss_J=float(fsum(loss[s])),
+                                   momentum_change_N_s=float(fsum(momentum[s])),
+                                   impulse_N_s=float(dt*fsum(force[s])),
+                                   impulse_error_N_s=float(fsum(momentum[s]-dt*force[s])))
+                              for nodes,s in groups])
+        time += duration
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("case",type=argparse.FileType("r"))
+    for row in history(**json.load(parser.parse_args().case)):
+        print(json.dumps(row,allow_nan=False))
