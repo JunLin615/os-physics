@@ -186,3 +186,61 @@ class Pulse(unittest.TestCase):
         for row, step in zip(rows[1:], pulse["steps"]):
             self.assertEqual(row["displacement_m"], step["inertial_m"][:3])
             self.assertIsNone(step["invalid_since_s"])
+
+    def stopping(self):
+        job = self.job
+        mat = job["structure"]["materials"][0]
+        mat.update(E_Pa=6000., viscous_s=0., conductivity_W_mK=0.)
+        job.pop("harmonic")
+        job.update(links=[], stops=[dict(nodes=[1], axis=[1, 0, 0], gap_m=.001,
+                                        stiffness_N_m=2000.)], equilibrium=True)
+        force = np.zeros((8, 3))
+        force[1, 0] = 3.
+        job["segments"] = [dict(dt_s=.04, loads_N=force.tolist())]
+        return job
+
+    def test_event_restart(self):
+        job = self.stopping()
+        segment, = job.pop("segments")
+        job["sparse_modes"] = 0
+        split = solid_pulse.to_event(segment=segment, tolerance_s=1e-10, **job)
+        # Exact midpoint threshold: x=F t²/(2m + k t²/2) reaches g.
+        a, b = split["bracket_s"]
+        self.assertLessEqual(a, np.sqrt(.002/2.5))
+        self.assertGreaterEqual(b, np.sqrt(.002/2.5))
+        r = split["result"]
+        self.assertEqual(r["steps"][0]["stops"]["changed"], [0])
+        rest = solid_pulse.solve(**job, restart=r["restart"], segments=[split["remaining"]])
+        double = solid_pulse.solve(**job, segments=[dict(segment, dt_s=b), split["remaining"]])
+        self.assertEqual(double["restart"], rest["restart"])
+        end = rest["steps"][0]
+        self.assertAlmostEqual(end["equilibrium"]["relative_m"][1][0], 5/3000)
+        self.assertAlmostEqual(end["equilibrium"]["stops"]["force_N"][0], 4/3)
+        self.assertLess(abs(end["mechanical_residual_J"]), 1e-14)
+
+    def test_contact_exchange(self):
+        job = self.stopping()
+        job["stops"][0].update(nodes=[1, 5], conductance_W_K=10.)
+        job["thermal"]["initial_K"][1] = 304.
+        step = solid_pulse.solve(**job)["steps"][0]
+        f, = step["stops"]["closed_fraction"]
+        self.assertTrue(0 < f < 1)
+        # Two 1 J/K cells coupled for fraction f, backward Euler.
+        heat = .4*f*4/(1+.8*f)
+        self.assertAlmostEqual(step["stops"]["transferred_J"][0], heat)
+        self.assertAlmostEqual(step["temperature_K"][5], 300+heat)
+        self.assertLess(abs(step["mechanical_residual_J"]), 1e-12)
+        self.assertLess(abs(step["thermal_residual_J"]), 1e-12)
+        self.assertAlmostEqual(step["equilibrium"]["stops"]["force_N"][0], .8)
+        dense = step["relative_m"]
+        sparse = solid_pulse.solve(**job, sparse_modes=1)["steps"][0]
+        np.testing.assert_allclose(dense, sparse["relative_m"], atol=1e-14)
+
+    def test_thermal_equilibrium(self):
+        job = self.stopping()
+        job["structure"]["materials"][0]["alpha_per_K"] = .001
+        job["segments"] = [dict(dt_s=1., power_W=[2.]*8)]
+        step = solid_pulse.solve(**job)["steps"][0]
+        self.assertEqual(step["stops"]["force_N"], [0.])
+        self.assertAlmostEqual(step["equilibrium"]["relative_m"][1][0], .004/3)
+        self.assertAlmostEqual(step["equilibrium"]["stops"]["force_N"][0], 2/3)
