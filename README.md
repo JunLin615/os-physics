@@ -4330,3 +4330,23 @@ when using absolute corner values. Contrasts include reconditioning.
 交互 2.88285 prad。仅合成双设计，层名不同不证明物理抽样配对或收敛。
 另见 [多核历史](docs/geo118.md)、[台体变分](docs/dyn118.md)、
 [夹气和管路](docs/flow118.md)。
+
+### Audit inertial archives without retaining trajectories / 逐段复核惯性库
+
+~~~sh
+jq '.stream_trajectories=true' fac.json > disk.json
+python -m os_physics.experiment_posterior disk.json > disk.out
+cmp fac.out disk.out
+~~~
+
+Use inertial pulse studies with trajectory="bounds" and replay.
+The solver writes private temporary knot files while accumulating
+shutter integrals, then subtracts the chosen reference during posterior
+evaluation. Keep each archive_factors_rad scenario map empty here.
+Use explicit JSONL trajectories for per-knot discrepancy coefficients.
+In Python segment_store.expose accepts knot_sink(time_s,reading_rad,known)
+with trajectory="bounds". Treat output as provisional until success.
+
+四层合成回放与内存版逐字节相同。缺失参考拒绝推断，约束投影左右值和
+弱信号未知段分别保留。临时文件随求解退出清理。仍需容纳当前分段、
+装配输入、各窗汇总及各抽样状态。一般接触多时钟轨迹暂不支持此选项。
