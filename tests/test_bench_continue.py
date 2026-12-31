@@ -107,3 +107,31 @@ class Continuation(TestCase):
             self.assertEqual(bench.rolling(path,2),recent)
             with self.assertRaisesRegex(ValueError,"checksum"):
                 bench.rolling(path,3)
+
+    def test_stream_cycles(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import posts, field_store
+        job = dict(posts.periodic(),cycles=3,max_extra_cycles=0)
+        kw = dict(source="synthetic", revision="v1")
+        with TemporaryDirectory() as root:
+            path = root+"/stream"
+            expected = bench.journal(root+"/full",**job,**kw)["mount"]["result"]["history"]
+            assembly = job["assembly"]
+            original = deepcopy(assembly)
+            bench.stream_cycles(path,assembly,3,through=1,**kw)
+            self.assertEqual(bench.rolling(path,1)["rows"][0]["cycle"],1)
+            append = field_store.Journal.append
+            def interrupt(log,row):
+                append(log,row)
+                raise KeyboardInterrupt
+            with patch.object(field_store.Journal,"append",interrupt), self.assertRaises(KeyboardInterrupt):
+                bench.stream_cycles(path,assembly,3,resume=True,**kw)
+            self.assertEqual(bench.rolling(path,1)["rows"][0]["cycle"],1)
+            status = bench.stream_cycles(path,assembly,3,resume=True,**kw)
+            self.assertEqual(assembly,original)
+            self.assertEqual(status["steps"],len(expected))
+            self.assertEqual(bench.rolling(path,3),bench.rolling(root+"/full",3))
+            log = bench._open_series(path,"bench_stream",
+                dict(assembly=assembly,cycles=3,seating_steps=1),"synthetic","v1",True)
+            for i,row in enumerate(expected):
+                self.assertEqual(log.read(i),row)
