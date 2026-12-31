@@ -57,7 +57,7 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
         if "heat" in pulse:
             from ._mount_heat import PulseHeat
             coupling = PulseHeat(case, stage, row, x, links, index, area, params,
-                                 baths, G, **pulse.pop("heat"))
+                                 baths, G, surfaces, **pulse.pop("heat"))
         report["thermal_feedback"] = coupling is not None
         report["transient"] = integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal,
                                          params, links, extension, row, coupling, **pulse)
@@ -65,6 +65,17 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
         report.update(equilibrium_time_s=row.get("time_s"), geometric_stiffness=False)
         report["events"] = locate(report["transient"], B, normal, links)
         report["sampled"] = _summary(report["transient"])
+        if coupling is not None:
+            from math import fsum
+            rows = report["transient"]
+            ledger = [sample["heat"] for sample in rows[1:]]
+            totals = {key: fsum(step[key] for step in ledger) for key in
+                      ("input_J", "friction_J", "stored_J", "rejected_J", "imbalance_J")}
+            totals["heater_increment_J"] = [
+                fsum(step["heater_increment_W"][j]*(b["time_s"]-a["time_s"])
+                     for step, a, b in zip(ledger, rows, rows[1:]))
+                for j in range(len(coupling.heaters))]
+            report["pulse_heat"] = totals
     if not report["linearizable"] or count is None:
         return report
 

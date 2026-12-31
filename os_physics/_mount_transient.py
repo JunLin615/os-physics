@@ -59,6 +59,8 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
     samples = []
 
     union, records = _drives(times, restraints, supports)
+    if coupling is not None:
+        union = coupling.grid(union)
     for i, t in enumerate(union):
         j = times.searchsorted(t)
         applied = np.asarray(_step(x, {}, surfaces, loads=loads[j])["loads_N"])
@@ -133,7 +135,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 if coupling is None:
                     break
                 iterations.append(iteration)
-                target, ledger = coupling.update(dt, law, anchors)
+                target, ledger = coupling.update(t, dt, law, anchors)
                 trace.append(float(np.max(abs(target-temperature))))
                 if trace[-1] <= coupling.tolerance:
                     coupling.previous = target
