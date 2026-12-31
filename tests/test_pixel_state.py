@@ -47,3 +47,40 @@ class Pixels(unittest.TestCase):
         saved["state"]["time_s"] = 0
         with self.assertRaisesRegex(ValueError,"checkpoint"):
             ph.solve(**job,budget=100,checkpoint=saved)
+
+
+class Motion(unittest.TestCase):
+    def test_integral(self):
+        from unittest.mock import patch
+
+        spec = dict(motion_step_s=.02,distance_m=1.,padding=1,
+                    detector=dict(full_well_e=.3,read_noise_e=0,dark_current_e_per_s=0),
+                    poses=[dict(time_s=t,center_uv_mm=[t,0],rotation_rad=[0,t,0])
+                           for t in (0.,1.)],
+                    angular=dict(angle_rad=[0,1.1],relative_qe=[[[1,1]],[[.45,1]]]))
+
+        def capture(*args,detector,**kwargs):
+            x = detector["center_uv_mm"][0]
+            signal = np.array([[x,x]])*detector["exposure_s"]
+            q = dict(status="MODELED",values=signal.tolist())
+            return dict(emitted_W=1,response=dict(totals=dict(power_on_pixels_W=x),
+                        quantities=dict(signal_electrons=q)))
+
+        with patch.object(port_cameras,"capture",capture):
+            rows = []
+            for sink in (None,lambda i,r: rows.append(r)):
+                advance,finish = ph._arm(spec,[[0,1]],emit=sink)
+                advance(0,.4,None,None,None)
+                advance(.4,1,None,None,None)
+                result = finish()
+                if sink is None:
+                    full = result["exposures"][0]
+        self.assertEqual(rows,[full])
+        self.assertEqual(result["history"],[])
+        self.assertNotIn("signal_e",result["exposures"][0])
+        # Integral of t(1-t/2) and t over one second.
+        np.testing.assert_allclose(full["signal_e"],[[1/3,.5]],atol=2e-5)
+        self.assertEqual(full["collected_e"],[[.3,.3]])
+        self.assertAlmostEqual(full["lost_e"],full["total_e"]-.6)
+        with self.assertRaisesRegex(ValueError,"coverage"):
+            ph._response(spec["angular"],[0,1.2,0],(1,2))
