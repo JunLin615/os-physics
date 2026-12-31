@@ -44,3 +44,26 @@ class Return(unittest.TestCase):
         phase = np.asarray(r["reflected"]["phase_rad"])[0]
         expected = -.02*np.exp(1j*phase).mean()
         self.assertAlmostEqual(complex(*r["receiver"]["amplitude_sqrt_W"]),expected)
+
+    def test_passive_ports(self):
+        from pathlib import Path
+        import json
+        job = json.loads((Path(__file__).parents[1]/"studies/return_ports.json").read_text())
+        result = photothermal_return.return_ports(**job)
+        self.assertAlmostEqual(result["available_W"], .0004)
+        self.assertAlmostEqual(result["ports"]["west"]["receiver"]["window_W"], .0002)
+        bright,dark = result["combined"]["collected_W"]
+        self.assertAlmostEqual(bright, .0004-result["mode_rejected_W"])
+        self.assertLess(dark, 1e-32)
+        # Even gain in an unilluminated polarization must be rejected.
+        job["ports"]["east"]["jones"][1][1] = [1.,0.]
+        with self.assertRaisesRegex(ValueError,"passive"):
+            photothermal_return.split_return(result["reflected"],job["ports"],impedance_ohm=400)
+        z = [0,0]
+        unit = [[[1,0],z],[z,[1,0]]]
+        job["ports"]["east"]["jones"] = [[unit, [[z,z],[z,z]]]]
+        del job["ports"]["west"]
+        split = photothermal_return.split_return(result["reflected"],job["ports"],impedance_ohm=400)
+        self.assertAlmostEqual(split["unrouted_W"], .0002)
+        with self.assertRaisesRegex(ValueError,"passive"):
+            photothermal_return.combine([1,1],[[1,1]])

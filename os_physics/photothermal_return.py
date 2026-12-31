@@ -65,3 +65,75 @@ def coherent_return(packet, transient, translation_m, mode, *, impedance_ohm=Non
     projected = receive(phasors(plane),phasors(mode),dx_m=plane["dx_nm"]*1e-9,
                         dy_m=plane["dy_nm"]*1e-9,impedance_ohm=waves["impedance_ohm"])
     return dict(result,waves=waves,receiver=projected)
+
+
+def _complex_pairs(data):
+    a = np.asarray(data, float)
+    if a.ndim < 1 or a.shape[-1] != 2 or not np.isfinite(a).all():
+        raise ValueError("give finite [real, imaginary] pairs")
+    return a[..., 0]+1j*a[..., 1]
+
+
+def combine(amplitudes, matrix):
+    """Coherently mix projected single-mode amplitudes in explicit input order."""
+    a = np.asarray(amplitudes, complex)
+    m = np.asarray(matrix, complex)
+    if (a.ndim != 1 or m.ndim != 2 or m.shape[1] != len(a) or not m.size
+            or not np.isfinite(a).all() or not np.isfinite(m).all()
+            or np.linalg.norm(m, 2) > 1+1e-12):
+        raise ValueError("supply finite amplitudes and a passive mixing matrix")
+    out = m @ a
+    return dict(amplitude_sqrt_W=np.stack((out.real, out.imag), axis=-1).tolist(),
+                collected_W=(abs(out)**2).tolist(),
+                rejected_W=float(np.vdot(a, a).real-np.vdot(out, out).real))
+
+
+def split_return(reflected, ports, *, impedance_ohm, mixer=None):
+    """Split a finite reflected field with a passive, possibly patterned Jones stack."""
+    request = reflected["request"]
+    plane = request["plane"]
+    field = _complex_pairs([plane["ex"],plane["ey"]])
+    if (not isinstance(ports, dict) or not ports or any(
+            not isinstance(k, str) or not k.strip() or set(p) != {"jones", "mode"}
+            for k,p in ports.items())):
+        raise ValueError("give named ports with jones and mode")
+    scale = dict(dx_m=plane["dx_nm"]*1e-9, dy_m=plane["dy_nm"]*1e-9,
+                 impedance_ohm=impedance_ohm)
+    ports_out = {}
+    gram = np.zeros((*field.shape[1:],2,2), complex)
+    for name, port in ports.items():
+        matrix = _complex_pairs(port["jones"])
+        if matrix.shape not in ((2,2), gram.shape):
+            raise ValueError("give one 2x2 Jones matrix or one per return pixel")
+        gram += matrix.conj().swapaxes(-1,-2) @ matrix
+        signal = np.einsum("...ij,j...->i...",matrix,field)
+        mode = _complex_pairs([port["mode"][key] for key in ("ex","ey")])
+        measured = receive(signal,mode,**scale)
+        emit = dict(plane)
+        for key,e in zip(("ex","ey"),signal):
+            emit[key] = np.stack((e.real,e.imag),axis=-1).tolist()
+        ports_out[name] = dict(request=dict(request,plane=emit), receiver=measured)
+    gain = float(np.linalg.eigvalsh(gram).max())
+    if not gain <= 1+1e-12:
+        raise ValueError("return ports must be jointly passive at each pixel")
+    available = receive(field, np.ones_like(field), **scale)["window_W"]
+    routed = sum(v["receiver"]["window_W"] for v in ports_out.values())
+    collected = sum(v["receiver"]["collected_W"] for v in ports_out.values())
+    result = dict(ports=ports_out, peak_power_gain=gain, available_W=available,
+                  unrouted_W=available-routed, mode_rejected_W=routed-collected)
+    if mixer is not None:
+        order = mixer["order"]
+        if len(order) != len(ports) or set(order) != set(ports):
+            raise ValueError("list every receiver exactly once in mixer order")
+        amplitudes = [complex(*ports_out[k]["receiver"]["amplitude_sqrt_W"]) for k in order]
+        result["combined"] = combine(amplitudes, _complex_pairs(mixer["matrix"]))
+    return result
+
+
+def return_ports(packet, transient, translation_m, ports, *, impedance_ohm=None, step=0, mixer=None):
+    """Heat once from the incident field, then distribute its hot entrance reflection."""
+    from . import aperture_waves
+    waves = aperture_waves.solve(packet, impedance_ohm=impedance_ohm)
+    result = solve(waves["forward"], transient, translation_m, step=step)
+    split = split_return(result["reflected"], ports, impedance_ohm=waves["impedance_ohm"], mixer=mixer)
+    return dict(result, waves=waves, **split)

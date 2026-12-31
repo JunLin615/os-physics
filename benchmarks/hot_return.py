@@ -21,21 +21,39 @@ def main():
           result["truncated_W"], reflected["mapped"], reflected["phase_rad"][0][0])
     plane = reflected["request"]["plane"]
     x,y = (plane[k]*1e-6 for k in ("dx_nm","dy_nm"))
-    for padding in (2,4,8):
+
+    def propagate(plane, gap, padding):
         fields = []
         for key in ("ex","ey"):
             a = np.asarray(plane[key])
             # Peak E in V/m to scalar sqrt(W/mm²) in a nonmagnetic medium.
             field = (a[...,0]+1j*a[...,1])/(1e3*np.sqrt(2*z))
-            out = angular_spectrum(field,x,y,plane["wavelength_nm"]*1e-6,plane["n"],.005,padding)
+            out = angular_spectrum(field,x,y,plane["wavelength_nm"]*1e-6,plane["n"],gap,padding)
             fields.append(out.field*1e3*np.sqrt(2*z))
         # Fixed square aperture and flat x-polarized local oscillator.
         select = np.ix_(abs(out.y)<.0008,abs(out.x)<.0008)
         signal = np.array([e[select] for e in fields])
         mode = np.zeros_like(signal)
         mode[0] = 1
-        print(padding,out.band_sine,photothermal_return.receive(
-            signal,mode,dx_m=x*.001,dy_m=y*.001,impedance_ohm=z))
+        return out.band_sine,photothermal_return.receive(
+            signal,mode,dx_m=x*.001,dy_m=y*.001,impedance_ohm=z)
+
+    for padding in (2,4,8):
+        print(padding,*propagate(plane,.005,padding))
+
+    mode = dict(ex=np.tile([1.,0.], (8,8,1)), ey=np.zeros((8,8,2)))
+    split = photothermal_return.split_return(reflected, {
+        name: dict(mode=mode, jones=np.stack((np.eye(2)/np.sqrt(2), np.zeros((2,2))),axis=-1))
+        for name in ("short","long")}, impedance_ohm=z)
+    print("split",split["available_W"],split["unrouted_W"])
+    for padding in (2,4,8):
+        amplitudes = []
+        for name,gap in (("short",.005),("long",.00525)):
+            plane = split["ports"][name]["request"]["plane"]
+            _, receiver = propagate(plane,gap,padding)
+            amplitudes.append(complex(*receiver["amplitude_sqrt_W"]))
+        print("split propagated",padding,amplitudes,
+              photothermal_return.combine(amplitudes,np.array([[1,1],[1,-1]])/np.sqrt(2)))
 
 
 if __name__ == "__main__":
