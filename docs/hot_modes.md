@@ -189,3 +189,49 @@ The second step clamps one tip, removing 0.298207 mJ. The cantilever
 mesh remains too stiff against beam theory (issue #2630).
 合成双四面体初频如上，第二段夹紧一个端点移除约 0.298207 mJ。
 悬臂梁首频仍偏高，须另查网格（#2630）。
+
+### Continue a tagged equilibrium / 延续标记装配热预载
+
+```python
+from os_physics import examples, import_contact, solid_pulse
+j = examples.load("analysis/mount_heating")
+j["vibration"] = dict(stage=1, count=2)
+mount = import_contact.solve(**j)
+pulse = solid_pulse.from_mount(mount, 1)
+pulse["structure"]["materials"][0]["viscous_s"] = 1e-7
+pulse["segments"] = [dict(dt_s=1e-6, base_m_s2=[0,0,100]), dict(dt_s=1e-6)]
+for step in solid_pulse.solve(**pulse)["steps"]:
+    print(step["frequency_Hz"][:2], step["entry_branch"], step["branch"])
+```
+
+Select a zero-based stage from a completed transient import_contact result.
+Keep all exported geometry, restraints and preload data together. Set
+dynamic E_Pa or viscous_s per material separately, using case metadata
+material_names. The example starts at 5503.60 and 6341.63 Hz. Original
+displacements and stresses remain the reference. relative_m, stress_Pa,
+inertial_m and energy_J are incremental (inertial_m includes the base).
+Use total_relative_m and total_stress_Pa for fields including preload.
+Thermal expansion uses the change from the selected temperature field.
+Loads are incremental, and the pulse clock starts at zero. Provide pulse
+power and any external bath anew. No preload beam or heater is replayed.
+
+Use only small perturbations. Foundation and bonded joint properties,
+contact pairing, active branches and contact heat conductances stay fixed.
+Ties retain mass, distributed capacity and differential expansion.
+Changing supports must retain original restraints. Inspect entry_branch
+and branch after projection and at every endpoint for gaps, friction and
+tie switches. Once outside, subsequent linear predictions are unreliable.
+No check between samples or on optional harmonic amplitudes. No geometric
+stiffness, separate tie cores, radial guides, thermostat constraints,
+coolant circuits or cavities. For nonlinear switching use import_contact
+transient with its own material and restart restrictions.
+
+在已算瞬态装配中按零基步号选平衡态，保持导出几何、约束与预载一致。
+按材料顺序另给动态模量和黏性系数。合成例初频 5503.60、6341.63 Hz。
+位移、应力和能量均为增量，惯性位移含基座。带预载场取 total_relative_m
+及 total_stress_Pa。按相对初场的温差膨胀。力取增量，脉冲从零计时，
+热源和外部热浴另给。保持原支承，可增减附加约束。基础、粘结刚度、
+接触配对、受力分支和接触热导冻结，保留拉杆质量、端部分配热容及增量
+热胀。逐段核对投影后和段末分支，出现开闭、摩擦越限或拉杆松紧切换后
+线性预测失效。未检查步内与独立谐振幅。无几何刚度、独立杆芯、径向导向、
+恒温点、冷却回路和腔体。非线性切换另用原装配瞬态并遵守其材料及续算限制。

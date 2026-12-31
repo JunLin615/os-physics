@@ -103,3 +103,36 @@ class Pulse(unittest.TestCase):
             )["steps"][0]
             values.append(step["frequency_Hz"][0])
         self.assertLess(abs(values[1] - reference), abs(values[0] - reference))
+
+    def test_tagged_equilibrium(self):
+        from os_physics import examples, import_contact
+
+        j = examples.load("analysis/mount_heating")
+        j["ties"][0].update(mass_kg=0.001, capacity_J_K=0.05)
+        law = dict(K=[250.0, 350.0], values=[1.5e9, 0.5e9])
+        j["vibration"] = dict(stage=1, count=4, storage=dict(E_Pa={"pad": law}))
+        mount = import_contact.solve(**j)
+        job = solid_pulse.from_mount(mount, 1)
+        job["structure"]["materials"][0].update(E_Pa=law, viscous_s=1e-7)
+        job["segments"] = [dict(dt_s=1e-6, base_m_s2=[0.0, 0.0, 100.0]), dict(dt_s=1e-6)]
+        a, b = solid_pulse.solve(**job)["steps"]
+        np.testing.assert_allclose(
+            a["frequency_Hz"][:4], mount["vibration"]["frequency_Hz"], rtol=1e-10
+        )
+        row = mount["result"]["history"][1]
+        for step in (a, b):
+            self.assertTrue(step["branch"]["within"])
+            np.testing.assert_allclose(
+                step["total_relative_m"],
+                np.array(row["structure"]["displacement_m"]) + step["relative_m"],
+            )
+            self.assertGreater(step["damping_J"], 0.0)
+            self.assertLess(abs(step["mechanical_residual_J"]), 1e-18)
+            self.assertLess(abs(step["thermal_residual_J"]), 1e-11)
+        # A large imposed shift invalidates the fixed branch even if the
+        # subsequent vibration were to bring the bearing back in contact.
+        job["initial"] = dict(relative_m=[[0.0001, 0, 0]] * 8 + [[0, 0, 0]] * 8)
+        self.assertFalse(solid_pulse.solve(**job)["steps"][0]["entry_branch"]["within"])
+        job["segments"][0]["fixed"] = []
+        with self.assertRaisesRegex(ValueError, "release"):
+            solid_pulse.solve(**job)
