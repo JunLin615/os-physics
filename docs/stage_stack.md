@@ -1324,3 +1324,56 @@ compare exact oscillator maps with fractional delay and a two-sample queue.
 比较，不可叠加。12 周期后首例 −18.885 nm，谱半径 1.413511；次例 x 向
 0.28455 nm，其余无阻尼模态仍在单位圆上。另有含分数延迟和两拍队列的
 解析振子周期矩阵对照。
+
+### Follow a direction along a hot motion / 沿热轨推进初值扰动
+
+```python
+from os_physics import examples, solve
+job = examples.load("stage_motion")
+n = len(job["stages"])
+job["motion"]["variation"] = dict(pose_m_rad=[[1e-8,0,0,0,0,0]]+[[0]*6]*(n-1))
+out = solve(job)["motion"]
+print(out["samples"][-1]["variation"]["pose_m_rad"], out["variation"])
+```
+
+For a scalar parameter ε, specify the initial derivative of pose, velocity
+(`velocity_m_rad_s`) or stage temperature (`temperature_K`, explicit node only)
+with respect to ε. Missing components are zero. A thermal seed adds initial
+energy while holding reference temperature and material tables fixed. Use
+`initial` separately for nominal coordinates. Each sample reports derivatives
+in the same SI units per ε. Add ε times the change once to the nominal
+output for a local forecast.
+
+The variational ODE follows dense output of the nonlinear trajectory.
+Its right-hand side uses centered directional differences of rates
+at ±`difference_scale` (default 0.001) times the evolving direction.
+Sample, queue shift and delivery use the physical clock. Derivatives of
+held requests and queued requests are listed in servo_order. Tick and
+phase describe the nominal clock. Pass the entire restart and set
+`variation={}` to continue. Do not resupply the initial direction.
+
+For isolated transverse unilateral pad and wall crossings the solver
+splits the tangent path, records the root shift in seconds per ε, and
+adds the pre- minus post-contact rate times that shift, including heat.
+Use nominal overlap, free or continuously sliding brakes and resolved
+roots away from knots. Sticking, brake switches and coincident roots
+are outside this calculation. As with ordinary integration, multiple
+crossings inside a step may escape detection. Refine max_step_s and
+difference_scale independently. Compare finite trajectories near grazing,
+saturation, yielding or thermal law corners where a derivative can be
+ambiguous. Finite-time amplification alone cannot establish stability.
+
+给定标量 ε，指定初始位姿、速度或显式台体热节点温度对 ε 的导数，
+未指定分量为零。温度扰动只改变初始储热，参考温度与物性表固定。
+名义初值仍由 initial 指定。读数为每单位 ε 的变化，线性预测时只叠加一次。
+沿完整非线性解的稠密插值积分变分方程，速率中心差分乘数默认 0.001。
+采样、排队和交付沿用实际时钟，输出按 servo_order 排列的保持值和队列
+导数，tick 和 phase_s 为名义时钟。用完整 restart 以及空 variation 对象续算。
+
+对孤立横穿的单向垫和侧壁根，按事件前后速率差乘根时移修正状态和耗热。
+限名义交叠、自由或连续滑移、远离分段端点的可分辨根。静锁、制动切换、
+同刻多根不适用。单步多次过零可能漏检。分别细化时间步与差分乘数，
+擦边、饱和、屈服及物性拐点附近用完整有限扰动复核。有限时长放大不能
+直接判定稳定性。合成例见 tests/test_stage_variation.py，其中热台初偏
+10 nm 在 0.73 ms 时对应 3.7543 nm 变化，与 ±0.1 nm 完整轨迹差分核对。
+另用单质量解析解核对阻尼入壁、出壁和 20 周期延迟控制。

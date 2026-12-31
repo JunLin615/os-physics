@@ -1,0 +1,100 @@
+"""Directional derivative of a moving stack on its accepted time history."""
+import numpy as np
+from scipy.integrate import solve_ivp
+
+from .stage_stack import _numbers, _spec
+
+
+class Variation:
+    """Integrate one direction, including delayed requests and event-time shifts."""
+
+    def __init__(self, spec, state, n, thermal_node, commands, saved):
+        self.queue = None if commands is None else np.zeros_like(commands)
+        self.held = None if commands is None else np.zeros(commands.shape[1])
+        self.steps = 0
+        self.crossings = []
+        if saved is not None:
+            _spec(spec, set(), set(), "resumed variation")
+            _spec(saved, {"state", "difference_scale"} |
+                  ({"commands_N", "held_N"} if commands is not None else set()), set(), "variation restart")
+            self.delta = _numbers(saved["state"], state.shape, "variation state")
+            if commands is not None:
+                self.queue = _numbers(saved["commands_N"], commands.shape, "variation commands_N")
+                self.held = _numbers(saved["held_N"], self.held.shape, "variation held_N")
+            scale = saved["difference_scale"]
+        else:
+            _spec(spec, set(), {"pose_m_rad", "velocity_m_rad_s", "temperature_K", "difference_scale"},
+                  "variation")
+            scale = spec.get("difference_scale", .001)
+            self.delta = np.zeros_like(state)
+            for i, key in enumerate(("pose_m_rad", "velocity_m_rad_s")):
+                if key in spec:
+                    self.delta[i*6*n:(i+1)*6*n] = _numbers(spec[key], (n, 6), key).ravel()
+            if "temperature_K" in spec:
+                if thermal_node is None:
+                    raise ValueError("variation temperature_K requires an explicit stage thermal node")
+                index, capacity = thermal_node
+                self.delta[index] = capacity*float(_numbers(spec["temperature_K"], (), "temperature_K"))
+            if not self.delta.any():
+                raise ValueError("variation needs a nonzero initial direction")
+        self.scale = float(_numbers(scale, (), "difference_scale"))
+        if self.scale <= 0:
+            raise ValueError("variation needs positive difference_scale")
+
+    def restart(self):
+        result = dict(state=self.delta.tolist(), difference_scale=self.scale)
+        if self.queue is not None:
+            result.update(commands_N=self.queue.tolist(), held_N=self.held.tolist())
+        return result
+
+    def latch(self, servos, size, rise, lag):
+        self.queue[:-1] = self.queue[1:]
+        q, v = self.delta[:size], self.delta[size:2*size]
+        for i, (_, jac, kp, kd, _, _, bias) in enumerate(servos.values()):
+            offset = bias*rise(self.delta) if bias else 0.
+            self.queue[-1, i] = -kp*(jac @ q + offset) - kd*(jac @ v)
+        if not lag:
+            self.held[:] = self.queue[0]
+
+    def advance(self, trajectory, gaps, rates, step):
+        """Split the tangent ODE at transverse roots of signed gaps."""
+        if trajectory.status:
+            raise ValueError("variation does not support a brake mode switch")
+        left, end = trajectory.t[[0,-1]]
+        hits = sorted((t, i) for i, ts in enumerate(trajectory.t_events[:len(gaps)])
+                      for t in ts if t > left)
+        h = self.scale
+        plus = None if self.held is None else self.held*h
+        minus = None if self.held is None else -plus
+
+        def derivative(t, d):
+            y = trajectory.sol(t)
+            return (rates(t, y+h*d, plus, branch) - rates(t, y-h*d, minus, branch))/(2*h)
+
+        for right, index in [*hits, (end, None)]:
+            if left == right:
+                raise ValueError("variation unresolved at simultaneous contacts or a cut")
+            mid = (left+right)/2
+            y = trajectory.sol(mid)
+            branch = np.array([gap(mid, y) < 0 for gap in gaps], dtype=bool)
+            out = solve_ivp(derivative, (left, right), self.delta, method="DOP853",
+                            max_step=step, rtol=1e-8, atol=1e-15)
+            if not out.success:
+                raise ValueError(f"variation failed at {out.t[-1]} s: {out.message}")
+            self.delta = out.y[:, -1]
+            self.steps += len(out.t)-1
+            if index is None:
+                break
+            y = trajectory.sol(right)
+            normal, speed, key = gaps[index].gradient(right, y)
+            if not speed or (speed > 0) != branch[index]:
+                raise ValueError("variation unresolved at grazing or missed contact")
+            shift = -float(normal @ self.delta[:len(normal)])/speed
+            # At a moving root the pre-event field acts for an extra dt
+            # and the post-event field for dt less, including all heat meters.
+            before = rates(right, y, None, branch)
+            branch[index] = not branch[index]
+            after = rates(right, y, None, branch)
+            self.delta += (before-after)*shift
+            self.crossings.append(dict(time_s=float(right), shift_s=float(shift), **key))
+            left = right
