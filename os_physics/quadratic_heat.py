@@ -8,7 +8,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
 
 
-def _moments(n):
+def _moments(n, *, triple=False):
     # Each shape function is a sum of barycentric monomials.
     basis = [[(2, (i, i)), (-1, (i,))] for i in range(n)]
     basis.extend([[(4, edge)] for edge in combinations(range(n), 2)])
@@ -17,6 +17,9 @@ def _moments(n):
         return (factorial(n-1)*prod(factorial(m) for m in Counter(indices).values())
                 / factorial(n-1+len(indices)))
 
+    if triple:
+        return np.array([[[sum(a*b*c*mean(i+j+k) for a,i in p for b,j in q for c,k in r)
+                           for r in basis] for q in basis] for p in basis])
     mass = np.array([[sum(a*b*mean(i+j) for a, i in p for b, j in q)
                       for q in basis] for p in basis])
     mixed = np.array([[sum(a*mean(i+(k,)) for a, i in p)
@@ -144,33 +147,79 @@ def _nonlinear(nodes, ids, conductivity, law, dofs, mass, reference):
     eye = np.eye(4)
     samples = np.vstack((eye, [(eye[i]+eye[j])/2 for i,j in pairs]))
 
-    def advance(matrix, rhs):
-        d = spsolve(matrix, rhs)
-        for iteration in range(1, 31):
-            values = d[dofs]
-            # Gradient products are quadratic. Interpolate them at all ten
-            # P2 nodes, then pair with the P2 temperature via the mass matrix.
-            change = (values+(reference-model.ref)[:, None]) @ mass
-            blocks = np.zeros((len(dofs),10,10))
-            tangent = np.zeros_like(blocks)
-            for i, w in enumerate(samples):
-                edge = np.stack([4*(w[a]*grad[:, b]+w[b]*grad[:, a]) for a,b in pairs], axis=1)
-                B = np.concatenate(((4*w-1)[:, None]*grad, edge), axis=1)
-                local = (B @ slope @ B.transpose(0,2,1))*volume[:,None,None]
-                blocks += change[:, i,None,None]*local
-                tangent += (local @ values[:,:,None])*mass[i]
-            correction = _sparse.matrix(dofs, blocks, len(d))
-            residual = rhs-(matrix+correction) @ d
-            J = matrix+correction+_sparse.matrix(dofs, tangent, len(d))
-            step = spsolve(J, residual)
-            d += step
-            error = float(np.max(np.abs(step)))
-            if error <= 1e-10:
-                model.check(reference+d)
-                return d, dict(newton_iterations=iteration, last_update_K=error)
-        raise ValueError("unresolved P2 conductivity iteration")
+    def correction_at(d):
+        values = d[dofs]
+        # Gradient products are quadratic. Interpolate them at all ten
+        # P2 nodes, then pair with the P2 temperature via the mass matrix.
+        change = (values+(reference-model.ref)[:, None]) @ mass
+        blocks = np.zeros((len(dofs),10,10))
+        tangent = np.zeros_like(blocks)
+        for i, w in enumerate(samples):
+            edge = np.stack([4*(w[a]*grad[:, b]+w[b]*grad[:, a]) for a,b in pairs], axis=1)
+            B = np.concatenate(((4*w-1)[:, None]*grad, edge), axis=1)
+            local = (B @ slope @ B.transpose(0,2,1))*volume[:,None,None]
+            blocks += change[:, i,None,None]*local
+            tangent += (local @ values[:,:,None])*mass[i]
+        correction = _sparse.matrix(dofs, blocks, len(d))
+        return correction @ d, correction+_sparse.matrix(dofs, tangent, len(d))
 
-    return advance
+    return correction_at, model.check
+
+
+def _storage(nodes, dofs, ids, capacity, law, reference):
+    from . import _capacity, _sparse
+
+    model = _capacity.Law(np.asarray(nodes, float), dofs[:, :4], np.asarray(ids),
+                          capacity, **law)
+    triple = _moments(4, triple=True)
+    scale = 4*model.weight*model.slope
+
+    def check(temp):
+        t = temp[dofs]
+        if np.any(t.min(axis=1)<model.bounds[:,0]) or np.any(t.max(axis=1)>model.bounds[:,1]):
+            raise ValueError("P2 node outside capacity range_K")
+
+    def correction_at(d, old, dt):
+        # Exact secant of enthalpy and its endpoint derivative. The
+        # constant part of the capacity is already in the mass matrix.
+        change = (d-old)[dofs]
+        end = d[dofs]+(reference-model.ref)[:,None]
+        blocks = (end @ triple.reshape(10,-1)).reshape(-1,10,10)
+        blocks *= (scale/dt)[:,None,None]
+        secant = blocks - ((change @ triple.reshape(10,-1)).reshape(-1,10,10)
+                           * (scale/(2*dt))[:,None,None])
+        local = np.einsum("eij,ej->ei", secant, change)
+        rate = np.bincount(dofs.ravel(), local.ravel(), minlength=len(d))
+        return rate, _sparse.matrix(dofs, blocks, len(d))
+
+    return correction_at, check
+
+
+def _advance(matrix, force, conduction, storage, old, dt, reference):
+    d = spsolve(matrix, force)
+    if conduction is None and storage is None:
+        return d, {}, 0.
+    for iteration in range(1,31):
+        residual = force-matrix @ d
+        tangent = matrix
+        if conduction:
+            extra, jac = conduction[0](d)
+            residual -= extra
+            tangent = tangent+jac
+        if storage:
+            extra, jac = storage[0](d, old, dt)
+            residual -= extra
+            tangent = tangent+jac
+        step = spsolve(tangent, residual)
+        d += step
+        error = float(np.max(np.abs(step)))
+        if error <= 1e-10:
+            for model in (conduction, storage):
+                if model:
+                    model[1](reference+d)
+            rate = float(storage[0](d, old, dt)[0].sum()) if storage else 0.
+            return d, dict(newton_iterations=iteration, last_update_K=error), rate
+    raise ValueError("unresolved P2 thermal iteration")
 
 
 def _load(schedule):
@@ -183,16 +232,19 @@ def _load(schedule):
 
 def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
           fluxes=(), baths=(), contacts=(), generation_W_m3=0.,
-          times_s=None, initial_K=None, capacity_J_m3K=None, *, conductivity_law=None, loads=None, restart_delta=None, live=False):
+          times_s=None, initial_K=None, capacity_J_m3K=None, *, conductivity_law=None, capacity_law=None, loads=None, restart_delta=None, live=False):
     """Yield each accepted field and its energy balance."""
     K, M, rhs, links, dofs, edges, mass, mixed, weights, input_W = _operators(
         nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
         fluxes, baths, contacts, generation_W_m3, capacity_J_m3K)
     size = len(rhs)
-    advance = None if conductivity_law is None else _nonlinear(
+    conduction = None if conductivity_law is None else _nonlinear(
         nodes_m, material_ids, conductivity_W_mK, conductivity_law, dofs, mass, reference_K)
     schedule = None if loads is None else iter(loads)
+    storage = previous = dt = None
     if times_s is None:
+        if capacity_law is not None:
+            raise ValueError("capacity law requires transient times")
         if schedule is not None:
             raise ValueError("loads require transient times")
         if not baths or initial_K is not None or capacity_J_m3K is not None:
@@ -214,6 +266,9 @@ def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
             d = np.asarray(restart_delta, float)
             if d.shape != (size,) or not np.isfinite(d).all() or min(d)+reference_K <= 0:
                 raise ValueError("invalid restart temperatures")
+        if capacity_law is not None:
+            storage = _storage(nodes_m, dofs, material_ids, capacity_J_m3K, capacity_law, reference_K)
+            storage[1](reference_K+d)
     for start, end in pairwise(times):
         if times_s is not None and not (np.isfinite(start) and np.isfinite(end) and start < end):
             raise ValueError("increasing times required")
@@ -226,19 +281,15 @@ def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
                 nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
                 load.get("fluxes", fluxes), active, load.get("contacts", contacts),
                 load.get("generation_W_m3", generation_W_m3), None)
-        stored = 0.
         matrix, force = K, rhs
         if end is not None:
-            A = M/(end-start)
+            dt = end-start
+            A = M/dt
             previous = d
             matrix, force = K+A, rhs+A @ previous
-        diagnostics = {}
-        if advance is None:
-            d = spsolve(matrix, force)
-        else:
-            d, diagnostics = advance(matrix, force)
+        d, diagnostics, stored = _advance(matrix, force, conduction, storage, previous, dt, reference_K)
         if end is not None:
-            stored = float((A @ (d-previous)).sum())
+            stored += float((A @ (d-previous)).sum())
         if not np.isfinite(d).all() or min(d)+reference_K <= 0:
             raise ValueError("unresolved or nonpositive nodal temperature")
         flow = [float(g @ ((d[f]-(d[b] if isinstance(b, np.ndarray) else b)) @ weights))
@@ -254,7 +305,7 @@ def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
 
 def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
           fluxes=(), baths=(), contacts=(), generation_W_m3=0.,
-          times_s=None, initial_K=None, capacity_J_m3K=None, *, conductivity_law=None, loads=None):
+          times_s=None, initial_K=None, capacity_J_m3K=None, *, conductivity_law=None, capacity_law=None, loads=None):
     """Optional interval overrides. Return temperatures and solid.solve moments."""
     steps = _steps(**locals())
     history = []

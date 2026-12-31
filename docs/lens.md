@@ -657,3 +657,18 @@ nodes and midpoints only. Check interior extrema and refinement separately.
 1e−10 K。有效范围仅核对收敛后的顶点和边中点，另查单元内极值。
 合成双棱柱以 T=303−z K、轴向热导率 2+0.5(T−300)、体热源 −0.5 W/m³
 核对全节点解，另将张量和瞬态几何共同旋转比较。
+
+### P2 enthalpy / 二阶焓法
+
+For transient quadratic_heat.solve, stream or journal, pass capacity_J_m3K
+at the material references and optionally
+`capacity_law=dict(reference_K=[299,300], slope_J_m3K2=[.5,.25], range_K=[[298,320]]*2)`.
+Storage uses the enthalpy difference over each interval. Exact degree-six
+shape products integrate the residual and Newton tangent on affine cells.
+Check nodal ranges and refine for interior extrema. Contacts may switch at
+interval boundaries. See test_affine_capacity for the two-material heat ledger.
+
+二阶瞬态可同时给温变热容与热导。按各材料参考温度给体积热容，范围内须为正。
+按步积分焓差，与接触传热同解。只核对顶点和边中点的有效范围。
+合成双棱柱单步从 300 K 起，热容 2、3 J/(m³ K)，体热源分别 6、6.5 W/m³，
+用上述热容斜率，一秒后均为 302 K。分步时中间温度可不同，须另计接触换热。

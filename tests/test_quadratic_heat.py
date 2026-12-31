@@ -5,6 +5,30 @@ from os_physics import examples, solve, quadratic_heat
 
 
 class QuadraticHeat(unittest.TestCase):
+    def test_affine_capacity(self):
+        law = dict(reference_K=[299,300], slope_J_m3K2=[.5,.25], range_K=[[298,320]]*2)
+        case = dict(self.model, initial_K=300, capacity_J_m3K=[2,3], times_s=[0,.2,1],
+                    capacity_law=law, conductivity_law=dict(reference_K=[300]*2,
+                    slope_W_mK2=[.01,-.01], range_K=[[298,320]]*2))
+        r = quadratic_heat.solve(**case)
+        for row in r["history"]:
+            self.assertAlmostEqual(row["storage_W"], 1.)
+            self.assertGreater(row["contact_W"][0],0)
+        # Independently reconstruct integrated enthalpy from cell moments.
+        m = r["moments"]
+        t = np.array(m["cell_mean_K"])
+        squared = t*t+m["cell_variance_K2"]
+        h = np.repeat([2.5,3],3)*t+np.repeat([.25,.125],3)*squared
+        self.assertAlmostEqual(h[:3].sum()/6, 1-sum(
+            row["contact_W"][0]*dt for row,dt in zip(r["history"], [.2,.8])))
+        self.assertAlmostEqual(h.sum()/6,1)
+        case.update(times_s=[0,1], generation_W_m3=[6]*3+[6.5]*3)
+        r = quadratic_heat.solve(**case)
+        np.testing.assert_allclose(r["temperature_K"]+r["mid_temperature_K"],302,atol=1e-10,rtol=0)
+        law["range_K"][0][1] = 301
+        with self.assertRaisesRegex(ValueError, "capacity range"):
+            quadratic_heat.solve(**case)
+
     def setUp(self):
         x = np.array([[0,0,0],[1,0,0],[0,1,0],[0,0,1],[1,0,1],[0,1,1]])
         cells = np.array([[0,1,2,5],[0,4,1,5],[0,3,4,5]])
