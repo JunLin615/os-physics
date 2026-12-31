@@ -15,11 +15,20 @@ def _schedule(value, count, name, zero=False):
     return values
 
 
+def _directions(stream, count):
+    value = stream.get("reverse", False)
+    values = value if isinstance(value, list) else [value]*(count or 1)
+    if ((isinstance(value, list) and count is None) or len(values) != (count or 1)
+            or any(type(v) is not bool for v in values)):
+        raise ValueError("give coolant reverse as a boolean or one per transient interval")
+    return values
+
+
 def prepare(x, cells, streams, count):
     exterior = assembly._patch_reader(x, cells)
     records = []
     for stream in streams:
-        if set(stream) != {"capacity_rate_W_K", "inlet_K", "segments"} or not stream["segments"]:
+        if set(stream)-{"reverse"} != {"capacity_rate_W_K", "inlet_K", "segments"} or not stream["segments"]:
             raise ValueError("give coolant capacity_rate_W_K, inlet_K and ordered segments")
         rates = _schedule(stream["capacity_rate_W_K"], count, "capacity_rate_W_K", zero=True)
         inlets = _schedule(stream["inlet_K"], count, "inlet_K")
@@ -36,19 +45,22 @@ def prepare(x, cells, streams, count):
             h = _schedule(segment["h_W_m2K"], count, "h_W_m2K")
             R, w, _, area = assembly._bath(x, exterior, 1, segment["faces"], 1., inlets[0])
             segments.append((R, w, area, h, capacity, initial))
-        records.append((rates, inlets, segments))
+        records.append((rates, inlets, segments, _directions(stream, count)))
     return records
 
 
 def eliminate(records, interval, dt, previous, H, supply):
     """Each outlet equals offset + trace @ T. Carry this affine map downstream."""
     reports = []
-    for i, (rates, inlets, segments) in enumerate(records):
+    for i, (rates, inlets, segments, directions) in enumerate(records):
         rate, inlet = rates[interval], inlets[interval]
         offset = inlet
         trace = csr_matrix((1, H.shape[0]))
         rows = []
-        for j, (R, weights, area, h, capacity, initial) in enumerate(segments):
+        reverse = directions[interval]
+        indices = range(len(segments))
+        for j in reversed(indices) if reverse else indices:
+            R, weights, area, h, capacity, initial = segments[j]
             old = initial if previous is None else previous[i]["segments"][j]["outlet_K"]
             storage = capacity/dt if capacity else 0.
             w = weights*h[interval]
@@ -58,11 +70,11 @@ def eliminate(records, interval, dt, previous, H, supply):
             H = H + R*h[interval] - csr_matrix(w).T @ trace
             supply = supply + w*offset
             rows.append((w, area, storage, old))
-        reports.append((rate, inlet, rows))
+        reports.append((rate, inlet, rows, reverse))
     return H, supply, reports
 
 
-def balance(temp, rate, inlet, segments):
+def balance(temp, rate, inlet, segments, reverse):
     rows = []
     upstream = inlet
     for w, area, storage, old in segments:
@@ -76,7 +88,11 @@ def balance(temp, rate, inlet, segments):
                          heat_out_W=float(rate*rise), wall_out_W=float(ua*(wall-outlet)),
                          storage_W=float(storage*(outlet-old))))
         upstream = outlet
+    # Keep the material ordering for restart, audit and layer travel.
+    if reverse:
+        rows.reverse()
     return dict(inlet_K=inlet, outlet_K=upstream, segments=rows, capacity_rate_W_K=rate,
+                **({"reverse": True} if reverse else {}),
                 heat_out_W=sum(row["heat_out_W"] for row in rows),
                 wall_out_W=sum(row["wall_out_W"] for row in rows),
                 storage_W=sum(row["storage_W"] for row in rows))
@@ -87,6 +103,8 @@ def interval_streams(streams, count, i, previous):
     result = []
     for k, stream in enumerate(streams):
         spec = dict(stream, segments=[])
+        if "reverse" in stream:
+            spec["reverse"] = _directions(stream, count)[i]
         for key in ("capacity_rate_W_K", "inlet_K"):
             spec[key] = _schedule(stream[key], count, key, zero=key == "capacity_rate_W_K")[i]
         for j, segment in enumerate(stream["segments"]):

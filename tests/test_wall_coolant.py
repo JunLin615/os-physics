@@ -34,6 +34,38 @@ class WallCoolant(unittest.TestCase):
                 self.assertEqual(report["heat_out_W"], 0.)
                 self.assertGreater(report["storage_W"], 0.)
 
+    def test_reversal(self):
+        self.stream.update(reverse=[False, True, False, True], capacity_rate_W_K=[.2, .1, 0., .3])
+        rows = layer_contact.solve(**self.job)["result"]["history"]
+        previous = [295.]*3
+        for i, row in enumerate(rows):
+            report, = row["coolant_streams"]
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+            rate = self.stream["capacity_rate_W_K"][i]
+            upstream = self.stream["inlet_K"][i]
+            for j in ([2, 1, 0] if i % 2 else [0, 1, 2]):
+                cell = report["segments"][j]
+                self.assertAlmostEqual(cell["inlet_K"], upstream)
+                ua = self.stream["segments"][j]["h_W_m2K"][i]*cell["area_m2"]
+                upstream = (ua*cell["wall_K"]+rate*upstream+.4*previous[j])/(ua+rate+.4)
+                self.assertAlmostEqual(cell["outlet_K"], upstream)
+                previous[j] = upstream
+            self.assertAlmostEqual(report["outlet_K"], upstream)
+            self.assertAlmostEqual(report["heat_out_W"], rate*(upstream-report["inlet_K"]))
+
+    def test_reverse_constant(self):
+        self.job["thermal"]["coolant_streams"] = [dict(
+            reverse=True, capacity_rate_W_K=.2, inlet_K=295.,
+            segments=[dict(face=[name, 0, "all"], h_W_m2K=800.)
+                      for name in ("cap", "pad", "base")])]
+        stream, = self.job["thermal"]["coolant_streams"]
+        a = layer_contact.solve(**self.job)["summary"]
+        stream["segments"].reverse()
+        stream.pop("reverse")
+        b = layer_contact.solve(**self.job)["summary"]
+        for x, y in zip(a, b):
+            self.assertEqual(x["coolant_streams"][0]["segments"], y["coolant_streams"][0]["segments"][::-1])
+
     def test_constant_wall(self):
         self.stream.update(capacity_rate_W_K=[0., 0., .32, .32], inlet_K=310.,
                            segments=[dict(face=["base", 0, "all"], h_W_m2K=1000.,
@@ -46,6 +78,7 @@ class WallCoolant(unittest.TestCase):
             self.assertAlmostEqual(row["coolant_streams"][0]["outlet_K"], value)
 
     def test_travel(self):
+        self.stream["reverse"] = [True, False, False, True]
         self.job.pop("friction_heat_to_faces")
         for law in self.job["interfaces"]:
             law["mu"] = 0.
@@ -56,6 +89,17 @@ class WallCoolant(unittest.TestCase):
             new = b["case"]["thermal"]["coolant_streams"][0]["segments"]
             self.assertEqual([seg["initial_K"] for seg in new], [seg["outlet_K"] for seg in old])
             self.assertAlmostEqual(b["result"]["history"][0]["imbalance_J"], 0.)
+
+    def test_reverse_restart(self):
+        self.stream.update(reverse=[False, True, False, True], capacity_rate_W_K=[.2, .1, 0., .3])
+        case = layer_contact.build(**self.job)
+        with TemporaryDirectory() as root:
+            path = Path(root)/"flow"
+            opts = dict(source="synthetic", revision="test")
+            field_store.stream(path, case, stop=2, **opts)
+            field_store.stream(path, case, resume=True, **opts)
+            self.assertAlmostEqual(field_store.audit(path)["imbalance_J"], 0.)
+            self.assertAlmostEqual(field_store.audit(path, start=2)["coolant_out_J"][0], .1621678876)
 
     def test_audit_restart(self):
         case = layer_contact.build(**self.job)
@@ -72,7 +116,8 @@ class WallCoolant(unittest.TestCase):
                 self.assertGreater(audit["coolant_out_J"][0], 0.)
 
     def test_invalid(self):
-        for patch in [dict(capacity_rate_W_K=[.2, 0.]), dict(inlet_K=-1.), dict(capacity_rate_W_K=-.2)]:
+        for patch in [dict(capacity_rate_W_K=[.2, 0.]), dict(inlet_K=-1.), dict(capacity_rate_W_K=-.2),
+                      dict(reverse=1), dict(reverse=[True])]:
             self.job["thermal"]["coolant_streams"] = [dict(self.stream, **patch)]
             with self.assertRaisesRegex(ValueError, "coolant"):
                 layer_contact.solve(**self.job)

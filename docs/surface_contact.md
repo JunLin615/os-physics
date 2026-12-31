@@ -5179,3 +5179,24 @@ from the endpoint temperatures, both by stream.
 导入装配按 [体名, 面组] 指定，脉冲沿用预载时段设置，接受步才更新流温。
 层行程按流道和分段序号传递流温。固定配对用 field_store.stream 续算，
 audit 逐流道积分净带走热量，并由首末温度独立计算储热量。
+
+### Reversible coolant / 流道换向
+
+The following extension supersedes the forward-only limit above. Add
+`reverse` to a stream as a boolean or one boolean per transient interval.
+Use the inlet temperature of the active supply end and a nonnegative
+capacity rate. Segment order in the report always follows the input,
+including when the stream outlet is segment 0. At zero flow the selected
+end has no thermal influence. Storage stays with each physical segment.
+
+在前一节停泵示例求解前加入下列设置即可换向。热容流率保持非负，
+入口温度随实际供液端给定。段序及储热历史按输入固定，逆流先经过末段，
+从第 0 段流出。零流量下换向不影响储热，仍不含轴向导热。
+
+```python
+job["thermal"]["coolant_streams"][0].update(
+    reverse=[False, True, False, True], capacity_rate_W_K=[.2, .1, 0., .3])
+```
+
+Synthetic second interval / 合成第二时段：330 K → 296.714814 K，
+`heat_out_W` = −3.328519 W. The fluid supplies heat / 流体供热。
