@@ -1226,8 +1226,7 @@ nominal trajectory. A kink, active-set change or roundoff may invalidate
 the tangent. Dense complex solves and augmented matrix exponentials scale
 cubically with restart width. Use small tracks. This local transfer around
 a possibly drifting state gives no equilibrium or stability guarantee.
-Sampled and delayed controllers require a discrete treatment and are rejected
-here. Use full motion for saturation, switching and finite disturbances.
+Sampled and delayed controllers require the clock option below. Use full motion for saturation, switching and finite disturbances.
 
 每个运动样点固定当时名义行程、速度和制动模式，对实际瞬态方程作中心差分。
 连续伺服、编码器偏置、电机及绕组发热、轨温、足印、法向耦合和塑性锚点
@@ -1237,5 +1236,37 @@ here. Use full motion for saturation, switching and finite disturbances.
 输出为增量，相对位姿与绝对加速度分列。合成示例 1 W 在 100 Hz 引起
 x 向 −199.203 + 237.367i nm，阶跃 1 ms 温升 0.632121 K。
 检查差分尺度、单边斜率差及名义轨迹加密。折点切换和舍入可能导致导数无效。
-稠密运算适用小网格，局部响应不能证明静平衡或稳定性。采样延时控制需离散处理，
-此处拒绝。饱和、开闭和有限扰动仍需完整瞬态复核。
+稠密运算适用小网格，局部响应不能证明静平衡或稳定性。采样延时控制须选下述离散处理。饱和、开闭和有限扰动仍需完整瞬态复核。
+
+### Controller clock / 采样时钟
+
+```python
+from test_stage_perturbation import heated
+from os_physics import solve
+job = heated()
+motion = job["motion"]
+motion["controller"] = dict(period_s=1e-4, delay_steps=1, extra_delay_s=3e-5)
+motion["perturbation"]["sampled_at_tick"] = True
+print(solve(job)["motion"]["samples"][0]["perturbation"]["drives"][0])
+```
+
+With sampled_at_tick, use each local operating state as a new clock origin.
+The local perturbation is sampled at time zero even when the nominal sample
+falls between ticks. An augmented period map propagates the plant, pending
+commands, held actuator request and external drive phase. The plant evolves
+under the previous hold until delivery. Harmonic output is the phasor
+sampled immediately after the tick, including delivery when lag is zero.
+It is not a continuous sinusoid between ticks. Acceleration uses the
+instantaneous derivative. Frequencies aliasing to DC are rejected. Step
+output starts with zero perturbations including queue and hold. At exact
+arrival it includes the new request. held_N (or held_real_N and held_imag_N)
+uses servo_order and precedes saturation. Large delays increase dense matrix
+width. A particular harmonic response may exist even on an unstable branch.
+
+启用 sampled_at_tick 时，每个名义轨迹样点单独作为扰动时钟原点，即使实际
+时钟在两次采样之间。周期映射同时推进台体、延迟队列、保持请求及外驱相位。
+分数周期延迟内仍用旧保持值。谐响应给采样刚结束时的复幅值，零延迟时已交付
+新请求，不能推断采样之间是连续正弦波。加速度由瞬时导数求得。拒绝混叠为
+直流的频率。阶跃从全零扰动开始，含队列和保持值，交付时刻用新值。
+保持力按 servo_order 排列，取饱和前的请求。长延迟增加稠密矩阵规模。
+即使存在谐特解，也不能由此断言稳定。
