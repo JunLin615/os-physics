@@ -3890,6 +3890,37 @@ and anticipated motion. No positive finite vibration amplitude is implied.
 零有效间隙、摩擦滑移或达到极限、连接刚好松弛时查 blocked 索引，保留静力
 结果并停止模态计算。接近切换时需核对余量、数值误差及实际振幅。
 
+### Follow fixed rays as the mount bends / 变形后重求入射位置
+
+```sh
+os-physics --run-example workflow/tracked_scan --fields steps/mount/fields/case/metadata/retrace,steps/detector/fields/samples/1/reading_rad
+```
+
+For import_contact supply retrace with directions (unit vector in the
+assembly frame per beam), positive upstream_m and tolerance_W. Each
+parallel ray starts upstream of its registered reference point. Re-solve
+the whole contact and heat history from its original initial conditions,
+intersect the first forward triangle of the selected deformed patch at
+each stage end, and redistribute the **same** absorbed watts by its P1
+weights. Preserve other heaters. Stop when every illuminated beam-stage
+has L1 nodal load change at most tolerance_W before relaxation
+(default 1, allowed (0,1]). A miss or exhausted max_iterations (default
+20) fails the solve. The output case replays the last applied loads.
+To recompute feedback after edits, rerun the original analysis or workflow.
+Beam calculation maps describe the initial reference. See retrace for
+actual applied and target loads, ray hits and convergence. No occlusion,
+angle-dependent absorptance or within-step motion. The fixed point may
+depend on initialization. Use shorter stages for rapidly moving parts.
+
+合成例在装配坐标系沿 (0.8,0.6,0) 入射，各束从原登记点上游
+upstream_m 处出发。每轮从原始初态重算热接触全历程，按步末变形
+面首个正向交点的重心权重重分原吸收功率，保留其他加热器。每束每步
+松弛前节点功率差绝对值之和都不超过 tolerance_W 才接受。漏点或
+超迭代次数报错。示例三轮收敛，3 s 双轴约 −3.389、2.390 µrad。
+原映射保留在 beams，实际载荷、目标及收敛见 retrace。输出 case
+只复算末轮载荷，改参数请重跑原分析或流程。不含遮挡、吸收率变化
+及步内运动，可能依赖初态。快速运动应缩短步长。
+
 ### Forced response at preload / 预紧下的受迫响应
 
 ```sh

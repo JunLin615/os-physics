@@ -5,7 +5,7 @@ from . import gmsh, solve as model
 
 
 def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None,
-          beams=None, vibration=None):
+          beams=None, vibration=None, retrace=None):
     """Build a replayable staged contact case from named boundary groups."""
     if not isinstance(bodies, dict) or len(bodies) < 2 or not materials or not pairs:
         raise ValueError("provide bodies, named materials and contact pairs")
@@ -98,9 +98,17 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
         if (thermal is None or not isinstance(beams, dict) or not beams
                 or any(not isinstance(k, str) or not k.strip() or "/" in k for k in beams)):
             raise ValueError("use named beams with thermal inputs")
+        background = [step.get("extra_power_W", [0.]*len(nodes)) for step in case["steps"]]
         case["metadata"]["beams"] = {
             name: _beam(case, surfaces, **job) for name, job in beams.items()}
-    result = model(case)
+    if retrace is None:
+        result = model(case)
+    else:
+        if beams is None:
+            raise ValueError("retrace requires registered beams")
+        from . import _retrace
+        result, tracking = _retrace.solve(case, surfaces, background, **retrace)
+        case["metadata"]["retrace"] = dict(settings=retrace, **tracking)
     support_dofs = {name: sorted({i for (part, _), ids in restraints.items()
                                   if part == name for i in ids}) for name in bodies}
     reactions = []
