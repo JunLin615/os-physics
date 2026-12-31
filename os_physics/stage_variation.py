@@ -58,8 +58,6 @@ class Variation:
 
     def advance(self, trajectory, gaps, rates, step):
         """Split the tangent ODE at transverse roots of signed gaps."""
-        if trajectory.status:
-            raise ValueError("variation does not support a brake mode switch")
         left, end = trajectory.t[[0,-1]]
         hits = sorted((t, i) for i, ts in enumerate(trajectory.t_events[:len(gaps)])
                       for t in ts if t > left)
@@ -98,3 +96,27 @@ class Variation:
             self.delta += (before-after)*shift
             self.crossings.append(dict(time_s=float(right), shift_s=float(shift), **key))
             left = right
+
+    def brake_shift(self, trajectory, guard):
+        """Differentiate a scalar switch on the incoming constrained orbit."""
+        time = trajectory.t[-1]
+        # Use the same incoming mode and command on both sides of the
+        # directional difference. In time, sample only the incoming orbit.
+        start = max(trajectory.t[0], self.crossings[-1]["time_s"] if self.crossings else -np.inf)
+        dt = min((time-start)/4, (trajectory.t[-1]-trajectory.t[-2])*.002)
+        if dt <= 32*np.spacing(abs(time)):
+            raise ValueError("variation unresolved at simultaneous brake switch")
+        y = trajectory.sol(time)
+        value = guard(time, y)
+        def slope(h):
+            a = guard(time-h, trajectory.sol(time-h))
+            b = guard(time-2*h, trajectory.sol(time-2*h))
+            return (3*value - 4*a + b)/(2*h)
+        speed = slope(dt)
+        if speed >= 0 or abs(speed-slope(2*dt)) > .01*abs(speed):
+            raise ValueError("variation unresolved at grazing brake switch")
+        h = self.scale
+        held = None if self.held is None else self.held*h
+        plus = guard(time, y+h*self.delta, held)
+        minus = guard(time, y-h*self.delta, None if held is None else -held)
+        return float((minus-plus)/(2*h*speed))
