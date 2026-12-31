@@ -45,3 +45,12 @@ class BatchSteps(unittest.TestCase):
         self.job["base"]["network"]["times_s"] = [0,0,2]
         self.assertEqual(self.start(interval_budget=1)["completed"],2)
         self.assertEqual(store.report(self.path),study.frontier(**self.job))
+
+    def test_solid(self):
+        case = examples.load("analysis/solid_loop")
+        self.job.update(base=case,analysis="solid_loop",designs={"plate":{}})
+        self.assertEqual(self.start(interval_budget=1,capture={"steps":1})["time_s"],.5)
+        store.resume(self.path,revision="local")
+        self.assertEqual(store.report(self.path),study.frontier(**self.job))
+        self.assertEqual(store.slice_field(self.path,0,"steps")["rows"],
+                         project.run(case,"solid_loop")["steps"])

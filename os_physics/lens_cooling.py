@@ -297,7 +297,9 @@ def _loop(network,cooling,auxiliary_offset,*,frame,journal=None,budget=None,time
         else:
             journal.append(dict(time_s=float(end),temperature_K=state,flow_m3_s=previous,
                                 totals=totals,residual_W=peak,step=row))
-    if journal is not None:
+    if journal is not None and journal.count == len(clock) and hasattr(journal,"materialize"):
+        history,rows = journal.materialize()
+    elif journal is not None:
         return dict(journal_steps=journal.count,times_s=clock[:journal.count].tolist(),
                     advanced=journal.count-1-first,complete=journal.count==len(clock),
                     temperature_K=state,flow_m3_s=previous,residual_W=peak,totals=totals)
