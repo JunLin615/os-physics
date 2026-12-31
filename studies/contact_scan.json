@@ -1,0 +1,9 @@
+{
+  "face":["hot","mount"],
+  "schedule":["right","left",null],
+  "placement":{
+    "frame":"bench", "target_frame":"mount",
+    "transform_source":"Synthetic registration onto x=0, local x along mount y",
+    "rotation":[[0,0,1],[1,0,0],[0,1,0]], "translation_m":[0,0.003,0.007]
+  }
+}

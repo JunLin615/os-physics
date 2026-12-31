@@ -1634,3 +1634,37 @@ With OS Photonics checked out next to this repository, run
 `python -m benchmarks.scan_check` from the Physics root for an independent
 three-node heat balance and constrained expansion check. The sibling
 checkout is needed only for this check.
+
+### Scan a clamped assembly / 扫描预紧装配
+
+```sh
+os-physics --run-example workflow/contact_scan --fields steps/mount/fields/case/metadata/beams/scan/absorbed_J,steps/mount/fields/result/history/1/structure/ties,steps/detector/fields/samples/1
+```
+
+Supply a beams dictionary to import_contact. Each name selects one
+face [body, group], calculations and schedule as above, one name or null
+per stage. An optional placement gives frame, target_frame, transform_source,
+rotation and translation_m. Transform audited heat points once, using
+target = rotation times input plus translation. The supplied optical
+results must already represent absorption for the specified incidence.
+Check registered points, nodal powers and centroid shifts under
+case/metadata/beams. A missed point rejects the run. Multiple beams
+add to the uniform stage heaters. The model projects on the original
+mesh and holds the source on those material points during deformation.
+
+The offline example applies 0.4 W for 1 s, moves the spot for 2 s,
+then switches off for 7 s. A separate passive ray measures two virtual
+targets. The two calculations from benchmarks.scan_check instead give
+0.3848402492 W and 24.581 N tension at 3 s. The check compares the first
+moment, insulated energy storage and tie constitutive equation. It uses
+the computed end displacement, so it does not independently solve contact.
+
+import_contact 可给 beams 字典。每束指定 face 为 [实体, 面组]，
+calculations 与 schedule 沿用前述约定，每步一个名称或 null。
+可用 placement 指定源、目标坐标系和有来源的旋转平移。先核对光学
+结果，再对吸收位置变换一次，入射条件由光学侧给定。核对
+case/metadata/beams 的位置、节点功率、重心偏差，漏点拒算。多束
+与均匀面热源相加。热源附着于原网格材料点，无变形后重新追迹。
+离线例 0.4 W 照射 1 s 后换点 2 s，关光 7 s。另以被动光线测虚拟
+靶标。跨仓合成复算为 0.3848402492 W，3 s 张力约 24.581 N。
+核对一阶矩、绝热储能和紧固件本构，端位移取求解值，未独立求接触。
