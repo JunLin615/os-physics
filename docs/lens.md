@@ -539,3 +539,19 @@ meshes only. No local energy or peak preservation guarantee.
 时间从零计。保持各实体域、独立材料编号和有序平面接触定律。二阶插值后
 按体均匀校正显热，检查校正温度及热量。等面积搬移摩擦锚点并保留累计功，
 再平衡前检查力矩变化。限小网格，不保证局部能量或峰温。未自动重跑光路。
+
+### Switch P2 heat loads / 二阶热分段变载
+
+Pass `times_s=[0,1,3,4], loads=[{}, {"generation_W_m3":2}, {"baths":[] }]`
+to transient quadratic_heat.solve, stream or journal. Each interval replaces
+the named lists (fluxes, baths, contacts) or volume generation on the original
+case, without carrying overrides forward. Storage stays on the same mesh.
+Top-level input_W is the final rate. Use history for interval rates and
+stream for interval joules. Replay both clock and load iterators from the
+start on journal resume. Accepted steps survive a later invalid load.
+
+每段按原始工况替换指定项，空表可撤掉换热，下一段未指定则恢复原值。
+网格及热容固定。顶层输入功率取末段，逐段功率看 history，能量看 stream。
+断点重启从头重放时钟和载荷，已发布段逐项核对，后续输入错误保留前面成果。
+合成双棱柱先输入 1 W 一秒，再断开接触施加 4 W/m² 两秒，最后换冷浴，
+三段外加热量为 1、4、0 J。见 tests/test_quadratic_heat.py。
