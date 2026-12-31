@@ -69,13 +69,18 @@ class PulseHeat:
         self.inertial = None
         self.crossings = False
         self.feedback_step = None
+        self.shape_slices = None
         if inertial is not None:
-            keys = {"velocity_m_s", "substeps", "turns", "crossings", "feedback_step_s"}
+            keys = {"velocity_m_s", "substeps", "turns", "crossings", "feedback_step_s", "shape_slices"}
             if not retrace or not isinstance(inertial, dict) or set(inertial)-keys:
                 raise ValueError("inertial requires retrace and optional velocity_m_s, substeps, turns, crossings, feedback_step_s")
             self.crossings = inertial.get("crossings", False)
             if type(self.crossings) is not bool:
                 raise ValueError("use boolean inertial crossings")
+            if "shape_slices" in inertial:
+                self.shape_slices = inertial["shape_slices"]
+                if not self.crossings or type(self.shape_slices) is not int or self.shape_slices<1:
+                    raise ValueError("use positive integer shape_slices with crossings=True")
             if "feedback_step_s" in inertial:
                 step = inertial["feedback_step_s"]
                 if not self.crossings or type(step) not in (int, float) or not 0 < step < np.inf:
@@ -249,12 +254,16 @@ class PulseHeat:
             for name, (faces, calc) in self.beams.items():
                 blade = (settings.get("blades") or {}).get(name)
                 if self.crossings:
-                    from ._blade_sweep import inertial_sweep
-                    power, projections[name] = inertial_sweep(
+                    from ._blade_sweep import inertial_sweep, predicted_sweep
+                    run, options = inertial_sweep, {}
+                    if self.shape_slices:
+                        run = predicted_sweep
+                        options = dict(previous=previous,mean_velocity=velocity,slices=self.shape_slices)
+                    power, projections[name] = run(
                         t, dt, self.xyz, moved, temperature, self.stage, name, faces,
                         np.asarray(settings["directions"][name]), calc, settings["upstream_m"],
                         settings.get("absorption") or {}, settings.get("stacks") or {},
-                        blade, self.surfaces, self.translation, self.sweeps.get(name))
+                        blade, self.surfaces, self.translation, self.sweeps.get(name), **options)
                     source += power
                     continue
                 if name in self.sweeps:

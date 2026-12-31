@@ -100,3 +100,16 @@ class SweepHeat(unittest.TestCase):
                                    [r["temperature_K"] for r in fixed["transient"]],
                                    rtol=0, atol=1e-10)
         self.assertAlmostEqual(window["input_J"], fixed["pulse_heat"]["input_J"], places=14)
+
+    def test_predicted_sweep(self):
+        from os_physics._blade_sweep import predicted_sweep
+        # x displacement = t². Midpoint samples at 1/4 and 3/4 s.
+        xyz = np.array([[0.,0,1],[1,0,1],[0,1,1]])
+        calc = dict(points_m=[[.4,.2,1]], power_W=[.2],
+                    optical=dict(beam_input=dict(rays=[dict(power_W=1)])))
+        q, report = predicted_sweep(1.,1.,xyz,xyz+[1,0,0],np.full(3,300.),0,"scan",
+            np.array([[0,1,2]]),np.array([0,0,1]),calc,1.,{},{},None,{},lambda t:np.zeros(3),
+            previous=dict(relative_velocity_m_s=np.zeros_like(xyz)),
+            mean_velocity=np.tile([1.,0,0],(3,1)),slices=2)
+        self.assertAlmostEqual(report["missed_reference_J"],.1)
+        np.testing.assert_allclose(q,.1*np.array([.4625,.3375,.2]))

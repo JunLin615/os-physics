@@ -163,3 +163,26 @@ def inertial_sweep(t, dt, xyz, moved, temperature, stage, name, faces, d, calc,
         if isinstance(blade, list):
             report["secondary_J"] = secondary
     return average, report
+
+
+def predicted_sweep(t, dt, xyz, moved, *args, previous, mean_velocity, slices):
+    """Freeze Newmark quadratic motion at slice midpoints, preserving base sweeps."""
+    v0 = np.asarray(previous["relative_velocity_m_s"])
+    v1 = 2*mean_velocity.reshape(-1,3)-v0
+    power = np.zeros(len(xyz))
+    report = dict(samples=[], shape_slices=slices)
+    for i in range(slices):
+        s = (i+.5)/slices
+        # Integrate linearly varying velocity backwards from the trial end.
+        geometry = moved-dt*(1-s)*(v1-.5*(1-s)*(v1-v0))
+        end = t-dt*((slices-i-1)/slices)
+        q, part = inertial_sweep(end,dt/slices,xyz,geometry,*args)
+        power += q/slices
+        for sample in part["samples"]:
+            sample["shape_fraction"] = s
+        report["samples"].extend(part["samples"])
+        for key,value in part.items():
+            if key.endswith("_J"):
+                report[key] = report.get(key,0.)+value
+    report["nodal_W"] = power.tolist()
+    return power, report
