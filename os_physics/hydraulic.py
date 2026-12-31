@@ -295,7 +295,7 @@ def _solve(ports, branches, heat_capacity_J_m3K, intervals, dt_s, initial_flow_m
                 coolant_streams=streams, **diagnostics)
 
 
-def _align(layer, ports, branches, flow_times_s):
+def _align(layer, ports, branches, flow_times_s, cuts=()):
     """Resample interval commands on the joint pump, stage and travel clock."""
     from . import layer_contact
 
@@ -306,15 +306,16 @@ def _align(layer, ports, branches, flow_times_s):
             or len(stage) != len(layer["stages"])+1 or stage[0] != 0
             or not np.isfinite(stage).all() or np.any(np.diff(stage)<=0)):
         raise ValueError("give increasing flow_times_s spanning the thermal run from zero")
+    switches = np.union1d(clock, cuts)
     if layer.get("travel_m") is not None:
         sites = layer.get("residence_sites_m")
         history = layer_contact.residence(layer, sites) if sites is not None else None
         path = layer_contact._coolant_path(layer, layer["travel_m"], layer.get("travel_substeps"),
-                                           layer.get("yaw_rad"), layer.get("yaw_scans"), clock, history)
+                                           layer.get("yaw_rad"), layer.get("yaw_scans"), switches, history)
         times = [0.] + [row[-1] for row in path]
         layer = dict(layer, coolant_times_s=times)
     else:
-        times = np.union1d(stage, clock).tolist()
+        times = np.union1d(stage, switches).tolist()
         stages = [layer["stages"][i-1] for i in np.searchsorted(stage, times[1:])]
         layer = dict(layer, stages=stages, thermal=dict(layer["thermal"], times_s=times))
     command = np.searchsorted(clock, times[1:])-1
@@ -404,12 +405,37 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
         raise ValueError("set flow_times_s on couple instead of coolant_times_s")
     if return_tanks and flow_times_s is None and layer.get("travel_m") is not None:
         flow_times_s = layer["thermal"]["times_s"]
+    paths = {}
+    cuts = []
+    if isinstance(return_tanks, dict):
+        for name, spec in return_tanks.items():
+            if isinstance(spec, dict) and "pickup_m" in spec:
+                if flow_times_s is None:
+                    flow_times_s = layer["thermal"]["times_s"]
+                if len(ports) != 1 or any(b.get("inertance_Pa_s2_m3") for b in branches):
+                    raise ValueError("pickup_m needs a single closed gauge and no inertia")
+                count = len(flow_times_s)-1
+                tank = Tank(spec, _schedule(heat_capacity_J_m3K, None, "heat_capacity_J_m3K")[0],
+                            np.arange(count), count)
+                paths[name] = tank.events(flow_times_s)
+                cuts.extend(paths[name][0])
     if flow_times_s is not None:
-        layer, ports, branches, timing = _align(layer, ports, branches, flow_times_s)
+        layer, ports, branches, timing = _align(layer, ports, branches, flow_times_s, cuts)
     dt = np.diff(timing.get("times_s", layer["thermal"]["times_s"]))
     commands = timing.get("command_index", np.arange(len(dt)))
     tanks = _tanks({} if return_tanks is None else return_tanks, ports, branches,
                    heat_capacity_J_m3K, commands, len(flow_times_s)-1 if timing else len(dt))
+    if paths:
+        stopped = np.zeros(len(dt), bool)
+        for name, path in paths.items():
+            tanks[name].sample(timing["times_s"], path)
+            stopped |= tanks[name].dry
+        timing["pump_interlock"] = stopped.tolist()
+        for branch in branches:
+            if "pump" in branch:
+                pump = branch["pump"]
+                head = _schedule(pump["head_Pa"], len(dt), "head_Pa", zero=True)
+                pump["head_Pa"] = np.where(stopped, 0., head).tolist()
     columns = {i: tanks[name] for i, name in enumerate(ports)
                if name in tanks and tanks[name].gravity is not None}
     timed = bool(columns) or any(branch.get("inertance_Pa_s2_m3") for branch in branches)

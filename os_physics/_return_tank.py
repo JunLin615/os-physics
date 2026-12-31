@@ -98,6 +98,12 @@ class Tank:
         self.expose = data.pop("expose_layers", False)
         if type(self.expose) is not bool or (self.expose and (self.area is None or "layers" not in data)):
             raise ValueError("give boolean expose_layers for tank layers with area_m2")
+        self.pickup = None
+        if "pickup_m" in data:
+            if self.area is None or self.gravity or np.isfinite(self.rim) or "supply_layer" in data:
+                raise ValueError("pickup_m needs area_m2 without gravity, overflow or supply_layer")
+            self.pickup = self.area*cv*_schedule(data.pop("pickup_m"), None, "pickup_m", zero=True)[0]
+            self.expose = True
         self.buoyancy = data.pop("buoyancy", False)
         if type(self.buoyancy) is not bool or (self.buoyancy and "layers" not in data):
             raise ValueError("give boolean buoyancy for bottom-to-top tank layers")
@@ -127,8 +133,14 @@ class Tank:
         self.state = np.tile(self.initial, (len(commands), 1))
         self.cv = cv
         self.flow = self.drain = self.source = np.zeros(len(commands))
+        self.suction = 0.
         self.fill, self.bleed = self.feed, self.draw
         if "makeup" in spec:
+            if isinstance(makeup, dict) and "bleed_m" in makeup:
+                if self.pickup is None or "bleed_layer" in makeup:
+                    raise ValueError("give bleed_m with pickup_m and without bleed_layer")
+                makeup = makeup.copy()
+                self.suction = self.area*cv*_schedule(makeup.pop("bleed_m"), None, "bleed_m", zero=True)[0]
             if (not isinstance(makeup, dict) or set(makeup)-{"inlet_layer", "bleed_layer", "bleed_m3_s"}
                     != {"flow_m3_s", "temperature_K"}):
                 raise ValueError("give makeup flow_m3_s and temperature_K")
@@ -146,6 +158,49 @@ class Tank:
         if any(type(i) is not int or not 0 <= i < len(cells)
                for i in (self.feed, self.draw, self.fill, self.bleed)):
             raise ValueError("give zero-based tank layer indices")
+
+        if self.pickup is not None:
+            if makeup and "bleed_layer" in makeup:
+                raise ValueError("give bleed_m instead of bleed_layer with pickup_m")
+            edges = np.cumsum(self.capacity)[:-1]
+            self.draw, self.bleed = np.searchsorted(edges, [self.pickup, self.suction], side="right")
+
+    def events(self, clock):
+        """Capacity path in J/K. Balanced circulation leaves only prescribed fill and suction."""
+        edges = np.unique(np.r_[np.cumsum(self.capacity)[:-1], self.pickup, self.suction])
+        levels = [self.capacity.sum()]
+        times = [0.]
+        for end, fill, drain in zip(clock[1:], self.flow, self.drain):
+            while times[-1] < end:
+                start, level = times[-1], levels[-1]
+                # At the opening, an intermittent draw can take at most the fill.
+                actual = (drain if level > self.suction else
+                          min(fill, drain) if level == self.suction else 0.)
+                slope = (fill-actual)*self.cv
+                stop = end
+                final = level+slope*(end-start)
+                if slope:
+                    candidates = edges[edges > level] if slope > 0 else edges[edges < level]
+                    if candidates.size:
+                        boundary = candidates[0 if slope > 0 else -1]
+                        crossing = start+(boundary-level)/slope
+                        if crossing <= end+8*np.spacing(end):
+                            stop = end if abs(crossing-end) <= 8*np.spacing(end) else crossing
+                            final = boundary
+                if stop <= start:
+                    raise ValueError("tank crossings too close for this time resolution")
+                times.append(stop)
+                levels.append(final)
+        return times, levels
+
+    def sample(self, times, path):
+        level = np.interp(times, *path)
+        self.end = level[1:]
+        self.dry = np.maximum(level[:-1], self.end) <= self.pickup
+        self.request = self.drain
+        self.drain = np.where(np.maximum(level[:-1], self.end) > self.suction, self.request,
+                              np.where(np.minimum(level[:-1], self.end) < self.suction, 0.,
+                                       np.minimum(self.flow, self.request)))
 
     def density(self, t):
         if self.table is None:
@@ -174,13 +229,22 @@ class Tank:
         # occupied cell holds the free surface, even across multi-cell jumps.
         fill, drain = self.flow[j]*self.cv, self.drain[j]*self.cv
         total = capacity.sum()+dt*((fill-drain)+(rate-draw))
-        if total <= 0.:
+        if self.pickup is not None:
+            total = self.end[j]
+            if not total and not capacity.any():
+                # At a dry bottom drain, any makeup passes straight through.
+                target = np.full_like(previous, self.source[j]) if fill else previous
+                return target, np.zeros_like(self.axial), capacity, np.zeros_like(self.axial), 0.
+        elif total <= 0.:
             raise ValueError(f"tank exhausted at step {j}, reduce net withdrawal")
         spill = max(0., total-self.limit)*(1.-self.excess_fraction(dt))
         bounds = np.minimum(np.cumsum(self.capacity), total-spill)
         bounds[-1] = total-spill
         new = np.diff(np.r_[0., bounds])
-        last = np.flatnonzero(new > 0.)[-1]
+        # With event cuts a cell draining to exactly zero still transports
+        # enthalpy until the cut. Keep its outgoing flux in the implicit solve.
+        active = np.maximum(new, capacity) if self.pickup is not None else new
+        last = np.flatnonzero(active > 0.)[-1]
         wet = slice(None, last+1)
         # Ports above the free surface follow it. Remap newly exposed
         # contents into that cell before the implicit solve. The swept
@@ -260,7 +324,8 @@ class Tank:
             # Use the accepted iterate, including any fixed-point mismatch.
             t = self.state[j]
             storage = capacity*(t-old) + (new-capacity)*t
-            cooling = dt*self.ua*(t-self.bath)*(new > 0.)
+            active = np.maximum(new, capacity) if self.pickup is not None else new
+            cooling = dt*self.ua*(t-self.bath)*(active > 0.)
             gain = dt*fsum(w*(temp-t[self.draw]) for w, temp in returning.values())
             gain += dt*(rate-draw)*t[self.draw]
             spill_heat = spill*t[-1]
@@ -290,7 +355,12 @@ class Tank:
                     record.update(hydrostatic_Pa=float(self.gravity*(rho @ volumes)/self.area),
                                   supply_rate_W_K=float(draw))
             if self.expose:
-                record["surface_layer"] = int(np.flatnonzero(new > 0.)[-1])
+                record["surface_layer"] = int(np.flatnonzero(new > 0.)[-1]) if new.any() else None
+                if self.pickup is not None:
+                    record.update(pickup_dry=bool(self.dry[j]),
+                                  air_m3=float(dt*(self.request[j]-self.drain[j])))
+                    if self.dry[j]:
+                        record.update(supply_K=None, target_K=None)
                 for key in ("layer_K", "density_kg_m3"):
                     if key in record:
                         record[key] = [x if v else None for x, v in zip(record[key], new)]
