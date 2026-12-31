@@ -538,3 +538,37 @@ lines，分支共用此口，勿再列进 ports。水库给绝对压力，沿用
 网络总账另加气液壁储能、外热与压缩功，箱口平流属内部交换。检查供液
 能差、混合残差及压力误差。限单混合箱、底口始终浸没，无相变或气蚀检查。
 步长和量级问题见 #2608、#2612，试探态仍可能超物性表或不收敛。
+
+### Sealed float valves / 密闭浮阀
+
+Run `os-physics --analysis thermal_loop studies/level_network.json --fields steps/1/cooling/valve_steps`.
+Instead of port, supply ports_m mapping each port name to its elevation
+above the tank floor, plus positive reopen_m. Each port starts open above
+its elevation. On descent it isolates all attached branches at that height,
+in both directions. It reopens after rising by reopen_m above the port.
+Maintain a pressure reference in every remaining connected component.
+Use absolute piezometric pressures (static + ρgz, Pa) referenced to the floor
+throughout the hydraulic network. Inspect static_Pa for actual liquid or
+gas pressure at each port. A branch between two tank ports appears twice
+with opposite signs in flow_m3_s.
+
+For each crossing bracketed by the endpoints, solve again for the duration
+that reaches the threshold. Advance storage, inertia and heat through the
+pieces under valve_steps, which contain their own thermal and cooling rows.
+The outer sealed and network rows describe the final piece. Sum tank
+energy and inspect volume_error_m3 on individual pieces. Totals include
+all network intervals. Restart at command/load boundaries. A closed branch
+ends at zero flow and retains its thermal cells. Inertial stop losses use
+the existing discrete energy ledger, without water hammer or gas uptake.
+Check convergence by subdividing commands. Nonmonotonic excursions within
+one step can go undetected. A trial outside the tank or material range,
+or over 64 pieces, may require smaller steps. See #2608 and #2612.
+
+用 ports_m 代替 port，按箱底标高给各浮阀高度，另给正回差 reopen_m。
+初值高于阀口则开，下降到口时双向隔断，回升超过阀口一个回差再开。
+隔断后各子网仍须有压力基准。全网输入输出按箱底基准用绝对测压管压力
+p+ρgz，另列各口实际静压 static_Pa。跨两箱口的支路在流量中正反各列一次。
+合成三通高阀 102 mm、回差 1 mm。按端点夹住的越口重新求步长，
+逐段核对 valve_steps 内的箱体能量与液量残差。外层箱体为最后一段，
+网络总账含所有子段。停流保留管内热容，惯性停止项按离散能量处理，
+无水锤及夹气。步内折返可能漏检，试算越界或超 64 段需加密。

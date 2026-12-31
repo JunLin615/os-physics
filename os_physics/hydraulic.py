@@ -86,7 +86,7 @@ def _storage_point(incidence, p, k, slope, driving, curves, columns, top, j, dt)
     return q
 
 
-def _transient(incidence, relative, resistance, heads, curves, inertia, steps, initial, columns):
+def _transient(incidence, relative, resistance, heads, curves, inertia, steps, initial, columns, shut):
     """Backward Euler on branch flow with simultaneous junction continuity."""
     k = len(relative)
     free = incidence[k:]
@@ -110,7 +110,25 @@ def _transient(incidence, relative, resistance, heads, curves, inertia, steps, i
         slope = resistance[:,j]+extra
         driving = heads[:, j]+extra*previous
         p = pressure[:, j]
-        if columns:
+        if shut:
+            # Sealed float valves impose zero end flow. Retain the full previous
+            # flow for the inertia ledger, even on the first isolated interval.
+            active = np.ones(len(slope), bool)
+            active[list(shut)] = False
+            matrix = incidence[:, active]
+            r, d = slope[active], driving[active]
+            junctions = matrix[k:]
+            source = matrix[:k].T @ p[:k]+d
+            try:
+                p[k:] = np.linalg.solve((junctions/r) @ junctions.T, -junctions @ (source/r))
+            except np.linalg.LinAlgError as exc:
+                raise ValueError("float closure isolates an unreferenced circuit") from exc
+            q = np.zeros_like(slope)
+            if curves[active].any():
+                q[active] = _operating_point(matrix, p, k, r, d, curves[active])
+            else:
+                q[active] = (matrix.T @ p + d)/r
+        elif columns:
             q = _storage_point(incidence, p, k, slope, driving, curves, columns, top, j, dt)
         else:
             source = incidence[:k].T @ p[:k]+driving
@@ -142,7 +160,7 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
     return _solve(ports, branches, heat_capacity_J_m3K, intervals, dt_s, initial_flow_m3_s, {})
 
 
-def _solve(ports, branches, heat_capacity_J_m3K, intervals, dt_s, initial_flow_m3_s, columns):
+def _solve(ports, branches, heat_capacity_J_m3K, intervals, dt_s, initial_flow_m3_s, columns, shut=()):
     if intervals is not None and (type(intervals) is not int or intervals <= 0):
         raise ValueError("give a positive transient interval count")
     if not ports or not branches:
@@ -208,7 +226,7 @@ def _solve(ports, branches, heat_capacity_J_m3K, intervals, dt_s, initial_flow_m
     heads = np.asarray(heads)
     curves = np.asarray(curves)
     diagnostics = {}
-    if (not columns and not any(inertia) and dt_s is None and initial_flow_m3_s is None
+    if (not shut and not columns and not any(inertia) and dt_s is None and initial_flow_m3_s is None
             and np.all(resistance == resistance[:,:1])):
         # Retain the multiple-RHS solve for the common constant-resistance case.
         fixed_r = resistance[:,0]
@@ -235,7 +253,7 @@ def _solve(ports, branches, heat_capacity_J_m3K, intervals, dt_s, initial_flow_m
                 raise ValueError("give positive branch inertance_Pa_s2_m3 to use flow history")
             steps = np.ones(n)
         pressure, flow, diagnostics = _transient(incidence, relative, resistance, heads, curves,
-                                                  np.asarray(inertia), steps, initial_flow_m3_s, columns)
+                                                  np.asarray(inertia), steps, initial_flow_m3_s, columns, shut)
         if not any(inertia):
             diagnostics = {}
     pump_rise = heads - curves[:, None]*flow*abs(flow)

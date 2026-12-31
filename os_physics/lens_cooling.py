@@ -54,7 +54,7 @@ def _branch(branch, guess):
 
 def solve(network, power_W, auxiliary_offset, *, ports, branches, heat_capacity_J_m3K,
           source, tolerance_K, max_iterations=50, relaxation=1., initial_flow_m3_s=None,
-          return_nodes=None, flow_times_s=None, window_s=None):
+          return_nodes=None, flow_times_s=None, window_s=None, _shut=()):
     """Advance one load window, optionally splitting it on a separate fluid clock.
 
     return_nodes maps hydraulic junctions to mixed, constant-volume thermal
@@ -63,7 +63,7 @@ def solve(network, power_W, auxiliary_offset, *, ports, branches, heat_capacity_
     """
     circuit = dict(ports=ports, branches=branches, heat_capacity_J_m3K=heat_capacity_J_m3K,
                    source=source, tolerance_K=tolerance_K, max_iterations=max_iterations,
-                   relaxation=relaxation, initial_flow_m3_s=initial_flow_m3_s, return_nodes=return_nodes)
+                   relaxation=relaxation, initial_flow_m3_s=initial_flow_m3_s, return_nodes=return_nodes, _shut=_shut)
     if flow_times_s is None:
         if window_s is not None:
             raise ValueError("window_s requires flow_times_s")
@@ -103,7 +103,7 @@ def solve(network, power_W, auxiliary_offset, *, ports, branches, heat_capacity_
 
 
 def _step(network, power_W, auxiliary_offset, *, ports, branches, heat_capacity_J_m3K, return_nodes,
-          source, tolerance_K, max_iterations, relaxation, initial_flow_m3_s):
+          source, tolerance_K, max_iterations, relaxation, initial_flow_m3_s, _shut):
     """Iterate one backward Euler thermal interval against signed hydraulic flows."""
     if (type(max_iterations) is not int or max_iterations < 1 or not 0 < relaxation <= 1
             or not 0 < tolerance_K < np.inf or len(network["times_s"]) != 2
@@ -132,8 +132,8 @@ def _step(network, power_W, auxiliary_offset, *, ports, branches, heat_capacity_
     residuals = []
     for _ in range(max_iterations):
         paths = [_branch(b, guess) for b in branches]
-        flow = hydraulic.solve(ports, paths, heat_capacity_J_m3K, intervals=1,
-                               dt_s=dt if inertial else None, initial_flow_m3_s=initial_flow_m3_s)
+        flow = hydraulic._solve(ports, paths, heat_capacity_J_m3K, 1,
+                                dt if inertial else None, initial_flow_m3_s, {}, shut=_shut)
         # Keep physical node numbering for storage, resistance and distributed losses.
         streams, incoming = [], {}
         added = np.zeros(len(power_W))
@@ -290,19 +290,20 @@ def _loop(network,cooling,auxiliary_offset,*,frame,journal=None,budget=None,time
         if sealed is None:
             heat,fluid = advance(trial,power,auxiliary_offset,**selected)
         else:
-            from .sealed_tank import _network_step
+            from .sealed_tank import _network_step, _network_window
             tank = dict(sealed)
             for key in ("bath_K", "wall_power_W"):
                 if key in tank:
                     tank[key] = held(tank[key], load)
-            heat,fluid = _network_step(advance, trial, power, auxiliary_offset, selected,
+            step = _network_window if "ports_m" in tank else _network_step
+            heat,fluid = step(advance, trial, power, auxiliary_offset, selected,
                                        tank, tank_state, end)
             tank_state = fluid["sealed"]
         previous = [q[0] for q in fluid["network"]["flow_m3_s"]]
         state = heat["temperature_K"]
         row = dict(load_index=load,command_index=cmd,thermal=heat,cooling=fluid)
         for key in keys:
-            totals[key] += heat["intervals"][0][key]
+            totals[key] += sum(piece[key] for piece in heat["intervals"])
         totals["deposited_J"] += fluid["deposited_J"]
         peak = max(peak,heat["residual_W"])
         if journal is None:
