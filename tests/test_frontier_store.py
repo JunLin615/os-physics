@@ -513,3 +513,26 @@ class Storage(unittest.TestCase):
         self.assertEqual((second["completed"],second["stopped"]),(8,"min_gain"))
         self.assertEqual(second["pending"]["gain"],.5)
         self.assertEqual(store.resume(self.path,revision="v1")["completed"],18)
+
+    def test_review_shards(self):
+        a,b = self.path.with_name("a"),self.path.with_name("b")
+        paths = ["temperature_K","link_W"]
+        spec = dict(self.spec,capture=dict.fromkeys(paths,1))
+        store.advance(a,shard=[1,5],budget=3,**spec)
+        store.advance(b,shard=[3,9],budget=4,**dict(spec,revision="v2"))
+        options = dict(indices=[0,1,3,5,6,7],field=paths,revision="current")
+        self.assertEqual(store.review(a,[b],time_budget_s=0,**options)["pending"],options["indices"])
+        from os_physics import project
+        with patch.object(project,"run",wraps=project.run) as solve:
+            rows = store.review(a,[b],**options)["rows"]
+        self.assertEqual(solve.call_count,4)
+        self.assertEqual([len(r["copies"]) for r in rows],[0,1,2,1,1,0])
+        self.assertEqual(rows[4]["status"],"error")
+        self.assertIn("error",rows[4]["copies"][0]["saved"])
+        for copy in rows[2]["copies"]:
+            self.assertTrue(copy["summary_equal"])
+            self.assertEqual([c["peak"]["absolute"] for c in copy["comparisons"]],[0,0])
+        with sqlite3.connect(b) as db:
+            db.execute("UPDATE field_pages SET payload='[]' WHERE idx=3 AND field='link_W' AND start=1")
+        with self.assertRaisesRegex(ValueError,"chunk checksum"):
+            store.review(a,[b],**options)

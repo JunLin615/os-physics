@@ -1964,3 +1964,28 @@ The coverage report flags newly added analyses as missing.
 合成双棱柱第二步储热率 1 W，界面传热 0.29919 W。通气箱首秒液位
 3.6 mm，光热夹套末段反流 9.134 µL/s。旧档可回放，覆盖报告会指出缺少
 新增分析。分别沿用二次元、固定取液回路及镜片直线光路的假设。
+
+### Recheck overlapping archives / 复核交叠场分片
+
+With the two captured bracket shards above, stop writers and run
+
+```sh
+python -m os_physics.frontier_store review left.db right.db --indices 2 3 --field result/fields/temperature_K --field result/fields/structure/displacement_m --revision current --time-budget-s 30
+```
+
+Use frontier_store.review("left.db", ["right.db"], indices=[2,3],
+field=["result/fields/temperature_K"], revision="current") in Python.
+Keep ordered study and source identical. Original revisions and runtimes
+may differ. Each available global index gets one fresh solve. Inspect
+copies by zero-based archive number, including duplicates. Summary equality
+does not imply field equality. Check each peak and both versions of any
+solver failure. Missing cases return unavailable. A missing requested
+partition on a successful pair or a bad checksum stops review. Numeric
+fields require matching units and indices. The soft clock stops between
+indices, rerun pending separately. Files stay unchanged.
+
+以上两片均须已存指定场，先结束写入。输入顺序和来源相同，版本和环境可异。
+按全局序号每项只重算一次，各副本按文件顺序从零编号，逐块核对。分别查看
+摘要、各场最大分量差及新旧求解失败。未存项标 unavailable，成功配对缺块或
+校验失败会报错。须保持单位与下标对应。软时限在项间检查，剩余 pending
+可另行复核。只读操作，不能据此推断已在另一台机器验证。

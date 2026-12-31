@@ -503,7 +503,6 @@ def recheck(path, index, *, revision, field=None):
     """Compare a fresh solve in another runtime without updating the journal."""
     from .project import _environment as runtime
     from .study import read
-    import numpy as np
 
     if type(index) is not int or index < 0 or not revision.strip():
         raise ValueError("give a global index and current solver revision")
@@ -529,7 +528,11 @@ def recheck(path, index, *, revision, field=None):
                   revision=revision,original_environment=data.get("environment"),runtime=runtime())
     if field is None:
         return report
-    values = read(result["fields"],field)
+    return dict(report,comparison=_compare_field(path,index,field,read(result["fields"],field)))
+
+
+def _compare_field(path,index,field,values):
+    import numpy as np
     page_data = slice_field(path,index,field)
     if not isinstance(values,list) or len(values)!=page_data["total"]:
         raise ValueError("field length changed")
@@ -552,7 +555,76 @@ def recheck(path, index, *, revision, field=None):
         if end == len(values):
             break
         page_data = slice_field(path,index,field,start=end)
-    return dict(report,comparison=comparison)
+    return comparison
+
+
+def review(path, parts, *, indices, revision, field, time_budget_s=None):
+    """Solve selected global indices once each and compare every archived copy."""
+    from .project import _environment as runtime
+    from .study import read
+
+    clock = _Clock(time_budget_s)
+    if (not isinstance(indices,list) or not indices or any(type(i) is not int for i in indices)
+            or len(set(indices)) != len(indices) or not revision.strip()):
+        raise ValueError("provide distinct global indices and current revision")
+    if (not isinstance(field,list) or not field or any(not isinstance(f,str) or not f for f in field)
+            or len(set(field)) != len(field)):
+        raise ValueError("give distinct field paths")
+    archives = [path,*parts]
+    origins = []
+    for part in archives:
+        with _open(part) as db:
+            info,key,count = _header(db)
+        if not origins:
+            job = info["job"]
+            grid = _Grid(**job)
+            if any(not 0 <= i < grid.size for i in indices):
+                raise ValueError("index outside study")
+        elif _dump(info["job"]) != _dump(job) or info["source"] != origins[0]["source"]:
+            raise ValueError("different study inputs or source")
+        start,end = info.get("shard",[0,grid.size])
+        if not 0 <= start < end <= grid.size or end-start != info["total"]:
+            raise ValueError("invalid shard bounds")
+        origins.append(dict(source=info["source"],revision=info["revision"],
+                            environment=info.get("environment"),digest=key,
+                            start=start,end=end,completed=count,interleave=info.get("interleave",False)))
+
+    rows = []
+    for i in indices:
+        if clock.expired():
+            break
+        point = grid.point(i)
+        copies = []
+        for j,(part,meta) in enumerate(zip(archives,origins)):
+            slot = i-meta["start"]
+            if not meta["start"] <= i < meta["end"]:
+                continue
+            if not meta["interleave"] and slot >= meta["completed"]:
+                continue
+            with _open(part) as db:
+                saved = next(_rows(db,meta["digest"],slot,slot+1,sparse=meta["interleave"]),None)
+            if saved is None:
+                continue
+            if saved["index"] != i or any(saved[k] != v for k,v in point.items()):
+                raise ValueError("misaligned archived sample")
+            copies.append(dict(archive=j,saved=saved["result"]))
+        row = dict(index=i,copies=copies)
+        rows.append(row)
+        if not copies:
+            row["status"] = "unavailable"
+            continue
+        def compare(fields):
+            for copy in copies:
+                if "error" not in copy["saved"]:
+                    part = archives[copy["archive"]]
+                    copy["comparisons"] = [_compare_field(part,i,f,read(fields,f)) for f in field]
+
+        current = grid.evaluate(i,capture=compare)
+        row.update(current=current,status="error" if "error" in current else "solved")
+        for copy in copies:
+            copy["summary_equal"] = current == copy["saved"]
+    return clock.report(archives=origins,revision=revision,runtime=runtime(),rows=rows,
+                        pending=indices[len(rows):])
 
 
 def screen(path, *, metrics=None, provisional=False):
@@ -902,7 +974,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action",required=True)
-    for action in ("refine","recheck","partition","slice","reuse","merge","start","resume","page","screen","recover","paired"):
+    for action in ("review","refine","recheck","partition","slice","reuse","merge","start","resume","page","screen","recover","paired"):
         command = commands.add_parser(action)
         command.add_argument("path",help="local SQLite study")
         if action == "start":
@@ -925,7 +997,7 @@ def main():
             command.add_argument("--keep-capture",action="store_true",
                                  help="verify and retain matching captured field pages")
             command.add_argument("--retry",action="store_true")
-        if action in ("merge","reuse"):
+        if action in ("merge","reuse","review"):
             command.add_argument("parts",nargs="+")
         if action == "paired":
             command.add_argument("reference")
@@ -941,13 +1013,18 @@ def main():
         if action == "screen":
             command.add_argument("--provisional",action="store_true")
             command.add_argument("--metrics",help="replacement metrics JSON or - for stdin")
+        if action == "review":
+            command.add_argument("--indices",type=int,nargs="+",required=True)
+            command.add_argument("--revision",required=True)
+            command.add_argument("--field",action="append",required=True)
+            command.add_argument("--time-budget-s",type=float)
         if action == "recheck":
             command.add_argument("index",type=int)
             command.add_argument("--field")
         if action == "recover":
             command.add_argument("index",type=int)
             command.add_argument("--cache",action="store_true")
-        if action in ("recheck","partition","slice","page","screen","recover","paired"):
+        if action in ("review","recheck","partition","slice","page","screen","recover","paired"):
             command.add_argument("--fields",help="comma-separated output paths")
 
     def load(name):
@@ -968,7 +1045,7 @@ def main():
         else:
             if options.get("metrics"):
                 options["metrics"] = load(options["metrics"])
-            output = {"refine":refine,"recheck":recheck,"partition":partition,"slice":slice_field,"reuse":reuse,"merge":merge,"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
+            output = {"review":review,"refine":refine,"recheck":recheck,"partition":partition,"slice":slice_field,"reuse":reuse,"merge":merge,"resume":resume,"page":page,"screen":screen,"recover":recover,"paired":paired}[action](**options)
         if fields:
             output = {key:read(output,key) for key in fields.split(",")}
         print(_dump(output))
