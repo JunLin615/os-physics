@@ -129,3 +129,32 @@ class Paths(unittest.TestCase):
         cell["xy"][1][0][0] = .5
         mixed = modal_gap(dict(plane=plane,cell_modes=[cell]),**spec)
         self.assertFalse(np.allclose(mixed["flux_z_W_m2"],wave["flux_z_W_m2"]))
+
+    def test_registered_overlay(self):
+        # Plane wave with s polarization, S=(.6,0,.8). Half overlap
+        # with an inverted copy cancels exactly on the middle strip.
+        def wave(sign):
+            def cell(a):
+                return [[[sign*a,0]]]
+            plane = dict(ex=cell(0),ey=cell(1),field_unit_v_m=2,
+                         dx_nm=1e9,dy_nm=1e9,wavelength_nm=500)
+            return dict(plane=plane,ez_V_m=cell(0),flux_z_W_m2=[[.8]],
+                        H_A_m=dict(x=cell(-.8),y=cell(0),z=cell(.6)))
+        first = dict(wave=wave(1),offset_m=[0,0])
+        second = dict(wave=wave(-1),offset_m=[.5,0])
+        def launch():
+            return paths.coherent_launch([first,second],[0,0,0],[[1,0,0],[0,1,0]],2,5e-7,12)
+        rays,r = launch()
+        self.assertEqual(r["samples"],8)
+        self.assertAlmostEqual(r["interference_W"],-.8)
+        self.assertAlmostEqual(r["combined_W"],.8)
+        x2 = 0.
+        for ray in rays:
+            np.testing.assert_allclose(ray["direction"],[.6,0,.8])
+            x2 += ray["origin_m"][0]**2*paths._power(paths._complex(ray["field_sqrt_W"],(3,)))
+        self.assertAlmostEqual(x2,.8*(.5**3+1-.5**3)/3)
+        second.update(phase_rad=np.pi)
+        self.assertAlmostEqual(launch()[1]["combined_W"],2.4)
+        second["wave"]["flux_z_W_m2"] = [[1]]
+        with self.assertRaisesRegex(ValueError,"disagree"):
+            launch()

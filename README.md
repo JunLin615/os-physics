@@ -4449,3 +4449,34 @@ ray tilt and longitudinal fields. No return heat to the upstream train.
 接收仍为中心采样。示例选最后一站入射波，放入独立装配，保持正向功率
 与偏振比，忽略倾角与纵场，不回热至上游。合成末段 21.891835 mW，
 下游吸收 7.995282 mW，剩余功率分逃逸与截断。未作实测。
+
+### Register coherent branches before heating / 配准相干支路后回热
+
+From modes.out and beam.json above, displace a second copy by half a pixel.
+
+~~~sh
+jq --slurpfile field modes.out 'del(.bundle)|.ray_budget=5000|.coherent={order:2,axes:[[0,1,0],[0,0,-1]],center_m:[0.012,0.0002,0.0031],branches:[{wave:$field[0].stations[-1].propagation,offset_m:[0,0]},{wave:$field[0].stations[-1].propagation,offset_m:[5e-7,0],phase_rad:2}]}' beam.json > mix.json
+python -m os_physics.facet_paths mix.json > mix.out
+~~~
+
+Replace incident_wave by coherent. All branches must already be in the
+same vacuum plane, wavelength and axis frame. offset_m locates each grid
+centre relative to center_m along the two axes, overriding upstream origins.
+phase_rad adds a phase to both E and H. Use SI longitudinal E and magnetic
+components, and field_unit_v_m for transverse E. Piecewise constant cells
+of unequal pitch are split at their combined boundaries. Local real Poynting
+vectors after summation set direction and normal power. Reverse flow is
+unsupported. Zero normal flow contributes no rays. Use order by order Gauss
+points per lit rectangle. Retrace each point through the displaced selected
+faces to resolve partial shadow and distribute P2 loads. Refine the order and
+hit budgets independently. Geometrical branches after launch still exchange
+incoherent powers. The overlay describes a prescribed field, without modelling
+the source combiner or upstream feedback.
+
+所有支路须预先变换到同一真空面和坐标轴。offset_m 从公共中心量至
+各网格中心。按各自格边界切分，先叠加含 phase_rad 的电磁场再算功流，
+沿局部能流方向投射横向偏振。各亮区每轴 order 点，每轮按真实位移
+重新寻面，采样遮挡及分布热载。示例两份 21.891835 mW 输入干涉项
+−13.665069 mW，合成 30.118600 mW。四次命中上限时吸收 11.082310 mW，
+截断仍达 15.669662 mW，温度位移迭代停止不代表路径已收敛。
+只在入射面相干合束，不含上游回热或支路间后续衍射。均为合成。
