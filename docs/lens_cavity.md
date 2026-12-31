@@ -769,3 +769,28 @@ projection and coherent addition. Check padding sensitivity (#2619).
 模式拒收、合束损耗、未覆盖及截断。近法向估算与有符号通量、光热账
 分开核对，勿累加不同级读数。离线不另传播，跨仓脚本另算 5 和
 5.25 µm 两路后再相干合束，补零误差仍待核查。仅真实软件联调，无实测。
+
+### Coherent parallel plates / 相干平行板
+
+Use `etalon.solve(**job)` on studies/etalon.json. Supply the same
+vector_half_space packet as coherent_return and layer order along +z.
+The ambient medium is identical before and after the stack. Use positive
+real n and nonnegative extinction k for exp(−iωt). Optional forward_m
+propagates to the entrance on the periodic aperture. Tangential peak
+fields there drive a normal-incidence approximation in each pixel.
+Complex Fresnel recursion sums all internal reflections. Integrate the
+standing-wave intensity in each layer for pixel_W, including interference.
+Use reflected.request in split_return via the reflected object. The
+reflected frame is (x,−y,−z), the transmitted frame is unchanged. Both
+requests locate the corresponding stack boundary. No diffraction inside,
+wedge, thermal update or coupling to the separate mirror ray heat budget.
+Check incident_W against waves.forward.signed_W before interpretation,
+especially for oblique and evanescent fields.
+
+合成双片间隔 125 nm，法向入射 10 mW，反射 0.428188、透射 6.849040、
+吸收 2.722773 mW。按 +z 给出平行层及复折射率 n+i k，前后同介质。
+各层给左右两端入射振幅相对系数和驻波积分吸收功率，像素按入射坐标。
+返回场翻转 y 和 Ey。仅入口前可选周期传播，层内按法向独立像素，不含
+衍射、楔角和热反馈，不与原镜片光线热账累加。跨仓 hot_return 另将此
+模型的反射场传播 5 µm，补零 2/4/8 收集 2.931/2.991/2.868 µW，
+仍有明显敏感性，见 #2619。此为合成软件联调，非实测。

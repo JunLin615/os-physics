@@ -41,6 +41,17 @@ def main():
     for padding in (2,4,8):
         print(padding,*propagate(plane,.005,padding))
 
+    # Separate plane-parallel alternative on the same input packet.
+    from os_physics import etalon
+    slab = dict(source="synthetic parallel windows",
+                layers=[dict(n=1.5,k=.001,thickness_m=5e-6),dict(n=1,thickness_m=125e-9),
+                        dict(n=1.6,k=.002,thickness_m=3e-6)])
+    slab.update(packet=packet, impedance_ohm=z)
+    model = etalon.solve(**slab)
+    print("normal stack", {k:v for k,v in model.items() if k.endswith("_W")})
+    for padding in (2,4,8):
+        print("stack return",padding,*propagate(model["reflected"]["request"]["plane"],.005,padding))
+
     mode = dict(ex=np.tile([1.,0.], (8,8,1)), ey=np.zeros((8,8,2)))
     split = photothermal_return.split_return(reflected, {
         name: dict(mode=mode, jones=np.stack((np.eye(2)/np.sqrt(2), np.zeros((2,2))),axis=-1))
