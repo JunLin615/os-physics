@@ -530,3 +530,34 @@ nodal_integrals always reports the consistent input loads.
 改为 1、3 W/m³ 后 moments 模式得到约 [0,4.5,2.5,2,0.25] W/m³，
 总功率 1/3 W，一阶矩 [5/48,1/12,1/12] W·m。逐分量约束，限非负输入与
 小网格。先验可行性与数值未决分别报错，不自动放松。原一致节点载荷另列。
+
+### Integrate stored volume fields / 分块体积分
+
+```python
+from os_physics import field_store
+from tempfile import TemporaryDirectory
+import numpy as np
+n = 100000
+x = np.vstack((np.zeros(3), np.eye(3))) + np.arange(n)[:,None,None]*[2.,0.,0.]
+data = dict(x=x.reshape(-1,3), t=np.arange(4*n).reshape(-1,4), q=np.tile([0.,12.,0.,0.], n))
+spec = {k:dict(path=k, unit=u, dtype="int64" if k=="t" else "float64")
+        for k,u in zip(data, ["m","index","W/m3"])}
+with TemporaryDirectory() as root:
+    folder = root+"/fields"
+    field_store.write(folder, data, spec, frame="lab", source="synthetic", revision="local")
+    del data, x
+    print(field_store.integrate_volume(folder, "x", "t", "q", "nodes", block_rows=4096))
+```
+
+For a saved folder use `python -m os_physics.field_store FOLDER --integrate-volume x t q nodes --block-rows 4096`.
+Choose nodes for continuous P1 or cells for P0. Optional start and stop
+select a half-open cell range. Input fields can have trailing component
+axes. The integral and xyz first moments use field units times m³ and m⁴.
+Only the reader works in cell blocks with memory-mapped arrays. The example
+builds the input in memory. Use valid disjoint straight cells, as overlaps
+are counted repeatedly. Block order can affect floating point sums.
+
+合成十万独立四面体，每个体积 1/6 m³、输入 0.5 W，合计 50000 W，
+一阶矩 [4999970000,10000,10000] W·m。按单元区间读取，节点场按线性
+形函数积分，单元场按常量积分。读侧内存映射，示例写入前构造完整输入。
+重叠单元会重复计数，分块顺序可能影响浮点和。

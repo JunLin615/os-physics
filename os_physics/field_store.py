@@ -81,6 +81,45 @@ def blocks(directory, name, *, start=0, stop=None, block_rows=65536):
         yield i, data[i:min(i+block_rows, end)]
 
 
+def integrate_volume(directory, nodes, cells, field, location, *, start=0, stop=None, block_rows=65536):
+    """Integrate scalar or array-valued P0/P1 data on a range of stored tetrahedra."""
+    info = catalog(directory)
+    specs = info["fields"]
+    xyz, tetra, data = (array(directory, name) for name in (nodes, cells, field))
+    if (specs[nodes]["unit"] != "m" or xyz.shape[1:] != (3,)
+            or specs[cells]["unit"] != "index" or tetra.dtype.kind != "i"
+            or tetra.shape[1:] != (4,) or location not in ("nodes", "cells")
+            or len(data) != (len(xyz) if location == "nodes" else len(tetra))):
+        raise ValueError("give xyz in m, four integer indices and aligned nodes or cells field")
+    volume = 0.
+    total = np.zeros(data.shape[1:])
+    first = np.zeros((3, *data.shape[1:]))
+    for offset, ids in blocks(directory, cells, start=start, stop=stop, block_rows=block_rows):
+        if ids.min() < 0 or ids.max() >= len(xyz):
+            raise ValueError(f"invalid connectivity near cell {offset}")
+        x = xyz[ids].astype(float)
+        values = data[ids] if location == "nodes" else data[offset:offset+len(ids)]
+        if not np.isfinite(x).all() or not np.isfinite(values).all():
+            raise ValueError(f"nonfinite volume data near cell {offset}")
+        dv = np.abs(np.linalg.det(x[:, 1:]-x[:, :1]))/6
+        if not np.isfinite(dv).all() or min(dv) <= 0:
+            raise ValueError(f"degenerate cell near {offset}")
+        volume += float(dv.sum())
+        if location == "nodes":
+            mean = values.mean(axis=1)
+            # Integral of barycentric products is V*(1+delta_ij)/20.
+            weights = dv[:, None, None]*(x+x.sum(axis=1, keepdims=True))/20
+            first += np.tensordot(weights, values, axes=([0,1],[0,1]))
+        else:
+            mean = values
+            first += (np.tensordot(dv[:, None]*x.mean(axis=1), values, axes=(0,0)))
+        total += np.tensordot(dv, mean, axes=(0,0))
+    return dict(frame=info["frame"], source=info["source"], revision=info["revision"],
+                nodes=nodes, cells=cells, field=field, location=location, unit=specs[field]["unit"],
+                start=start, stop=len(tetra) if stop is None else stop, volume_m3=volume,
+                integral=total.tolist(), first_moment=first.tolist())
+
+
 def compare(left, right, *, block_rows=65536):
     """Exact, index-aligned comparison of named arrays in two field exports."""
     if type(block_rows) is not int or block_rows < 1:
@@ -673,6 +712,7 @@ def main():
     select.add_argument("--transfer-cells", type=Path, help="target mesh JSON for a source field JSON")
     select.add_argument("--compare-json", type=Path, help="compare two complete JSON files")
     parser.add_argument("--limit", type=int, default=8, help="examples per JSON difference category")
+    select.add_argument("--integrate-volume", nargs=4, metavar=("XYZ", "TETS", "FIELD", "LOCATION"))
     select.add_argument("--blocks", help="field name for JSON lines")
     parser.add_argument("--block-rows", type=int, default=65536)
     select.add_argument("--stream", type=Path, help="JSON case, source, revision and stream options")
@@ -693,7 +733,10 @@ def main():
             print(json.dumps(dict(field=args.blocks, frame=info["frame"], start=i,
                                   spec=info["fields"][args.blocks], rows=rows.tolist()), allow_nan=False))
         return
-    if args.transfer_cells or args.transfer_nodes:
+    if args.integrate_volume:
+        output = integrate_volume(args.directory, *args.integrate_volume, start=args.start,
+                                  stop=args.stop, block_rows=args.block_rows)
+    elif args.transfer_cells or args.transfer_nodes:
         source = project.loads(args.directory.read_text(encoding="utf8"))
         target = project.loads((args.transfer_cells or args.transfer_nodes).read_text(encoding="utf8"))
         output = transfer_cells(source, target, location=source["location"], nodal=bool(args.transfer_nodes),
