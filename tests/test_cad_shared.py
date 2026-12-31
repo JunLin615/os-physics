@@ -168,3 +168,58 @@ class Shared(unittest.TestCase):
         bindings["load"]["after"] = "patch_0"
         with self.assertRaisesRegex(ValueError, "named CAD"):
             review(longer)
+
+    def test_bonded(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name)/"layers.step"
+        kernel.initialize([],readConfigFiles=False,interruptible=False)
+        try:
+            kernel.option.setNumber("General.Terminal",0)
+            occ = kernel.model.occ
+            for z in (0,1):
+                occ.addBox(0,0,z,1,1,1)
+            occ.synchronize()
+            kernel.write(str(path))
+        finally:
+            kernel.finalize()
+        names = {("base" if v["solid"]["center_mm"][2] < 1 else "cap"):v["solid"]
+                 for v in cad.prepare(path)["solids"]}
+        spec = dict(frame="fixture", bodies=names)
+        raw = cad_shared.prepare(path, size_mm=2, min_size_mm=2, **spec)
+        ports = {}
+        for k, p in raw["patches"].items():
+            if len(p["bodies"]) == 2:
+                continue
+            for face in p["faces"]:
+                if abs(face["center_mm"][2]-1) > .99:
+                    ports[p["bodies"][0]+"_end"] = dict(bodies=p["bodies"], band=0,
+                        faces=[face], tolerance_mm=1e-6, tolerance_mm2=1e-6)
+        def build(size):
+            g = cad_shared.prepare(path, size_mm=size, min_size_mm=size, ports=ports, **spec)
+            keys = [k for k,p in g["patches"].items() if len(p["bodies"]) == 2]
+            return cad_shared.bonded(g, regions=dict(base="A",cap="B"),
+                                     interfaces=keys, ports=list(ports))
+        old, new = build(2), build(.8)
+        self.assertNotEqual(len(old["nodes_m"]),len(new["nodes_m"]))
+        xyz = np.array(old["nodes_m"])
+        spec = dict(temperature_K=300+xyz[:,1]*1e4, displacement_m=xyz*1e-4,
+                    capacity_J_m3K=dict(A=1e6,B=2e6), reference_K=300.)
+        r = cad_shared.transfer(old, new, **spec)
+        json.dumps(r, allow_nan=False)
+        self.assertAlmostEqual(r["before_J"], .015)
+        self.assertAlmostEqual(r["after_J"], .015)
+        self.assertAlmostEqual(r["bodies"]["cap"]["assembled_J"], .01)
+        self.assertAlmostEqual(r["patches"]["base_end"]["target_m2"], 1e-6)
+        np.testing.assert_allclose(r["displacement_m"], np.array(new["nodes_m"])*1e-4, atol=1e-16)
+        from os_physics import solid
+        case = cad_shared.solid_input(new, materials=dict(
+            A=dict(E_Pa=1e9, nu=.2, alpha_per_K=1e-5),
+            B=dict(E_Pa=2e9, nu=.25, alpha_per_K=2e-5)),
+            fixed_axes={"base_end":[0,1,2]}, forces_N={"cap_end":[0,0,-1.]},
+            temperature_K=r["initial_K"], reference_K=300.)
+        result = solid.solve(**case)
+        np.testing.assert_allclose(np.sum(result["reaction_N"],axis=0), [0,0,1], atol=1e-10)
+        new["regions"]["base"] = "B"
+        with self.assertRaisesRegex(ValueError, "materials"):
+            cad_shared.transfer(old,new,**spec)

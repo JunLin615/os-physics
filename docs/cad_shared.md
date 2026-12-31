@@ -133,3 +133,53 @@ history. Only listed bindings are checked.
 test_audit 用 Gmsh 合成芯套，4 毫米高时非嵌套换网，按上例限值两向加载面
 未匹配面积均为零。改高至 5 毫米后底面仍匹配，顶面全部超距，1 牛横载
 使 y 力矩增加 0.001 牛米。
+
+## Re-equilibrate a bonded assembly / 完全粘结装配换网重平衡
+
+```python
+from os_physics import cad_shared, solid
+def join(g):
+    shared = [key for key,p in g["patches"].items() if len(p["bodies"]) == 2]
+    return cad_shared.bonded(g, regions={"base":"A","cap":"B"},
+                             interfaces=shared, ports=["base_end","cap_end"])
+old, new = join(original), join(revised)
+import numpy as np
+x = np.array(old["nodes_m"])
+r = cad_shared.transfer(old, new, temperature_K=300+1e4*x[:,1], displacement_m=1e-4*x,
+                        capacity_J_m3K={"A":1e6,"B":2e6}, reference_K=300.)
+case = cad_shared.solid_input(new, materials=dict(
+    A=dict(E_Pa=1e9, nu=.2, alpha_per_K=1e-5),
+    B=dict(E_Pa=2e9, nu=.25, alpha_per_K=2e-5)),
+    fixed_axes={"base_end":[0,1,2]}, forces_N={"cap_end":[0,0,-1.]},
+    temperature_K=r["initial_K"], reference_K=300.)
+fields = solid.solve(**case)
+```
+
+Use two prepare results on a fixed domain. test_bonded in tests/test_cad_shared.py
+generates stacked 1 mm cubes, assigning the bottom and top end ports by
+centroid. The optional min_size_mm and size_mm bound requested Gmsh sizes
+(here both 2, then both 0.8 mm). Review all shared faces before joining.
+Every declared bond shares displacement and temperature exactly. Assign
+one material per original STEP body. Use body_nodes to index the merged
+array in each body's local order. Do not supply two independent fields at
+a bond. Unpaired coincident vertices are rejected.
+
+Transfer uses [rebuild_p1](rebuild_p1.md) with separate body labels even
+for repeated materials. Inspect per-body intersection_J versus assembled_J.
+Only total energy is conserved after averaging at shared nodes. Only
+selected named exterior ports receive bidirectional trace checks. Do not
+use for changing domains, independent curved approximations with different
+facets, contact history, or a mechanical restart. Reapply thermal restraints
+separately. solid_input resolves temperatures and uniformly distributed
+force totals for a fresh static solve with zero fixed displacements.
+
+两次 prepare 需保持材料域不变。先核对并确认全部共享面完全粘结，
+按原 STEP 体逐一给材料名，body_nodes 可从合并场按原体局部次序取值。
+共节点位移与温度连续，未配对重合点拒绝。即使同材料也按体检查双向
+体积覆盖，外表面仅检查指定具名端口。共节点组装后仅守恒总热量，
+分体查看交体积分与组装值。恒温约束另行恢复。不同曲面离散导致域改变
+时不适用，不延续接触历史。按新端口重建零位移约束和均布总力再静力求解。
+
+合成例为两个 1 毫米立方体。min_size_mm 与 size_mm 分别设为同值 2、
+0.8 毫米控制两次 Gmsh 请求尺寸。沿 y 线性升温 0 至 10 K，换网前后
+总储热均为 0.015 J。底面固定，顶面向下 1 牛，重新平衡后支承向上 1 牛。
