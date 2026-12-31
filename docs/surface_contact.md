@@ -5546,6 +5546,29 @@ do not locate optical edges or prove a peak temperature.
 热与运动。即使端点同号也能捕获两次反向，重合事件共用一次求解。
 可用返回的 time_s 断点续算。仅分割速度零点仍不能定位光斑边缘或验证峰温。
 
+### Inertial edge crossings / 惯性扫斑跨边
+
+Set `pulse["heat"]["inertial"]["crossings"] = True` to integrate the
+cubic base translation within each pulse step, optionally with affine
+blade motion. Elastic shape and temperature remain at the implicit endpoint.
+Projected triangle coordinates and depth differences are cubic, including
+specular collection. Split at their roots and use two Gauss samples per
+interval. With constant absorption this integrates cubic nodal weights.
+Inspect projections.samples for time_s, weight_s, base_translation_m and hits.
+A ray missing all active faces deposits zero. missed_reference_J counts
+its reference absorbed energy, **not** incident energy. Keep the launch point
+upstream throughout travel. Preload and default endpoint projection still
+require coverage. Refine substeps for nonlinear coatings, feedback and
+temperature extrema. Optical samples do not add thermal solves.
+
+crossings=True 在每个动力步内按三次基座平移和可选线性挡片平移积分，
+弹性变形与温度仍取隐式末值。用投影重心坐标和深度差的根分段，每段
+两点高斯积分。恒定吸收时可积准三次节点权重。每束 samples 给出采样
+时刻、秒权重、基座平移与命中详情。未命中任何面时沉积为零，
+missed_reference_J 统计漏掉的参考吸收能量，不能当成入射能量。
+发射点须全程处于上游，预载和默认末点追迹仍要求覆盖。
+光学采样不增加热求解次数，非线性膜、反馈和温度极值须另加密 substeps。
+
 ### Pump drive and fluid energy / 泵驱动与流体能量
 
 For each branch interpret the pump as an ideal head source in series

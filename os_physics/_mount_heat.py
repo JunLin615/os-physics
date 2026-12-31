@@ -67,10 +67,14 @@ class PulseHeat:
             if not self.beams:
                 raise ValueError("pulse retrace requires a retraced illuminated equilibrium stage")
         self.inertial = None
+        self.crossings = False
         if inertial is not None:
-            keys = {"velocity_m_s", "substeps", "turns"}
+            keys = {"velocity_m_s", "substeps", "turns", "crossings"}
             if not retrace or not isinstance(inertial, dict) or set(inertial)-keys:
-                raise ValueError("inertial requires retrace and optional velocity_m_s, substeps, turns")
+                raise ValueError("inertial requires retrace and optional velocity_m_s, substeps, turns, crossings")
+            self.crossings = inertial.get("crossings", False)
+            if type(self.crossings) is not bool:
+                raise ValueError("use boolean inertial crossings")
             self.turns = inertial.get("turns", False)
             if type(self.turns) is not bool:
                 raise ValueError("use boolean inertial turns")
@@ -213,11 +217,21 @@ class PulseHeat:
             moved = self.start + displacement.reshape(-1, 3)
             if self.inertial is not None:
                 shift = self.translation(t)
-                moved += shift
+                if not self.crossings:
+                    moved += shift
                 details["base_translation_m"] = shift.tolist()
             settings = self.settings
             for name, (faces, calc) in self.beams.items():
                 blade = (settings.get("blades") or {}).get(name)
+                if self.crossings:
+                    from ._blade_sweep import inertial_sweep
+                    power, projections[name] = inertial_sweep(
+                        t, dt, self.xyz, moved, temperature, self.stage, name, faces,
+                        np.asarray(settings["directions"][name]), calc, settings["upstream_m"],
+                        settings.get("absorption") or {}, settings.get("stacks") or {},
+                        blade, self.surfaces, self.translation, self.sweeps.get(name))
+                    source += power
+                    continue
                 if name in self.sweeps:
                     power, projections[name] = self.sweeps[name].integrate(
                         t, dt, self.xyz, moved, temperature, self.stage, name, faces,

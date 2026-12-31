@@ -139,7 +139,7 @@ def blade_power(hits):
 
 
 def project(xyz, moved, temperatures, i, name, faces, d, calc, upstream_m, laws, stacks,
-            blade=None, surfaces=None):
+            blade=None, surfaces=None, *, allow_miss=False):
     target = np.zeros(len(xyz))
     hits = []
     for j, (point, watts) in enumerate(zip(calc["points_m"], calc["power_W"])):
@@ -177,6 +177,10 @@ def project(xyz, moved, temperatures, i, name, faces, d, calc, upstream_m, laws,
                         hit["secondary"] = bounce
                 if "band" in rays[j]:
                     hit["band"] = rays[j]["band"]
+        if allow_miss and hit["status"] == "miss":
+            hit.update(reference_W=watts, target_W=0.)
+            hits.append(hit)
+            continue
         if hit["status"] != "hit":
             raise ValueError(f"retrace missed {name} stage {i} ray {j}, check upstream and footprint")
         del hit["uv_m"]
