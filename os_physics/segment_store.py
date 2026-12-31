@@ -10,7 +10,8 @@ from . import project
 from .frontier_store import _Clock, _digest, _dump, _open
 from .study import read
 
-_KEYS = {"follower_stream": ("steps", "history"),
+_KEYS = {"hot_etalon": ("steps", "steps"),
+         "follower_stream": ("steps", "history"),
          "event_stream": ("segments", "steps"), "event_pulse": ("segments", "steps"), "solid_pulse": ("segments", "steps"), "follower_solid": ("steps", "history")}
 
 
@@ -18,6 +19,8 @@ def create(path, case, *, analysis, source, revision, schedule=None):
     """Archive an iterable of segments once. Pass a static case for external schedules."""
     if analysis not in _KEYS or not all(isinstance(v,str) and v.strip() for v in (source,revision)):
         raise ValueError("give supported analysis, source and revision")
+    if analysis=="hot_etalon" and "restart" in case:
+        raise ValueError("start hot_etalon with network.initial_K")
     name = _KEYS[analysis][0]
     base = dict(case)
     if schedule is None:
@@ -190,7 +193,20 @@ def advance(path, *, revision, budget=None, time_budget_s=None, replay=False,
                 case["restart"] = restart
             tick = perf_counter()
             try:
-                if name=="follower_stream":
+                if name=="hot_etalon":
+                    state = case.pop("restart",None)
+                    start_s = 0.
+                    if state is not None:
+                        start_s = state["time_s"]
+                        case["network"] = dict(case["network"],initial_K=state["temperature_K"])
+                    result = project.run(case,name)
+                    step = result["steps"][0]
+                    end = start_s+step["time_s"]
+                    if not start_s<end<math.inf:
+                        raise ValueError("check thermal step against accumulated time")
+                    step.update(time_s=end,absorbed_J=result["absorbed_J"])
+                    result["restart"] = dict(time_s=end,temperature_K=result["temperature_K"])
+                elif name=="follower_stream":
                     from .follower_solid import _advance_piece
                     result,cursor = _advance_piece(**case,cursor=cursor)
                     result["command"] = dict(index=command,cursor=cursor)

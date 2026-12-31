@@ -2738,3 +2738,36 @@ Reads verify archived results, not plan replay. Keep writers stopped.
 积分，不补齐。点值首样以前不插值。可比较固体脉冲库的参考坐标一次节点
 温度、单元应力或直接指定向量路径。应力用存储分量欧氏范数，须另核预载、
 轴向、单位和测点身份。停止写入再核已存前缀，检查结果校验和，计划另回放。
+
+### Archive an optical heating cycle / 热光循环断点存档
+
+```sh
+os-physics --example analysis/hot_backing > plate.json
+python - <<'PY'
+import json
+with open("plate.json") as f:
+    job = json.load(f)
+job["steps"] = [{"dt_s":.01},{"dt_s":.005,"power_factor":2},{"dt_s":.01,"power_factor":0}]
+with open("cycle.json","x") as f:
+    json.dump(job,f)
+PY
+python -m os_physics.segment_store start plate.db cycle.json --analysis hot_etalon --source synthetic --revision demo --budget 1 --field steps/0/absorbed_J > first.json
+python -m os_physics.segment_store resume plate.db --revision demo --field steps/0/absorbed_J --from-report first.json
+python -m os_physics.segment_store replay plate.db --revision demo
+```
+
+For [thermoelastic backing and periodic optical feedback](docs/lens_cavity.md)
+or a uniform hot_etalon, archive one converged thermal step per record.
+Only time and temperatures carry over. Each step retains its local thermal
+solve, original-power optical response and absorbed_J for that interval.
+The nested thermal clock resets each step. For registered backings compare
+plate.db with a second run via history_compare using kind interval, field
+absorbed_J and unit J. Use direct temperature_K paths for network probes.
+Spatial sampling supports backing/stress_Pa at cell interiors. For a
+[travelling contact](docs/follower_solid.md), use follower_stream instead
+and compare contact/slip_work_J on the same basis.
+
+热光分析按收敛热步存档，仅延续时间和节点温度。每步保留局部从零起算
+的热网、原功率光学响应和该段吸收焦耳数。带背板时按背板坐标系核对
+区间能量，温度按网络节点取值，应力可取单元内部。随动接触则按接受
+子步另存，用同一对照器重分段滑功。不在光场或温度迭代中途重启。

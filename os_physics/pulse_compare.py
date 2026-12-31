@@ -142,6 +142,8 @@ def compare(left,right,*,field,unit,right_field=None,**options):
         for db,path in ((a,field),(b,right_field or field)):
             db.execute("BEGIN")
             spec,key = _header(db)
+            if spec["analysis"]=="hot_etalon":
+                raise ValueError("use history_compare on backed hot_etalon journals")
             base = spec["base"]
             if spec["analysis"] in ("event_stream","event_pulse"):
                 base = base["model"]

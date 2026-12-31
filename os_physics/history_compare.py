@@ -72,6 +72,10 @@ def _source(stack, path):
         base = spec["base"]
         model = base.get("model", base)
         model = model.get("structure", model.get("geometry"))
+        if spec["analysis"] == "hot_etalon":
+            model = (base.get("spatial") or {}).get("backing",{}).get("structure")
+            if model is None:
+                raise ValueError("hot_etalon comparison needs a registered backing frame")
         frame = model["frame"]
         analysis = spec["analysis"]
         state = base.get("restart") or {}
@@ -209,6 +213,9 @@ def _trace(stack, gates, *, path, field, unit, site, kind="point", point_m=None,
         raise ValueError("unknown measurement site or field")
     info.update(field=field, unit=unit, site=site, kind=kind, point_m=point_m,
                 location=location, offset_s=offset_s, mask=mask, max_gap_s=max_gap_s)
+    if info["analysis"] == "hot_etalon" and point_m is not None:
+        if field != "backing/stress_Pa" or location != "cells" or unit != "Pa":
+            raise ValueError("sample backing/stress_Pa in cells or use a direct network path")
     sample = _probe(model, field, point_m, location, info)
     return _segments(rows, sample, info, start, gates, kind, _number(offset_s), mask, max_gap_s), info
 
