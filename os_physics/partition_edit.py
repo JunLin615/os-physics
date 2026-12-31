@@ -209,7 +209,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
     history = []
     for step in edits:
         t = _number(step["time_s"])
-        if (set(step)-{"time_s","rebuilt","fill","solved","advance","energy","retreat","replace","replace_cells","radial_origins_m"} or
+        if (set(step)-{"time_s","registration","rebuilt","fill","solved","advance","energy","retreat","replace","replace_cells","radial_origins_m"} or
                 previous is not None and t<=previous["time_s"]):
             raise ValueError("use ordered partition edit times and known keys")
         if "radial_origins_m" in step:
@@ -285,6 +285,8 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
                 if columns:
                     interval["skin_history"]["columns"] = columns
             rebuilt = partition_surfaces.attach(rebuilt,result["surfaces"])
+        if "registration" in step:
+            result["registration"] = step["registration"]
         change = result["totals"]["before_J"]-previous["totals"]["after_J"] if previous is not None else 0.
         history.append(dict(result,time_s=t,intervening_J=change,
                             intervening_source=state["source"] if state is not None else None))
