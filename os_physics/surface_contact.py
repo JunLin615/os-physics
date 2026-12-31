@@ -651,6 +651,15 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
           report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
           slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=(), joints=(), contact_state=None):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
+    return _advance(**locals())
+
+
+def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
+          tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
+          report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
+          slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=(),
+          *, start=0, stop=None, restart=None, accept=None):
+    """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if type(clip_normal) is not bool or (clip_normal and (rail is not None or slip_rule == "chord")):
         raise ValueError("clip_normal requires fixed material pairs without chord or rail")
     if type(clip_heat) is not bool or (clip_heat and (thermal is None or rail is not None)):
@@ -773,7 +782,26 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         external = (1-share)*np.array([p.get("other") is None for p in patches])[index]
 
     fixed = set(structure["fixed"])
-    for step_id, step in enumerate(steps):
+    if restart is not None:
+        # Fixed material pairs. Continue at the original absolute step and
+        # clock so path-dependent slip and thermal increments stay intact.
+        u = np.asarray(restart["structure"]["displacement_m"]).ravel()
+        anchors = np.asarray(restart["anchor_m"])
+        pressure = np.asarray(restart["pressure_Pa"])
+        shear = np.asarray(restart["shear_Pa"])
+        opening = np.asarray(restart["effective_gap_m"])
+        cumulative = np.array([r["cumulative_slip_work_J"] for r in restart["resultants"]])
+        temperature = np.asarray(restart["temperature_K"])
+        if slip_substeps > 1:
+            last_relative = np.asarray(restart["relative_m"])
+        if pair_limit_m is not None:
+            first = np.asarray(restart["pair_first_exceeded"])
+            at_risk = np.array([r["pair_audit"]["cumulative_flagged_slip_work_J"]
+                                for r in restart["resultants"]])
+            if clip_normal:
+                first_corner = np.asarray(restart["pair_corner_first_exceeded"])
+    for step_id in range(start, len(steps) if stop is None else stop):
+        step = steps[step_id]
         if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W", "prescribed_m", "shortening_m"}:
             raise ValueError("step allows loads_N, support_m, rotation_rad, prescribed_m, shortening_m and extra_power_W")
         if ties:
@@ -1028,6 +1056,11 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                                normal_elastic_J=float(-.5*(normal_weights @ opening)))
         if report_fill:
             history[-1]["newton_fill"] = fill
+        if accept is not None:
+            accepted = history.pop()
+            if slip_substeps > 1:
+                accepted["relative_m"] = last_relative.tolist()
+            accept(step_id, accepted)
     if checkpoint is not None:
         saved.update(local_anchor_m=(anchors @ np.asarray(saved["axes"]).T).tolist(),
                      displacement_m=u.reshape(-1, 3).tolist(),

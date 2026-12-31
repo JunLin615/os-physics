@@ -4254,7 +4254,7 @@ reintegration.transitions gives endpoint changes and mechanical time
 brackets. events still estimates interpolated crossings. The synthetic
 case takes 51 accepted steps and deposits about 17.24 nJ of friction heat.
 The width controls detected changes only. Short slip excursions may remain
-hidden. Friction work still uses endpoint shear, so the final segment into
+hidden. By default friction work uses endpoint shear, so the final segment into
 opening contributes zero. Refine both times_s and event_step_s to check.
 
 给正 event_step_s，遇黏着、滑动、开离之间的状态改变、连接松紧切换或
@@ -4262,7 +4262,7 @@ opening contributes zero. Refine both times_s and event_step_s to check.
 仅接受步更新摩擦锚点和温场。观测与导出按新序号取样。
 reintegration.transitions 给出步端变化及机械钟区间，events 仍为插值。
 合成例接受 51 步，摩擦生热约 17.24 nJ。步宽只限制已发现的切换，
-步内短暂滑动仍可能漏检。摩擦功仍用末端剪力，进入开离的最后子步为零，
+步内短暂滑动仍可能漏检。摩擦功默认用末端剪力，进入开离的最后子步为零，
 需同时细化 times_s 和 event_step_s 检查。
 
 ### Solid initial stress / 实体初应力
@@ -4277,10 +4277,10 @@ print(v["stability"], v.get("frequency_Hz"))
 ```
 
 This option adds V grad(Ni)ᵀ σ grad(Nj) times the identity to each solid
-node pair in the incremental modal, harmonic and pulse operators. Freeze
+node pair in the incremental modal, harmonic and pulse operators. By default freeze
 the selected stage's P1 stress (Pa, tension positive) on reference volumes.
 Contact normals, tie directions and foundation axes remain fixed. No
-follower load, tie rotation stiffness, updated stress tangent or postbuckling.
+follower load, tie rotation stiffness or postbuckling.
 The synthetic lowest frequency changes from 5501.97 to 5500.60 Hz.
 
 With count, inspect stability.status on the initial branch. A nonsmooth
@@ -4293,15 +4293,48 @@ a smooth branch reports not_requested. Transients run independently,
 so stable does not certify later states or accuracy of the model.
 
 实体各节点对在模态、谐响应和脉冲增量算子中加入上述几何刚度。
-采用所选预紧步的 P1 初应力（Pa，拉正），参考体积，脉冲内冻结。
+采用所选预紧步的 P1 初应力（Pa，拉正），参考体积，脉冲内默认冻结。
 接触法向、拉杆方向与地基轴固定，未含随动力、拉杆转向刚度、
-应力切线更新与屈曲后响应。合成首频由 5501.97 降至 5500.60 Hz。
+屈曲后响应。合成首频由 5501.97 降至 5500.60 Hz。
 
 给 count 后查看初始分支 stability.status。非光滑处分支为 blocked。
 最小质量归一特征值低于负分辨尺度报 unstable，在正负尺度内报
 unresolved，两者不返回模态和谐响应。尺度为自由度数乘机器精度和
 谱半径，仅作数值提示。最弱方向按节点排列。未给 count 时光滑分支
 为 not_requested。瞬态独立计算，stable 不保证后续状态或模型精度。
+
+### Pulse dissipation and evolving stress / 脉冲耗散与应力更新
+
+```python
+from os_physics import examples
+from os_physics.project import run
+job = examples.load("analysis/mount_modes")
+v = job["vibration"]
+v["geometric_stiffness"] = True
+v["transient"].update(event_step_s=1e-7, update_geometric=True, heat=dict(
+    friction_heat_to_faces=[.3], opening_substeps=32, damping_fraction=.8))
+print(run(job, "import_contact")["vibration"]["pulse_heat"])
+```
+
+For a closed-to-open step, interpolate gap and tangential position linearly
+up to separation. Use opening_substeps radial returns with midpoint Coulomb
+limit times plastic travel. opening_J is included in friction_J. Other
+steps keep endpoint work. Check subdivisions and step size for reversals.
+damping_fraction in [0,1] deposits that share of mass drag work at mean
+relative velocity. Integrate the P1 shape times squared velocity on each
+tetrahedron. Use zero for purely external damping. update_geometric uses
+the last accepted thermoelastic stress for the next increment, preserving
+force at tangent changes. Initial modal stability and reference mesh stay
+fixed. This is a lagged small-motion model.
+
+从闭合到开离的步内，线性插值间隙和切向位置至分离，按 opening_substeps
+等分，逐段径向回归，用中点库仑上限乘塑性滑移量求功。opening_J 已计入
+friction_J。其余步仍按末端算功。反向滑移需检查分段与时步。按步平均
+相对速度求质量阻尼功，将 damping_fraction 比例作为热源，逐四面体积分
+形函数乘速度平方。阻尼若全在外部耗散则取零。update_geometric 用上个
+接受步的热弹应力更新下步几何刚度，切换时保持恢复力连续。初始模态判断
+及参考网格不变，限小运动滞后更新。合成例 51 步，摩擦热约 19.15 nJ
+（含开离 1.91 nJ），阻尼转热约 2.469 µJ。
 
 ## Swept blade and thermal straps / 挡片扫边与导热带
 
