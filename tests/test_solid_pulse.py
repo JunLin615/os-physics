@@ -136,3 +136,42 @@ class Pulse(unittest.TestCase):
         job["segments"][0]["fixed"] = []
         with self.assertRaisesRegex(ValueError, "release"):
             solid_pulse.solve(**job)
+
+    def test_sparse_switch(self):
+        self.job.pop("harmonic")
+        reference = solid_pulse.solve(**self.job)
+        full = solid_pulse.solve(**self.job, sparse_modes=0)
+        restart = None
+        for a, b, load in zip(reference["steps"], full["steps"], self.job["segments"]):
+            self.assertEqual(b["frequency_Hz"], [])
+            for name in ("switch_J", "relative_m", "velocity_m_s", "temperature_K",
+                         "mechanical_residual_J", "damping_J", "support_N"):
+                np.testing.assert_allclose(a[name], b[name], atol=1e-14)
+            one = solid_pulse.solve(**dict(self.job, segments=[load]), restart=restart, sparse_modes=0)
+            self.assertEqual(one["steps"], [b])
+            restart = one["restart"]
+        self.assertEqual(restart, full["restart"])
+        with self.assertRaisesRegex(ValueError, "restart"):
+            solid_pulse.solve(**self.job, restart=restart)
+        self.job["structure"]["fixed"] = []
+        with self.assertRaisesRegex(ValueError, "unrestrained"):
+            solid_pulse.solve(**self.job, sparse_modes=0)
+
+    def test_sparse_mount(self):
+        from os_physics import examples, import_contact
+
+        j = examples.load("analysis/mount_heating")
+        j["vibration"] = dict(stage=1, count=2)
+        job = solid_pulse.from_mount(import_contact.solve(**j), 1)
+        job["segments"] = [dict(dt_s=1e-6, base_m_s2=[0, 0, 100])]
+        job["harmonic"] = dict(frequency_Hz=1000, base_m_s2=[0, 0, 100], modes=4)
+        ref = solid_pulse.solve(**job)["steps"][0]
+        b = solid_pulse.solve(**job, sparse_modes=4)["steps"][0]
+        self.assertLess(max(b["mode_residual"]), 1e-10)
+        self.assertLess(b["harmonic_residual_N"], 1e-12)
+        np.testing.assert_allclose(b["frequency_Hz"], ref["frequency_Hz"][:4], rtol=1e-10)
+        for key in ("relative_real_m", "modal_real_m"):
+            np.testing.assert_allclose(b["harmonic"][key], ref["harmonic"][key], atol=1e-18)
+        self.assertEqual(b["branch"], ref["branch"])
+        with self.assertRaisesRegex(ValueError, "positive sparse_modes"):
+            solid_pulse.solve(**job, sparse_modes=0)

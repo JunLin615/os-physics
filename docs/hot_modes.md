@@ -235,3 +235,36 @@ transient with its own material and restart restrictions.
 热胀。逐段核对投影后和段末分支，出现开闭、摩擦越限或拉杆松紧切换后
 线性预测失效。未检查步内与独立谐振幅。无几何刚度、独立杆芯、径向导向、
 恒温点、冷却回路和腔体。非线性切换另用原装配瞬态并遵守其材料及续算限制。
+
+### Sparse pulse / 稀疏脉冲
+
+```python
+from os_physics import examples, solid_pulse
+job = examples.load("analysis/solid_pulse")
+job.pop("harmonic")
+job["sparse_modes"] = 0
+print(solid_pulse.solve(**job)["steps"][1]["switch_J"])
+```
+
+Set sparse_modes on the exported solid_pulse job and keep it across
+restarts. Zero skips spectra and requires omitting harmonic. A positive
+integer requests that many lowest frequencies per segment, no more than
+the remaining free DOFs, and sets the default harmonic basis size.
+Inspect mode_residual (relative eigenpair residual) and harmonic_residual_N
+(direct complex force residual). The sparse path uses scaled pivot checks
+and shift-invert modes. Its direct harmonic LU pivot guard cannot detect
+all ill-conditioned responses. Check drive frequency and modal convergence.
+A full spectrum, including a lookahead to check the harmonic cutoff,
+requires at most 128 free coordinates on this path. Otherwise reduce the
+count. Matrix fill, retained eigenvectors, elements and saved fields still
+cost memory. Use segment_store for long histories. Omission keeps the
+original dense solver.
+
+导出 solid_pulse 后加 sparse_modes，续算保持一致。零表示跳过频谱，
+须去掉 harmonic。正整数为每段最低频率数量和谐响应默认基底大小，
+不能超过当段自由度。看特征对相对残差与直接复谐响应力残差，另查近共振
+及模态截断。全谱（含谐波截断检查的额外一阶）只允许在自由度不超过
+128 时回退稠密特征求解。稀疏消元填充、模态向量和场仍占内存，长程
+可用 segment_store。省略选项保持原路径。合成 64×4×4 一次悬臂梁，
+长 1 m、正方边长 0.1 m、杨氏模量 1 MPa、泊松比零、密度 1000 kg/m³，
+夹固 x− 端，首两频约 0.532、0.561 Hz，均高于梁理论 0.511 Hz（#2630）。
