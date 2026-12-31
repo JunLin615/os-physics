@@ -4399,6 +4399,26 @@ for row in run(job, "import_contact")["result"]["history"]:
     print(sum(row["heat_out_W"]), row["cell_flux_W_m2"][0])
 ```
 
+### Closed cavities with spot cooling / 辐射腔与局部冷却
+
+Combine thermal.cavities with thermal.baths and pressure-dependent contact.
+Use the assembly cavity format (outward faces, emissivity, source, optional
+power, seed, method and subdivisions). For import_contact use top-level
+cavities and replace faces with ordered groups such as
+`[["shell","inside"],["heater","outside"]]`. Emissivity follows concatenated
+triangle order. Keep contact and bonded faces outside the radiating set.
+Optical visibility and view factors use the reference mesh throughout.
+Each history row reports cavity_out_W per cavity and original triangle,
+positive outward. field_store.audit integrates these as cavity_out_J.
+Internal exchange does not count towards external cooling.
+
+在 thermal.cavities 给出与 assembly 同格式的封闭灰体腔，可同时设置
+thermal.baths 局部热浴和压敏导热接触。命名装配在顶层用 cavities，
+以 groups 中有序的 [部件, 面组] 列表代替 faces，发射率按拼接后的三角形
+顺序。剔除接触和黏接面。遮挡和角系数始终按参考构型计算。每步按腔、按
+原三角形列出向外为正的 cavity_out_W，流式区间积分为 cavity_out_J，
+属于内部交换。合成黑壁、局部热浴和跨断点热账见 tests/test_contact_cavity.py。
+
 ## Multiple blades and specular collection / 多挡片与反射回收
 
 Use an ordered list of opaque faces per beam. The nearest positive or

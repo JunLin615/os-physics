@@ -6,7 +6,7 @@ from . import gmsh, solve as model
 
 def _assemble(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(),
               beams=None, gravity_m_s2=None, baths=(), relaxation=None,
-              joints=(), contact_state=None):
+              joints=(), contact_state=None, cavities=()):
     """Build a replayable staged contact case from named boundary groups."""
     if not isinstance(bodies, dict) or len(bodies) < 2 or not materials or not pairs:
         raise ValueError("provide bodies, named materials and contact pairs")
@@ -96,6 +96,18 @@ def _assemble(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(
                 values.extend(start)
             case["thermal"].update(times_s=thermal["times_s"], initial_K=values,
                                    capacity_J_m3K=[cap[name] for name in materials])
+    if cavities:
+        if thermal is None:
+            raise ValueError("cavities require thermal inputs")
+        case["thermal"]["cavities"] = []
+        for spec in cavities:
+            wall = dict(spec)
+            groups = wall.pop("groups", None)
+            if "faces" in wall or not groups:
+                raise ValueError("use named groups for each cavity")
+            wall["faces"] = [face for group in groups for face in surfaces[tuple(group)]]
+            case["thermal"]["cavities"].append(wall)
+        case["metadata"]["cavities"] = cavities
     if baths:
         if thermal is None:
             raise ValueError("baths require thermal inputs")
@@ -186,11 +198,11 @@ def compile_case(*, observations=None, vibration=None, retrace=None, instrument=
 
 def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None,
           beams=None, vibration=None, retrace=None, gravity_m_s2=None, baths=(), relaxation=None,
-          joints=(), instrument=None, contact_state=None):
+          joints=(), instrument=None, contact_state=None, cavities=()):
     """Solve the named assembly and evaluate requested downstream analyses."""
     case, surfaces, restraints, background = _assemble(
         frame, bodies, materials, pairs, thermal, stages, ties, beams, gravity_m_s2,
-        baths, relaxation, joints, contact_state)
+        baths, relaxation, joints, contact_state, cavities)
     xyz = np.asarray(case["structure"]["nodes_m"])
     reports = case["metadata"]["bodies"]
     springs = case.get("foundations")
