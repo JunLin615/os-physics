@@ -115,7 +115,7 @@ def _trial(stage, name, mount, load, path, previous, i, a, b, w, bridge=None):
 def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
             tolerance_N=1e-8, tolerance_Nm=1e-10, max_calls=60, max_exchange_s=None,
             budget=None, checkpoint=None, bridge=None, tolerance_W=1e-8, auto_impact=None,
-            partner_leaves=None):
+            partner_leaves=None, partner_fraction=None):
     """Return exchange intervals, stage states and a continuous pulse history."""
     if {"restart", "segments", "pivot_m", "readout"} & mount.keys():
         raise ValueError("use a fresh mount without an embedded readout")
@@ -129,6 +129,10 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
                 or mount["stops"].get("search") != "swept"):
             raise ValueError("positive partner_leaves requires swept contact")
         from ._stage_windows import audit
+    if partner_fraction is not None and (
+            partner_leaves is None or type(partner_fraction) not in (float,int)
+            or not 0 < partner_fraction <= 1):
+        raise ValueError("partner_fraction requires partner_leaves and a fraction in (0,1]")
     motion = stage["motion"]
     if "entry_heat_J" in motion:
         raise ValueError("use impact to deposit instantaneous energy")
@@ -169,7 +173,8 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
                                    tolerance_N, tolerance_Nm, max_calls, max_exchange_s]
                                    + ([] if bridge is None else [bridge, tolerance_W])
                                    + ([] if auto_impact is None else [auto_impact])
-                                   + ([] if partner_leaves is None else [partner_leaves]))
+                                   + ([] if partner_leaves is None else [partner_leaves])
+                                   + ([] if partner_fraction is None else [partner_fraction]))
     if checkpoint is not None:
         state = checkpoint["state"]
         if checkpoint["digest"] != solid_pulse._digest([request, state]):
@@ -257,10 +262,22 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
                 cut = min((e["time_s"] for e in events if a+event_s<e["time_s"]<b-event_s),
                           default=None)
                 if partner_leaves is not None:
-                    windows, witness = audit(mount, trial["pulse"]["steps"], event_s, partner_leaves)
+                    movement = [] if partner_fraction is not None else None
+                    windows, witness = audit(mount, trial["pulse"]["steps"], event_s,
+                                             partner_leaves, movement=movement)
                     if witness is not None and a < witness < b and (cut is None or witness < cut):
                         witnesses.append(dict(trial_end_s=b, time_s=witness))
                         cut = witness
+                    if movement is not None:
+                        for peak in movement:
+                            peak["over_limit"] = peak["fraction"] > partner_fraction
+                        worst = max(movement,key=lambda p:p["fraction"])
+                        mid = a + .5*(b-a)
+                        if worst["over_limit"] and b-a > 2*event_s and (cut is None or mid < cut):
+                            if not a < mid < b:
+                                raise ValueError("partner refinement time unresolved")
+                            witnesses.append(dict(trial_end_s=b,time_s=mid,movement=worst))
+                            cut = mid
                 if cut is None:
                     break
                 b = cut
@@ -280,6 +297,8 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
                                   refinements=attempt+refinements,stage=trajectory))
             if partner_leaves is not None:
                 intervals[-1].update(partner_windows=windows, partner_probes=witnesses)
+                if movement is not None:
+                    intervals[-1]["partner_movement"] = movement
             if jump is not None:
                 intervals[-1]["impulse"] = jump
             if bridge is not None:
