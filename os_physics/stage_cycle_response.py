@@ -72,7 +72,8 @@ def _trajectory(case, ends, count, fields):
     events = []
     for index, interval in enumerate(result["intervals"]):
         if "impulse" in interval:
-            events.append((("impulse",),interval["start_s"]))
+            active = tuple(np.flatnonzero(interval["impulse"].get("contact_N_s", ())).tolist())
+            events.append((("impulse", active),interval["start_s"]))
         stage = interval["stage"]
         identity, times = _events(stage)
         events.extend(zip(identity, times.tolist()))
@@ -103,6 +104,8 @@ def _implicit(cases, intervals, ends, fields, delta, grids=None):
     """Differentiate the reaction and optional thermal residuals locally."""
     paths = []
     for case in cases:
+        if any("impact" in row for row in case.get("loads") or ()):
+            case["stage"] = stage_reaction._stage_jump.powered(case["stage"])
         stage = case["stage"]
         motion = stage["motion"]
         paths.append(CubicHermiteSpline(motion["times_s"], stage["travel_m"],

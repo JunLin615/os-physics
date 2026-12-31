@@ -3477,6 +3477,29 @@ apart from Jacobian construction and the final check.
 tests/test_stage_reaction.py，1 kg 台体带 1 kg 实体，初速 0.1 mm/s，
 与双倍质量的解析阻尼振子比较。单向 stage_base 也可带初速。
 
+At an original command boundary add, for example, this load option
+
+~~~json
+{"impact":{"indices":[0],"restitution":0.5,"gap_tolerance_m":1e-14,
+           "stage_fraction":0.3,"weights":[0,0,0,1]}}
+~~~
+
+Give explicit motion.initial and stage thermal capacity. First apply any
+external impulse, then impose frictionless normal restitution on the
+selected seated solid stops (zero-based indices, independent normals).
+The unilateral solve uses the coupled consistent mass. Check closing
+velocities, contact impulses, loss and heat in intervals[].impulse.
+The lumped stage and solid nodes receive the heat before integration.
+Use nonnegative unit-sum weights. Thermal strain changes from this jump
+are outside the instantaneous kinetic ledger. Excludes preload, stage
+brakes, moving restraint capture and automatic impact detection.
+
+在原指令起点指定同时碰撞的限位编号和间隙容差。先施加外冲量，再按共同
+恢复系数解非负法向冲量。分热比例给台体，余量按节点权重分给实体。
+须显式台体初态和热容，不含预紧、台体制动、运动约束捕获和自动碰撞定位。
+跳温热应变另核。合成例 tests/test_stage_impact.py 中双惯量解析接触冲量
+1.3125 mN s，动能损失 4.176136 µJ。
+
 ### Predict another specimen / 跨试件预测
 
 Run `python -m os_physics.experiment_posterior job.json` or use
