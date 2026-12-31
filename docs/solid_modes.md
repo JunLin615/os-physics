@@ -1582,3 +1582,39 @@ remain available and their basis within a cluster is arbitrary.
 `modes` 以包含完整重根。仅检查已算出的特征值，无法证明稀疏求解器
 未漏掉重根。多求一阶可能影响舍入与基选择。无激励时仍可单独提取
 振型，重根空间内的基底可变。
+
+## Harmonic forces and reactions / 谐载荷与支承反力
+
+```python
+from os_physics import examples
+from os_physics.project import run
+case = examples.load("analysis/base_sweep")
+case.update(drive_Hz=[5., 10.], base_m_s2=[0,0,0], support_nodes=[0,1,2],
+            nodal_loads=dict(nodes=[3,1], forces_N=[[0,0,2], [0,0,-1]],
+                             forces_imag_N=[[0,0,4], [0,0,.5]]))
+print(run(case, "base_sweep")["direct"]["support_reactions"]["resultant_imag_N"])
+```
+
+`base_sweep` and `sparse_sweep` add the same nodal force phasors to every
+frequency, optionally together with base acceleration. Supply peak xyz
+forces (N) in the structure frame, one row per listed vertex. Optional
+`forces_imag_N` supplies the imaginary part under exp(+iωt). Use only real
+forces for sweeps including zero frequency. Use a zero base for force-only
+excitation. At 10 Hz the synthetic example gives −9.230 N in the imaginary
+part of the z support resultant.
+
+两个扫频入口均在每个频率施加相同的节点力相量，可与基座加速度叠加。
+按节点顺序每行给出结构系 xyz 峰值力（N），可用 `forces_imag_N`
+输入 exp(+iωt) 约定下的虚部。含零频时仅用实数载荷。纯力激励将基座
+加速度设为零。合成示例在 10 Hz 的 z 向支承合力虚部为 −9.230 N。
+
+The history rules for `support_nodes`, sign, moment origin and truncation
+apply. Look under `direct/support_reactions` and each dense truncation for
+`forces_real_N`, `resultant_real_N`, `moment_real_Nm` and matching
+`imag` fields in drive order. Sparse `observe` selects motion independently.
+Retained mass still describes base participation only.
+
+`support_nodes` 的选择、符号、力矩原点与截断限制同支承时程。
+在 `direct/support_reactions` 和各稠密模态结果内按扫频顺序读取节点力、
+合力和力矩的实部与虚部。稀疏求解的 `observe` 独立选择运动输出。
+保留质量仍仅描述基座参与。

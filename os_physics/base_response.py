@@ -11,9 +11,9 @@ from scipy.sparse.linalg import splu
 
 from . import _sparse
 from ._base_stress import CellStress
-from ._nodal_history import NodalLoads, reactions
+from ._nodal_history import HarmonicLoads, NodalLoads, reactions
 from .frame import _array, _indices
-from .solid_modes import _check_count, _harmonic_drive, _partition_system, _sparse_system, _system
+from .solid_modes import _check_count, _harmonic_drive, _partition_system
 
 
 def _fields(u, base, w):
@@ -75,7 +75,7 @@ def _check_undamped_response(operator, m, u, wi, frequency):
 
 
 def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, observe,
-                 *, base_imag_m_s2=None):
+                 *, base_imag_m_s2=None, nodal_loads=None, support_nodes=None):
     """Direct complex sparse sweep with only selected nodes retained."""
     a, b = _settings(source, mass_per_s, stiffness_s)
     frequencies, base = _harmonic_drive(drive_Hz, base_m_s2, base_imag_m_s2)
@@ -83,10 +83,19 @@ def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s
     ids = _indices(observe, n, "observe")
     if not len(ids) or len(np.unique(ids)) != len(ids):
         raise ValueError("observe requires unique node indices")
-    free, k, m, mass, total = _sparse_system(**structure)
+    free, k, m, K, mass, total = _partition_system(dense=False, **structure)
     # Check support stability even when every drive frequency is nonzero.
     _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
     force = -(mass @ np.tile(base, n))[free]
+    extra = {}
+    loads = None
+    if nodal_loads is not None:
+        loads = HarmonicLoads(nodal_loads, frequencies, n, free)
+        force = force.astype(complex)
+        loads.add(0, force)
+        extra["nodal_loads"] = loads.record()
+    support = reactions(support_nodes, structure["nodes_m"], free, K, mass, loads)
+    del K
     w = 2*np.pi*frequencies
     selected = np.empty((len(w), len(ids), 3), complex)
     displacement = np.zeros(3*n, complex)
@@ -96,22 +105,28 @@ def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s
         u = _harmonic_solution(operator, k, m, wi, frequencies[i], force)
         if not (a or b):
             _check_undamped_response(operator, m, u, wi, frequencies[i])
+        if support is not None:
+            support.append(0, base, u, 1j*wi*u, -wi*wi*u, a, b)
         displacement[free] = u
         selected[i] = displacement.reshape(n, 3)[ids]
         errors.append(float(np.max(abs(operator @ u - force))))
+    direct = _fields(selected, base, w)
+    if support is not None:
+        direct.update(support.phasors())
     return dict(frame=structure["frame"], source=source, mass_kg=total,
                 drive_Hz=frequencies.tolist(), **_base_fields(base, base_imag_m_s2),
                 mass_per_s=float(a), stiffness_s=float(b), observe=ids.tolist(),
                 free_dofs=len(free), stiffness_nnz=k.nnz, mass_nnz=m.nnz,
-                max_residual_N=errors, direct=_fields(selected, base, w))
+                max_residual_N=errors, direct=direct, **extra)
 
 
 def sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, counts,
-          *, base_imag_m_s2=None):
+          *, base_imag_m_s2=None, nodal_loads=None, support_nodes=None):
     """Rayleigh damping on relative motion, all positive-frequency modes available."""
     a, b = _settings(source, mass_per_s, stiffness_s)
     frequencies, base = _harmonic_drive(drive_Hz, base_m_s2, base_imag_m_s2)
-    free, k, m, mass, total = _system(**structure)
+    free, k, m, K, M, total = _partition_system(dense=True, **structure)
+    mass = M.toarray()
     if not counts:
         raise ValueError("counts must contain positive integers up to the free DOF count")
     w2, modes = eigh(k, m)
@@ -121,15 +136,36 @@ def sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, count
     if not (a or b) and np.isclose(w2, w[:, None]**2, rtol=1e-12, atol=0).any():
         raise ValueError("undamped resonance in full system")
     rigid = np.tile(np.eye(3), (len(mass)//3, 1))
-    loads = mass[free] @ rigid
-    force = -loads @ base
+    influence = mass[free] @ rigid
+    force = -influence @ base
+    extra = {}
+    loads = None
+    if nodal_loads is not None:
+        loads = HarmonicLoads(nodal_loads, frequencies, len(mass)//3, free)
+        force = force.astype(complex)
+        loads.add(0, force)
+        extra["nodal_loads"] = loads.record()
+
+    def fields(displacements, truncated=False):
+        result = _fields(displacements, base, w)
+        support = reactions(support_nodes, structure["nodes_m"], free, K, M, loads, truncated)
+        if support is not None:
+            for wi, row in zip(w, displacements):
+                u = row[free]
+                support.append(0, base, u, 1j*wi*u, -wi*wi*u, a, b)
+            result.update(support.phasors())
+        return result
+
     direct = np.zeros((len(w), len(mass)), complex)
     damping = a*m + b*k
     for i, wi in enumerate(w):
         direct[i, free] = np.linalg.solve(k - wi*wi*m + 1j*wi*damping, force)
-    participation = modes.T @ loads
+    participation = modes.T @ influence
     dynamic = w2 - w[:, None]**2 + 1j*w[:, None]*(a + b*w2)
-    amplitudes = -(participation @ base) / dynamic
+    modal_force = -(participation @ base)
+    if loads is not None:
+        modal_force = modal_force + loads.project(modes)[0]
+    amplitudes = modal_force / dynamic
     runs = []
     for count in counts:
         _check_count(count, w2)
@@ -139,14 +175,14 @@ def sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, count
         runs.append(dict(count=count, max_error_m=peak.tolist(),
                          max_accel_error_m_s2=(peak*w*w).tolist(),
                          retained_mass_kg=(participation[:count]**2).sum(axis=0).tolist(),
-                         **_fields(u, base, w)))
+                         **fields(u, count < len(free))))
     return dict(frame=structure["frame"], source=source, mass_kg=total,
                 drive_Hz=frequencies.tolist(), **_base_fields(base, base_imag_m_s2),
                 mass_per_s=float(a), stiffness_s=float(b),
                 frequency_Hz=(np.sqrt(w2)/(2*np.pi)).tolist(),
                 damping_ratio=((a + b*w2)/(2*np.sqrt(w2))).tolist(),
                 available_mass_kg=(participation**2).sum(axis=0).tolist(),
-                direct=_fields(direct, base, w), truncations=runs)
+                direct=fields(direct), truncations=runs, **extra)
 
 
 def _history_drive(times_s, base_m_s2, acceleration_logs, nodal_loads):
