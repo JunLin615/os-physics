@@ -740,6 +740,27 @@ class CoherentPorts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"integer"):
             run()
 
+    def test_solid_stop(self):
+        from os_physics import mesh, quadratic_heat
+        import numpy as np
+        block = mesh.solve([1,1,1],[1,1,1],"lab")
+        stage = dict(source="synthetic",pitch_m=[.4,.6],pixel_W=[[[2.,0.,0.,1.]]])
+        faces = block["faces"]["z-"]+block["faces"]["z+"]
+        options = dict(nodes_m=block["nodes_m"],faces=faces,origin_m=[0,0,.5],
+                       frame="lab",absorptance=[1.,1.,.25,.25])
+        stop = instrument.solid_stop(stage,0,max_hits=2,**options)
+        self.assertAlmostEqual(stop["escaped_W"],1.)
+        self.assertAlmostEqual(stop["balance_error_W"],0.)
+        self.assertAlmostEqual(sum(stop["absorbed_W"][:2]),1.5)
+        self.assertAlmostEqual(sum(stop["absorbed_W"][2:]),.5)
+        self.assertAlmostEqual(instrument.solid_stop(stage,0,max_hits=1,
+                                                     **options)["unresolved_W"],1.5)
+        heat = quadratic_heat.solve(block["nodes_m"],block["tetrahedra"],[0]*6,[1],300,
+            fluxes=stop["fluxes"],initial_K=300,times_s=[0,2],capacity_J_m3K=[1])
+        self.assertAlmostEqual(heat["history"][0]["storage_W"]*2,4.)
+        options["displacement_m"] = np.tile([2.,0,0],(8,1))
+        self.assertAlmostEqual(instrument.solid_stop(stage,0,max_hits=2,**options)["escaped_W"],3.)
+
     def test_absorber_heat(self):
         from os_physics import mesh, quadratic_heat
         import numpy as np

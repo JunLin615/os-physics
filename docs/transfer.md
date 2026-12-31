@@ -1120,3 +1120,30 @@ print(out["stages"][0]["escaped_W"],out["stages"][0]["port_W"])
 0.75222781、0.74777219 W。有限窗仅整像素平移，不含衍射。
 先裁剪再用逐像素反射率和吸收率，二者之和不超过一。反射功率单列，
 不参与后续正向传播，不跟踪回程相位。默认仍为周期窗。
+
+### Terminate a grid on solids / 实体截光
+
+```python
+from os_physics import instrument
+stop = instrument.solid_stop(out["stages"][-1],0,nodes_m=x,faces=tri,
+    absorptance=[.4]*len(tri),origin_m=[-1.25e-6,0,0],frame="lab",max_hits=4,samples=2)
+print(stop["escaped_W"],stop["unresolved_W"])
+```
+
+Supply exterior triangles in a single frame and use stop["fluxes"] in
+quadratic_heat.solve on the same reference mesh. The lower left corner
+of the port is origin_m. Launch parallel +z rays from a samples × samples
+midpoint lattice per pixel. Trace the closest two-sided opaque face and
+specular reflections, optionally after adding vertex displacement_m once.
+Only listed faces participate. Distribute absorbed watts uniformly over
+each reference triangle. Check sensitivity to sampling, mesh and hit
+budget. Avoid shared edges or coincident surfaces where the normal or
+material is ambiguous. At the hit limit remaining power is unresolved.
+This consumes a terminal output port without phase or coherent feedback.
+
+给同框外表面和逐片吸收率，从端口左下角按每像素等分中点沿 +z 入射。
+可加一次节点位移，按最近双面不透明三角形遮挡并镜面反射。仅列出的面参与。
+按参考三角形面积均摊热源，接同网格二阶热解。达到反射预算的剩余功率
+单列未决。避开法向或材料不唯一的共边与重合面，另查采样和网格。
+test_solid_stop 合成两平行面间发出 3 W，逸出 1 W，首面吸热 0.5 W，
+对面接收 1.5 W，两秒储热 4 J。限终端功率，未回送相干场。
