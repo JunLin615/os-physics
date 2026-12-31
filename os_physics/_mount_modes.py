@@ -113,6 +113,13 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                 fsum(step["heater_increment_W"][j]*(b["time_s"]-a["time_s"])
                      for step, a, b in zip(ledger, rows, rows[1:]))
                 for j in range(len(coupling.heaters))]
+            if coupling.straps:
+                totals["strap_J"] = [fsum(step["strap_J"][j] for step in ledger)
+                                     for j in range(len(coupling.straps))]
+            if coupling.sweeps:
+                for key in ("intercepted_J", "reflected_blade_J"):
+                    totals[key] = {name: fsum(step["projections"][name][key] for step in ledger)
+                                   for name in coupling.sweeps}
             if coupling.beams:
                 totals["absorbed_J"] = {name: fsum(step["projections"][name]["absorbed_J"]
                                                      for step in ledger) for name in coupling.beams}
