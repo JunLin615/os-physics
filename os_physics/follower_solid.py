@@ -373,6 +373,10 @@ def _solve(*, geometry, bodies, pairs, steps, restart, controls, release,
             restart["poses"] = {name:_pose((step.get("loads") or {}).get(name, {})) for name in parts}
             restart["sites"] = _sites(history[-1])
     result = dict(frame=frame, history=history, restart=dict(model=digest, **restart))
+    audit = {name:p["data"]["boundary_audit"] for name,p in parts.items()
+             if "boundary_audit" in p["data"]}
+    if audit:
+        result["boundary_audit"] = audit
     if stream:
         return result, cursor
     if coupled_pulse is not None:

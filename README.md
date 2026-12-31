@@ -4877,3 +4877,12 @@ for section sensitivities, sliding boundaries and variable face inertia.
 ### Compare variable-length fields / 比较变长场与历程
 
 [Peak temperature, accumulated slip heat and detected angles across designs · 批量对比峰温、累计滑移热与有效读数](docs/metrics131.md)
+
+### Rebuild and drive a heated assembly / 热装配重建与驱动
+
+[Boundary identity · 边界身份](docs/binding131.md) ·
+[Moving contact events · 随动事件](docs/geo131.md) ·
+[Thermostats and material laws · 恒温与温变物性](docs/heat131.md) ·
+[Valve impacts and suspended return · 阀碰停与悬浮回流](docs/flow131.md) ·
+[Heat and probe archives · 热场与探针存档](docs/relay131.md) ·
+[Matched transparent plate · 匹配透明板](docs/bulk131.md)
