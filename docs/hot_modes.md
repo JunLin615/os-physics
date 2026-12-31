@@ -724,3 +724,32 @@ independently. Earlier discrepancies including #2683 remain open.
 浮点求根可能错过近重根或尺度相差悬殊的根。限全程法向定向一致、
 轻微形变且不退化的面片。投影交叠不能保证法向闭合，须分别细化步长并
 核对热量和功，保留 #2683。
+
+### Normal closure inside projected overlap / 投影交叠中的法向闭合
+
+Use `sweep_curve="closure"` with the same swept search, sweep_fraction
+and event tolerance. Each bisector window is probed at 17 evenly spaced
+times. Reclip both triangles, transport their inward directions and test
+the same three-point rule per clipped triangle as the area solve. A pair
+is loaded if any quadrature gap including gap_m − preload_Pa/kn_Pa_m
+is strictly negative. Empty intersections count as unloaded.
+
+Each candidate's `closure` records first_loaded, max_unsampled_fraction
+and switches. Multiply each bracket by that trial's dt_s for local
+seconds. A switch reports the state at its right endpoint. For two or
+more transitions the solver retries at a witness between the first two,
+subject to the existing travel and turn limits. These are brackets on a
+quadratic trial, not error bounds on time integration. A change shorter
+than the sample spacing can escape detection. A change of clipping
+topology can move a quadrature point. Refine max_step_s independently
+of tolerance_s and inspect actual event brackets and work.
+
+采用相同扫掠设置，指定 `sweep_curve="closure"`。在每个交叠窗等距取
+17 点，重新裁剪并按面积求解的三点规则检查含预载的法向间隙，任一点
+负间隙即记承载，无交叠记卸载。候选项 closure 给出起始状态、最大未采样
+间距和切换区间，区间乘本次试步 dt_s 得相对秒，loaded 是右端状态。
+两次切换之间取见证点缩步重解，同时保留原行程及转向限制。区间只针对
+二次试轨迹，短窗仍可漏检，裁剪拓扑也可改变积分点。分别细化步长与
+时间容差，核查实际事件和能账。合成法向往返例中，投影始终重叠，
+40 ms 首次试步报两次切换，重解后约 9.879 ms 闭合、30.571 ms 打开。
+安装后按上节方法运行 `python -m unittest test_pulse_closure`。

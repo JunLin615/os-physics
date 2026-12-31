@@ -774,8 +774,8 @@ def to_event(*, segment, tolerance_s, **case):
     fraction = None
     curved = "sweep_curve" in segment
     curve = segment.pop("sweep_curve", None)
-    if curved and (curve not in ("quadratic", "bisector") or "sweep_fraction" not in segment):
-        raise ValueError("use quadratic or bisector sweep_curve with sweep_fraction")
+    if curved and (curve not in ("quadratic", "bisector", "closure") or "sweep_fraction" not in segment):
+        raise ValueError("use quadratic, bisector or closure sweep_curve with sweep_fraction")
     if "sweep_fraction" in segment:
         from ._pulse_area import chord_candidates
         fraction = _number(segment.pop("sweep_fraction"), "sweep_fraction", True)
@@ -797,7 +797,14 @@ def to_event(*, segment, tolerance_s, **case):
             from ._pulse_area import curve_candidates
             candidates, limit = curve_candidates(case["preload"]["patches"], start, end,
                                                   right*np.asarray(row["velocity_m_s"]), fraction, tolerance/right,
-                                                  moving=curve == "bisector")
+                                                  moving=curve != "quadratic")
+            if curve == "closure":
+                from ._pulse_closure import normals, restrict
+                patches = case["preload"]["patches"]
+                if not trials:
+                    directions = normals(case["structure"], patches)
+                limit = min(limit, restrict(candidates, patches, directions, start, end,
+                                            right*np.asarray(row["velocity_m_s"]), tolerance/right))
         else:
             candidates, limit = chord_candidates(case["preload"]["patches"], start, end, fraction)
         trials.append(dict(dt_s=right,candidates=candidates))
