@@ -6056,3 +6056,40 @@ turns 只找平移反向，不能启用 crossings。合成例 20 微秒末基座
 相量均除以 −ω²，谐响应 base_pose 的平移指坐标原点，已计转心偏距。
 按一阶增量与预载后的面及基准位姿复合，相对位姿与残差不变。
 低频须确认运动幅值仍符合线性假设。
+
+### Damping heat to a cooling loop / 阻尼热回放到冷却回路
+
+```python
+from os_physics import examples, project
+job = examples.load("analysis/mount_supports")
+loop = examples.load("analysis/thermal_loop")
+v = job["vibration"]
+v["transient"]["heat"]["damping_fraction"] = .8
+v["damping_loop"] = dict(circuit=loop, body_nodes=dict(hot=0, cold=1))
+r = project.run(job, "import_contact")["vibration"]["damping_loop"]
+print(r["body_J"], r["transfer_error_J"], r["result"]["totals"])
+```
+
+Alternatively use damping_loop.solve(case, vibration["transient"], circuit=loop,
+body_nodes=...) with the resolved case. Map every body to one solid thermal
+node in the same frame. Shared receivers sum their deposits. Use the original
+pulse clock even on restart. The circuit clock must cover the returned
+segment. Outside the segment only the original circuit loads apply.
+The synthetic hot and cold bodies supply 0.651 and 0.346 µJ, added to
+the existing 3 J. Count damping_nodal_J (already including bearing deposits)
+and dashpot_nodal_J only. Friction, light and undeposited losses stay out.
+
+The replay assumes uniform power over each accepted pulse interval, integrated
+by overlap and averaged over each circuit load window. Inspect deposited_J
+by window and node, transfer_error_J and the resolved inputs. Use finer
+load windows for peaks. The pump clock can remain independent. Circuit
+temperatures never update the original pulse. Do not add its stored energy
+to this alternative thermal calculation.
+
+按原脉冲时钟将各体阻尼热映射到同坐标系的实体热节点，可多体共用。
+只计实际分配的质量阻尼热（已含拉杆端面项）与阻尼器热，排除摩擦与光照。
+合成两体分别供热约 0.651 和 0.346 微焦，原回路 3 焦载荷保留。
+每步功率视为常数，按交叠时长积分再按热载窗平均，泵钟独立。
+回路须覆盖本次续算段，段外无附加热，需合并全历程时先拼接并去重断点。
+检查各窗各节点能量、传递误差和实际输入，求峰值须缩短热载窗。
+单向替代热计算，不反馈原脉冲，两套储热勿相加。

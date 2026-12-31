@@ -314,11 +314,17 @@ def _report(case, result, surfaces, restraints, observations, vibration, *, fitt
                 inertial = dict(settings).get("inertial_observations", False)
                 if type(inertial) is not bool or (inertial and observations is None):
                     raise ValueError("boolean inertial_observations requires named observations")
+        cooling = vibration.pop("damping_loop", None)
         track = vibration.pop("body_heat", False)
         if type(track) is not bool:
             raise ValueError("body_heat must be boolean")
         output["vibration"] = _mount_modes.solve(case, result, surfaces, restraints, **vibration)
         response = output["vibration"]
+        if cooling is not None:
+            from . import damping_loop
+            if "pulse_heat" not in response:
+                raise ValueError("damping_loop requires a thermal transient")
+            response["damping_loop"] = damping_loop.solve(case, response["transient"], **cooling)
         if track:
             if "pulse_heat" in response:
                 response["body_heat"] = body_heat(case, response["transient"])
