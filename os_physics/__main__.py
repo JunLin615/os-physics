@@ -3,13 +3,14 @@ import json
 import sys
 from pathlib import Path
 from . import capabilities
-from .project import analyses, loads, run
+from .project import analyses, extensions, loads, run
 
 
 def main():
     parser = argparse.ArgumentParser(description="Solve SI JSON cases, one output line per case")
     parser.add_argument("cases", nargs="*", help="JSON paths or - for stdin")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--list-extensions", action="store_true", help="show optional analyses and engine dependencies")
     mode.add_argument("--list-analyses", action="store_true", help="show named analysis inputs")
     mode.add_argument("--list-examples", action="store_true", help="list bundled example inputs")
     mode.add_argument("--example", help="print an editable JSON input by example ID")
@@ -35,6 +36,9 @@ def main():
         return
     if args.beam and (len(args.cases) != 1 or args.beam == args.cases[0] == "-"):
         parser.error("--beam needs one separate assembly input")
+    if args.list_extensions:
+        print(json.dumps(extensions()))
+        return
     if args.list or args.list_analyses:
         print(json.dumps(analyses() if args.list_analyses else capabilities()))
         return

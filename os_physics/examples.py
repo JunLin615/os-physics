@@ -5,6 +5,7 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "pupil_pose": "pupil_pose",
     "parallel_cycle": "parallel_cycle", "stage_cycles": "stage_cycles",
     "line_cycle": "line_cycle", "partition_contact": "partition_history", "pulse_swept": "solid_pulse",
     "partition_history": "partition_history", "follower_wear": "follower_wear",

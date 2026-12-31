@@ -4672,3 +4672,46 @@ each stopped path to its depth and limiting budget, hits first on ties.
 原例或其判据。后续反射遮挡、小于探测间距的细缝仍可能漏检。
 
 [Contact · 接触](docs/geo122.md) · [Stage · 台体](docs/dyn122.md) · [Coolant · 冷却](docs/flow122.md)
+
+### Move the pupil with the solid / 光面随热态刚体运动
+
+~~~sh
+os-physics --run-example analysis/pupil_pose
+os-physics --list-extensions
+python benchmarks/thermal_relay.py | jq '.follow_pose=true|.normal_flux=true|.history_limit=2' > moving.json
+os-physics --analysis thermal_relay moving.json > full.json
+jq '.tile_rows=1|.tile_budget=5' moving.json > start.json
+os-physics --analysis thermal_relay start.json > partial.json
+python -m os_physics.thermal_relay moving.json --resume partial.json > resumed.json
+cmp full.json resumed.json
+~~~
+
+The first command works standalone. Supply your own JSON with --analysis
+pupil_pose. The two right-handed charts share the first material pixel.
+Map its full lever-arm motion by the cold change of basis from mechanical
+metres to unfolded optical axes, then convert the origin to nm. Rotate
+both pixel axes. A 20 nm mechanical x translation in the example moves
+the optical origin from 20000 to 20020 nm in z.
+
+For the relay use the four engine setup above and Shapely >=2.1.
+--list-extensions shows optional signatures and missing modules, without
+checking versions. Use thermal_relay, pupil_train and facet_paths with
+--analysis, workflow bindings, variants or project.record/replay. They
+are outside the standalone replay_all suite. With follow_pose=true each
+sweep fits all hot faces, maps their absolute poses from the cold frames
+and propagates between the updated charts, including a fixed external
+drive. Incoming fields are indexed by material pixel. Reflection still
+uses only local residual phase. Read sheets[i].registration and history.
+During iteration the incident fields lag one update. This thin-screen
+model assumes fixed material coverage and co-moving masks, no relative
+occluder motion or remeshing. Use facet_paths for independent moving
+obstructions. Check convergence before interpreting a result.
+
+独立算例可直接替换机械原点、正交轴、刚体转动和平移及展开光学坐标。
+可选分析入口同时支持工作流、设计比较和单项记录复算。缺模块可查询，
+版本与按需几何依赖另核对。开启 follow_pose 后每轮从冷态更新配准，
+固定外源重投，反射仅计局部残差。遮罩相对材料固定，步内入射场滞后
+一轮。history_limit 只保留末几轮，completed 给总轮数。分块暂停保存
+本轮各片热解，增加断点体积，恢复无需重解。全场和单轮热解仍需内存。
+合成双片算例 14 轮收敛，吸收 3.7312 和 0.3745 mW，第五块后恢复与
+整算逐字节相同。未做实测或独立衍射精度认证。
