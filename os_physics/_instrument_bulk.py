@@ -3,6 +3,53 @@ import math
 import numpy as np
 
 
+def _profile(law):
+    if (not isinstance(law, dict) or not isinstance(law.get("source"), str)
+            or not law["source"].strip() or set(law)-{"temperature_K"} != {"source", "absorption_per_m"}):
+        raise ValueError("give bulk source and absorption_per_m")
+    knots = None
+    if "temperature_K" in law:
+        knots = np.asarray(law["temperature_K"], float)
+        if (knots.ndim != 1 or len(knots) < 2 or not np.isfinite(knots).all()
+                or min(knots) <= 0 or min(np.diff(knots)) <= 0):
+            raise ValueError("give increasing positive temperature_K")
+    values = np.asarray(law["absorption_per_m"])
+    if values.dtype.kind not in "iuf" or not np.isfinite(values).all():
+        raise ValueError("finite absorption_per_m required")
+    values = values.astype(float)
+    if knots is None:
+        values = values[None]
+    n = 1 if knots is None else len(knots)
+    if values.shape == (n,):
+        values = values[:, None, None]*np.eye(3)
+    if (values.shape != (n, 3, 3) or not np.array_equal(values, values.transpose(0, 2, 1))
+            or np.any(np.linalg.eigvalsh(values) < 0)):
+        raise ValueError("use nonnegative scalar or positive semidefinite symmetric absorption_per_m")
+    return knots, values
+
+
+def _attenuate(a, b, length):
+    """Optical depth and normalized centroid for a linear coefficient."""
+    tau = (a+b)*length/2
+    if a == b:
+        mean = (.5-tau/12+tau**3/720 if tau < .001 else
+                1/tau-(1/math.expm1(tau) if tau < 700 else 0.))
+    else:
+        from scipy.integrate import quad
+        # Limit integration to 60 optical depths even on opaque paths.
+        upper = 1.
+        if tau > 60:
+            c = 60/length
+            upper = 2*c/(a+math.sqrt(a*a+2*(b-a)*c))
+
+        def moment(x):
+            mu = (1-x)*a+x*b
+            return x*length*mu*math.exp(-length*x*(a+mu)/2)
+
+        mean = quad(moment, 0., upper, epsabs=0., epsrel=1e-10)[0]/(-math.expm1(-tau)) if tau else .5
+    return tau, mean
+
+
 class Bulk:
     def __init__(self, laws, volume, frame):
         if not isinstance(volume, dict) or volume.get("frame") != frame:
@@ -16,15 +63,13 @@ class Bulk:
             raise ValueError("use finite xyz points and four node indices per named cell")
         if not isinstance(laws, dict) or not laws or not laws.keys() <= set(names):
             raise ValueError("give bulk absorption for named bodies")
-        for law in laws.values():
-            if (not isinstance(law, dict) or set(law) != {"source", "absorption_per_m"}
-                    or not isinstance(law["source"], str) or not law["source"].strip()
-                    or type(law["absorption_per_m"]) not in (int, float)
-                    or not 0 <= law["absorption_per_m"] < np.inf):
-                raise ValueError("give bulk source and nonnegative finite power absorption_per_m")
+        self.profiles = {name: _profile(law) for name, law in laws.items()}
+        if any(knots is not None for knots, _ in self.profiles.values()):
+            self.temp = np.asarray(volume.get("temperature_K"), float)
+            if self.temp.shape != (len(nodes),) or not np.isfinite(self.temp).all() or min(self.temp) <= 0:
+                raise ValueError("supply positive nodal temperature_K for bulk tables")
         self.original = [k for k, name in enumerate(names) if name in laws]
         self.bodies = [names[k] for k in self.original]
-        self.laws = laws
         self.cells = cells[self.original]
         x = nodes[self.cells]
         self.base = x[:, 0]
@@ -65,16 +110,37 @@ class Bulk:
             end = float(hi[k])
             previous = k
             distance = end-start
-            tau = self.laws[body]["absorption_per_m"]*distance
-            lost = watts*(-math.expm1(-tau))
-            # Normalized first moment of exp(-tau*x) over the unit segment.
-            mean = (.5-tau/12+tau**3/720 if tau < .001 else
-                    1/tau-(1/math.expm1(tau) if tau < 700 else 0.))
-            p1 = np.maximum(0., at[k]+rate[k]*(start+distance*mean))
-            self.power[self.cells[k]] += lost*p1/p1.sum()
-            self.segments.append(dict(ray=ray, route=route, body=body, cell=self.original[k],
-                                      start_m=start, length_m=distance, incident_W=watts, absorbed_W=lost))
-            watts *= math.exp(-tau)
+            knots, tensors = self.profiles[body]
+            mu = np.maximum(0., direction @ tensors @ direction)
+            cuts = np.array([0., 1.])
+            temperatures = None
+            if knots is not None:
+                weights = np.maximum(0., at[k]+np.array([[start], [end]])*rate[k])
+                t0, t1 = (weights/weights.sum(axis=1, keepdims=True)) @ self.temp[self.cells[k]]
+                if min(t0, t1) < knots[0] or max(t0, t1) > knots[-1]:
+                    raise ValueError("bulk ray temperature outside temperature_K table")
+                if t0 != t1:
+                    f = (knots-t0)/(t1-t0)
+                    cuts = np.r_[0., np.sort(f[(f > 0) & (f < 1)]), 1.]
+                temperatures = (1-cuts)*t0+cuts*t1
+                mu = np.interp(temperatures, knots, mu)
+            else:
+                mu = np.repeat(mu, 2)
+            for j, (left, right) in enumerate(zip(cuts, cuts[1:])):
+                size = distance*(right-left)
+                offset = start+distance*left
+                tau, mean = _attenuate(mu[j], mu[j+1], size)
+                lost = watts*(-math.expm1(-tau))
+                p1 = np.maximum(0., at[k]+rate[k]*(offset+size*mean))
+                self.power[self.cells[k]] += lost*p1/p1.sum()
+                segment = dict(ray=ray, route=route, body=body, cell=self.original[k],
+                               start_m=float(offset), length_m=float(size), incident_W=watts,
+                               absorbed_W=lost, absorption_per_m=mu[j:j+2].tolist(),
+                               optical_depth=float(tau))
+                if temperatures is not None:
+                    segment["temperature_K"] = temperatures[j:j+2].tolist()
+                self.segments.append(segment)
+                watts *= math.exp(-tau)
         return watts
 
     def audit(self):

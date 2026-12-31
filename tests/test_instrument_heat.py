@@ -408,3 +408,31 @@ class BulkAbsorption(unittest.TestCase):
             Bulk(dict(glass=dict(source="bad", absorption_per_m=-1)), mesh, "lab")
         with self.assertRaisesRegex(ValueError, "frame"):
             Bulk(law, mesh, "other")
+
+    def test_tensor_gradient(self):
+        from math import erf, exp, sqrt, pi
+        from os_physics._instrument_bulk import Bulk
+        mesh = dict(nodes_m=[[0,0,0],[1,0,0],[0,1,0],[0,0,1]], tetrahedra=[[0,1,2,3]],
+                    cell_bodies=["glass"], frame="lab", temperature_K=[300,320,320,300])
+        law = dict(glass=dict(source="synthetic", temperature_K=[300,310,320],
+                              absorption_per_m=[[[a,0,0],[0,2,0],[0,0,0]] for a in (0,1,2)]))
+        bulk = Bulk(law, mesh, "lab")
+        out = bulk.propagate([0,0,0], [1,0,0], 1., 1., 0, "", 1e-10)
+        # mu=2x, survival exp(-x^2), with a knot at x=.5.
+        self.assertAlmostEqual(out, exp(-1))
+        self.assertAlmostEqual(bulk.power[1], sqrt(pi)/2*erf(1)-exp(-1))
+        self.assertEqual(len(bulk.segments), 2)
+        reverse = Bulk(law, mesh, "lab")
+        self.assertAlmostEqual(reverse.propagate([1,0,0], [-1,0,0], 1., 1., 0, "", 1e-10), out)
+        transverse = Bulk(law, mesh, "lab")
+        self.assertAlmostEqual(transverse.propagate([0,0,0], [0,1,0], 1., 1., 0, "", 1e-10), exp(-2))
+        mesh["temperature_K"][1] = 321
+        with self.assertRaisesRegex(ValueError, "outside"):
+            Bulk(law, mesh, "lab").propagate([0,0,0], [1,0,0], 1., 1., 0, "", 1e-10)
+
+    def test_directional_feedback(self):
+        fields = examples.solve("workflow/instrument_tensor")["steps"]["mount"]["fields"]
+        audit = fields["case"]["metadata"]["instrument"]
+        self.assertAlmostEqual(audit["detected_J"]+audit["bulk_absorbed_J"], 1.95, places=6)
+        self.assertGreater(audit["bulk_absorbed_J"], .80)
+        self.assertAlmostEqual(audit["balance_error_J"], 0.)
