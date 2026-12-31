@@ -658,3 +658,58 @@ def journal(directory, *, frame, source, revision, times_s, resume=False, loads=
         previous = row["time_s"]
         count += 1
     return dict(completed=count, time_s=previous)
+
+
+def feedback(thermal, structure, patch, steps, vertex_indices, *, frame,
+             slope_W_m2K_Pa, background_W_m2K=0., tolerance_K=1e-7,
+             relaxation=1., max_iterations=50):
+    """Iterate one frictionless P1 support against one nonmatching thermal contact."""
+    from . import surface_contact
+
+    ids = np.asarray(vertex_indices)
+    nodes = np.asarray(thermal["nodes_m"])
+    if (ids.dtype.kind not in "iu" or ids.shape != (len(structure["nodes_m"]),)
+            or len(np.unique(ids)) != len(ids) or ids.min() < 0 or ids.max() >= len(nodes)
+            or not np.array_equal(nodes[ids],structure["nodes_m"]) or structure["frame"] != frame):
+        raise ValueError("map each structural vertex to its exact thermal position in frame")
+    if (structure.get("order",1) != 1 or "delta_K" in structure or patch["mu"] != 0
+            or len(thermal["contacts"]) != 1 or "loads" in thermal):
+        raise ValueError("use one frictionless P1 patch and one constant thermal schedule")
+    if (not 0 < tolerance_K < np.inf or not 0 < relaxation <= 1
+            or type(max_iterations) is not int or max_iterations < 1):
+        raise ValueError("check coupling tolerance, relaxation and iteration count")
+    clock = thermal["times_s"]
+    if len(clock) != len(steps)+1 or not steps:
+        raise ValueError("give one mechanical step per thermal interval")
+    contact, = thermal["contacts"]
+    if ("h_W_m2K" in contact or not contact.get("nonmatching")
+            or not np.array_equal(ids[np.asarray(patch["faces"])],contact["faces"])):
+        raise ValueError("align side A faces by vertex index and leave h_W_m2K for feedback")
+    ref = thermal["reference_K"]
+    guess = np.full(len(ids),thermal["initial_K"]-ref,dtype=float)
+    prior = None
+    history = []
+    for step,(start,end) in zip(steps,pairwise(clock)):
+        for iteration in range(1,max_iterations+1):
+            solid = surface_contact.solve(dict(structure,delta_K=guess.tolist()),[patch],[step])
+            law = surface_pressure(solid,frame=frame,patch_index=0,step=0,kn_Pa_m=patch["kn_Pa_m"],
+                                   slope_W_m2K_Pa=slope_W_m2K_Pa,
+                                   background_W_m2K=background_W_m2K)
+            job = dict(thermal,contacts=[dict(contact,h_W_m2K=law)],times_s=[start,end])
+            # Hold the previous accepted P2 field fixed throughout this interval.
+            row,d,_,edges,*_ = next(_steps(**job,restart_delta=prior))
+            change = d[ids]-guess
+            mismatch = float(np.max(np.abs(change)))
+            if mismatch <= tolerance_K:
+                break
+            guess += relaxation*change
+        else:
+            raise RuntimeError(f"contact feedback unresolved at {end} s, mismatch {mismatch} K")
+        row.update(coupling_iterations=iteration,mismatch_K=mismatch,
+                   mechanical_delta_K=guess.tolist(),mechanical=solid["history"][0],
+                   temperature_K=(d[:len(nodes)]+ref).tolist(),
+                   mid_temperature_K=(d[len(nodes):]+ref).tolist())
+        history.append(row)
+        prior = d
+        guess = d[ids]
+    return dict(history=history,mid_edges=np.asarray(edges).tolist(),frame=frame,reference_K=ref)
