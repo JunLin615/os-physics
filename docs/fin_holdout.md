@@ -3180,3 +3180,33 @@ one missed trigger but allows either [0,1,3,4] or [0,2,3,4].
 读取延迟并取定时整数格点。前向选最早或最晚可行端点，由单调性可同时
 达到逐行极值，中间可能有空隙。合成例独立末时刻迫使丢一次触发，但
 两种序列仍可行。
+
+### Hold out an entire run / 按整次试验留出
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.fin_trials` from checkout.
+[Lauren Tomanek and Daniel Stutts, Mendeley Data v1](https://doi.org/10.17632/sbcf36976g.1),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). fin_trials.json
+retains time and six measured excess temperatures from 50ss1–3.csv,
+zero-based rows 0:4001:100, converted to JSON. Each SHA-256 covers the
+original CSV. Use the same rod model and starting guesses above. Fit
+TC1–3 from two runs and predict all six on the third. Only timestamps
+enter the held-out calculation. This is retrospective within one dataset.
+The original registered comparison remains separate.
+
+`os_physics.holdout.by_source(records, predict, initial, unit="K")`
+accepts a mapping from trial names to inputs and observed arrays. Supply
+a forward function of inputs and positive parameters. Each training source
+gets equal total weight, with equal weights within a source. Inspect the
+log-parameter singular values. Local fit success does not ensure uniqueness.
+Signed errors use prediction minus observation, reduced over the first axis.
+
+取上述公开三份实测文件各 41 行，每百行保留一行至索引 4000，去掉
+PWM 列并转 JSON。每次取两组前三路拟合功率、对流系数及热导率，第三组
+全部留出。各组等权，组内等权。独立网络与模态计算差小于 6e−14 K。
+同一数据集的回顾性比较，不能推断跨实验室误差。下表为留出均方根误差。
+
+| Run | TC1 K | TC2 K | TC3 K | TC4 K | TC5 K | TC6 K |
+|---|---|---|---|---|---|---|
+| 50ss1 | .671 | .576 | .669 | .365 | .328 | .342 |
+| 50ss2 | .553 | .717 | .752 | .454 | .386 | .357 |
+| 50ss3 | .687 | .619 | .759 | .470 | .393 | .376 |
