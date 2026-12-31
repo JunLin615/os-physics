@@ -531,8 +531,12 @@ class Lens(unittest.TestCase):
     def test_gradient_return_port(self):
         from os_physics import instrument
         job = examples.load("lens_gradient")
-        job["refraction"].update(reflections=True, return_plane_z_m=-.01)
+        job["refraction"].update(reflections=True, return_plane_z_m=-.01, return_orders=3)
         ref = solve(job)["refraction"]
+        returns = ref["displaced"][0]["returns"]
+        self.assertEqual(len(returns), 4)
+        self.assertTrue(all(r["status"] == "returned" for r in returns))
+        self.assertTrue(all(r["path"]["segments"] for r in returns[1:]))
         s = np.cross(ref["directions"][0], [0,0,1])
         s /= np.linalg.norm(s)
         port = instrument.lens_port(ref, 0, return_index=1, power_W=1.,
@@ -541,3 +545,35 @@ class Lens(unittest.TestCase):
         self.assertGreater(port["optical_path_m"], .03)
         self.assertAlmostEqual(port["incident_W"], .037, delta=.003)
         self.assertGreater(len(ref["displaced"][0]["returns"][1]["path"]["segments"]), 1)
+        with self.assertRaisesRegex(ValueError, "align"):
+            instrument.lens_returns(ref, 0, power_W=1., jones_xyz=[[x,0] for x in s])
+
+    def test_coherent_plate(self):
+        from os_physics import instrument
+        case = examples.load("lens_clamp")
+        case.pop("stress_optic")
+        case.update(order=1, curvature_per_m=[0.,0.], pad_forces_N=0,
+                    gravity_m_s2=[0.,0.,0.], refraction=dict(
+                        source="synthetic", index=1.5, reflections=True, return_plane_z_m=-.001,
+                        return_orders=5, origins_m=[[.002,.001,-.001]], directions=[[0,0,1]],
+                        path_optic=dict(wavelength_m=500e-9, coefficient_per_Pa=0.,
+                                        max_difference_Pa=1.e6)))
+        launch = dict(power_W=1., jones_xyz=[[1,0],[0,0],[0,0]])
+        for cycles in (30000,30000.5):
+            case["refraction"]["path_optic"]["wavelength_m"] = 3*case["thickness_m"]/cycles
+            ref = solve(case)["refraction"]
+            returns = ref["displaced"][0]["returns"]
+            self.assertEqual(len(returns),6)
+            for i, row in enumerate(returns[1:]):
+                self.assertAlmostEqual(row["optical_path_m"], .002+3*(i+1)*case["thickness_m"])
+                self.assertAlmostEqual(row["real"][0][0], .192*.04**i, places=14)
+            power = instrument.lens_returns(ref, 0, **launch)
+            z = 1 if cycles == 30000 else -1
+            expected = -.2+.192*z*(1-(.04*z)**5)/(1-.04*z)
+            self.assertAlmostEqual(power["incident_W"], expected**2, places=14)
+            modes = dict(profiles=np.stack((np.eye(6),np.zeros((6,6))),axis=-1),area_m2=[1.]*6)
+            split = instrument.lens_returns(ref, 0, spatial_modes=modes, **launch)
+            self.assertAlmostEqual(split["incident_W"], power["incoherent_W"])
+        case["refraction"]["return_orders"] = 0
+        with self.assertRaisesRegex(ValueError,"return_orders"):
+            solve(case)
