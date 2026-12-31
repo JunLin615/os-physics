@@ -134,7 +134,7 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
         output["observations"] = observe(xyz, surfaces, result, observations)
     if vibration is not None:
         from . import _mount_modes
-        output["vibration"] = _mount_modes.solve(case, result, surfaces, **vibration)
+        output["vibration"] = _mount_modes.solve(case, result, surfaces, restraints, **vibration)
         response = output["vibration"]
         if observations is not None and "transient" in response:
             initial = result["history"][response["stage"]]
@@ -148,7 +148,9 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
                 states.append(fields)
             response["observations"] = observe(
                 xyz, surfaces, dict(frame=frame, history=states), observations)
-            response["equilibrium_time_s"] = initial.get("time_s")
+            for face in response["observations"].values():
+                for obs, sample in zip(face["history"], response["transient"]):
+                    obs["thermal_time_s"] = sample["thermal_time_s"]
     return output
 
 

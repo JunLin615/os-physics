@@ -7,9 +7,31 @@ from .import_contact import _step
 from .surface_contact import _array, _law
 
 
-def integrate(x, surfaces, K, M, free, springs, B, area, normal, params, links, extension,
+def _drives(times, restraints, supports):
+    records = []
+    occupied = set()
+    for support in supports:
+        if set(support) != {"face", "times_s", "accel_m_s2"}:
+            raise ValueError("give face, times_s and accel_m_s2 per support")
+        ids = sorted(set(restraints.get(tuple(support["face"]), [])))
+        if not ids or occupied.intersection(ids):
+            raise ValueError("supports require disjoint fixed axes on named faces")
+        occupied.update(ids)
+        count = len(support["times_s"])
+        clock = _array(support["times_s"], (count,), "support times_s")
+        values = _array(support["accel_m_s2"], (count, 3), "accel_m_s2")
+        if count < 2 or clock[0] != 0 or clock[-1] != times[-1] or np.any(np.diff(clock) <= 0):
+            raise ValueError("increase support times_s from zero to the final transient time")
+        if any(np.any(values[:, j]) for j in set(range(3))-{d % 3 for d in ids}):
+            raise ValueError("drive only fixed axes on a support")
+        records.append((ids, clock, values))
+    union = np.unique(np.concatenate([times]+[r[1] for r in records]))
+    return union, records
+
+
+def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, params, links, extension,
               row, *, times_s, mass_per_s, loads=None, base_m_s2=None, tolerance_N=1e-8,
-              max_iterations=30):
+              max_iterations=30, supports=()):
     if not isinstance(times_s, list) or len(times_s) < 2:
         raise ValueError("use at least two transient times_s")
     n = len(times_s)
@@ -36,19 +58,31 @@ def integrate(x, surfaces, K, M, free, springs, B, area, normal, params, links, 
     taut = tension0 > 0
     samples = []
 
-    for i, t in enumerate(times):
-        applied = np.asarray(_step(x, {}, surfaces, loads=loads[i])["loads_N"])
-        drive = applied.ravel()-M @ np.tile(base[i], len(x))
+    union, records = _drives(times, restraints, supports)
+    for i, t in enumerate(union):
+        j = times.searchsorted(t)
+        applied = np.asarray(_step(x, {}, surfaces, loads=loads[j])["loads_N"])
+        common = base[j]
+        if times[j] != t:
+            weight = (times[j]-t)/(times[j]-times[j-1])
+            earlier = np.asarray(_step(x, {}, surfaces, loads=loads[j-1])["loads_N"])
+            applied = applied + weight*(earlier-applied)
+            common = common + weight*(base[j-1]-common)
+        drive = applied.ravel()-M @ np.tile(common, len(x))
+        prescribed = np.zeros_like(u)
+        for dofs, clock, values in records:
+            vector = np.array([np.interp(t, clock, axis) for axis in values.T])
+            prescribed[dofs] = vector[np.asarray(dofs) % 3]
         if i == 0:
-            a = np.zeros_like(u)
-            a[free] = spsolve(M[free][:, free], drive[free])
+            a = prescribed.copy()
+            a[free] = spsolve(M[free][:, free], (drive-M @ a)[free])
             residual = M @ a-drive
             iteration = 0
             pressure, shear, state, gap = map(np.asarray, (
                 row["pressure_Pa"], row["shear_Pa"], row["state"], row["effective_gap_m"]))
             force = initial
         else:
-            dt = t-times[i-1]
+            dt = t-union[i-1]
             predictor = u+dt*v+.25*dt**2*a
             mid = v+.5*dt*a
 
@@ -64,7 +98,7 @@ def integrate(x, surfaces, K, M, free, springs, B, area, normal, params, links, 
                 return np.max(abs(r[free])), r, law, nodal, accel, velocity
 
             failure = f"transient contact unresolved at index {i}, refine times_s"
-            u = predictor.copy()
+            u = predictor + .25*dt**2*prescribed
             for iteration in range(max_iterations+1):
                 error, residual, law, force, a, v = evaluate(u)
                 if error <= tolerance_N:
@@ -91,9 +125,9 @@ def integrate(x, surfaces, K, M, free, springs, B, area, normal, params, links, 
         tension = links.force(u)
         foundation = -(springs @ u) if springs is not None else np.zeros_like(u)
         samples.append(dict(
-            time_s=float(t), iterations=iteration, max_free_residual_N=error,
+            time_s=float(t), thermal_time_s=row.get("time_s"), iterations=iteration, max_free_residual_N=error,
             relative_m=u.reshape(-1, 3).tolist(), relative_velocity_m_s=v.reshape(-1, 3).tolist(),
-            absolute_accel_m_s2=(a.reshape(-1, 3)+base[i]).tolist(),
+            absolute_accel_m_s2=(a.reshape(-1, 3)+common).tolist(),
             loads_N=applied.tolist(), reaction_N=residual.reshape(-1, 3).tolist(),
             foundation_N=foundation.reshape(-1, 3).tolist(),
             drag_N=(-mass_per_s*(M @ v)).reshape(-1, 3).tolist(),
