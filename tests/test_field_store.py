@@ -105,3 +105,17 @@ class Store(unittest.TestCase):
             field_store.register(pair, pair)
         pair["node_ids"] = list(map(str, range(16)))
         self.assertEqual(field_store.register(pair, deepcopy(pair))["nodes"], list(range(16)))
+
+    def test_volume_blocks(self):
+        result = dict(x=[[0,0,0],[1,0,0],[0,1,0],[0,0,1],[.5,0,0]],
+                      t=[[0,4,2,3],[4,1,2,3]], q=[0,12,0,0,6], f=[[1,-1],[4,2]])
+        fields = {k:dict(path=k, unit=u, dtype="int64" if k=="t" else "float64")
+                  for k,u in zip(result, ["m","index","W/m3","N/m3"])}
+        field_store.write(self.root, result, fields, **self.info)
+        for block in (1, 2):
+            r = field_store.integrate_volume(self.root, "x", "t", "q", "nodes", block_rows=block)
+            self.assertAlmostEqual(r["integral"], .5)
+            np.testing.assert_allclose(r["first_moment"], [.2,.1,.1])
+            r = field_store.integrate_volume(self.root, "x", "t", "f", "cells", start=1, block_rows=block)
+            np.testing.assert_allclose(r["integral"], [4/12,2/12])
+            np.testing.assert_allclose(r["first_moment"][0], np.array([4,2])*.375/12)
