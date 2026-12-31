@@ -616,3 +616,26 @@ import_contact 同时给观测面与瞬态时，vibration/observations 已包含
 预紧位移和相对平移基座的增量。独立被动测量光束随基座运动。
 20 µs 同窗首轴约 5.53 µrad，近面取前半、远面取后半时约 11.19 µrad。
 两面同窗各漏 20 nJ，远面收集 30 nC。限粗时间网格的信号插值。
+
+## Direct feet or solid posts / 直装还是接杆
+
+```sh
+os-physics --run-example workflow/post_mount --fields steps/compare/fields/rows/0/values,steps/compare/fields/rows/1/values
+```
+
+Only the two meshes change. The reference uses two 10 mm cubes, the second
+extends both downwards by 20 mm with integral square posts. Each foot is
+held at 300 K on the same distributed spring law. The same scanning heat
+input, tie, opposing ±(100,10,−5) N pulses and two gates give 114.92 and
+46.20 µrad worst gated errors. Both exceed the synthetic 16 µrad limit.
+Posts triple the mass and raise the sampled stress peak from 1.002 to
+1.036 MPa. Each tagged face reports area_mean_K on its undeformed area.
+These coarse P1 results freeze the 3 s thermal state for the pulse. No
+extra joint resistance, bolt threads or initial-stress stiffness is modeled.
+
+仅换两体网格。基准为两个 10 mm 方块，接杆方案向下各整体延伸 20 mm。
+两底面同用 300 K 恒温与相同分布弹簧定律。扫描热源、拉杆、相向的三轴
+脉冲及两曝光窗保持一致。最差窗误差从 114.92 降到 46.20 微弧度，均超出
+合成限值 16 微弧度。质量增至三倍，采样峰值应力从 1.002 增至 1.036 MPa。
+area_mean_K 按参考面面积平均。粗 P1 网格，脉冲冻结 3 s 温场，不含额外
+接头热阻、真实螺纹与初应力几何刚度。

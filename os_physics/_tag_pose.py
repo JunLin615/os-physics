@@ -57,6 +57,7 @@ def observe(xyz, surfaces, result, observations):
                        relative=_transform(rd.T @ r, rd.T @ (t-td)))
             if "temperature_K" in step:
                 row["temperature_K"] = np.asarray(step["temperature_K"])[face.nodes].tolist()
+                row["area_mean_K"] = float(face.w @ np.asarray(row["temperature_K"])[face.tri].ravel())
             if "time_s" in step:
                 row["time_s"] = step["time_s"]
             history.append(row)
