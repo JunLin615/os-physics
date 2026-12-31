@@ -261,3 +261,32 @@ class DrivenGuide(unittest.TestCase):
         job["history"] = {}
         with self.assertRaisesRegex(ValueError, "static snapshots"):
             solve(job)
+
+
+class BeamSegment(unittest.TestCase):
+    def test_overhang(self):
+        job = examples.load("stage_beam")
+        for row in solve(job)["positions"]:
+            s = row["static"]
+            beam = s["beams"]["nose"]
+            deflection = 5*.1**3/(3*50)
+            actual = s["displacement_m"]["tip"][2] - s["displacement_m"]["nose"][2]
+            self.assertAlmostEqual(actual-.1*s["pose_m_rad"][1][4], deflection, places=15)
+            self.assertAlmostEqual(beam["relative_rotation_rad"][1], 5*.1**2/(2*50))
+            self.assertAlmostEqual(beam["strain_energy_J"], 5*deflection/2)
+            np.testing.assert_allclose(beam["force_on_tip_N"], [0, 0, 5], atol=1e-11)
+            np.testing.assert_allclose(beam["moment_on_tip_Nm"], 0, atol=1e-12)
+
+    def test_axial_and_torsion(self):
+        job = examples.load("stage_beam")
+        job["gravity_m_s2"] = [0]*3
+        job["stages"][-1]["loads"] = [
+            dict(point_m=[.14, .01, .06], force_N=[0, 0, 1]),
+            dict(point_m=[.14, -.01, .06], force_N=[0, 0, -1]),
+            dict(point_m=[.14, 0, .06], force_N=[7, 0, 0])]
+        s = solve(job)["positions"][0]["static"]
+        beam = s["beams"]["nose"]
+        self.assertAlmostEqual(beam["relative_rotation_rad"][0], .02*.1/40, places=14)
+        self.assertAlmostEqual(beam["moment_on_tip_Nm"][0], -.02)
+        dx = s["displacement_m"]["nose"][0]-s["displacement_m"]["tip"][0]
+        self.assertAlmostEqual(dx, 7*.1/7e6, places=15)
