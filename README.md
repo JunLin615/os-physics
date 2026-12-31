@@ -591,3 +591,28 @@ before using the load. 合成杆长 20 毫米，初始间隙 2 微米。64 格�
 
 [Recheck two force readings with one gain and zero · 两个测区共用标定](docs/mesh.md#can-one-meter-explain-both-sections--两个测区能共用一套标定吗)
 `python -m benchmarks.layer_meter --emit 91.5 | os-physics - --fields mechanics/section_meter`
+
+## Read a pulse on a warm mount / 热预紧装配的脉冲读出
+
+```sh
+os-physics --run-example workflow/pulse_monitor --fields steps/mount/fields/vibration/equilibrium_time_s,steps/detector/fields/exposures
+os-physics --run-example analysis/remesh --fields within,observations
+```
+
+The synthetic pulse workflow [tracks heating rays](docs/surface_contact.md)
+on moving pads and updates absorption with local temperature. It freezes
+the 3 s equilibrium for a mechanical pulse. With import_contact observations
+and a transient, vibration/observations returns preload plus incremental
+displacement in the translating base frame. Its clock starts at zero.
+The separate [passive spot](docs/pad_planes.md) and its ray origins move
+with the base. The 20 µs common gate gives about 5.53 µrad on the first
+axis. Opening the near gate for the first half and the far gate for the
+second gives 11.19 µrad. These are interpolated signals on a coarse time
+grid. See [mesh audit](docs/mesh.md) and [VTK and JSON replay](docs/export.md).
+
+合成流程对移动受光面重求光线交点，按局部温度更新吸收。
+在 3 s 热预紧平衡态冻结温场，机械脉冲另从零计时。
+import_contact 同时给观测面与瞬态时，vibration/observations 已包含
+预紧位移和相对平移基座的增量。独立被动测量光束随基座运动。
+20 µs 同窗首轴约 5.53 µrad，近面取前半、远面取后半时约 11.19 µrad。
+两面同窗各漏 20 nJ，远面收集 30 nC。限粗时间网格的信号插值。
