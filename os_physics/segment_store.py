@@ -306,6 +306,22 @@ def _pulses(db,spec,key,start=0):
             yield i,result
 
 
+def _projected_faces(faces, projection):
+    """Restore post-restraint entry displacements and reference-area rigid fits."""
+    import numpy as np
+    from ._tag_pose import _Face
+    updated = {}
+    for name,face in faces.items():
+        row,end = face["history"]
+        d = np.asarray(row["displacement_m"])+np.asarray(projection)[face["nodes"]]
+        fit = _Face(np.asarray(face["points_m"]),{():face["triangles"]},())
+        rotation,translation,_,_ = fit.fit(d)
+        entry = dict(row,displacement_m=d.tolist(),rotation=rotation.tolist(),
+                     translation_m=translation.tolist())
+        updated[name] = dict(face,history=[entry,end])
+    return updated
+
+
 def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=None, trajectory=False):
     """Integrate asynchronous shutters from archived inertial faces, one segment at a time."""
     import numpy as np
@@ -338,7 +354,7 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
     traced = 0
     if trajectory and (budget is not None or checkpoint is not None):
         raise ValueError("request the pulse trajectory in one pass")
-    times,angles = [],[]
+    times,angles,jumps = [],[],[]
     with _open(path) as db:
         db.execute("BEGIN")
         spec,key = _header(db)
@@ -377,7 +393,10 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
             in_span = trajectory and a<bounds.max() and b>bounds.min()
             if in_span or np.any(starts<ends):
                 if np.any(result["steps"][0]["projection_m"]):
-                    raise ValueError(f"displacement jump in segment {i}, refine or change the gate")
+                    if trajectory!="bounds":
+                        raise ValueError(f"displacement jump in segment {i}, refine or change the gate")
+                    faces = _projected_faces(faces,result["steps"][0]["projection_m"])
+                    jumps.append(a)
                 physical,rigid = ray_monitor._trace_faces(**faces,criteria=settings,**calibration)
                 traced += 1
                 endpoints = {}
@@ -410,7 +429,7 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
                         if all(p["status"]=="hit" for p in pair):
                             diff = np.subtract(pair[1]["shift_m"],pair[0]["shift_m"])
                             angle = np.arctan2(diff,physical["baseline_m"]).tolist()
-                        if not times or t!=times[-1] or angle!=angles[-1]:
+                        if not times or t!=times[-1] or angle!=angles[-1] or (t==a and jumps and jumps[-1]==a):
                             times.append(float(t))
                             angles.append(angle)
             if last>=bounds.max():
@@ -450,6 +469,11 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
     extra = {}
     if trajectory:
         extra["trajectory"] = dict(times_s=times,reading_rad=angles,complete=None not in angles)
+        if trajectory=="bounds":
+            known = [bool(a==b or (p is not None and q is not None))
+                     for a,b,p,q in zip(times,times[1:],angles,angles[1:])]
+            extra["trajectory"].update(bounded=True,known=known,projection_s=jumps,
+                                       missing_indices=[i for i,p in enumerate(angles) if p is None])
     return dict(journal_sha256=key,source=spec["source"],revision=spec["revision"],**extra,
                 detector=detector,faces=labels,exposures=rows,traced=traced,
                 exposure_summary=ray_monitor._gate_errors(rows,physical["summary"]),

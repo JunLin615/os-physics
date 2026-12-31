@@ -359,17 +359,58 @@ def solve(*, case, reflected, transmitted, windows_s, calibration_rad_m,
                 shared_reference_rad2=None if reference is None else reference[1])
 
 
+def publish(path, *, bundle=True, **job):
+    """Publish one complete page at a new path. A bundle contains its restart too."""
+    from tempfile import TemporaryDirectory
+    from contextlib import closing
+    import sqlite3
+    import os
+
+    path = Path(path)
+    if path.exists():
+        raise FileExistsError(path)
+    with TemporaryDirectory(dir=path.parent) as work:
+        temp = Path(work)/"page"
+        if bundle:
+            with closing(sqlite3.connect(temp)) as db, db:
+                db.execute("CREATE TABLE pixels (id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+                db.execute("CREATE TABLE page (result TEXT NOT NULL)")
+                def emit(row):
+                    db.execute("INSERT INTO pixels(data) VALUES (?)",(json.dumps(row,allow_nan=False),))
+                result = solve(**job,pixel_sink=emit)
+                db.execute("INSERT INTO page VALUES (?)",(json.dumps(result,allow_nan=False),))
+        else:
+            with temp.open("x",encoding="utf8") as stream:
+                result = solve(**job,pixel_sink=lambda row: print(json.dumps(row,allow_nan=False),file=stream))
+                json.dumps(result,allow_nan=False)
+                stream.flush()
+                os.fsync(stream.fileno())
+        os.link(temp,path)
+    return result
+
+
+def read_page(path):
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",uri=True)) as db:
+        return project.loads(db.execute("SELECT result FROM page").fetchone()[0])
+
+
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job",type=Path)
     parser.add_argument("--budget",type=int)
     parser.add_argument("--window-budget",type=int)
-    parser.add_argument("--previous",type=Path)
-    parser.add_argument("--pixels",type=Path)
+    previous = parser.add_mutually_exclusive_group()
+    previous.add_argument("--previous",type=Path)
+    previous.add_argument("--previous-page",type=Path)
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--pixels",type=Path)
+    output.add_argument("--page",type=Path)
     args = parser.parse_args()
     job = project.loads(args.job.read_text())
-    if args.previous:
-        old = project.loads(args.previous.read_text())
+    if args.previous or args.previous_page:
+        old = read_page(args.previous_page) if args.previous_page else project.loads(args.previous.read_text())
         if old["complete"]:
             parser.error("already complete")
         job["checkpoint"] = old["checkpoint"]
@@ -377,9 +418,8 @@ if __name__=="__main__":
         job["budget"] = args.budget
     if args.window_budget is not None:
         job["window_budget"] = args.window_budget
-    if args.pixels:
-        with args.pixels.open("x",encoding="utf8") as stream:
-            result = solve(**job,pixel_sink=lambda row: print(json.dumps(row,allow_nan=False),file=stream))
+    if args.pixels or args.page:
+        result = publish(args.pixels or args.page,bundle=bool(args.page),**job)
     else:
         result = solve(**job)
     print(json.dumps(result,allow_nan=False))

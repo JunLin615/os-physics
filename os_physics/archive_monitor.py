@@ -382,7 +382,8 @@ def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference
                       result["exposures"][reference_index]["reading_rad"])
             trace = result.get("trajectory")
             if trace and (trace["complete"] or trace.get("bounded")) and origin is not None:
-                trace["delta_rad"] = np.subtract(trace["reading_rad"],origin).tolist()
+                trace["delta_rad"] = [None if v is None else np.subtract(v,origin).tolist()
+                                      for v in trace["reading_rad"]]
             observed = []
             for gate in result["exposures"]:
                 gate["pass"] = None
