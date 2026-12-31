@@ -10,6 +10,8 @@ from . import cad, gmsh
 
 def _cylinder(x, triangles, spec, tol):
     """Map a registered cylindrical wall into unwrapped arc length and height."""
+    if set(spec)-{"start_radial", "span_rad"} != {"axis_m", "radius_m", "side"}:
+        raise ValueError("check cylinder registration keys")
     ends = np.asarray(spec["axis_m"],float)
     radius = spec["radius_m"]
     sign = {"outer":1,"bore":-1}[spec["side"]]
@@ -39,11 +41,30 @@ def _cylinder(x, triangles, spec, tol):
     # combining the CAD faces, allowing internal axial and azimuthal seams.
     edges = np.asarray(triangles)[:,[[0,1],[1,2],[2,0]]].reshape(-1,2)
     unique,counts = np.unique(np.sort(edges,axis=1),axis=0,return_counts=True)
-    rims = (x[unique[counts == 1]]-ends[0]) @ axis
-    complete_rims = (np.all((np.abs(rims) <= tol).all(axis=1) |
-                            (np.abs(rims-height) <= tol).all(axis=1))
-                     and not np.any(counts > 2))
-    return dict(rims_only=bool(complete_rims),chart_m2=float(area.sum()),target_m2=float(2*np.pi*radius*height),
+    edges = unique[counts == 1]
+    rims = (x[edges]-ends[0]) @ axis
+    boundary = ((np.abs(rims) <= tol).all(axis=1) |
+                (np.abs(rims-height) <= tol).all(axis=1))
+    span = 2*np.pi
+    if "span_rad" in spec or "start_radial" in spec:
+        start = np.asarray(spec.get("start_radial"), float)
+        span = spec.get("span_rad")
+        if (start.shape != (3,) or not np.isfinite(start).all() or
+                abs(start @ axis) > 1e-12 or abs(start @ start-1) > 1e-12 or
+                type(span) not in (int, float) or not 2*tol < span*radius < 2*np.pi*radius-2*tol):
+            raise ValueError("give orthogonal unit start_radial and resolved span_rad")
+        direction = np.cross(axis, start)
+        def angles(p):
+            theta = np.arctan2(p @ direction, p @ start)
+            return np.where(theta < -tol/radius, theta+2*np.pi, theta)
+        theta = angles(radial)
+        if (np.any(theta > span+tol/radius) or np.any(np.ptp(theta,axis=1) >= np.pi)):
+            raise ValueError("outside registered cylinder sector")
+        side = angles(x[edges]-ends[0])
+        boundary |= ((np.abs(side)*radius <= tol).all(axis=1) |
+                     (np.abs(side-span)*radius <= tol).all(axis=1))
+    complete_rims = np.all(boundary) and not np.any(counts > 2)
+    return dict(rims_only=bool(complete_rims),chart_m2=float(area.sum()),target_m2=float(span*radius*height),
                 radial_error_m=float(error))
 
 

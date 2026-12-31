@@ -162,3 +162,48 @@ class Rebuild(unittest.TestCase):
         for bad in (dict(cylinder,side="bore"),dict(cylinder,radius_m=.003),
                     dict(cylinder,axis_m=[[0,0,0],[0,0,.007]])):
             self.assertFalse(cad_rebuild.rebind(old,self.path,cylinders=dict(wall=bad))["within"])
+
+    def test_partition_loads(self):
+        job = dict(source="synthetic", material=dict(E_Pa=1e10, nu=.25, alpha_per_K=0),
+                   fixed_axes=dict(clamp=[0,1,2]), fixed_K=dict(clamp=300), reference_K=300,
+                   conductivity_W_mK=100, datum="clamp", observe=["port"],
+                   windows=dict(left=dict(group="port", lower_m=[0,0,.003], upper_m=[.001,.004,.005],
+                                          pressure_Pa=1e4, power_W=.25),
+                                right=dict(group="port", lower_m=[.001,0,.003], upper_m=[.004,.004,.005],
+                                           traction_Pa=[0,0,1e4], power_W=.75)))
+        for size in (2., 1.):
+            packet = cad_rebuild.review(self.old, self.path, dict(load=job), size_mm=size)
+            left = packet["cases"]["load"]["windows"]["left"]
+            np.testing.assert_allclose(left["force_N"], [0,0,-.04], atol=1e-12)
+            np.testing.assert_allclose(left["moment_Nm"], [-8e-5,2e-5,0], atol=1e-12)
+            result = cad_rebuild.batch(self.path, packet, approved_sha256=packet["sha256"])
+            out = cad_rebuild.expand(result, "load")
+            row = out["result"]
+            self.assertAlmostEqual(max(row["temperature_K"]), 302.5)
+            reactions = row["structure"]["reaction_N"]
+            np.testing.assert_allclose(np.sum(reactions, axis=0), [0,0,-.08], atol=1e-10)
+            nodes = out["case"]["structure"]["nodes_m"]
+            np.testing.assert_allclose(np.cross(nodes, reactions).sum(axis=0),
+                                       [-.00016,.00028,0], atol=1e-12)
+
+    def test_sector(self):
+        gmsh.initialize([],readConfigFiles=False,interruptible=False)
+        try:
+            gmsh.option.setNumber("General.Terminal",0)
+            gmsh.model.occ.addCylinder(0,0,0,0,0,6,2,angle=1.5*np.pi)
+            gmsh.model.occ.synchronize()
+            gmsh.write(str(self.path))
+        finally:
+            gmsh.finalize()
+        wall = [f for f in cad.prepare(self.path)["faces"].values() if f["type"]=="Cylinder"]
+        old = cad.prepare(self.path, groups=dict(wall=wall), size_mm=1.5)
+        sector = dict(axis_m=[[0,0,0],[0,0,.006]],radius_m=.002,side="outer",
+                      start_radial=[1,0,0], span_rad=1.5*np.pi)
+        def audit(**change):
+            return cad_rebuild.rebind(old,self.path,cylinders=dict(wall=dict(sector,**change)),
+                                      size_mm=.8)
+        row = audit()
+        self.assertTrue(row["within"],row)
+        self.assertAlmostEqual(row["roles"]["wall"]["coverage"]["chart_m2"],18e-6*np.pi)
+        self.assertFalse(audit(start_radial=[0,1,0])["within"])
+        self.assertFalse(audit(span_rad=1.6*np.pi)["within"])
