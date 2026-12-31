@@ -1,0 +1,111 @@
+"""Cell-centred thermal tracks swept by one or two brake slip coordinates."""
+
+import numpy as np
+from scipy.special import ndtr
+
+from .stage_stack import _numbers, _spec
+from .hot_modes import _law
+
+
+class Track:
+    def __init__(self, spec, labels, pairs, shares):
+        _spec(spec, {"axes", "shape", "size_m", "centre_m", "sigma_m", "fraction",
+                     "initial_K", "capacity_J_m3K", "conductivity_W_mK"},
+              {"friction_factor", "to_stage_W_m2K"}, "brake track")
+        axes = spec["axes"]
+        if not isinstance(axes, dict) or not 1 <= len(axes) <= 2 or axes.keys() - set(labels):
+            raise ValueError("map brake names to local track axes")
+        self.names = sorted(axes)
+        self.indices = [labels.index(key) for key in self.names]
+        device = set(self.indices)
+        if (len(device) == 2 and device not in [set(p) for p in pairs]
+                or any(device.intersection(p) and device != set(p) for p in pairs)):
+            raise ValueError("a track needs an independent brake or a complete pair")
+        self.axes = _numbers([axes[key] for key in self.names], (len(axes), 2), "track axes")
+        if not np.allclose(self.axes @ self.axes.T, np.eye(len(axes)), rtol=0, atol=1e-10):
+            raise ValueError("provide orthonormal track axes")
+        self.share = float(_numbers(spec["fraction"], (), "fraction"))
+        for key in self.names:
+            token = "brakes", key
+            shares[token] = shares.get(token, 0.) + self.share
+            if self.share < 0 or shares[token] > 1:
+                raise ValueError("total brake heat fraction must not exceed one")
+
+        self.shape = tuple(spec["shape"])
+        if len(self.shape) != 3 or any(type(v) is not int or v < 1 for v in self.shape):
+            raise ValueError("provide three positive integer track counts")
+        extent = _numbers(spec["size_m"], (3,), "track size_m")
+        self.start = _numbers(spec["centre_m"], (2,), "track centre_m")
+        self.sigma = _numbers(spec["sigma_m"], (2,), "track sigma_m")
+        self.initial = float(_numbers(spec["initial_K"], (), "track initial_K"))
+        link = float(_numbers(spec.get("to_stage_W_m2K", 0.), (), "to_stage_W_m2K"))
+        capacity = float(_numbers(spec["capacity_J_m3K"], (), "track capacity_J_m3K"))
+        if min(*extent, *self.sigma, self.initial, capacity) <= 0 or link < 0:
+            raise ValueError("check track size, capacity, temperature and conductance")
+        self.edges = [np.linspace(0., extent[i], self.shape[i]+1) for i in range(2)]
+        h = extent / self.shape
+        self.volume = np.prod(h)
+        self.g = self.volume / h**2
+        self.capacity = self.volume * capacity
+        self.link = link * h[0]*h[1]
+        self.k = spec["conductivity_W_mK"]
+        self.factor = spec.get("friction_factor", 1.)
+        _law(self.k, self.initial)
+        # Signed slip offsets (2), net heat to stage (1), then cell energies.
+        self.width = 3 + int(np.prod(self.shape))
+
+    def contact(self, state):
+        centre = self.start + state[:2]
+        fractions = []
+        for z, edges, sigma in zip(centre, self.edges, self.sigma):
+            if not 0 <= z <= edges[-1]:
+                raise ValueError("brake centre left track, check slip and geometry")
+            fractions.append(np.diff(ndtr((edges - z)/sigma)))
+        weights = np.outer(*fractions)
+        covered = weights.sum()
+        if covered <= 0:
+            raise ValueError("unresolved track footprint")
+        weights /= covered
+        T = self.initial + state[3:].reshape(self.shape)/self.capacity
+        if np.min(T) <= 0:
+            raise ValueError("invalid brake track temperature")
+        surface = float(np.sum(weights*T[:, :, 0]))
+        factor = float(_law(self.factor, surface))
+        if factor <= 0:
+            raise ValueError("require positive track friction_factor")
+        return T, weights, surface, factor, centre, float(covered)
+
+    def rates(self, state, stage_K, info, report=False):
+        T, weights, surface, factor, centre, covered = self.contact(state)
+        if isinstance(self.k, dict):
+            if T.min() < self.k["K"][0] or T.max() > self.k["K"][-1]:
+                raise ValueError("track temperature beyond conductivity table")
+            k = np.interp(T, self.k["K"], self.k["values"])
+        else:
+            k = np.full_like(T, self.k)
+        speed = np.array([info[key]["slip_m_s"] for key in self.names]) @ self.axes
+        absorbed = self.share * sum(info[key]["loss_W"] for key in self.names)
+        flow = self.link*(T[:, :, -1] - stage_K)
+        power = np.zeros_like(T)
+        power[:, :, 0] += absorbed*weights
+        power[:, :, -1] -= flow
+        for i, scale in enumerate(self.g):
+            if self.shape[i] == 1:
+                continue
+            lower, upper = np.moveaxis(k, i, 0)[:-1], np.moveaxis(k, i, 0)[1:]
+            conductance = np.divide(2*scale*lower*upper, lower+upper,
+                                    out=np.zeros_like(lower), where=lower+upper > 0)
+            incoming = conductance*np.diff(np.moveaxis(T, i, 0), axis=0)
+            rows = np.moveaxis(power, i, 0)
+            rows[:-1] += incoming
+            rows[1:] -= incoming
+        net = float(absorbed - flow.sum())
+        if not report:
+            return np.r_[speed, flow.sum(), power.ravel()], net
+        stored = float(state[3:].sum())
+        work = self.share*sum(info[key]["loss_J"] for key in self.names)
+        return dict(temperature_K=T.tolist(), centre_m=centre.tolist(), covered=covered,
+                    weights=weights.tolist(), contact_K=surface, friction_factor=factor,
+                    stored_J=stored, absorbed_W=absorbed, to_stage_W=float(flow.sum()),
+                    to_stage_J=float(state[2]), absorbed_J=work,
+                    residual_J=float(stored + state[2] - work))

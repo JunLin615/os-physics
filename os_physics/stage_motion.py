@@ -573,10 +573,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             jac -= sign*axes[i] @ _point(centres, i-1, point)
         walls[key] = i, sign, jac, clearance, spring, damping
 
-    baths, zones = {}, {}
+    baths, zones, tracks = {}, {}, {}
     if "thermal" in motion:
         th = motion["thermal"]
-        _spec(th, {"capacity_J_K", "initial_K"}, {"baths", "brake_zones"}, "thermal")
+        _spec(th, {"capacity_J_K", "initial_K"}, {"baths", "brake_zones", "brake_tracks"}, "thermal")
         capacity = float(_numbers(th["capacity_J_K"], (), "capacity_J_K"))
         initial = float(_numbers(th["initial_K"], (), "initial_K"))
         if min(capacity, initial) <= 0:
@@ -619,6 +619,19 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                         raise ValueError("brake heat fractions must be nonnegative and total at most one")
                     sources.append((kind, name, share))
             zones[key] = cap, temp, link, sources
+
+        raw = th.get("brake_tracks", {})
+        if not isinstance(raw, dict):
+            raise ValueError("brake_tracks requires named solids")
+        if raw:
+            from .stage_tracks import Track
+            assigned = set()
+            for key in sorted(_name(k) for k in raw):
+                track = Track(raw[key], labels[:brake_count], pairs[:len(raw_pairs)], shares)
+                if assigned.intersection(track.indices):
+                    raise ValueError("each brake can sweep only one track")
+                assigned.update(track.indices)
+                tracks[key] = track
 
     servos = {}
     motors = {}
@@ -729,7 +742,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             index += 1
 
     def temperature_change(y):
-        if baths or windings or zones:
+        if baths or windings or zones or tracks:
             return y[storage]/capacity
         # Insulated: friction integrals duplicate a subset of pad loss.
         heat = sum(y[2*size:heat_end]) + sum(y[wall_start:storage]) + sum(y[-2-brake_count:-2])
@@ -857,6 +870,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 slots = disks[h] if a in planar else h
                 limits[slots] += static*force[a, 2]
                 kinetic[slots] += dynamic*force[a, 2]
+            for track in tracks.values():
+                factor = track.contact(state[track.section])[3]
+                limits[track.indices] *= factor
+                kinetic[track.indices] *= factor
             for device, scale in fading:
                 dissipated = sum(state[-2-brake_count+h] for h in device)
                 factor = 1/(1 + max(0., dissipated)/scale)
@@ -902,11 +919,15 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     heat_index = {a: heat_end+b for b, a in enumerate([*sliding, *locks])}
     wall_start = heat_end+len(heat_index)
     storage = wall_start+len(walls)
-    servo_start = storage+len(baths)+int(bool(baths or windings or zones))
+    servo_start = storage+len(baths)+int(bool(baths or windings or zones or tracks))
     motor_start = servo_start+len(servos)
     motor_end = motor_start+len(motors)
     zone_start = motor_end+len(windings)
-    state = np.zeros(zone_start+len(zones)+2+brake_count)
+    end = zone_start+len(zones)
+    for track in tracks.values():
+        track.section = slice(end, end + track.width)
+        end += track.width
+    state = np.zeros(end+2+brake_count)
 
     def zone_rates(y, info, friction):
         for i, (key, (cap, temp, link, sources)) in enumerate(zones.items()):
@@ -1056,6 +1077,11 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     item = info[labels[h]]
                     item.update(static_N=float(item["_limit"]),
                                 kinetic_N=float(item["_limit"]*base_kinetic[h]/base_limits[h]))
+            for track in tracks.values():
+                for h in track.indices:
+                    item = info[labels[h]]
+                    item.update(static_N=float(item["_limit"]),
+                                kinetic_N=float(item["_limit"]*base_kinetic[h]/base_limits[h]))
             capacities = {a: info[labels[a]]["_limit"] for a, _ in pairs[:len(raw_pairs)]}
             info = {key: {k: v for k, v in info[key].items() if not k.startswith("_")}
                     for key in labels[:brake_count]}
@@ -1083,15 +1109,20 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             if motors:
                 row["motor_loss_J"] = float(sum(state[motor_start:motor_end]))
                 generated += row["motor_loss_J"]
-            stored = float(state[storage]) if baths or windings or zones else generated
+            stored = float(state[storage]) if baths or windings or zones or tracks else generated
             row["temperature_K"] = initial + stored/capacity
-            if baths or windings or zones:
+            if baths or windings or zones or tracks:
                 auxiliary = sum(state[motor_end:zone_start+len(zones)])
                 if zones:
                     row["brake_zones"] = {
                         key: dict(temperature_K=float(temp), stored_J=float(energy),
                                   absorbed_W=float(power), to_stage_W=float(flow))
                         for key, temp, energy, power, flow in zone_rates(state, info, friction)}
+                if tracks:
+                    row["brake_tracks"] = {
+                        key: track.rates(state[track.section], row["temperature_K"], info, True)
+                        for key, track in tracks.items()}
+                    auxiliary += sum(r["stored_J"] for r in row["brake_tracks"].values())
                 rejected = {k: float(state[storage+1+i]) for i, k in enumerate(baths)}
                 row.update(bath_out_W=exchange(state), bath_out_J=rejected, stored_J=stored,
                            thermal_imbalance_J=float(generated-stored-auxiliary-sum(rejected.values())))
@@ -1122,19 +1153,25 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             brake_heat = [info[k]["loss_W"] for k in labels[:brake_count]]
             motor_heat = [control[k]["loss_W"] for k in motors]
             coil_power = [control[k]["loss_W"]-control[k]["to_stage_W"] for k in windings]
-            if baths or windings or zones:
+            if baths or windings or zones or tracks:
                 # Pad loss already includes the friction channels.
                 power = sum(loss) + sum(w["loss_W"] for w in contacts.values())
                 power += sum(brake_heat) + sum(control[k].get("to_stage_W", control[k]["loss_W"])
                                                for k in motors)
                 out = list(exchange(y).values())
                 local_power = [absorbed-flow for *_, absorbed, flow in zone_rates(y, info, friction)]
+                track_rates = [track.rates(y[track.section], initial+y[storage]/capacity, info)
+                               for track in tracks.values()]
+                power -= sum(net for _, net in track_rates)
                 heat.extend([power-sum(out)-sum(local_power), *out])
             heat.extend(item["power_W"] for item in control.values())
             heat.extend(motor_heat)
             heat.extend(coil_power)
             if zones:
                 heat.extend(local_power)
+            if tracks:
+                for rates, _ in track_rates:
+                    heat.extend(rates)
             heat.extend(brake_heat)
             return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
 
