@@ -84,3 +84,33 @@ dissipation 4.040 µW. These are synthetic predictions.
 输入平均功率含地面及外力做功，可与全部阻尼平均耗功比较，无热回馈。
 合成例 5 Hz 下东侧支点超前西侧四分之一周期，绕 y 轴视轴偏转
 (1.252 − 2.988i) µrad，总耗功 4.040 µW。
+
+## Restart a floor pulse / 地面脉冲断点
+
+```python
+from os_physics import examples, solve
+case = examples.load("table_pulse")
+first = solve(case)["positions"][0]["history"]
+case["history"] = dict(times_s=[.16, .20, .24], restart=first["restart"],
+                       floor_m={pad: [[0, 0, 0]]*3 for pad in case["stages"][0]["pads"]})
+second = solve(case)["positions"][0]["history"]
+samples = first["samples"] + second["samples"][1:]
+```
+
+history interpolates each ground pad's xyz displacement linearly between
+times_s knots. The dashpot sees each segment's velocity. A dense augmented
+matrix exponential advances absolute vibration about the static state,
+initially at rest. It retains all modes. Only knot readings are returned.
+Add knots for peaks. Each position can restart independently. Save its
+restart object as JSON and pass it with that single travel row. Repeat
+the last time and all floor positions. Exact matching includes the frame,
+body order, COMs, travel, floor mounts, static load vector and assembled
+mass, stiffness and damping. Keep the original case alongside the state.
+The example west-side triangular pulse gives 0.317 µrad about y at 40 ms.
+
+history 在 times_s 各时刻间线性插值每个支点的地面 xyz 位移，阻尼采用分段速度。
+从静态平衡处静止起步，以稠密增广矩阵指数推进全部模态的绝对振动增量。
+仅输出节点时刻，寻找峰值需加密。按行程分别保存 restart 对象及原输入。
+续算时仅传该行程，重复末时刻和所有地面位置。严格核对坐标系、台体顺序、
+质心、行程、地面支点、静载向量、质量、刚度和阻尼矩阵。西侧合成三角脉冲
+在 40 ms 时给出绕 y 轴 0.317 µrad 的视轴偏转。
