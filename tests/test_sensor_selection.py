@@ -90,7 +90,7 @@ class Selection(unittest.TestCase):
         self.assertAlmostEqual(result["probabilities"][1], 1.)
         spec["channels"]["b"] = self.channel
         for invalid in [dict(a=dict(below=305, above=304)),
-                        dict(a=dict(above=304), b=dict(below=306)), dict(a=dict(above=True))]:
+                        dict(a=dict(above=304), b=dict(under=306)), dict(a=dict(above=True))]:
             spec["observed"] = invalid
             with self.assertRaises(ValueError):
                 run(self.case, "ensemble")
@@ -104,3 +104,25 @@ class Selection(unittest.TestCase):
         self.assertEqual(effect["exceed_a"], .75)
         self.assertAlmostEqual(effect["conditional"]["exceed_a"], 3*tail/(1+2*tail))
         self.assertEqual(effect["conditional"]["exceed_b"], 0.)
+
+    def test_joint_thresholds_given_exact_report(self):
+        import math
+        self.case["selection"].update(channels=dict(a=self.channel, b=self.channel, c=self.channel),
+                                      observed=dict(a=dict(above=308), b=308, c=dict(below=308)))
+        result = run(self.case, "ensemble")["selection"]["conditioning"]
+        # At state two, after observing b, covariance is 4/5, variance 9/5.
+        p = .25-math.asin(4/9)/(2*math.pi)
+        self.assertAlmostEqual(result["censored"]["log_probability"][1], math.log(p), places=9)
+        self.assertEqual(result["squared_mahalanobis"], [16., 0.])
+        self.assertEqual([e["channel"] for e in result["censored"]["events"]], ["a", "c"])
+
+    def test_three_thresholds(self):
+        import math
+        self.case["selection"].update(channels=dict(a=self.channel, b=self.channel, c=self.channel),
+                                      observed={k: dict(above=308) for k in "abc"})
+        result = run(self.case, "ensemble")["selection"]["conditioning"]["censored"]
+        # Trivariate normal orthant formula. The first draw has zero shared error.
+        self.assertAlmostEqual(result["log_probability"][0], 3*math.log(.5*math.erfc(4/math.sqrt(2))))
+        p = .125+3*math.asin(.8)/(4*math.pi)
+        self.assertAlmostEqual(math.exp(result["log_probability"][1]), p, delta=3e-5)
+        self.assertEqual(result["log_change"][0], 0.)

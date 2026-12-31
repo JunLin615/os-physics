@@ -2,7 +2,7 @@
 from itertools import combinations
 
 import numpy as np
-from scipy.special import log_ndtr
+from scipy.special import log_ndtr, logsumexp, ndtri_exp, roots_legendre
 
 from .ensemble import _number
 
@@ -79,49 +79,92 @@ def select(spec, readings, draws, probabilities):
     return result
 
 
+def _quadrature(count):
+    """Two integration budgets for the Gaussian orthant integral on a unit cube."""
+    if count <= 1:
+        return []
+    if count == 2:
+        # Cluster nodes at both tails of the truncated inverse normal.
+        rules = []
+        for n in (64, 128):
+            x, w = roots_legendre(n)
+            t = (x+1)*np.pi/2
+            rules.append((np.log(np.sin(t/2)**2)[:, None], np.log(w*np.pi/4*np.sin(t))))
+        return rules
+    from scipy.stats import qmc
+    points = qmc.Sobol(count-1, scramble=True, seed=76).random_base2(14)
+    return [(np.log(points[:n]), -np.log(n)) for n in (4096, 16384)]
+
+
+def _joint_tail(bounds, factor, rules):
+    """Genz conditional transformation, retaining small probabilities in log space."""
+    if not np.any(np.tril(factor, -1)):
+        return float(log_ndtr(bounds/np.diag(factor)).sum()), 0.
+
+    # Integrate the least probable marginal first to avoid concentrating
+    # its mass at an endpoint of an earlier inverse CDF.
+    order = np.argsort(bounds/np.linalg.norm(factor, axis=1), kind="stable")
+    bounds = bounds[order]
+    factor = np.linalg.cholesky(factor[order] @ factor[order].T)
+    estimates = []
+    for log_u, log_w in rules:
+        z = np.empty_like(log_u)
+        total = np.zeros(len(z))
+        for i, bound in enumerate(bounds):
+            log_p = log_ndtr((bound-z[:, :i] @ factor[i, :i])/factor[i, i])
+            total += log_p
+            if i < z.shape[1]:
+                z[:, i] = ndtri_exp(log_p+log_u[:, i])
+        estimates.append(float(logsumexp(total+log_w)))
+    return min(0., estimates[-1]), abs(estimates[1]-estimates[0])
+
+
 def _condition(observed, names, predictions, sigma, shared, prior):
     """Integrate Gaussian calibration sources separately for every physical draw."""
     if not isinstance(observed, dict) or set(observed)-set(names):
         raise ValueError("give observed values by channel, null or absent for missing")
     ids = [i for i, name in enumerate(names) if observed.get(name) is not None]
-    # Put a threshold channel last. Its triangular innovation given the
-    # exact observations is a scalar standard normal at each draw.
-    censored = [i for i in ids if isinstance(observed[names[i]], dict)]
-    evidence = {}
-    data = [observed[names[i]] for i in ids]
-    if censored:
-        event = observed[names[censored[0]]]
-        if len(censored) != 1 or set(event) not in ({"below"}, {"above"}):
-            raise ValueError("use one censored channel with below or above threshold")
-        axis = ids.index(censored[0])
-        ids.append(ids.pop(axis))
-        data.pop(axis)
+    numeric = [i for i in ids if not isinstance(observed[names[i]], dict)]
+    censored = [i for i in ids if i not in numeric]
+    ids = numeric+censored
+    k = len(numeric)
+    data = [observed[names[i]] for i in numeric]
+    signs = np.ones(len(ids))
+    events, tails, changes = [], [], []
+    for j, i in enumerate(censored, k):
+        event = observed[names[i]]
+        if set(event) not in ({"below"}, {"above"}):
+            raise ValueError("use below or above per censored channel")
         direction, threshold = next(iter(event.items()))
+        signs[j] = 1 if direction == "below" else -1
         data.append(threshold)
-        tails = []
-        evidence["censored"] = dict(channel=names[ids[-1]], direction=direction,
-                                    threshold=threshold, log_probability=tails)
+        events.append(dict(channel=names[i], direction=direction, threshold=threshold))
+    evidence = {}
+    if events:
+        detail = events[0] if len(events) == 1 else dict(events=events, log_change=changes)
+        evidence["censored"] = dict(**detail, log_probability=tails)
+    rules = _quadrature(len(events))
     data = np.asarray([_number(x) for x in data])
-    noise = np.asarray(sigma)[ids]
-    scores = []
-    distances = []
+    # Sign reversal makes every event an upper bound. Reverse both the
+    # residual and its calibration covariance with all other channels.
+    scale = signs/np.asarray(sigma)[ids]
+    scores, distances = [], []
     for j, prediction in enumerate(predictions):
-        # Whiten independent noise first so kelvin and radians can share a fit.
-        residual = (data-prediction[ids])/noise
+        residual = (data-prediction[ids])*scale
         covariance = np.eye(len(ids))
         for effect in shared.values():
-            scaled = effect[j, ids]/noise
+            scaled = effect[j, ids]*scale
             covariance += np.outer(scaled, scaled)
         factor = np.linalg.cholesky(covariance)
-        z = np.linalg.solve(factor, residual)
-        diagonal = np.diag(factor)
+        z = np.linalg.solve(factor[:k, :k], residual[:k])
         log_event = 0.
-        if censored:
-            log_event = float(log_ndtr(z[-1] if direction == "below" else -z[-1]))
+        if events:
+            bounds = residual[k:]-factor[k:, :k] @ z
+            log_event, change = _joint_tail(bounds, factor[k:, k:], rules)
             tails.append(log_event)
-            z, diagonal = z[:-1], diagonal[:-1]
+            changes.append(change)
         distances.append(float(z @ z))
-        scores.append(-.5*distances[-1]-np.log(diagonal).sum()+log_event)
+        scores.append(-.5*distances[-1]-np.log(np.diag(factor)[:k]).sum()+log_event)
     if not np.isfinite(scores).all():
         raise ValueError("check observation and noise scales")
     weights = np.exp(scores-np.max(scores))*prior
