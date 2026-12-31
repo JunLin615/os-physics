@@ -4356,3 +4356,33 @@ with trajectory="bounds". Treat output as provisional until success.
 四层合成回放与内存版逐字节相同。缺失参考拒绝推断，约束投影左右值和
 弱信号未知段分别保留。临时文件随求解退出清理。仍需容纳当前分段、
 装配输入、各窗汇总及各抽样状态。一般接触多时钟轨迹暂不支持此选项。
+
+### Retrace a finite launch after deformation / 热变形后固定有限斑再追迹
+
+With the same four engines as facet_paths, run
+
+~~~sh
+python benchmarks/hot_paths.py > beam.json
+python -m os_physics.facet_paths beam.json > hot.json
+~~~
+
+Replace rays by bundle. Its transverse unit axes define the launch normal by
+their cross product. Supply the centre before the vacuum gap, x,y pitch in m
+and row-major x,y complex amplitudes (real, imaginary pairs in √W per cell).
+The periodic paraxial Fourier step retains all sampled modes. Check wraparound
+and sampling by enlarging and refining the grid. Beyond that gap each sample
+follows independent geometric branches. At every visit interpolate between
+jones and hot_jones.jones using the local quadratic temperature, clamping
+outside range_K. The first trace uses reference geometry and the background
+temperature. Each subsequent trace uses the previous solve's total motion once.
+Check both nodal changes and truncated power. Each receiver bins forward
+escaping paths on a fixed plane with shape [nx,ny]. centroid_m uses projected
+incoherent powers. coherent_proxy_W assumes perfect mode overlap within a bin,
+so it depends on binning and belongs outside the heat and power balances.
+
+合成算例的 200 µW 固定入射先在周期近轴间隙传播，随后各点独立寻面。
+按 P2 局温插值两组无源偏振矩阵，区间外取端值。每轮重新施加载荷，
+从第二轮起按上轮实际总位移更新几何。三轮吸收从 71.036768 增至
+71.054605 µW。两接收面相距 20 mm，第二轴质心差除以间距变化约
+−3.646 nrad。检查温度与位移残差、截断功率和周期回绕。相干估计假设
+同格同模，热源仍按非相干点功率，局温有网格依赖。曲面之间尚未作衍射传播。
