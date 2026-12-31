@@ -1,4 +1,4 @@
-"""Direct P2 conduction and planar or matched-face thermal contact on affine tetrahedra."""
+"""Direct P2 conduction and flat or cylindrical thermal contact on affine tetrahedra."""
 from collections import Counter
 from itertools import chain, combinations, pairwise
 from math import factorial, prod
@@ -27,24 +27,76 @@ def _moments(n, *, triple=False):
     return mass, mixed
 
 
-def _common(patch, expand, surface, spec):
+def _cylinder(a, b, spec, tolerance):
+    """Develop two cylindrical boundary triangulations onto one metric chart."""
+    if not isinstance(spec, dict) or set(spec) != {"origin_m", "axis", "radial", "radius_m"}:
+        raise ValueError("cylinder requires origin_m, axis, radial and radius_m")
+    origin, axis, radial = (np.asarray(spec[k], float) for k in ("origin_m", "axis", "radial"))
+    radius = spec["radius_m"]
+    if (any(v.shape != (3,) or not np.isfinite(v).all() for v in (origin, axis, radial))
+            or type(radius) not in (int, float) or not 0 < radius < np.inf
+            or max(abs(axis @ axis-1), abs(radial @ radial-1), abs(axis @ radial)) > 1e-12):
+        raise ValueError("give positive radius_m, orthonormal axis and radial directions")
+    error = 0.
+    for mesh in (a, b):
+        x = mesh["nodes_m"] - origin
+        u, v = x @ radial, x @ np.cross(axis, radial)
+        error = max(error, float(np.max(abs(np.hypot(u, v)-radius))))
+        if error > tolerance:
+            raise ValueError("contact vertices outside cylinder tolerance_m")
+        angle = np.arctan2(v, u)
+        if np.any(np.ptp(angle[mesh["triangles"]], axis=1) >= np.pi):
+            raise ValueError("triangle crosses cylinder seam or spans half a turn, split patch")
+        mesh["nodes_m"] = np.column_stack((radius*angle, x @ axis, np.zeros(len(x))))
+    return dict(radius_m=radius, radial_error_m=error)
+
+
+def _pressure_mass(surface, areas, corners, signed_Pa, slope_W_m2K_Pa, background_W_m2K=0.):
+    """Integrate max(P1,0) times P2 products on each common subtriangle."""
+    from .contact_heat import _positive
+    if any(type(v) not in (float, int) or not 0 <= v < np.inf
+           for v in (slope_W_m2K_Pa, background_W_m2K)):
+        raise ValueError("give finite nonnegative pressure slope and background")
+    pressure = np.asarray(signed_Pa, float)
+    values = np.einsum("ijk,ik->ij", corners, pressure)
+    triple = _moments(3, triple=True)
+    i, j = np.triu_indices(3, 1)
+    blocks = (areas*background_W_m2K)[:, None, None] * surface
+    active = force = 0.
+    for area, p, block in zip(areas, values, blocks):
+        for tri in _positive(p):
+            weight = area*abs(np.linalg.det(tri))
+            bary = np.vstack((tri, (tri[i]+tri[j])/2))
+            basis = np.column_stack((bary*(2*bary-1), 4*bary[:, i]*bary[:, j]))
+            active += weight
+            force += weight*float(np.mean(tri @ p))
+            block += weight*slope_W_m2K_Pa*(basis.T @ (triple @ (bary @ p)) @ basis)
+    return blocks, dict(pressed_m2=active, pressure_integral_N=force,
+                        conductance_W_K=background_W_m2K*areas.sum()+slope_W_m2K_Pa*force)
+
+
+def _common(patch, expand, surface, spec, node_count):
     """Restrict both P2 traces to each clipped triangle in its own P2 basis."""
     from . import overlap
-    if set(spec)-{"overlap_m2", "tolerance_m"} != {"faces", "other", "h_W_m2K", "nonmatching"}:
+    if set(spec)-{"overlap_m2", "tolerance_m", "cylinder"} != {"faces", "other", "h_W_m2K", "nonmatching"}:
         raise ValueError("nonmatching needs faces, other and h_W_m2K")
     a, ia = patch(spec["faces"])
     b, ib = patch(spec["other"])
     if np.intersect1d(ia, ib).size:
         raise ValueError("use separate nodes for nonmatching contacts")
     expected = spec.get("overlap_m2")
-    report = overlap.solve("mesh", a, b, tolerance_m=spec.get("tolerance_m", 1e-10),
+    tolerance = spec.get("tolerance_m", 1e-10)
+    details = {}
+    if "cylinder" in spec:
+        details.update(_cylinder(a, b, spec["cylinder"], tolerance))
+    report = overlap.solve("mesh", a, b, tolerance_m=tolerance,
                            samples=True, require_full=expected is None)
     if expected is not None and (type(expected) not in (float, int) or not 0 < expected < np.inf
                                  or abs(report["area_m2"]-expected) > 1e-9*expected):
         raise ValueError(f"check overlap_m2, resolved {report['area_m2']} m²")
     samples = report["samples"]
     h = spec["h_W_m2K"]
-    if not samples or not 0 < h < np.inf:
+    if not samples or not (isinstance(h, dict) or 0 < h < np.inf):
         raise ValueError("positive overlap and conductance required")
     inverse = np.linalg.inv(overlap.TRIANGLE_RULE)
     i, j = np.triu_indices(3, 1)
@@ -53,16 +105,29 @@ def _common(patch, expand, surface, spec):
         corner = inverse @ np.array([r[key+"_shape"] for r in samples])
         bary = np.concatenate((corner, .5*(corner[:, i]+corner[:, j])), axis=1)
         shape = np.concatenate((bary*(2*bary-1), 4*bary[:, :, i]*bary[:, :, j]), axis=2)
-        return expand(faces)[[r[key+"_face"] for r in samples]], shape
+        return expand(faces)[[r[key+"_face"] for r in samples]], shape, corner
 
-    left, first = trace("a", ia)
-    right, second = trace("b", ib)
+    left, first, corners = trace("a", ia)
+    right, second, _ = trace("b", ib)
     indices = np.hstack((left, right))
     jump = np.concatenate((first, -second), axis=2)
-    g = 3*h*np.array([r["weight_m2"] for r in samples])
-    blocks = (jump.transpose(0, 2, 1) @ surface @ jump)*g[:, None, None]
-    flow_weights = g[:, None]*jump[:, 3:].mean(axis=1)
-    summary = dict(area_m2=report["area_m2"], plane_error_m=report["plane_error_m"],
+    weights = np.array([r["weight_m2"] for r in samples])
+    if isinstance(h, dict):
+        if set(h)-{"background_W_m2K"} != {"signed_Pa", "slope_W_m2K_Pa"}:
+            raise ValueError("give signed_Pa, slope_W_m2K_Pa and optional background_W_m2K")
+        p = np.asarray(h["signed_Pa"], float)
+        if p.shape != (node_count,) or not np.isfinite(p).all():
+            raise ValueError("give one finite signed_Pa per mesh vertex")
+        mass, audit = _pressure_mass(surface, 3*weights, corners, **dict(h, signed_Pa=p[left[:, :3]]))
+        details.update(audit)
+        weighted = mass @ jump
+        blocks = jump.transpose(0, 2, 1) @ weighted
+        flow_weights = weighted.sum(axis=1)
+    else:
+        g = 3*h*weights
+        blocks = (jump.transpose(0, 2, 1) @ surface @ jump)*g[:, None, None]
+        flow_weights = g[:, None]*jump[:, 3:].mean(axis=1)
+    summary = dict(**details, area_m2=report["area_m2"], plane_error_m=report["plane_error_m"],
                    uncovered_a_m2=report["a"]["uncovered_m2"],
                    uncovered_b_m2=report["b"]["uncovered_m2"],
                    covered_fraction_a=report["a"]["covered_fraction"],
@@ -144,7 +209,7 @@ def _operators(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K
                 if read_patch is None:
                     from .assembly import _patch_reader
                     read_patch = _patch_reader(x, cells)
-                pair, blocks, summary, flow_weights = _common(read_patch, expand, surface, spec)
+                pair, blocks, summary, flow_weights = _common(read_patch, expand, surface, spec, len(x))
                 K += assemble(pair, blocks)
                 links.append((pair, summary, flow_weights))
                 continue
