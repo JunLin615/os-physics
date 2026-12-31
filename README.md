@@ -1002,6 +1002,27 @@ ports 绑定外露面，fractions 用其余两轴按 xyz 顺序的左下、右�
 完全粘结、线弹性、参考面积。夹持和尖角处需查网格与步长，单元应力
 最大值不包含单元内部未分辨的峰值。
 
+### Perforated laminates / 开孔叠层
+
+`os-physics --run-example perforated --fields summary,result/anchors/chip`
+models a synthetic 0.5 mm, 5 MPa thermal pad between metal and ceramic.
+Use holes in component (all horizontal layers) or on individual parts
+blocks. Each opening has two ordered fractional xy corners, e.g.
+`[[0.25,0.25],[0.75,0.75]]`. Align with interior grid lines and leave
+solid space between holes. Opposing bond triangles must match. Hole walls
+are traction-free and insulated. Surface totals redistribute over remaining
+triangles. Inspect area_m2 after edits. The net 1200 mm² under 4 W yields
+302.0222 K at the top by series resistance. Pad faces are perfectly bonded,
+with compliance and thermal resistance from the finite solid layer.
+Use separate contact models for slip, opening or pressure dependence.
+
+合成金属和陶瓷板间夹 0.5 mm、5 MPa 柔性导热垫。component 的 holes
+贯穿全部水平层，也可在 parts 各块分别设置。每孔按 xy 比例给出两角，
+对齐内部网格线，孔间留实料，粘结面三角形须匹配。孔壁绝热自由。
+总力和总功率按剩余面分配，改动后核对 area_m2。净面积 1200 mm²，
+4 W 下按串联热阻得顶面 302.0222 K。柔顺性和热阻来自实体夹层，
+两侧完全粘结，开离、滑移或压力相关行为须另用接触模型。
+
 ### Warm-up design comparisons / 预热方案对比
 
 Run `os-physics --run-example analysis/spreader_design` or

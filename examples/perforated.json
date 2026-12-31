@@ -1,0 +1,112 @@
+{
+  "kind": "component",
+  "frame": "fixture",
+  "source": "Synthetic perforated laminate with elastic thermal pad and uniform heating",
+  "size_m": [
+    0.04,
+    0.04
+  ],
+  "shape": [
+    4,
+    4
+  ],
+  "layers": [
+    {
+      "name": "base",
+      "thickness_m": 0.004,
+      "count": 2,
+      "material": "metal"
+    },
+    {
+      "name": "pad",
+      "thickness_m": 0.0005,
+      "count": 1,
+      "material": "pad"
+    },
+    {
+      "name": "cap",
+      "thickness_m": 0.002,
+      "count": 1,
+      "material": "ceramic"
+    }
+  ],
+  "materials": {
+    "metal": {
+      "E_Pa": 70000000000.0,
+      "nu": 0.3,
+      "alpha_per_K": 2.3e-05
+    },
+    "ceramic": {
+      "E_Pa": 200000000000.0,
+      "nu": 0.22,
+      "alpha_per_K": 7e-06
+    },
+    "pad": {
+      "E_Pa": 5000000.0,
+      "nu": 0.35,
+      "alpha_per_K": 0.0001
+    }
+  },
+  "ports": {
+    "root": {
+      "part": "base",
+      "face": "z-",
+      "fixed_axes": [
+        0,
+        1,
+        2
+      ]
+    },
+    "bath": {
+      "part": "base",
+      "face": "z-"
+    },
+    "air": {
+      "part": "cap",
+      "face": "z+"
+    },
+    "chip": {
+      "part": "cap",
+      "face": "z+",
+      "force_N": [
+        0,
+        0,
+        -10
+      ]
+    }
+  },
+  "thermal": {
+    "reference_K": 300,
+    "fixed_K": {
+      "bath": 300
+    },
+    "observe": "chip",
+    "absorption": null,
+    "conductivity_W_mK": {
+      "metal": 150,
+      "pad": 1,
+      "ceramic": 25
+    },
+    "additional_sources": {
+      "chip": {
+        "surface_flux": {
+          "anchor": "chip",
+          "power_W": 4,
+          "source": "synthetic"
+        }
+      }
+    }
+  },
+  "holes": [
+    [
+      [
+        0.25,
+        0.25
+      ],
+      [
+        0.75,
+        0.75
+      ]
+    ]
+  ]
+}

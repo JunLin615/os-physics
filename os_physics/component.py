@@ -5,7 +5,7 @@ from . import parts
 
 
 def build(frame, source, size_m, shape, layers, materials, ports, leg=None,
-          tolerance_m=1e-10, **settings):
+          tolerance_m=1e-10, holes=None, **settings):
     """Build an editable parts case. Origin is the bottom of the horizontal stack."""
     length, width = size_m
     nx, ny = shape
@@ -25,6 +25,8 @@ def build(frame, source, size_m, shape, layers, materials, ports, leg=None,
             raise ValueError("layers require name, thickness_m, count and material")
         name, height = layer["name"], layer["thickness_m"]
         block(name, [0., 0., z], [length, width, height], [nx, ny, layer["count"]], layer["material"])
+        if holes is not None:
+            blocks[name]["holes"] = holes
         if previous is not None:
             bonds.append([previous, "z+", name, "z-"])
         z += height
@@ -61,11 +63,11 @@ def build(frame, source, size_m, shape, layers, materials, ports, leg=None,
 
 def solve(frame, source, size_m, shape, layers, materials, ports, leg=None,
           tolerance_m=1e-10, order=1, gravity_m_s2=(0, 0, 0), thermal=None, mirrors=None,
-          settling=None):
+          settling=None, holes=None):
     """Resolve all geometry first, then run the standard named solid or thermal solve."""
     from . import solve as run
     model = build(frame, source, size_m, shape, layers, materials, ports, leg,
-                  tolerance_m, order=order, gravity_m_s2=gravity_m_s2, thermal=thermal, mirrors=mirrors)
+                  tolerance_m, holes=holes, order=order, gravity_m_s2=gravity_m_s2, thermal=thermal, mirrors=mirrors)
     if settling is not None:
         if not isinstance(settling, dict) or not thermal or "times_s" not in thermal:
             raise ValueError("settling requires settings and a transient thermal solve")

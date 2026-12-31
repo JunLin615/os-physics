@@ -63,3 +63,38 @@ class Components(unittest.TestCase):
         self.assertEqual(output["summary"]["settling"]["elapsed_s"], 5)
         _settling(output, start_s=1, dwell_s=5, limit_K=2)
         self.assertEqual(output["summary"]["settling"]["elapsed_s"], 0)
+
+    def test_perforated_bracket(self):
+        case = examples.load("bracket")
+        case["holes"] = [[[.25, .25], [.5, .75]]]
+        r = solve(case)["result"]
+        weight = 2700*9.81*(.06*.02*.005*.875+.008*.02*.045)
+        self.assertAlmostEqual(r["cartesian"]["force_N"][2], 5+weight)
+        self.assertAlmostEqual(r["anchors"]["base"]["mean_temperature_K"],
+                               300+1/(3000*.008*.02))
+
+    def test_perforated_bond(self):
+        case = examples.load("analysis/spreader_design")["base"]
+        del case["settling"]
+        case["thermal"] = examples.load("analysis/spreader_design")["base"]["settling"]["steady_thermal"]
+        case["holes"] = [[[1/3, 1/3], [2/3, 2/3]]]
+        with self.assertRaisesRegex(ValueError, "no full triangles"):
+            solve(case)
+        del case["ports"]["chip"]["fractions"]
+        r = solve(case)
+        self.assertAlmostEqual(r["result"]["anchors"]["chip"]["area_m2"], .04**2*8/9)
+        del r["model"]["parts"]["base"]["holes"]
+        with self.assertRaisesRegex(ValueError, "holes must match"):
+            solve(r["model"])
+
+    def test_perforated_pad_resistance_and_compression(self):
+        case = examples.load("perforated")
+        for material in case["materials"].values():
+            material.update(nu=0, alpha_per_K=0)
+        r = solve(case)
+        area = .04**2*.75
+        self.assertAlmostEqual(r["summary"]["peak_final_K"],
+                               300+4/area*(.004/150+.0005+.002/25))
+        dz = r["result"]["anchors"]["chip"]["mean_displacement_m"][2]
+        expected = -10/area*(.004/7e10+.0005/5e6+.002/2e11)
+        self.assertAlmostEqual(dz/expected, 1, places=7)
