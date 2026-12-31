@@ -89,3 +89,38 @@ before solving again. Do not also impose the old wear gap.
 移除能量可为负。限常体积热容，局部极值可能过冲。此快照用于新分析，
 续算需重建接触、约束与载荷，勿重复计入磨损间隙。test_worn_state 用
 1000 K/m 解析温度梯度核对两侧不同深度的切除能量。
+
+### Hold the worn joint / 保载续算
+
+```python
+from os_physics import solve, layer_contact
+case = layer_contact.worn_case(out["stages"][-1], duration_s=1., refine=True)
+held = solve(case)["history"][0]
+print(held["resultants"], case["metadata"]["wear_transfer"])
+```
+
+Supply a timed travel stage with wear and carried friction, without
+coolant streams. Keep the resolved nodal forces, prescribed displacements
+and heating for another interval on a new clock. Check the loads before
+reuse. Each worn face projects onto its original seat_z_m plane with +z
+inward on the upper body. The interpolated geometric separation augments
+the nominal gap once. This approximation ignores changes of normal,
+area and the small moment arm between the two friction forces.
+Ordered anchors and cumulative work persist. Re-equilibration can cause
+new sliding when capacity falls. Only new sliding heats the bodies.
+No further geometry update within this hold.
+
+Optional refinement splits each affected tetrahedron into four at its
+centroid, interpolating P1 temperature exactly. Exterior triangles and
+existing node IDs remain fixed. Read metadata.layer_node_ids for the new
+indices. This interior subdivision cannot restore inverted cells or
+resolve finer surface detail. See issue #2576 for a thin intersection
+failure before refinement.
+
+输入有磨损与摩擦延续的定时行程步，暂不接冷却流。按新时钟保持已解析的
+节点力、位移和热输入，续算前核对。以原座面投影配对，几何分离量只加一次，
+不再传旧磨损隙。不修正法线、面积与切向力间小力臂。延续锚点和累计功，
+容量下降导致重平衡时可新增滑功，仅新增部分发热，保载步内不再改形。
+可选细分将受影响四面体按重心一分为四，线性插温，保持表面网格，按
+layer_node_ids 查新层号索引。无法补救已翻转单元。合成 test_worn_restart
+中总退移 0.294 µm，压力降至 41.2 kPa，重平衡新增约 1.55 µJ。

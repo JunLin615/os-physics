@@ -60,7 +60,7 @@ def _interfaces(x, cells, patches, coupled, frame, partitions=None):
 
     def patch(index, faces, kn_Pa_m, kt_Pa_m, mu, other=None, gap_m=0., preload_Pa=0.,
               bath_K=None, background_W_m2K=0., slope_W_KN=0., nonmatching=False,
-              overlap_m2=None, interior_level=None, gap_film=None):
+              overlap_m2=None, interior_level=None, gap_film=None, seat_z_m=None):
         k, depth = 0., 1.
         if gap_film is not None:
             if not isinstance(gap_film, dict) or set(gap_film) != {"k_W_mK", "depth_m"}:
@@ -86,21 +86,39 @@ def _interfaces(x, cells, patches, coupled, frame, partitions=None):
             if (other is not None and (partitions is None or nonmatching)) or type(interior_level) is not int or interior_level < 0:
                 raise ValueError("interior_level needs a rigid patch and nonnegative integer")
             rule = _interior(interior_level)
+        if seat_z_m is not None and (not nonmatching or type(seat_z_m) not in (int,float)
+                                     or not np.isfinite(seat_z_m)):
+            raise ValueError("seat_z_m requires a finite plane and nonmatching faces")
         if nonmatching:
             normal = exterior(faces[0])[1]
             for face in faces[1:] + other:
                 exterior(face)
             # Unit h returns the geometric weights. Use the same jump for
             # displacement and temperature, and its transpose for loads.
+            chart = x
+            if seat_z_m is not None:
+                # Small wear. Keep the bulk geometry, pair on the original plane.
+                if (normal[2] <= 0 or np.min(x[np.unique(faces),2]) < seat_z_m
+                        or np.max(x[np.unique(other),2]) > seat_z_m):
+                    raise ValueError("seat_z_m must separate receded upper and lower faces")
+                normal = np.array([0.,0.,1.])
+                chart = x.copy()
+                chart[np.unique(faces+other),2] = seat_z_m
             jump, weights, summary = assembly._interfaces(
-                x, cells, frame, [dict(a=faces, b=other, h_W_m2K=1., overlap_m2=overlap_m2)],
+                chart, cells, frame, [dict(a=faces, b=other, h_W_m2K=1., overlap_m2=overlap_m2)],
                 allow_empty=True)[0]
             first = np.unique(faces)
-            positions = jump[:, first] @ x[first]
+            positions = jump[:, first] @ chart[first]
+            if seat_z_m is not None:
+                recession = jump @ (x[:,2]-chart[:,2])
             overlap_reports[str(index)] = summary
             for j, weight in enumerate(weights):
                 region = slice(jump.indptr[j], jump.indptr[j+1])
-                add(index, positions[j], weight, normal, params, 0.,
+                local = params
+                if seat_z_m is not None:
+                    local = params.copy()
+                    local[3] += recession[j]
+                add(index, positions[j], weight, normal, local, 0.,
                     jump.indices[region], jump.data[region])
             return
         mapping = {}
@@ -1025,6 +1043,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         if contact_state.get("ordered") is True:
             depth = contact_state.get("wear_depth_m")
             if depth is not None:
+                if any(p.get("seat_z_m") is not None for p in patches):
+                    raise ValueError("do not add wear_depth_m to receded seats")
                 if quadratic or len(steps) != 1 or not all(p.get("nonmatching") for p in patches):
                     raise ValueError("wear requires one P1 step on nonmatching faces")
                 wear_gap = _apply_wear(params, G, depth)
