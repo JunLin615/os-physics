@@ -791,3 +791,139 @@ port_layer_weights 同时用于出液混温和分层进出流。每个浮阀子�
 步末层温及恒流，热账闭合仍须细化时间。合成例 1 秒步长依次充满、
 排空、止流和再充至 4.518 mL。保持指令时刻、步长改为 0.125 秒，
 4 秒余液 2.821 mL，见 #2684、#2608。
+
+### Submerged ends and trapped gas / 两端浸没与夹气
+
+Use a sealed chamber loop with gamma. The following adds a parallel
+pressure-driven line between two submerged ports. Ordinary jacket branches
+still carry flow through the thermal network. All numbers are synthetic.
+
+在带 gamma 的双箱回路中，给两个浸没口并联一条压差管。原有夹套支路仍
+流经热网络，参数均为合成数据。
+
+```python
+import json
+from os_physics import examples, lens_cooling
+job = examples.load("analysis/chamber_loop")
+c = job["cooling"]
+c["branches"][0]["pump"].update(reversible=True, head_Pa=[1000,-1000])
+c["sealed"].update(gamma=1.4, moving_layers=True, trapped_lines=[
+    dict(capacity_m3=1e-4, elevation_m=.13, gas_K=300, gas_Pa=100000,
+         gas_bath_K=310, gas_bath_W_K=.03,
+         legs=[dict(port=p, liquid_m3=3e-5, reserve_m3=5e-6, temperature_K=295,
+                    resistance_Pa_s_m3=4e8, gas_liquid_W_K=.1,
+                    pump=dict(head_Pa=h, reversible=True, curve_Pa_s2_m6=1e11,
+                              drive_efficiency=.8))
+               for p,h in zip(["low","high"], [[5000,-5000],[-3000,3000]])])])
+with open("pocket.json","x") as f:
+    json.dump(job,f)
+for step in lens_cooling.thermal_loop(**job)["steps"]:
+    print(step["cooling"]["sealed"]["trapped_lines"][0])
+```
+
+Run `os-physics --analysis thermal_loop pocket.json --fields steps/0/cooling/sealed/trapped_lines`.
+Keep both ports submerged throughout. Each flow q points **from its own tank
+toward the pocket**. Front fractions measure distance from that end in a
+horizontal, uniform bore. Use absolute gas pressures and elevation_m relative
+to the tank base datum. At every trial tank head, solve for the common
+pocket pressure P using constant gas inventory and the two leg equations
+
+```text
+tank_head + pump_head - P - rho*g*elevation = R*q + curve*q*abs(q) + valve_drop
+gas_volume = capacity - sum(initial_liquid + q*dt)
+```
+
+A valve limits reverse flow to keep the positive reserve_m3. No gas venting,
+water hammer, dissolved gas or bubble transport. The optional pump uses a
+constant drag curve and drive efficiency. Opt in to signed head commands on
+flow_times_s with reversible=true, also supported on ordinary hydraulic
+branches. Negative drive_input_J means regeneration. Opposing pressure can
+reverse a positive drive. Here the main branch starts at −4.09731 mL/s.
+The pocket legs start at +8.51161 and −7.93023 mL/s, then reverse.
+
+The gas first changes volume adiabatically, then exchanges heat implicitly
+with each mixed column and an optional bath. First step gas_work_in_J and
+gas_bath_in_J are 0.0587372 and 0.360337 J. Add gas_stored_J and each
+column's stored_J to the chamber and network ledgers. Deduct gas work and
+external bath input once. Check mechanical_residual_J separately. Drive,
+drag, resistance and valve losses stay outside the thermal model.
+end_work_minus_integral_J compares final pressure work with integrated
+compression work and need not vanish.
+
+To cool finite hardware, give a leg wall_node and positive wall_W_K. The
+node is local to the auxiliary network (joint index auxiliary_offset plus
+wall_node). The contact is iterated against the network's convection term.
+Compare wall_in_J against the corresponding network heat loss and inspect
+wall_coupling_error_J. This is internal exchange in the combined balance.
+For example append 320, 2 and 0 to the three network arrays initial_K,
+capacity_J_K and power_W, then add wall_node=3, wall_W_K=1 to the first leg.
+
+两口须始终浸没。各液柱以本箱流向夹气为正，front_fraction 从各自管端
+量起。等径水平管用统一高程基准及绝对气压。每次箱压试算联立两柱压降与
+定气量方程，反向节流保留正 reserve_m3，未解排气、水锤、溶气或气泡输运。
+泵阻和效率恒定，reversible=true 可按流动时钟给正负扬压，普通支路也支持。
+drive_input_J 为负表示回收。正扬压也可能倒流，例中主支路首秒
+−4.09731 mL/s，夹气两端 +8.51161 和 −7.93023 mL/s，下一步均换向。
+
+夹气先等熵变容，再与均混液柱和可选热浴隐式换热。首秒受功 0.0587372 J，
+浴热输入 0.360337 J。合计热账另加夹气及各柱储热，扣一次气功和外浴输入。
+单查机械功余差，驱动损失、泵阻、管阻和节流不回热。步末气压功与变容积分
+之差单列。液柱可用 wall_node 和 wall_W_K 接有限热容壁，节点编号从辅助网络
+零号起，按换热项迭代，核对 wall_in_J、网络失热和 wall_coupling_error_J，
+合账算内部交换。例中可给 initial_K、capacity_J_K、power_W 各追加 320、2、0，
+首柱加 wall_node=3、wall_W_K=1。
+
+Run `python benchmarks/trapped_line.py` for a separate symmetric fill.
+A continuous DOP853 integration gives 307.02334 K at 1 s. One and eight
+steps give 306.34238 and 306.94986 K. Stroke error is nonmonotone (#2698).
+另一个对称充液例的独立连续积分在 1 秒得 307.02334 K，单步和八步分别
+306.34238 和 306.94986 K，行程误差非单调。仍须细化时间。
+
+### Segment a closed jacket / 闭壳夹套分段
+
+With the checkout tests directory on PYTHONPATH, run in a fresh directory.
+把检出目录的 tests 加入 PYTHONPATH，在新目录运行。
+
+```python
+import json
+from os_physics import solid_loop
+from test_shell_channel import bend
+job = bend()
+for face in job["jackets"]:
+    del face["node"]
+job.update(shell_segments={"base":[dict(node=i,cells=v)
+                                  for i,v in enumerate([[33,32],[31],[36,41]])]})
+job["network"].update(initial_K=[300]*3,capacity_J_K=[None]*3)
+job["cooling"]["branches"][0]["nodes"] = [0,1,2]
+with open("channel.json","x") as f:
+    json.dump(job,f)
+result = solid_loop.solve(**job)
+print(result["jacket_audit"]["base"]["segments"])
+```
+
+Run `os-physics --analysis solid_loop channel.json --fields steps/1/cooling/shell_segments`.
+For subtract_jackets="shell", assign each resolved void cell exactly once
+(x fastest, before packing). Each segment must be connected through open
+grid faces. Successive segments of a branch in one shell must touch through
+an opening. Use a unique local branch node per segment with null capacity.
+The solver integrates that segment's liquid volume, multiplies by
+heat_capacity_J_m3K and clips each wall patch on both sides. Check
+unassigned_m3 for sub-threshold void fractions (≤1e−12). Thin connections
+and disconnected pieces within a cell require grid refinement. Only the
+segmented wall path excludes zero-width upper endpoint strips (#2695).
+
+The synthetic bend gives 6, 4, 6 J/K and wall areas 7, 4, 7 cm².
+Segment rows follow actual flow order per branch. other_net_J includes
+links, other sources and numerical residual after subtracting advection
+and wall input from storage. The network still needs a hydraulic topology,
+resistances and film data. It solves pressure-driven splits and mixing
+(see test_shell_segments.test_split_and_reverse), without resolving local
+velocity or deriving resistance from the shell.
+
+subtract_jackets="shell" 下按未压缩、x 最快的格号分段，每个可分辨液格
+恰分一次，段内及同壳同支路相邻段须有连通液面。段对应独立支路局部节点，
+热容填 null，按液体体积乘体积热容计算。壁面双侧切格，低于或等于
+1e−12 的液体份额见 unassigned_m3。薄连接及格内多片需加密。仅分段壁路径
+排除上端点零宽碎片。合成 L 弯热容 6、4、6 J/K，壁面 7、4、7 cm²。按实际流向
+列段，other_net_J 为储热扣平流和壁热后的其他热源、热链及余差。仍须给拓扑、
+阻力和膜系数，按压差分流混温，不求局部流速或由壳反算阻力。

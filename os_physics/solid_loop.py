@@ -127,7 +127,7 @@ class _Body:
         return self.spacing[axis]/(2*self.k[axis, i])
 
 
-def _triangle(body, vertices_m, *, centroids=False, outward=False):
+def _triangle(body, vertices_m, *, centroids=False, outward=False, inward=False, bounded=False):
     """Clip in barycentric coordinates. Twice parameter area is the power fraction."""
     from ._halfplane import clip
 
@@ -146,7 +146,12 @@ def _triangle(body, vertices_m, *, centroids=False, outward=False):
             raise ValueError("heat triangle must be covered by its body")
         # Assign a sheet exactly on an interior grid plane to the positive side.
         first, last = planes[1:-1].searchsorted([xyz.min(), xyz.max()], side="right")
-        if outward and np.ptp(xyz) == 0 and np.cross(*edges)[axis] < 0:
+        # In a segmented shell a zero-width strip at an upper grid plane
+        # cannot transfer heat to the next (possibly dry) liquid cell.
+        if bounded and np.ptp(xyz)>0:
+            last = planes[1:-1].searchsorted(xyz.max(),side="left")
+        if ((outward or inward) and np.ptp(xyz) == 0
+                and np.cross(*edges)[axis]*(-1 if inward else 1) < 0):
             first = last = planes[1:-1].searchsorted(xyz[0], side="left")
         d, e = edges[:, axis]
         pieces = []
@@ -198,7 +203,7 @@ def _surface(body, side, window=None):
 
 
 def solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(), audit_m=None,
-          subtract_jackets=False,
+          subtract_jackets=False, shell_segments=None,
           tolerance_K=1e-9, max_iterations=50, relaxation=1.):
     """Return joint cell and fluid temperatures in one frame on the union clock."""
     return _solve(**locals())
@@ -221,7 +226,7 @@ def stream(directory, case, *, source, revision, resume=False, budget=None, time
 
 
 def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(), audit_m=None,
-           subtract_jackets=False,
+           subtract_jackets=False, shell_segments=None,
            tolerance_K=1e-9, max_iterations=50, relaxation=1., journal=None, budget=None, timer=None):
     if (not bodies or not 0 < tolerance_K < np.inf or not 0 < relaxation <= 1
             or type(max_iterations) is not int or max_iterations < 1):
@@ -265,6 +270,14 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
             if name in report:
                 body.nodes[~body.active] = -1
                 body.geometry["cell_nodes"] = [int(i) if i >= 0 else None for i in body.nodes]
+    owners,stations = {},{}
+    capacities = network["capacity_J_K"]
+    if shell_segments is not None:
+        if not shell:
+            raise ValueError("use shell_segments with subtract_jackets='shell'")
+        from . import _shell_segments
+        owners,stations,capacities = _shell_segments.allocate(
+            solids,report,shell_segments,cooling,network)
     m = len(network["initial_K"])
 
     def fluid(i):
@@ -318,7 +331,7 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
             raise ValueError("give nonnegative area resistance and positive area")
         patches.append((a, axis, int(i), int(j), float(area), r, b))
 
-    def jacket(node, h_W_m2K, face=None, window_m=None, body=None, vertices_m=None):
+    def jacket(h_W_m2K, node=None, face=None, window_m=None, body=None, vertices_m=None):
         if not 0 < h_W_m2K < np.inf:
             raise ValueError("give positive jacket film coefficient")
         if body is not None or vertices_m is not None:
@@ -327,12 +340,25 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
             a = solids[body]
             if a.groups:
                 raise ValueError("no embedded sheets on bodies with fluid cells")
-            cells, areas = _triangle(a, vertices_m, outward=shell)
+            cells, areas = _triangle(a, vertices_m, outward=shell,bounded=body in owners)
             if np.any(~a.active[cells]):
                 raise ValueError("unresolved shell area on an empty cell")
             # Effective cell-to-fluid h already includes any conduction to the sheet.
-            for i, area in zip(cells, areas):
-                add(a, None, i, fluid(node), area, 1/h_W_m2K)
+            if body in owners:
+                if node is not None:
+                    raise ValueError("omit jacket node when assigning liquid segments")
+                inner,weights = _triangle(a,vertices_m,inward=True,bounded=True)
+                if not np.array_equal(weights,areas):
+                    raise ValueError("inconsistent liquid and solid wall clipping")
+                for i,j,area in zip(cells,inner,areas):
+                    if j not in owners[body]:
+                        raise ValueError("unresolved liquid wall, refine the shell grid")
+                    station = owners[body][j]
+                    stations[station]["wall_m2"] += float(area)
+                    add(a,None,i,fluid(station),area,1/h_W_m2K)
+            else:
+                for i, area in zip(cells, areas):
+                    add(a, None, i, fluid(node), area, 1/h_W_m2K)
             return
         a, side = get(face)
         axis, cells, areas, window = _surface(a, side, window_m)
@@ -380,7 +406,7 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
         return np.concatenate([*(getattr(b, key)[b.active] for b in solids.values()), tail]).tolist()
 
     case = dict(initial_K=vector("initial", network["initial_K"]),
-                capacity_J_K=vector("capacity", thermal._vector(network["capacity_J_K"], m, "capacity_J_K")),
+                capacity_J_K=vector("capacity", thermal._vector(capacities, m, "capacity_J_K")),
                 power_W=vector("power", thermal._vector(network.get("power_W", np.zeros(m)), m, "power_W")),
                 extra_power_W=extra.tolist(), times_s=times, path_energy=True,
                 solid_storage=[s for b in solids.values() for s in b.storage])
@@ -408,6 +434,9 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
                 rates = heat["link_W"][first:]
                 heat.update(solid_residuals_K=residuals, patch_start=first, patch_W=rates,
                             surface_W=[sum(rates[slice(*p["patch_range"])]) for p in mapping])
+                if stations:
+                    _shell_segments.balances(flow,stations,offset,trial["initial_K"],heat,
+                                             trial["times_s"][1],patches)
                 return heat, flow
             guess += relaxation*(actual-guess)
         raise ValueError(f"solid conductivity iteration unresolved, mismatch {mismatch} K")

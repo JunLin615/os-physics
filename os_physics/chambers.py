@@ -173,7 +173,7 @@ def _fronts(circuit, previous, owners, tanks, wet, positive):
 
 def _step(advance, trial, power, offset, circuit, previous, time_s, *,
           tanks, density_kg_m3, gravity_m_s2, gas_K, gas_links=(), valves=None, gamma=None,
-          priming_lines=(), moving_layers=False):
+          priming_lines=(), moving_layers=False, trapped_lines=()):
     def positive(*values):
         if any(type(x) not in (int,float,np.float64) or not 0 < x < np.inf for x in values):
             raise ValueError("positive finite chamber data required")
@@ -256,6 +256,18 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
         positive(link["conductance_m3_s"])
         gas.append((owners[a],owners[b],0 if wet[a] or wet[b] else link["conductance_m3_s"]))
     connected = {e[0] for row in ends for e in row} | {l[k] for l in gas_links for k in ("a","b")}
+    if trapped_lines:
+        from . import _trapped_line
+        pockets = _trapped_line.prepare(trapped_lines,previous,owners,wet,positive,gamma)
+        contacts = {}
+        for j,(line,_,state) in enumerate(pockets):
+            for k,leg in enumerate(line["legs"]):
+                if "wall_node" in leg:
+                    node = leg["wall_node"]
+                    if not 0 <= node < len(power)-offset:
+                        raise ValueError("use auxiliary indices for trapped wall_node")
+                    contacts[j,k] = [offset+node,leg["wall_W_K"],state["legs"][k]["temperature_K"]]
+        connected.update(leg["port"] for line in trapped_lines for leg in line["legs"])
     if set(owners)!=connected | {line["pickup"] for line in priming_lines}:
         raise ValueError("connect all tank ports")
     if any(v["pressure_Pa"] <= 0 and "temperature_K" in v for v in circuit["ports"].values()):
@@ -291,7 +303,11 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
                     r = max(line["resistance_Pa_s_m3"],
                             reverse*dt/v-pump.get("curve_Pa_s2_m6",0.)*v/dt)
                     local[j] = dict(line,resistance_Pa_s_m3=float(r))
-        heat,fluid = advance(trial,power,offset,**dict(circuit,branches=local,ports=ports,_shut=closed))
+        network_trial = trial
+        if trapped_lines and contacts:
+            network_trial = dict(trial,convection=[*trial.get("convection",()),*contacts.values()])
+        heat,fluid = advance(network_trial,power,offset,
+                             **dict(circuit,branches=local,ports=ports,_shut=closed))
         end_air = air1.copy()
         front_rows = {}
         feeds = [[] for _ in tanks]
@@ -351,6 +367,17 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
                     taken_m3=taken,delivered_m3=sent,temperature_K=mixed if liquid else None,
                     delivered_K=mixed if sent else None,stored_J=stored,
                     imbalance_J=stored-cv*(taken*supply-sent*mixed)))
+        if trapped_lines:
+            def walls(j):
+                return [(heat["temperature_K"][contacts[j,k][0]],contacts[j,k][1])
+                        if (j,k) in contacts else (0.,0.) for k in range(2)]
+            trapped = [_trapped_line.advance(line,head,supply_at,owners,dt,hydro,cv,gamma,walls(j))
+                       for j,line in enumerate(pockets)]
+            for pocket in trapped:
+                for leg in pocket["legs"]:
+                    port = leg["port"]
+                    feeds[owners[port]].extend((l,-w*leg["flow_m3_s"],leg["temperature_K"])
+                                               for l,w in weights[port])
         delta = dt*np.array([sum(q for _,q,_ in row) for row in feeds])
         target = inventory.copy() if thermal else gas0.copy()
         if thermal:
@@ -403,6 +430,8 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
             fluid["sealed"] = dict(gas_K=gas_K)
         if priming_lines:
             fluid["sealed"]["priming_lines"] = reports
+        if trapped_lines:
+            fluid["sealed"]["trapped_lines"] = trapped
         if fronts:
             fluid["sealed"]["fronts"] = front_rows
             fluid["sealed"]["blocked_branches"] = closed
@@ -451,7 +480,21 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
                 head_Pa=p[i]+hydro*(base[i]+h[i]), volume_error_m3=errors[i]*total[i],
                 supply_error_J=supply,
                 static_Pa={k:p[i]+hydro*max(h[i]-z,0.) for k,z in tank["ports_m"].items()})
+        if trapped_lines:
+            for (j,k),contact in contacts.items():
+                leg = fluid["sealed"]["trapped_lines"][j]["legs"][k]
+                error = leg["temperature_K"]-contact[2]
+                leg.update(wall_node=contact[0]-offset,wall_coupling_error_J=dt*contact[1]*error)
+                residual = max(residual,abs(error))
+                contact[2] += circuit.get("relaxation",1.)*error
         if residual <= circuit["tolerance_K"]:
+            if trapped_lines:
+                for line in trapped_lines:
+                    for leg in line["legs"]:
+                        port = leg["port"]
+                        i = owners[port]
+                        if h[i] <= list(tanks.values())[i]["ports_m"][port]:
+                            raise ValueError("trapped line port uncovered")
             if any(h[i] >= z or h0[i] >= z for i,z,*_ in fronts.values()):
                 raise ValueError("spill port submerged, raise outlet")
             fluid["sealed"].update(time_s=time_s,tanks=results,

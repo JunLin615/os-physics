@@ -9,6 +9,20 @@ from ._return_tank import Tank
 from ._wall_coolant import _schedule
 
 
+def _pump_heads(pump, count):
+    reversible = pump.get("reversible",False)
+    if type(reversible) is not bool:
+        raise ValueError("give boolean reversible")
+    head = pump["head_Pa"]
+    if not reversible:
+        return _schedule(head,count,"head_Pa",zero=True)
+    values = head if isinstance(head,list) else [head]*(count or 1)
+    if (len(values)!=(count or 1) or (count is None and isinstance(head,list))
+            or any(type(v) not in (int,float) or not np.isfinite(v) for v in values)):
+        raise ValueError("give finite signed pump head_Pa constant or per interval")
+    return values
+
+
 def _operating_point(incidence, pressure, k, resistance, head, curve):
     """Damped Newton on pressure with a monotone signed branch law."""
     free = incidence[k:]
@@ -192,14 +206,14 @@ def _solve(ports, branches, heat_capacity_J_m3K, intervals, dt_s, initial_flow_m
         inertia.append(_schedule(branch.get("inertance_Pa_s2_m3", 0.), None,
                                  "inertance_Pa_s2_m3", zero=True)[0])
         pump = branch.get("pump", dict(head_Pa=0., curve_Pa_s2_m6=0.))
-        if set(pump)-{"drive_efficiency", "idle_loss_W"} != {"head_Pa", "curve_Pa_s2_m6"}:
+        if set(pump)-{"drive_efficiency", "idle_loss_W", "reversible"} != {"head_Pa", "curve_Pa_s2_m6"}:
             raise ValueError("give pump head_Pa and curve_Pa_s2_m6")
         efficiency = _schedule(pump.get("drive_efficiency", 1.), intervals, "drive_efficiency")
         if max(efficiency) > 1.:
             raise ValueError("give drive_efficiency at most one")
         efficiencies.append(efficiency)
         idle.append(_schedule(pump.get("idle_loss_W", 0.), intervals, "idle_loss_W", zero=True))
-        heads.append(_schedule(pump["head_Pa"], intervals, "head_Pa", zero=True))
+        heads.append(_pump_heads(pump, intervals))
         curves.append(_schedule(pump["curve_Pa_s2_m6"], None, "curve_Pa_s2_m6", zero=True)[0])
         nodes[branch["a"]] = nodes[branch["b"]] = None
         resistance.append(_schedule(branch["resistance_Pa_s_m3"], intervals, "resistance_Pa_s_m3"))
@@ -452,7 +466,7 @@ def couple(layer, ports, branches, heat_capacity_J_m3K, laws, *, tolerance_K,
         for branch in branches:
             if "pump" in branch:
                 pump = branch["pump"]
-                head = _schedule(pump["head_Pa"], len(dt), "head_Pa", zero=True)
+                head = _pump_heads(pump, len(dt))
                 pump["head_Pa"] = np.where(stopped, 0., head).tolist()
     columns = {i: tanks[name] for i, name in enumerate(ports)
                if name in tanks and tanks[name].gravity is not None}
