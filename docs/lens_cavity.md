@@ -265,3 +265,47 @@ lens 与 launches。仅镜面吸收参与光热反馈，模型外镜片热源须
 镜片中心升至 303.051 K，关光后继续升至 305.085 K，前面残余 RMS 从
 0.175 增至 0.291 nm。快速变化或步间越界需加密时间检查。集总热网采用
 指定热导，未联立两体力学或标定实际支架。
+
+## Counterpropagating fields / 正反向复场
+
+Replace the single launch above with peak SI phasors at the source plane.
+Each pixel supplies two transverse waves along a specified axis and its
+negative, in a lossless nonmagnetic medium. This synthetic example sends
+1 W forward and 0.25 W backward. Its net crossing is 0.75 W.
+
+用入射平面的峰值 SI 复振幅替换上节单条入射。每像素假设无损非磁介质
+中沿指定轴正反向的两束横波。合成例中正行 1 W，反行 0.25 W，净过面
+功率 0.75 W。
+
+```python
+from scipy.constants import mu_0, c
+Z = mu_0*c
+a = (2*Z/1e-6)**.5
+field = instrument.lens_field(case, x_edges_m=[.0015,.0025],
+    y_edges_m=[.0005,.0015], z_m=-.001, directions=[0,0,1],
+    electric_V_m=[[[[1.5*a,0],[0,0],[0,0]]]],
+    magnetic_A_m=[[[[0,0],[.5*a/Z,0],[0,0]]]],
+    source="synthetic", frame="cell", wavelength_m=500e-9)
+print(field["launch_W"], field["reverse_W"], field["net_W"], field["closure_W"])
+```
+
+Use field["lens"] and field["launches"] in mirror_transient or
+mirror_feedback. Inputs have axes y, x, xyz, real/imaginary. Set directions
+globally or per pixel toward positive z. With unit direction d and impedance
+Z = μ₀c / ambient_index, the forward and reverse electric fields are
+(E ± Z H × d)/2. Each power uses area times d_z times squared field norm
+divided by 2Z. The signed diagnostic uses Re(E × H*)/2 directly. closure_W
+sums absolute pixel differences between both accounts. Negative net pixels
+are retained. Only forward power and its normalized Jones state launch, so
+provide some forward illumination. Reverse power is diagnostic and separate
+from downstream reflections. No interpixel interference or general angular
+spectrum recovery. Check the opposed-wave assumption independently.
+
+将 field["lens"] 和 field["launches"] 传给 mirror_transient 或
+mirror_feedback。输入按 y、x、xyz、实虚部排列，正 z 方向的单位轴 d
+可统一或逐像素指定。阻抗 Z = μ₀c / ambient_index，正反向电场分别为
+(E ± Z H × d)/2，各自模方乘面积和 d_z 再除以 2Z 得过面功率。另直接
+用 Re(E × H*)/2 算有符号通量，保留净回流像素，closure_W 为两种净功率
+算法逐像素绝对差之和。仅正行功率与归一化琼斯态进入追迹，须有正行
+照明。反行功率独立列账，不与下游反射相加。没有像素间干涉或一般角谱
+恢复，需独立确认反向共轴假设。
