@@ -420,6 +420,9 @@ def solve(*, operation, frame, source, **kwargs):
     """Fit motion, map powers or sample surface fields. See docs/transfer.md."""
     if not all(isinstance(s, str) and s.strip() for s in (source, frame)):
         raise ValueError("specify nonempty source and frame identifiers")
+    if operation == "instrument":
+        from ._instrument import sample
+        return dict(source=source, frame=frame, operation=operation, **sample(frame, **kwargs))
     if operation == "transform":
         return dict(operation=operation, **transform(frame=frame, source=source, **kwargs))
     if operation in ("power", "footprints", "force", "surface", "surface_history"):
@@ -431,7 +434,7 @@ def solve(*, operation, frame, source, **kwargs):
     elif operation == "pose":
         result = _pose(**kwargs)
     else:
-        raise ValueError("operation must be power, footprints, force, surface, surface_history, pose or transform")
+        raise ValueError("operation must be instrument, power, footprints, force, surface, surface_history, pose or transform")
     return dict(source=source, frame=frame, operation=operation, **result)
 
 

@@ -42,6 +42,7 @@ def _entries():
     studies = _directory("study_inputs", "studies")
     for name, analysis in _ANALYSES.items():
         yield "analysis/"+name, studies/(name+".json"), "analysis", analysis
+    yield "workflow/instrument", studies/"instrument.json", "workflow", None
     yield "workflow/assembly", studies/"assembly_workflow.json", "workflow", None
     yield "workflow/assembly_audit", studies/"assembly_audit.json", "workflow", None
     yield "workflow/bench_cycle", studies/"post_mount.json", "workflow", None
@@ -244,6 +245,10 @@ def _lookup(name):
                 for stage in assembly["stages"]:
                     stage.pop("heaters")
                 job["source"] = "Synthetic beam on two clamped pads"
+                data = job
+            if key == "workflow/instrument":
+                job = load("workflow/contact_monitor")
+                job["steps"].append(data)
                 data = job
             if key == "workflow/contact_monitor":
                 assembly = load("analysis/tie_pulse")
