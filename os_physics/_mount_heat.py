@@ -60,13 +60,12 @@ class PulseHeat:
                 self.extra = self.extra - np.asarray(projection["applied_W"])
             if not self.beams:
                 raise ValueError("pulse retrace requires a retraced illuminated equilibrium stage")
-        from ._blade_sweep import Sweep
+        from ._blade_sweep import sweep_group
         self.sweeps = {}
         for name, spec in (blade_sweeps or {}).items():
             if name not in self.beams or name not in (self.settings.get("blades") or {}):
                 raise ValueError("blade_sweeps require an active retraced blade")
-            face = self.settings["blades"][name]["face"]
-            self.sweeps[name] = Sweep(surfaces[tuple(face)], **spec)
+            self.sweeps[name] = sweep_group(self.settings["blades"][name], spec, surfaces)
 
         # Massless straps between area-weighted face means. The same trace
         # scatters equal and opposite power, leaving external input unchanged.
@@ -137,7 +136,7 @@ class PulseHeat:
             details.update(damping_J=float(heating.sum()), damping_nodal_J=heating.tolist())
         projections = {}
         if self.beams:
-            from ._retrace import blade_power, project
+            from ._retrace import blade_power, secondary_power, project
             moved = self.start + displacement.reshape(-1, 3)
             settings = self.settings
             for name, (faces, calc) in self.beams.items():
@@ -159,6 +158,8 @@ class PulseHeat:
                                          absorbed_J=float(power.sum()*dt))
                 if blade:
                     projections[name]["blade_J"] = blade_power(hits)*dt
+                    if isinstance(blade, list):
+                        projections[name]["secondary_J"] = secondary_power(hits)*dt
         increments = []
         for clock, power, unit in self.heaters:
             # Right endpoint of the accepted interval. Off outside the schedule.
