@@ -4,7 +4,7 @@ from itertools import combinations
 import numpy as np
 from scipy import sparse
 
-from . import _sparse, follower_contact, follower_solid, solid
+from . import _partition_skin, _sparse, follower_contact, follower_solid, solid
 from .overlap import _array
 
 
@@ -43,9 +43,10 @@ def _patches(mesh, skins, lookup, cells, x):
     for i, cell in enumerate(cells):
         for face in combinations(sorted(cell), 3):
             owners.setdefault(face, []).append(i)
-    rows = {}
+    rows, labels = {}, {}
     for body, patch in skins.items():
         triangles = []
+        labels[body] = []
         for face in mesh["faces"][patch]:
             i, = owners[tuple(sorted(face))]
             if mesh["cell_bodies"][i] != body:
@@ -54,13 +55,15 @@ def _patches(mesh, skins, lookup, cells, x):
             a, b, c = x[face]
             if np.cross(b-a, c-a) @ (x[tip]-a) > 0:
                 face = face[::-1]
+            labels[body].append(mesh["cell_regions"][i])
             triangles.append([lookup[i][node] for node in face])
         rows[body] = np.array(triangles)
-    return rows
+    return rows,labels
 
 
 def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, *, skins, pairs, expected, translations_m=None,
+         carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
          max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     actual = registration(mesh, fixed=fixed, skins=skins, loads_N=loads_N,
                           cell_power_W=cell_power_W)
@@ -69,8 +72,15 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     if (not pairs or not 0 < relaxation <= 1 or type(max_iterations) != int or max_iterations < 1
             or not 0 < tolerance_N < np.inf or not 0 < tolerance_W < np.inf):
         raise ValueError("give contact pairs and valid iteration controls")
+    if type(carry) is not bool:
+        raise ValueError("use boolean carry")
+    if carry and skin_history is not None:
+        if start_m is not None or start_velocity_m_s is not None:
+            raise ValueError("continued skin already defines start placement and velocity")
+        start_m = skin_history["translations_m"]
+        start_velocity_m_s = skin_history["base_velocity_m_s"]
     if translations_m is None:
-        translations_m = [{}]*count
+        translations_m = [start_m or {}]*count
     if len(translations_m) != count:
         raise ValueError("one set of absolute translations per substep")
     search = follower_contact._search(skins, pairs, allow_friction=True)
@@ -82,7 +92,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     dynamic = any("memory" in row for row in fields.values())
     if free.size and not dynamic:
         _sparse.factor(K[free][:, free], "restrain every disconnected part")
-    rows = _patches(mesh, skins, lookup, cells, x)
+    rows,labels = _patches(mesh, skins, lookup, cells, x)
     # Duplicate bonded displacements onto thermal traces for skin evaluation.
     ids = np.empty(len(C), dtype=int)
     ids[trace] = cells
@@ -107,29 +117,39 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         f = f+preload
     original = x[cells]
     signed = np.linalg.det(original[:,1:]-original[:,:1])
-    for k, poses in enumerate(translations_m):
-        if set(poses)-set(mesh["cell_bodies"]):
-            raise ValueError("unknown translated body")
-        placed = x.copy()
-        offset = _array([poses.get(name,[0,0,0]) for name in mesh["cell_bodies"]],
-                        (len(cells),3), "translations_m")
-        if dynamic and k and not np.array_equal(offset,prior_offset):
-            raise ValueError("dynamic memory requires a stationary placement")
-        prior_offset = offset
-        placed[cells] = x[cells]+offset[:,None]
-        if np.any(placed[cells] != x[cells]+offset[:,None]):
-            raise ValueError("inconsistent translation of bonded nodes")
+    poses = translations_m[0] if start_m is None else start_m
+    prior = _partition_skin.translate(mesh,poses)
+    speed = start_velocity_m_s or {}
+    base_velocity = _partition_skin.translate(mesh,speed)
+    transfer = {}
+    if carry and skin_history is not None:
+        if not dynamic:
+            U = _partition_skin.bonded(groups,fields,x,fixed)
+        incoming = _partition_skin.snapshot(rows,labels,ids,x,x+prior+U,pairs,poses,speed,None)
+        state,transfer = _partition_skin.carry(skin_history,incoming)
+    start_time = state["time_s"]
+    for k, command in enumerate(translations_m):
+        offset = _partition_skin.translate(mesh,command)
+        placed = x+offset
+        speed = {name:((np.asarray(command.get(name,[0.]*3))-poses.get(name,[0.]*3))/dt).tolist()
+                 for name in sorted(set(mesh["cell_bodies"]))}
+        poses = command
+        new_base = (offset-prior)/dt
+        prior = offset
         old = T.copy()
         rhs = f
         if dynamic:
             last = U.copy()
-            rhs = f+inertia_K @ (last+dt*velocity).ravel()
+            rhs = f+inertia_K @ (last+dt*(velocity+base_velocity-new_base)).ravel()
         for iteration in range(1, max_iterations+1):
             current = placed+U
             corners = current[cells]
             if np.any(signed*np.linalg.det(corners[:,1:]-corners[:,:1]) <= 0):
                 raise ValueError("inverted cell during follower iteration")
             surfaces = {a:follower_contact._skin(tri,current[ids],T) for a,tri in rows.items()}
+            if carry:
+                for name, surface in surfaces.items():
+                    surface["material"] = labels[name]
             trial = {}
             contact, _ = follower_contact._step(surfaces, search, {}, friction=(state,dt,trial))
             power = sum(s["power"] for s in surfaces.values())
@@ -147,7 +167,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             U += relaxation*dU.reshape(-1,3)
         else:
             raise ValueError(f"unresolved partition contact after {iteration} searches: {err} N, {flux} W")
-        state = dict(trial,time_s=(k+1)*dt)
+        state = dict(trial,time_s=start_time+(k+1)*dt)
+        base_velocity = new_base
         stress = [D @ (B @ U.ravel()[dofs]-a*(T[t].mean()-datum)-e)
                   for (dofs,B,D,_,_),a,t,e in zip(records,alpha,trace,eigenstrain)]
         R[free] = 0.
@@ -155,10 +176,18 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                          stress_Pa=np.asarray(stress).tolist(), reaction_N=R.reshape(-1,3).tolist())
         if dynamic:
             velocity = (U-last)/dt
-            structure.update(velocity_m_s=velocity.tolist(),
-                             kinetic_J=float(.5*np.sum(velocity*(mass @ velocity))),
-                             momentum_Ns=(mass @ velocity).sum(axis=0).tolist())
-        yield T.copy(), dt*power, structure, dict(
-            elapsed_s=state["time_s"], iterations=iteration, residual_N=err, residual_W=flux,
+            absolute = velocity+new_base
+            structure.update(velocity_m_s=velocity.tolist(),absolute_velocity_m_s=absolute.tolist(),
+                             kinetic_J=float(.5*np.sum(absolute*(mass @ absolute))),
+                             momentum_Ns=(mass @ absolute).sum(axis=0).tolist())
+        record = dict(
+            elapsed_s=(k+1)*dt, iterations=iteration, residual_N=err, residual_W=flux,
             contact=contact, state=state, trace_nodes=ids.tolist(), temperature_K=T.tolist(),
             structure=structure, registration=actual)
+
+        if transfer and k==0:
+            record["skin_transfer"] = transfer
+        if carry and k==count-1:
+            record["skin_history"] = _partition_skin.snapshot(
+                rows,labels,ids,x,current,pairs,poses,speed,state)
+        yield T.copy(), dt*power, structure, record

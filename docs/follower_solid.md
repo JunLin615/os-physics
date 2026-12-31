@@ -686,3 +686,43 @@ See #2694, #2696, #2682 and #2664 for existing limits.
 顶点法向和一阶扫掠量退移，曲面边缘可能横移，须通过实际交体积检查。
 retain_uncut 按公共面积延续未切区状态，全低于或等于 1e−10 m 时整皮
 更新，正切深跨越该容差时拒绝。未更改原数值边界判据。
+
+### Recut bonded partitions / 分材改形延续
+
+In partition_history set advance.follower.carry to true on **both**
+sides of each edit. A missing interval or a disabled carry breaks the chain.
+The edit's skin_history records the last pre-cut surfaces and poses.
+The next interval projects at that placement before applying its first
+translation. Read contact_steps[0].skin_transfer by source and materials
+for median reference area, spring loss, relaxation and signed projection
+change. These diagnostics are separate from slip heat and removed sensible
+heat. Keep source names, body placements, fraction lanes and the identity
+of each (body, material) pair stable. A replacement needs a new label.
+Target survival uses material points, source survival uses coplanar overlap
+with the existing 1e−10 m tolerance. Static incoming welds use the mean
+of displacement traces with prescribed components zeroed. Dynamic welds
+use the consistent mass metric. This is a geometric transfer before the
+next equilibrium or dynamic update, with no relaxation solve at the edit.
+
+translations_m gives absolute endpoint translations per body, with zero
+for omitted bodies. Omitting the whole series holds the start placement.
+At the first interval supply start_m and start_velocity_m_s by body or
+default to the first pose and zero speed. Continued intervals inherit both.
+Subsequent speed uses backward differences. displacement_m and velocity_m_s
+are relative to the translating base, while current_m, absolute_velocity_m_s,
+kinetic_J and momentum_Ns include its motion. No finite rotational drive.
+In tests/test_partition_skin.py a synthetic half-area cut retains 0.5 mJ
+and dissipates another 0.5 mJ over 0.1 mm. Replacing the seat resets the
+spring. See #2689 #2670 for separate transfer accuracy limitations.
+
+在相邻两个区间的 advance.follower 同设 carry=true。缺段或停用会断开。
+skin_history 保存改形前末态，下一段先按该位置传递，再施加首个平移。
+在 contact_steps[0].skin_transfer 查看源侧各材公共面积、切簧损失、
+松弛和投影能量变化，与滑热、切屑显热分账。保持源名、体、份额及材料
+身份，换材须改名。源侧共面中分区交叠，目标核对材料点，沿用 1e−10 m
+容差。静态在共节点取传入位移平均并清零固定分量，动力用一致质量投影，
+改形时不另求松弛。首段 start_m、start_velocity_m_s 按体给定，默认首个
+位置及零速，续段自动继承。translations_m 为各步终点绝对平移，缺体
+取零，整表省略为保持起点，差分计算速度。位移速度相对基座，当前位置、
+绝对速度、动能动量含基座运动，不含大转动。合成半面积切除保留 0.5 mJ，
+再滑 0.1 mm 耗散 0.5 mJ，换座则切簧重置。

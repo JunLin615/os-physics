@@ -150,7 +150,8 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
             if previous is None or state is not None:
                 raise ValueError("choose advance or solved between edits")
             interval = advance(reference,fields,capacity_J_m3K,reference_K,
-                               t-previous["time_s"],**step["advance"])
+                               t-previous["time_s"],skin_history=previous.get("skin_history"),
+                               **step["advance"])
             state = dict(fields=interval["fields"],source=interval["source"])
         if state is not None:
             if (previous is None or set(state)!={"fields","source"} or
@@ -168,6 +169,8 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
                             intervening_source=state["source"] if state is not None else None))
         if interval is not None:
             history[-1]["interval"] = interval
+            if "skin_history" in interval:
+                history[-1]["skin_history"] = interval.pop("skin_history")
         previous = history[-1]
         reference,fields = step["rebuilt"],result["fields"]
     totals = {k:fsum(row["totals"][k] for row in history)

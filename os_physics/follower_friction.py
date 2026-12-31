@@ -89,6 +89,9 @@ def apply(skins, search, samples, state, dt):
                 anchors.append([key, dict(old, active=False)])
             continue
         right = skins[b]
+        if ("material" in right and old and old["target"]==b and
+                right["material"][old["face"]] != right["material"][s["target_face"]]):
+            old = None
         memory, force, energy = _return(s, right, law, old, end)
         anchors.append([key, memory])
         s["force_N"] = (s["force_N"] + force).tolist()

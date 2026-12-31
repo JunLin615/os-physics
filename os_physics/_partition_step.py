@@ -11,7 +11,7 @@ from ._remap import _cells
 
 
 def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
-            material,fixed,source,substeps=1,cell_power_W=None,loads_N=None,follower=None):
+            material,fixed,source,substeps=1,cell_power_W=None,loads_N=None,follower=None,skin_history=None):
     """Independent thermal traces and a common displacement at bonded nodes."""
     if (type(substeps)!=int or substeps<1 or not isinstance(source,str) or not source.strip()
             or not 0<duration<np.inf):
@@ -88,7 +88,7 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
     else:
         from .partition_contact import _run
         run = _run(mesh,trace,lookup,C,L,F,temperature,datum,material,fixed,loads_N,
-                   cell_power_W,dt,substeps,groups,initial,**follower)
+                   cell_power_W,dt,substeps,groups,initial,skin_history=skin_history,**follower)
         extra["contact_steps"] = []
     old = temperature.copy()
     exchange = np.zeros(n)
@@ -98,6 +98,8 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         else:
             temperature,energy,mechanics,record = next(run)
             contact_energy += energy
+            if "skin_history" in record:
+                extra["skin_history"] = record.pop("skin_history")
             extra["contact_steps"].append(record)
         if not np.isfinite(temperature).all() or min(temperature)<=0:
             raise ValueError("invalid updated temperature")
