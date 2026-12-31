@@ -47,10 +47,12 @@ class Tanks:
         return dict(pressure_Pa=float(np.mean(self.pressure[self.pipes[i]["ends"]])),
                     gas_K=float(np.mean(np.asarray(temp)[self.nodes[i]])))
 
-    def prepare(self, streams, dt, jacket):
+    def prepare(self, streams, dt, jacket, solution=None):
         if len(streams) != len(self.pipes):
             raise ValueError("give one tank stream per pipe")
-        if self.mean is not None:
+        if solution is not None:
+            self.mean, self.audit, streams = solution
+        elif self.mean is not None:
             from ._coolant_mean import advance
             self.mean, self.audit, streams = advance(self, streams, dt, self.mean)
         self.routes = []
@@ -119,7 +121,9 @@ class Tanks:
         if self.mean is not None:
             result["mean"] = self.audit
             pump = fsum(self.audit["pump_work_J"])
-            result["shaft_J"] = pump + fsum(self.losses)
+            actuator = fsum(self.audit.get("actuator_work_J", ()))
+            result["shaft_J"] = pump + fsum(self.losses) + actuator
             result["mean_error_J"] = (pump - fsum(work) - fsum(self.audit["kinetic_change_J"])
-                                      - fsum(self.audit["drag_heat_J"]))
+                                      - fsum(self.audit["drag_heat_J"]) + actuator
+                                      - fsum(self.audit.get("spool_change_J", ())))
         return result

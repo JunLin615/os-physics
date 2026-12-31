@@ -25,7 +25,7 @@ def _vector(values, n):
 
 
 def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jacket=None,
-            transport=None, tanks=None, initial_mean_m3_s=None):
+            transport=None, tanks=None, initial_mean_m3_s=None, continuous_mean=None):
     """Stream each implicit midpoint step. Pressures are perturbations in Pa."""
     n = len(junction_m3_Pa)
     if initial_mean_m3_s is not None:
@@ -95,6 +95,27 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jac
         from ._coolant_transport import Transport
         transport = Transport(pipes, transport, groups, junction_m3_Pa, jacket)
         keys.add("streams")
+    carrier = None
+    if continuous_mean is not None:
+        from ._coolant_spool import Carrier
+        if tanks is None:
+            raise ValueError("continuous mean requires tanks")
+        carrier = Carrier(tanks, **continuous_mean)
+
+    def windows(duration, cmd):
+        if carrier is None:
+            if jacket is None:
+                yield duration, R, None
+            else:
+                for span, drag in jacket.intervals(duration):
+                    yield span, drag, None
+            return
+        blocks, span = jacket.clock(duration)
+        for _ in range(blocks):
+            for h, solution in carrier.segments(tanks, cmd["streams"], span):
+                for window, drag in jacket.intervals(h):
+                    yield window, drag, solution
+
     time = 0.
     for index,cmd in enumerate(commands):
         if set(cmd) != keys:
@@ -105,10 +126,12 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jac
         injection = np.pad(_vector(cmd["injection_m3_s"],n),(0,len(C)-n))
         if transport is not None and tanks is None:
             transport.prepare(cmd["streams"], jacket, duration)
-        windows = jacket.intervals(duration) if jacket is not None else [(duration, R)]
-        for block, (window, R) in enumerate(windows):
+        offset = 0.
+        for block, (window, R, solution) in enumerate(windows(duration, cmd)):
+            if carrier is None:
+                offset = block*window
             if tanks is not None:
-                feeds = tanks.prepare(cmd["streams"], window, jacket)
+                feeds = tanks.prepare(cmd["streams"], window, jacket, solution)
                 transport.prepare(feeds, jacket, window)
             steps = ceil(window/max_step_s)
             dt = window/steps
@@ -127,7 +150,7 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jac
                 p,q = p+dp,q+dq
                 if not (np.isfinite(p).all() and np.isfinite(q).all()):
                     raise ValueError("unresolved wave state")
-                row = dict(time_s=time+block*window+(step+1)*dt, command=index, duration_s=dt,
+                row = dict(time_s=time+offset+(step+1)*dt, command=index, duration_s=dt,
                            max_courant=dt/min(transit), junction_Pa=p[:n].tolist(),
                            injected_J=float(work), stored_change_J=float(change),
                            loss_J=float(fsum(loss)), energy_error_J=float(change+fsum(loss)-work),
@@ -154,7 +177,17 @@ def history(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jac
                                       before_flow_m3_s=result["flow_m3_s"],
                                       pressure_Pa=p[nodes].tolist(), flow_m3_s=q[s].tolist())
                 yield row
+            offset += window
         time += duration
+
+
+def solve(*, junction_m3_Pa, pipes, commands, max_step_s, initial_Pa=None, jacket=None,
+          transport=None, tanks=None, initial_mean_m3_s=None, continuous_mean=None):
+    """Collect JSON-compatible acoustic and optional mean-flow histories."""
+    return dict(history=list(history(junction_m3_Pa=junction_m3_Pa, pipes=pipes, commands=commands,
+                                     max_step_s=max_step_s, initial_Pa=initial_Pa, jacket=jacket,
+                                     transport=transport, tanks=tanks, initial_mean_m3_s=initial_mean_m3_s,
+                                     continuous_mean=continuous_mean)))
 
 
 if __name__ == "__main__":
