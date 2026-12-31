@@ -34,18 +34,21 @@ def _geometry(stages, axes, pads):
     riding = np.array([i + (stages[i]["pads"][key].get("rides", "child") == "child")
                        for i, key, *_ in pads])
 
-    def evaluate(x, v):
+    def evaluate(x, v, region=None):
         fraction, rate = np.ones(len(pads)), np.zeros(len(pads))
         mid, speed = np.zeros(len(pads)), np.zeros(len(pads))
         for a, i, sign, lo, hi, half in rails:
             left, right = lo-sign*x[i], hi-sign*x[i]
             width = min(half, right) - max(-half, left)
             fraction[a] = max(0., width)/(2*half)
-            if width <= 0:
-                mid[a] = half if left >= half else -half
-            if width > 0:
-                dl = -sign*v[i] if left > -half else 0.
-                dr = -sign*v[i] if right < half else 0.
+            # During integration use the branch inside this subinterval,
+            # including the one-sided derivative at each endpoint.
+            centre = sign*(x if region is None else region)[i]
+            if centre <= lo-half or centre >= hi+half:
+                mid[a] = half if centre <= lo-half else -half
+            else:
+                dl = -sign*v[i] if centre < lo+half else 0.
+                dr = -sign*v[i] if centre > hi-half else 0.
                 mid[a] = max(-half, left) + width/2
                 speed[a] = (dl+dr)/2
                 rate[a] = (dr-dl)/(2*half)
@@ -56,7 +59,28 @@ def _geometry(stages, axes, pads):
     def locations(offsets, mid):
         return home + offsets[riding] + mid[:,None]*axes[index]
 
-    return evaluate, locations
+    return evaluate, locations, rails
+
+
+def _cuts(path, rails):
+    """Split at every overlap kink, even on an excursion between knots."""
+    start, end = path.x
+    cuts = {end: []}
+    for a, i, sign, lo, hi, half in rails:
+        for limit, inward in ((lo-half, 1), (lo+half, 0), (hi-half, 0), (hi+half, -1)):
+            for root in path.solve(sign*limit, extrapolate=False)[i]:
+                if not np.isfinite(root):
+                    continue
+                # Assign a boundary event to the interval ending there.
+                eps = 8*np.spacing(max(abs(start), abs(end)))
+                if root <= start+eps:
+                    continue
+                time = end if root >= end-eps else root
+                entries = cuts.setdefault(time, [])
+                speed = inward*sign*path(time, 1)[i]
+                if speed:
+                    entries.append((a, speed))
+    return sorted(cuts.items())
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
@@ -79,7 +103,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     pads.sort(key=lambda row: row[:2])  # Stable heat coordinates after JSON key sorting.
     size = len(M)
     inverse = np.linalg.inv(M)
-    geometry, locations = _geometry(stages, axes, pads)
+    geometry, locations, rails = _geometry(stages, axes, pads)
     k = np.array([row[4] for row in pads])
     c = np.array([row[5] for row in pads])
     keys = [(i, key) for i, key, *_ in pads]
@@ -91,9 +115,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     pad_order=[list(key) for key in keys],
                     time_s=float(t[j]), travel_m=travel[j].tolist(), velocity_m_s=speed[j].tolist())
 
-    def evaluate(x, v, state):
+    def evaluate(x, v, state, region=None):
         q, dq = state[:size], state[size:2*size]
-        B, D, area, rate, mid = geometry(x, v)
+        B, D, area, rate, mid = geometry(x, v, region)
         deformation = B @ q
         separation = deformation[:, 2]+gap
         deformation[unilateral, 2] = np.minimum(0., separation[unilateral])
@@ -170,7 +194,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         path = CubicHermiteSpline(t[interval], travel[interval], speed[interval])
 
         def rhs(time, y):
-            B, force, loss, work, *_ = evaluate(path(time), path(time, 1), y)
+            B, force, loss, work, *_ = evaluate(path(time), path(time, 1), y, region)
             acceleration = np.zeros((n, 6))
             acceleration[:, :3] = np.cumsum(path(time, 2)[:, None]*axes, axis=0)
             external = F - M @ acceleration.ravel()
@@ -185,21 +209,35 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             return event
 
         channels = np.flatnonzero(unilateral)
-        result = solve_ivp(rhs, (t[j], t[j+1]), state, method="DOP853", max_step=step,
-                           rtol=1e-8, atol=1e-13, events=[crossing(a) for a in channels])
-        if not result.success:
-            raise ValueError(f"motion integration failed at {result.t[-1]} s: {result.message}")
-        steps += len(result.t)-1
-        for a, times, states in zip(channels, result.t_events, result.y_events):
-            i, key = keys[a]
-            for time, y in zip(times, states):
-                *_, relative, area, mid = evaluate(path(time), path(time, 1), y)
-                rate = relative[a, 2]
-                if area[a] and rate and time > t[j]:
-                    events.append(dict(time_s=float(time), stage=names[i], pad=key,
-                                       event="impact" if rate < 0 else "lift_off",
-                                       gap_rate_m_s=float(rate)))
-        state = result.y[:, -1]
+        left = t[j]
+        for right, edges in _cuts(path, rails):
+            region = path((left+right)/2)
+            result = solve_ivp(rhs, (left, right), state, method="DOP853", max_step=step,
+                               rtol=1e-8, atol=1e-13, events=[crossing(a) for a in channels])
+            if not result.success:
+                raise ValueError(f"motion integration failed at {result.t[-1]} s: {result.message}")
+            steps += len(result.t)-1
+            for a, times, states in zip(channels, result.t_events, result.y_events):
+                i, key = keys[a]
+                for time, y in zip(times, states):
+                    *_, relative, area, mid = evaluate(path(time), path(time, 1), y, region)
+                    rate = relative[a, 2]
+                    if area[a] and rate and time > left:
+                        events.append(dict(time_s=float(time), stage=names[i], pad=key,
+                                           event="impact" if rate < 0 else "lift_off",
+                                           gap_rate_m_s=float(rate)))
+            state = result.y[:, -1]
+            if edges:
+                separation = evaluate(path(right), path(right, 1), state)[5]
+                for a, speed_in in edges:
+                    i, key = keys[a]
+                    kind = "edge_exit" if speed_in < 0 else "edge_entry"
+                    if speed_in > 0 and unilateral[a] and separation[a] < 0:
+                        kind = "edge_impact"
+                    events.append(dict(time_s=float(right), stage=names[i], pad=key,
+                                       event=kind, inward_speed_m_s=float(speed_in),
+                                       signed_gap_m=float(separation[a]) if unilateral[a] else None))
+            left = right
         samples.append(sample(j+1))
     def balance(r):
         return r["mechanical_J"] + r["loss_J"] - r["effective_work_J"] - r["guide_work_J"]

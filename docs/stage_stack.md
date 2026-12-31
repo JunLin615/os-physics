@@ -285,7 +285,7 @@ DOP853 advances each interval with relative tolerance 1e-8 and absolute
 tolerance 1e-13 in SI. Choose max_step_s small enough to resolve contact
 and rail transitions. Events report signed gap crossings with nonzero overlap
 and normal speed. Multiple crossings within a step can be missed. Check
-step sensitivity. No rigid impulse law, edge impact, servo or sliding friction.
+step sensitivity. No rigid impulse law, sidewall impact, servo or sliding friction.
 The synthetic XY input gives first separation at 0.528 ms, renewed contact
 at 2.590 ms at 2.904 mm/s closing speed, and total loss 4.367 µJ by 6 ms.
 
@@ -305,6 +305,27 @@ imbalance_J 为段内机械能变化加阻尼损耗减两项功，不计名义�
 
 DOP853 各段相对容差 1e-8，SI 绝对容差 1e-13。用 max_step_s 解析碰撞
 和搭接变化，核对步长敏感性。事件记录搭接非零且有法向速度的间隙过零，
-单步多次穿越可能遗漏。未计刚性冲量、边缘碰撞、伺服或滑动摩擦。
+单步多次穿越可能遗漏。未计刚性冲量、侧壁碰撞、伺服或滑动摩擦。
 合成 XY 算例 0.528 ms 首次开离，2.590 ms 以 2.904 mm/s 闭合，
 6 ms 累计耗散 4.367 µJ。
+
+### Running off a rail / 越出导轨
+
+Motion splits the cubic path at changes of overlap and uses the limiting
+guide work rates from inside each segment. For either pad carrier, nonzero
+speed crossings of the outer limits report edge_exit or edge_entry.
+An incoming unilateral pad with negative signed_gap_m gives edge_impact.
+The z spring and compression dashpot build reaction from zero with growing
+overlap. inward_speed_m_s is positive into the rail. A finite sidewall,
+rigid impulse and perturbation feedback to nominal travel are excluded.
+The synthetic excursion in test_edge_excursion moves 100 u(1−u) µm over
+one millisecond (u from 0 to 1). Both carriers lose support at 0.25 ms and
+reengage under compression at 0.75 ms despite identical endpoint travel.
+
+行程按三次插值的搭接转折点分段，各段在端点取段内一侧的导向功率。
+无论垫随哪一级运动，以非零速度越界记 edge_exit，进入记 edge_entry。
+若进入时单向垫 signed_gap_m 为负则记 edge_impact，法向弹簧和压缩阻尼
+随搭接面积从零开始加载。inward_speed_m_s 向内为正。未建侧壁和刚性冲量，
+扰动不改变名义搭接。合成 test_edge_excursion 在 1 ms 内按
+100 u(1−u) µm 运动，u 从 0 到 1。行程端点相同，仍能分辨两种垫在
+0.25 ms 失支、0.75 ms 受压再接触。

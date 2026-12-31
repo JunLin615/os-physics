@@ -83,3 +83,24 @@ class StageMotion(unittest.TestCase):
         job["acceleration_m_s2"] = [[2], [2]]
         with self.assertRaisesRegex(ValueError, "own acceleration"):
             solve(job)
+
+    def test_edge_excursion(self):
+        job = examples.load("stage_motion")
+        stage = job["stages"][0]
+        for key, pad in stage["pads"].items():
+            parent = int(key) % 2
+            span = [-12.5e-6, 25e-6] if parent else [-25e-6, 12.5e-6]
+            pad["point_m"][2] = .015
+            pad.update(gap_z_m=0., rides="parent" if parent else "child",
+                       rail=dict(span_m=span, length_m=12.5e-6))
+        # x = 100 u(1-u) µm, u=t/1ms. The rail disappears between the knots.
+        job.update(stages=[stage], probes={}, sight=None, travel_m=[[0], [0]],
+                   motion=dict(times_s=[0, .001], velocity_m_s=[[.1], [-.1]],
+                               max_step_s=.001))
+        result = solve(job)["motion"]
+        for key in stage["pads"]:
+            events = [e for e in result["events"] if e["pad"] == key and "edge" in e["event"]]
+            self.assertEqual([e["event"] for e in events], ["edge_exit", "edge_impact"])
+            np.testing.assert_allclose([e["time_s"] for e in events], [.00025, .00075])
+            np.testing.assert_allclose([e["inward_speed_m_s"] for e in events], [-.05, .05])
+        self.assertLess(abs(result["imbalance_J"]), 1e-10)
