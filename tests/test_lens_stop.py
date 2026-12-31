@@ -126,3 +126,17 @@ class LensStop(unittest.TestCase):
             replay = field_store.audit(path)
             self.assertAlmostEqual(replay["source_J"], ledger["absorbed_J"])
             self.assertAlmostEqual(replay["imbalance_J"], 0.)
+
+    def test_initial_ramp(self):
+        job = self.moving_job()
+        job["thermal"]["sources"]["beam"]["solid_stop"]["origin_m"] = [.014899,-.0000959,-.01]
+        job["seat"]["moves_m"] = [[0.,8e-6,2e-6]]
+        job["thermal"].update(times_s=[0,1], stop_sweep_s=.25, stop_from_zero=True)
+        result = solve(job)
+        audit = result["case"]["metadata"]["stop_refinement"]
+        self.assertEqual(audit["sweep_s"], [.25,.5,.75])
+        self.assertEqual(audit["remaining_brackets_s"], [[.25,.5], [.5,.75]])
+        self.assertAlmostEqual(audit["energy"]["beam"]["absorbed_J"], .075)
+        rows = result["contact"]["history"]
+        np.testing.assert_allclose([r["input_J"]-sum(r["slip_work_J"]) for r in rows],
+                                   [0.,.075,0.,0.], atol=1e-13)

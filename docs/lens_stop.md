@@ -127,3 +127,29 @@ time, so the first interval is unchanged.
 逸出 1.05 J，未决 0 J。这是合成算例的后向欧拉估计。采样间隔应短于
 所关心的最短事件，并减小间隔复核。采样之间仍可能漏检。初始时刻
 没有给定姿态，第一段保持原样。
+
+## First command / 首段指令
+
+For a fresh run starting with zero prescribed translation and rotation
+of all supports, opt into `thermal.stop_from_zero` with `stop_sweep_s`.
+The first interval is then subdivided on the same spacing rule.
+The zero pose supplies interpolation data only. No initial static
+equilibrium or heat load is solved there. The interval up to the first
+sample still uses its end state. Excluded for remesh continuations.
+
+若所有支承均从零平移和零转角开始，可在新算例中同时启用
+`thermal.stop_from_zero` 和 `stop_sweep_s`，首段就会按同一间隔规则分步。
+零位只作为插值起点，未在初始时刻求静平衡或热载荷。第一采样点之前
+仍用该点的步末状态。重划网格续算时不可启用。
+
+```python
+beam["origin_m"] = [.014899, -.0000959, -.01]
+job["seat"]["moves_m"] = [[0., 8e-6, 2e-6]]
+job["thermal"].pop("stop_refinements", None)
+job["thermal"].update(times_s=[0,1], stop_sweep_s=.25, stop_from_zero=True)
+result = solve(job)
+print(result["case"]["metadata"]["stop_refinement"]["energy"]["beam"])
+```
+
+Only the 0.5 s sample hits, depositing 0.075 J in this synthetic case.
+该合成算例仅 0.5 s 采样点命中，吸收 0.075 J。

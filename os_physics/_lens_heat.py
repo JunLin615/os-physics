@@ -109,14 +109,22 @@ def _intercept(solid, surfaces, previous, *, stage, port, targets, origin_m, fra
     return stop
 
 
-def _split_stops(case, counts):
-    """Subdivide between prescribed poses. No command is given at t=0."""
+def _split_stops(case, counts, from_zero=False):
+    """Subdivide between prescribed poses, optionally ramping the first command."""
     steps = case["steps"]
     times = case["thermal"]["times_s"]
-    clock, commands = list(times[:2]), [steps[0]]
+    first = 0 if from_zero else 1
+    clock, commands = list(times[:first+1]), steps[:first]
     inserted = []
-    for i, count in enumerate(counts, 1):
-        start, end = steps[i-1:i+1]
+    for i, count in enumerate(counts, first):
+        end = steps[i]
+        if i == 0:
+            start = {key: np.zeros_like(end[key]) for key in ("support_m", "rotation_rad")
+                     if key in end}
+            if "prescribed_m" in end:
+                start["prescribed_m"] = [[k, 0.] for k, _ in end["prescribed_m"]]
+        else:
+            start = steps[i-1]
         for j in range(1, count):
             f = j/count
             time = times[i] + f*(times[i+1]-times[i])
@@ -139,7 +147,7 @@ def _split_stops(case, counts):
     return inserted
 
 
-def _refine_stops(case, solve, levels, sweep):
+def _refine_stops(case, solve, levels, sweep, from_zero):
     """Replay on a refined clock so slip and temperature propagate past crossings."""
     if "solid_stops" not in case["steps"][0]:
         raise ValueError("stop refinement needs a coupled solid_stop")
@@ -153,8 +161,11 @@ def _refine_stops(case, solve, levels, sweep):
         intervals = np.diff(np.asarray(times, float))
         if not np.all(np.isfinite(intervals) & (intervals > 0)):
             raise ValueError("stop sweep needs increasing finite times")
-        counts = [int(np.ceil(dt/sweep)) for dt in intervals[1:]]
-        audit["sweep_s"] = _split_stops(case, counts)
+        if not from_zero:
+            intervals = intervals[1:]
+        counts = [int(np.ceil(dt/sweep)) for dt in intervals]
+        audit["from_zero"] = from_zero
+        audit["sweep_s"] = _split_stops(case, counts, from_zero)
 
     def signature(row):
         return [[tuple(hit["face"] for hit in path["hits"]) for path in report["paths"]]
@@ -196,6 +207,9 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         raise ValueError("use a heated P1 lens or set both orders to 2")
     levels = thermal.pop("stop_refinements", None)
     sweep = thermal.pop("stop_sweep_s", None)
+    from_zero = thermal.pop("stop_from_zero", False)
+    if type(from_zero) is not bool or (from_zero and (sweep is None or remesh_from is not None)):
+        raise ValueError("stop_from_zero requires a fresh run with stop_sweep_s")
     if set(thermal) != {"reference_K", "conductivity_W_mK", "sources", "times_s",
                         "initial_K", "capacity_J_m3K"}:
         raise ValueError("provide transient lens properties and sources, with bath on contact only")
@@ -315,7 +329,7 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         offset = remesh_from.get("remesh", {}).get("offset_s", 0.)
         ledger["offset_s"] = offset + ledger["previous_end_s"]
     contact = (solve(resolved) if levels is None and sweep is None
-               else _refine_stops(resolved, solve, levels, sweep))
+               else _refine_stops(resolved, solve, levels, sweep, from_zero))
     return resolved, contact, ledger
 
 
