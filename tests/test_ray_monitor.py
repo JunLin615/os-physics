@@ -87,3 +87,33 @@ class RayMonitor(unittest.TestCase):
         self.assertGreater(abs(row["shape_contribution_rad"][0]), 8e-6)
         np.testing.assert_allclose(np.array(row["shape_contribution_rad"])+row["rigid_reading_rad"],
                                    row["reading_rad"])
+
+    def test_sampled_recovery(self):
+        self.case["criteria"] = dict(limit_rad=1e-5, dwell_s=1.)
+        snaps = self.case["snapshots"]
+        snaps.append(dict(snaps[0], time_s=3., index=2))
+        self.assertIsNone(solve(self.case)["summary"]["settled_sample_s"])
+        snaps.insert(0, dict(snaps[0], time_s=4., index=3))
+        report = solve(self.case)["summary"]
+        self.assertEqual(report["settled_sample_s"], 3.)
+        self.assertEqual(report["sampled_peak_s"], 1.)
+        self.assertEqual(report["outside_indices"], [1])
+        self.state["displacement_m"][3:] = [[0,.02,0]]*3
+        report = solve(self.case)["summary"]
+        self.assertEqual(report["missed_indices"], [1])
+        self.assertEqual(report["detected_count"], 3)
+        self.assertEqual(report["settled_sample_s"], 3.)
+
+    def test_no_detection(self):
+        self.case["snapshots"] = self.case["snapshots"][1:]
+        self.state["displacement_m"][3:] = [[0,.02,0]]*3
+        report = solve(self.case)["summary"]
+        self.assertIsNone(report["sampled_peak_rad"])
+        self.assertIsNone(report["settled_sample_s"])
+
+    def test_design_study(self):
+        rows = examples.solve("workflow/scan_design")["steps"]["compare"]["fields"]["rows"]
+        self.assertTrue(all(s["values"]["detected"] == 3 for s in rows))
+        self.assertLess(rows[1]["delta"]["tension_N"], 0)
+        self.assertEqual(rows[0]["values"]["settled_sample_s"], 10.)
+        self.assertIsNone(rows[2]["values"]["settled_sample_s"])

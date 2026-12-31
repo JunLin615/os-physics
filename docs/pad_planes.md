@@ -256,3 +256,36 @@ from shape. These are virtual targets without obscuration.
 求刚体读数。总读数减刚体读数得 shape_contribution_rad，任一漏检时为空。
 合成例在 tie_pulse 中给垫块增加 20 ppm/K 热膨胀系数，观测热侧接触面与冷侧
 支承面，忽略遮挡。3 s 第一通道约 −9.27 µrad，其中形变项约 −9.34 µrad。
+
+### Sampled recovery and design changes / 采样恢复与设计变量
+
+```sh
+os-physics --run-example workflow/scan_design --fields steps/compare/fields/rows
+os-physics --example workflow/scan_design > sensitivity.json
+```
+
+For ray_monitor set criteria.target_rad to two signed readings (default
+zero). The error is the Euclidean norm of their differences from the two
+reported channels. Check missed_indices and detected_count before comparing
+sampled_peak_rad. Only valid samples enter the peak, null if none. Supply
+limit_rad for settled_sample_s, the start of the final uninterrupted run
+of valid in-band samples, sorted by unique time. A miss breaks that run.
+Set dwell_s for the minimum elapsed span to the last sample. Zero permits
+a single last reading. No guarantee between or beyond samples.
+
+The synthetic study compares both supports at half stiffness, the pressure
+slope of contact thermal conductance at half value and both changes together.
+Edit inputs/design for the shared workflow and steps/0/case/variants for
+changes. The 2.5 µrad example limit uses zero dwell. All three samples
+were detected in each case. At 10 s only the reference and softer-support
+cases are inside. Bearing temperature and tension use sample 1 at 3 s.
+This comparison does not bound material or mesh uncertainty.
+
+ray_monitor 的 criteria.target_rad 指定双轴目标，默认零。按双轴误差的
+欧氏范数取有效采样峰，比较前核对漏点和有效数。给 limit_rad 后按时间
+排序，末段连续有效且在限内的首个采样时刻为 settled_sample_s。漏检中断
+该段。dwell_s 要求末段最短跨度，默认零允许仅末次合格。无采样间保证。
+例中可编辑 inputs/design 及 steps/0/case/variants，分别或同时将两支承
+刚度、接触热导随压力变化的斜率减半。各工况均检出三次。以合成限值
+2.5 µrad、零驻留时间比较，10 s 仅原方案及只降低刚度者在限内。
+端温和张力取第 2 个样本 3 s。未包络材料与网格不确定性。
