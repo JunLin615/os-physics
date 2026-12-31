@@ -135,6 +135,8 @@ class Carrier:
                         held[i] = side
 
         while clock < duration:
+            if feedback and tanks.phases.pipe:
+                self.I = tanks.phases.pipe.inertia
             events = [lambda t, y, i=i: y[i] for i in range(n)]
             stops = []
             for i in self.valves:

@@ -9,9 +9,9 @@ from ._coolant_exchange import Exchange, _positive
 
 class Phases:
     def __init__(self, tanks, jacket, *, tank_class_K, pipe_class_K, relaxation_s_inv,
-                 tank_displacement=False):
+                 tank_displacement=False, pipe_displacement=False):
         self.t = tanks
-        self.capacity = jacket["capacity_J_K"]
+        self.capacity = np.array(jacket["capacity_J_K"], float)
         self.cp = tanks.R*tanks.gamma/(tanks.gamma-1)
         self.exponent = (tanks.gamma-1)/tanks.gamma
         self.rate = relaxation_s_inv
@@ -38,6 +38,13 @@ class Phases:
         self.mass = [coolant_bubbles._mass(p["mixture"]["cell_kg"], p["cells"])
                      for p in tanks.pipes]
 
+        if type(pipe_displacement) is not bool or pipe_displacement and not self.displace:
+            raise ValueError("boolean pipe_displacement requires tank_displacement when enabled")
+        self.pipe = None
+        if pipe_displacement:
+            from ._coolant_inventory import Inventory
+            self.pipe = Inventory(self)
+
     def check(self):
         t = self.t
         if not np.all((t.mass*self.temp).sum(axis=1)*t.R < t.volume*t.pressure):
@@ -61,6 +68,8 @@ class Phases:
         # Advect liquid here once. The following jacket solve has no streams.
         t = self.t
         self.initial = list(jacket.temp)
+        if self.pipe:
+            jacket.network["capacity_J_K"] = self.capacity.tolist()
         liquid = np.array(jacket.temp, float)
         jobs = []
         for i, ((pipe, spec, mix, ids), feed, (a, _, _)) in enumerate(zip(lines, feeds, t.routes)):
@@ -70,6 +79,8 @@ class Phases:
             cmd = dict(feed, duration_s=dt, inlet_class_K=self.temp[a]*scale)
             exchange = dict(liquid_K=liquid[ids], liquid_cp_J_kgK=spec["cp_J_kgK"],
                             relaxation_s_inv=self.rate, class_K=self.line[i])
+            if self.pipe:
+                exchange["liquid_fraction"] = self.pipe.liquid[i]/coolant_bubbles._volume(pipe)
             options = {k:v for k,v in spec.items() if k not in ("cp_J_kgK", "source")}
             row = next(coolant_bubbles.history(
                 pipe=pipe, commands=[cmd], initial_kg=self.mass[i], gas_K=feed["inlet_K"],
@@ -174,3 +185,5 @@ class Phases:
         budget["phases"] = dict(initial_K=self.initial, transport_liquid_change_J=advected,
                                 gas_change_J=fsum(changes), pressure_work_J=fsum(work),
                                 separated_J=fsum(separated), transport_error_J=residual)
+        if self.pipe:
+            self.pipe.remap(self, records, budget)

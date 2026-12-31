@@ -69,7 +69,8 @@ def pickup(steps, tank, penetration):
 def _advect(n, turnover):
     # State rows: constant inlet mass per substep, stirred cells, outlet meter.
     # Generator integrated over one substep. Both classes use the same operator.
-    return diags([[0., *([-turnover]*n), 0.], [1., *([turnover]*n)]],
+    rates = np.broadcast_to(turnover, (n,))
+    return diags([[0., *(-rates), 0.], [1., *rates]],
                  [0, -1], format="csr")
 
 
@@ -118,12 +119,15 @@ def history(*, pipe, commands, max_step_s, collision_m3_kg_s, separation_s_inv,
         count = ceil(duration/max_step_s)
         dt = duration/count
         loss = -np.expm1(-rates*dt/4)
-        operator = _advect(n, abs(q)*dt/volume)
+        order = slice(None, None, -1 if q < 0 else 1)
+        rates_cell = abs(q)*dt/volume
+        if exchange is not None:
+            rates_cell *= exchange.full/exchange.capacity[order]
+        operator = _advect(n, rates_cell)
         outlet = np.zeros(2)
         separated = np.zeros_like(m)
         merged = np.zeros(n)
         before = m.sum(axis=0)
-        order = slice(None, None, -1 if q < 0 else 1)
         for _ in range(count):
             if exchange is not None:
                 exchange.relax(m, dt/2)
