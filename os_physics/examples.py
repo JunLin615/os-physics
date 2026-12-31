@@ -5,6 +5,7 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "hot_etalon": "hot_etalon",
     "etalon": "etalon",
     "follower_slip": "follower_solid", "chamber_loop": "thermal_loop",
     "return_ports": "return_ports",
