@@ -64,7 +64,7 @@ to one configuration and changed_body is null. In coupled solves these
 coordinates are frozen for a correction and recomputed on the next iterate.
 No friction, area_fraction or carry with this option. Check sensitivity to
 floating-point ties and slivers. Many competing facets can be expensive.
-See tests/test_contact_envelope.py for analytic slice integrals at a crossing
+See tests/test_follower_envelope.py for analytic slice integrals at a crossing
 and a small footprint missed by the original three sites.
 
 无摩擦且全用 minimum_gap 时，在 follower_contact 或分材历史的
