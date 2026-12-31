@@ -82,3 +82,46 @@ class LayerContact(unittest.TestCase):
         case["interfaces"][0]["gap_film"]["depth_m"] = 0.
         with self.assertRaisesRegex(ValueError, "gap_film"):
             layer_contact.solve(**case)
+
+    def test_coolant_cycle(self):
+        job = examples.load("analysis/layer_contact")
+        stream = dict(capacity_rate_W_K=.2, inlet_K=295., segments=[
+            dict(face=[name, 0, "all"], h_W_m2K=1000.) for name in ("cap", "pad", "base")])
+        job["thermal"]["coolant_streams"] = [stream]
+        out = layer_contact.solve(**job)
+        for step in out["result"]["history"]:
+            report, = step["coolant_streams"]
+            self.assertAlmostEqual(report["heat_out_W"], .2*(report["outlet_K"]-295.))
+            self.assertAlmostEqual(step["rejected_J"], sum(step["sink_W"])+report["heat_out_W"])
+            self.assertAlmostEqual(step["imbalance_J"], 0.)
+            for seg, thickness in zip(report["segments"], [.002, .0005, .004]):
+                self.assertAlmostEqual(seg["area_m2"], .08*thickness)
+                self.assertAlmostEqual(seg["heat_out_W"],
+                                       80*thickness*(seg["wall_K"]-seg["outlet_K"]))
+        self.assertLess(out["summary"][-1]["layers"]["cap"]["peak_K"],
+                        examples.solve("analysis/layer_contact")["summary"][-1]["layers"]["cap"]["peak_K"])
+        stream["segments"].append(dict(face=["base", 0, "x-"], h_W_m2K=100.))
+        with self.assertRaisesRegex(ValueError, "used once"):
+            layer_contact.solve(**job)
+
+    def test_isothermal_walls(self):
+        job = examples.load("analysis/layer_contact")
+        job["stages"] = job["stages"][:1]
+        job.pop("friction_heat_to_faces")
+        for k in ("initial_K", "times_s", "capacity_J_m3K"):
+            job["thermal"].pop(k)
+        # UA = C on each segment, each outlet bisects inlet and wall.
+        job["thermal"]["coolant_streams"] = [dict(capacity_rate_W_K=.04, inlet_K=290.,
+            segments=[dict(face=["cap", 0, "x+"], h_W_m2K=1000.),
+                      dict(face=["base", 0, "y-"], h_W_m2K=500.)])]
+        job["fixtures"].extend([dict(face=["cap", 0, "x+"], fixed_K=320.),
+                                dict(face=["base", 0, "y-"], fixed_K=300.)])
+        for material in job["materials"].values():
+            material.update(alpha_per_K=0.)
+        step = layer_contact.solve(**job)["result"]["history"][0]
+        report, = step["coolant_streams"]
+        self.assertAlmostEqual(report["segments"][0]["outlet_K"], 305.)
+        self.assertAlmostEqual(report["segments"][1]["heat_out_W"], -.1)
+        self.assertAlmostEqual(report["outlet_K"], 302.5)
+        self.assertAlmostEqual(sum(step["sink_W"]), 3.5)
+        self.assertAlmostEqual(step["balance_W"], 0.)

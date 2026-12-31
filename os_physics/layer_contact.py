@@ -35,6 +35,13 @@ def build(*, frame, source, size_m, shape, layers, materials, interfaces, fixtur
         ids.extend([list(materials).index(block["material"])]*len(grid["tetrahedra"]))
         for side, triangles in grid["faces"].items():
             faces[name, side] = (offset+np.asarray(triangles)).tolist()
+        for i in range(len(block.get("holes", []))):
+            walls = []
+            for side in ("x+", "x-", "y+", "y-"):
+                wall = (offset+parts._wall(grid, block, i, side)).tolist()
+                faces[name, i, side] = wall
+                walls.extend(wall)
+            faces[name, i, "all"] = walls
     fixed, restraints, baths, springs = [], {}, {}, []
     for fixture in fixtures:
         key = tuple(fixture["face"])
@@ -62,6 +69,17 @@ def build(*, frame, source, size_m, shape, layers, materials, interfaces, fixtur
     if "fixed_K" in thermal:
         raise ValueError("set fixed_K on fixtures")
     heat = dict(thermal, fixed_K=baths)
+    if "coolant_streams" in thermal:
+        heat["coolant_streams"] = []
+        for stream in thermal["coolant_streams"]:
+            segments = []
+            for segment in stream["segments"]:
+                key = tuple(segment["face"])
+                if (set(segment) != {"face", "h_W_m2K"} or key not in faces
+                        or len(key) != 3 or type(key[1]) is not int):
+                    raise ValueError("give layer, hole index and side for coolant face and h_W_m2K")
+                segments.append(dict(faces=faces[key], h_W_m2K=segment["h_W_m2K"]))
+            heat["coolant_streams"].append(dict(stream, segments=segments))
     heat.setdefault("nodal_power_W", [0.]*len(points))
     for key in ("conductivity_W_mK", "capacity_J_m3K"):
         if key in thermal:
@@ -94,4 +112,6 @@ def solve(**job):
         summary.append(dict(layers=layers, heat_down_W=heat.tolist(),
                             conductance_W_K=conductance.tolist(),
                             seats=row["resultants"]))
+        if "coolant_streams" in row:
+            summary[-1]["coolant_streams"] = row["coolant_streams"]
     return dict(case=case, result=result, summary=summary)
