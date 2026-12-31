@@ -475,3 +475,39 @@ class TravelPath(unittest.TestCase):
             for side,c in job["wear_m3_J"].items():
                 new = sum(last["material_wear_m3"][side])-sum(before["material_wear_m3"][side])
                 self.assertAlmostEqual(new/c,work,places=11)
+
+    def test_worn_restart(self):
+        job = crossing()
+        move = dict(moves=[dict(face=["cap", side],translation_m=[1e-5,0,0])
+                           for side in ("z+","z-")])
+        job.update(travel_substeps=None,travel_m=[{}],stages=[move],
+                   wear_m3_J=dict(upper=1e-6,lower=5e-7), wear_feedback=True)
+        job["thermal"]["times_s"] = [0,1]
+        stage, = layer_contact.solve(**job)["stages"]
+        from os_physics import solve
+        case = layer_contact.worn_case(stage,1.,refine=True)
+        self.assertGreater(len(case["structure"]["nodes_m"]),len(stage["case"]["structure"]["nodes_m"]))
+        row, = solve(case)["history"]
+        seat = row["resultants"][1]
+        self.assertAlmostEqual(seat["force_N"][2],.0016*41200)
+        # Pressure drop releases elastic shear to the new Coulomb cap.
+        new = .0016*(.2*41200)*(.2*(1e5-41200)/1e11)
+        self.assertAlmostEqual(seat["slip_work_J"],new,places=13)
+        self.assertAlmostEqual(seat["cumulative_slip_work_J"],.0016*.196+new,places=13)
+        self.assertAlmostEqual(sum(row["friction_nodal_W"]),new,places=13)
+        self.assertNotIn("wear_gap_m",row)
+        case["contact_state"]["wear_depth_m"] = [0.]*len(case["structure"]["nodes_m"])
+        with self.assertRaisesRegex(ValueError,"wear_depth_m"):
+            solve(case)
+
+    def test_worn_hold_no_replay(self):
+        from os_physics import solve
+        job = crossing()
+        job.update(travel_substeps=None,travel_m=[{},dict(cap=[.01,0])],
+                   wear_m3_J=dict(upper=0.,lower=0.))
+        stage = layer_contact.solve(**job)["stages"][-1]
+        case = layer_contact.worn_case(stage,2.)
+        row, = solve(case)["history"]
+        self.assertAlmostEqual(row["resultants"][1]["cumulative_slip_work_J"],24*(.01-2e-7))
+        self.assertAlmostEqual(sum(row["friction_nodal_W"]),0.,places=13)
+        self.assertAlmostEqual(row["stored_J"],0.,places=10)

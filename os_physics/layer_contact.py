@@ -913,3 +913,59 @@ def worn_state(stage, *, coverage_rtol=1e-8):
     return dict(frame=structure["frame"],nodes_m=worn.tolist(),tetrahedra=cells.tolist(),
                 material_ids=structure["material_ids"].copy(),initial_K=initial.tolist(),
                 reference_K=reference,capacity_J_K=lump.tolist(),layers=layers)
+
+
+def worn_case(stage, duration_s, *, refine=False, coverage_rtol=1e-8):
+    """Build a held-load continuation from one accepted travel stage."""
+    from copy import deepcopy
+
+    if type(duration_s) not in (int,float) or not 0 < duration_s < np.inf or type(refine) is not bool:
+        raise ValueError("give positive duration_s and boolean refine")
+    case = deepcopy(stage["case"])
+    heat = case["thermal"]
+    if "coolant_streams" in heat or len(case["steps"]) != 1:
+        raise ValueError("worn continuation needs one travel stage without coolant streams")
+    state = worn_state(stage,coverage_rtol=coverage_rtol)
+    mesh = case["structure"]
+    original = np.asarray(mesh["nodes_m"])
+    mesh["nodes_m"] = state["nodes_m"]
+    heat.update(initial_K=state["initial_K"],times_s=[0.,duration_s])
+    for patch in case["patches"]:
+        z, = np.unique(original[np.unique(patch["faces"]+patch["other"]),2])
+        patch["seat_z_m"] = float(z)
+    # Same material traces and order. Never replay the incoming contact
+    # state, departure work or prior wear at the new start.
+    result = stage["result"]
+    row = result["history"][-1]
+    case["contact_state"] = dict(ordered=True, frame=mesh["frame"],
+        sample_m=deepcopy(result["sample_m"]),patch_index=list(result["patch_index"]),
+        normal=[[0.,0.,1.] for _ in result["sample_m"]],anchor_m=deepcopy(row["anchor_m"]),
+        cumulative_J=[r["cumulative_slip_work_J"] for r in row["resultants"]])
+    meta = case["metadata"]
+    meta["wear_transfer"] = state["layers"]
+    if refine:
+        # Split affected tetrahedra about interior centroids. Exterior
+        # triangles and all existing node numbers stay unchanged.
+        xyz = np.asarray(mesh["nodes_m"])
+        initial = np.asarray(heat["initial_K"])
+        cells, materials = [], []
+        extra = {k:[] for k in meta["layer_nodes"]}
+        for cell,material in zip(mesh["tetrahedra"],mesh["material_ids"],strict=True):
+            if np.array_equal(original[cell],xyz[cell]):
+                cells.append(cell)
+                materials.append(material)
+                continue
+            node = len(mesh["nodes_m"])
+            layer = next(k for k,(a,b) in meta["layer_nodes"].items() if a <= cell[0] < b)
+            extra[layer].append(node)
+            mesh["nodes_m"].append(xyz[cell].mean(axis=0).tolist())
+            heat["initial_K"].append(float(initial[cell].mean()))
+            heat["nodal_power_W"].append(0.)
+            case["steps"][0]["loads_N"].append([0.,0.,0.])
+            for i in range(4):
+                cells.append(cell[:i]+[node]+cell[i+1:])
+                materials.append(material)
+        mesh.update(tetrahedra=cells,material_ids=materials)
+        meta["layer_node_ids"] = {k:list(range(a,b))+extra[k]
+                                  for k,(a,b) in meta.pop("layer_nodes").items()}
+    return case
