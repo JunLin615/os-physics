@@ -1746,7 +1746,7 @@ print(store.screen("adaptive.db", provisional=True)["possible_challengers"])
 ```
 
 Repeat refine or run `python -m os_physics.frontier_store refine adaptive.db --revision local-1 --budget 8`.
-Use one finite range in an interleaved journal. Complete partial levels
+Use finite ranges in an interleaved journal. Complete partial levels
 first, then endpoints. Bisect the widest interval with an observed limit
 status change on any matching pair, otherwise the widest remaining interval.
 Ties prefer the lower index. Missing readings cannot demonstrate a crossing.
@@ -1754,7 +1754,19 @@ Each chosen level scans all designs, loads, meshes and grouped properties.
 Budget counts solves. Each proposal rereads committed metrics into memory.
 Ordinary resume can finish the grid. No interpolation guarantee or early pass.
 
-单区间交错库按求解次数分配预算。先补齐已有参数点的设计、载荷、网格和
+交错库按求解次数分配预算。先补齐已有参数点的设计、载荷、网格和
 物性组，再取端点。逐指标比较同条件两端是否跨限，优先二分最宽跨限区间，
 否则二分剩余最宽区间，同宽取低序号。缺测不作跨限证据。每次提议读入
 已算指标，可切回普通续算补全。未算点仍未决，不保证点间或网格收敛。
+
+For several ranges, level is a vector of indices in sorted path order.
+Sample all corners first. Compare only neighbors on one axis with all
+other indices fixed. Prefer crossings, then missing line endpoints, then
+other gaps. Compare widths as fractions of each axis span. Ties prefer
+the lexicographically first proposal. Corner cost doubles per added range.
+See test_adaptive_surface in tests/test_frontier_store.py.
+
+多区间按路径排序给出下标向量。先取所有角点，再沿单轴比较同条件相邻点。
+跨限优先，再补各线端点，最后加密普通区间。宽度按各轴全长归一化，同宽按
+提议下标字典序取首项。每增加一维角点数翻倍。合成热网络的 3×9 格点、
+两方案两物性组共 108 项，中断后续算至完整报告与直接枚举一致。

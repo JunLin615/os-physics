@@ -527,27 +527,28 @@ def screen(path, *, metrics=None, provisional=False):
 
 def _proposal(db,key,grid):
     """Choose one parameter level. Keep all designs and mesh peers together."""
-    if len(grid.ranges) != 1:
-        raise ValueError("adaptive sampling requires one range")
-    size = next(iter(grid.ranges.values()))[2]
-    peers = grid.size//size
+    from fractions import Fraction
+    from itertools import product
+    from math import prod
+
+    sizes = [v[2] for v in grid.ranges.values()]
+    if not sizes:
+        raise ValueError("adaptive sampling requires ranges")
+    peers = grid.size//prod(sizes)
     levels = {}
+    stop = 3+len(sizes)
     for row in _rows(db,key,0,grid.size,sparse=True):
-        design,scenario,mesh,k,*labels = row["select"]
-        peer = (design,scenario,mesh,*labels)
-        levels.setdefault(k,{})[peer] = row["result"].get("values",{})
+        keys = row["select"]
+        peer = tuple(keys[:3]+keys[stop:])
+        levels.setdefault(tuple(keys[3:stop]),{})[peer] = row["result"].get("values",{})
     for k in sorted(levels):
         if len(levels[k]) != peers:
             return k,"complete_peers"
-    for k in (0,size-1):
+    for k in product(*[(0,n-1) for n in sizes]):
         if k not in levels:
             return k,"endpoint"
-    ordered = sorted(levels)
-    best = None
-    for left,right in zip(ordered,ordered[1:]):
-        if right-left < 2:
-            continue
-        crossing = False
+
+    def crosses(left,right):
         for peer,values in levels[left].items():
             for name,spec in grid.metrics.items():
                 a,b = values.get(name),levels[right][peer].get(name)
@@ -555,17 +556,41 @@ def _proposal(db,key,grid):
                     continue
                 if ("max" in spec and (a > spec["max"]) != (b > spec["max"])
                         or "min" in spec and (a < spec["min"]) != (b < spec["min"])):
-                    crossing = True
-        candidate = (crossing,right-left,-left,(left+right)//2)
-        if best is None or candidate > best:
-            best = candidate
+                    return True
+        return False
+
+    best = None
+    for axis,n in enumerate(sizes):
+        lines = {}
+        for point in levels:
+            lines.setdefault(point[:axis]+point[axis+1:],[]).append(point)
+        for points in lines.values():
+            points.sort()
+            # A newly bisected edge seeds transverse lines, often with
+            # neither endpoint present. Keep these reachable until full.
+            for edge in (0,n-1):
+                point = points[0]
+                k = point[:axis]+(edge,)+point[axis+1:]
+                if k not in levels:
+                    candidate = (1,0,tuple(-v for v in k),k)
+                    if best is None or candidate > best:
+                        best = candidate
+            for left,right in zip(points,points[1:]):
+                gap = right[axis]-left[axis]
+                if gap < 2:
+                    continue
+                k = left[:axis]+(left[axis]+gap//2,)+left[axis+1:]
+                candidate = (2 if crosses(left,right) else 0,Fraction(gap,n-1),
+                             tuple(-v for v in k),k)
+                if best is None or candidate > best:
+                    best = candidate
     if best is None:
         raise ValueError("missing indices in adaptive journal")
-    return best[-1],"limit_crossing" if best[0] else "widest"
+    return best[-1],("widest","endpoint","limit_crossing")[best[0]]
 
 
 def refine(path, *, revision, budget):
-    """Bisect a finite range, prioritizing sampled changes of limit status."""
+    """Bisect finite grid lines, prioritizing sampled changes of limit status."""
     from itertools import product
     if type(budget) is not int or budget < 1:
         raise ValueError("give a positive sample budget")
@@ -580,9 +605,9 @@ def refine(path, *, revision, budget):
         end = min(grid.size,count+budget)
         while count < end:
             k,reason = _proposal(db,key,grid)
-            proposals.append(dict(level=k,reason=reason,added=0))
+            proposals.append(dict(level=k[0] if len(k)==1 else list(k),reason=reason,added=0))
             axes = grid.axes.copy()
-            axes[3] = [k]
+            axes[3:3+len(k)] = [[v] for v in k]
             for choice in product(*axes):
                 i = grid.index(choice)
                 if db.execute("SELECT 1 FROM samples WHERE idx=?",(i,)).fetchone():
