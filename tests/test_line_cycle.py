@@ -125,3 +125,76 @@ class Levels(unittest.TestCase):
         a,b,c = line_cycle.solve(**job)["steps"]
         self.assertAlmostEqual(c["advected_J"],-280,11)
         self.assertAlmostEqual(b["segments"][2]["liquid_K"],(280+290+4*301)/6,10)
+
+
+def backed():
+    job = finite()
+    for a in job["reservoirs"]:
+        a.update(gas_Pa=100000,gas_K=300,area_m2=.0001,hydro_Pa_m=10000,
+                 base_m=-.1,liquid_m3=10e-6)
+    for c in job["commands"]:
+        c.update(head_Pa=[None,None],pump_Pa=[1000,-1000])
+    job["commands"][1]["pump_Pa"] = [-1000,1000]
+    return job
+
+
+class GasBacked(unittest.TestCase):
+    def test_bidirectional(self):
+        job = backed()
+        for cmd in job["commands"]:
+            cmd["duration_s"] = 6
+        a,b = line_cycle.solve(**job)["steps"]
+        for s,sign in zip([a,b],[1,-1]):
+            x,y = s["reservoirs"]
+            self.assertAlmostEqual(x["liquid_m3"]+y["liquid_m3"],20e-6,16)
+            for tank in [x,y]:
+                air = 50e-6-tank["liquid_m3"]
+                self.assertAlmostEqual(tank["gas_Pa"]*air/tank["gas_K"],4/300,13)
+            self.assertGreater(s["port_in_m3"][0]*sign,0)
+            self.assertAlmostEqual(s["mechanical_residual_J"],0,11)
+            # Independent end-pressure balance after a long hold.
+            self.assertAlmostEqual(x["gas_Pa"]-y["gas_Pa"]+
+                (x["liquid_m3"]-y["liquid_m3"])*1e8+sign*2000,0,2)
+        for tank,part in zip(a["reservoirs"],a["pressure_budget"]):
+            self.assertAlmostEqual(part["gas_work_in_J"],
+                (tank["gas_Pa"]*(50e-6-tank["liquid_m3"])-4)/.4,11)
+
+    def test_finite_duration(self):
+        from scipy.integrate import quad
+        job = backed()
+        row = line_cycle.solve(**job)["steps"][0]
+        def delta(d):
+            return 2000-2e8*d+1e5*((40e-6/(40e-6+d))**1.4-(40e-6/(40e-6-d))**1.4)
+        end = row["port_in_m3"][0]
+        self.assertAlmostEqual(quad(lambda d:2e9/delta(d),0,end)[0],2,7)
+        self.assertAlmostEqual(delta(end),1.49154398,6)
+
+    def test_three_gases(self):
+        job = backed()
+        job.update(liquid_m3=[1e-6]*2,commands=job["commands"][:1])
+        job["commands"][0].update(pump_Pa=[5000]*2)
+        row, = line_cycle.solve(**job)["steps"]
+        d = row["port_in_m3"][0]
+        self.assertAlmostEqual(1e5*(40e-6/(40e-6+d))**1.4+5000-1e8*d,
+                               1e5*(1e-6/(1e-6-d))**1.4,5)
+        self.assertAlmostEqual(row["mechanical_residual_J"],0,11)
+
+    def test_purge(self):
+        job = backed()
+        job.update(liquid_m3=[1.75e-6]*2,commands=job["commands"][:1])
+        job["commands"][0].update(pump_Pa=[5000]*2,purge=True)
+        a,b = line_cycle.solve(**job)["steps"]
+        self.assertEqual([a["mode"],b["mode"]],["vented","full"])
+        self.assertAlmostEqual(a["gas_work_in_J"],.05,12)
+        self.assertAlmostEqual(a["mechanical_residual_J"],0,11)
+
+    def test_mixed_trip(self):
+        job = backed()
+        job["reservoirs"][0] = finite()["reservoirs"][0]
+        job["commands"] = job["commands"][:1]
+        job["commands"][0].update(head_Pa=[101000,None],pump_Pa=[0,-6000],duration_s=.8)
+        a,b = line_cycle.solve(**job)["steps"]
+        self.assertAlmostEqual(a["port_in_m3"][0],1e-6,16)
+        self.assertEqual(b["mode"],"vented")
+        self.assertGreater(b["gas_m3"],0)
+        self.assertAlmostEqual(b["mechanical_residual_J"],0,11)

@@ -188,6 +188,7 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                     or vol>a["capacity_m3"] or (vol<=low and a["wet"])
                     or (vol>=high and not a["wet"])):
                 raise ValueError("check reservoir volume, wet state and trip levels")
+    feedback = reservoirs is not None and any("gas_Pa" in a for a in tanks)
     rows = []
     time = 0.
     def energy():
@@ -202,6 +203,14 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                 raise ValueError("finite reservoirs determine supply temperature and wet flag")
             wet = [a["wet"] for a in tanks]
             feeds = [a["temperature_K"] for a in tanks]
+        if feedback:
+            from . import _line_pressure
+            if len(heads)!=2:
+                raise ValueError("give two heads")
+            pressure,finish = _line_pressure.boundary(tanks,cmd,gamma)
+            heads = [pressure(i,0.) for i in range(2)]
+        elif "pump_Pa" in cmd:
+            raise ValueError("use pump_Pa only for gas-backed tanks")
         _positive(remaining,*heads,*feeds,cmd["ambient_Pa"],cmd["ambient_K"])
         if (any(len(a)!=2 for a in (wet,heads,feeds))
                 or any(type(a)!=bool for a in [*wet,cmd["purge"]])
@@ -218,7 +227,16 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
             vent = (cmd["ambient_Pa"],cmd["ambient_K"]) if cmd["purge"] or not all(wet) else None
             air = cap-sum(v)
             old = energy()
-            dt,mode,end,dv,next_gas,loss = _stroke(v,cap,gas,gamma,vent,heads,r,wet,remaining,limits)
+            if feedback:
+                pressure,finish = _line_pressure.boundary(tanks,cmd,gamma)
+                heads = [pressure(i,0.) for i in range(2)]
+                _positive(*heads)
+                dt,mode,end,dv,next_gas,loss = _line_pressure.stroke(
+                    v,cap,gas,gamma,vent,heads,r,wet,remaining,limits,pressure)
+                budgets = finish(dv)
+            else:
+                dt,mode,end,dv,next_gas,loss = _stroke(
+                    v,cap,gas,gamma,vent,heads,r,wet,remaining,limits)
             if dt<=0:
                 raise ValueError("unresolved line transition")
             if mode=="full":
@@ -246,6 +264,8 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
             stored = (p*new_air-gas[0]*air)/(gamma-1)
             work = stored if mode=="sealed" else p*(air-new_air)
             head_work = fsum(a*b for a,b in zip(heads,dv))
+            if feedback:
+                head_work = fsum(b["head_work_J"] for b in budgets)
             time += dt
             rows.append(dict(command=k,time_s=time,duration_s=dt,mode=mode,
                 head_work_J=head_work,resistance_J=loss,
@@ -259,6 +279,8 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                 imbalance_J=energy()-old-net-fsum(s["wall_to_liquid_J"] for s in stations),
                 volume_error_m3=fsum(s["wet_m3"] for s in stations)-sum(end)))
             if reservoirs is not None:
+                if feedback:
+                    rows[-1]["pressure_budget"] = budgets
                 changes = []
                 for a,d,e,limit in zip(tanks,dv,flux,limits):
                     vol = a["liquid_m3"]
