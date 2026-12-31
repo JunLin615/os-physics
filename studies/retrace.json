@@ -1,0 +1,5 @@
+{
+  "directions": {"scan": [0.8, 0.6, 0]},
+  "upstream_m": 0.01,
+  "tolerance_W": 1e-11
+}

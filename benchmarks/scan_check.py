@@ -64,3 +64,20 @@ for i, (dt, watts) in enumerate([(1, p), (2, p[::-1]), (7, [0, 0])]):
     np.testing.assert_allclose(tie["tension_N"], tension, atol=1e-10)
     print("contact", state["time_s"], state["stored_J"], tension,
           steps["detector"]["fields"]["samples"][i]["reading_rad"])
+
+# Reuse optical powers, intersecting fixed inclined rays with deformed pads.
+tracked = examples.load("workflow/tracked_scan")
+tracked["inputs"]["assembly"]["beams"]["scan"]["calculations"] = job["calculations"]
+steps = workflow.solve(**tracked)["steps"]
+mount = steps["mount"]["fields"]
+print("reprojection", mount["case"]["metadata"]["retrace"]["maximum_l1_W"])
+for i, watts in enumerate([p, p[::-1]]):
+    state = mount["result"]["history"][i]
+    moved = np.asarray(state["structure"]["deformed_m"])
+    q = np.asarray(mount["case"]["steps"][i]["extra_power_W"])
+    # Invariant coordinates of parallel lines in the lab frame.
+    np.testing.assert_allclose(q @ (moved[:, 1]-.75*moved[:, 0]),
+                               np.dot(watts, [.003, .004]), atol=1e-13, rtol=0)
+    np.testing.assert_allclose(q @ moved[:, 2], sum(watts)*.007, atol=1e-13, rtol=0)
+    np.testing.assert_allclose(state["stored_J"], (i+1)*sum(watts), atol=1e-12, rtol=0)
+    print("tracked", state["time_s"], steps["detector"]["fields"]["samples"][i]["reading_rad"])
