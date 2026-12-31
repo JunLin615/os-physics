@@ -4,7 +4,7 @@ from . import annulus, solid, transfer
 from ._radiation import _SHAPE, _WEIGHTS
 
 
-def geometry(frame, radius_m, thickness_m, shape, curvature_per_m, clear_radius_m, seat_bands):
+def geometry(frame, radius_m, thickness_m, shape, curvature_per_m, clear_radius_m, seat_bands, *, with_rim=False):
     """Collapse the inner cylinder to one vertex per axial plane."""
     nr, nt, nz = shape
     c = np.asarray(curvature_per_m, float)
@@ -49,7 +49,10 @@ def geometry(frame, radius_m, thickness_m, shape, curvature_per_m, clear_radius_
             quad = ids[layer,[i,(i+1)%nt],nr-seat_bands:].ravel()
             sectors.append(faces[np.isin(faces, quad).all(axis=1)])
         patches[name] = dict(clear=faces[~outer], pads=np.asarray(sectors))
-    return x, cells, patches, float(volumes.sum())
+    mesh = x, cells, patches, float(volumes.sum())
+    if with_rim:
+        return (*mesh, collapse(ring["faces"]["outer"]))
+    return mesh
 
 
 def figure(x, faces, motion):
@@ -87,8 +90,8 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
     nr, nt, nz = shape
     if type(nr) is not int or nr < 2 or type(nt) is not int or nt < 4:
         raise ValueError("use at least two radial bands and four angular sectors")
-    x, cells, patches, volume = geometry(
-        frame, radius_m, thickness_m, shape, curvature_per_m, clear_radius_m, seat_bands)
+    x, cells, patches, volume, rim = geometry(
+        frame, radius_m, thickness_m, shape, curvature_per_m, clear_radius_m, seat_bands, with_rim=True)
     forces = np.asarray(pad_forces_N, float)
     if forces.ndim == 0:
         forces = np.full(nt, float(forces))
@@ -98,7 +101,7 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
     if separate:
         if order != 1 or thermal is None or delta_K is not None or pad_stops:
             raise ValueError("rear contact needs a heated P1 lens without front stops or delta_K")
-        if set(seat)-{"barrel"} != {"guide", "contact", "moves_m", "friction_fraction"}:
+        if set(seat)-{"barrel", "sleeve"} != {"guide", "contact", "moves_m", "friction_fraction"}:
             raise ValueError("give guide, contact, moves_m and friction_fraction")
     elif set(seat) != {"normal_N_m3","tangent_N_m3"} or min(seat.values()) <= 0:
         raise ValueError("bonded seat needs positive normal and tangent stiffness")
@@ -124,7 +127,7 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
         case["stops"] = stops
     if separate:
         from ._lens_heat import supported
-        resolved, contact = supported(case, patches, thermal, **seat)
+        resolved, contact = supported(case, patches, thermal, rim, **seat)
         last = contact["history"][-1]
         motion = last["structure"]
         temperature = last["temperature_K"][:len(x)]
@@ -156,10 +159,14 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
             from ._lens_trace import evaluate
             # The barrel shares contact coordinates, but is a distinct material.
             optical = dict(fields, displacement_m=fields["displacement_m"][:len(x)])
-            if separate and seat.get("barrel") is not None:
+            if separate and len(resolved["structure"]["materials"]) > 1:
                 combined = resolved["structure"]
-                model = dict(model, barrel_cells=combined["tetrahedra"][len(cells):],
-                             assembly_nodes_m=combined["nodes_m"])
+                names = [name for name, patch in zip(("barrel", "sleeve"), resolved["patches"])
+                         if "other" in patch]
+                blocks = {name: [] for name in names}
+                for cell, mat in zip(combined["tetrahedra"][len(cells):], combined["material_ids"][len(cells):]):
+                    blocks[names[mat-1]].append(cell)
+                model = dict(model, blocks=blocks, assembly_nodes_m=combined["nodes_m"])
                 optical["assembly_deformed_m"] = fields["deformed_m"]
             output["refraction"] = evaluate(model, optical, output["surfaces"], **refraction)
 
