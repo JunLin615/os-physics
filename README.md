@@ -145,6 +145,8 @@ os-physics examples/shutter_random.json --fields linear_covariance_rad2
 
 ## Build a case from engineering inputs / 从工程输入建模
 
+[STEP to labelled thermoelastic fields · STEP 曲面标记与热弹性场](docs/cad.md)
+
 | Input / 输入 | Guide / 指南 |
 |---|---|
 | Imported solids / 外部实体 | [Tagged Gmsh, frame registration and contact pairs · 网格分组、定位和接触](docs/mesh.md#import-tagged-gmsh-solids--导入带标签的-gmsh-实体) |

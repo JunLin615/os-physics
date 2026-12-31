@@ -1,0 +1,141 @@
+"""Local STEP to labelled tetrahedra and replayable thermoelastic assemblies."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import tempfile
+
+import numpy as np
+
+from . import gmsh, solve as model
+from ._tag_pose import observe as fit_faces
+
+
+def _match(faces, groups, tolerance_mm, tolerance_mm2):
+    if not (0 <= tolerance_mm < np.inf and 0 <= tolerance_mm2 < np.inf):
+        raise ValueError("provide finite nonnegative CAD tolerances")
+    assigned = {}
+    for name, selectors in groups.items():
+        if (not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*", name)
+                or name in ("body", "primary") or name.startswith("unused_")
+                or not isinstance(selectors, list) or not selectors):
+            raise ValueError(f"invalid group or empty selection {name}")
+        for spec in selectors:
+            hits = [tag for tag, f in faces.items()
+                    if f["type"] == spec["type"]
+                    and abs(f["area_mm2"]-spec["area_mm2"]) <= tolerance_mm2
+                    and all(np.shape(spec[k]) == np.shape(f[k]) and
+                            np.max(np.abs(np.subtract(f[k], spec[k]))) <= tolerance_mm
+                            for k in ("center_mm", "bounds_mm"))]
+            if len(hits) != 1 or hits[0] in assigned:
+                raise ValueError(f"review {name}: matching faces {hits}, require one unused face")
+            assigned[hits[0]] = name
+    return {t: assigned.get(t, f"unused_{t}") for t in faces}
+
+
+def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
+            tolerance_mm=1e-5, tolerance_mm2=1e-5, expected=None):
+    """Inspect a single STEP solid, or bind face signatures and mesh it."""
+    import gmsh as kernel
+
+    if kernel.isInitialized():
+        raise RuntimeError("run in a separate process from an active Gmsh session")
+    data = Path(step).read_bytes()
+    kernel.initialize([], readConfigFiles=False, interruptible=False)
+    try:
+        kernel.option.setNumber("General.Terminal", 0)
+        kernel.option.setString("Geometry.OCCTargetUnit", "MM")
+        occ = kernel.model.occ
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/"input.step"
+            path.write_bytes(data)
+            solids = occ.importShapes(str(path))
+            occ.synchronize()
+            if len(solids) != 1 or solids[0][0] != 3:
+                raise ValueError("export one closed STEP solid")
+            faces = {t: dict(type=kernel.model.getType(d, t), area_mm2=occ.getMass(d, t),
+                             center_mm=list(occ.getCenterOfMass(d, t)),
+                             bounds_mm=list(occ.getBoundingBox(d, t)))
+                     for d, t in kernel.model.getEntities(2)}
+            audit = dict(step_sha256=hashlib.sha256(data).hexdigest(), gmsh=kernel.__version__,
+                         volume_mm3=occ.getMass(*solids[0]), faces={str(k): v for k,v in faces.items()})
+            if groups is None:
+                return audit
+            if not groups or size_mm is None or not 0 < size_mm < np.inf:
+                raise ValueError("provide CAD groups and positive size_mm")
+            labels = _match(faces, groups, tolerance_mm, tolerance_mm2)
+            kernel.model.addPhysicalGroup(3, [solids[0][1]], name="body")
+            for name in sorted(set(labels.values())):
+                kernel.model.addPhysicalGroup(2, [t for t in labels if labels[t] == name], name=name)
+            kernel.option.setNumber("Mesh.MeshSizeMax", size_mm)
+            kernel.option.setNumber("Mesh.MshFileVersion", 2.2)
+            kernel.model.mesh.generate(3)
+            out = Path(temp)/"part.msh"
+            kernel.write(str(out))
+            mesh = dict(text=out.read_text(), length_m=.001, frame=frame,
+                        placement=placement, expected=expected)
+    finally:
+        kernel.finalize()
+    geo = gmsh.read(**mesh)
+    if geo["unlabelled_faces"]:
+        raise ValueError("incomplete STEP boundary coverage")
+    cells = np.asarray(geo["nodes_m"])[geo["tetrahedra"]]
+    audit.update(labels={str(k): v for k,v in labels.items()}, size_mm=size_mm,
+                 groups=groups, tolerance_mm=tolerance_mm, tolerance_mm2=tolerance_mm2,
+                 mesh_volume_m3=float(np.linalg.det(cells[:, 1:]-cells[:, :1]).sum()/6),
+                 nodes=len(geo["nodes_m"]), tetrahedra=len(cells), patches=geo["patches"])
+    return dict(mesh=mesh, audit=audit)
+
+
+def solve(step, *, geometry, source, material, fixed_axes, fixed_K, reference_K,
+          conductivity_W_mK, datum, observe, power_W=None, baths=None,
+          pressure_Pa=None, traction_Pa=None, gravity_m_s2=(0, 0, 0)):
+    """Apply whole CAD group loads and return physical P1 face motion."""
+    groups = geometry["groups"]
+    used = (set(fixed_axes) | set(fixed_K) | set(power_W or {}) | set(baths or {})
+            | set(pressure_Pa or {}) | set(traction_Pa or {}) | {datum} | set(observe))
+    if not isinstance(observe, list) or not observe or used-set(groups):
+        raise ValueError("list observations and bind every used group to CAD signatures")
+    prepared = prepare(step, **geometry)
+    imported = gmsh.import_solid(mesh=prepared["mesh"], source=source, materials={"body": material},
+                                 fixed_axes=fixed_axes, pressure_Pa=pressure_Pa,
+                                 traction_Pa=traction_Pa, gravity_m_s2=gravity_m_s2)
+    structure = imported["case"]
+    structure.pop("kind")
+    metadata = structure.pop("metadata")
+    faces = imported["faces"]
+    temperatures = {}
+    for name, temp in fixed_K.items():
+        for node in imported["node_sets"][name]:
+            if temperatures.setdefault(str(node), temp) != temp:
+                raise ValueError("conflicting temperatures at a shared edge")
+    sources = {}
+    for name, power in (power_W or {}).items():
+        area = metadata["patches"][name]["area_m2"]
+        sources[name] = dict(surface_flux=dict(faces=faces[name], source=source,
+                                               inward_W_m2=power/area))
+    case = dict(kind="assembly", structure=structure, fixed_K=temperatures, reference_K=reference_K,
+                conductivity_W_mK=[conductivity_W_mK], absorption=None, triangles=[],
+                observe=imported["node_sets"][datum], additional_sources=sources, report_cost=True,
+                thermal_baths=[dict(faces=faces[name], **bath) for name,bath in (baths or {}).items()],
+                metadata=dict(**metadata, cad=prepared["audit"]))
+    result = model(case)
+    frame = structure["frame"]
+    surfaces = fit_faces(np.array(structure["nodes_m"]), {("body", k): v for k,v in faces.items()},
+                         dict(frame=frame, history=[result]),
+                         {k: dict(face=["body", k], datum=["body", datum]) for k in observe})
+    return dict(case=case, result=result, surfaces=surfaces, faces=faces)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("step")
+    parser.add_argument("job", nargs="?", help="JSON solve inputs, omit for inspection")
+    args = parser.parse_args()
+    output = prepare(args.step) if not args.job else solve(args.step, **json.loads(Path(args.job).read_text()))
+    print(json.dumps(output, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()
