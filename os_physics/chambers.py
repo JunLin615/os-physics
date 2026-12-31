@@ -111,8 +111,39 @@ def step(advance, trial, power, offset, circuit, spec, previous, time_s):
     return _combine(pieces)
 
 
+def _prime(lines, previous, owners, tanks, wet, dt, positive):
+    """Meter into a mixed line vented to the receiving tank's headspace."""
+    start = np.zeros(len(tanks))
+    end = np.zeros_like(start)
+    rows = []
+    names = list(tanks)
+    for j,line in enumerate(lines):
+        if set(line)!={"pickup","receiver","capacity_m3","fill_m3_s","drain_m3_s"}:
+            raise ValueError("give a priming pickup, receiver, line capacity and fill/drain rates")
+        port,name = line["pickup"],line["receiver"]
+        if port not in owners or name not in tanks or owners[port]==names.index(name):
+            raise ValueError("connect a pickup to a different receiver")
+        b = names.index(name)
+        cap = line["capacity_m3"]
+        positive(cap,line["fill_m3_s"],line["drain_m3_s"])
+        old = previous["priming_lines"][j] if previous else {}
+        v = old.get("liquid_m3",0.)
+        taken = dt*line["fill_m3_s"] if wet[port] else 0.
+        if wet[port]:
+            final = min(cap,v+taken)
+            sent = max(0.,v+taken-cap)
+        else:
+            sent = min(v,dt*line["drain_m3_s"])
+            final = v-sent
+        start[b] += cap-v
+        end[b] += cap-final
+        rows.append((port,b,v,old.get("temperature_K") or 0.,taken,sent,final,cap-final))
+    return start,end,rows
+
+
 def _step(advance, trial, power, offset, circuit, previous, time_s, *,
-          tanks, density_kg_m3, gravity_m_s2, gas_K, gas_links=(), valves=None, gamma=None):
+          tanks, density_kg_m3, gravity_m_s2, gas_K, gas_links=(), valves=None, gamma=None,
+          priming_lines=()):
     def positive(*values):
         if any(type(x) not in (int,float,np.float64) or not 0 < x < np.inf for x in values):
             raise ValueError("positive finite chamber data required")
@@ -165,6 +196,9 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
     old = [r[-1] for r in starts]
     total = area*roof
     gas0 = p0*area*(roof-h0)
+    if priming_lines:
+        air0,air1,prime = _prime(priming_lines,previous,owners,tanks,wet,dt,positive)
+        gas0 += p0*air0
     if thermal:
         initial = np.array(initial)
         inventory = gas0/initial  # nR, J/K
@@ -184,7 +218,8 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
             raise ValueError("link distinct headspaces via named gas ports")
         positive(link["conductance_m3_s"])
         gas.append((owners[a],owners[b],0 if wet[a] or wet[b] else link["conductance_m3_s"]))
-    if set(owners)!={e[0] for row in ends for e in row} | {l[k] for l in gas_links for k in ("a","b")}:
+    connected = {e[0] for row in ends for e in row} | {l[k] for l in gas_links for k in ("a","b")}
+    if set(owners)!=connected | {line["pickup"] for line in priming_lines}:
         raise ValueError("connect all tank ports")
     if any(v["pressure_Pa"] <= 0 and "temperature_K" in v for v in circuit["ports"].values()):
         raise ValueError("use absolute reservoir pressures at the common datum")
@@ -203,6 +238,21 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
                 q = fluid["network"]["flow_m3_s"][j][0]*(1 if at_b else -1)
                 node = circuit["branches"][j]["nodes"][-1 if at_b else 0]
                 feeds[i].append((layer[port],q,heat["temperature_K"][node]))
+        if priming_lines:
+            reports = []
+            for port,b,v,t,taken,sent,liquid,air in prime:
+                a,l = owners[port],layer[port]
+                supply = guess[a][l]
+                mixed = (v*t+taken*supply)/(v+taken) if v+taken else 0.
+                if taken:
+                    feeds[a].append((l,-taken/dt,supply))
+                if sent:
+                    feeds[b].append((len(old[b])-1,sent/dt,mixed))
+                stored = cv*(liquid*mixed-v*t)
+                reports.append(dict(liquid_m3=liquid,gas_m3=air,gas_draw_m3=v-liquid,
+                    taken_m3=taken,delivered_m3=sent,temperature_K=mixed if liquid else None,
+                    delivered_K=mixed if sent else None,stored_J=stored,
+                    imbalance_J=stored-cv*(taken*supply-sent*mixed)))
         delta = dt*np.array([sum(q for _,q,_ in row) for row in feeds])
         target = inventory.copy() if thermal else gas0.copy()
         if thermal:
@@ -224,11 +274,16 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
             transfers.append(pv)
         volume = (area*(h-h0)-delta)/total
         final = p*area*(roof-h)
-        ledgers = [{} for _ in tanks]
+        ledgers = [dict(gas_PV_J=value) for value in final]
+        if priming_lines:
+            final += p*air1
+            for i,row in enumerate(ledgers):
+                row.update(gas_volume_m3=area[i]*(roof[i]-h[i])+air1[i],gas_PV_J=final[i])
         if thermal:
             # First compress the original mass adiabatically, then mix
             # and exchange heat at the new volume by backward Euler.
-            work = gas0*np.expm1((gamma-1)*np.log((roof-h0)/(roof-h)))/(gamma-1)
+            ratio = (area*(roof-h0)+air0)/(area*(roof-h)+air1) if priming_lines else (roof-h0)/(roof-h)
+            work = gas0*np.expm1((gamma-1)*np.log(ratio))/(gamma-1)
             stored = (final-gas0)/(gamma-1)
             external = dt*loss_array*(bath-temp)
             to_liquid = dt*contact_array*(temp-[row[-1] for row in guess])
@@ -248,6 +303,8 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
             for row,error in zip(ledgers,errors[len(tanks):]*gas0):
                 row["gas_error_J"] = error
             fluid["sealed"] = dict(gas_K=gas_K)
+        if priming_lines:
+            fluid["sealed"]["priming_lines"] = reports
         return errors,heat,fluid,feeds,transfers,ledgers
 
     x = np.r_[h0,p0,initial]
@@ -274,7 +331,7 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
             residual = max(residual,max(abs(temp-guess[i])))
             updated.append(temp)
             supply = cv*dt*sum(min(q,0)*(temp[l]-guess[i][l]) for l,q,_ in feeds[i])
-            results[name] = dict(row, **ledgers[i], level_m=h[i], gas_Pa=p[i], gas_PV_J=p[i]*area[i]*(roof[i]-h[i]),
+            results[name] = dict(row, **ledgers[i], level_m=h[i], gas_Pa=p[i],
                 head_Pa=p[i]+hydro*(base[i]+h[i]), volume_error_m3=errors[i]*total[i],
                 supply_error_J=supply,
                 static_Pa={k:p[i]+hydro*max(h[i]-z,0.) for k,z in tank["ports_m"].items()})

@@ -684,3 +684,45 @@ in the warm headspace.
 顶层换热和箱间焓流属于内部交换。浮阀按子段累加，须另核步长误差。
 无管损回热、相变或压力波。合成首秒暖箱向冷箱传焓 1.947591 J，
 暖箱气温降至 312.980266 K。
+
+### Empty and refill a metered line / 计量支路排空和再充液
+
+```python
+from os_physics import examples, lens_cooling
+job = examples.load("analysis/chamber_loop")
+job["network"]["times_s"] = [0,1,2,3]
+job["cooling"]["branches"][0]["pump"]["head_Pa"] = [10000,0,10000]
+s = job["cooling"]["sealed"]
+s.update(gamma=1.4,reopen_m=.0005,priming_lines=[dict(
+    pickup="tap", receiver="cold", capacity_m3=5e-7,
+    fill_m3_s=2e-6, drain_m3_s=1e-6)])
+s["tanks"]["warm"]["ports_m"]["tap"] = .1015
+for step in lens_cooling.thermal_loop(**job)["steps"]:
+    for p in step["cooling"]["valve_steps"]:
+        print(p["end_s"],p["cooling"]["sealed"]["priming_lines"])
+```
+
+These are separate positive displacement lines. Keep ordinary hydraulic
+branches for pressure-driven paths. Each line starts empty. While wet the
+meter takes fill_m3_s from the pickup layer. Liquid reaching beyond the
+line capacity enters the top layer of the receiver. When dry the feed stops
+and a controlled purge sends remaining liquid to the same destination at
+up to drain_m3_s. The gas space communicates freely with the receiver roof,
+which supplies gas on draining and takes it back on refilling. Positive
+gas_draw_m3 increases line gas volume. Receiver gas volume, work and nR
+include this space. Add each line's stored_J to the liquid ledger.
+
+Assume adequate drive head, no pump heat, one adiabatic mixed liquid volume
+per line and no bubbles. Metering uses valve pieces. Filling and emptying
+are capped within the piece using its implicit temperatures, without
+inserting separate capacity events. Refine time steps for thermal accuracy.
+At 2 s the synthetic 0.5 mL line holds 0.08221 mL. It empties before the
+next pickup opening at 2.16143 s, then delivers 1.17714 mL by 3 s.
+
+独立计量支路初始空管，湿口按指定流量吸液，充满后多余液量进入接收箱顶层。
+露口后停止吸液，按给定排量上限将余液送入同一箱。管内空腔与接收箱顶部直通，
+排空吸气、再充排气，gas_draw_m3 为正表示吸气。接收箱气量、气体体积和功
+已含管内气相。液体热账另加各管 stored_J。假设驱动力足够、无泵热、管内液体
+绝热均混，无夹气。普通压差支路仍独立。按浮阀子段内限容和隐式温度计算，
+未另插满管和排空事件，须核步长。合成例两秒时余液 0.08221 毫升，
+2.16143 秒再次吸液前已排空，随后至第三秒送达 1.17714 毫升。

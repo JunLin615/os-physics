@@ -139,3 +139,37 @@ class Chambers(unittest.TestCase):
         del s["gamma"]
         with self.assertRaises(ValueError):
             lens_cooling.thermal_loop(**self.job)
+
+    def test_empty_line_and_reprime(self):
+        self.job["network"]["times_s"] = [0,1,2,3]
+        self.job["cooling"]["branches"][0]["pump"]["head_Pa"] = [10000,0,10000]
+        s = self.job["cooling"]["sealed"]
+        s.update(gamma=1.4,reopen_m=.0005,priming_lines=[dict(pickup="tap",receiver="cold",
+            capacity_m3=5e-7,fill_m3_s=2e-6,drain_m3_s=1e-6)])
+        self.tanks["warm"]["ports_m"]["tap"] = .1015
+        whole = lens_cooling.thermal_loop(**self.job)
+        pieces = [p for row in whole["steps"] for p in row["cooling"]["valve_steps"]]
+        v = 0.
+        for p in pieces:
+            dt = p["end_s"]-p["start_s"]
+            r = p["cooling"]["sealed"]
+            line, = r["priming_lines"]
+            a,b = r["tanks"].values()
+            vol = .01*(.2-a["level_m"])+5e-7-line["liquid_m3"]
+            self.assertAlmostEqual(a["gas_Pa"]*vol/a["gas_K"]+b["gas_PV_J"]/b["gas_K"],
+                                   200.05/300,places=11)
+            self.assertAlmostEqual(.01*(a["level_m"]+b["level_m"])+line["liquid_m3"],.002,places=14)
+            self.assertAlmostEqual(line["imbalance_J"],0.)
+            self.assertAlmostEqual(line["gas_draw_m3"],v-line["liquid_m3"],places=15)
+            v = min(5e-7,v+dt*2e-6) if r["wet"]["tap"] else max(0.,v-dt*1e-6)
+            self.assertAlmostEqual(v,line["liquid_m3"],places=14)
+            self.assertAlmostEqual(p["thermal"]["intervals"][0]["stored_J"]+line["stored_J"]+
+                sum(t["stored_J"]+t["gas_stored_J"]-t["gas_work_in_J"] for t in (a,b)),10*dt)
+        self.assertEqual([p["cooling"]["sealed"]["priming_lines"][0]["temperature_K"] is None
+                          for p in pieces],[True,False,False,False,True,False])
+        with TemporaryDirectory() as d:
+            args = dict(revision="test",source="synthetic",frame="bench")
+            lens_cooling.stream_loop(d+"/state",self.job,budget=2,**args)
+            end = lens_cooling.stream_loop(d+"/state",self.job,resume=True,**args)
+            self.assertEqual(end["totals"],whole["totals"])
+            self.assertEqual(end["temperature_K"],whole["temperature_K"])
