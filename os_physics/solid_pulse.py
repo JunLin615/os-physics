@@ -837,7 +837,23 @@ def to_event(*, segment, tolerance_s, **case):
             segment["sweep_fraction"] = fraction
             if curved:
                 segment["sweep_curve"] = curve
-            result["steps"][0]["stops"]["sweep_trials"] = trials
+            stop = result["steps"][0]["stops"]
+            stop["sweep_trials"] = trials
+            if curve == "closure":
+                from ._pulse_closure import coverage
+                # Event bisection changes the endpoint and thus the whole
+                # quadratic path. Never scale a discarded trial's windows.
+                if trials[-1]["dt_s"] != right:
+                    row = result["steps"][0]
+                    origin = ref + state.get("relative_m",0.) + row["projection_m"]
+                    target = ref + row["relative_m"]
+                    step = right*np.asarray(row["velocity_m_s"])
+                    accepted, _ = curve_candidates(patches,origin,target,step,fraction,
+                                                   tolerance/right,moving=True)
+                    restrict(accepted,patches,directions,origin,target,step,tolerance/right)
+                else:
+                    accepted = trials[-1]["candidates"]
+                stop["closure_audit"] = coverage(accepted,right)
         return dict(result=result, remaining=dict(segment, dt_s=remaining) if remaining else None,
                     bracket_s=bracket, **(dict(advanced_s=right) if fraction is not None else {}))
     if not result["steps"][0]["stops"]["changed"]:

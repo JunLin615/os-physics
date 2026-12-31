@@ -3859,6 +3859,21 @@ coverage. Refine unresolved uncertain_windows and check the trial path.
 合成例 tests/test_stage_mixed.py 中 257 等距点漏掉的局部卸载发生在
 归一化时刻 0.531716 至 0.531756，合力始终存在。未决窗口仍需加密。
 
+With sweep_curve set to closure, event_pulse returns any_loaded_s
+(lower and upper duration of compression on at least one face pair)
+and unresolved_pair_s (duration when some pair remains uncertain).
+The second counts time even when another pair is known compressed.
+Each accepted piece has steps[0].stops.closure_audit in local seconds,
+recomputed after bisection. Both bounds depend on the computed
+overlap windows and quadratic interpolation. A mixed pair can
+remain unresolved throughout. No guarantee for continuous dynamics,
+roundoff, or omitted geometry.
+
+闭合扫描在接受步上重算窗口，将所有面片对的已知压紧区间取并集作下界，
+再并入未决区间作上界。未决总时长也按并集计，可能与已知压紧重叠。
+这些界仅针对计算出的投影重叠窗和二次插值。两秒合成轨迹的解析压紧
+时长 0.4 s 见 tests/test_stage_mixed.py。试算窗仍保存在 sweep_trials。
+
 ### Predict another specimen / 跨试件预测
 
 Run `python -m os_physics.experiment_posterior job.json` or use

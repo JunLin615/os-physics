@@ -27,3 +27,22 @@ class MixedWindow(unittest.TestCase):
             self.assertLessEqual(left,exact)
             self.assertGreaterEqual(right,exact)
             self.assertLessEqual(right-left,1e-8)
+
+    def test_pair_union(self):
+        from os_physics._pulse_closure import coverage
+        candidates = [dict(closure=dict(compressed_windows=[[.2,.4]],uncertain_windows=[[.4,.6]])),
+                      dict(closure=dict(compressed_windows=[[.3,.5]],uncertain_windows=[[.5,.7]]))]
+        report = coverage(candidates,2.)
+        np.testing.assert_allclose(report["any_loaded_s"],[.6,1.])
+        self.assertAlmostEqual(report["unresolved_pair_s"],.6)
+
+    def test_analytic_duration(self):
+        from os_physics._pulse_closure import coverage
+        # Lower and upper lengths enclose the negative portion of (u-.5)^2-.01.
+        path = [tilted(0.,0.,-d) for d in (.24,-.26,.24)]
+        data = probe(path,np.array([0.,0.,1.]),0.,[0.,1.],1e-7)
+        report = coverage([dict(closure=data)],2.)
+        a,b = report["any_loaded_s"]
+        self.assertLessEqual(a,.4)
+        self.assertGreaterEqual(b,.4)
+        self.assertLess(b-a,1e-6)

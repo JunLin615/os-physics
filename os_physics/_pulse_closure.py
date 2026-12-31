@@ -111,7 +111,7 @@ def probe(path, normal, offset, window, resolution, topology=()):
     phases = {u: regime(u) for u in samples}
     states = {u: value>0 for u,value in phases.items()}
     todo = deque(zip(samples, samples[1:]))
-    unresolved = []
+    unresolved, compressed = [], []
     # Breadth first so a mixed contact region cannot spend the whole
     # geometry budget at one end of the interval.
     while todo:
@@ -124,6 +124,7 @@ def probe(path, normal, offset, window, resolution, topology=()):
             if lower >= 0 and not states[a] and not states[b]:
                 continue
             if upper < 0 and states[a] and states[b]:
+                compressed.append([a,b])
                 continue  # conditional on the computed overlap window
         mid = (a+b)/2
         if b-a <= resolution or len(states) >= 257 or not a < mid < b:
@@ -166,6 +167,7 @@ def probe(path, normal, offset, window, resolution, topology=()):
         partial.append(dict(bracket=[a,b], fully_loaded=not full))
     return dict(partial_switches=partial, first_mixed=phases[lo]==1, first_loaded=values[0], samples=len(samples),
                 max_unsampled_fraction=max((b-a for a,b in zip(samples,samples[1:])), default=0.),
+                compressed_windows=sorted(compressed),
                 uncertain_windows=sorted(unresolved), switches=switches)
 
 
@@ -192,3 +194,30 @@ def restrict(candidates, patches, directions, start, end, step, resolution):
             if (a+b)/2 > resolution:
                 limit = min(limit, (a+b)/2)
     return limit
+
+def _union(windows):
+    merged = []
+    for a,b in sorted(windows):
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(b, merged[-1][1])
+        else:
+            merged.append([a,b])
+    return merged
+
+
+def coverage(candidates, duration):
+    """Union across pairs on the same accepted quadratic step, in local seconds."""
+    from math import fsum
+
+    def collect(key):
+        return _union([[duration*a,duration*b] for row in candidates for a,b in row["closure"][key]])
+
+    def length(windows):
+        return fsum(b-a for a,b in windows)
+
+    known = collect("compressed_windows")
+    uncertain = collect("uncertain_windows")
+    possible = _union(known+uncertain)
+    return dict(compressed_windows_s=known, uncertain_windows_s=uncertain,
+                any_loaded_s=[length(known),length(possible)],
+                unresolved_pair_s=length(uncertain))
