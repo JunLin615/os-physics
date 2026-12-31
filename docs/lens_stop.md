@@ -92,3 +92,38 @@ time is modeled. Each coarse solve must itself converge.
 滑功另计。解析后的工况保留最终子步，可直接复算。首个已解姿态前的扫过、
 两端路径相同的中途穿越需手动加点。应独立细化像素和时间，未模拟衍射
 或精确事件时刻。粗步本身也需收敛。
+
+## Hidden interception / 两端未命中的扫过
+
+Use `thermal.stop_sweep_s` to cap the time spacing **between supplied
+poses** even when both ray paths are empty. This inserts equally spaced
+commands before solving. Combine with optional `stop_refinements` for
+subsequent path-change bisections. Continue the first example as follows.
+
+即使两端光路都没有命中，`thermal.stop_sweep_s` 也会限制**相邻给定姿态之间**
+的时间间隔。求解前均分插入指令，之后可用 `stop_refinements` 二分路径变化
+区间。接第一个算例运行以下代码。
+
+```python
+beam["origin_m"] = [.014899, -.0000997, -.01]
+job["seat"]["moves_m"] = [[0., -6e-6, 1e-6], [0., 6e-6, 1e-6]]
+job["thermal"].update(stop_sweep_s=1., stop_refinements=1)
+result = solve(job)
+audit = result["case"]["metadata"]["stop_refinement"]
+print(audit["sweep_s"], audit["remaining_brackets_s"], audit["energy"]["beam"])
+```
+
+A corner crosses the beam. Both 1 and 3 s miss. The 2 s probe hits,
+leaving brackets [1.5,2] and [2,2.5] s after bisection. Only the final
+history contributes to the ledger. Of 1.2 J incident, 0.15 J heats
+the barrel, 1.05 J escapes and 0 J is unresolved. This is a synthetic
+backward Euler estimate. Choose a sweep spacing shorter than the
+shortest excursion of interest and check by reducing it. Events wholly
+between samples can still be missed. There is no pose at the initial
+time, so the first interval is unchanged.
+
+背筒一角扫过光束，1 和 3 s 均未命中，2 s 命中。二分后剩余区间为
+[1.5,2]、[2,2.5] s。仅最终历史记账。入射 1.2 J 中背筒吸收 0.15 J，
+逸出 1.05 J，未决 0 J。这是合成算例的后向欧拉估计。采样间隔应短于
+所关心的最短事件，并减小间隔复核。采样之间仍可能漏检。初始时刻
+没有给定姿态，第一段保持原样。

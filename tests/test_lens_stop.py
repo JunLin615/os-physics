@@ -100,3 +100,29 @@ class LensStop(unittest.TestCase):
             replay = field_store.audit(path)
             self.assertAlmostEqual(replay["source_J"], .6)
             self.assertAlmostEqual(replay["imbalance_J"], 0.)
+
+    def test_hidden_corner_sweep(self):
+        job = self.moving_job()
+        # Near a vertex, both lateral endpoints clear the beam.
+        job["thermal"]["sources"]["beam"]["solid_stop"]["origin_m"] = [.014899,-.0000997,-.01]
+        job["seat"]["moves_m"] = [[0.,-6e-6,1e-6], [0.,6e-6,1e-6]]
+        job["thermal"].update(stop_sweep_s=1., stop_refinements=1)
+        result = solve(job)
+        audit = result["case"]["metadata"]["stop_refinement"]
+        self.assertEqual(audit["sweep_s"], [2.])
+        self.assertEqual(audit["inserted_s"], [[1.5,2.5]])
+        self.assertEqual(audit["remaining_brackets_s"], [[1.5,2.], [2.,2.5]])
+        rows = result["contact"]["history"]
+        np.testing.assert_allclose([r["input_J"]-sum(r["slip_work_J"]) for r in rows],
+                                   [0.,0.,.15,0.,0.], atol=1e-13)
+        ledger = audit["energy"]["beam"]
+        self.assertAlmostEqual(ledger["incident_J"], 1.2)
+        self.assertAlmostEqual(ledger["absorbed_J"], .15)
+        self.assertAlmostEqual(ledger["escaped_J"], 1.05)
+        self.assertEqual(ledger["unresolved_J"], 0.)
+        with TemporaryDirectory() as root:
+            path = root+"/run"
+            field_store.stream(path, result["case"], source="lens", revision="test")
+            replay = field_store.audit(path)
+            self.assertAlmostEqual(replay["source_J"], ledger["absorbed_J"])
+            self.assertAlmostEqual(replay["imbalance_J"], 0.)
