@@ -66,6 +66,62 @@ class NodalHistory(unittest.TestCase):
     def test_invalid(self):
         data = case("nodal_history.json")
         spec = data.pop("nodal_loads")
-        for nodes in ([3, 3], [3, 5], [0, 4], [3]):
+        for nodes in ([3, 3], [3, 5], [-1, 4], [3]):
             with self.assertRaisesRegex(ValueError, "nodal_loads"):
                 history(**data, nodal_loads=dict(spec, nodes=nodes))
+
+    def test_support_force_and_moment(self):
+        data = case("base_pulse.json")
+        data["nodal_loads"] = dict(nodes=[2, 3, 0],
+                                    forces_N=[[[4, 1, -2], [0, 0, 2], [0, 1, 0]]]*len(data["times_s"]))
+        for solver, options in ((history, {}), (sparse_history, dict(observe=[3]))):
+            out = solver(**data, **options)
+            r = out["support_reactions"]
+            self.assertEqual(r["nodes"], [0, 1, 2])
+            self.assertFalse(r["truncated"])
+            # A single 200 kg tetrahedron. Each fixed row sums to 50 kg
+            # and couples to the axial DOF through 10 kg. With axial strain
+            # u, Poisson stresses give transverse corner forces ±80000 u.
+            base = np.array(data["base_m_s2"])[:, 2]
+            u = np.array(out["relative_m"])[:, -1, 2]
+            v = np.array(out["relative_velocity_m_s"])[:, -1, 2]
+            az = np.array(out["absolute_accel_m_s2"])[:, -1, 2]
+            axial = 50*base + 10*(az-base+2*v)
+            p = 80000*(u+.0002*v)
+            expected = np.zeros((len(u), 3, 3))
+            expected[:, :, 2] = axial[:, None]
+            expected[:, 0, :] -= np.column_stack([p, p, 3*p])
+            expected[:, 1, 0] += p
+            expected[:, 2, 1] += p
+            expected[:, 2] -= [4, 1, -2]
+            expected[:, 0] -= [0, 1, 0]
+            np.testing.assert_allclose(r["forces_N"], expected, atol=1e-12)
+            np.testing.assert_allclose(r["resultant_N"], expected.sum(axis=1), atol=1e-12)
+            np.testing.assert_allclose(r["moment_Nm"],
+                                       np.column_stack([axial+2, -axial, 4+0*u]), atol=1e-12)
+            selected = solver(**data, **options, support_nodes=[2, 0])["support_reactions"]
+            np.testing.assert_allclose(selected["forces_N"], expected[:, [2, 0]], atol=1e-12)
+            np.testing.assert_allclose(selected["resultant_N"], expected[:, [2, 0]].sum(axis=1),
+                                       atol=1e-12)
+
+    def test_mixed_constraint(self):
+        data = case("base_pulse.json")
+        data["structure"]["fixed"].append(9)
+        for solver, options in ((history, {}), (sparse_history, dict(observe=[1]))):
+            def run(f):
+                return solver(**data, **options, support_nodes=[3], nodal_loads=dict(
+                    nodes=[3], forces_N=[[[f, 0, 1]]]*len(data["times_s"])))
+            loaded, plain = run(3.), run(0.)
+            for key in ("relative_m", "strain_J", "relative_kinetic_J"):
+                self.assertEqual(loaded[key], plain[key])
+            r = loaded["support_reactions"]
+            self.assertEqual(r["fixed_xyz"], [[True, False, False]])
+            self.assertEqual(r["forces_N"], [[[-3, 0, 0]]]*len(data["times_s"]))
+            if options:
+                self.assertEqual(loaded["work_J"], plain["work_J"])
+        self.assertTrue(history(**data, count=1, support_nodes=[3])["support_reactions"]["truncated"])
+        for ids in ([], [0, 0], [-1], [4]):
+            with self.assertRaisesRegex(ValueError, "support_nodes"):
+                history(**data, support_nodes=ids)
+        with self.assertRaisesRegex(ValueError, "support_nodes"):
+            history(**case("base_pulse.json"), support_nodes=[3])

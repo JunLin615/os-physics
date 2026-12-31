@@ -11,9 +11,9 @@ from scipy.sparse.linalg import splu
 
 from . import _sparse
 from ._base_stress import CellStress
-from ._nodal_history import NodalLoads
+from ._nodal_history import NodalLoads, reactions
 from .frame import _array, _indices
-from .solid_modes import _check_count, _harmonic_drive, _sparse_system, _system
+from .solid_modes import _check_count, _harmonic_drive, _partition_system, _sparse_system, _system
 
 
 def _fields(u, base, w):
@@ -174,11 +174,12 @@ def _history_drive(times_s, base_m_s2, acceleration_logs, nodal_loads):
 
 def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffness_s=None,
             count=None, *, acceleration_logs=None, relative_probes=None, density_groups=None,
-            stress_cells=None, nodal_loads=None):
+            stress_cells=None, nodal_loads=None, support_nodes=None):
     """Modal response from rest to linear nodal force and base acceleration ramps."""
     a, b = _settings(source, mass_per_s, stiffness_s)
     t, base, extra = _history_drive(times_s, base_m_s2, acceleration_logs, nodal_loads)
-    free, k, m, mass, total = _system(**structure)
+    free, k, m, K, M, total = _partition_system(dense=True, **structure)
+    mass = M.toarray()
     stress = CellStress(structure, stress_cells) if stress_cells is not None else None
     w2, modes = eigh(k, m)
     if w2[0] <= 0:
@@ -192,6 +193,7 @@ def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffne
     phi[free] = modes[:, :count]
     participation = phi.T @ mass @ np.tile(np.eye(3), (len(mass)//3, 1))
     force = -base @ participation.T
+    loads = None
     if nodal_loads is not None:
         loads = NodalLoads(nodal_loads, times_s, t, len(mass)//3, free)
         force += loads.project(modes[:, :count])
@@ -238,6 +240,12 @@ def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffne
     def xyz(values):
         return (values @ phi.T).reshape(len(t), -1, 3)
 
+    support = reactions(support_nodes, structure["nodes_m"], free, K, M, loads, bool(len(omitted)))
+    if support is not None:
+        basis = modes[:, :count]
+        for i, excitation in enumerate(base):
+            support.append(i, excitation, basis @ q[i], basis @ v[i], basis @ acc[i], a, b)
+        extra["support_reactions"] = support.result
     relative = xyz(q)
     if stress is not None:
         for state in relative:
@@ -254,7 +262,7 @@ def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffne
 
 
 def sparse_history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffness_s=None,
-                   observe=None, *, acceleration_logs=None, stress_cells=None, nodal_loads=None):
+                   observe=None, *, acceleration_logs=None, stress_cells=None, nodal_loads=None, support_nodes=None):
     """Average-acceleration Newmark in relative coordinates, starting at rest."""
     a, b = _settings(source, mass_per_s, stiffness_s)
     t, base, extra = _history_drive(times_s, base_m_s2, acceleration_logs, nodal_loads)
@@ -262,16 +270,21 @@ def sparse_history(structure, source, times_s, base_m_s2=None, mass_per_s=None, 
     ids = _indices(observe, n, "observe")
     if not len(ids) or len(np.unique(ids)) != len(ids):
         raise ValueError("observe requires unique node indices")
-    free, k, m, mass, total = _sparse_system(**structure)
+    free, k, m, K, mass, total = _partition_system(dense=False, **structure)
     _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
     stress = CellStress(structure, stress_cells) if stress_cells is not None else None
     c = a*m + b*k
     influence = -(mass @ np.tile(np.eye(3), (n, 1)))[free]
     force = influence @ base[0]
+    loads = None
     if nodal_loads is not None:
         loads = NodalLoads(nodal_loads, times_s, t, n, free)
         loads.add(0, force)
         extra["nodal_loads"] = loads.record()
+    support = reactions(support_nodes, structure["nodes_m"], free, K, mass, loads)
+    del K
+    if support is not None:
+        extra["support_reactions"] = support.result
     u = np.zeros(len(free))
     v = np.zeros_like(u)
     acc = _sparse.factor(m, "check mass conditioning")(force)
@@ -308,6 +321,8 @@ def sparse_history(structure, source, times_s, base_m_s2=None, mass_per_s=None, 
             dissipation += dt*mean_v @ (c @ mean_v)
             u += dt*mean_v
             v, force = new_v, new_force
+        if support is not None:
+            support.append(i, excitation, u, v, acc, a, b)
         ku = k @ u
         kinetic = .5*v @ (m @ v)
         strain = .5*u @ ku
