@@ -198,6 +198,8 @@ def _solve(case, history, surfaces, restraints, stage, count, harmonic, transien
                     if secondary:
                         totals["secondary_J"] = secondary
             report["pulse_heat"] = totals
+            if coupling.feedback_step is not None:
+                report["optical_feedback"] = _feedback(coupling, rows)
     if not report["linearizable"] or count is None:
         return report
 
@@ -438,3 +440,30 @@ def _summary(samples):
                 first_change_s=samples[events[0]]["time_s"] if events else None,
                 min_tension_N=tension.min(axis=0).tolist(),
                 max_tension_N=tension.max(axis=0).tolist())
+
+
+def _feedback(coupling, rows):
+    """Summarize accepted heat increments and node extrema on the drive clock."""
+    from math import fsum
+
+    intervals = []
+    first = 0
+    drive = set(coupling.clock)
+    for i, row in enumerate(rows[1:], 1):
+        if i != len(rows)-1 and row["time_s"] not in drive:
+            continue
+        segment = rows[first:i+1]
+        temperatures = np.array([r["temperature_K"] for r in segment])
+        k, node = np.unravel_index(temperatures.argmax(), temperatures.shape)
+        ledger = [r["heat"] for r in segment[1:]]
+        intervals.append(dict(
+            times_s=[segment[0]["time_s"], row["time_s"]], accepted_steps=i-first,
+            absorbed_J={name: fsum(h["projections"][name]["absorbed_J"] for h in ledger)
+                        for name in coupling.beams},
+            input_J=fsum(h["input_J"] for h in ledger),
+            stored_J=fsum(h["stored_J"] for h in ledger),
+            rejected_J=fsum(h["rejected_J"] for h in ledger),
+            peak_K=float(temperatures[k, node]), peak_time_s=segment[k]["time_s"],
+            peak_node_index=int(node), end_max_K=float(temperatures[-1].max())))
+        first = i
+    return dict(feedback_step_s=coupling.feedback_step, intervals=intervals)
