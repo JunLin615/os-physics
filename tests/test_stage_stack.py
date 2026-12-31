@@ -54,3 +54,47 @@ class StageStack(unittest.TestCase):
         self.job["probes"]["tip"]["point_m"] = [0, -.025, .03]
         with self.assertRaisesRegex(ValueError, "coincident"):
             solve(self.job)
+
+
+class OpticalTable(unittest.TestCase):
+    def setUp(self):
+        self.job = examples.load("optical_table")
+
+    def test_roll_and_heave(self):
+        # Put horizontal supports at COM level to decouple pitch.
+        for pad in self.job["stages"][0]["pads"].values():
+            pad["point_m"][2] = 0.
+        for result in solve(self.job)["positions"][0]["harmonic"]:
+            w = 2*np.pi*result["frequency_Hz"]
+            z = 30000 + 1j*w*250
+            pitch = 1e-6*(1-1j)*z/(z-20*w*w)
+            heave = 2e-6*(1+1j)*z/(4*z-120*w*w)
+            for part in ("real", "imag"):
+                obs = result[part]
+                self.assertAlmostEqual(obs["sight_rotation_rad"][1], getattr(pitch, part), places=16)
+                self.assertAlmostEqual(obs["pose_m_rad"][0][2], getattr(heave, part), places=16)
+            self.assertAlmostEqual(result["imbalance_W"], 0, places=16)
+
+    def test_stack_with_force(self):
+        stack = examples.load("stage_stack")
+        stack["harmonic"] = [dict(frequency_Hz=330, floor_m={str(i): [[0]*3]*2 for i in range(4)},
+                                  forces=[dict(stage="Y", point_m=[.04, 0, .06],
+                                               force_N=[[0, 0, 1], [1, 0, 0]])])]
+        for row in solve(stack)["positions"]:
+            h = row["harmonic"][0]
+            self.assertGreater(h["loss_W"], 0)
+            self.assertAlmostEqual(h["input_W"], h["loss_W"], places=14)
+            self.assertAlmostEqual(h["loss_W"], sum(p["loss_W"] for pads in h["pads"].values()
+                                                     for p in pads.values()))
+
+    def test_missing_floor(self):
+        del self.job["harmonic"][0]["floor_m"]["SW"]
+        with self.assertRaisesRegex(ValueError, "floor_m"):
+            solve(self.job)
+
+    def test_undamped_resonance(self):
+        for pad in self.job["stages"][0]["pads"].values():
+            del pad["damping_Ns_m"]
+        self.job["harmonic"][0]["frequency_Hz"] = np.sqrt(120000/120)/(2*np.pi)
+        with self.assertRaisesRegex(ValueError, "resonance"):
+            solve(self.job)

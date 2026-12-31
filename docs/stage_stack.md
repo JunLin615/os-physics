@@ -56,3 +56,31 @@ pose_m_rad 依次给出各级质心相对未加载位置的绝对平移和旋转
 计算，不含绕该轴的滚转。natural_Hz 列出全部无阻尼固有频率。合成例零位和
 横移 ±25 mm 时末端 z 位移为 −2.348 和 −2.483 µm。正行程时上级总载荷
 10 N 产生 −0.25 Nm 力矩，除以下级四垫转动刚度得 −5.425 µrad，未用实测。
+
+## Optical table vibration / 光学平台振动
+
+```sh
+os-physics --run-example optical_table --fields positions/0/harmonic/1/real/sight_rotation_rad
+```
+
+Add harmonic drives to any stack. Each positive frequency requires floor_m
+at every first-stage pad and accepts optional forces. Each force names a
+stage, point_m at home and force_N. Both floor displacement and force are
+peak phasors [real xyz, imaginary xyz] using exp(+iωt). damping_Ns_m gives
+three parallel dashpot coefficients per pad (default zero). Absolute
+incremental responses exclude static sag. The dense solve uses K + iωC − ω²M
+and includes imposed motion through both stiffness and damping. Pad forces
+act on the child. input_W includes floor work and applied forces. Compare
+with mean loss_W summed over all dampers. No thermal feedback is implied.
+At 5 Hz the example drives the east isolators a quarter cycle ahead of the
+west. Predicted sight rotation about y is (1.252 − 2.988i) µrad and total
+dissipation 4.040 µW. These are synthetic predictions.
+
+任意叠装可加入 harmonic 列表。每个正频率需给全首级各垫的地面位移 floor_m，
+可通过 forces 加载，逐项指定 stage、零位 point_m 和 force_N。位移与力采用
+峰值相量 [实部三分量, 虚部三分量]，时间因子 exp(+iωt)。各垫 damping_Ns_m
+为三轴并联黏性阻尼，缺省为零。输出是绝对振动增量，不含静态下垂。
+稠密方程 K + iωC − ω²M 同时计入地面激励的弹簧和阻尼项。各垫力作用于本级。
+输入平均功率含地面及外力做功，可与全部阻尼平均耗功比较，无热回馈。
+合成例 5 Hz 下东侧支点超前西侧四分之一周期，绕 y 轴视轴偏转
+(1.252 − 2.988i) µrad，总耗功 4.040 µW。

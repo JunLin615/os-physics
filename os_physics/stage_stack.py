@@ -31,7 +31,58 @@ def _point(centres, i, point):
     return J
 
 
-def _position(stages, travel, gravity, probes, sight):
+def _phasor(value, label):
+    real, imag = _numbers(value, (2, 3), label)
+    return real + 1j*imag
+
+
+def _harmonic(drive, M, K, C, pads, readings, names, centres, offsets):
+    _spec(drive, {"frequency_Hz", "floor_m"}, {"forces"}, "harmonic drive")
+    f = float(_numbers(drive["frequency_Hz"], (), "frequency_Hz"))
+    if f <= 0:
+        raise ValueError("harmonic frequency_Hz must be positive")
+    w = 2*np.pi*f
+    floor = drive["floor_m"]
+    if not isinstance(floor, dict) or set(floor) != {key for i, key, *_ in pads if i == 0}:
+        raise ValueError("floor_m must cover every first-stage pad exactly")
+    base = {key: _phasor(v, "floor_m") for key, v in floor.items()}
+    loads = np.zeros(len(M), complex)
+    for load in drive.get("forces", []):
+        _spec(load, {"stage", "point_m", "force_N"}, set(), "harmonic force")
+        if load["stage"] not in names:
+            raise ValueError("unknown harmonic force stage")
+        i = names.index(load["stage"])
+        point = _numbers(load["point_m"], (3,), "point_m") + offsets[i+1]
+        loads += _point(centres, i, point).T @ _phasor(load["force_N"], "force_N")
+    rhs = loads.copy()
+    for i, key, p, J, k, c in pads:
+        if i == 0:
+            rhs += J.T @ ((k+1j*w*c)*base[key])
+    dynamic = K - w*w*M + 1j*w*C
+    # Scale rotations by static stiffness before testing for singular modes.
+    scale = np.sqrt(K.diagonal())
+    if np.linalg.matrix_rank(dynamic/scale[:, None]/scale, tol=1e-13) < len(K):
+        raise ValueError("singular harmonic response, check undamped resonance")
+    u = np.linalg.solve(dynamic, rhs)
+    source = .5*np.vdot(loads, 1j*w*u).real
+    loss = 0.
+    output = {name: {} for name in names}
+    for i, key, p, J, k, c in pads:
+        d = J @ u
+        if i == 0:
+            d -= base[key]
+        force = -(k+1j*w*c)*d
+        power = .5*w*w*(c @ abs(d)**2)
+        output[names[i]][key] = dict(force_real_N=force.real.tolist(), force_imag_N=force.imag.tolist(),
+                                     loss_W=float(power))
+        loss += power
+        if i == 0:
+            source += .5*np.vdot(force, 1j*w*base[key]).real
+    return dict(frequency_Hz=f, real=readings(u.real), imag=readings(u.imag), pads=output,
+                input_W=float(source), loss_W=float(loss), imbalance_W=float(source-loss))
+
+
+def _position(stages, travel, gravity, probes, sight, harmonic):
     n = len(stages)
     travel = _numbers(travel, (n,), "travel_m")
     offsets = [np.zeros(3)]
@@ -127,15 +178,17 @@ def _position(stages, travel, gravity, probes, sight):
                 points_m={key: p.tolist() for key, p in points.items()},
                 static=dict(**readings(u), pads=reactions,
                             residual_N_Nm=(K @ u - F).reshape(n, 6).tolist()),
-                natural_Hz=(np.sqrt(frequencies)/(2*np.pi)).tolist())
+                natural_Hz=(np.sqrt(frequencies)/(2*np.pi)).tolist(),
+                harmonic=[_harmonic(d, M, K, C, pads, readings, names, centres, offsets)
+                          for d in harmonic])
 
 
-def solve(*, frame, stages, travel_m, gravity_m_s2, probes, sight=None):
+def solve(*, frame, stages, travel_m, gravity_m_s2, probes, sight=None, harmonic=()):
     """Compare settled positions, ordered from the grounded guide to the payload."""
     if not isinstance(stages, list) or not stages or not isinstance(probes, dict):
         raise ValueError("provide ordered stages and named probes")
     if not isinstance(travel_m, list) or not travel_m:
         raise ValueError("travel_m needs one or more rows")
     gravity = _numbers(gravity_m_s2, (3,), "gravity_m_s2")
-    rows = [_position(stages, row, gravity, probes, sight) for row in travel_m]
+    rows = [_position(stages, row, gravity, probes, sight, harmonic) for row in travel_m]
     return dict(frame=_name(frame), order=[stage["name"] for stage in stages], positions=rows)
