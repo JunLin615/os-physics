@@ -4267,3 +4267,45 @@ passes return bounds even when identical. Only use trusted local jobs.
 漂移完全一致。后验按行读入，驻留相邻结点与各抽样的累计量，跨零时长
 跳变和未知段保界。文件须预先按共同基准生成，热输入、观察窗与原档案
 生成仍可能驻内存。非异机验证。保留 #2806、#94 和 #78。
+
+### Search registered optical faces / 自动寻面与偏振分支
+
+With the four optional engines on the paths used for heated_pupil, run
+
+~~~sh
+python benchmarks/facet_paths.py > paths.json
+python -m os_physics.facet_paths paths.json > tree.json
+~~~
+
+facet_paths.solve searches all selected cold skins at every visit. Each
+station shares the drum input plus a passive 4 by 2 jones matrix of
+[real,imaginary] pairs. It maps incident s,p to reflected s,p followed by
+transmitted s,p. Use s along direction cross outward normal, falling back
+to direction cross the least-aligned Cartesian axis at normal incidence.
+Use p along direction cross s. Supply transverse complex Cartesian
+field_sqrt_W and origin_m in the assembly frame. Phase advances by
++2π distance/wavelength. Thin vacuum sheets use the same matrix from
+either side and straight transmission. Each leaf reports the field at
+its last origin. Choose clearance_m below any resolved separation.
+At a seam Render picks one facet. Only selected faces participate.
+
+The synthetic 200 µW source at four hits gives 71.036768 µW absorbed,
+20.5 µW escaped and 108.463232 µW truncated. Inspect balance_W and each
+solution's mapping_error_W. Independent point loads can give singular
+local temperatures. Use distributed rays and refine. No interference
+between rays, bulk refraction or shape feedback in this geometric model.
+
+For finite pupil_train stations compare screen.visible_mean_P2_K over the
+lit child faces with the original temperature_K. With coherent_cells and
+retain_modes true, cell_modes stores both polarizations in the original
+field units. For each pixel the xy array contains complex pairs. Mode zero
+is the full-cell mean. Apply pupil_heat.change_basis(complex_xy,weights)
+to recover all area-square-root weighted samples in facets order plus a
+dark complement. Each facet entry gives its triangle and barycentric
+coordinates. Only mode zero propagates in the standard gap solver.
+
+自动追迹只选已配准的冷态曲面，双向薄片，功率归一，分支截断单列。
+各次吸热以材料点重心坐标累计到同一实体，点载荷峰温无网格收敛保证。
+有限斑另用细网二次温场积分。双圆柱三次相干反射首像元 301.910914 K，
+原插值 301.478666 K。离散模式变换保范数且可逆，间隙仍仅传常数模，
+末阵列 22.0302266 µW。仅合成。保留 #2752 和 #2619。
