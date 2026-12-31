@@ -85,13 +85,15 @@ SITES,WEIGHTS = map(np.asarray, zip(*_rule()))
 FIT = np.linalg.solve(SITES.T @ (WEIGHTS[:,None]*SITES), SITES.T*WEIGHTS)
 
 
-def quadrature(tri,normal,skins,options,panels=None,replay=False):
+def quadrature(tri,normal,skins,options,panels=None,replay=False,cut=None):
     total = 0.
     for parent,start in enumerate(panels if panels is not None else [np.eye(3)]):
         start = np.asarray(start)
         # Subdivide in parent coordinates so even slender panels can evaluate
         # their affine history without inverting the small child triangle.
         regions = [np.eye(3)] if replay else _regions(start @ tri,normal,skins,options,np.eye(3))
+        if cut is not None:
+            regions = (piece for poly in regions for piece in cut(parent,start,poly))
         for poly in regions:
             for i in range(1,len(poly)-1):
                 local = poly[[0,i,i+1]]
