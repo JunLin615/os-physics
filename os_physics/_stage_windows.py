@@ -4,6 +4,7 @@ from collections import deque
 import numpy as np
 
 from ._pulse_closure import normals
+from ._pulse_area import _shared, TRIANGLE_RULE
 
 
 def _classify(path, reference):
@@ -62,12 +63,27 @@ def partition(path, reference, resolution, budget):
     return spans
 
 
+def _effective(x, patches, directions, law, front):
+    """Witness the same clipped, loaded partners as the actual search."""
+    states = set()
+    for i,j,k,n,_,L,R,count in _shared(x,patches,directions,law,front):
+        patch = patches[i]
+        left, right = x[patch["faces"][j]], x[patch["other"][k]]
+        gap = TRIANGLE_RULE @ (L @ left-R @ right) @ n
+        for loaded in gap < law[4,i]/law[0,i]-law[3,i]:
+            states.add((i,j,k,count,bool(loaded)))
+    return states
+
+
 def audit(mount, steps, event_s, budget):
     """Return pair intervals and the first hidden opposite-state witness."""
     patches = mount["preload"]["patches"]
     directions = normals(mount["structure"],patches)
     ref = np.asarray(mount["structure"]["nodes_m"])+mount["preload"]["displacement_m"]
-    state = mount["restart"]["state"] if "restart" in mount else mount.get("initial") or {}
+    state = mount["restart"]["state"] if mount.get("restart") is not None else mount.get("initial") or {}
+    law = np.array([[p["kn_Pa_m"],0.,0.,p.get("gap_m",0.),p.get("preload_Pa",0.)]
+                    for p in patches]).T
+    front = mount["stops"].get("layers") == "front"
     start = ref+state.get("relative_m",0.)
     t = state.get("time_s",0.)
     cut = None
@@ -77,10 +93,12 @@ def audit(mount, steps, event_s, budget):
         end = ref+step["relative_m"]
         control = end-.5*dt*np.asarray(step["velocity_m_s"])
         path = np.array([start+step["projection_m"],control,end])
-        def pairs(face):
+        def partners(face):
             g = step[face]["geometry"]
-            return set(zip(g["patch"],g["source"],g["target"]))
-        before, after = pairs("entry_stops"), pairs("stops")
+            return set(zip(g["patch"],g["source"],g["target"],g["multiplicity"],
+                           [p>0 for p in step[face]["pressure_Pa"]]))
+        before, after = partners("entry_stops"), partners("stops")
+        probes = set(np.linspace(0.,1.,min(16,budget)+1).tolist()[1:-1])
         for i, patch in enumerate(patches):
             for j, left in enumerate(patch["faces"]):
                 for k, right in enumerate(patch["other"]):
@@ -89,11 +107,20 @@ def audit(mount, steps, event_s, budget):
                     for lo,hi,status in spans:
                         report.append(dict(pair=list(key), start_s=t+dt*lo,
                                            end_s=t+dt*hi, status=status))
-                        if (status != "unknown" and dt*(hi-lo) > event_s
-                                and (key in before) == (key in after)
-                                and (status == "overlap") != (key in before)):
-                            witness = t+dt*(lo+hi)/2
-                            if cut is None or witness < cut:
-                                cut = witness
+                        if status != "unknown" and dt*(hi-lo) > event_s:
+                            probes.add((lo+hi)/2)
+        # Pure projected overlap can persist behind a closer layer.
+        # Require an actual change of selected, loaded partner state.
+        for u in sorted(probes):
+            if min(u,1-u)*dt <= event_s:
+                continue
+            point = (1-u)**2*path[0]+2*u*(1-u)*control+u*u*end
+            current = _effective(point,patches,directions,law,front)
+            hidden = (current-before-after) | ((before & after)-current)
+            if hidden:
+                witness = t+dt*u
+                if cut is None or witness < cut:
+                    cut = witness
+                break
         t, start = step["time_s"], end
     return report, cut
