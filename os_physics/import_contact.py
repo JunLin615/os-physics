@@ -4,7 +4,8 @@ import numpy as np
 from . import gmsh, solve as model
 
 
-def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None):
+def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None,
+          beams=None):
     """Build a replayable staged contact case from named boundary groups."""
     if not isinstance(bodies, dict) or len(bodies) < 2 or not materials or not pairs:
         raise ValueError("provide bodies, named materials and contact pairs")
@@ -93,6 +94,12 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
         case["steps"] = [_step(xyz, restraints, surfaces, **stage) for stage in stages]
     case["metadata"].update(pairs=[dict(a=p["a"], b=p["b"]) for p in pairs],
                             fixed_axes={name:b["fixed_axes"] for name,b in bodies.items()})
+    if beams is not None:
+        if (thermal is None or not isinstance(beams, dict) or not beams
+                or any(not isinstance(k, str) or not k.strip() or "/" in k for k in beams)):
+            raise ValueError("use named beams with thermal inputs")
+        case["metadata"]["beams"] = {
+            name: _beam(case, surfaces, **job) for name, job in beams.items()}
     result = model(case)
     support_dofs = {name: sorted({i for (part, _), ids in restraints.items()
                                   if part == name for i in ids}) for name in bodies}
@@ -171,3 +178,51 @@ def _vector(values):
                                 for v in values)):
         raise ValueError("give finite xyz components")
     return values
+
+
+def _beam(case, surfaces, *, face, calculations, schedule, placement=None,
+          tolerance_m=1e-9, tolerance_W=1e-10):
+    """Add a checked point distribution to the existing per-stage heat loads."""
+    from .photonics import _checked_beam
+    from .transfer import solve, transform
+
+    steps = case["steps"]
+    if (not isinstance(calculations, dict) or not calculations
+            or any(not isinstance(k, str) or not k.strip() for k in calculations)
+            or not isinstance(schedule, list) or len(schedule) != len(steps)
+            or any(k is not None and k not in calculations for k in schedule)):
+        raise ValueError("schedule needs one calculation name or null per contact stage")
+    if tuple(face) not in surfaces:
+        raise ValueError("select a named beam receiver face")
+    structure = case["structure"]
+    frame = structure["frame"]
+    maps = {}
+    for key, calc in calculations.items():
+        heat, audit = _checked_beam(calc, tolerance_W, tolerance_m)
+        source = heat.get("source", key)
+        points = heat["points_m"]
+        if placement is not None:
+            if heat["frame"] != placement["frame"] or placement["target_frame"] != frame:
+                raise ValueError("check beam placement frames")
+            points = transform(**placement, source=source, points_m=points)["points_m"]
+        elif heat["frame"] != frame:
+            raise ValueError("register the beam in the contact frame first")
+        mapping = solve(operation="power", frame=frame, source=source, points_m=points,
+                        power_W=heat["power_W"], total_W=heat["total_W"], mesh_frame=frame,
+                        nodes_m=structure["nodes_m"], triangles=surfaces[tuple(face)],
+                        tolerance_m=tolerance_m)
+        if mapping["uncovered_indices"] or abs(mapping["mapped_W"]-heat["total_W"]) > tolerance_W:
+            raise ValueError(f"check beam {key} coverage at indices {mapping['uncovered_indices']}")
+        maps[key] = dict(mapping=mapping, optical=audit, points_m=points, power_W=heat["power_W"])
+    power = []
+    for step, key in zip(steps, schedule):
+        if key is None:
+            power.append(0.)
+            continue
+        mapping = maps[key]["mapping"]
+        power.append(mapping["mapped_W"])
+        step["extra_power_W"] = (np.asarray(mapping["nodal_power_W"])+step.get("extra_power_W", 0.)).tolist()
+    report = dict(face=face, placement=placement, calculations=maps, schedule=schedule, absorbed_W=power)
+    if "times_s" in case["thermal"]:
+        report["absorbed_J"] = (np.diff(case["thermal"]["times_s"])*power).tolist()
+    return report

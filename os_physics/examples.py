@@ -42,6 +42,7 @@ def _entries():
     yield "workflow/assembly", studies/"assembly_workflow.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
+    yield "workflow/contact_scan", studies/"contact_scan.json", "workflow", None
     yield "workflow/contact_monitor", studies/"contact_detector.json", "workflow", None
     yield "workflow/scan_monitor", studies/"scan_detector.json", "workflow", None
     yield "workflow/vibration_monitor", studies/"dynamic_detector.json", "workflow", None
@@ -66,6 +67,16 @@ def _lookup(name):
     for key, path, mode, analysis in _entries():
         if key == name:
             data = loads(path.read_text(encoding="utf8"))
+            if key == "workflow/contact_scan":
+                job = load("workflow/contact_monitor")
+                assembly = job["inputs"]["assembly"]
+                assembly["frame"] = job["steps"][1]["case"]["frame"] = data["placement"]["target_frame"]
+                data["calculations"] = load("analysis/beam_series")["calculations"]
+                assembly["beams"] = dict(scan=data)
+                for stage in assembly["stages"]:
+                    stage.pop("heaters")
+                job["source"] = "Synthetic beam on two clamped pads"
+                data = job
             if key == "workflow/contact_monitor":
                 assembly = load("analysis/tie_pulse")
                 assembly["materials"]["pad"]["alpha_per_K"] = 2e-5

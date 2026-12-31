@@ -6,7 +6,8 @@ from os_physics import examples, workflow
 
 flow = examples.load("workflow/scan")
 job = flow["inputs"]["grid"]
-beam = json.load(open("studies/beam.json"))
+with open("studies/beam.json", encoding="utf8") as stream:
+    beam = json.load(stream)
 for key in ("right", "left"):
     if key == "left":
         beam["rays"][0]["point_m"], beam["rays"][1]["point_m"] = (
@@ -44,3 +45,22 @@ for dt, (a, b), row in zip(
 np.testing.assert_allclose(
     u, -0.01 * 8e-6 * T.sum() / 4 * (1 + 0.25) / (3 * (1 - 0.25)), rtol=1e-10
 )
+
+# Same optical calculations on tagged clamped pads, 1 s then 2 s then dark.
+contact = examples.load("workflow/contact_scan")
+contact["inputs"]["assembly"]["beams"]["scan"]["calculations"] = job["calculations"]
+steps = workflow.solve(**contact)["steps"]
+mount = steps["mount"]["fields"]
+nodes = np.asarray(mount["case"]["structure"]["nodes_m"])
+for i, (dt, watts) in enumerate([(1, p), (2, p[::-1]), (7, [0, 0])]):
+    q = mount["case"]["steps"][i].get("extra_power_W", np.zeros(len(nodes)))
+    np.testing.assert_allclose(
+        np.array(q) @ nodes,
+        np.array(watts) @ [[0, .003, .007], [0, .004, .007]], atol=1e-16)
+    state = mount["result"]["history"][i]
+    tie = state["structure"]["ties"][0]
+    np.testing.assert_allclose(state["stored_J"], dt * sum(watts), atol=1e-12)
+    tension = 1e7 * (5.5e-6 + tie["separation_change_m"] - tie["expansion_m"])
+    np.testing.assert_allclose(tie["tension_N"], tension, atol=1e-10)
+    print("contact", state["time_s"], state["stored_J"], tension,
+          steps["detector"]["fields"]["samples"][i]["reading_rad"])
