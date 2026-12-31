@@ -127,7 +127,7 @@ class Phases:
         advected = fsum(float(c)*(b-a) for c,a,b in zip(
             self.capacity, self.initial, budget["initial_K"]))
         residual = (advected+state["liquid_change_J"]+fsum(changes)
-                    +fsum(separated)-fsum(work))
+                    +fsum(separated)-fsum(work)-state.get("wall_to_liquid_J", 0.))
         budget["phases"] = dict(initial_K=self.initial, transport_liquid_change_J=advected,
                                 gas_change_J=fsum(changes), pressure_work_J=fsum(work),
                                 separated_J=fsum(separated), transport_error_J=residual)

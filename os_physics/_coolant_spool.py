@@ -207,6 +207,10 @@ class Carrier:
                              spool_drive_N_s=increments[9].tolist(),
                              spool_error_N_s=(self.mass*(self.u-initial_speed)+support-increments[9]).tolist(),
                              hits=hits, position_m=self.x.tolist(), speed_m_s=self.u.tolist())
+                # Pressure drives the entire integrated trajectory. Apply the
+                # thermal pressure correction only once that trajectory ends.
+                if tanks.walls:
+                    audit["wall_step_s"] = duration if right == duration else 0.
                 yield dt, (q, audit, [dict(flow_m3_s=v, pump_loss_W=w/dt)
                                       for v, w in zip(mean, increments[5])])
                 initial_speed = self.u.copy()
