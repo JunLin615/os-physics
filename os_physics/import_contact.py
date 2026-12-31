@@ -4,7 +4,7 @@ import numpy as np
 from . import gmsh, solve as model
 
 
-def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=()):
+def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None):
     """Build a replayable staged contact case from named boundary groups."""
     if not isinstance(bodies, dict) or len(bodies) < 2 or not materials or not pairs:
         raise ValueError("provide bodies, named materials and contact pairs")
@@ -113,7 +113,11 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=()):
                 support[name].update(foundation_force_N=f.sum(axis=0).tolist(),
                                      foundation_moment_Nm=np.cross(xyz[section], f).sum(axis=0).tolist())
         reactions.append(support)
-    return dict(case=case, result=result, reactions=reactions)
+    output = dict(case=case, result=result, reactions=reactions)
+    if observations is not None:
+        from ._tag_pose import observe
+        output["observations"] = observe(xyz, surfaces, result, observations)
+    return output
 
 
 def _step(xyz, restraints, surfaces, moves=(), loads=(), shortening_m=None, heaters=()):

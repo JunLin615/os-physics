@@ -152,5 +152,17 @@
       "alpha_per_K": 1e-05,
       "conductance_W_K": 0.02
     }
-  ]
+  ],
+  "observations": {
+    "optic": {
+      "face": [
+        "hot",
+        "joint"
+      ],
+      "datum": [
+        "cold",
+        "mount"
+      ]
+    }
+  }
 }
