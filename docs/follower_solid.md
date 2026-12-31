@@ -274,3 +274,40 @@ slip_work_J and each body's friction_J.
 投影与摩擦限。参考面携带、丢弃与新受压面积单列，另核变形后漏搜面积、
 各伴体受压面积、剪力和力矩。平均可能损失弹性能和改变力矩。换网不增
 滑功和摩擦热，后续逐步核对滑功与各体分热。仍需固定材料域。
+
+### Archive accepted travel steps / 随动子步存档
+
+```python
+import json
+from os_physics import examples, segment_store
+job = examples.load("analysis/follower_slip")
+for b in job["bodies"].values():
+    b["fixed_axes"] = {"z-":[0,1,2], "z+":[0,1,2]}
+first, *_, last = job["steps"]
+job["steps"] = [first,dict(last,scans=3,event_s=.02),last]
+with open("travel.json","x") as out:
+    json.dump(job,out)
+segment_store.create("travel.db",job,analysis="follower_stream",source="synthetic",revision="demo")
+print(segment_store.advance("travel.db",revision="demo",budget=2))
+```
+
+```sh
+python -m os_physics.segment_store sample travel.db 1 --field command
+python -m os_physics.segment_store resume travel.db --revision demo
+python -m os_physics.segment_store replay travel.db --revision demo
+```
+
+Use a new file per run. Alternatively start from travel.json with
+--analysis follower_stream. This implies track_motion=True and excludes
+release. Budget, summaries and indices count accepted steps. Read
+history/0 in each result. command.cursor retains the original time and
+poses, scan number, pending endpoints and trial count until command end.
+A failed trial leaves prior steps readable. A trial limit remains binding
+on resume. Only the current solve, stack and a few records need memory.
+Check processed_commands against commands even after exact prefix replay.
+
+本例三条指令，44 个接受步，第二条试算 81 次。用新库，自动跟踪位姿，
+不联用卸载。预算和索引按接受步计。每步保留原始插值时刻与位姿、
+扫描号、待算终点栈与已用试算次数，到指令末游标置空。试算超限续算
+仍生效，已存前缀可读。仅当前求解、栈与少量记录常驻内存。严格回放
+只核已存前缀，须另查已完成指令数。采样偏差仍见 #2664。
