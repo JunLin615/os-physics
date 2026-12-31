@@ -63,3 +63,57 @@ class Reentry(unittest.TestCase):
         self.assertGreater(len(visit["path"]["segments"]), 1)
         self.assertEqual(visit["upstream"][0]["status"], "transmitted")
         self.assertGreater(visit["upstream"][0]["optical_path_m"], visit["optical_path_m"])
+
+    def test_finite_cavity(self):
+        case = plate()
+        case["refraction"].update(mirror_bounces=3, max_visits=39)
+        ref = solve(case)["refraction"]
+        visits = ref["displaced"][0]["reentries"]
+        self.assertEqual(len(visits), 3+9+27)
+        self.assertEqual(visits[-1]["orders"], [2,2,2])
+        self.assertAlmostEqual(visits[3]["upstream"][0]["optical_path_m"], .037)
+        self.assertEqual(visits[0]["downstream"][0]["mirror_action"], "reflected")
+        self.assertEqual(visits[-1]["downstream"][0]["mirror_action"], "truncated")
+        kwargs = dict(power_W=1., jones_xyz=[[1,0],[0,0],[0,0]])
+        # Integer round-trip cycles in glass and air, -1 per mirror bounce.
+        r = -.2+.96*.2*(1+.04)
+        t = .96*(1+.04+.04**2)
+        for prompt in (False, True):
+            out = instrument.lens_reentries(ref, 0, **kwargs, include_returns=prompt)
+            self.assertEqual(len(out["reentry_indices"]), 117+3*prompt)
+            self.assertEqual(out["reentry_indices"][-1], [2,2,2,2])
+            self.assertAlmostEqual(out["incident_W"], (r*prompt+t*t*(-1+r-r*r))**2, places=13)
+        case["refraction"]["max_visits"] = 38
+        with self.assertRaisesRegex(ValueError, "max_visits"):
+            solve(case)
+
+    def test_finite_aperture(self):
+        case = plate()
+        case["refraction"].update(mirror_bounces=3, mirror_radius_m=.0035, directions=[[.1,0.,1.]])
+        data = solve(case)["refraction"]["displaced"][0]
+        self.assertEqual(len(data["reentries"]), 1)
+        self.assertEqual(data["transmissions"][0]["mirror_action"], "reflected")
+        self.assertEqual(data["transmissions"][1]["mirror_action"], "escaped")
+        self.assertEqual(data["reentries"][0]["downstream"][0]["mirror_action"], "escaped")
+
+    def test_mirror_options(self):
+        for opt in (dict(max_visits=True), dict(mirror_bounces=0), dict(mirror_radius_m=-1.),
+                    dict(external_mirror=False, mirror_bounces=2)):
+            case = plate()
+            case["refraction"].update(opt)
+            with self.assertRaisesRegex(ValueError, "external_mirror"):
+                solve(case)
+
+    def test_dispersed_cavity(self):
+        case = plate()
+        row = dict(wavelength_m=.01/20000.5, index=1.5, ambient_index=1.,
+                   dn_per_K=0., coefficient_per_Pa=0.)
+        case["refraction"].update(mirror_bounces=2, dispersion=[row])
+        ref = solve(case)["refraction"]["spectrum"][0]
+        out = instrument.lens_reentries(ref, 0, power_W=1., jones_xyz=[[1,0],[0,0],[0,0]],
+                                        include_returns=True)
+        # Glass round trip = 30000.75 cycles. Air half-cycle cancels mirror sign.
+        z = -1j
+        r = -.2+.96*.2*z*(1+.04*z)
+        t = .96*(1+.04*z+.04**2*z**2)
+        self.assertAlmostEqual(out["incident_W"], abs(r+t*t*z*(1+r))**2, places=8)

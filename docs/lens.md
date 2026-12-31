@@ -451,6 +451,8 @@ test_coherent_plate 用折射率 1.5 的无载平板，五阶回程与有限几�
 
 ### External mirror / 透射后的外部返回
 
+For further bounces and finite apertures see [Finite mirror returns / 有限次外部反射](lens_cavity.md).
+
 Add `external_mirror=True` to refraction with both planes. The
 transmission plane must lie beyond all solids. Each transmitted order
 reflects once at this infinite ideal conductor. Its direction changes

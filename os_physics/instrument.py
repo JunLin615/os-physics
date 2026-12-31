@@ -757,12 +757,15 @@ def lens_transmissions(refraction, ray, *, jones_xyz, power_W, spatial_modes=Non
     return _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, True)
 
 
-def lens_reentries(refraction, ray, *, jones_xyz, power_W, spatial_modes=None):
-    """Combine upstream arrivals after exactly one downstream mirror bounce."""
-    return _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, True, external=True)
+def lens_reentries(refraction, ray, *, jones_xyz, power_W, spatial_modes=None, include_returns=False):
+    """Combine all mirror generations, optionally including the lens-only returns."""
+    if type(include_returns) is not bool:
+        raise ValueError("include_returns must be boolean")
+    return _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, True,
+                       external=True, include_returns=include_returns)
 
 
-def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream, external=False):
+def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream, external=False, include_returns=False):
     from ._instrument_jones import initial
 
     if (type(ray) is not int or not 0 <= ray < len(refraction["displaced"])
@@ -780,13 +783,18 @@ def _lens_plane(refraction, ray, jones_xyz, power_W, spatial_modes, downstream, 
             raise ValueError("enable external_mirror")
         pairs = []
         records = []
+        if include_returns:
+            for k, record in enumerate(data.get("returns", [])):
+                if record["status"] == "returned":
+                    pairs.append([k])
+                    records.append(dict(record, status="transmitted"))
         for visit in data["reentries"]:
             if (visit["status"] in ("edge_front", "edge_back", "unresolved")
                     or any(r["status"] in ("edge_return", "unresolved")
                            for r in visit["upstream"]+visit["downstream"])):
                 raise ValueError("unresolved external return")
             for k, record in enumerate(visit["upstream"]):
-                pairs.append([visit["transmission_index"], k])
+                pairs.append(visit.get("orders", [visit["transmission_index"]])+[k])
                 records.append(record)
     ids = [i for i,r in enumerate(records) if r["status"] == status]
     if not ids:
