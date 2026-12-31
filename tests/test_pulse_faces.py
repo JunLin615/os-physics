@@ -114,3 +114,69 @@ class SurfacePulse(unittest.TestCase):
         for field in ("relative_real_m", "modal_real_m"):
             np.testing.assert_allclose(dense["harmonic"][field], sparse["harmonic"][field],
                                        rtol=1e-9, atol=1e-20)
+
+    def test_axial_support_and_rebalance(self):
+        job = blocks(2, 36.)
+        # Bearing centres differ by (1,0,2)/3, each node carries one third.
+        b = 2/(3*np.sqrt(5))
+        tie = dict(a=[[4,6,7]], b=[[1,2,3]], stiffness_N_m=float(500/b**2))
+        job["preload"].update(ties=[tie], shortening_m=[0.])
+        stop = dict(nodes=[1], axis=[0,0,1], gap_m=.01, stiffness_N_m=500.)
+        drive = dict(frequency_Hz=1., loads_N=blocks(2, 1.)["segments"][0]["loads_N"])
+        job.update(stops=dict(preload_faces=True, search=True, supports=[stop]),
+                   sparse_modes=1, equilibrium=True, harmonic=drive)
+        row = solid_pulse.solve(**job)["steps"][0]
+        self.assertEqual(row["stops"]["changed"], [1,3,4])
+        self.assertLess(abs(row["mechanical_residual_J"]), 1e-13)
+        settled = row["equilibrium"]
+        # 36 = 20 unloaded preload + 500 x + 500 x + 500 (x-.01).
+        self.assertAlmostEqual(settled["relative_m"][1][2], .014)
+        axial = settled["stops"]["axial"]
+        self.assertAlmostEqual(axial["tension_N"][0]*b, 7.)
+        self.assertAlmostEqual(axial["supports"]["force_N"][0], 2.)
+        for sample, k in [(row,2500.), (settled,1500.)]:
+            self.assertAlmostEqual(sample["frequency_Hz"][0], np.sqrt(k)/(2*np.pi))
+            self.assertAlmostEqual(sample["harmonic"]["relative_real_m"][1][2],
+                                   1/(k-(2*np.pi)**2))
+        hold = solid_pulse.solve(**job, restart=settled["restart"])["steps"][0]
+        self.assertAlmostEqual(hold["relative_m"][1][2], .014)
+        self.assertAlmostEqual(hold["velocity_m_s"][1][2], 0.)
+        job["segments"][0]["loads_N"][1][2] = -36.
+        reverse = solid_pulse.solve(**job, restart=settled["restart"])["steps"][0]
+        self.assertEqual(reverse["stops"]["axial"]["tension_N"], [0.])
+
+    def test_thermal_slack(self):
+        job = blocks(2, 0.)
+        tie = dict(a=[[4,6,7]], b=[[1,2,3]], stiffness_N_m=900., alpha_per_K=.002)
+        job["preload"].update(ties=[tie], shortening_m=[.001])
+        job["segments"][0]["power_W"] = [25.]*8  # 1 K in 40 ms
+        job.update(stops=dict(preload_faces=True))
+        row = solid_pulse.solve(**job)["steps"][0]
+        self.assertAlmostEqual(row["entry_stops"]["axial"]["tension_N"][0], .9)
+        self.assertAlmostEqual(row["axial_parameter_J"], -.00045)
+        self.assertEqual(row["stops"]["axial"]["tension_N"], [0.])
+        self.assertLess(abs(row["mechanical_residual_J"]), 1e-13)
+
+    def test_material_projection(self):
+        job = blocks(0, 10.)
+        job.update(stops=dict(preload_faces=True, search=True), equilibrium=True)
+        row = solid_pulse.solve(**job)["steps"][0]
+        self.assertEqual(row["stops"]["target"], [0,None,0])
+        self.assertEqual(row["stops"]["pressure_Pa"][1], 0.)
+        self.assertAlmostEqual(row["remap_J"], -.102)  # #2683
+        self.assertAlmostEqual(row["equilibrium"]["relative_m"][1][0], .01)
+        job["segments"][0]["loads_N"][1][0] = -10.
+        other = solid_pulse.solve(**job)["steps"][0]
+        self.assertEqual(other["stops"]["target"], [0,0,0])
+        self.assertAlmostEqual(other["remap_J"], 0.)
+
+    def test_search_restart(self):
+        stage = import_contact.solve(**examples.load("analysis/mount_heating"))
+        job = solid_pulse.from_mount(stage, 1)
+        load = dict(dt_s=1e-5, loads_N=[[-5.,5.,0.]]*8+[[0.]*3]*8)
+        job.update(stops=dict(preload_faces=True, search=True), equilibrium=True, sparse_modes=3)
+        first = solid_pulse.solve(**job, segments=[load])
+        tail = solid_pulse.solve(**job, segments=[load], restart=json.loads(json.dumps(first["restart"])))
+        full = solid_pulse.solve(**job, segments=[load,load])
+        self.assertEqual(tail["restart"], full["restart"])
+        self.assertLess(abs(tail["steps"][0]["mechanical_residual_J"]), 1e-15)
