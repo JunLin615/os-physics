@@ -70,3 +70,12 @@ separate gas temperature in this network. Retain [the tank mixing miss](https://
 另核冲量、同步撞限、贴壁脱离、双向气体输运及总能量。单步多次过零
 可能漏检，需细化连续积分步长，混合另细化夹套步长。未含完全关断、
 空化、声压直接驱动阀芯和罐网气液异温，保留原混合超差。无实测。
+
+A sustained 1 N actuator_N on the first pipe in both commands gives 16
+impacts before capture at the supplied 1e−5 m/s threshold. Restrict the
+first outgoing step using one quarter of the initial speed divided by the
+opposing acceleration. Zero capture speed can leave an unresolved clock
+as dissipative impacts accumulate. No infinite sequence continuation.
+两段均施加 1 N 时，默认样例阈值下撞限 16 次后贴壁。离壁首步按初速除以
+反向加速度的四分之一限步。捕获速度为零时耗散碰撞可能无限聚集，仍会
+报告时钟未解，不延拓无限碰撞。

@@ -118,3 +118,14 @@ class Spool(unittest.TestCase):
         rows = [r["jacket"]["tanks"]["mean"] for r in coolant_waves.history(**case) if r["jacket"]]
         self.assertEqual([len(m["hits"]) for m in rows if m["hits"]], [2])
         self.assertAlmostEqual(*rows[-1]["position_m"][:2], places=13)
+
+    def test_repeated_bounce(self):
+        case = sample()
+        for cmd in case["commands"]:
+            cmd["streams"][0]["actuator_N"] = 1.
+        rows = [r["jacket"]["tanks"] for r in coolant_waves.history(**case) if r["jacket"]]
+        hits = [hit for t in rows for hit in t["mean"]["hits"]]
+        self.assertGreater(len(hits),10)
+        self.assertEqual(hits[-1]["after_m_s"],0.)
+        self.assertEqual(rows[-1]["mean"]["speed_m_s"][0],0.)
+        self.assertLess(max(abs(t["mean_error_J"]) for t in rows),1e-12)
