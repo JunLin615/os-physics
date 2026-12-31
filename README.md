@@ -2597,3 +2597,31 @@ A new journal is needed to change controls.
 或多点交替可能漏检，见 [#2655](https://github.com/JunLin615/os-physics/issues/2655)。
 The bracket applies to the discrete step. It can miss multiple crossings
 and does not bound the error relative to continuous motion.
+
+### Pause inside a held load / 指令内暂停
+
+```sh
+os-physics --example analysis/event_pulse > held.json
+python -m os_physics.segment_store start pieces.db held.json --analysis event_stream --source synthetic --revision demo --budget 1 > hit.json
+python -m os_physics.segment_store sample pieces.db 0 --field command
+python -m os_physics.segment_store resume pieces.db --revision demo --from-report hit.json
+python -m os_physics.segment_store replay pieces.db --revision demo
+```
+
+Use segment_store.create with analysis="event_stream" and the same input as
+event_pulse. Each accepted step commits separately, including the solid
+restart, zero-based command index, event and cursor for the remaining time.
+A null cursor ends that command. Budget, committed, sample and summary
+indices count accepted steps. Total steps remain unknown until the final
+command ends. Check processed_commands against commands even on successful
+replay. max_substeps still applies per command across restarts. If exhausted,
+retain the partial archive and start another with revised controls.
+Use segment_store.expose as above on either archive with model.readout.
+It traces accepted steps inside commands too. The original event_pulse
+format still loads one whole command at a time. See #2655 for time bias.
+
+同一输入另建 event_stream 库。预算、抽样和汇总按已接受子步计，逐步落盘，
+内存只需当前模型与有限个子步。command.cursor 为空时该指令完成。
+最终步数事先未知，回放成功仍须核对已处理指令数。每条指令跨重启累计
+子步上限，超限保留已有结果，另建新库调整。两种事件库均可指定模型
+读出面重做曝光，按子步端点线性插值，遇投影跳变按原规则拒绝。

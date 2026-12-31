@@ -10,7 +10,7 @@ from . import project
 from .frontier_store import _Clock, _digest, _dump, _open
 from .study import read
 
-_KEYS = {"event_pulse": ("segments", "steps"), "solid_pulse": ("segments", "steps"), "follower_solid": ("steps", "history")}
+_KEYS = {"event_stream": ("segments", "steps"), "event_pulse": ("segments", "steps"), "solid_pulse": ("segments", "steps"), "follower_solid": ("steps", "history")}
 
 
 def create(path, case, *, analysis, source, revision, schedule=None):
@@ -130,26 +130,35 @@ def advance(path, *, revision, budget=None, time_budget_s=None, replay=False,
         expected = spec.pop("plan_sha256")
         chain = _digest(_dump(spec))
         done = db.execute("SELECT coalesce(max(i)+1,0) FROM results").fetchone()[0]
-        if not 0<=done<=total:
+        stream = name=="event_stream"
+        if done<0 or (not stream and done>total):
             raise ValueError("unexpected extra results")
         cumulative = 0.
         totals = {}
         first,last = (0,done) if replay else (done,total)
+        def position(index):
+            if not stream or not index:
+                return index,None
+            prev = _saved(db,key,index-1)["result"]["command"]
+            return prev["index"]+int(prev["cursor"] is None),prev["cursor"]
+
         if checkpoint is None:
             if (db.execute("SELECT count(*) FROM results").fetchone()[0]!=done or
                     db.execute("SELECT count(*) FROM plan").fetchone()[0]!=total):
                 raise ValueError("incomplete schedule or results")
-            cursor = chain
+            command,cursor = position(first)
+            verified = chain
             for i in range(total):
-                _,cursor = _plan(db,i,cursor)
-                if i<done:
-                    row = _saved(db,key,i)
-                    cumulative += row["solve_s"]
-                    if not replay:
-                        chain = cursor
-                        _summary(totals,fields,row["result"],i,row["time_s"])
-            if cursor!=expected:
+                _,verified = _plan(db,i,verified)
+                if i<command:
+                    chain = verified
+            if verified!=expected:
                 raise ValueError("incomplete schedule")
+            for i in range(done):
+                row = _saved(db,key,i)
+                cumulative += row["solve_s"]
+                if not replay:
+                    _summary(totals,fields,row["result"],i,row["time_s"])
             restart,boundary = _boundary(db,key,first)
         else:
             raw = checkpoint["state"]
@@ -158,19 +167,21 @@ def advance(path, *, revision, budget=None, time_budget_s=None, replay=False,
             state = json.loads(_dump(raw))
             first = state["next"]
             if (state["journal"]!=key or state["done"]!=done or state["replay"]!=replay
-                    or not 0<=first<=last or (not replay and first!=done)
+                    or not 0<=first<=(done if stream else last) or (not replay and first!=done)
                     or state["fields"]!=list(fields)):
                 raise ValueError("stale or incompatible checkpoint")
             restart,boundary = _boundary(db,key,first)
             if boundary!=state["boundary"]:
                 raise ValueError("changed checkpoint boundary")
             cumulative,chain,totals = state["solve_s"],state["chain"],state["summary"]
+            command,cursor = position(first)
         advanced = 0
-        for i in range(first,last):
+        while (first+advanced<done if replay else command<total):
+            i = first+advanced
             if advanced==budget or clock.expired():
                 break
-            raw,chain = _plan(db,i,chain)
-            if i+1==total and chain!=expected:
+            raw,next_chain = _plan(db,command,chain)
+            if command+1==total and next_chain!=expected:
                 raise ValueError("schedule checksum mismatch")
             case = dict(spec["base"], **{sequence:[json.loads(raw)]})
             if restart is not None:
@@ -178,7 +189,15 @@ def advance(path, *, revision, budget=None, time_budget_s=None, replay=False,
                 case["restart"] = restart
             tick = perf_counter()
             try:
-                result = project.run(case,name)
+                if stream:
+                    from .event_pulse import advance_piece
+                    held = case.pop(sequence)[0]
+                    piece,event,cursor,count = advance_piece(**case,command=held,cursor=cursor)
+                    result = piece.pop("result")
+                    result["command"] = dict(index=command,cursor=cursor,event=event,
+                                             subdivisions=count,**piece)
+                else:
+                    result = project.run(case,name)
             except (ValueError,RuntimeError,TypeError,KeyError,ArithmeticError,IndexError) as exc:
                 raise ValueError(f"{name} segment {i} pending: {exc}") from exc
             seconds = perf_counter()-tick
@@ -193,17 +212,34 @@ def advance(path, *, revision, budget=None, time_budget_s=None, replay=False,
                 with db:
                     db.execute("INSERT INTO results VALUES(?,?,?)",(i,row,_digest(key+str(i)+row)))
                 cumulative += seconds
+            if cursor is None:
+                chain = next_chain
+                command += 1
             advanced += 1
         end = first+advanced
         committed = done if replay else end
         _,boundary = _boundary(db,key,end)
         state = dict(journal=key,done=committed,next=end,replay=replay,boundary=boundary,
                      chain=chain,solve_s=cumulative,fields=list(fields),summary=totals)
-        return dict(total=total,committed=committed,advanced=advanced,replay=replay,
-                    complete=end==last,verified="full" if checkpoint is None else "local",
+        size = (end if command==total else None) if stream else total
+        return dict(total=size,commands=total,processed_commands=command,committed=committed,advanced=advanced,replay=replay,
+                    complete=(end==done if replay else command==total),verified="full" if checkpoint is None else "local",
                     summary=totals,processed=end,checkpoint=dict(state=state,sha256=_digest(_dump(state))),
                     archived_solve_s=cumulative,elapsed_s=perf_counter()-start,
                     bytes=Path(path).stat().st_size,journal_sha256=key)
+
+
+def _pulses(db,spec,key):
+    count,last = db.execute("SELECT count(*),max(i) FROM results").fetchone()
+    if count and last!=count-1:
+        raise ValueError("missing pulse results")
+    for i in range(count):
+        result = _saved(db,key,i)["result"]
+        if spec["analysis"]=="event_pulse":
+            for piece in result["steps"][0]["pieces"]:
+                yield i,piece["result"]
+        else:
+            yield i,result
 
 
 def expose(path, detector, *, near, far, opaque=None):
@@ -239,11 +275,12 @@ def expose(path, detector, *, near, far, opaque=None):
     with _open(path) as db:
         db.execute("BEGIN")
         spec,key = _header(db)
-        if spec["analysis"]!="solid_pulse" or not spec["base"].get("readout"):
+        base = spec["base"]
+        if spec["analysis"] in ("event_stream","event_pulse"):
+            base = base["model"]
+        if not base.get("readout") or spec["analysis"]=="follower_solid":
             raise ValueError("use a tagged pulse with inertial observations")
-        count = db.execute("SELECT count(*) FROM results").fetchone()[0]
-        for i in range(count):
-            result = _saved(db,key,i)["result"]
+        for i,result in _pulses(db,spec,key):
             if result["invalid_since_s"] is not None:
                 raise ValueError(f"invalid contact branch in segment {i}")
             faces = {k:result["inertial_observations"][label] for k,label in labels.items()}
