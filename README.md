@@ -1417,3 +1417,23 @@ alongside the new fields. Exceptions propagate. Revision is caller supplied.
 缺测与超限可同时记数。可改目标和限值，保留至少一个目标，指标名、路径与
 单位沿用原记录。删指标也删除对应约束和缺测判据。原始分页结果不变。
 用索引和原版本标记单独恢复输入并重算全场，返回原摘要供核对，错误直接报告。
+
+### Run a journal from the installed CLI / 安装版命令行批算
+
+```sh
+os-physics --example analysis/bracket_frontier > bracket.json
+python -m os_physics.frontier_store start bracket.sqlite bracket.json --source synthetic --revision local-1 --budget 2
+python -m os_physics.frontier_store resume bracket.sqlite --revision local-1
+python -m os_physics.frontier_store page bracket.sqlite --start 2 --limit 2
+python -m os_physics.frontier_store screen bracket.sqlite --fields frontier
+python -m os_physics.frontier_store recover bracket.sqlite 3 --revision local-1 --fields fields/summary/peak_final_K
+```
+
+Use new paths. Edit the exported job before start to add meshes and
+ranges. The index above is for the unedited example. Inspect page after
+edits. Pass only a metrics object with screen --metrics FILE. Resume
+uses the archived study and validates the supplied revision. Use trusted
+local files and the same software environment for recovery.
+用新路径。开始前可编辑网格与区间，此处索引仅适用于原例。编辑后先分页查索引。
+重筛可用 --metrics 单给指标对象。续算读取库内输入并核对版本标记，
+使用可信本地文件，保持求解环境一致。
