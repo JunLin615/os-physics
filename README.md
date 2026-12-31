@@ -3660,9 +3660,28 @@ variations, samples report fixed-clock variations.
 合成双惯量连续解按实际限位面求根。首闭时移 −48.03966 µs/N，
 150 µs 实体相对位移变分 106.55795 nm/N。独立核对见
 tests/test_stage_transfer.py 的 reference。保留 #2779 离散差异。
-仅平动、线性分支、连续罚力和孤立横穿，不含冲击或控制队列。
+默认平动、线性分支、连续罚力和孤立横穿。
 每个扫描段同一面多次过零或相切可漏检，须加密 scan_s。
 不从完整台体自动提取降阶矩阵。
+
+For isolated rigid rebounds supply restitution per row in (0,1] in
+place of penalty response (stops_N_m ignored, may be zero). Start
+open. The impulse and kinetic loss are differentiated on the moving
+surface. The outgoing field transports the variation back to the
+fixed clock. Each optional controller.queue_N row is a generalized
+force vector. Hold the head over one command interval, then shift
+and append −gain_N_m q − gain_Ns_m v. Put all gain and queue
+directions directly under direction. See tests/test_stage_hybrid.py
+for a two-inertia example compared with independent DOP853 integration.
+No simultaneous contacts, sticking, thermal feedback or saturation.
+An event at a command edge or exceeding max_events raises an error.
+
+可选 restitution 指定各法向反弹系数。移动触发面上求碰撞冲量和动能损失
+变分，回到固定时钟后更新控制队列。audit_s 开启步内排漏，按矩阵指数
+的绝对值上界估计法向加速度，无法排除多根的区间二分至指定秒数，
+或累计达到 10000 次探测后停止加密。查看 uncertain_windows 中的试算
+时间窗与法向编号，无审计时空表无证明意义。浮点无向外舍入，后续结果
+以未漏根为前提。合成振子 6.3 s 单次扫描漏掉的两根经加密检出。
 
 For event_pulse closure sweeps, each projected topology interval now
 uses nine interior samples to predict extrema of individual quadrature
