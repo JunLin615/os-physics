@@ -10,7 +10,7 @@ from scipy.sparse.linalg import spsolve
 from . import _sparse
 from .import_contact import _step, _weights
 from ._mount_events import locate
-from ._mount_drive import BaseDrive
+from ._mount_drive import BaseDrive, BasePath
 from .surface_contact import _array, _law
 
 
@@ -166,7 +166,7 @@ class PulseCheckpoint:
 def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, params, links, extension,
               row, coupling, update, *, times_s, mass_per_s, loads=None, base_m_s2=None, tolerance_N=1e-8,
               max_iterations=30, supports=(), event_step_s=None, dashpots=(), checkpoint=None,
-              base_rotation=None, accelerometers=None):
+              base_rotation=None, accelerometers=None, inertial_observations=False):
     if event_step_s is not None and (type(event_step_s) not in (int, float)
                                      or not 0 < event_step_s < np.inf):
         raise ValueError("use a finite positive event_step_s")
@@ -190,8 +190,12 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
     base = np.zeros((n, 3)) if base_m_s2 is None else _array(base_m_s2, (n, 3), "base_m_s2")
 
     motion = BaseDrive(x, surfaces, base_rotation, accelerometers, times=times)
-    if base_rotation is not None and coupling is not None and coupling.inertial is not None:
-        raise ValueError("inertial beam tracing supports translation only")
+    illumination = coupling is not None and coupling.inertial is not None
+    if base_rotation is not None and illumination and coupling.crossings:
+        raise ValueError("inertial crossings require pure translation, use substeps for rocking")
+    path = None
+    if illumination or inertial_observations:
+        path = BasePath(motion, base, coupling.inertial if illumination else 0.)
 
     if not isinstance(dashpots, (list, tuple)):
         raise ValueError("give a list of dashpots")
@@ -213,7 +217,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
 
     union, records = _drives(times, restraints, supports)
     if coupling is not None:
-        union = coupling.grid(union, times, base)
+        union = coupling.grid(union, times, base, path)
     if checkpoint is not None:
         union = checkpoint.grid(union)
         if checkpoint.state:
@@ -392,6 +396,8 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
             tie_extension_m=(links.B @ u+links.shortening).tolist(),
             tie_tension_N=tension.tolist(), changed_samples=np.flatnonzero(state != previous).tolist(),
             changed_ties=np.flatnonzero((tension > 0) != taut).tolist())
+        if inertial_observations:
+            sample["base_pose"] = path.pose(t)
         if links.guides:
             sample["radial"] = [dict(tie=k, **g.report(reference+u))
                                 for k, g in links.guides.items()]

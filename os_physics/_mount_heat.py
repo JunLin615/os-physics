@@ -145,7 +145,7 @@ class PulseHeat:
         thermal = _radiation.hold_ports(case["thermal"], stage)
         self.balance = surface_contact._thermal(structure, x, links=links, bonds=bonds, **thermal)[0]
 
-    def grid(self, times, drive_times, base):
+    def grid(self, times, drive_times, base, path):
         if any(clock[-1] > times[-1] for clock, _, _ in self.heaters):
             raise ValueError("heater times_s extend beyond the mechanical pulse")
         clocks = [s.times for s in self.sweeps.values()]
@@ -153,16 +153,9 @@ class PulseHeat:
             raise ValueError("end blade times_s at the final pulse time")
         grid = np.unique(np.concatenate([times]+clocks+[clock for clock, _, _ in self.heaters]))
         if self.inertial is not None:
-            # Exact primitives of the same linear acceleration used by the
-            # relative equations. Query by time, independent of trial cuts.
+            self.path = path
             self.clock = drive_times
-            self.base = base
-            dt = np.diff(drive_times)[:, None]
-            self.slope = np.diff(base, axis=0)/dt
-            self.speed = self.inertial + np.vstack((np.zeros(3), np.cumsum(
-                dt*(base[:-1]+base[1:])/2, axis=0)))
-            self.position = np.vstack((np.zeros(3), np.cumsum(
-                dt*(self.speed[:-1]+dt*(2*base[:-1]+base[1:])/6), axis=0)))
+            self.translation = path.translation
             if self.substeps > 1:
                 fine = np.linspace(grid[:-1], grid[1:], self.substeps, endpoint=False)
                 grid = np.r_[fine.T.ravel(), grid[-1]]
@@ -171,7 +164,8 @@ class PulseHeat:
                 # hide between two positive endpoint speeds on the same axis.
                 events = []
                 for i, h in enumerate(np.diff(drive_times)):
-                    for coeff in np.stack((self.speed[i], h*base[i], .5*h*h*self.slope[i])).T:
+                    for coeff in np.stack((self.translation.speed[i], h*base[i],
+                                           .5*h*h*self.translation.slope[i])).T:
                         for root in np.polynomial.polynomial.polyroots(coeff):
                             if root.imag == 0 and 0 < root.real < 1:
                                 events.append(drive_times[i]+root.real*h)
@@ -210,11 +204,6 @@ class PulseHeat:
                     return True
                 previous = current
         return False
-
-    def translation(self, t):
-        j = max(0, self.clock.searchsorted(t)-1)
-        h = t-self.clock[j]
-        return self.position[j]+h*(self.speed[j]+h*(self.base[j]/2+h*self.slope[j]/6))
 
     def mechanics(self, temperature, links, dt):
         delta = temperature-self.initial
@@ -260,7 +249,12 @@ class PulseHeat:
             moved = self.start + displacement.reshape(-1, 3)
             if self.inertial is not None:
                 shift = self.translation(t)
-                if not self.crossings:
+                if self.path.angle is not None:
+                    from ._mount_drive import inertial_positions
+                    pose = self.path.pose(t)
+                    moved = inertial_positions(moved, pose)
+                    details["base_pose"] = pose
+                elif not self.crossings:
                     moved += shift
                 details["base_translation_m"] = shift.tolist()
             settings = self.settings
