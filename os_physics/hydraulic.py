@@ -48,6 +48,8 @@ def _transient(incidence, relative, resistance, heads, curves, inertia, steps, i
     pressure[:k] = relative
     flow = np.empty_like(heads, dtype=float)
     drop = np.empty_like(flow)
+    change = np.empty_like(flow)
+    loss = np.empty_like(flow)
     for j, dt in enumerate(steps):
         extra = inertia/dt
         slope = resistance+extra
@@ -61,8 +63,12 @@ def _transient(incidence, relative, resistance, heads, curves, inertia, steps, i
             q = (incidence.T @ p + driving)/slope
         flow[:, j] = q
         drop[:, j] = extra*(q-previous)
+        change[:, j] = .5*inertia*(q-previous)*(q+previous)
+        loss[:, j] = .5*inertia*(q-previous)**2
         previous = q
     return pressure, flow, dict(inertial_drop_Pa=drop.tolist(),
+                                kinetic_change_J=change.tolist(),
+                                time_discretization_loss_J=loss.tolist(),
                                 kinetic_energy_J=(.5*inertia[:, None]*flow**2).tolist())
 
 
@@ -97,6 +103,7 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
             temperatures[name] = _schedule(port["temperature_K"], intervals, "temperature_K")
 
     resistance, heads, curves, inertia = [], [], [], []
+    efficiencies, idle = [], []
     optional = {"pump", "axial_W_K", "exchange", "inertance_Pa_s2_m3"}
     for branch in branches:
         if (set(branch)-optional != {"a", "b", "resistance_Pa_s_m3", "segments"}
@@ -105,8 +112,13 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
         inertia.append(_schedule(branch.get("inertance_Pa_s2_m3", 0.), None,
                                  "inertance_Pa_s2_m3", zero=True)[0])
         pump = branch.get("pump", dict(head_Pa=0., curve_Pa_s2_m6=0.))
-        if set(pump) != {"head_Pa", "curve_Pa_s2_m6"}:
+        if set(pump)-{"drive_efficiency", "idle_loss_W"} != {"head_Pa", "curve_Pa_s2_m6"}:
             raise ValueError("give pump head_Pa and curve_Pa_s2_m6")
+        efficiency = _schedule(pump.get("drive_efficiency", 1.), intervals, "drive_efficiency")
+        if max(efficiency) > 1.:
+            raise ValueError("give drive_efficiency at most one")
+        efficiencies.append(efficiency)
+        idle.append(_schedule(pump.get("idle_loss_W", 0.), intervals, "idle_loss_W", zero=True))
         heads.append(_schedule(pump["head_Pa"], intervals, "head_Pa", zero=True))
         curves.append(_schedule(pump["curve_Pa_s2_m6"], None, "curve_Pa_s2_m6", zero=True)[0])
         nodes[branch["a"]] = nodes[branch["b"]] = None
@@ -156,9 +168,23 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
                                               heads[:, j], curves)
     pump_rise = heads - curves[:, None]*flow*abs(flow)
 
+    # Ideal head source in series with passive pump drag. The drive can
+    # recover work in reverse, with the same fractional conversion loss.
+    ideal = heads*flow
+    efficiency = np.asarray(efficiencies)
+    drive_loss = np.asarray(idle) + np.where(ideal >= 0., ideal*(1.-efficiency)/efficiency,
+                                             -ideal*(1.-efficiency))
+    drag = curves[:, None]*abs(flow)**3
+    powers = dict(pressure_power_W=(incidence.T @ pressure)*flow,
+                  resistance_heat_W=resistance[:, None]*flow**2,
+                  pump_drag_W=drag, drive_loss_W=drive_loss,
+                  pump_heat_W=drag+drive_loss, drive_input_W=ideal+drive_loss)
+
     def pack(values):
         return values if intervals is not None else values[0]
 
+    diagnostics.update({key: [pack(row.tolist()) for row in values]
+                        for key, values in powers.items()})
     streams = []
     for branch, q in zip(branches, flow):
         a, b = branch["a"], branch["b"]

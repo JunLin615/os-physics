@@ -126,3 +126,57 @@ class Projection(unittest.TestCase):
                 field_store.transfer_to_store(self.field, root+"/double", root+"/bad", **args)
             with self.assertRaises(FileNotFoundError):
                 field_store.catalog(root+"/bad")
+
+    def test_disk_cross_cut(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store, volume_map
+        target = dict(self.split, nodes_m=self.mesh["nodes_m"]+[[0,.5,0]],
+                      tetrahedra=[[0,1,4,3],[4,1,2,3]])
+        with TemporaryDirectory() as root:
+            def save(name, mesh):
+                fields = dict(x=dict(path="nodes_m", unit="m", dtype="float64"),
+                              t=dict(path="tetrahedra", unit="index", dtype="int64"),
+                              q=dict(path="q", unit="W/m3", dtype="float64"),
+                              p=dict(path="p", unit="K", dtype="float64"))
+                field_store.write(root+name, dict(mesh, q=[[1,-1],[4,2]], p=[0,12,0,0,6]),
+                                  fields, frame="lab", source=name, revision="local")
+            save("/s", self.split)
+            save("/d", target)
+            def run(field, location, d="/d"):
+                return volume_map.transfer(root+"/s", root+d, root+d+field,
+                    field=field, location=location, provenance="test", revision="local", block_rows=1)
+            report = run("q", "cells")
+            self.assertEqual(report["block_pairs"], 4)
+            np.testing.assert_allclose(report["overlap_integral"], [5/12,1/12])
+            np.testing.assert_allclose(field_store.array(root+"/dq","mean"), [[2,0],[3,1]], atol=1e-14)
+            self.assertAlmostEqual(run("p", "nodes")["overlap_integral"], .5)
+            save("/half", dict(self.split, tetrahedra=self.split["tetrahedra"][:1]))
+            self.assertEqual(run("p", "nodes", "/half")["incomplete_source_count"], 1)
+            save("/bad", dict(target, tetrahedra=target["tetrahedra"][:1]*2))
+            with self.assertRaisesRegex(ValueError, "excess coverage"):
+                run("q", "cells", "/bad")
+            with self.assertRaises(FileNotFoundError):
+                field_store.catalog(root+"/badq")
+
+    def test_disk_nodal(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store, volume_map
+        with TemporaryDirectory() as root:
+            for name, mesh in [("/s", self.mesh), ("/d", self.split)]:
+                fields = dict(x=dict(path="nodes_m", unit="m", dtype="float64"),
+                              t=dict(path="tetrahedra", unit="index", dtype="int64"),
+                              q=dict(path="q", unit="W/m3", dtype="float64"))
+                field_store.write(root+name, dict(mesh, q=np.array(mesh["nodes_m"])[:, :2]*12),
+                                  fields, frame="lab", source=name, revision="local")
+            for steps in (0, 72):
+                dest = root+str(steps)
+                report = volume_map.transfer(root+"/s", root+"/d", dest, field="q",
+                    location="nodes", provenance="test", revision="local", block_rows=1,
+                    nodal_steps=steps)
+                np.testing.assert_allclose(report["projected_integral"], [.5,.5])
+                q = field_store.array(dest, "nodal")
+                if steps:
+                    np.testing.assert_allclose(q, np.array(self.split["nodes_m"])[:, :2]*12,
+                                               atol=3e-12)
+                else:
+                    self.assertGreater(q.min(), 0.)

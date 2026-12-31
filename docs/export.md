@@ -612,3 +612,34 @@ This P0 output preserves integrated input on the overlap, not its centroid.
 合成例见 tests/test_transfer_cells.py 的 test_direct_target_blocks，
 每块一个四面体，节点线性场转为 1.5、4.5 W/m³，积分 0.5 W，
 不保留原场一阶矩。
+
+### Index source blocks / 源网格分块索引
+
+`from os_physics import volume_map` then
+`volume_map.transfer(src_folder, dst_folder, new_folder, field="q",
+location="nodes", provenance="both inputs", revision="local", block_rows=4096)`.
+Both stores use x and t by default. Keep a tree of source block bounds,
+build a local tree for each candidate block pair and accumulate coverage
+in temporary disk space (8 bytes per source cell). Order cells spatially
+to reduce repeated scans. Compare block_pairs to the Cartesian product.
+The same mesh validity and P0 coverage limits apply as above.
+
+源与目标均用在盘场，默认共用字段名 x、t。常驻每个源块的包围盒树，
+逐候选块对重建局部索引，另用每源单元 8 字节临时盘记录覆盖。
+单元宜按空间邻近排列，无序时可退化为所有块两两扫描。
+沿用上述网格和覆盖限制。test_disk_cross_cut 用两种剖分交叉映射，
+每块一单元，双分量积分为 5/12、1/12，源未全覆盖计数另报。
+
+Add `nodal_steps=0` for a lumped P1 field named nodal alongside mean.
+It divides exact overlap shape loads by nodal volumes and smooths gradients.
+Positive steps apply that many matrix-free consistent mass corrections.
+Each sweep contracts the lumped-norm error by at most 2/3 in exact arithmetic
+but may introduce negative values. Inspect last_max_change per component
+and projected_integral. All target nodes must be used. Scratch arrays
+require one nodal volume and up to three nodal vectors per node on disk.
+
+设 nodal_steps=0 另写集中质量节点场 nodal，按节点体积分配交叠载荷，
+保总量但会平滑梯度。正整数给出一致质量迭代遍数，每遍重读目标网格，
+不组装全局质量矩阵。精确算术下集中质量范数误差每遍至多余 2/3，
+可能出现负值。须使用所有目标节点，查末遍最大改变量与积分。
+test_disk_nodal 的两分量线性场经 72 遍复现，集中与一致结果积分各为 0.5。
