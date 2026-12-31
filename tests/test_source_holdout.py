@@ -46,3 +46,28 @@ class Holdout(unittest.TestCase):
             self.assertAlmostEqual(report["model"][key+"_all"]["rmse"],rmse,places=5)
             self.assertLess(report["persistence"][key+"_all"]["rmse"],rmse)
             self.assertEqual(report["model"][key+"_staggered"]["paired"],72)
+
+    def test_motion(self):
+        from os_physics.holdout import thermal_motion
+        sensor = dict(times_s=[-1,1,3,9,11],offset_s=1,values_K=[300,302,304,310,None],datum_K=300)
+        a = dict(source="A",temperatures=dict(t=sensor),motion_m=[[0,0],[1,-2e-6],[4,-8e-6]])
+        b = dict(a,source="B",motion_m=[[-1,0],[2,-3e-6],[3,None],[6,0],[10,-20e-6],[11,0]])
+        def fit():
+            return thermal_motion({"run1":a},{"run2":b},max_gap_s=2)
+        result = fit()
+        r = result["evaluation"]["run2"]
+        self.assertFalse(r["source_seen"])
+        self.assertEqual(r["paired"],2)
+        self.assertAlmostEqual(r["rmse_m"]*1e6,1/np.sqrt(2))
+        self.assertEqual([row["unpaired"].get("t") for row in r["rows"]],
+                         ["outside",None,None,"gap",None,"missing"])
+        b["motion_m"][1][1] = 1.
+        self.assertEqual(fit()["coefficient_m_K"],result["coefficient_m_K"])
+        self.assertGreater(fit()["evaluation"]["run2"]["rmse_m"],.5)
+
+    def test_motion_identification(self):
+        from os_physics.holdout import thermal_motion
+        t = dict(times_s=[0,1],values_K=[300,301],datum_K=300)
+        a = dict(source="A",temperatures=dict(t=t,u=t),motion_m=[[0,0],[1,1]])
+        with self.assertRaisesRegex(ValueError,"identifiable"):
+            thermal_motion({"a":a},{"b":a},max_gap_s=2)

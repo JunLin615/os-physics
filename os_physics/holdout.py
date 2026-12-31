@@ -90,3 +90,90 @@ def asynchronous(predictions, meters):
                              mean_signed=float(np.mean(errors)) if errors else None,
                              rmse=float(np.sqrt(np.mean(np.square(errors)))) if errors else None)
     return reports
+
+
+def thermal_motion(training, evaluation, *, max_gap_s):
+    """Fit signed m/K coefficients on separate runs with declared external datums."""
+    if not training or not evaluation or not np.isfinite(max_gap_s) or max_gap_s <= 0:
+        raise ValueError("provide training and evaluation runs and a positive gap limit")
+    if set(training) & set(evaluation):
+        raise ValueError("keep run IDs disjoint")
+    channels = sorted(next(iter(training.values()))["temperatures"])
+    if not channels:
+        raise ValueError("provide temperature channels")
+    sources = set()
+
+    def prepare(name, run):
+        source = run["source"]
+        if not isinstance(source,str) or not source.strip() or set(run["temperatures"]) != set(channels):
+            raise ValueError(f"{name}: provide source and matching temperature channels")
+        series = {}
+        for key in channels:
+            sensor = run["temperatures"][key]
+            times = np.asarray(sensor["times_s"],float)
+            values = np.asarray(sensor["values_K"],float)
+            offset = sensor.get("offset_s",0.)
+            if (times.ndim != 1 or times.size < 2 or times.shape != values.shape
+                    or not np.isfinite([offset,sensor["datum_K"]]).all()
+                    or not np.isfinite(times).all() or not np.all(np.diff(times)>0)
+                    or np.isinf(values).any()):
+                raise ValueError(f"{name}: invalid thermometer {key}")
+            series[key] = times+offset, values-sensor["datum_K"]
+        rows = []
+        for t,observed in run["motion_m"]:
+            if not np.isfinite(t) or (observed is not None and not np.isfinite(observed)):
+                raise ValueError(f"{name}: invalid displacement reading")
+            row = dict(time_s=t,observed_m=observed,unpaired={})
+            rows.append(row)
+            features = []
+            for key,(x,y) in series.items():
+                i = int(np.searchsorted(x,t))
+                if i < len(x) and x[i] == t:
+                    v = y[i]
+                elif not i or i == len(x):
+                    row["unpaired"][key] = "outside"
+                    continue
+                elif x[i]-x[i-1] > max_gap_s:
+                    row["unpaired"][key] = "gap"
+                    continue
+                else:
+                    v = np.interp(t,x,y)
+                if np.isnan(v):
+                    row["unpaired"][key] = "missing"
+                else:
+                    features.append(float(v))
+            if not row["unpaired"]:
+                row["delta_K"] = features
+        return dict(source=source,rows=rows)
+
+    x,y = [],[]
+    calibration = {}
+    for name,run in training.items():
+        report = calibration[name] = prepare(name,run)
+        sources.add(report["source"])
+        pairs = [r for r in report["rows"] if "delta_K" in r and r["observed_m"] is not None]
+        if not pairs:
+            raise ValueError(f"{name}: no paired training observations")
+        weight = np.sqrt(len(pairs))
+        x.extend(np.asarray(r["delta_K"])/weight for r in pairs)
+        y.extend(r["observed_m"]/weight for r in pairs)
+    beta,_,rank,singular = np.linalg.lstsq(x,y,rcond=None)
+    if rank != len(channels):
+        raise ValueError("temperature coefficients not identifiable")
+    results = {}
+    for name,run in evaluation.items():
+        report = results[name] = prepare(name,run)
+        errors,baseline = [],[]
+        for row in report["rows"]:
+            if "delta_K" not in row:
+                continue
+            row["predicted_m"] = float(beta @ row["delta_K"])
+            if row["observed_m"] is not None:
+                row["error_m"] = row["predicted_m"]-row["observed_m"]
+                errors.append(row["error_m"])
+                baseline.append(row["observed_m"])
+        report.update(source_seen=run["source"] in sources,paired=len(errors),
+                      rmse_m=float(np.sqrt(np.mean(np.square(errors)))) if errors else None,
+                      zero_rmse_m=float(np.sqrt(np.mean(np.square(baseline)))) if errors else None)
+    return dict(channels=channels,coefficient_m_K=beta.tolist(),singular_values_K=singular.tolist(),
+                training=calibration,training_pairs=len(y),evaluation=results)
