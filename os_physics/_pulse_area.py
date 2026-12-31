@@ -87,6 +87,9 @@ class Area(Search):
             covered = sum(size for previous in old for size, _ in _clip(triangle, previous))
             if reference_area:
                 added += area*max(0., 1-covered/reference_area)
+            if hasattr(self, "donor"):
+                self.tiles.append(((i,j),triangle,n))
+                shear.extend(_project(triangle, n, self.donor.get((i,j), [])))
             for l, r in zip(TRIANGLE_RULE @ L, TRIANGLE_RULE @ R):
                 indices.append(i)
                 source.append(j)
@@ -95,6 +98,8 @@ class Area(Search):
                 areas.append(area/3)
                 columns.extend([*left, *right])
                 weights.extend([*l, *-r])
+                if hasattr(self, "donor"):
+                    continue
                 q = np.zeros(3)
                 for previous in old:
                     edge = previous[1:]-previous[0]
@@ -141,3 +146,72 @@ class Area(Search):
                              normal=faces.normal.tolist(), source_reference_m=self.old_positions.tolist(),
                              target_reference_m=(right @ self.x).tolist(),
                              target_m=(right @ current).tolist(), patch=indices)
+
+
+def _project(triangle, normal, pieces):
+    """L2 projection from old material triangles, with zero extension."""
+    rhs = np.zeros((3,3))
+    for previous, old_normal, nodal in pieces:
+        for size, region in _clip(triangle, previous):
+            points = TRIANGLE_RULE @ region
+            old = _shape(previous, np.linalg.inv(previous[1:]-previous[0]), points)
+            new = _shape(triangle, np.linalg.inv(triangle[1:]-triangle[0]), points)
+            q = old @ nodal
+            q -= np.outer(q @ normal, old_normal+normal)/(1+old_normal @ normal)
+            rhs += size/3*(new.T @ q)
+    # Consistent P1 mass inverse, followed by sampling at the Gauss points.
+    area = .5*abs(np.linalg.det(triangle[1:]-triangle[0]))
+    if not area:
+        raise ValueError("unresolved swept material triangle")
+    return TRIANGLE_RULE @ ((12*rhs-3*rhs.sum(axis=0))/area)
+
+
+class Swept(Area):
+    """Transfer a discontinuous P1 traction on the common material domain."""
+
+    def __init__(self, faces, patches, x):
+        super().__init__(faces, patches, x)
+        self.tiles = None
+
+    def map(self, faces, u):
+        old = {}
+        if self.tiles is None:
+            for (i,j), triangles in self.previous.items():
+                q = faces.q[faces.index == i]
+                if self.patches[i].get("nonmatching"):
+                    if not np.all(q == q[0]):
+                        raise ValueError("use uniform initial shear on each nonmatching swept patch")
+                    q = np.repeat(q[:1],3,axis=0)
+                else:
+                    q = q[3*j:3*j+3]
+                for tri in triangles:
+                    nodal = np.column_stack((1-tri.sum(axis=1),tri)) @ q
+                    old.setdefault((i,j), []).append((tri,self.normals[i],nodal))
+        else:
+            for slot, (key, tri, normal) in enumerate(self.tiles):
+                nodal = np.linalg.solve(TRIANGLE_RULE, faces.q[3*slot:3*slot+3])
+                old.setdefault(key, []).append((tri,normal,nodal))
+        self.tiles = []
+        self.donor = old
+        super().map(faces, u)
+        del self.donor
+
+    def advance(self, faces, system, demand, free, u, dt):
+        from copy import deepcopy
+
+        # Rebuild each trial from the same accepted shear. Never commit
+        # dissipation or reproject through unsuccessful predictor meshes.
+        guess = u
+        for iteration in range(40):
+            trial = deepcopy(faces)
+            trial.search.map(trial, guess)
+            remap = trial.energy(u)-faces.energy(u)
+            result = trial.advance(system, demand, free, u, dt)
+            updated = u + .5*dt*result[0]
+            error = np.linalg.norm(updated-guess)
+            if error <= 1e-12*max(1., np.linalg.norm(updated)):
+                result[-1].update(midpoint_iterations=iteration+1, midpoint_error_m=float(error),
+                                  midpoint_remap_J=remap)
+                return trial, result
+            guess = updated
+        raise ValueError("swept contact midpoint unresolved, reduce dt_s")

@@ -376,7 +376,8 @@ def solve(
     if sparse:
         key = _digest([key, sparse_modes])
     active = isinstance(stops, dict)
-    area_search = active and stops.get("search") == "area"
+    swept = active and stops.get("search") == "swept"
+    area_search = swept or (active and stops.get("search") == "area")
     faces = active or stops == "preload_faces"
     if active:
         from ._pulse_active import Axial, Search
@@ -388,8 +389,8 @@ def solve(
         if active:
             supports = _Stops(stops.get("supports", []), n)
             if area_search:
-                from ._pulse_area import Area
-                contact.search = Area(contact, preload["patches"], x)
+                from ._pulse_area import Area, Swept
+                contact.search = (Swept if swept else Area)(contact, preload["patches"], x)
             elif stops.get("search"):
                 contact.search = Search(contact, preload["patches"], x)
         # Keep ties, foundation and bonds. Exclude the entire frozen interface.
@@ -495,7 +496,13 @@ def solve(
                 geometry = dict(result["entry_stops"]["geometry"])
                 geometry.pop("entered_m2")
                 result["entry_stops"]["geometry"] = geometry
-            mid, h, friction, numerical, detail = contact.advance(system, demand, free, u, dt)
+            if swept:
+                contact, interval = contact.search.advance(contact, system, demand, free, u, dt)
+                mid, h, friction, numerical, detail = interval
+                detail["interval_changed"] = detail["changed"]
+                detail["changed"] = []
+            else:
+                mid, h, friction, numerical, detail = contact.advance(system, demand, free, u, dt)
             H = _Stops.add(H, contact.G, h)
             if active:
                 axial = contact.axial
@@ -564,6 +571,9 @@ def solve(
                                              if (a["margin_m"]<0) != (b["margin_m"]<0))
                 if contact.search:
                     detail["interval_target"] = contact.search.target
+                    if swept:
+                        detail["interval_geometry"] = contact.search.geometry
+                        parameter += detail["midpoint_remap_J"]
                     contact.search.map(contact, u)
                     _, contact.q, _, remapped_state, _, _ = contact.trial(u, u, contact.q)
                     detail["interval_state"] = detail["state"]
@@ -573,12 +583,25 @@ def solve(
                     if area_search:
                         old = result["entry_stops"]["geometry"]
                         new = contact.search.geometry
-                        detail["interval_geometry"] = old
+                        detail.setdefault("interval_geometry", old)
                         def pairs(geometry):
                             return set(zip(geometry["patch"], geometry["source"], geometry["target"]))
                         detail["entered_pairs"] = [list(key) for key in sorted(pairs(new)-pairs(old))]
                         detail["departed_pairs"] = [list(key) for key in sorted(pairs(old)-pairs(new))]
                         switch_face = np.array([], int)
+                        if swept:
+                            transient = pairs(detail["interval_geometry"])-pairs(old)-pairs(new)
+                            detail["transient_pairs"] = [list(key) for key in sorted(transient)]
+                            # A newly sampled triangle need not use the same
+                            # Gauss ordering. Compare open/loaded sets per pair.
+                            def branches(g, pressure):
+                                return set(zip(g["patch"],g["source"],g["target"],
+                                               np.asarray(pressure)>0))
+                            if branches(old,result["entry_stops"]["pressure_Pa"]) != branches(
+                                    new, contact.depth(u)):
+                                detail["changed"].append(-2)
+                            if transient or (pairs(old) & pairs(new))-pairs(detail["interval_geometry"]):
+                                switch_face = np.array([-1])
                         if detail["entered_pairs"] or detail["departed_pairs"]:
                             switch_face = np.array([-1])
                     else:
