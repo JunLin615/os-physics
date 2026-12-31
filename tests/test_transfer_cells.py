@@ -102,3 +102,27 @@ class Projection(unittest.TestCase):
         self.assertAlmostEqual(r["projected_integral"], 5/12)
         with self.assertRaisesRegex(ValueError, "infeasible"):
             transfer_cells(field, target, location="cells", nodal=True, nonnegative="moments")
+
+    def test_direct_target_blocks(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store
+        with TemporaryDirectory() as root:
+            fields = dict(x=dict(path="nodes_m", unit="m", dtype="float64"),
+                          t=dict(path="tetrahedra", unit="index", dtype="int64"))
+            field_store.write(root+"/mesh", self.split, fields, frame="lab",
+                              source="synthetic", revision="local")
+            args = dict(nodes="x", cells="t", location="nodes", provenance="test",
+                        revision="local", block_rows=1)
+            out = field_store.transfer_to_store(self.field, root+"/mesh", root+"/out", **args)
+            self.assertFalse(out["incomplete_source"])
+            np.testing.assert_allclose(field_store.array(root+"/out","mean"), [1.5,4.5])
+            self.assertAlmostEqual(out["overlap_integral"], .5)
+            self.assertAlmostEqual(field_store.integrate_volume(
+                root+"/out","x","t","mean","cells")["integral"], .5)
+            double = dict(self.mesh, tetrahedra=self.mesh["tetrahedra"]*2)
+            field_store.write(root+"/double", double, fields, frame="lab",
+                              source="synthetic", revision="local")
+            with self.assertRaisesRegex(ValueError, "excess coverage"):
+                field_store.transfer_to_store(self.field, root+"/double", root+"/bad", **args)
+            with self.assertRaises(FileNotFoundError):
+                field_store.catalog(root+"/bad")

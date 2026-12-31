@@ -592,3 +592,23 @@ without a manifest. Readers require the manifest written after completion.
 预报最终形状，逐字段从第零行连续写入，字段可交错，块长自定。使用新目录。
 合成十万四面体不构造完整输入，积分仍为 50000 W。生成中断可留下部分数组，
 不会发布完成清单。沿用原只读接口。求解器自身的内存需求另计。
+
+### Map into stored target cells / 向在盘目标网格分块映射
+
+`field_store.transfer_to_store(source, target_folder, new_folder, nodes="x",
+cells="t", location="nodes", provenance="synthetic source and target",
+revision="local", block_rows=4096)` accepts the same in-memory source as
+transfer_cells. Keep its spatial index and coverage totals in memory.
+Read the target in blocks and write x, t and cell mean in target order.
+Supply both inputs' provenance. Require disjoint valid meshes. Reject
+incomplete target cells and excess integrated source coverage before
+publishing the manifest. These checks alone cannot detect all duplicates
+combined with gaps. Inspect incomplete_source and overlap_integral.
+This P0 output preserves integrated input on the overlap, not its centroid.
+
+源场和空间索引常驻内存，目标块读块写，按原序给出 x、t 和单元均值 mean。
+需记录两端来源。输入须为有效无重叠网格。目标未全覆盖、跨块源覆盖过量
+均不发布清单。重叠与缺口并存可能互相抵消。源未使用部分另报。
+合成例见 tests/test_transfer_cells.py 的 test_direct_target_blocks，
+每块一个四面体，节点线性场转为 1.5、4.5 W/m³，积分 0.5 W，
+不保留原场一阶矩。
