@@ -3587,6 +3587,27 @@ Restrict full maps to constant restraints without preload or brakes.
 输出从首态到各轮末态的矩阵。仅比较事件顺序相同的轨迹，检查双侧差，
 半径与增益不能证明非周期轨迹的稳定性。22 维合成例另核热桥温差与队列移位。
 
+### Continuous reduced-stage reference / 降阶台体连续参考
+
+Run `python -m os_physics.stage_continuous reduced.json` with the
+reduced() input from tests/test_stage_continuous.py. In translational
+coordinates q (m), give mass, stiffness and damping matrices and one
+held force vector per interval. Each row G of normals defines depth
+G q − gap. Positive depth adds G transpose times stiffness times depth
+to restoring force. Supply direction entries with the shape and units
+of the corresponding inputs per unit perturbation. Keep normals and
+command times fixed. Each branch uses a matrix exponential and its
+Fréchet derivative. The root derivative divides the negative depth
+variation by the signed normal speed. Events include moving-root
+variations, samples report fixed-clock variations.
+
+合成双惯量连续解按实际限位面求根。首闭时移 −48.03966 µs/N，
+150 µs 实体相对位移变分 106.55795 nm/N。独立核对见
+tests/test_stage_transfer.py 的 reference。保留 #2779 离散差异。
+仅平动、线性分支、连续罚力和孤立横穿，不含冲击或控制队列。
+每个扫描段同一面多次过零或相切可漏检，须加密 scan_s。
+不从完整台体自动提取降阶矩阵。
+
 ### Predict another specimen / 跨试件预测
 
 Run `python -m os_physics.experiment_posterior job.json` or use
