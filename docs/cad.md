@@ -460,3 +460,16 @@ along +X and −Z respectively.
 SHA-256，仅用于一致性检查。角色未通过则无摘要，错绑载荷在求解前报错。
 JSON 包含每项完整网格，适合小批次。逐项查看 output 或模型失败的 error。
 合成稳态峰温分别为 303.75 和 307.5 K，反力均为 0.16 N，沿 +X、−Z。
+
+### Share one reviewed mesh / 共用审核网格
+
+Pass `shared_mesh=True` to cad_rebuild.review before approval. The digest
+covers the common mesh, tags, CAD audit and every case. batch returns this
+mesh once, keeping loads, constraints and fields per job. Use
+`cad_rebuild.expand(result, name)` on a successful row to obtain a separate
+CAD output for further processing. This reduces repeated geometry in JSON.
+Each job still assembles and solves independently.
+
+审核前设 shared_mesh=True，公共网格、标签、CAD 审核记录与全部工况共同校验。
+批算结果只存一份公共几何，载荷、约束与场分开。成功行用 expand 恢复独立
+结果副本。各工况仍独立组装求解。合成 4 mm 方块 1、2 W 得 302.5、305 K。

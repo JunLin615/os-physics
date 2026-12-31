@@ -112,3 +112,22 @@ class Rebuild(unittest.TestCase):
     def test_reflection(self):
         with self.assertRaisesRegex(ValueError, "right-handed"):
             cad_rebuild.rebind(self.old, self.path, rotation_axes=dict(port=-np.eye(3)))
+
+    def test_shared(self):
+        base = dict(source="synthetic", material=dict(E_Pa=1e10, nu=.25, alpha_per_K=1e-5),
+                    fixed_axes=dict(clamp=[0,1,2]), fixed_K=dict(clamp=300), reference_K=300,
+                    conductivity_W_mK=100, datum="clamp", observe=["port"])
+        jobs = {str(i):dict(base,power_W=dict(port=i)) for i in (1,2)}
+        packet = cad_rebuild.review(self.old,self.path,jobs,shared_mesh=True)
+        approved = packet["sha256"]
+        result = cad_rebuild.batch(self.path,packet,approved_sha256=approved)
+        self.assertTrue(result["complete"])
+        for k in jobs:
+            self.assertNotIn("nodes_m",result["cases"][k]["output"]["case"]["structure"])
+            output = cad_rebuild.expand(json.loads(json.dumps(result)),k)
+            self.assertEqual(output["faces"],packet["mesh"]["faces"])
+            self.assertAlmostEqual(max(output["result"]["temperature_K"]),300+2.5*int(k))
+            self.assertEqual(output["case"]["structure"]["nodes_m"],result["mesh"]["structure"]["nodes_m"])
+        packet["mesh"]["structure"]["nodes_m"][0][0] += .001
+        with self.assertRaisesRegex(ValueError,"approval"):
+            cad_rebuild.batch(self.path,packet,approved_sha256=approved)

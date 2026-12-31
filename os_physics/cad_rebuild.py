@@ -114,7 +114,7 @@ def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_
     return report
 
 
-def review(reference, step, jobs, **registration):
+def review(reference, step, jobs, *, shared_mesh=False, **registration):
     """Freeze the role audit and resolved single-solid cases before any solve."""
     if not isinstance(jobs, dict) or not jobs or any(
             not isinstance(k, str) or not k.strip() for k in jobs):
@@ -126,6 +126,7 @@ def review(reference, step, jobs, **registration):
     if prepared["audit"]["step_sha256"] != audit["rebuilt_sha256"]:
         raise ValueError("STEP changed during review")
     cases = {}
+    shared = {}
     for name, job in jobs.items():
         resolved = cad._resolve(prepared, **job)
         metadata = resolved["case"]["metadata"]
@@ -135,9 +136,19 @@ def review(reference, step, jobs, **registration):
             loads[role] = (-pressure*np.asarray(patches[role]["outward_area_m2"])).tolist()
         for role, traction in metadata["traction_Pa"].items():
             loads[role] = (np.asarray(traction)*patches[role]["area_m2"]).tolist()
+        if shared_mesh:
+            structure = resolved["case"]["structure"]
+            mesh = dict(faces=resolved.pop("faces"),
+                        structure={k:structure.pop(k) for k in
+                                   ("nodes_m","tetrahedra","material_ids","frame")},
+                        metadata={k:metadata.pop(k) for k in
+                                  ("node_tags","cell_tags","cad","patches","placement","length_m")})
+            if shared and shared["mesh"] != mesh:
+                raise ValueError("cases resolve to different meshes")
+            shared["mesh"] = mesh
         cases[name] = dict(job=job, surface_force_N=loads, windows=metadata.get("windows", {}),
                            resolved=resolved)
-    packet = json.loads(json.dumps(dict(audit=audit, cases=cases), allow_nan=False))
+    packet = json.loads(json.dumps(dict(audit=audit, cases=cases, **shared), allow_nan=False))
     return dict(**packet, sha256=cad._digest(packet))
 
 
@@ -153,8 +164,34 @@ def batch(step, review, *, approved_sha256):
     rows = {}
     for name, selection in packet["cases"].items():
         try:
-            rows[name] = dict(output=cad._finish(**selection["resolved"]))
+            resolved = selection["resolved"]
+            if "mesh" in packet:
+                mesh = packet["mesh"]
+                resolved["faces"] = mesh["faces"]
+                case = resolved["case"]
+                case["structure"].update(mesh["structure"])
+                case["metadata"].update(mesh["metadata"])
+            output = cad._finish(**resolved)
+            if "mesh" in packet:
+                output.pop("faces")
+                for section in ("structure","metadata"):
+                    for key in mesh[section]:
+                        output["case"][section].pop(key)
+            rows[name] = dict(output=output)
         except (ValueError, RuntimeError, np.linalg.LinAlgError) as error:
             rows[name] = dict(error=str(error), kind=type(error).__name__)
-    return dict(approved_sha256=digest, cases=rows,
+    shared = {"mesh":packet["mesh"]} if "mesh" in packet else {}
+    return dict(approved_sha256=digest, cases=rows, **shared,
                 complete=all("output" in row for row in rows.values()))
+
+
+def expand(batch_result, name):
+    """Recover one standalone CAD output from either batch representation."""
+    from copy import deepcopy
+    output = deepcopy(batch_result["cases"][name]["output"])
+    if "mesh" in batch_result:
+        mesh = deepcopy(batch_result["mesh"])
+        output["faces"] = mesh["faces"]
+        for section in ("structure","metadata"):
+            output["case"][section].update(mesh[section])
+    return output
