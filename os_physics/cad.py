@@ -410,6 +410,28 @@ def return_face(solved, group, packet, *, observation_id, instance, face,
                 max_angle_deg=max_angle_deg, cad_centers=forward, mesh_centers=reverse)
 
 
+def return_history(solved, packet, selections, *, observation_id, tolerance_m, max_angle_deg):
+    """Return synchronized Mech faces and end-of-step illumination for an assembly."""
+    if not selections:
+        raise ValueError("select at least one observed group")
+    steps = solved["result"]["history"]
+    if not steps or any(len(solved["observations"][key]["history"]) != len(steps)
+                        for key in selections):
+        raise ValueError("require synchronized assembly and surface histories")
+    history = []
+    for index, step in enumerate(steps):
+        faces = {}
+        for group, selection in selections.items():
+            mapped = return_face(solved, group, packet, index=index, observation_id=observation_id,
+                                 tolerance_m=tolerance_m, max_angle_deg=max_angle_deg, **selection)
+            if mapped["time_s"] != step["time_s"]:
+                raise ValueError("check observation and assembly clocks")
+            faces[group] = mapped
+        history.append(dict(time_s=step["time_s"], faces=faces, windows=step.get("windows", {}),
+                            complete=all(row["complete"] for row in faces.values())))
+    return dict(history=history, complete=all(row["complete"] for row in history))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("step")
