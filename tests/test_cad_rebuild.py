@@ -131,3 +131,34 @@ class Rebuild(unittest.TestCase):
         packet["mesh"]["structure"]["nodes_m"][0][0] += .001
         with self.assertRaisesRegex(ValueError,"approval"):
             cad_rebuild.batch(self.path,packet,approved_sha256=approved)
+
+    def test_cylinder(self):
+        gmsh.initialize([],readConfigFiles=False,interruptible=False)
+        try:
+            gmsh.option.setNumber("General.Terminal",0)
+            gmsh.model.occ.addCylinder(0,0,0,0,0,6,2)
+            gmsh.model.occ.synchronize()
+            gmsh.write(str(self.path))
+        finally:
+            gmsh.finalize()
+        wall = [f for f in cad.prepare(self.path)["faces"].values() if f["type"]=="Cylinder"]
+        old = cad.prepare(self.path,groups=dict(wall=wall),size_mm=1.5)
+        cylinder = dict(axis_m=[[0,0,0],[0,0,.006]],radius_m=.002,side="outer")
+        job = dict(source="synthetic", material=dict(E_Pa=1e10,nu=.25,alpha_per_K=0),
+                   fixed_axes=dict(wall=[0,1,2]),fixed_K={},reference_K=300,
+                   conductivity_W_mK=100,datum="wall",observe=["wall"],
+                   power_W=dict(wall=1),pressure_Pa=dict(wall=1e4),
+                   baths=dict(wall=dict(bath_K=300,h_W_m2K=1000)))
+        packet = cad_rebuild.review(old,self.path,dict(test=job,bad=dict(job,baths=dict(wall={}))),shared_mesh=True,
+                                    cylinders=dict(wall=cylinder),size_mm=.65)
+        row = packet["audit"]["roles"]["wall"]
+        self.assertTrue(row["within"],row)
+        self.assertAlmostEqual(row["coverage"]["chart_m2"],24e-6*np.pi)
+        result = cad_rebuild.batch(self.path,packet,approved_sha256=packet["sha256"])
+        self.assertEqual(result["cases"]["bad"]["kind"],"KeyError")
+        out = cad_rebuild.expand(result,"test")
+        area = out["case"]["metadata"]["patches"]["wall"]["area_m2"]
+        np.testing.assert_allclose(out["result"]["temperature_K"],300+.001/area)
+        for bad in (dict(cylinder,side="bore"),dict(cylinder,radius_m=.003),
+                    dict(cylinder,axis_m=[[0,0,0],[0,0,.007]])):
+            self.assertFalse(cad_rebuild.rebind(old,self.path,cylinders=dict(wall=bad))["within"])
