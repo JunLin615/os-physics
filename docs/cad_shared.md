@@ -183,3 +183,45 @@ force totals for a fresh static solve with zero fixed displacements.
 合成例为两个 1 毫米立方体。min_size_mm 与 size_mm 分别设为同值 2、
 0.8 毫米控制两次 Gmsh 请求尺寸。沿 y 线性升温 0 至 10 K，换网前后
 总储热均为 0.015 J。底面固定，顶面向下 1 牛，重新平衡后支承向上 1 牛。
+
+## Cut away material and add stock / 改形增删材料
+
+For an edit in a fixed frame use this separate thermal operation. Review
+ports with audit independently. Replace the transfer call above with
+
+```python
+job = dict(reference=old, rebuilt=new, temperature_K=(300+1e4*x[:,1]).tolist(),
+           capacity_J_m3K={"A":1e6,"B":2e6}, reference_K=300.,
+           added_K={"base":300., "cap":305.})
+r = cad_shared.reshape(**job)
+print(r["bodies"], r["imbalance_J"])
+```
+
+Or save job as JSON and run `python -m os_physics.cad_reshape job.json`.
+Supply a uniform fill temperature per target body and the constant capacity
+of each old and new material. Only overlapping volumes with the same body
+and material names retain their old P1 temperature field. Replacing a
+material counts as full removal and addition. Renaming has the same effect.
+Do not use for motion. Curved faceting differences count as physical edits.
+
+Source and target arrays follow their respective tetrahedron orders.
+Check removed and added volumes separately. Signed sensible heat is relative
+to reference_K. Before minus removed plus added should equal after.
+Integration uses second moments of convex intersections to weight incoming
+heat by target basis functions, then divides by lumped capacity. This
+smooths gradients even on an unchanged mesh. Inspect assembly_change_J
+for heat exchanged at shared nodes. Check the global imbalance and refine.
+Use valid nonoverlapping partitions. Tiny intersections can be unresolved.
+No mechanical history, constraints or contact state are transferred.
+
+固定坐标系内，按新体名给补料温度，按新旧材料名给常体积热容。
+仅同名同材料体的交集保留原场，改名或换料按整块替换，曲面弦差也会
+计入增删，不能用于随体运动。另查支承、载荷与面名。按各自单元顺序
+检查增删体积和相对参考温度的有符号显热，原储热减删除加补料等于末储热。
+用凸交集二阶矩积分目标形函数加权焓，再除以集总热容。即使原网格也会
+平滑梯度。检查共节点分体热交换、总余差和细化趋势。要求各网格内部
+无重叠，细小交集可能漏算。约束与力学历史需另建。
+
+Synthetic two-cube test / 双立方体合成对照。沿 x 切去 0.25 mm，
+另一端补同厚度。上述非嵌套网格初始 0.015 J，删除 0.00375 J，
+补入 0.0025 J，最终 0.01375 J。
