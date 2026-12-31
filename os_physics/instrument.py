@@ -131,7 +131,8 @@ def trace(observation, index, origins_m, directions, power_W, absorptance, *,
                 return_heat=heat, balance_error_W=float(watts.sum()-escaped-reflected-heat["mapped_W"]))
 
 
-def trace_path(observations, observation, index, bundle, path, *, scene=None, backend="physics", tolerance_m=1e-9):
+def trace_path(observations, observation, index, bundle, path, *, scene=None, backend="physics",
+               tolerance_m=1e-9, volume=None):
     """Trace sequential or nearest-hit mirror paths with a black detector."""
     if not isinstance(path, list) or not path:
         raise ValueError("end path with a detector")
@@ -152,7 +153,7 @@ def trace_path(observations, observation, index, bundle, path, *, scene=None, ba
         from ._instrument_scene import scene_trace
         if not 0 < tolerance_m < np.inf:
             raise ValueError("use positive finite scene tolerance_m")
-        return scene_trace(observations, index, names, bundle, path, scene, backend, tolerance_m)
+        return scene_trace(observations, index, names, bundle, path, scene, backend, tolerance_m, volume)
 
     current = bundle
     ids = list(range(len(bundle["power_W"])))
@@ -281,8 +282,20 @@ def couple(case, surfaces, observations, *, packet, pick, observation, source, f
                 nodes = optic["nodes"]
                 target[i, nodes] = audit["return_heat"]["nodal_power_W"]
             else:
-                audit = trace_path(fields, observation, i, bundle, path, scene=scene,
+                volume = None
+                if scene is not None and "bulk" in scene:
+                    cells = case["structure"]["tetrahedra"]
+                    names = [None]*len(cells)
+                    for name, report in case["metadata"]["bodies"].items():
+                        offset = report["cell_offset"]
+                        count = len(report["cell_regions"])
+                        names[offset:offset+count] = [name]*count
+                    moved = xyz+result["history"][i]["structure"]["displacement_m"]
+                    volume = dict(frame=frame, tetrahedra=cells, nodes_m=moved, cell_bodies=names)
+                audit = trace_path(fields, observation, i, bundle, path, scene=scene, volume=volume,
                                    backend=backend, tolerance_m=tolerance_m)
+                if volume is not None:
+                    target[i] += audit["bulk_nodal_W"]
                 for hop in audit["hops"]:
                     target[i, hop["nodes"]] += hop["return_heat"]["nodal_power_W"]
                 nodes = slice(None)
@@ -297,6 +310,9 @@ def couple(case, surfaces, observations, *, packet, pick, observation, source, f
                 integrated.update(path=path, charge_C=sum(r["charge_C"] for r in records))
                 if scene is not None:
                     integrated["scene"] = scene
+                    if "bulk" in scene:
+                        integrated["bulk_absorbed_J"] = sum(
+                            float(dt[r["index"]])*r["bulk_absorbed_W"] for r in records)
                     for key in ("blocked", "transmitted"):
                         integrated[key+"_J"] = sum(float(dt[r["index"]])*r[key+"_W"] for r in records)
                 for key in ("incident", "missed", "mirror_absorbed", "detected", "balance_error"):

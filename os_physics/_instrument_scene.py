@@ -21,13 +21,18 @@ def _side(face, index, hit, direction, front, back):
     return front
 
 
-def scene_trace(observations, index, names, bundle, path, scene, backend, tolerance_m):
+def scene_trace(observations, index, names, bundle, path, scene, backend, tolerance_m, volume):
     from .instrument import trace
-    if (not isinstance(scene, dict) or set(scene)-{"coatings", "back_coatings"} != {"stops", "max_hits"}
+    if (not isinstance(scene, dict) or set(scene)-{"coatings", "back_coatings", "bulk"} != {"stops", "max_hits"}
             or type(scene["max_hits"]) is not int or scene["max_hits"] < 1
             or not isinstance(scene["stops"], list)
             or any(not isinstance(s, str) or s not in observations for s in scene["stops"])):
         raise ValueError("give named scene stops and positive integer max_hits")
+    bulk = None
+    if "bulk" in scene:
+        from ._instrument_bulk import Bulk
+        bulk = Bulk(scene["bulk"], volume, observations[names[0]]["frame"])
+    launches = bundle["origins_m"]
     detector = names[-1]
     surfaces = names + scene["stops"]
     if len({tuple(observations[s]["face"]) for s in surfaces}) != len(surfaces):
@@ -77,17 +82,25 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
         for i, choices in enumerate(options):
             route, medium = branches[i]
             watts = rays["power_W"][i]
+            choices.sort(key=lambda item: item[0])
+            if bulk is not None:
+                length = (np.linalg.norm(np.subtract(choices[0][2]["point_m"], launches[i]))
+                          if choices else np.inf)
+                watts = bulk.propagate(launches[i], rays["directions"][i], length,
+                                       watts, ids[i], route, tolerance_m)
             if not choices:
                 exits.append(dict(ray=ids[i], route=route, power_W=watts, incident_n=medium))
                 missed.append(ids[i])
-                escaped += rays["power_W"][i]
+                escaped += watts
                 continue
-            choices.sort(key=lambda item: item[0])
             if len(choices) > 1 and choices[1][0]-choices[0][0] <= tolerance_m:
                 raise ValueError("ambiguous nearest scene intersection within tolerance_m")
             if depth == scene["max_hits"]:
                 raise ValueError("scene traversal unresolved at max_hits")
             _, name, hit = choices[0]
+            if bulk is not None:
+                alpha = absorption.get(name, 1.)
+                hit.update(absorbed_W=watts*alpha, reflected_W=watts*(1-alpha))
             hit.update(ray=ids[i], route=route, incident_n=medium, incident_W=watts)
             if fields is not None:
                 hit[state] = fields[i]
@@ -132,13 +145,16 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
             fields = [h[k+"_"+state] for h, k, *_ in outgoing]
         branches = [(route, n) for _, _, route, n in outgoing]
         directions = np.array([h[k+"_direction"] for h, k, *_ in outgoing])
-        origins = np.array([h["point_m"] for h, *_ in outgoing]) + tolerance_m*directions
+        launches = [h["point_m"] for h, *_ in outgoing]
+        origins = np.array(launches) + tolerance_m*directions
         rays = dict(origins_m=origins.tolist(), directions=directions.tolist(),
                     power_W=[h[k+"_W"] for h, k, *_ in outgoing])
     weights = [h["absorbed_W"] for h in signals]
     detected = sum(weights)
     centroid = np.average([h["point_m"] for h in signals], weights=weights, axis=0).tolist() if detected else None
-    return dict(index=index, time_s=time, hops=hops, incident_W=incident, missed=missed,
+    extra = bulk.audit() if bulk is not None else {}
+    return dict(**extra, index=index, time_s=time, hops=hops, incident_W=incident, missed=missed,
                 exits=exits, missed_W=escaped, blocked_W=blocked, mirror_absorbed_W=mirrors, detected_W=detected,
                 current_A=detected*path[-1]["responsivity_A_W"], centroid_m=centroid,
-                transmitted_W=transmitted, balance_error_W=incident-escaped-mirrors-blocked-detected-transmitted)
+                transmitted_W=transmitted, balance_error_W=(
+                    incident-escaped-mirrors-blocked-detected-transmitted-extra.get("bulk_absorbed_W", 0.)))

@@ -373,3 +373,38 @@ class ReverseStack(unittest.TestCase):
         self.scene.pop("back_coatings")
         with self.assertRaisesRegex(ValueError, "back_coatings"):
             self.run_scene()
+
+
+class BulkAbsorption(unittest.TestCase):
+    def test_bulk_workflow(self):
+        from math import exp
+        fields = examples.solve("workflow/instrument_bulk")["steps"]["mount"]["fields"]
+        audit = fields["case"]["metadata"]["instrument"]
+        self.assertAlmostEqual(audit["applied_J"], 3.)
+        self.assertAlmostEqual(audit["balance_error_J"], 0.)
+        self.assertAlmostEqual(audit["detected_J"]+audit["bulk_absorbed_J"], 1.95, places=6)
+        for stage in audit["stages"]:
+            path = sum(s["length_m"] for s in stage["bulk_segments"] if s["route"] == "T")
+            first = stage["hops"][0]["hits"][0]
+            self.assertAlmostEqual(stage["detected_W"], first["transmitted_W"]*exp(-50*path))
+            self.assertAlmostEqual(sum(stage["bulk_nodal_W"]), stage["bulk_absorbed_W"])
+            self.assertGreater(stage["bulk_cell_tests"], 0)
+
+    def test_shared_face_moment_and_escape(self):
+        from math import exp
+        from os_physics._instrument_bulk import Bulk
+        law = dict(glass=dict(absorption_per_m=2., source="synthetic"))
+        mesh = dict(nodes_m=[[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]],
+                    tetrahedra=[[0, 1, 2, 3], [0, 2, 1, 4]], cell_bodies=["glass"]*2, frame="lab")
+        bulk = Bulk(law, mesh, "lab")
+        out = bulk.propagate([-1., .25, 0.], [1., 0., 0.], float("inf"), 1., 0, "", 1e-9)
+        self.assertAlmostEqual(out, exp(-1.5))
+        # Exact integral of x * 2 exp(-2x) from 0 to .75.
+        self.assertAlmostEqual(bulk.power[1], .5-1.25*exp(-1.5))
+        self.assertAlmostEqual(bulk.power[2], .25*(1-out))
+        self.assertAlmostEqual(bulk.power.sum(), 1-out)
+        self.assertEqual(len(bulk.segments), 1)
+        with self.assertRaisesRegex(ValueError, "absorption_per_m"):
+            Bulk(dict(glass=dict(source="bad", absorption_per_m=-1)), mesh, "lab")
+        with self.assertRaisesRegex(ValueError, "frame"):
+            Bulk(law, mesh, "other")
