@@ -153,17 +153,27 @@ def solve(reference, rebuilt, state, added_enthalpy_J_m2=None, solid_path=None):
 
 def _continue(mapped, target, structure, patch, steps, thermal, friction_fraction,
               bulk=None, tolerance_N=1e-8, tolerance_K=1e-7, max_iterations=50, max_coupling=80):
-    """Re-equilibrate a rebuilt solid against a rigid platen on every material piece."""
+    """Re-equilibrate a rebuilt solid against a platen or paired solid on every material piece."""
     from .surface_contact import _advance, _interfaces
 
     uv, xyz, _, area, axes, normals = target
     faces = patch["faces"]
     x = np.asarray(structure["nodes_m"], float)
     if (len(faces) != len(uv) or not np.array_equal(x[faces], xyz)
-            or "other" in patch or "interior_level" in patch):
-        raise ValueError("bind each rebuilt triangle in vertex order to one rigid support patch")
-    if "times_s" not in thermal or "capacity_law" in thermal:
-        raise ValueError("provide transient constant-capacity bulk temperatures")
+            or patch.get("nonmatching") or "interior_level" in patch):
+        raise ValueError("bind each rebuilt triangle in vertex order to one matching patch")
+    if thermal.get("times_s") is None:
+        raise ValueError("provide transient bulk temperatures")
+    storage = law_by_id = None
+    ref = thermal["reference_K"]
+    if thermal.get("capacity_law") is not None:
+        from ._capacity import Law
+        spec = thermal["capacity_law"]
+        storage = Law(x, np.asarray(structure["tetrahedra"]), np.asarray(structure["material_ids"]),
+                      thermal["capacity_J_m3K"], **spec)
+        storage.check(np.full(len(x), ref))
+        law_by_id = {i: {key: values[i] for key, values in spec.items()}
+                     for i in range(len(thermal["capacity_J_m3K"]))}
     if bulk is not None:
         from ._remap import project
         if ("initial_K" in thermal or bulk["frame"] != structure["frame"]
@@ -183,7 +193,7 @@ def _continue(mapped, target, structure, patch, steps, thermal, friction_fractio
             return dict(nodes_m=nodes, tetrahedra=cells, cell_regions=regions)
 
         transfer = project(mesh(bulk), mesh(structure), bulk["temperature_K"], capacity,
-                           thermal["reference_K"], 1e-10)
+                           ref, 1e-10, law_by_id)
         thermal = dict(thermal, initial_K=transfer["initial_K"])
     data = mapped["state"]
     pieces = [[] for _ in faces]
@@ -217,15 +227,21 @@ def _continue(mapped, target, structure, patch, steps, thermal, friction_fractio
     # Stored surface heat is an independent archive. The bulk initial field
     # already includes any earlier dissipation. Deposit only new slip work.
     cap = np.asarray(result["capacity_J_K"])
-    ref = thermal["reference_K"]
-    initial = float(cap @ (np.asarray(thermal["initial_K"])-ref))
+
+    def energy(values):
+        temp = np.asarray(values)
+        # Exact secant for affine volumetric heat capacity.
+        weights = cap if storage is None else storage.at((ref+temp)/2)
+        return float(weights @ (temp-ref))
+
+    initial = energy(result["initial_K"])
     result.update(piece_index=np.repeat(order, 3).tolist(), prior_slip_J=float(previous),
                   initial_bulk_J=initial)
     if bulk is not None:
         result["bulk_transfer"] = transfer
     dts = np.diff(thermal["times_s"])
     for row, dt in zip(result["history"], dts):
-        row.update(bulk_J=float(cap @ (np.asarray(row["temperature_K"])-ref)),
+        row.update(bulk_J=energy(row["temperature_K"]),
                    friction_into_bulk_J=float(dt*sum(row["friction_nodal_W"])),
                    friction_to_support_J=float(dt*row["friction_external_W"]))
     return result

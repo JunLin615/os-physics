@@ -87,3 +87,30 @@ class Chart(unittest.TestCase):
         path["patch"]["faces"].reverse()
         with self.assertRaisesRegex(ValueError, "bind"):
             contact_chart.solve(**job)
+
+    def test_two_solids_variable_capacity(self):
+        solid = examples.solve("analysis/chart_pair")["solid"]
+        # Integrate c0+s*(T-300) over two 1 cm cubes at 301 and 299 K.
+        energy = 2+.005-1-.01
+        self.assertAlmostEqual(solid["bulk_transfer"]["before_J"], energy)
+        self.assertAlmostEqual(solid["initial_bulk_J"], energy)
+        for i, row in enumerate(solid["history"]):
+            force = row["resultants"][0]["force_N"]
+            # Two axial compliances in series with the interface, nu=0.
+            pressure = 2e-6/(.01/1e9+.01/2e9+1e-11)
+            self.assertAlmostEqual(force[0], 0 if i == 2 else -1e-4*pressure)
+            reactions = np.array(row["structure"]["reaction_N"]).reshape(2, 8, 3)
+            np.testing.assert_allclose(reactions.sum(axis=1), [-np.array(force), force], atol=1e-8)
+            work = sum(row["slip_work_J"])
+            energy += work
+            self.assertAlmostEqual(row["bulk_J"], energy, places=10)
+            self.assertEqual(row["friction_to_support_J"], 0.)
+            heat = np.array(row["friction_nodal_W"]).reshape(2, 8).sum(axis=1)*.01
+            np.testing.assert_allclose(heat, work*np.array([.6, .4]), atol=1e-14)
+        self.assertGreater(energy, 0.99501)
+
+    def test_other_face_order(self):
+        job = examples.load("analysis/chart_pair")
+        job["solid_path"]["patch"]["other"][0].reverse()
+        with self.assertRaisesRegex(ValueError, "coincident"):
+            contact_chart.solve(**job)
