@@ -3458,6 +3458,34 @@ shell and a two-material gauge.
 约束和随新露面移动的探头仍用 surfaces。共边退移面无公共外向轴时按
 共享子面的关系拆区，各区仍需投影单值，按投影核查覆盖与历史损失。
 
+### Radial material columns / 径向材料柱
+
+An inseparable automatic wear patch without a common outward axis now
+tries a shared interior point of both skins. Each facet is a separate
+chart. Intersections clip each old triangle against rays through the new
+triangle edges. A donor can feed several facets, even across a seam.
+Old areas apportion slip, wear, heat and spring loss. New areas average
+spring extension before the Coulomb limit. Only matching material and
+surviving partner sites carry springs. Projection change is separate
+from friction heat. This requires single-valued star-shaped patches,
+costs pairwise comparisons and does not model material flow.
+
+Set an edit's `radial_origins_m={"top":[0.25,0.25,0.125]}` to choose
+the origin for a named automatic retreat patch or gauge. A radial gauge
+follows columns to the named rebuilt skin, including noncoplanar faces.
+It measures newly exposed material along the ray. In its material ledger
+retained and lost areas refer to the old skin, mapped_m2 and field means
+to the new. Omit this option for stationary material fragments. Reproduce
+with tests/test_partition_radial.py.
+
+不可拆的退移面无共同外向轴时自动求新旧面共有的星形核，逐面沿射线
+裁剪，允许跨缝分配。按旧面面积分摊滑功、磨损、热量及切簧损失，按新面
+面积平均切簧伸长并限幅。材料或接触伙伴更换后不继承旧切簧。需径向
+单值，逐对比较，不模拟材料流动。改形步可用 radial_origins_m 指定
+退移面或测区的投影中心。测区跟踪同名新面沿射线露出的同材部分，允许
+非共面，保留和丢失面积按旧面计，mapped_m2 和场均值按新面计。若要
+跟踪原始材料残片则不指定中心。
+
 ### Sensitivity across edits / 改形前后灵敏度
 
 Run `python -m os_physics.partition_response response.json` or

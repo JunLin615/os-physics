@@ -209,9 +209,17 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
     history = []
     for step in edits:
         t = _number(step["time_s"])
-        if (set(step)-{"time_s","rebuilt","fill","solved","advance","energy","retreat","replace","replace_cells"} or
+        if (set(step)-{"time_s","rebuilt","fill","solved","advance","energy","retreat","replace","replace_cells","radial_origins_m"} or
                 previous is not None and t<=previous["time_s"]):
             raise ValueError("use ordered partition edit times and known keys")
+        if "radial_origins_m" in step:
+            from .overlap import _array
+            caps = {(step.get("advance",{}).get("follower") or {}).get("skins",{}).get(body)
+                    for body in step.get("retreat",[])}
+            for name,origin in step["radial_origins_m"].items():
+                if name not in (gauges or {}) and name not in caps.intersection(surfaces or {}):
+                    raise ValueError("name a gauge or retreat patch for radial mapping")
+                _array(origin,(3,),"radial origin")
         state = step.get("solved")
         interval = None
         if "advance" in step:

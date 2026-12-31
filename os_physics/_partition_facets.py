@@ -107,7 +107,7 @@ def _columns(name,tags,groups,normals,children,parents,new):
     return dict(before=tags,after=groups,axes=axes,patch=name,methods=methods)
 
 
-def follow(reference,rebuilt,surfaces,retreat,old,new):
+def follow(reference,rebuilt,surfaces,retreat,old,new,origins=None):
     supports,roots = lineage(reference,retreat["cuts"])
     caps = {c["patch"] for c in retreat["cuts"].values()}
     worn = caps | {k for c in retreat["cuts"].values() for k in c["aliases"]}
@@ -152,7 +152,20 @@ def follow(reference,rebuilt,surfaces,retreat,old,new):
         report = dict(pair=pair,triangles=children,area_m2=sum(areas),facet_m2=areas,
                       materials=labels,parent_cells=cells,incident_faces=parents)
         if name in caps:
-            report["columns"] = _columns(name,tags,groups,normals,children,parents,new)
+            from ._partition_radial import kernel,validate
+            origin = (origins or {}).get(name)
+            if origin is None:
+                try:
+                    report["columns"] = _columns(name,tags,groups,normals,children,parents,new)
+                except _NoAxis:
+                    faces = [table[tuple(sorted(t))] for table,patch in ((old,rows),(new,children))
+                             for t in patch]
+                    origin = kernel([f[2] for f in faces],[f[3] for f in faces])
+            if origin is not None:
+                for table,patch in ((old,rows),(new,children)):
+                    faces = [table[tuple(sorted(t))] for t in patch]
+                    validate([f[2] for f in faces],[f[3] for f in faces],origin)
+                report["columns"] = dict(patch=name,origin_m=origin,methods={"all":"radial"})
         reports[name] = report
     return reports
 

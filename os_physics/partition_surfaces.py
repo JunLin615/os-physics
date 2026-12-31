@@ -34,7 +34,7 @@ def trace(reference,rebuilt,surfaces,step,retreat=None):
         raise ValueError("select named reference surfaces")
     old,new = _exterior(reference),_exterior(rebuilt)
     if retreat is not None:
-        return follow(reference,rebuilt,surfaces,retreat,old,new)
+        return follow(reference,rebuilt,surfaces,retreat,old,new,step.get("radial_origins_m"))
     keys = list(new)
     xyz = np.stack([r[2] for r in new.values()])
     candidates = _box_index(xyz.min(axis=1),xyz.max(axis=1))
