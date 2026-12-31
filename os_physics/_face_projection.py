@@ -70,3 +70,53 @@ def project(old, source, new, target, normal, fields, mu):
                         target_nearest_m2=float(target[~active].sum()),
                         tension_Pa=float(max(0., -min(p))),
                         shear_excess_Pa=float(max(0., max(excess))))
+
+
+def constrain(x, area, normal, mapped, mu, kt):
+    """Area-weighted least change subject to pair force, moment and Coulomb cones."""
+    from scipy.optimize import least_squares
+    if not (0 <= mu < np.inf and 0 < kt < np.inf):
+        raise ValueError("need nonnegative friction and positive tangential stiffness")
+    weights = area/area.sum()
+    r = (x-weights @ x)/np.sqrt(area.sum())
+    traction = mapped[:, 3:4]*normal+mapped[:, 4:]
+    scale = np.max(np.linalg.norm(traction, axis=1))
+    if not scale:
+        return dict(evaluations=0, peak_correction_Pa=0., shear_correction_J=0.)
+    seed = traction/scale
+    # A compressive resultant must act in the convex hull of target samples.
+    # This cheap necessary condition can certify some infeasible coarsenings.
+    p = weights*mapped[:, 3]/scale
+    if p.sum() > 0:
+        center = (p @ r)/p.sum()
+        if np.any(center < r.min(axis=0)-1e-10) or np.any(center > r.max(axis=0)+1e-10):
+            raise ValueError("pressure center outside target sample bounds, refine the target patch")
+
+    def project_cone(dual):
+        trial = seed+dual[:3]+np.cross(dual[3:], r)
+        p = trial @ normal
+        tangent = trial-p[:, None]*normal
+        s = np.linalg.norm(tangent, axis=1)
+        # Outside the cone, project onto the ray (1, mu) or its apex.
+        q = np.where(s <= mu*p, p, np.maximum(0., (p+mu*s)/(1+mu**2)))
+        factor = np.divide(mu*q, s, out=np.zeros_like(s), where=s > 0)
+        return q, tangent*np.minimum(1., factor)[:, None]
+
+    def residual(dual):
+        p, t = project_cone(dual)
+        delta = p[:, None]*normal+t-seed
+        return np.r_[weights @ delta, weights @ np.cross(r, delta)]
+
+    # A zero of the six dual equations satisfies stationarity and balance.
+    result = least_squares(residual, np.zeros(6), gtol=1e-14, max_nfev=200)
+    if np.linalg.norm(result.fun) > 1e-10:
+        raise ValueError("unresolved Coulomb force and moment constraints, refine the target patch")
+    p, t = project_cone(result.x)
+    change = scale*(p[:, None]*normal+t)-traction
+    energy = area @ ((scale*t)**2-mapped[:, 4:]**2).sum(axis=1)/(2*kt)
+    # Preserve the projected tangential motion anchor - shear/kt.
+    mapped[:, :3] += (scale*t-mapped[:, 4:])/kt
+    mapped[:, 3] = scale*p
+    mapped[:, 4:] = scale*t
+    return dict(evaluations=result.nfev, shear_correction_J=float(energy),
+                peak_correction_Pa=float(np.linalg.norm(change, axis=1).max()))

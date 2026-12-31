@@ -155,7 +155,7 @@ def transfer(cases, meshes, mode, result, solve_fields, tolerance):
                 bearings[body].append((face, cap/2))
     values = thermal["initial_K"]
     source = None
-    if mode in ("continue", "transport", "projection"):
+    if mode in ("continue", "transport", "projection", "coulomb"):
         if old["pairs"] != new["pairs"]:
             raise ValueError("retain ordered pair laws for contact continuation")
         source = import_contact.solve(**old)
@@ -169,11 +169,13 @@ def transfer(cases, meshes, mode, result, solve_fields, tolerance):
                                     patch_index=data["patch_index"], normal=data["normal"],
                                     anchor_m=last["anchor_m"],
                                     cumulative_J=[p["cumulative_slip_work_J"] for p in last["resultants"]])
-        if mode in ("transport", "projection"):
+        if mode in ("transport", "projection", "coulomb"):
             new["contact_state"].update(weight_m2=data["weight_m2"], pressure_Pa=last["pressure_Pa"],
                                         shear_Pa=last["shear_Pa"])
-        if mode == "projection":
+        if mode in ("projection", "coulomb"):
             new["contact_state"]["projection_mu"] = [pair["mu"] for pair in old["pairs"]]
+        if mode == "coulomb":
+            new["contact_state"]["projection_kt_Pa_m"] = [pair["kt_Pa_m"] for pair in old["pairs"]]
         for state in last.get("tie_cores", []):
             new["ties"][state["tie"]]["core_initial_K"] = state["core_K"]
         result["previous_end_s"] = last["time_s"]
@@ -241,8 +243,17 @@ def _transport(state, labels, points, anchors, directions, positions, index, nor
             raise ValueError("traction transport requires equal pair area")
         if "projection_mu" in state:
             from ._face_projection import project
-            mapped[new], report = project(points[old], source, positions[new], target,
-                                          normal, fields[old], state["projection_mu"][i])
+            mu = state["projection_mu"][i]
+            local, report = project(points[old], source, positions[new], target,
+                                    normal, fields[old], mu)
+            if "projection_kt_Pa_m" in state:
+                from ._face_projection import constrain
+                kt = state["projection_kt_Pa_m"][i]
+                correction = constrain(positions[new], target, normal, local, mu, kt)
+                correction.update(shear_before_J=float(source @ (shear[old]**2).sum(axis=1)/(2*kt)),
+                                  shear_after_J=float(target @ (local[:, 4:]**2).sum(axis=1)/(2*kt)))
+                report["coulomb"] = correction
+            mapped[new] = local
         else:
             remaining = source*(target.sum()/source.sum())
             maximum = 0.
