@@ -36,7 +36,7 @@ def prepare(x, cells, streams, count):
         inlets = _schedule(stream["inlet_K"], count, "inlet_K")
         segments = []
         for segment in stream["segments"]:
-            keys = set(segment)-{"faces", "h_W_m2K"}
+            keys = set(segment)-{"faces", "h_W_m2K", "source_W"}
             if not {"faces", "h_W_m2K"} <= set(segment) or (keys and (
                     keys != {"capacity_J_K", "initial_K"} or count is None)):
                 raise ValueError("give coolant faces and h_W_m2K, optional transient capacity_J_K and initial_K")
@@ -46,7 +46,8 @@ def prepare(x, cells, streams, count):
             initial = _schedule(segment["initial_K"], None, "initial_K")[0] if keys else 0.
             h = _schedule(segment["h_W_m2K"], count, "h_W_m2K")
             R, w, _, area = assembly._bath(x, exterior, 1, segment["faces"], 1., inlets[0])
-            segments.append((R, w, area, h, capacity, initial))
+            source = _schedule(segment.get("source_W", 0.), count, "source_W", zero=True)
+            segments.append((R, w, area, h, capacity, initial, source))
         ends = stream.get("junctions", [None, None])
         if (not isinstance(ends, list) or len(ends) != 2 or any(
                 v is not None and (not isinstance(v, str) or not v) for v in ends)):
@@ -104,7 +105,7 @@ def _routes(records, interval):
 
 def _fluid_block(rows, rate, axial):
     """Mixed cells ordered by flow, with insulating axial end conditions."""
-    matrix = np.diag([rate+w.sum()+storage for w, _, storage, _ in rows])
+    matrix = np.diag([rate+w.sum()+storage for w, _, storage, _, _ in rows])
     for i, g in enumerate(axial):
         matrix[i, i] += g
         matrix[i+1, i+1] += g
@@ -120,11 +121,11 @@ def _rows(record, interval, dt, previous):
     walls, rows = [], []
     indices = range(len(segments))
     for j in reversed(indices) if reverse else indices:
-        R, weights, area, h, capacity, initial = segments[j]
+        R, weights, area, h, capacity, initial, source = segments[j]
         old = initial if previous is None else previous["segments"][j]["outlet_K"]
         storage = capacity/dt if capacity else 0.
         walls.append(R*h[interval])
-        rows.append((weights*h[interval], area, storage, old))
+        rows.append((weights*h[interval], area, storage, old, source[interval]))
 
     return walls, rows, axial
 
@@ -137,17 +138,17 @@ def _branch(record, interval, dt, previous, width):
         system = _fluid_block(rows, rate, axial)
         response = np.linalg.solve(system, np.eye(len(rows)))
         gains = rate*response[:, 0]
-        offsets = response @ [storage*old for _, _, storage, old in rows]
+        offsets = response @ [storage*old+power for _, _, storage, old, power in rows]
         traces = csr_matrix(response) @ vstack([csr_matrix(row[0]) for row in rows])
         maps = [(g, c, traces.getrow(i)) for i, (g, c) in enumerate(zip(gains, offsets))]
     else:
         # Forward substitution avoids a dense solve for advection-only channels.
         maps = []
         gain, offset, trace = 1., 0., csr_matrix((1, width))
-        for w, _, storage, old in rows:
+        for w, _, storage, old, power in rows:
             denom = rate+w.sum()+storage
             gain *= rate/denom
-            offset = (rate*offset+storage*old)/denom
+            offset = (rate*offset+storage*old+power)/denom
             trace = (rate*trace+csr_matrix(w))/denom
             maps.append((gain, offset, trace))
     return walls, rows, maps, axial
@@ -195,9 +196,9 @@ def _coupled(records, exchange, routes, interval, dt, previous, H, supply):
             fixed[i] = records[i][1][interval]
         system[lo] -= rate*mix[i]
         rhs[lo] += rate*fixed[i]
-        for j, (wall, (w, _, storage, old)) in enumerate(zip(walls, rows)):
+        for j, (wall, (w, _, storage, old, power)) in enumerate(zip(walls, rows)):
             index[i, j] = hi-1-j if records[i][3][interval] else lo+j
-            rhs[lo+j] += storage*old
+            rhs[lo+j] += storage*old+power
             weights.append(csr_matrix(w))
             H = H + wall
     cross = np.zeros_like(system)
@@ -255,7 +256,7 @@ def eliminate(prepared, interval, dt, previous, H, supply):
                 offset += fraction*outlets[j][0]
                 trace = trace + fraction*outlets[j][1]
         walls, rows, maps, axial = branches[i]
-        for wall, (w, _, _, _), (gain, shift, weights) in zip(walls, rows, maps):
+        for wall, (w, _, _, _, _), (gain, shift, weights) in zip(walls, rows, maps):
             cell = shift+gain*offset, weights+gain*trace
             H = H + wall - csr_matrix(w).T @ cell[1]
             supply = supply + w*cell[0]
@@ -274,15 +275,15 @@ def balance(temp, rate, inlet_map, segments, reverse, axial, extra=None):
         cells = offsets + traces @ temp
         cross = shift + flux @ temp
     elif conductive:
-        rhs = np.array([w @ temp + storage*old for w, _, storage, old in segments])
+        rhs = np.array([w @ temp + storage*old+power for w, _, storage, old, power in segments])
         rhs[0] += rate*inlet
         cells = np.linalg.solve(_fluid_block(segments, rate, axial), rhs)
     if conductive:
         outward = np.diff(np.r_[0., -np.diff(cells)*axial, 0.])
-    for j, (w, area, storage, old) in enumerate(segments):
+    for j, (w, area, storage, old, power) in enumerate(segments):
         ua = w.sum()
         wall = float(w @ temp/ua)
-        rise = (ua*(wall-upstream)+storage*(old-upstream))/(rate+ua+storage)
+        rise = (ua*(wall-upstream)+storage*(old-upstream)+power)/(rate+ua+storage)
         if conductive or extra is not None:
             rise = float(cells[j]-upstream)
         outlet = float(upstream+rise)
@@ -291,6 +292,8 @@ def balance(temp, rate, inlet_map, segments, reverse, axial, extra=None):
         rows.append(dict(area_m2=area, wall_K=wall, inlet_K=upstream, outlet_K=outlet,
                          heat_out_W=float(rate*rise), wall_out_W=float(ua*(wall-outlet)),
                          storage_W=float(storage*(outlet-old))))
+        if power:
+            rows[-1]["source_W"] = power
         if conductive:
             rows[-1]["axial_out_W"] = float(outward[j])
         if extra is not None:
@@ -301,6 +304,8 @@ def balance(temp, rate, inlet_map, segments, reverse, axial, extra=None):
         rows.reverse()
     return dict(inlet_K=inlet, outlet_K=upstream, segments=rows, capacity_rate_W_K=rate,
                 **({"reverse": True} if reverse else {}),
+                **({"source_W": sum(row.get("source_W", 0.) for row in rows)}
+                   if any("source_W" in row for row in rows) else {}),
                 heat_out_W=sum(row["heat_out_W"] for row in rows),
                 wall_out_W=sum(row["wall_out_W"] for row in rows),
                 storage_W=sum(row["storage_W"] for row in rows))
@@ -318,6 +323,8 @@ def interval_streams(streams, count, i, previous):
         for j, segment in enumerate(stream["segments"]):
             h = _schedule(segment["h_W_m2K"], count, "h_W_m2K")[i]
             item = dict(segment, h_W_m2K=h)
+            if "source_W" in segment:
+                item["source_W"] = _schedule(segment["source_W"], count, "source_W", zero=True)[i]
             if previous and "initial_K" in segment:
                 item["initial_K"] = previous[k]["segments"][j]["outlet_K"]
             spec["segments"].append(item)

@@ -220,3 +220,33 @@ class Hydraulic(unittest.TestCase):
             self.assertAlmostEqual(dt*(power-heat), net["kinetic_change_J"][0][j]
                                    +net["time_discretization_loss_J"][0][j], places=18)
             old = q
+
+    def test_heat_routes_with_and_without_exchange(self):
+        a, b, c = self.branches
+        a.update(b="left", pump=dict(head_Pa=[400., 0., 0., 0.], curve_Pa_s2_m6=1e16,
+                                    drive_efficiency=.8, idle_loss_W=.3),
+                 heat_to_segments=dict(pump=[.5, .25], resistance=[0., 1.]),
+                 axial_W_K=[.2], inertance_Pa_s2_m3=2e9)
+        a["segments"].append(c["segments"][0])
+        b.update(heat_to_segments=dict(resistance=[1.]))
+        for exchange in ([], [dict(segment=1, to=[1, 0], W_K=.4)]):
+            a["exchange"] = exchange
+            net = hydraulic.solve(dict(left=dict(pressure_Pa=0.)), [a, b], 2e6, intervals=4, dt_s=1.)
+            job = examples.load("analysis/layer_contact")
+            job["thermal"]["coolant_streams"] = json.loads(json.dumps(net["coolant_streams"]))
+            for i, row in enumerate(layer_contact.solve(**job)["result"]["history"]):
+                self.assertAlmostEqual(row["imbalance_J"], 0.)
+                trunk, back = row["coolant_streams"]
+                self.assertAlmostEqual(trunk["heat_out_W"]+back["heat_out_W"], 0.)
+                pump = net["pump_heat_W"][0][i]
+                expected = [.5*pump, .25*pump+net["resistance_heat_W"][0][i],
+                            net["resistance_heat_W"][1][i]]
+                for cell, watts in zip(trunk["segments"]+back["segments"], expected):
+                    self.assertAlmostEqual(cell["source_W"], watts, places=14)
+                    self.assertAlmostEqual(cell["wall_out_W"]+watts,
+                                           cell["storage_W"]+cell["heat_out_W"]
+                                           +cell.get("axial_out_W", 0.)+cell.get("exchange_out_W", 0.))
+        self.assertNotIn("source_W", a["segments"][0])
+        a["heat_to_segments"]["pump"] = [.6, .5]
+        with self.assertRaisesRegex(ValueError, "fractions"):
+            hydraulic.solve(dict(left=dict(pressure_Pa=0.)), [a, b], 2e6, intervals=4, dt_s=1.)

@@ -1,5 +1,6 @@
 """Resistors and pumps feeding the wall coolant solver."""
 from copy import deepcopy
+from math import fsum
 
 import numpy as np
 from scipy.sparse.csgraph import connected_components
@@ -104,7 +105,7 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
 
     resistance, heads, curves, inertia = [], [], [], []
     efficiencies, idle = [], []
-    optional = {"pump", "axial_W_K", "exchange", "inertance_Pa_s2_m3"}
+    optional = {"pump", "heat_to_segments", "axial_W_K", "exchange", "inertance_Pa_s2_m3"}
     for branch in branches:
         if (set(branch)-optional != {"a", "b", "resistance_Pa_s_m3", "segments"}
                 or branch["a"] == branch["b"] or not branch["segments"]):
@@ -186,7 +187,7 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
     diagnostics.update({key: [pack(row.tolist()) for row in values]
                         for key, values in powers.items()})
     streams = []
-    for branch, q in zip(branches, flow):
+    for i, (branch, q) in enumerate(zip(branches, flow)):
         a, b = branch["a"], branch["b"]
         # Internal mixing replaces the fallback temperature for nonzero flow.
         inlet = [temperatures.get(b if v < 0 else a, next(iter(temperatures.values()), [300.]*n))[j]
@@ -195,6 +196,22 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, in
                             junctions=[None if name in temperatures else name for name in (a, b)],
                             inlet_K=pack(inlet), reverse=pack((q < 0).tolist()),
                             capacity_rate_W_K=pack((cv*abs(q)).tolist())))
+        if "heat_to_segments" in branch:
+            shares = branch["heat_to_segments"]
+            segments = streams[-1]["segments"]
+            if not isinstance(shares, dict) or not shares or set(shares)-{"pump", "resistance"}:
+                raise ValueError("give heat_to_segments fractions for pump or resistance")
+            source = np.zeros((len(segments), n))
+            for key, values in shares.items():
+                if (not isinstance(values, list) or len(values) != len(segments)
+                        or any(type(v) not in (float, int) or not 0 <= v <= 1 for v in values)
+                        or fsum(values) > 1.):
+                    raise ValueError("give nonnegative fractions per segment summing to at most one")
+                source += np.outer(values, powers[key+"_heat_W"][i])
+            for segment, watts in zip(segments, source):
+                if "source_W" in segment:
+                    raise ValueError("use either heat_to_segments or direct segment source_W")
+                segment["source_W"] = pack(watts.tolist())
         for key in ("axial_W_K", "exchange"):
             if key in branch:
                 streams[-1][key] = deepcopy(branch[key])

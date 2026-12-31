@@ -5483,3 +5483,44 @@ dissipation. Kinetic change can have either sign.
 驱动输入减 H₀Q 为驱动损失，加泵内阻耗即泵热。另计管阻热 RQ²。
 上式压力功率按两端压差乘流量，均用步末功率。稳态与准稳态左侧功率差为零。
 动能增量可正可负，时间离散耗散不作热源。此分配假设需独立驱动数据标定。
+
+### Heating the coolant / 流体回热
+
+Continue the inertial loop above, with 80% drive efficiency. Route half
+of pump heat and all pipe heat into the fluid. Each branch has one cell.
+
+沿用惯性回路，驱动效率 80%，泵热一半和全部管阻热进入流体。每支路一段。
+
+```python
+branches[0]["pump"]["drive_efficiency"] = .8
+for branch in branches:
+    branch["heat_to_segments"] = dict(resistance=[1.])
+branches[0]["heat_to_segments"]["pump"] = [.5]
+net = hydraulic.solve(dict(left=dict(pressure_Pa=500.)), branches, 2e6,
+                      intervals=4, dt_s=[1., 1., 2., .5])
+job["thermal"]["coolant_streams"] = net["coolant_streams"]
+for row in layer_contact.solve(**job)["result"]["history"]:
+    print(sum(s.get("source_W", 0.) for s in row["coolant_streams"]), row["imbalance_J"])
+```
+
+The synthetic first second delivers 5 µJ from the drive and 20 µJ from
+the resistors to the fluid. Another 5 µJ of drive loss stays outside the
+model. The 10 µJ kinetic gain and 10 µJ time integration loss never enter
+the thermal source. Fractions are nonnegative per original segment, with
+sum at most one separately for each loss type. Unassigned shares are
+external. By default no heat is routed. Alternatively prescribe nonnegative
+segment `source_W` directly, constant or per interval. Position stays
+fixed during reversal. Use storage for stopped flow. Flow properties are
+independent of temperature.
+
+Cell and stream reports show nonzero `source_W`. Add it to wall_out_W
+in the cell balance. It counts once in input_W and input_J. A field store
+audit includes nonzero coolant_source_J by stream within source_J.
+
+合成首秒流体得到 5 µJ 驱动损失与 20 µJ 管阻热。另有 5 µJ 驱动损失留在模型外，
+10 µJ 动能增量与 10 µJ 数值损失均不计入热源。两类分配系数分别按原流段
+顺序给非负列表，各自总和至多为一，余量外排，默认均不回热。也可直接给各段
+非负热源 source_W（常数或逐时段），与支路分配互斥。逆流时位置不动，
+停流须给储热参数。水力参数不随温度变化。段和支路报告非零 source_W，
+段平衡时将其加到壁面来热，总输入仅计一次。场存储审计将非零流道热源逐路
+列为 coolant_source_J，已包含在 source_J 中。
