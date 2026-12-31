@@ -213,3 +213,45 @@ class Storage(unittest.TestCase):
         r = store.screen(self.path,metrics=metrics,provisional=True)
         self.assertEqual(r["provisional_frontier"],store.screen(self.path,metrics=metrics)["frontier"])
         self.assertEqual(r["possible_challengers"],[])
+
+    def test_round_robin(self):
+        self.spec.update(meshes=dict(a={},b={}),designs=dict(a={},b={},c={}))
+        store.advance(self.path,budget=4,interleave=True,**self.spec)
+        self.assertEqual([r["index"] for r in store.page(self.path)["rows"]],[0,12,24,1])
+        self.assertEqual(store.recover(self.path,24,revision="v1")["saved"]["index"],24)
+        partial = store.screen(self.path,provisional=True)
+        self.assertEqual([r["pending_samples"] for r in partial["designs"].values()],[10,11,11])
+        store.resume(self.path,budget=15,revision="v1")
+        self.assertEqual(store.page(self.path,start=18)["rows"][0]["index"],6)
+        store.resume(self.path,revision="v1")
+        self.assertEqual(store.report(self.path),study.frontier(**dict(self.job,
+                         meshes=self.spec["meshes"],designs=self.spec["designs"])))
+        self.assertEqual(store.paired(self.path,"a")["designs"]["c"]["T"]["tied"],12)
+
+    def test_sparse_reuse(self):
+        a,b,c = [self.path.with_name(name) for name in "abc"]
+        self.spec["meshes"] = dict(a={},b={})
+        store.advance(a,shard=[2,5],budget=2,**self.spec)
+        store.advance(b,shard=[7,13],**self.spec)
+        store.reuse(self.path,[a,b,a],retry=True)
+        self.assertEqual(store.page(self.path)["completed"],7)
+        self.assertIn("error",store.page(b)["rows"][-1]["result"])
+        metrics = dict(T=dict(self.job["metrics"]["T"],max=300))
+        row = store.screen(self.path,provisional=True,metrics=metrics)["designs"]["good"]
+        self.assertEqual(row["counts"]["pending_violations"],3)
+        self.assertEqual(row["counts"]["violated"],2)
+        store.resume(self.path,revision="v1",budget=2)
+        store.reuse(c,[self.path])
+        self.assertEqual(store.page(c,start=7)["rows"][1]["index"],12)
+        self.assertEqual(store.resume(c,revision="v1")["added"],15)
+        self.assertEqual(store.report(c),study.frontier(**self.job,meshes=self.spec["meshes"]))
+
+    def test_retry_preserves_original(self):
+        a = self.path.with_name("a")
+        with patch("os_physics.project.run",return_value={"temperature_K":[None]}):
+            store.advance(a,budget=1,**self.spec)
+        self.assertEqual(store.reuse(self.path,[a],retry=True)["skipped_records"],1)
+        store.resume(self.path,revision="v1",budget=1)
+        self.assertEqual(store.page(a)["rows"][0]["result"]["missing"],["T"])
+        with self.assertRaisesRegex(ValueError,"conflicting"):
+            store.reuse(self.path.with_name("conflict"),[self.path,a])
