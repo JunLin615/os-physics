@@ -48,6 +48,35 @@ def _perforate(grid, holes):
         grid["node_sets"][side] = np.unique(active).tolist()
 
 
+def _wall(grid, spec, hole, side):
+    """Find complete tetrahedron facets by integer coordinates on a channel wall."""
+    holes = spec.get("holes", [])
+    if (type(hole) is not int or not 0 <= hole < len(holes)
+            or side not in ("x+", "x-", "y+", "y-")):
+        raise ValueError("use a valid hole_index and an outward x or y face")
+    axis = "xy".index(side[0])
+    shape = np.asarray(spec["shape"])
+    corners = np.rint(np.asarray(holes[hole])*shape[:2]).astype(int)
+    # The lower coordinate wall points along the positive axis into the hole.
+    level = corners[int(side[1] == "-"), axis]
+    xyz = np.asarray(grid["nodes_m"])
+    ij = np.rint((xyz-spec["origin_m"])/spec["size_m"]*shape).astype(int)
+    cells = np.asarray(grid["tetrahedra"])
+    other = 1-axis
+    on = ((ij[:, axis] == level) & (ij[:, other] >= corners[0, other])
+          & (ij[:, other] <= corners[1, other]))
+    mask = on[cells]
+    selected = mask.sum(axis=1) == 3
+    faces = cells[selected][mask[selected]].reshape(-1, 3)
+    expected = 2*shape[2]*(corners[1, other]-corners[0, other])
+    if len(faces) != expected:
+        raise ValueError("unresolved hole wall, check mesh coordinates")
+    a, b, c = xyz[faces].transpose(1, 0, 2)
+    flip = (np.cross(b-a, c-a)[:, axis] > 0) != (side[1] == "+")
+    faces[flip] = faces[flip, ::-1]
+    return faces
+
+
 def _area(points, triangles):
     a, b, c = np.asarray(points)[triangles].transpose(1, 0, 2)
     return float(np.linalg.norm(np.cross(b-a, c-a), axis=1).sum()/2)
@@ -341,7 +370,7 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
     force = np.zeros_like(coordinates)
     for name,entry in anchors.items():
         part = entry["part"]
-        if set(entry)-{"part","face","point_m","traction_Pa","pressure_Pa","force_N","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation","window_m","roller","stop"}:
+        if set(entry)-{"hole_index","part","face","point_m","traction_Pa","pressure_Pa","force_N","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation","window_m","roller","stop"}:
             raise ValueError(f"unknown anchor setting on {name}")
         if ("point_m" in entry) == ("face" in entry):
             raise ValueError(f"provide a point or face for {name}")
@@ -351,17 +380,29 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
             if ("face" not in entry or {"pressure_Pa", "traction_Pa"} & entry.keys()
                     or vector.shape != (3,) or not np.isfinite(vector).all()):
                 raise ValueError("use finite xyz force_N alone on a face")
+        if "hole_index" in entry and "face" not in entry:
+            raise ValueError("hole_index requires a face")
         if "window_m" in entry and "face" not in entry:
             raise ValueError(f"window_m requires a face on {name}")
         if "face" in entry:
             face = entry["face"]
-            ids = index[face_ids(part,face)]
-            if (part,face) in used or "load_N" in entry:
+            wall = "hole_index" in entry
+            if (not wall and (part,face) in used) or "load_N" in entry:
                 raise ValueError(f"use an exterior face and traction_Pa for {name}")
-            faces = index[np.array(grids[part]["faces"][face])+offsets[part]]
+            if wall:
+                triangles = _wall(grids[part], parts[part], entry["hole_index"], face)
+                faces = index[triangles+offsets[part]]
+                ids = np.unique(faces)
+            else:
+                ids = index[face_ids(part,face)]
+                faces = index[np.array(grids[part]["faces"][face])+offsets[part]]
             if "window_m" in entry:
                 faces, ids, window = _window(name, face, faces, coordinates,
                                              entry["window_m"], tolerance_m)
+            if wall:
+                window.update(hole_index=entry["hole_index"], face=face,
+                              bounds_m=[coordinates[ids].min(axis=0).tolist(),
+                                        coordinates[ids].max(axis=0).tolist()])
             if parts[part].get("holes"):
                 window["area_m2"] = _area(coordinates, faces)
             if "stop" in entry:

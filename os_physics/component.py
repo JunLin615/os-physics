@@ -55,6 +55,14 @@ def build(frame, source, size_m, shape, layers, materials, ports, leg=None,
             axis = "xyz".index(side[0])
             uvw = np.insert(rect, axis, float(side[1] == "+"), axis=1)
             b = blocks[part]
+            if "hole_index" in entry:
+                hole = entry["hole_index"]
+                if (type(hole) is not int or not 0 <= hole < len(b.get("holes", []))
+                        or axis == 2):
+                    raise ValueError("use a valid hole_index with an x or y face")
+                lo, hi = np.asarray(b["holes"][hole], float)
+                uvw[:, :2] = lo+uvw[:, :2]*(hi-lo)
+                uvw[:, axis] = (lo if side[1] == "+" else hi)[axis]
             entry["window_m"] = (b["origin_m"]+uvw*b["size_m"]).tolist()
         anchors[label] = entry
     return dict(kind="parts", source=source, frame=frame, materials=materials, parts=blocks,
