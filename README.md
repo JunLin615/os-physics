@@ -3426,3 +3426,24 @@ establish convergence or bound discretization bias.
 接杆峰值较小，两案均通过原 6 µrad 门槛，按失败风险无法唯一选型。
 若启用 dwell_s，另报确认与可能沉降的累计概率。层权重是示例假设，
 不能用来证明网格收敛。#94、#78 的差异仍须单独评估。
+
+### Resume optical round trips / 光场往返断点
+
+```sh
+os-physics --example analysis/hot_backing > stack.json
+python -m os_physics.heat_iterations stack.json --rounds --budget 1 > one.json
+python -m os_physics.heat_iterations stack.json --rounds --budget 500 --previous one.json > rest.json
+```
+
+Use hot_etalon.advance(case, rounds=True, budget=..., checkpoint=...).
+One unit advances all layer screens once, or one external cavity return
+when lateral propagation is disabled. Nested solves preserve the external
+incident field, both internal wave directions and their counters. A final
+screen solve also preserves the converged cavity ledger. Geometry and FFT
+operators rebuild on each page. Use the same mode for every page.
+Only accepted thermal steps contribute absorbed_J.
+
+合成例首次推进一轮，续算 44 轮，吸收 20.358 µJ。启用横向传播时
+预算按内层散射轮计，否则按外腔往返计。每页重建算子，保存双向复场、
+外腔入射或已收敛功率账。断点大小随场和切片数增长，不在单次 FFT
+中暂停。热步未接受时不计吸收能量，续算时勿切换预算单位。

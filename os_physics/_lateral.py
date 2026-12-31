@@ -1,6 +1,7 @@
 """Bidirectional split-step propagation with passive, power-normalized ports."""
 import numpy as np
 
+from ._wave_budget import Pause, unpack
 from ._etalon_backing import _finite_leg, circulate
 
 
@@ -26,7 +27,7 @@ def _junction(a, b):
 
 
 def solve(e,plane,weight,index,thickness,k0,front,rear,cavity,*,padding,tolerance,max_rounds,
-          reference_n,reference_m,slices=1,principal=None,vector_ports=False):
+          reference_n,reference_m,slices=1,principal=None,vector_ports=False,meter=None):
     shape = e.shape[1:]
     count = len(thickness)
     if (type(max_rounds)!=int or max_rounds<1 or not 0<tolerance<1 or
@@ -107,7 +108,17 @@ def solve(e,plane,weight,index,thickness,k0,front,rear,cavity,*,padding,toleranc
         right = [np.zeros_like(e) for _ in operators]
         launch = phase*incident
         left[0] = boundaries[0](launch,right[0])[1] if vector_ports else t[0]*launch
-        for iteration in range(1,max_rounds+1):
+        first = 1
+        if meter is not None and "scatter" in meter.state:
+            first,a,b = meter.state.pop("scatter")
+            left,right = list(unpack(a)),list(unpack(b))
+        for iteration in range(first,max_rounds+1):
+            if meter is not None:
+                try:
+                    meter.take()
+                except Pause as pause:
+                    pause.state["scatter"] = [iteration,_pair(np.asarray(left)),_pair(np.asarray(right))]
+                    raise
             rows = []
             back,forward = [],[]
             for a,b,(R,T,leg,reverse,carrier,bins,axes) in zip(left,right,operators):
@@ -155,9 +166,18 @@ def solve(e,plane,weight,index,thickness,k0,front,rear,cavity,*,padding,toleranc
 
     extra = {}
     if cavity is not None:
-        e,ledger = circulate(e,lambda field:scatter(field)[0],plane,weight,**cavity)
+        if meter is not None and "converged" in meter.state:
+            field,ledger = meter.state.pop("converged")
+            e = unpack(field)
+        else:
+            e,ledger = circulate(e,lambda field:scatter(field)[0],plane,weight,meter=meter,**cavity)
         extra["cavity"] = ledger
-    reflected,transmitted,rows,iteration,mismatch = scatter(e)
+    try:
+        reflected,transmitted,rows,iteration,mismatch = scatter(e)
+    except Pause as pause:
+        if cavity is not None:
+            pause.state["converged"] = [_pair(e),ledger]
+        raise
     if slices>1:
         grouped = []
         for i in range(0,len(rows),slices):

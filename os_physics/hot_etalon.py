@@ -20,8 +20,8 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                   relaxation=relaxation,laminate=laminate,spatial=spatial)
 
 
-def advance(case, *, budget, checkpoint=None):
-    """Spend up to budget outer iterations. Return newly accepted steps and page energy."""
+def advance(case, *, budget, checkpoint=None, rounds=False):
+    """Budget outer iterations or innermost optical rounds. Return newly accepted steps."""
     import hashlib
     import json
 
@@ -31,13 +31,20 @@ def advance(case, *, budget, checkpoint=None):
 
     if type(budget)!=int or budget<=0:
         raise ValueError("give a positive iteration budget")
-    key = digest(case)
+    from ._wave_budget import Rounds
+    spatial = case.get("spatial") or {}
+    if type(rounds)!=bool or (rounds and not any(spatial.get(k) is not None for k in ("lateral","cavity"))):
+        raise ValueError("round budgets need lateral layers or a cavity")
+    key = digest(["rounds",case] if rounds else case)
     state = None
     if checkpoint is not None:
         state = checkpoint["state"]
         if state["case_sha256"]!=key or digest(state)!=checkpoint["digest"]:
             raise ValueError("optical heating case or checkpoint changed")
-    page = _solve(**case,budget=budget,state=state)
+    meter = Rounds(budget,dict((state or {}).get("optical",{}))) if rounds else None
+    page = _solve(**case,budget=None if rounds else budget,state=state,meter=meter)
+    if rounds:
+        page.update(used=budget-meter.remaining,unit="round")
     next_state = page.pop("pending",None)
     page.update(complete=next_state is None,checkpoint=None)
     if next_state is not None:
@@ -47,7 +54,7 @@ def advance(case, *, budget, checkpoint=None):
 
 
 def _solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
-           max_iterations, relaxation=1., laminate=None, spatial=None, budget=None, state=None, accepted=None):
+           max_iterations, relaxation=1., laminate=None, spatial=None, budget=None, state=None, accepted=None, meter=None):
     if (not steps or not coupling or len(coupling)!=len(optics["layers"])
             or _finite(reference_K,"reference_K")<=0 or _finite(tolerance_K,"tolerance_K")<=0
             or type(max_iterations) is not int or max_iterations<1
@@ -130,7 +137,7 @@ def _solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
         result = dict(source=optics["source"],steps=history,temperature_K=T.tolist(),
                       absorbed_J=math.fsum(row["absorbed_W"]*steps[start+j]["dt_s"]
                                            for j,row in enumerate(history)),**extra)
-        if budget is not None:
+        if budget is not None or meter is not None:
             result.update(start=start,used=used)
         return result
 
@@ -192,8 +199,14 @@ def _solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                         layers[j]["n"] = (np.asarray(layers[j]["n"])-split/2).tolist()
                         laws[j] = dict(source=source,axis_rad=angle.tolist(),delta_n=split.tolist())
                     propagation = dict(lateral,principal=laws)
-                wave = etalon._solve(**dict(optics,layers=layers),rear_m=rear,nominal_m=nominal,
-                                     cavity=cavity,lateral=propagation)
+                from ._wave_budget import Pause
+                try:
+                    wave = etalon._solve(**dict(optics,layers=layers),rear_m=rear,nominal_m=nominal,
+                                         cavity=cavity,lateral=propagation,meter=meter)
+                except Pause as pause:
+                    return page(pending=dict(step=index,time_s=time,iteration=iteration,
+                                             temperature_K=T.tolist(),trial_K=guess.tolist(),
+                                             optical=pause.state))
             heat = [scale*layer["absorbed_W"] for layer in wave["layers"]]
             power = background.copy()
             if spatial is None:

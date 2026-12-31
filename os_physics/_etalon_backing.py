@@ -181,7 +181,7 @@ def _finite_leg(plane,distance_m,shape,*,padding,stack_mask=None,entrance_mask=N
     return propagate,int(band.sum())
 
 
-def circulate(e, reflection, plane, weight, *, distance_m, amplitude, tolerance, max_rounds, finite=None):
+def circulate(e, reflection, plane, weight, *, distance_m, amplitude, tolerance, max_rounds, finite=None, meter=None):
     """Lossless entrance coupler [-r,t;t,r], propagation in lab xy axes."""
     if (type(max_rounds) is not int or max_rounds<1 or
             not 0<distance_m<np.inf or not -1<amplitude<1 or not 0<tolerance<1):
@@ -206,8 +206,19 @@ def circulate(e, reflection, plane, weight, *, distance_m, amplitude, tolerance,
     launched = t*propagate(e)
     current = launched
     scale = np.linalg.norm(launched)
-    for n in range(1,max_rounds+1):
-        reflected = reflection(current) if callable(reflection) else reflection*current
+    from ._wave_budget import Pause, pack, unpack
+    first = 1
+    if meter is not None and "cavity" in meter.state:
+        first,field = meter.state.pop("cavity")
+        current = unpack(field)
+    for n in range(first,max_rounds+1):
+        try:
+            if meter is not None and not callable(reflection):
+                meter.take()
+            reflected = reflection(current) if callable(reflection) else reflection*current
+        except Pause as pause:
+            pause.state["cavity"] = [n,pack(current)]
+            raise
         back = propagate(reflected,reverse=True)
         updated = launched+amplitude*propagate(back)
         mismatch = np.linalg.norm(updated-current)/scale if scale else 0.
