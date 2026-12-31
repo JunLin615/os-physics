@@ -2568,3 +2568,32 @@ free rim rises 468.32 nm. The second command independently solves a
 有效受热面积和热容由调用者核定。可另给机械物性与独立的工艺应力，
 按 +z 自下而上完全粘结、层内横向均温和小斜率计算自由翘曲，暂不反馈
 形变。合成例照射 30 毫秒后停光 10 毫秒。第二条独立计算移动制动热斑。
+
+### Advance through stop changes / 限位切换后自动续算
+
+```sh
+os-physics --run-example analysis/event_pulse --fields steps/0/events,steps/1/events
+os-physics --example analysis/event_pulse > commands.json
+python -m os_physics.segment_store start stops.db commands.json --analysis event_pulse --source synthetic --revision demo --budget 1 --field steps/0/event_count > closed.json
+python -m os_physics.segment_store resume stops.db --revision demo --from-report closed.json --field steps/0/event_count
+```
+
+Use event_pulse.solve with a [solid_pulse](docs/hot_modes.md) model containing
+stops. Supply initial or restart separately. Each held command splits into
+equal intervals no longer than max_step_s. On a detected branch change,
+bisect down to tolerance_s, accept the right endpoint and continue the
+unused interval from that state. events gives absolute times and changed
+stop indices. pieces includes each result and its restart. remaining covers
+only the rest of that subdivision. Inspect projection and impulse separately.
+Commands commit individually. Memory scales with a command, including
+event splits up to max_substeps. If exhausted the command stays pending.
+A new journal is needed to change controls.
+
+合成单质量在 40 毫秒处反向加载。按指令归档，每段含完整子步、各自的
+重启状态和合计能量。remaining 只指当前等分内余量。限位开闭按投影后
+到末端的变号二分，再从右端继续。检查投影跳变和冲量。每条指令的总
+子步数超限则本条仍待算，改参数需新库。二分宽度 1 纳秒时，40 毫秒
+步长报首次闭合 28.28427 毫秒，连续解析值 26.59693 毫秒。步内往返
+或多点交替可能漏检，见 [#2655](https://github.com/JunLin615/os-physics/issues/2655)。
+The bracket applies to the discrete step. It can miss multiple crossings
+and does not bound the error relative to continuous motion.
