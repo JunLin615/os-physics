@@ -57,3 +57,35 @@ class Monitor(unittest.TestCase):
         self.assertEqual(result["risk"]["a"],[0,1])
         with self.assertRaises(ValueError):
             archive_monitor.expose(self.mount,**dict(self.job,rotation=self.job["translation"]))
+
+    def test_separate_measurement_clocks(self):
+        def side(name, unit, values):
+            path = self.path/(name+".jsonl")
+            with path.open("w") as stream:
+                print(json.dumps(dict(frame="mount",source="synthetic",revision="1",
+                                      fields=dict(reading=dict(unit=unit,site=name[0])))),file=stream)
+                for t,v in zip(np.linspace(0,10,len(values)),values):
+                    print(json.dumps(dict(time_s=t,reading=v)),file=stream)
+            return dict(path=str(path),unit=unit,field="reading",site=name[0],offset_s=1)
+        data = dict(near=dict(shift=side("nx","m",[[0,0],[0,0]]), current=side("na","A",[1,1])),
+                    far=dict(shift=side("fx","m",[[0,0],[1e-6,0]]),
+                             current=side("fa","A",[0,.5,1])))
+        r = archive_monitor.expose(self.mount,**self.job,observed=data)
+        g = r["exposures"][0]["observed"]
+        self.assertEqual(r["validation"]["paired"],1)
+        self.assertEqual(g["far"]["charge_C"],5)
+        np.testing.assert_allclose(g["reading_rad"],[np.arctan(2e-4/3),0])
+        data["near"]["shift"] = side("nx","m",[[0,0],None,[0,0]])
+        r = archive_monitor.expose(self.mount,**self.job,observed=data)
+        self.assertIsNone(r["validation"]["rms_rad"])
+        self.assertIsNotNone(r["exposures"][0]["reading_rad"])
+
+    def test_dwell(self):
+        self.job["windows_s"] = [[1,3],[3,6],[6,11]]
+        pair = dict(a=dict(path=self.mount),b=dict(path=self.mount,max_gap_s=4))
+        r = archive_monitor.compare(draws=[dict(probability=1,designs=pair,base={})],
+                                    **self.job,limit_rad=1,dwell_s=6)
+        a,b = r["draws"][0]["designs"].values()
+        self.assertEqual(a["settling"]["confirmed_s"],1)
+        self.assertEqual(b["settling"]["possible_s"],1)
+        self.assertIsNone(b["settling"]["confirmed_s"])
