@@ -5,6 +5,7 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "bracket_frontier": "frontier",
     "beam_face": "beam_face",
     "remesh": "remesh",
     "remesh_contact": "remesh",

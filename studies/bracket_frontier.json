@@ -1,0 +1,144 @@
+{
+  "base": {
+    "kind": "component",
+    "frame": "fixture",
+    "source": "Synthetic L support with offset payload",
+    "size_m": [
+      0.06,
+      0.02
+    ],
+    "shape": [
+      4,
+      2
+    ],
+    "order": 1,
+    "layers": [
+      {
+        "name": "arm",
+        "thickness_m": 0.005,
+        "count": 2,
+        "material": "alloy"
+      }
+    ],
+    "leg": {
+      "size_m": [
+        0.008,
+        0.04
+      ],
+      "shape": [
+        2,
+        5
+      ],
+      "material": "alloy"
+    },
+    "materials": {
+      "alloy": {
+        "E_Pa": 70000000000.0,
+        "nu": 0.3,
+        "rho_kg_m3": 2700,
+        "alpha_per_K": 2.3e-05
+      }
+    },
+    "gravity_m_s2": [
+      0,
+      0,
+      -9.81
+    ],
+    "ports": {
+      "base": {
+        "part": "leg",
+        "face": "z-",
+        "fixed_axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      "payload": {
+        "part": "arm",
+        "face": "z+",
+        "fractions": [
+          [
+            0.75,
+            0.5
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "force_N": [
+          0,
+          0,
+          -5
+        ]
+      },
+      "tip": {
+        "part": "arm",
+        "face": "x+"
+      }
+    },
+    "thermal": {
+      "reference_K": 300,
+      "fixed_K": {},
+      "observe": "tip",
+      "absorption": null,
+      "conductivity_W_mK": {
+        "alloy": 150
+      },
+      "thermal_baths": {
+        "base": {
+          "h_W_m2K": 3000,
+          "bath_K": 300
+        }
+      },
+      "additional_sources": {
+        "motor": {
+          "surface_flux": {
+            "anchor": "payload",
+            "power_W": 1,
+            "source": "synthetic"
+          }
+        }
+      }
+    }
+  },
+  "designs": {
+    "3mm": {
+      "layers/0/thickness_m": 0.003
+    },
+    "4mm": {
+      "layers/0/thickness_m": 0.004
+    },
+    "5mm": {
+      "layers/0/thickness_m": 0.005
+    },
+    "6mm": {
+      "layers/0/thickness_m": 0.006
+    }
+  },
+  "scenarios": {
+    "nominal": {},
+    "heavy": {
+      "ports/payload/force_N/2": -10,
+      "thermal/additional_sources/motor/surface_flux/power_W": 2
+    }
+  },
+  "metrics": {
+    "thickness": {
+      "path": "inputs/layers/0/thickness_m",
+      "unit": "m",
+      "goal": "min"
+    },
+    "peak": {
+      "path": "fields/summary/peak_final_K",
+      "unit": "K",
+      "goal": "min"
+    },
+    "stress": {
+      "path": "fields/summary/peak_cell_mises_Pa/arm",
+      "unit": "Pa",
+      "max": 3000000.0
+    }
+  }
+}
