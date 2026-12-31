@@ -116,3 +116,28 @@ class LivePulse(unittest.TestCase):
         self.assertEqual(hot["peak_time_s"], 1.)
         with self.assertRaisesRegex(ValueError, "increase time_s"):
             import_contact.body_heat(case, states[::-1])
+
+    def test_inertial_turns_between_positive_endpoint_speeds(self):
+        from os_physics import import_contact
+
+        job = examples.load("workflow/live_pulse")["inputs"]["assembly"]
+        del job["vibration"]["harmonic"]
+        pulse = job["vibration"]["transient"]
+        # v_y = 16*(t/h-1/4)*(t/h-3/4) mm/s. A second axis
+        # reaches zero at the first turn, sharing that solve.
+        h = 2e-5
+        pulse.update(times_s=[0, h], loads=[[], []],
+                     base_m_s2=[[0, -800, -200], [0, 800, -200]])
+        pulse["heat"]["inertial"] = dict(velocity_m_s=[0, .003, .001], turns=True)
+        result = import_contact.solve(**job)["vibration"]
+        rows = result["transient"]
+        np.testing.assert_allclose([r["time_s"] for r in rows], [0, h/4, 3*h/4, h])
+        for row in rows[1:]:
+            t = row["time_s"]/h
+            self.assertAlmostEqual(row["heat"]["base_translation_m"][1],
+                                   h*.001*(3*t-8*t*t+16*t**3/3), places=18)
+        pulse["stop_s"] = rows[1]["time_s"]
+        checkpoint = import_contact.solve(**job)["vibration"]["checkpoint"]
+        del pulse["stop_s"]
+        pulse["resume"] = checkpoint
+        self.assertEqual(import_contact.solve(**job)["vibration"]["transient"][1:], rows[2:])

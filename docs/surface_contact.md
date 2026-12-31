@@ -5600,3 +5600,16 @@ audit includes nonzero coolant_source_J by stream within source_J.
 停流须给储热参数。水力参数不随温度变化。段和支路报告非零 source_W，
 段平衡时将其加到壁面来热，总输入仅计一次。场存储审计将非零流道热源逐路
 列为 coolant_source_J，已包含在 source_J 中。
+
+### Base velocity events / 基座速度事件
+
+In the inertial illumination example, set
+`pulse["heat"]["inertial"]["turns"] = True` to solve heat and motion at
+interior zeros of each nonconstant base velocity component. The quadratic
+velocity can cross zero twice even when its endpoint signs agree. Coincident
+cuts share a solve. Use the returned time_s for stop_s. These events alone
+do not locate optical edges or prove a peak temperature.
+
+在惯性光照例中加 turns=True 可在各非恒定基座速度分量的内部零点联解
+热与运动。即使端点同号也能捕获两次反向，重合事件共用一次求解。
+可用返回的 time_s 断点续算。仅分割速度零点仍不能定位光斑边缘或验证峰温。

@@ -68,8 +68,12 @@ class PulseHeat:
                 raise ValueError("pulse retrace requires a retraced illuminated equilibrium stage")
         self.inertial = None
         if inertial is not None:
-            if not retrace or not isinstance(inertial, dict) or set(inertial)-{"velocity_m_s", "substeps"}:
-                raise ValueError("inertial requires retrace and optional velocity_m_s and substeps")
+            keys = {"velocity_m_s", "substeps", "turns"}
+            if not retrace or not isinstance(inertial, dict) or set(inertial)-keys:
+                raise ValueError("inertial requires retrace and optional velocity_m_s, substeps, turns")
+            self.turns = inertial.get("turns", False)
+            if type(self.turns) is not bool:
+                raise ValueError("use boolean inertial turns")
             self.inertial = surface_contact._array(
                 inertial.get("velocity_m_s", [0., 0., 0.]), (3,), "initial base velocity_m_s")
             self.substeps = inertial.get("substeps", 1)
@@ -138,7 +142,26 @@ class PulseHeat:
                 dt*(self.speed[:-1]+dt*(2*base[:-1]+base[1:])/6), axis=0)))
             if self.substeps > 1:
                 fine = np.linspace(grid[:-1], grid[1:], self.substeps, endpoint=False)
-                return np.r_[fine.T.ravel(), grid[-1]]
+                grid = np.r_[fine.T.ravel(), grid[-1]]
+            if self.turns:
+                # Velocity is quadratic per drive interval. Opposite turns can
+                # hide between two positive endpoint speeds on the same axis.
+                events = []
+                for i, h in enumerate(np.diff(drive_times)):
+                    for coeff in np.stack((self.speed[i], h*base[i], .5*h*h*self.slope[i])).T:
+                        for root in np.polynomial.polynomial.polyroots(coeff):
+                            if root.imag == 0 and 0 < root.real < 1:
+                                events.append(drive_times[i]+root.real*h)
+                # Preserve exact requested clock values for restart. Roots
+                # coincident within rounding must not make a vanishing step.
+                scale = 32*np.finfo(float).eps*drive_times[-1]
+                added = []
+                for t in sorted(events):
+                    j = grid.searchsorted(t)
+                    if (min(t-grid[j-1], grid[j]-t) > scale and
+                            (not added or t-added[-1] > scale)):
+                        added.append(t)
+                grid = np.sort(np.r_[grid, added])
         return grid
 
     def translation(self, t):
