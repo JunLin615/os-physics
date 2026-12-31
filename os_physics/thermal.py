@@ -71,7 +71,7 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
                 positions = centers[ids].copy()
                 positions[:, axis] = origin[axis]+(0 if side == "-" else d[axis]*shape[axis])
                 surfaces.append(SurfaceCooling(letter+side, bc, ids, positions, area,
-                                               half_r[ids], times, SIGMA))
+                                               half_r[ids], times, SIGMA, frame, shape))
                 continue
             for i in plane.flat:
                 if set(bc) == {"flux_W_m2"}:
@@ -567,6 +567,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     factorizations = 0
     counts = []
     peak = 0.
+    illuminated = [s for s in surfaces if s.maps is not None]
     baseline = power
     constant_ambient = ambient.copy()
     constant_h = h.copy()
@@ -592,6 +593,10 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                 ambient[i] += incoming[index]
         if extra_power_W is not None:
             power = baseline + extra[index]
+        elif illuminated:
+            power = baseline.copy()
+        for surface in illuminated:
+            surface.apply(power, index)
         previous = temp.copy()
         storage = cap / dt
         if exponential:
@@ -739,6 +744,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
 
                 for surface in surfaces:
                     paths = energy[-1]["paths"]
+                    if surface.maps is not None:
+                        paths.setdefault("absorbed_J", {})[surface.name] = (dt*surface.absorbed).tolist()
                     for kind in ("convection", "radiation"):
                         if kind == "convection" and not np.any(surface.film):
                             continue

@@ -128,6 +128,65 @@ environment_W。开启 path_energy 后按上述起始下标（从零计）
 从每段路径热量数组中取该面的节点数项。全程无风冷时省略对流项。
 此非线性边界不适用线性指数推进和网格模态参照。
 
+### Absorbed power maps on a cooled face / 散热面上的吸收热流图
+
+```sh
+os-physics examples/thermal-absorbed.json --fields surface_exchange,intervals
+```
+
+Use `grid.faces["z+"]["absorption"]` on the radiating face above,
+with or without convection. A static map for a 2 × 3 × 1 grid with
+10 mm × 10 mm patches can be supplied as
+
+```json
+{
+  "source": "Synthetic heat spot",
+  "frame": "plate",
+  "axes": "yx",
+  "flux_W_m2": [[1000, 200], [0, 0], [0, 0]],
+  "total_W": 0.12,
+  "max_abs_error_W": 1e-12
+}
+```
+
+* Supply **already absorbed**, finite, nonnegative cell-face averages
+  in W/m². Every patch must match the thermal grid. Use its frame and
+  origin, spacing and extent. The map carries the frame name and shape
+  through its data. Check physical registration upstream. No resampling,
+  reflection correction or power renormalization is applied.
+* The first letter of `axes` indexes rows and the second columns.
+  Both increase along the named Cartesian axes from their minimum
+  coordinates, even on a minus face. For x± use yz or zy, for y± use
+  xz or zx, for z± use xy or yx. Use explicit singleton dimensions.
+* A single matrix repeats. For a switching source supply one matrix
+  per interval as the outer dimension. Give the upstream `total_W`
+  per map or a scalar common to all maps. The `absorption` report
+  returns the area integral minus this target in `difference_W`.
+  Optional `max_abs_error_W` rejects larger absolute discrepancies.
+* Add the inward absorbed patch watts to the left side of the surface
+  balance above. The reported `absorbed_W` and, with `path_energy`,
+  `paths.absorbed_J["z+"]` follow the face report's **nodes** order.
+  They already count toward input power and energy. Air and radiation
+  remain separate outward paths. In the transient example the spot
+  moves to the opposite corner and turns off, depositing 0.24, 0.24
+  and 0 J in the three intervals.
+
+在上述辐射边界中加入 absorption，可同时给对流。上例为 2 × 3 × 1
+网格、10 mm × 10 mm 面片的固定热流图。传入已吸收的非负有限面平均
+热流密度，单位 W/m²。坐标系名称须与网格相同。各面片必须一一对应，
+上游核对原点、间距和覆盖范围。此处不重采样、不再扣反射或重调总量。
+
+axes 第一字母为行、第二字母为列，均从最小坐标沿正向递增，负面也不翻转。
+x± 取 yz 或 zy，y± 取 xz 或 zx，z± 取 xy 或 yx。保留长度为一的维度。
+单矩阵重复使用，切换时最外层每时段一张图。total_W 给上游每图总功率
+或共同标量。difference_W 为面积积分减去该值，可设 max_abs_error_W
+拒绝绝对差超限的输入。
+
+上式左侧加上向内吸收功率。末时刻 absorbed_W 和启用 path_energy 后
+每段的 paths.absorbed_J 按结果面片的 nodes 次序排列，已计入总输入。
+对流与辐射仍独立向外计量。瞬态示例的热斑移至对角后关断，三段分别
+沉积 0.24、0.24、0 J。
+
 ## Contact and heater pulses · 接触与脉冲加热
 
 Run `os-physics examples/thermal-pulse.json --fields intervals,temperature_K`.

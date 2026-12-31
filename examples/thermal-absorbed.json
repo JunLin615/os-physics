@@ -1,0 +1,34 @@
+{
+  "kind": "thermal",
+  "metadata": {"source": "Synthetic heat spot moving across a cooled plate"},
+  "grid": {
+    "frame": "plate",
+    "shape": [2, 3, 1],
+    "spacing_m": [0.01, 0.01, 0.002],
+    "k_W_mK": 2,
+    "capacity_J_m3K": 2000000,
+    "faces": {
+      "z+": {
+        "h_W_m2K": 15,
+        "ambient_K": 300,
+        "emissivity": 0.9,
+        "surroundings_K": 295,
+        "absorption": {
+          "frame": "plate",
+          "source": "Synthetic per-patch absorbed power densities, no reflection correction required",
+          "axes": "yx",
+          "flux_W_m2": [
+            [[1000, 200], [0, 0], [0, 0]],
+            [[0, 0], [0, 0], [200, 1000]],
+            [[0, 0], [0, 0], [0, 0]]
+          ],
+          "total_W": [0.12, 0.12, 0],
+          "max_abs_error_W": 1e-12
+        }
+      }
+    }
+  },
+  "initial_K": [300, 300, 300, 300, 300, 300],
+  "times_s": [0, 2, 4, 6],
+  "path_energy": true
+}
