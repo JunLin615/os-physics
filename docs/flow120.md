@@ -57,3 +57,37 @@ Neglect mean pumping losses, wave convection and bubble heat. No slow
 tank inventory feedback or measurements. Retain #2844, #2839 and #2829.
 一阶滞后，气泡稀疏且参考压温固定。不计平均泵损、声波随流平移和气泡热，
 无慢速罐库存反馈或实测。保留上述原判据。
+
+## Abrupt closure and capture / 急闭和端柱捕获
+
+~~~sh
+python -c 'from test_manifold_capture import switch; import json; print(json.dumps(switch()))' > switch.json
+python -m os_physics.parallel_cycle switch.json > switch.out
+python -m unittest test_manifold_capture test_manifold_columns
+~~~
+
+In parallel_cycle gas_network, column_initial_kg and column_final_kg include
+flooded stubs in column_indices order, before grouping. For attached captures
+read capture_groups if present. Within each branch, first is the zero-based
+index in left end, interior plugs, right end order. Speeds point from left
+to right. Each colliding group gives incoming masses and velocities, merged
+mass and velocity, and dissipated heat. Branch capture_J includes valve stops
+as well. Never add group heat again.
+
+列初末质量含入口短管，按 column_indices 排序，终值在合并前。发生端柱系统
+捕获时查 capture_groups，first 按左端、内部各塞、右端从零编号，速度向右为正。
+组内列来流质量与速度、合并质量与速度及耗散热。支路捕获热还包括关阀制动，
+勿再叠加组内热。
+
+Synthetic 5 g column, 2 kPa drive for 40 ms followed by a stop. Compare
+both pump signs with DOP853 using displacement and velocity, adiabatic tanks,
+gravity, pipe and header drag, and inlet and outlet kinetic losses.
+Forward transfer 21.86034 µL, support impulse 0.4475574 mN s and stop heat
+20.03076 µJ. Separate simultaneous collisions check heat as the sum of
+pairwise squared speed differences weighted by mass products divided by
+twice total group mass. No elastic rebound or valve travel model.
+
+合成 5 克满管在 2 千帕压差下驱动 40 毫秒后急停。两向均用独立位移速度方程
+复核，含绝热罐、重力、管路和集管阻力及进出动能损失。正向输液量、支承冲量
+和制动热见上。另以组内两两相对速度平方乘质量积再除二倍总质量核对同步捕获热。
+未解弹性反弹与阀门行程。

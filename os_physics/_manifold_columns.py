@@ -58,7 +58,9 @@ class Columns:
         for j,rows in self.rows.items():
             cfg = network["motion"][j]["attached"]
             cfg["velocity_m_s"] = (final[rows]/self.area[rows]).tolist()
-        audit.update(column_stop_J=self.stop_heat.tolist(),
+        audit.update(column_initial_kg=(self.mass*self.area**2).tolist(),
+                     column_final_kg=(mass*self.area**2).tolist(),
+                     column_stop_J=self.stop_heat.tolist(),
                      column_stop_N_s=self.stop_impulse.tolist(),
                      column_indices=self.idx.tolist(),column_flow_m3_s=final.tolist(),
                      column_momentum_N_s=(self.area*mass*final).tolist(),
@@ -67,7 +69,7 @@ class Columns:
         return .5*(mass@final**2-self.mass@self.q0**2)
 
 
-def capture(spec, islands, closed, end_volumes):
+def capture(spec, islands, closed, end_volumes, *, groups=None):
     """Conserve momentum in every contiguous group, including the end stubs."""
     cfg = spec["attached"]
     rho = spec["density_kg_m3"]
@@ -83,7 +85,12 @@ def capture(spec, islands, closed, end_volumes):
             continue
         block = slice(start,i+1)
         u = np.dot(mass[block],speeds[block])/sum(mass[block])
-        lost += .5*sum(m*(v-u)**2 for m,v in zip(mass[block],speeds[block]))
+        heat = .5*sum(m*(v-u)**2 for m,v in zip(mass[block],speeds[block]))
+        lost += heat
+        if groups is not None and i > start:
+            groups.append(dict(first=start, mass_kg=mass[block], speed_m_s=speeds[block],
+                               merged_kg=sum(mass[block]), merged_m_s=float(u),
+                               heat_J=float(heat)))
         result.append(float(u))
         start = i+1
     cfg["velocity_m_s"] = result if len(result)==1 else [result[0],-result[-1]]
