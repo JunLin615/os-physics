@@ -145,6 +145,21 @@ def _history(history, M, K, C, pads, readings, names, centres, travel, frame, F)
     return dict(samples=rows, restart=dict(boundary=boundary(-1), state=state.tolist()))
 
 
+def _engagement(spec, travel, rides):
+    """Rail endpoints on the opposite body, relative to pad centre at home."""
+    _spec(spec, {"span_m", "length_m"}, set(), "rail")
+    lo, hi = _numbers(spec["span_m"], (2,), "span_m")
+    length = float(_numbers(spec["length_m"], (), "length_m"))
+    if hi <= lo or length <= 0:
+        raise ValueError("rail needs increasing span_m and positive pad length_m")
+    shift = travel if rides == "child" else -travel
+    left = max(-length/2, lo-shift)
+    right = min(length/2, hi-shift)
+    overlap = max(0., right-left)
+    return dict(overlap_m=float(overlap), fraction=float(overlap/length),
+                shift_m=float((left+right)/2) if overlap else None)
+
+
 def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
     n = len(stages)
     travel = _numbers(travel, (n,), "travel_m")
@@ -154,6 +169,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
     K, C = np.zeros_like(M), np.zeros_like(M)
     F = np.zeros(6*n)
     pads = []
+    contacts = {}
     for i, stage in enumerate(stages):
         _spec(stage, {"name", "centre_m", "mass_kg", "inertia_kg_m2", "pads"},
               {"axis", "loads", "payloads"}, "stage")
@@ -203,11 +219,20 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
         if not isinstance(stage["pads"], dict) or not stage["pads"]:
             raise ValueError("each stage needs named guide pads")
         for name, pad in stage["pads"].items():
-            _spec(pad, {"point_m", "stiffness_N_m"}, {"rides", "damping_Ns_m"}, "pad")
+            _spec(pad, {"point_m", "stiffness_N_m"}, {"rides", "damping_Ns_m", "rail"}, "pad")
             rides = pad.get("rides", "child")
             if rides not in ("child", "parent"):
                 raise ValueError("pad rides must be parent or child")
             point = _numbers(pad["point_m"], (3,), "point_m") + offsets[i+(rides == "child")]
+            fraction = 1.
+            if "rail" in pad:
+                if "axis" not in stage:
+                    raise ValueError("rail requires stage axis")
+                patch = _engagement(pad["rail"], travel[i], rides)
+                contacts[i,name] = patch
+                fraction = patch["fraction"]
+                if fraction:
+                    point += patch["shift_m"]*np.asarray(stage["axis"])
             J = _point(centres, i, point)
             if i:
                 J -= _point(centres, i-1, point)
@@ -215,6 +240,8 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
             c = _numbers(pad.get("damping_Ns_m", [0]*3), (3,), "damping_Ns_m")
             if min(k.min(), c.min()) < 0:
                 raise ValueError("pad stiffness and damping must be nonnegative")
+            k *= fraction
+            c *= fraction
             K += J.T @ (k[:, None]*J)
             C += J.T @ (c[:, None]*J)
             pads.append((i, _name(name), point, J, k, c))
@@ -257,6 +284,8 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame):
     for i, key, p, J, k, c in pads:
         reactions[names[i]][key] = dict(point_m=p.tolist(), relative_m=(J @ u).tolist(),
                                         force_on_child_N=(-k*(J @ u)).tolist())
+        if (i,key) in contacts:
+            reactions[names[i]][key]["rail"] = contacts[i,key]
     result = dict(travel_m=travel.tolist(), centres_m=np.array(centres).tolist(),
                   combined=combined,
                   points_m={key: p.tolist() for key, p in points.items()},
