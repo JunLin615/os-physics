@@ -899,8 +899,20 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         from ._remap import restore
         if checkpoint is not None or rail is not None or slip_rule != "endpoint" or slip_substeps != 1:
             raise ValueError("use endpoint fixed pairs for contact_state")
-        anchors, cumulative, timing["contact_transfer"] = restore(
-            contact_state, structure["frame"], positions, index, normals, area)
+        if contact_state.get("ordered") is True:
+            # Exact quadrature binding also admits seats with no current area.
+            if (contact_state["frame"] != structure["frame"]
+                    or contact_state["sample_m"] != positions.tolist()
+                    or contact_state["normal"] != normals.tolist()
+                    or contact_state["patch_index"] != index.tolist()):
+                raise ValueError("ordered contact samples changed")
+            anchors = _array(contact_state["anchor_m"], (len(area), 3), "anchor_m") if len(area) else anchors
+            cumulative = _array(contact_state["cumulative_J"], (len(patches),), "cumulative_J").copy()
+            if np.any(cumulative < 0) or np.any(abs((anchors*normals).sum(axis=1)) > 1e-12):
+                raise ValueError("give tangent anchors and nonnegative cumulative work")
+        else:
+            anchors, cumulative, timing["contact_transfer"] = restore(
+                contact_state, structure["frame"], positions, index, normals, area)
     if checkpoint is not None:
         from .contact_history import _checkpoint
         if thermal and any("capacity_J_K" in seg for stream in thermal.get("coolant_streams", [])

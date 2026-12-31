@@ -172,3 +172,50 @@ class LayerContact(unittest.TestCase):
         self.assertGreater(rows[3]["seats"][1]["closed_m2"], 0.)
         for step in out["stages"]:
             self.assertAlmostEqual(step["result"]["history"][0]["imbalance_J"], 0.)
+
+    def test_nonmatching_uniform_slide(self):
+        job = examples.load("analysis/layer_contact")
+        job.update(holes=[], shape=[2,2], carry_friction=True, allow_detach=True,
+                   footprints={"cap": dict(shape=[3,2])},
+                   travel_m=[{}, {"cap":[.001,0]}, {"pad":[.05,0]}, {}])
+        for stage in job["stages"]:
+            stage.pop("moves")
+        for layer in ("cap", "pad", "base"):
+            for side in ("z-", "z+"):
+                if not any(f["face"] == [layer, side] for f in job["fixtures"]):
+                    job["fixtures"].append(dict(face=[layer, side], fixed_axes=[0,1,2]))
+        job["fixtures"][2] = dict(face=["pad","z-"], fixed_axes=[0,1,2])
+        job["interfaces"][1].update(preload_Pa=1e5)
+        for mat in job["materials"].values():
+            mat.update(alpha_per_K=0.)
+        result = layer_contact.solve(**job)
+        # Coulomb traction 20 kPa. Subtract reversible extension tau/kt.
+        area = .039*.04
+        work = area*2e4*(.001-2e4/1e11)
+        slide = result["summary"][1]["seats"][1]
+        self.assertAlmostEqual(slide["force_N"][0], -2e4*area)
+        self.assertAlmostEqual(slide["slip_work_J"], work)
+        for r in result["summary"][1:]:
+            self.assertAlmostEqual(r["seats"][1]["cumulative_slip_work_J"], work)
+            for m in r["seats"][1]["transfer"]["balance_Nm"]:
+                self.assertAlmostEqual(m, 0.)
+        for i, stage in enumerate(result["stages"]):
+            row = stage["result"]["history"][0]
+            self.assertAlmostEqual(sum(row["friction_nodal_W"]), work if i == 1 else 0.)
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+        self.assertEqual(result["summary"][-1]["friction_history"][1]["carried_m2"], 0.)
+
+    def test_chart_seed(self):
+        from os_physics import contact_chart
+        chart = contact_chart.solve(**dict(examples.load("analysis/chart_pair"), snapshot_step=-1))
+        energy = chart["solid"]["history"][-1]["resultants"][0]["cumulative_slip_work_J"]
+        job = examples.load("analysis/layer_contact")
+        job.update(holes=[], size_m=[.01,.01], shape=[2,2], carry_friction=True,
+                   travel_m=[{}]*4, initial_charts=[None,dict(snapshot=chart["snapshot"],pair="seat")])
+        first = layer_contact.solve(**job)["stages"][0]
+        report = first["summary"][0]["friction_history"][1]
+        self.assertAlmostEqual(report["prior_J"], energy, places=14)
+        self.assertAlmostEqual(report["carried_m2"], .0001)
+        row = first["result"]["history"][0]
+        self.assertAlmostEqual(sum(row["friction_nodal_W"]), sum(row["slip_work_J"]))
+        self.assertTrue(any(any(a) for a in first["case"]["contact_state"]["anchor_m"]))
