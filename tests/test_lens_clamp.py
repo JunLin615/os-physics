@@ -219,3 +219,41 @@ class Lens(unittest.TestCase):
             np.testing.assert_allclose(actual["transmission"][part], straight["transmission"][part],
                                        atol=1e-11)
         self.assertAlmostEqual(actual["path"]["optical_path_m"], straight["path"]["optical_path_m"])
+
+    def test_unilateral_thermal_seat(self):
+        job = examples.load("lens_seat")
+        result = solve(job)
+        rows = result["contact"]["history"]
+        self.assertEqual(solve(result["case"]), result["contact"])
+        self.assertEqual(set(rows[1]["state"]), {"open"})
+        for i in (0,2):
+            self.assertGreater(rows[i]["resultants"][0]["force_N"][2], 0.)
+            self.assertGreater(sum(rows[i]["conductance_W_K"]), sum(rows[1]["conductance_W_K"]))
+        self.assertGreater(sum(rows[1]["heat_out_W"]), 0.)
+        for row in rows:
+            support = np.sum(row["structure"]["foundation_loads_N"], axis=0)
+            force = np.sum(row["force_N"], axis=0)
+            weight = 2200*result["volume_m3"]*9.81
+            np.testing.assert_allclose(force+support, [0,0,weight], atol=1e-8)
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+            self.assertAlmostEqual(row["input_W"]-sum(row["friction_nodal_W"]), .23)
+        optical = result["optical_history"]
+        self.assertEqual([r["time_s"] for r in optical], [1.,2.,3.])
+        self.assertEqual(optical[-1]["refraction"], result["refraction"])
+        paths = [r["refraction"]["displaced"][0]["path"]["optical_path_m"] for r in optical]
+        self.assertEqual(len(set(paths)), 3)
+
+    def test_seat_open_gap_reference(self):
+        job = examples.load("lens_seat")
+        job.pop("stress_optic")
+        job.pop("refraction")
+        job.update(curvature_per_m=[0,0], gravity_m_s2=[0,0,0])
+        job["material"]["alpha_per_K"] = 0.
+        job["seat"]["moves_m"] = [[0,0,-1e-5]]*3
+        result = solve(job)
+        area = 3*(job["radius_m"]**2-job["clear_radius_m"]**2)
+        for row in result["contact"]["history"]:
+            self.assertAlmostEqual(sum(row["conductance_W_K"]), .005*area/2e-5)
+        job["order"] = 2
+        with self.assertRaisesRegex(ValueError, "heated P1"):
+            solve(job)

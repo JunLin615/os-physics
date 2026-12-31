@@ -102,3 +102,26 @@ dn_per_K 乘节点温差插值，两界面用局部值，参考构形仍用标�
 各段给出终点、方向及方程求值数。应力限值仅检查接受步，内部棱边、
 出口未分辨或超步数预算报错。单步可能遗漏相切或多次穿越，需核对网格和
 梯度敏感性，不追踪反射。横向线性梯度平板解析对照见 test_lens_clamp。
+
+### Separate rear seat / 曲面背座开离与再接触
+
+`os-physics --run-example lens_seat --fields contact/history/1/resultants,optical_history/1/refraction/displaced/0/path/optical_path_m`
+
+In lens_clamp replace the bonded seat with guide, contact, moves_m and
+friction_fraction. The bilateral guide acts on the front band and keeps
+the lens supported during lift. The separate rigid rear seat follows the
+faceted back normals and translates by the absolute xyz vector in each
+interval. Supply the surface_contact law and bath_K in contact. The
+fraction of slip work entering the glass applies at the endpoint. Give
+constant absorbed powers by named patch, volumetric capacity, initial
+temperature and a clock starting at zero. Use the returned case to replay
+contact alone. Each optical_history sample uses its own temperatures and
+deformation. Top-level optical outputs correspond to the last step.
+P1 only, small motions, fixed pairs, no simultaneous front stops.
+
+将双向导向设在前环，背座按后环各片法向单边接触，逐步给绝对平移量。
+即使背座开离，前导向仍约束镜片。按命名面施加恒定吸热功率，背座温度
+和热导定律在 contact 内给出，滑功按步末分热。合成 0.23 W 下背座轴向力
+2.766、0、2.770 N，开离时仍经间隙导热约 0.08108 W。首条光线三步光程
+6.523204、6.523218、6.523210 mm。逐步重求面形、折射与偏振，顶层取末步。
+仅 P1、小位移、固定配对，不联用前限位。case 单独复算接触。
