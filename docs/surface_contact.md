@@ -5533,6 +5533,19 @@ substeps 为正整数，默认 1，在接触事件加密前等分合并的驱动
 弹性变形和温度都用隐式末值，短遮挡与滑移须加密。合成例光照、
 阻尼和含开离的摩擦分别沉积 7.7790、2.8665 和 0.0160 µJ。
 
+### Base velocity events / 基座速度事件
+
+In the inertial illumination example, set
+`pulse["heat"]["inertial"]["turns"] = True` to solve heat and motion at
+interior zeros of each nonconstant base velocity component. The quadratic
+velocity can cross zero twice even when its endpoint signs agree. Coincident
+cuts share a solve. Use the returned time_s for stop_s. These events alone
+do not locate optical edges or prove a peak temperature.
+
+在惯性光照例中加 turns=True 可在各非恒定基座速度分量的内部零点联解
+热与运动。即使端点同号也能捕获两次反向，重合事件共用一次求解。
+可用返回的 time_s 断点续算。仅分割速度零点仍不能定位光斑边缘或验证峰温。
+
 ### Pump drive and fluid energy / 泵驱动与流体能量
 
 For each branch interpret the pump as an ideal head source in series
