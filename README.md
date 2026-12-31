@@ -681,3 +681,22 @@ criteria.phases 按采样起止时刻与参考时刻分段。预热参考停热�
 冷热两段分别均需 20、80 秒，底脚热导从 2000 降至 250 W/(m² K)
 后变为 200、120 秒，此时接杆方案光学面末温仍高 0.46 K。另对比地基
 刚度减半、拉杆多缩短 1 微米及横向重力。限粗剖分和采样，不含紧固件热容或实测。
+
+### Separate equilibrium targets / 独立平衡目标
+
+Run `python -m os_physics.bench --emit > study.json`, edit the synthetic
+inputs, then `python -m os_physics.bench - < study.json > result.json`.
+In Python use `bench.solve(**bench.example())` from os_physics. Warm and
+cool targets solve the switch and last loads separately without storage,
+each from zero friction history. These static branches need not match a
+path-dependent asymptote. Set missing_s for unavailable readings. Both
+the largest nodal temperature error and the two-axis reading norm must
+stay within the chosen limits through the sampled tail for dwell_s.
+Each extension repeats the last load and replays from seating. Inspect
+attempts, phases and mount for stop reasons, gaps and complete fields.
+
+独立求解加热末载荷与冷却末载荷的稳态，均从零摩擦历史起算，有滞回时
+未必是瞬态极限。默认合成低热导接杆在 601 s 角差仅 0.28 微弧度，但最大
+节点温差 0.469 K。每次延长 60 秒并重算路径，至 1081 s 才确认满足
+0.05 K、1 微弧度和至少 40 秒采样保持。missing_s 或漏光中断保持。
+未达标且耗尽 max_extensions 时保留未决。只判断采样值。
