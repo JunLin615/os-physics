@@ -84,7 +84,7 @@ def _cuts(path, rails):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake", "brakes", "walls", "thermal"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake", "brakes", "walls", "thermal", "servos"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -254,12 +254,42 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 raise ValueError("use positive bath temperatures and conductances")
             baths[key] = (temp, conductance)
 
+    servos = {}
+    raw = motion.get("servos", {})
+    if not isinstance(raw, dict):
+        raise ValueError("provide named servos")
+    for key in sorted(_name(k) for k in raw):
+        spec = raw[key]
+        _spec(spec, {"stage", "point_m", "kp_N_m", "kd_Ns_m", "limit_N"},
+              {"trim_m", "encoder_m_K"}, "servo")
+        if spec["stage"] not in names or "axis" not in stages[names.index(spec["stage"])]:
+            raise ValueError("servo needs a named stage with a travel axis")
+        i = names.index(spec["stage"])
+        point = _numbers(spec["point_m"], (3,), "point_m")
+        jac = axes[i] @ _point(centres, i, point)
+        if i:
+            jac -= axes[i] @ _point(centres, i-1, point)
+        kp, kd, limit, trim, bias = (float(_numbers(spec.get(f, 0.), (), f)) for f in
+                                     ("kp_N_m", "kd_Ns_m", "limit_N", "trim_m", "encoder_m_K"))
+        if kp <= 0 or kd < 0 or limit <= 0:
+            raise ValueError("servo needs positive kp_N_m and limit_N, nonnegative kd_Ns_m")
+        if "encoder_m_K" in spec and "thermal" not in motion:
+            raise ValueError("encoder_m_K needs thermal")
+        servos[key] = i, jac, kp, kd, limit, trim, bias
+
+    def temperature_change(y):
+        if baths:
+            return y[storage]/capacity
+        # Insulated: friction integrals duplicate a subset of pad loss.
+        heat = sum(y[2*size:heat_end]) + sum(y[wall_start:storage]) + sum(y[-2-brake_count:-2])
+        return heat/capacity
+
     def boundary(j):
         result = dict(frame=frame, stages=deepcopy(stages), gravity_m_s2=gravity.tolist(),
                     pad_order=[list(key) for key in keys],
                     time_s=float(t[j]), travel_m=travel[j].tolist(), velocity_m_s=speed[j].tolist())
 
-        for option in ("brake", "brakes", "walls", "thermal"):
+        for option in ("brake", "brakes", "walls", "thermal", "servos"):
             if option in motion:
                 result[option] = deepcopy(motion[option])
         return result
@@ -305,6 +335,21 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             potential += .5*spring*max(0., depth)**2
             contacts[key] = dict(signed_gap_m=float(-depth), force_N=float(-sign*load),
                                  loss_W=float(viscous*closing), loss_J=float(state[wall_start+index]))
+        # The command follows the nominal axis, so only the perturbation
+        # and the encoder offset remain in the tracking error. Apply the
+        # feedback before solving for constrained reactions.
+        control = {}
+        for a, (key, (i, jac, kp, kd, limit, trim, bias)) in enumerate(servos.items()):
+            offset = bias*temperature_change(state) if bias else 0.
+            displacement, velocity = jac @ q, jac @ dq
+            error = trim-displacement-offset
+            request = kp*error-kd*velocity
+            applied = max(-limit, min(request, limit))
+            net += jac*applied
+            control[key] = dict(position_m=float(x[i]+displacement), error_m=float(error),
+                                encoder_bias_m=float(offset), force_N=float(applied),
+                                saturated=bool(abs(request) > limit), power_W=float(applied*velocity),
+                                work_J=float(state[servo_start+a]))
         info = {}
         if labels:
             velocity = v[indices] + A @ dq
@@ -330,7 +375,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 heat = -drag*velocity[h] if modes[h] else 0.
                 loss[a] += heat
                 friction[a] = (velocity[h], drag, heat)
-        return net, force, loss, drive, potential, separation, relative, area, mid, friction, contacts, info
+        return net, force, loss, drive, potential, separation, relative, area, mid, control, friction, contacts, info
 
     # Extra coordinates accumulate per-pad heat, effective forcing work and
     # geometric work due to sweeping the guide and changing overlap.
@@ -338,7 +383,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     heat_index = {a: heat_end+b for b, a in enumerate([*sliding, *locks])}
     wall_start = heat_end+len(heat_index)
     storage = wall_start+len(walls)
-    state = np.zeros(storage+len(baths)+int(bool(baths))+2+brake_count)
+    servo_start = storage+len(baths)+int(bool(baths))
+    state = np.zeros(servo_start+len(servos)+2+brake_count)
 
     def exchange(y):
         temperature = initial + y[storage]/capacity
@@ -367,7 +413,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     def sample(j):
         q, dq = state[:size], state[size:2*size]
-        _, force, loss, _, energy, sep, rate, area, mid, friction, contacts, info = evaluate(travel[j], speed[j], state)
+        _, force, loss, _, energy, sep, rate, area, mid, control, friction, contacts, info = evaluate(travel[j], speed[j], state)
         offsets = np.vstack((np.zeros(3), np.cumsum(axes*travel[j,:,None], axis=0)))
         position = locations(offsets, mid)
         reactions = {name: {} for name in names}
@@ -401,6 +447,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                    mechanical_J=float(.5*(dq @ M @ dq + q @ beam @ q)+energy),
                    loss_J=float(np.sum(state[2*size:heat_end])), effective_work_J=float(state[-2]),
                    guide_work_J=float(state[-1]))
+        if servos:
+            row["servos"] = control
+            row["servo_work_J"] = sum(item["work_J"] for item in control.values())
         if brake_count:
             info = {key: {k: v for k, v in info[key].items() if not k.startswith("_")}
                     for key in labels[:brake_count]}
@@ -434,7 +483,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         path = CubicHermiteSpline(t[interval], travel[interval], speed[interval])
 
         def rhs(time, y):
-            net, _, loss, work, *_, friction, contacts, info = evaluate(path(time), path(time, 1), y, region, mode)
+            net, _, loss, work, *_, control, friction, contacts, info = evaluate(path(time), path(time, 1), y, region, mode)
             acceleration = np.zeros((n, 6))
             acceleration[:, :3] = np.cumsum(path(time, 2)[:, None]*axes, axis=0)
             inertia = M @ acceleration.ravel()
@@ -450,6 +499,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 power += sum(brake_heat)
                 out = list(exchange(y).values())
                 heat.extend([power-sum(out), *out])
+            heat.extend(item["power_W"] for item in control.values())
             heat.extend(brake_heat)
             return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
 
@@ -530,7 +580,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 for a, times, states in zip(channels, result.t_events, result.y_events):
                     i, key = keys[a]
                     for time, y in zip(times, states):
-                        *_, relative, area, mid, _, _, _ = evaluate(path(time), path(time, 1), y, region)
+                        *_, relative, area, mid, _, _, _, _ = evaluate(path(time), path(time, 1), y, region)
                         rate = relative[a, 2]
                         if area[a] and rate and time > left:
                             events.append(dict(time_s=float(time), stage=names[i], pad=key,
@@ -604,7 +654,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             left = right
         samples.append(sample(j+1))
     def balance(r):
-        return r["mechanical_J"] + r["loss_J"] - r["effective_work_J"] - r["guide_work_J"]
+        return r["mechanical_J"] + r["loss_J"] - r["effective_work_J"] - r["guide_work_J"] - r.get("servo_work_J", 0.)
 
     return dict(frame=frame, order=names, motion=dict(samples=samples, steps=steps,
                 events=sorted(events, key=lambda r: r["time_s"]),
