@@ -70,3 +70,47 @@ class SurfacePulse(unittest.TestCase):
         event = solid_pulse.to_event(**job, segment=dict(load,dt_s=2e-5), tolerance_s=1e-8)
         self.assertTrue(event["result"]["steps"][0]["stops"]["changed"])
         self.assertTrue(event["remaining"])
+
+    def test_operating_point(self):
+        # Compression spring unloads by 20 N, leaving 10 N on the 500 N/m bulk.
+        job = blocks(2, 30.)
+        drive = dict(frequency_Hz=1., loads_N=blocks(2, 1.)["segments"][0]["loads_N"])
+        step = solid_pulse.solve(**job, equilibrium=True, harmonic=drive)["steps"][0]
+        static = step["equilibrium"]
+        self.assertAlmostEqual(static["relative_m"][1][2], .02)
+        self.assertEqual(static["stops"]["state"][1], "open")
+        for row, k in ((step, 2500.), (static, 500.)):
+            self.assertAlmostEqual(row["frequency_Hz"][0], np.sqrt(k)/(2*np.pi))
+            h = row["harmonic"]
+            self.assertAlmostEqual(h["relative_real_m"][1][2], 1/(k-(2*np.pi)**2))
+            self.assertTrue(h["faces"]["within"])
+        drive["loads_N"] = job["segments"][0]["loads_N"]
+        result = solid_pulse.solve(**job, harmonic=drive)["steps"][0]
+        self.assertEqual(result["harmonic"]["faces"]["contact_switch"], [1])
+
+    def test_sliding_equilibrium_preserves_history(self):
+        job = blocks(0, 10.)
+        job.update(sparse_modes=1)
+        baseline = solid_pulse.solve(**job)
+        drive = dict(frequency_Hz=1., loads_N=job["segments"][0]["loads_N"])
+        run = solid_pulse.solve(**job, equilibrium=True, harmonic=drive)
+        self.assertEqual(run["restart"], baseline["restart"])
+        e = run["steps"][0]["equilibrium"]
+        self.assertAlmostEqual(e["relative_m"][1][0], .008)
+        self.assertEqual(e["stops"]["state"][1], "slip")
+        self.assertEqual(e["harmonic"]["faces"]["friction_limit"], [1])
+
+    def test_sparse_rebalance(self):
+        stage = import_contact.solve(**examples.load("analysis/mount_heating"))
+        job = solid_pulse.from_mount(stage, 1)
+        load = dict(dt_s=1e-5, loads_N=[[-5.,5.,0.]]*8+[[0.]*3]*8)
+        job.update(stops="preload_faces", equilibrium=True, segments=[load],
+                   harmonic=dict(frequency_Hz=500., base_m_s2=[0.,0.,1.], modes=3))
+        dense = solid_pulse.solve(**job)["steps"][0]["equilibrium"]
+        sparse = solid_pulse.solve(**job, sparse_modes=3)["steps"][0]["equilibrium"]
+        self.assertLess(sparse["stops"]["residual_N"], 1e-10)
+        self.assertTrue(sparse["harmonic"]["faces"]["friction_limit"])
+        np.testing.assert_allclose(dense["frequency_Hz"][:3], sparse["frequency_Hz"], rtol=1e-10)
+        for field in ("relative_real_m", "modal_real_m"):
+            np.testing.assert_allclose(dense["harmonic"][field], sparse["harmonic"][field],
+                                       rtol=1e-9, atol=1e-20)
