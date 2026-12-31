@@ -216,6 +216,39 @@ The half-cell resistance of 0.05 K/W gives interval-end surface temperatures
 后 10 秒放热 300 J。半格热阻 0.05 K/W，两段末面温分别为 306 和
 298.5 K，中心温度分别为 303 和 300 K。
 
+### Independent face clocks / 表面热流独立时钟
+
+```sh
+os-physics --run-example thermal-clocks --fields surface_exchange/x+,intervals
+```
+
+On a transient grid, each absorption or external_flux object may have
+its own strictly increasing times_s spanning the solve. Supply law
+`hold` with one map per source interval or `linear` with one map per
+source time. Keep pixel geometry fixed. The source clock applies to
+flux_W_m2 and total_W. Power and moment diagnostics in W and W m
+and max_abs_error_W checks refer to original maps. After projection,
+each patch receives its integrated heat divided by the solver step.
+Inspect interval_J and the first moments in J m on that solver clock.
+For rasters compare interval_J + interval_outside_J with interval_source_J.
+Last-step loads are means. Even the interval-end surface temperature
+uses the mean load. Refine the solve near events to resolve peaks.
+
+Here each solver step intercepts 40 J of an 80 J synthetic pulse slice.
+The reversible heater adds 40 J then removes 40 J. The insulated cell
+stores 80 J in total, ending at 300.8 K.
+
+瞬态网格各面 absorption 和 external_flux 可分别给覆盖求解区间的
+严格递增 times_s。law 取 hold 时每源时段给一张图，取 linear 时
+每源时刻一张。像素几何固定。flux_W_m2 和 total_W 采用源时钟，
+W、W m 诊断及 max_abs_error_W 检查对应原始图。空间投影后按求解步
+对每块面输入积分再取步均值。查看求解时钟上的 interval_J 和一阶矩
+（J m），核对栅格的 interval_J 加 interval_outside_J 与 interval_source_J。
+末步载荷及步末面温均使用步平均加载，峰值需加密时间步。
+
+合成例每个求解步的光脉冲输入 80 J，其中 40 J 落在面内。
+可逆加热器先加 40 J 再抽走 40 J。绝热单元共储热 80 J，末温 300.8 K。
+
 ### Nonmatching rectangular pixels / 非匹配矩形像素
 
 ```sh
