@@ -54,7 +54,7 @@ def from_mount(mount, stage):
     )
 
 
-def tangent(p, s, x, T, T0, reference):
+def tangent(p, s, x, T, T0, reference, sparse=False):
     cells = s["tetrahedra"]
     _, area, normal, params, _, G, _, _ = surface_contact._interfaces(
         x, cells, p["patches"], True, s["frame"]
@@ -93,7 +93,7 @@ def tangent(p, s, x, T, T0, reference):
     ties.set_shortening([0.0] * len(k))
     ties.expand(T - T0, 0.0)
     R = -ties.B.T @ (k * ties.shortening)
-    stiffness = K.toarray()
+    stiffness = K if sparse else K.toarray()
 
     def evaluate(u):
         jump = (B @ u).reshape(-1, 3)
@@ -112,10 +112,11 @@ def tangent(p, s, x, T, T0, reference):
             within=not (opening or sliding or switching),
         )
 
+    tie_K = ties.B.T @ diags(k) @ ties.B
     return (
-        stiffness + (ties.B.T @ diags(k) @ ties.B).toarray(),
+        stiffness + (tie_K if sparse else tie_K.toarray()),
         R,
-        H.toarray(),
+        H if sparse else H.toarray(),
         ties.mass,
         ties.capacity,
         evaluate,

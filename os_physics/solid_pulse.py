@@ -5,6 +5,10 @@ import json
 
 import numpy as np
 from scipy.linalg import eigh
+from scipy.sparse import csr_matrix, diags, issparse
+from scipy.sparse.linalg import eigsh, splu, norm as sparse_norm
+
+from . import _sparse
 
 from . import solid, solid_modes, _pulse_preload
 from ._pulse_preload import from_mount as from_mount
@@ -24,7 +28,32 @@ def _number(x, name, positive=False):
     return x
 
 
-def _model(structure, links, x, T, reference, preload, T0):
+class _Assembly:
+    """Batch equal-width local blocks without a square global work array."""
+
+    def __init__(self, size, sparse):
+        self.size = size
+        self.blocks = {}
+        self.dense = None if sparse else np.zeros((size, size))
+
+    def add(self, dof, block):
+        if self.dense is not None:
+            self.dense[np.ix_(dof, dof)] += block
+        elif block.any():
+            indices, values = self.blocks.setdefault(len(dof), ([], []))
+            indices.append(dof)
+            values.append(block)
+
+    def matrix(self):
+        if self.dense is not None:
+            return self.dense
+        result = csr_matrix((self.size, self.size))
+        for indices, values in self.blocks.values():
+            result += _sparse.matrix(indices, values, self.size)
+        return result
+
+
+def _model(structure, links, x, T, reference, preload, T0, sparse=False):
     """Assemble consistent mass, elastic, viscous and thermal cell operators."""
     cells = structure["tetrahedra"]
     ids = structure["material_ids"]
@@ -45,8 +74,10 @@ def _model(structure, links, x, T, reference, preload, T0):
         law = laws[i]
         mats.append(dict(E_Pa=_law(law["E_Pa"], temp), nu=law["nu"], rho_kg_m3=law["rho_kg_m3"]))
     k, m, mass = solid_modes._assemble(x, nodes, mats, list(range(len(ids))))
-    K, M = k.toarray(), m.toarray()
-    C, R, H, capacity = np.zeros_like(K), np.zeros(x.size), np.zeros((n, n)), np.zeros(n)
+    K, M = (k, m) if sparse else (k.toarray(), m.toarray())
+    springs = _Assembly(x.size, True) if sparse else None
+    damping, heat = _Assembly(x.size, sparse), _Assembly(n, sparse)
+    R, capacity = np.zeros(x.size), np.zeros(n)
     records, dampers = [], []
     for cell, i, mat, temp in zip(nodes, ids, mats, temperatures):
         datum = reference if preload is None else T0[cell].mean()
@@ -58,11 +89,11 @@ def _model(structure, links, x, T, reference, preload, T0):
         R[dof] += volume * B.T @ D @ strain
         records.append((dof, B, D, strain, volume))
         viscous = volume * _law(law.get("viscous_s", 0.0), temp) * B.T @ D @ B
-        C[np.ix_(dof, dof)] += viscous
+        damping.add(dof, viscous)
         dampers.append((cell, dof, viscous))
         capacity[cell] += volume * _number(law["capacity_J_m3K"], "capacity", True) / 4
         grad = np.array([B[j, j::3] for j in range(3)])
-        H[np.ix_(cell, cell)] += volume * _law(law["conductivity_W_mK"], temp) * grad.T @ grad
+        heat.add(cell, volume * _law(law["conductivity_W_mK"], temp) * grad.T @ grad)
 
     traces = []
     for link in links:
@@ -81,24 +112,31 @@ def _model(structure, links, x, T, reference, preload, T0):
         b = np.r_[axis, -axis][: len(dof)]
         spring = _law(link.get("stiffness_N_m", 0.0), temp)
         dashpot = _law(link.get("damping_N_s_m", 0.0), temp)
-        K[np.ix_(dof, dof)] += spring * np.outer(b, b)
+        if sparse:
+            springs.add(dof, spring * np.outer(b, b))
+        else:
+            K[np.ix_(dof, dof)] += spring * np.outer(b, b)
         viscous = dashpot * np.outer(b, b)
-        C[np.ix_(dof, dof)] += viscous
+        damping.add(dof, viscous)
         dampers.append((pair, dof, viscous))
         traces.append((dof, b, spring, dashpot))
         if "conductance_W_K" in link:
             if len(pair) != 2:
                 raise ValueError("use paired nodes for heat conduction")
-            H[np.ix_(pair, pair)] += _law(link["conductance_W_K"], temp) * np.array([[1, -1], [-1, 1]])
+            heat.add(pair, _law(link["conductance_W_K"], temp) * np.array([[1, -1], [-1, 1]]))
+
+    C, H = damping.matrix(), heat.matrix()
+    if sparse:
+        K += springs.matrix()
 
     if preload is not None:
         spring, bias, conduction, inertia, cap, evaluate = _pulse_preload.tangent(
-            preload, structure, x, T, T0, reference
+            preload, structure, x, T, T0, reference, sparse
         )
         K += spring
         R += bias
         H += conduction
-        M += np.diag(np.repeat(inertia, 3))
+        M += (diags if sparse else np.diag)(np.repeat(inertia, 3))
         capacity += cap
         mass += float(inertia.sum())
 
@@ -133,33 +171,78 @@ def _model(structure, links, x, T, reference, preload, T0):
     return K, M, C, R, H, capacity, fields, dissipation, mass
 
 
-def _response(K, M, C, free, drive, x, r):
+def _linear(A, rhs):
+    if not issparse(A):
+        return np.linalg.solve(A, rhs)
+    solve = _sparse.factor(A, "unresolved pulse system")
+    if rhs.ndim == 1:
+        return solve(rhs)
+    return np.column_stack([solve(col) for col in rhs.T])
+
+
+def _response(K, M, C, free, drive, x, r, sparse_modes):
     grid = np.ix_(free, free)
     k, m, c = K[grid], M[grid], C[grid]
-    w2, phi = eigh(k, m)
+    if sparse_modes is None:
+        w2, phi = eigh(k, m)
+    else:
+        if type(sparse_modes) is not int or not 0 <= sparse_modes <= len(free):
+            raise ValueError("sparse_modes must be between zero and the free DOF count")
+        _sparse.factor(k, "unrestrained or unresolved modes, check fixed and links")
+        if not sparse_modes:
+            if drive is not None:
+                raise ValueError("harmonic requires positive sparse_modes")
+            return dict(frequency_Hz=[], mode_residual=[])
+        wanted = sparse_modes + int(drive is not None and sparse_modes < len(free))
+        if wanted < len(free):
+            start = np.random.default_rng(0).normal(size=len(free))
+            w2, phi = eigsh(k, M=m, k=wanted, sigma=0., which="LM", v0=start)
+        elif len(free) <= 128:
+            w2, phi = eigh(k.toarray(), m.toarray())
+        else:
+            raise ValueError("reduce sparse_modes to avoid a full dense eigenproblem")
     if w2[0] <= len(w2) * np.finfo(float).eps * w2[-1]:
         raise ValueError("unrestrained or unresolved modes, check fixed and links")
     report = dict(frequency_Hz=(np.sqrt(w2) / (2 * np.pi)).tolist())
+    if sparse_modes is not None:
+        lhs, rhs = k @ phi, (m @ phi) * w2
+        residual = np.linalg.norm(lhs - rhs, axis=0) / (
+            np.linalg.norm(lhs, axis=0) + np.linalg.norm(rhs, axis=0))
+        report["mode_residual"] = residual[:sparse_modes].tolist()
+        report["frequency_Hz"] = report["frequency_Hz"][:sparse_modes]
     if drive is None:
         return report
     if set(drive) - {"frequency_Hz", "base_m_s2", "angular_rad_s2", "loads_N", "modes"}:
         raise ValueError("check harmonic drive")
     w = 2 * np.pi * _number(drive["frequency_Hz"], "frequency_Hz", True)
-    count = drive.get("modes", len(free))
+    count = drive.get("modes", sparse_modes or len(free))
+    if sparse_modes and (type(count) is not int or count > sparse_modes):
+        raise ValueError("harmonic modes must fit sparse_modes")
     solid_modes._check_count(count, w2)
     basis = phi[:, :count]
     base, force = _force(drive, x, r, M)
     D = k - w * w * m + 1j * w * c
     projected = basis.T @ D @ basis
-    for matrix, scale in [
-        (D, np.linalg.norm(k) + w * w * np.linalg.norm(m) + w * np.linalg.norm(c)),
-        (projected, w2[-1] + w * w + w * np.linalg.norm(basis.T @ c @ basis)),
-    ]:
-        if np.linalg.svd(matrix, compute_uv=False)[-1] <= len(matrix) * np.finfo(float).eps * scale:
-            raise ValueError("unresolved harmonic resonance")
     u = np.zeros(x.size, complex)
     modal = np.zeros_like(u)
-    u[free] = np.linalg.solve(D, force[free])
+    scale = w2[-1] + w * w + w * np.linalg.norm(basis.T @ c @ basis)
+    if np.linalg.svd(projected, compute_uv=False)[-1] <= count * np.finfo(float).eps * scale:
+        raise ValueError("unresolved harmonic resonance")
+    norm = sparse_norm if sparse_modes else np.linalg.norm
+    bound = len(free) * np.finfo(float).eps * (norm(k) + w * w * norm(m) + w * norm(c))
+    if sparse_modes:
+        try:
+            lu = splu(D.tocsc())
+        except RuntimeError as exc:
+            raise ValueError("unresolved harmonic resonance") from exc
+        if min(abs(lu.U.diagonal())) <= bound:
+            raise ValueError("unresolved harmonic resonance")
+        u[free] = lu.solve(force[free].astype(complex))
+        report["harmonic_residual_N"] = float(np.linalg.norm(D @ u[free] - force[free]))
+    else:
+        if np.linalg.svd(D, compute_uv=False)[-1] <= bound:
+            raise ValueError("unresolved harmonic resonance")
+        u[free] = np.linalg.solve(D, force[free])
     modal[free] = basis @ np.linalg.solve(projected, basis.T @ force[free])
     report["harmonic"] = dict(
         modes=count,
@@ -190,6 +273,7 @@ def solve(
     harmonic=None,
     preload=None,
     readout=None,
+    sparse_modes=None,
 ):
     """Advance nonempty segments. Restart with unchanged model and a new drive list."""
     if set(structure) - {"nodes_m", "tetrahedra", "materials", "material_ids", "fixed", "frame"}:
@@ -207,9 +291,12 @@ def solve(
     conductance = _array(thermal.get("bath_W_K", [0.0] * n), (n,), "bath_W_K")
     if min(bath) <= 0 or min(conductance) < 0:
         raise ValueError("check bath_K and bath_W_K")
+    sparse = sparse_modes is not None
     key = _digest(
         ["solid-pulse-1", structure, thermal, links, pivot_m] + ([] if preload is None else [preload])
     )
+    if sparse:
+        key = _digest([key, sparse_modes])
     if restart is not None:
         state = restart["state"]
         if initial is not None or restart["sha256"] != _digest([key, state]):
@@ -227,7 +314,7 @@ def solve(
         _array(state.get(k, np.zeros_like(x)), x.shape, k).ravel().copy()
         for k in ("relative_m", "velocity_m_s", "shift_m", "speed_m_s")
     ]
-    model = _model(structure, links, x, T, reference, preload, T0)
+    model = _model(structure, links, x, T, reference, preload, T0, sparse)
     steps = []
     invalid_s = state.get("invalid_since_s")
     if readout is not None:
@@ -249,7 +336,7 @@ def solve(
             raise ValueError("need at least one free DOF")
         grid = np.ix_(free, free)
         K, M, C, R, H, capacity, fields, dissipation, mass = model
-        result = _response(K, M, C, free, harmonic, x, r)
+        result = _response(K, M, C, free, harmonic, x, r, sparse_modes)
         incoming = fields(u, v)
         before = incoming["energy_J"]
         if preload is not None and invalid_s is None and not incoming["branch"]["within"]:
@@ -257,7 +344,7 @@ def solve(
         # Project both state vectors in the consistent mass metric.
         delta = np.zeros((x.size, 2))
         delta[fixed] = -np.column_stack((u[fixed], v[fixed]))
-        delta[free] = np.linalg.solve(M[grid], -(M @ delta)[free])
+        delta[free] = _linear(M[grid], -(M @ delta)[free])
         u, v = u + delta[:, 0], v + delta[:, 1]
         projected = fields(u, v)
         switch = projected["energy_J"] - before
@@ -265,7 +352,7 @@ def solve(
             result["entry_branch"] = projected["branch"]
         base, force = _force(segment, x, r, M)
         mid = np.zeros_like(u)
-        mid[free] = np.linalg.solve(
+        mid[free] = _linear(
             (M + dt * C / 2 + dt**2 * K / 4)[grid], (M @ v + dt * (force + R - K @ u) / 2)[free]
         )
         u, v = u + dt * mid, 2 * mid - v
@@ -277,19 +364,19 @@ def solve(
         loss = dt * dissipation(mid)
         power = _array(segment.get("power_W", np.zeros(n)), (n,), "power_W")
         previous = T
-        T = np.linalg.solve(
-            np.diag(capacity + dt * conductance) + dt * H,
+        T = _linear(
+            (diags if sparse else np.diag)(capacity + dt * conductance) + dt * H,
             capacity * T + loss + dt * (power + conductance * bath),
         )
         if min(T) <= 0 or not np.isfinite(T).all():
             raise ValueError("invalid temperature after heat step")
-        model = _model(structure, links, x, T, reference, preload, T0)
+        model = _model(structure, links, x, T, reference, preload, T0, sparse)
         end_K, _, end_C, end_R, _, _, end_fields, _, _ = model
         sampled = end_fields(u, v)
         # Acceleration on the updated thermal state, before the next switch.
         rhs = force + end_R - end_C @ v - end_K @ u
         acceleration = np.zeros_like(u)
-        acceleration[free] = np.linalg.solve(M[grid], rhs[free])
+        acceleration[free] = _linear(M[grid], rhs[free])
         parameter = sampled["energy_J"] - fields(u, v)["energy_J"]
         stored = float(capacity @ (T - previous))
         rejected = float(dt * conductance @ (T - bath))
