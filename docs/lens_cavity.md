@@ -406,3 +406,43 @@ These changes are numerical comparisons without a measurement.
 固定 2 µm 方窗，改用 8×8 点、双轴 250 nm 间距、首中心 [−875,−875] nm。
 源每轴细分 10 与 20 时入射功率分别为 0.424257 和 0.424253 mW。
 这是数值对照，未用实测。
+
+## Cooling jacket / 液冷夹套
+
+Reuse the joint transient geometry and n above. Append two mixed coolant
+volumes after the glass. Connect the first to the mirror and the second
+to the lens. Stop flow in the dark, then restart with a colder supply.
+
+沿用联合瞬态几何与 n。镜片之后追加两个混合液腔，第一个连接镜体，
+第二个连接镜片。关光后停流，再以更低温度供液。
+
+```python
+case["refraction"].update(absorption_per_m=100., return_orders=1, mirror_bounces=1)
+stream = dict(source="synthetic", nodes=[n,n+1], capacity_rate_W_K=[.02,0.,.04],
+              inlet_K=[299.,290.,298.])
+out = instrument.mirror_transient(
+    case, mirror=mirror, triangles=[[0,1,2]], reference_K=300., launches=[launch],
+    network=dict(links=[[0,n,.01],[4,n+1,.03]], initial_K=[300.]*(n+2),
+                 capacity_J_K=[.02]*(n+2), coolant_streams=[stream]),
+    auxiliary_nodes=2, times_s=[0.,1.,3.,4.], launch_scale=[1.,0.,0.], tolerance_W=1e-10)
+for row in out["steps"]:
+    heat = row["thermal"]
+    print(heat["temperature_K"][-1], sum(heat["intervals"][0]["coolant_J"][0]))
+```
+
+The synthetic outlet goes from 301.250 to 301.799 to 300.691 K.
+The stream removes 0.045000, 0 and 0.107650 J, already in environment_J.
+This low-order trace illustrates coupling. Refine reflection orders and
+time separately. Specify flow and inlet per interval or as constants,
+including individual feeds with thermal.solve fluid tables. With fluid
+inventory_kg give zero capacity_J_K on those liquid nodes. Include all
+auxiliary nodes in initial_K and extra_power_W vectors. They start at
+auxiliary_offset and contribute no structural degrees of freedom.
+Flow is prescribed without a hydraulic pressure solve.
+
+合成出口温度依次为 301.250、301.799、300.691 K。流体带走 0.045000、
+0、0.107650 J，已计入 environment_J。此低阶追迹仅示范耦合，应分别加密
+反射阶和时间。流量与入口温度可为常数或逐段值，支持 thermal.solve
+流体物性表及逐支路 feeds。用 inventory_kg 给出液体存量时对应热容
+capacity_J_K 置零。initial_K 和 extra_power_W 向量须包含全部附加节点，
+从 auxiliary_offset 起编号，无结构自由度。给定流量，未联立水力压差。

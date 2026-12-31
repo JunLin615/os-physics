@@ -1023,12 +1023,37 @@ def mirror_feedback(lens, *, mirror, triangles, network, reference_K, launches,
                         tolerance_W, max_iterations, relaxation)
 
 
+def _coolant_schedule(stream, count):
+    row = dict(stream)
+    for key in ("inlet_K", "mass_rate_kg_s", "capacity_rate_W_K"):
+        if key in row:
+            values = np.asarray(row[key], float)
+            if values.ndim:
+                if values.shape != (count,):
+                    raise ValueError(f"coolant {key} requires a scalar or one value per interval")
+                row[key] = values
+    if "feeds" in row:
+        row["feeds"] = [_coolant_schedule(feed, count) for feed in row["feeds"]]
+
+    def at(i):
+        result = row.copy()
+        for key in ("inlet_K", "mass_rate_kg_s", "capacity_rate_W_K"):
+            if key in row and np.ndim(row[key]):
+                result[key] = float(row[key][i])
+        if "feeds" in row:
+            result["feeds"] = [feed(i) for feed in row["feeds"]]
+        return result
+
+    return at
+
+
 def mirror_transient(lens, *, mirror, triangles, network, reference_K, launches,
                      times_s, tolerance_W, launch_scale=None, extra_power_W=None,
-                     max_iterations=30, relaxation=1.):
+                     max_iterations=30, relaxation=1., auxiliary_nodes=0):
     """Advance a joint mirror-then-lens network with implicit optical feedback.
 
-    Give constant network data including initial_K and capacity_J_K. Each
+    Append auxiliary thermal nodes after the lens. Coolant rates and inlets
+    accept scalar or interval values. Give initial_K and capacity_J_K. Each
     interval accepts a common multiplier for all launch powers and a separate
     nodal background load. Each trial starts from the last accepted state.
     """
@@ -1048,7 +1073,10 @@ def mirror_transient(lens, *, mirror, triangles, network, reference_K, launches,
                          lens["shape"], lens["curvature_per_m"], lens["clear_radius_m"],
                          lens.get("seat_bands", 1))
     offset = len(mirror["nodes_m"])
-    n = offset+len(glass)
+    if type(auxiliary_nodes) is not int or auxiliary_nodes < 0:
+        raise ValueError("auxiliary_nodes must be a nonnegative integer")
+    end = offset+len(glass)
+    n = end+auxiliary_nodes
     count = len(times)-1
     scales = np.ones(count) if launch_scale is None else np.asarray(launch_scale, float)
     if scales.shape != (count,) or not np.isfinite(scales).all() or min(scales) < 0:
@@ -1056,33 +1084,35 @@ def mirror_transient(lens, *, mirror, triangles, network, reference_K, launches,
     if extra_power_W is not None:
         loads = np.asarray(extra_power_W, float)
         if loads.shape != (count, n) or not np.isfinite(loads).all():
-            raise ValueError("extra_power_W needs one mirror-then-lens vector per interval")
+            raise ValueError("extra_power_W needs one full network vector per interval")
     launches = list(launches)
     if any(type(a["power_W"]) not in (int, float) or not 0 <= a["power_W"] < np.inf
            for a in launches):
         raise ValueError("give nonnegative finite launch power_W")
     previous = network["initial_K"]
+    streams = [_coolant_schedule(s, count) for s in network.get("coolant_streams", ())]
     steps = []
     for i, duration in enumerate(np.diff(times)):
-        trial = dict(network, times_s=[0., float(duration)], initial_K=previous)
+        trial = dict(network, times_s=[0., float(duration)], initial_K=previous,
+                     coolant_streams=[stream(i) for stream in streams])
         if extra_power_W is not None:
             trial["extra_power_W"] = [loads[i].tolist()]
         active = [dict(a, power_W=a["power_W"]*float(scales[i])) for a in launches]
         row = _mirror_step(lens, mirror, triangles, trial, reference_K, active,
-                           tolerance_W, max_iterations, relaxation, size=n)
+                           tolerance_W, max_iterations, relaxation, size=n, lens_end=end)
         previous = row["thermal"]["temperature_K"]
         row.update(time_s=float(times[i+1]), applied_J=float(duration*sum(row["power_W"])),
                    absorbed_J=float(duration*sum(row["retraced_W"])),
                    mirror_absorbed_J=float(duration*sum(row["retraced_W"][:offset])),
-                   lens_absorbed_J=float(duration*sum(row["retraced_W"][offset:])),
+                   lens_absorbed_J=float(duration*sum(row["retraced_W"][offset:end])),
                    background_J=0. if extra_power_W is None else float(duration*loads[i].sum()))
         steps.append(row)
-    return dict(times_s=times.tolist(), lens_offset=offset, frame=lens["frame"],
+    return dict(times_s=times.tolist(), lens_offset=offset, auxiliary_offset=end, frame=lens["frame"],
                 reference_K=reference_K, steps=steps)
 
 
 def _mirror_step(lens, mirror, triangles, network, reference_K, launches,
-                 tolerance_W, max_iterations, relaxation, size=None):
+                 tolerance_W, max_iterations, relaxation, size=None, lens_end=None):
     from collections import Counter
     from itertools import combinations
     from . import thermal
@@ -1121,14 +1151,14 @@ def _mirror_step(lens, mirror, triangles, network, reference_K, launches,
         panel = dict(reference_m=x[face].tolist(), displaced_m=displaced[face].tolist())
         case = dict(lens, refraction=dict(optics, mirror_surface=panel))
         if size is not None:
-            case["delta_K"] = delta[len(x):].tolist()
+            case["delta_K"] = delta[len(x):lens_end].tolist()
         glass = model(case)
         ref = glass.pop("refraction")
         budgets = [lens_cavity(ref, **launch) for launch in launches]
         target = np.zeros_like(power)
         for budget in budgets:
             if "lens_power_W" in budget:
-                target[len(x):] += budget["lens_power_W"]
+                target[len(x):lens_end] += budget["lens_power_W"]
             for ray in budget["incident"]["rays"]:
                 hit = ray["mirror_hit"]
                 target[face[hit["triangle"]]] += ray["absorbed_W"]*np.asarray(hit["weights"])

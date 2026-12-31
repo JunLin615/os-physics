@@ -339,6 +339,50 @@ class JointTransient(unittest.TestCase):
         self.assertTrue(0 < budget["residual_W"] < 2e-8)
         np.testing.assert_allclose(row["retraced_W"][5:], budget["lens_power_W"])
 
+    def test_jacket_stop_restart(self):
+        n = self.n
+        self.case["refraction"].update(absorption_per_m=100., return_orders=1, mirror_bounces=1)
+        rates, inlet = [.02,0.,.04], [299.,290.,298.]
+        stream = dict(source="synthetic", nodes=[n,n+1], capacity_rate_W_K=rates, inlet_K=inlet)
+        self.options["network"].update(links=[[0,n,.01],[4,n+1,.03]], initial_K=[300.]*(n+2),
+                                       capacity_J_K=[.02]*(n+2), coolant_streams=[stream])
+        out = instrument.mirror_transient(self.case, auxiliary_nodes=2, times_s=[0,1,3,4],
+                                          launch_scale=[1,0,0], **self.options)
+        self.assertEqual(out["auxiliary_offset"], n)
+        state = np.full(4,300.)
+        for dt, rate, supply, row in zip([1.,2.,1.], rates, inlet, out["steps"]):
+            # Independent four-control-volume balance, directed advection.
+            matrix = np.array([[.01,0,-.01,0],[0,.03,0,-.03],
+                               [-.01,0,.01+rate,0],[0,-.03,-rate,.03+rate]])
+            ids = [0,4,n,n+1]
+            load = np.asarray(row["retraced_W"])[ids]
+            np.testing.assert_array_equal(load[2:], 0.)
+            state = np.linalg.solve(matrix+np.eye(4)*.02/dt,
+                                    state*.02/dt+load+[0.,0.,rate*supply,0.])
+            np.testing.assert_allclose(np.asarray(row["thermal"]["temperature_K"])[ids],
+                                       state, rtol=0., atol=1e-8)
+            ledger, = row["thermal"]["intervals"]
+            pickup = rate*dt*(state[-1]-supply)
+            self.assertAlmostEqual(sum(ledger["coolant_J"][0]), pickup, places=9)
+            self.assertAlmostEqual(row["absorbed_J"], ledger["stored_J"]+pickup, places=9)
+        self.assertEqual(stream["capacity_rate_W_K"], rates)
+
+    def test_jacket_mixed_inlets(self):
+        feed = dict(source="a", mass_rate_kg_s=[0.,1e-5], inlet_K=298.)
+        stream = dict(source="mixed", nodes=[self.n], inventory_kg=[1e-5],
+                      feeds=[feed,dict(feed, source="b", inlet_K=[300.,306.])],
+                      fluid=dict(source="toy", csv_text="T_K,cp_J_kgK\n280,4000\n320,4000"))
+        self.options["network"].update(initial_K=[300.]*(self.n+1),
+                                       capacity_J_K=[.02]*self.n+[0.], coolant_streams=[stream])
+        self.case["refraction"].update(return_orders=1, mirror_bounces=1)
+        cold, mixed = instrument.mirror_transient(self.case, auxiliary_nodes=1, times_s=[0,1,2],
+                                                  launch_scale=[0,0], **self.options)["steps"]
+        self.assertAlmostEqual(cold["thermal"]["temperature_K"][-1], 300.)
+        self.assertAlmostEqual(mixed["thermal"]["temperature_K"][-1], 300.+4/3)
+        feed["mass_rate_kg_s"] = [1e-5]
+        with self.assertRaisesRegex(ValueError, "per interval"):
+            instrument.mirror_transient(self.case, auxiliary_nodes=1, times_s=[0,1,2], **self.options)
+
     def test_background_and_input_errors(self):
         load = [0.]*(self.n-1)+[.01]
         row, = instrument.mirror_transient(self.case, times_s=[0.,2.], launch_scale=[0.],
