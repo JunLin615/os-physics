@@ -44,3 +44,30 @@ class TiePreload(unittest.TestCase):
         for patch in [dict(b=tie["a"]), dict(stiffness_N_m=0)]:
             with self.assertRaisesRegex(ValueError, "tie"):
                 run(dict(job, ties=[dict(tie, **patch)]), "import_contact")
+
+    def test_heated_link(self):
+        case = examples.load("analysis/tie_preload")
+        case["ties"][0].update(alpha_per_K=1e-5, conductance_W_K=.02)
+        data = run(case, "import_contact")
+        row = data["result"]["history"][0]
+        link = row["structure"]["ties"][0]
+        np.testing.assert_allclose(link["bearings_K"], [320,290])
+        # 20 mm times 10 ppm/K times 5 K makes 1 µm. 4.5 µm effective tightening.
+        self.assertAlmostEqual(link["expansion_m"]*1e6, 1, places=6)
+        self.assertAlmostEqual(link["tension_N"], 25*4.5/5.5, places=6)
+        self.assertAlmostEqual(link["heat_a_to_b_W"], .6)
+        self.assertAlmostEqual(sum(row["sink_W"][8:]), .6+sum(row["heat_out_W"]))
+        self.assertAlmostEqual(row["balance_W"], 0)
+
+    def test_single_sink_through_tie(self):
+        case = examples.load("analysis/tie_preload")
+        case["ties"][0].update(conductance_W_K=.1)
+        case["pairs"][0].update(slope_W_KN=0, background_W_m2K=0)
+        del case["bodies"]["hot"]["fixed_K"]
+        row = run(case, "import_contact")["result"]["history"][0]
+        np.testing.assert_allclose(row["temperature_K"], 290, atol=1e-8)
+        self.assertAlmostEqual(row["structure"]["ties"][0]["heat_a_to_b_W"], 0)
+        with self.assertRaisesRegex(ValueError, "tie thermal"):
+            del case["bodies"]["cold"]["fixed_K"]
+            del case["thermal"]
+            run(case, "import_contact")

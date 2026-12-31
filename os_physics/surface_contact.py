@@ -274,7 +274,7 @@ def _front_exchange(patches, index, area, signed, params):
 
 
 def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_K,
-             times_s=None, initial_K=None, capacity_J_m3K=None):
+             times_s=None, initial_K=None, capacity_J_m3K=None, *, links=None):
     k = _array(conductivity_W_mK, (len(structure["materials"]),), "conductivity_W_mK")
     if np.any(k <= 0) or reference_K <= 0 or "delta_K" in structure:
         raise ValueError("need positive k, reference_K and no prescribed delta_K")
@@ -282,6 +282,8 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         raise ValueError("provide times_s with heat capacity and initial temperature")
     H, _, cap = assembly._conduction(x, np.asarray(structure["tetrahedra"]), structure["material_ids"],
                                      k, times_s, capacity_J_m3K)
+    if links is not None and links.thermal:
+        H = H+links.conduction(len(x))
     T, free = assembly._boundary(len(x), fixed_K)
     baseline = _array(nodal_power_W, T.shape, "nodal_power_W")
 
@@ -613,7 +615,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         K = K+springs
     if ties:
         from ._axial_ties import Ties
-        links = Ties(x, structure["tetrahedra"], ties)
+        links = Ties(x, structure["tetrahedra"], ties, thermal is not None)
     if len(free):
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
     index, area, normals, params, baths, G, positions, reports = _interfaces(
@@ -645,7 +647,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
     history = []
     timing = {}
     if thermal is not None:
-        balance, temperature, cap = _thermal(structure, x, **thermal)
+        balance, temperature, cap = _thermal(structure, x, links=links if ties else None, **thermal)
         if thermal.get("times_s") is not None:
             times = _array(thermal["times_s"], (len(steps)+1,), "times_s")
             if times[0] != 0 or np.any(np.diff(times) <= 0):
@@ -728,6 +730,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             if thermal is not None:
                 thermal_force, strain = expansion(temperature-reference)
                 force += thermal_force
+                if ties:
+                    links.expand(temperature, reference)
 
             def evaluate(v):
                 relative = (B @ v).reshape(-1, 3)-motion
@@ -864,7 +868,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             fields["foundation_loads_N"] = (-(springs @ u)).reshape(-1, 3).tolist()
             fields["foundation_energy_J"] = float(.5*u @ (springs @ u))
         if ties:
-            fields["ties"] = links.report(u)
+            fields["ties"] = links.report(u, heat.get("temperature_K"))
         totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening, normal_weights)
         elastic = area*np.sum(shear**2, axis=1)/(2*params[1])
         increments = np.bincount(index, weights=work)
