@@ -114,3 +114,27 @@ history 在 times_s 各时刻间线性插值每个支点的地面 xyz 位移，�
 续算时仅传该行程，重复末时刻和所有地面位置。严格核对坐标系、台体顺序、
 质心、行程、地面支点、静载向量、质量、刚度和阻尼矩阵。西侧合成三角脉冲
 在 40 ms 时给出绕 y 轴 0.317 µrad 的视轴偏转。
+
+## Eccentric payloads / 偏置载荷
+
+```python
+from os_physics import examples, solve
+case = examples.load("stage_stack")
+top = case["stages"][1]
+del top["loads"]
+top["payloads"] = [dict(mass_kg=.5, centre_m=[.04, 0, .06])]
+print(solve(case)["positions"][0]["natural_Hz"][0])
+```
+
+To add a rigid payload separately, leave the bare carriage data unchanged.
+Each payload follows the stage and contributes weight and coupled inertia.
+Supply its home COM and mass, optionally its own xyz principal inertia about
+that COM in inertia_kg_m2 (default point mass). Avoid double counting the
+load. combined reports each loaded stage's mass and COM. Poses still refer
+to the bare carriage COM. In the example, gravity gives the same 5 N as
+the removed force, while the added inertia lowers the first frequency.
+
+单独添加刚接载荷时，台体参数只含空台。payloads 各项给出零位质心和质量，
+可选自身质心处沿 xyz 的主惯量 inertia_kg_m2，默认质点。随台移动，计入重力及
+平移转动耦合惯量。请勿重复加载。combined 列出各级加载后的质量、质心，
+位姿仍以空台质心为准。上例重力与删除的 5 N 力等效，附加惯量降低首频。

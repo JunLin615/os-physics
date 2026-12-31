@@ -147,3 +147,34 @@ class TablePulse(unittest.TestCase):
         self.job["stages"][0]["mass_kg"] += 1
         with self.assertRaisesRegex(ValueError, "restart mismatch"):
             solve(self.job)
+
+
+class Payload(unittest.TestCase):
+    def test_eccentric_mass(self):
+        job = examples.load("stage_stack")
+        dead = solve(job)["positions"]
+        top = job["stages"][1]
+        del top["loads"]
+        top["payloads"] = [dict(centre_m=[.04, 0, .06], mass_kg=.5)]
+        for a, b in zip(dead, solve(job)["positions"]):
+            np.testing.assert_allclose(a["static"]["pose_m_rad"], b["static"]["pose_m_rad"])
+            self.assertLess(b["natural_Hz"][0], a["natural_Hz"][0])
+            np.testing.assert_allclose(b["combined"][1]["centre_m"],
+                                       [.02+b["travel_m"][0], b["travel_m"][1], .0525])
+
+    def test_parallel_axis(self):
+        job = examples.load("optical_table")
+        table = job["stages"][0]
+        table["payloads"] = [dict(mass_kg=10, centre_m=[.3, 0, 0], inertia_kg_m2=[.1, .2, .2])]
+        a = solve(job)["positions"][0]
+        del table["payloads"]
+        table["mass_kg"] = 130
+        table["centre_m"] = [3/130, 0, 0]
+        parallel = 120*10/130*.3**2
+        table["inertia_kg_m2"] = [8.1, 20.2+parallel, 27.2+parallel]
+        b = solve(job)["positions"][0]
+        np.testing.assert_allclose(a["natural_Hz"], b["natural_Hz"])
+        for x, y in zip(a["harmonic"], b["harmonic"]):
+            for part in ("real", "imag"):
+                np.testing.assert_allclose(x[part]["displacement_m"]["west"],
+                                           y[part]["displacement_m"]["west"], atol=1e-17)
