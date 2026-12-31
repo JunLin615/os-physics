@@ -2466,3 +2466,40 @@ not an energy integral.
 报告过期或怀疑损坏时去掉 --from-report 全核并重建摘要，回放从头开始。
 摘要限已处理段，极值同值取首次，另列末值与算术和。合成三段阻尼热
 共 13.9077 µJ，峰值在 0.02 s。功率直接相加不能当能量。
+
+### Share a budget across segmented jobs / 多个分段任务共享预算
+
+```python
+import json
+from os_physics import examples, segment_store, segment_batch
+paths = {"light":"light.db","heavy":"heavy.db"}
+for name, factor in zip(paths,[1,2]):
+    job = examples.load("analysis/solid_pulse")
+    job["segments"][0]["base_m_s2"][0] *= factor
+    segment_store.create(paths[name],job,analysis="solid_pulse",source="synthetic",revision="demo")
+with open("paths.json","x") as out:
+    json.dump(paths,out)
+print(segment_batch.run(paths,revision="demo",fields=["steps/0/damping_J"],budget=1)["next"])
+```
+
+```sh
+python -m os_physics.segment_batch paths.json --revision demo --field steps/0/damping_J
+python -m os_physics.segment_batch paths.json --revision demo --field steps/0/damping_J --replay --budget 3 > partial.json
+python -m os_physics.segment_batch paths.json --revision demo --field steps/0/damping_J --replay --from-report partial.json
+```
+
+Resolve paths from the working directory. Use separate journals with the
+same analysis, revision and comparable units. Round robin attempts one
+segment per turn. A failed step stays pending and leaves the other jobs
+running. Check rows for errors (CLI exit 2). Preflight checks all journals
+before stepping, even with zero budget. Time limits are soft. Only fully
+processed plans contribute to observed_peaks. Replay of a partial archive
+cannot qualify. Pass the previous result as previous to resume the queue
+and trust the prefix as described above. Keep input order and files fixed.
+Memory includes all summaries and one active model with its segment.
+
+用当前工作目录下独立库，同分析、同版本，另核量纲可比性。按输入次序轮转，
+尝试一段计一次，失败留待处理，本轮跳过该库，另查各行 error。零预算仍做
+全组预检，时间软限在段间检查。跨案峰值仅取完成全计划者，部分存档即使
+回放通过也不入选。Python 用 previous 传上次完整返回值，沿用可信前缀和
+轮转位置，保持顺序与文件不变。内存含所有摘要和当前求解模型及分段。
