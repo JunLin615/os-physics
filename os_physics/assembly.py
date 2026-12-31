@@ -333,7 +333,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
           capacity_law=None, additional_sources=None, cavities=(), snapshot_indices=None,
           flux_jump_count=0, heat_sections=None, isothermal_groups=(), thermal_straps=None, stop_crossings=None, stop_feedback=None,
-          stop_windows=None):
+          stop_windows=None, bonded_nodes=None):
     """Scalar or tensor conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -500,8 +500,15 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         from .material_table import _mounted
         structure = dict(structure, materials=[_mounted(m, reference_K) for m in structure["materials"]])
 
+    if bonded_nodes is not None:
+        from ._bonded import mechanical_solver
+        bonded = mechanical_solver(structure, x, cells, bonded_nodes)
+        if any(item is not None for item in (stop_feedback, stop_crossings, stop_windows)):
+            raise ValueError("bonded_nodes does not support stops")
+
     def mechanical(temp):
-        fields = solid.solve(**structure, delta_K=temp-reference_K)
+        fields = (solid.solve(**structure, delta_K=temp-reference_K) if bonded_nodes is None
+                  else bonded(temp-reference_K))
         pose = transfer.solve(operation="pose", frame=structure["frame"], source="computed solid",
                               points_m=x[obs], displacement_m=np.array(fields["displacement_m"])[obs])
         return fields, pose
