@@ -12,7 +12,7 @@ def _positive(*values):
         raise ValueError("expected positive finite inputs")
 
 
-def _stroke(v, cap, gas, gamma, vent, heads, resistance, wet, duration, limits):
+def _stroke(v, cap, gas, gamma, vent, heads, resistance, wet, duration, limits, path):
     """Volume coordinates point inward from each end."""
     def cut(flow):
         return min([duration]+[limit/q for limit,q in zip(limits,flow) if limit*q>0])
@@ -75,8 +75,10 @@ def _stroke(v, cap, gas, gamma, vent, heads, resistance, wet, duration, limits):
             reverse.direction = -1 if flow>0 else 1
             reverse.terminal = True
             events.append(reverse)
-    sol = solve_ivp(rhs,(0,duration),[*v,0.],events=events,method="Radau",
+    sol = solve_ivp(rhs,(0,duration),[*v,0.],events=events,method="Radau",dense_output=path is not None,
                     rtol=2e-10,atol=[cap*1e-12,cap*1e-12,p*cap*1e-12])
+    if path is not None:
+        path.extend([sol.sol,sol.y[:2,0]])
     if len(sol.t_events[0]):
         raise ValueError("submerged seal lost, open purge or refine boundary schedule")
     end = sol.y[:2,-1].tolist()
@@ -149,8 +151,30 @@ def _exchange(columns,segments,walls,wall_capacity,h,cv,dt):
 
 def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
           liquid_m3,liquid_K,resistance_Pa_s_m3,gas_Pa,gas_K,gamma,commands,reservoirs=None,
-          gas_network=False):
+          gas_network=False, continuous_wet=False):
     """Apply ordered, constant head and port states. See docs/return_tanks.md."""
+    return _run(**locals())
+
+
+def stream(directory, case, *, source, revision, frame, resume=False, budget=None):
+    """Commit a complete liquid and gas state after each resolved stroke."""
+    from inspect import signature
+    from .field_store import Journal
+    args = signature(solve).bind(**case)
+    args.apply_defaults()
+    if type(resume)!=bool or budget is not None and (type(budget)!=int or budget<0):
+        raise ValueError("give boolean resume and nonnegative stroke budget")
+    fields = {"wall_K":dict(path="wall_K",unit="K",dtype="float64")}
+    journal = Journal(directory,fields,frame=frame,source=source,revision=revision,
+                      case=dict(analysis="line_cycle",inputs=case),resume=resume)
+    return _run(**args.arguments,journal=journal,budget=budget)
+
+
+def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
+         liquid_m3,liquid_K,resistance_Pa_s_m3,gas_Pa,gas_K,gamma,commands,reservoirs,
+         gas_network,continuous_wet,journal=None,budget=None):
+    if type(continuous_wet)!=bool:
+        raise ValueError("continuous_wet must be boolean")
     cv = heat_capacity_J_m3K
     walls = list(wall_K)
     r = resistance_Pa_s_m3
@@ -196,8 +220,23 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
     time = 0.
     def energy():
         return cv*fsum(x*t for col in columns for x,t in col)
-    for k,cmd in enumerate(commands):
-        remaining = cmd["duration_s"]
+    first = count = 0
+    remainder = 0.
+    if journal and journal.count:
+        state = journal.read(journal.count-1)
+        first,count,remainder = state["next"],state["count"],state["remaining_s"]
+        time,walls,v,gas = state["time_s"],state["wall_K"],state["v"],state["gas"]
+        columns,tanks = state["columns"],state["tanks"]
+
+    def report(done):
+        result = dict(capacity_m3=cap,steps=rows,columns_m3_K=columns)
+        if journal:
+            result.update(complete=done,committed=journal.count,time_s=time)
+        return result
+
+    for k in range(first,len(commands)):
+        cmd = commands[k]
+        remaining = remainder or cmd["duration_s"]
         heads = cmd["head_Pa"]
         if reservoirs is None:
             wet,feeds = cmd["wet"],cmd["feed_K"]
@@ -223,7 +262,9 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                 or any(type(a)!=bool for a in [*wet,cmd["purge"]])
                 or (reservoirs is None and any(not w and p!=cmd["ambient_Pa"] for w,p in zip(wet,heads)))):
             raise ValueError("give two port states with exposed ends at ambient pressure")
-        for _ in range(256):
+        for index in range(count,256):
+            if journal and budget is not None and len(rows)>=budget:
+                return report(False)
             limits = [float("inf")]*2
             if reservoirs is not None:
                 wet = [a["wet"] for a in tanks]
@@ -234,41 +275,61 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
             vent = (cmd["ambient_Pa"],cmd["ambient_K"]) if cmd["purge"] or not all(wet) else None
             air = cap-sum(v)
             old = energy()
+            path = [] if continuous_wet else None
             if gas_network:
                 (dt,mode,end,dv,next_gas,loss,heads,budgets,gas_work,audit) = _line_gas.stroke(
-                    tanks,cmd,v,cap,gas,gamma,r,remaining,limits)
+                    tanks,cmd,v,cap,gas,gamma,r,remaining,limits,path)
             elif feedback:
                 pressure,finish = _line_pressure.boundary(tanks,cmd,gamma)
                 heads = [pressure(i,0.) for i in range(2)]
                 _positive(*heads)
                 dt,mode,end,dv,next_gas,loss = _line_pressure.stroke(
-                    v,cap,gas,gamma,vent,heads,r,wet,remaining,limits,pressure)
+                    v,cap,gas,gamma,vent,heads,r,wet,remaining,limits,pressure,path)
                 budgets = finish(dv)
             else:
                 dt,mode,end,dv,next_gas,loss = _stroke(
-                    v,cap,gas,gamma,vent,heads,r,wet,remaining,limits)
+                    v,cap,gas,gamma,vent,heads,r,wet,remaining,limits,path)
             if dt<=0:
                 raise ValueError("unresolved line transition")
-            if mode=="full":
-                i = int(dv[0]<0)
-                if i:
-                    columns[0].reverse()
-                columns[0].insert(0,(abs(dv[0]),feeds[i]))
-                columns[0].reverse()
-                outgoing = _advect(columns[0],-abs(dv[0]),0.)
-                if not i:
-                    columns[0].reverse()
-                flux = [outgoing,outgoing]
-                flux[i] = abs(dv[0])*feeds[i]
-            else:
-                if air==0 and not wet[0]:
+            if continuous_wet:
+                from ._line_wet import exchange
+                from scipy.optimize import brentq
+                def clock(i, fraction):
+                    if not path or fraction==0 or fraction==1:
+                        return dt*fraction
+                    def residual(t):
+                        return (path[0](t)[i]-path[1][i])/dv[i]-fraction
+                    return brentq(residual,0,dt)
+                if mode!="full" and air==0 and not wet[0]:
                     columns = [[],columns[0][::-1]]
-                flux = [_advect(col,d,t) for col,d,t in zip(columns,dv,feeds)]
-                if sum(end)==cap:
-                    columns = [columns[0]+columns[1][::-1],[]]
+                columns,flux,heat,exposure = exchange(
+                    columns,segments,walls,wall_capacity_J_K,h_W_m2K,cv,dt,dv,feeds,
+                    mode=="full",sum(end)==cap,clock)
+                columns,stations = _exchange(columns,segments,walls,wall_capacity_J_K,
+                                             h_W_m2K,cv,0.)
+                for station,s,q,e in zip(stations,segments,heat,exposure):
+                    station.update(wall_to_liquid_J=q,wet_m2_s=e*s["wall_m2"]/s["volume_m3"])
+            else:
+                if mode=="full":
+                    i = int(dv[0]<0)
+                    if i:
+                        columns[0].reverse()
+                    columns[0].insert(0,(abs(dv[0]),feeds[i]))
+                    columns[0].reverse()
+                    outgoing = _advect(columns[0],-abs(dv[0]),0.)
+                    if not i:
+                        columns[0].reverse()
+                    flux = [outgoing,outgoing]
+                    flux[i] = abs(dv[0])*feeds[i]
+                else:
+                    if air==0 and not wet[0]:
+                        columns = [[],columns[0][::-1]]
+                    flux = [_advect(col,d,t) for col,d,t in zip(columns,dv,feeds)]
+                    if sum(end)==cap:
+                        columns = [columns[0]+columns[1][::-1],[]]
+                columns,stations = _exchange(columns,segments,walls,wall_capacity_J_K,
+                                             h_W_m2K,cv,dt)
             net = cv*fsum(flux)
-            columns,stations = _exchange(columns,segments,walls,wall_capacity_J_K,
-                                         h_W_m2K,cv,dt)
             new_air = cap-sum(end)
             p,t = next_gas or (0.,1.)
             stored = (p*new_air-gas[0]*air)/(gamma-1)
@@ -313,11 +374,18 @@ def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                                 exchange_error_J=net+fsum(changes))
             v,gas = end,(p,t)
             remaining -= dt
+            if journal:
+                journal.append(dict(time_s=time,wall_K=walls,columns=columns,v=v,gas=gas,
+                                    tanks=tanks if reservoirs is not None else None,
+                                    next=k+int(remaining<=0),remaining_s=max(remaining,0.),
+                                    count=index+1 if remaining>0 else 0,step=rows[-1]))
             if remaining<=0:
+                count = 0
+                remainder = 0.
                 break
         else:
             raise ValueError("too many line events")
-    return dict(capacity_m3=cap,steps=rows,columns_m3_K=columns)
+    return report(True)
 
 
 if __name__=="__main__":

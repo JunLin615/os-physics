@@ -52,7 +52,7 @@ def boundary(tanks, command, gamma):
     return pressure,finish
 
 
-def stroke(v,cap,gas,gamma,vent,heads,resistance,wet,duration,limits,pressure):
+def stroke(v,cap,gas,gamma,vent,heads,resistance,wet,duration,limits,pressure,path):
     """Integrate port strokes until a change of topology or flow direction."""
     air = cap-sum(v)
     full = air==0
@@ -97,10 +97,12 @@ def stroke(v,cap,gas,gamma,vent,heads,resistance,wet,duration,limits,pressure):
             add(lambda s,y,i=i:rhs(s,y)[i],"reverse",-1 if q0[i]>0 else 1)
     if vent and not full:
         add(lambda _,y:air-sum(y[:2]),"fill",-1)
-    sol = solve_ivp(rhs,(0,duration),[0.,0.,0.],method="Radau",events=events,
+    sol = solve_ivp(rhs,(0,duration),[0.,0.,0.],method="Radau",dense_output=path is not None,events=events,
                     rtol=1e-10,atol=[cap*1e-13,cap*1e-13,max(heads)*cap*1e-13])
     if not sol.success:
         raise ValueError("unresolved tank pressure stroke")
+    if path is not None:
+        path.extend([sol.sol,sol.y[:2,0]])
     event = next((label for label,times in zip(labels,sol.t_events) if len(times)),None)
     dv = sol.y[:2,-1].tolist()
     end = [cap,0.] if full or event=="fill" else [a+b for a,b in zip(v,dv)]

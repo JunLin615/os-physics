@@ -1113,3 +1113,40 @@ bypass_energy_in_J 已扣气功。分查能量、气量与机械功残差。液�
 须保持指令时刻加密时间。合成例 0.0353954 秒左口露出，0.532387 秒满管，
 0.559600 秒再浸没，1.57851 秒箱壁加热引起倒流。另核对镜像、定容双热容
 指数解、自由混合和绝热解。
+
+#### Moving liquid heat transfer and restart / 移动液塞换热与重启
+
+```python
+from os_physics import line_cycle
+from test_line_gas import cycle
+opts = dict(frame="bench",source="synthetic",revision="wet1")
+job = dict(cycle(),continuous_wet=True)
+a = line_cycle.stream("log",job,budget=1,**opts)
+b = line_cycle.stream("log",job,resume=True,**opts)
+assert a["steps"]+b["steps"] == line_cycle.solve(**job)["steps"]
+```
+
+continuous_wet integrates heat along plug paths, including transit before
+discharge. Invert dense volume histories for crossing times. Within each
+station relax exponentially at h A/(cv V) toward its implicit end wall
+temperature. Integrate over initial plug volumes split at start and end
+station boundaries with eight-point Gauss quadrature. Solve all finite
+walls together and retain mean temperatures per split plug. wet_m2_s
+is the quadrature estimate of area integrated over time. Near zero flow
+check it against geometric bounds. At full flow just before the thermal
+reversal above the first station gives 0.000713069 vs 0.000713234 m² s
+from full area times duration. Refine commands to check quadrature,
+wall lag and return mixing (#2714). No measured coefficients here.
+
+stream writes each completed stroke to a new journal directory including
+gas state, tank inventories, ordered plugs, walls and remaining command
+time. Use one writer. Keep inputs and provenance identical on resume.
+budget limits new strokes and steps contains only newly completed rows.
+
+continuous_wet 沿液塞轨迹换热，含排出前的行程。反解体积连续插值求跨段时刻，
+各段按 h A/(cv V) 指数趋近隐式末壁温。按首末段界切分初始体积，以八点高斯
+积分联立各段有限壁温，保留各小塞平均温度。wet_m2_s 是湿面积时积的求积值，
+接近停流时需核对几何界。上述热逆转前满管首段得 0.000713069，按面积乘时长
+为 0.000713234 平方米秒。须加密时间核对求积、壁温滞后及回流混温，见 #2714。
+无新增实测。stream 逐行程写入气体、箱库存、有序液塞、壁温和指令剩余时间。
+单写者使用新目录，恢复时维持输入和来源不变，budget 限制新增行程，steps 只含新增段。
