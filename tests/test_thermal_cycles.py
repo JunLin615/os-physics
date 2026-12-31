@@ -29,6 +29,7 @@ class Cycles(unittest.TestCase):
         c = dict(bench.example(False, 2000), cycles=2, missing_s=[1201], max_extensions=2)
         r = bench.solve(**c)
         self.assertEqual(r["repetition"]["unconfirmed_cycles"], [2])
+        self.assertEqual(r["repetition"]["failed_cycles"], [])
         self.assertEqual(r["repetition"]["unconfirmed_fraction"], .5)
         self.assertEqual(r["phases"]["cool"]["status"], "settled")
         self.assertEqual(r["end_s"], 1321)
@@ -36,3 +37,10 @@ class Cycles(unittest.TestCase):
     def test_count(self):
         with self.assertRaisesRegex(ValueError, "cycles"):
             bench.solve(**bench.example(), cycles=True)
+
+    def test_paired_risk(self):
+        r = examples.solve("workflow/bench_risk")["steps"]["risk"]["fields"]
+        for effect in r["comparison"]["effects"]:
+            self.assertEqual(effect["exceed_a"], 1.)
+            self.assertEqual(effect["exceed_b"], .25)
+            self.assertEqual(effect["recovered"], .75)
