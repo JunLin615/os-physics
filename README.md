@@ -2939,3 +2939,32 @@ content consistency, not source authenticity. Omit audit for trusted files.
 按线性或首末保持取阈值交集，缺测不外推。示例在有记录的 1 至 3 秒内
 选出两段共 1 秒。每行至少占一份预算，若分成多段按段计。audit 开启时
 每次续算在预算外重读全部已比行，核对内容变化，不能验证来源真实性。
+
+### Replay a moving internal boundary / 移动内界面与磨损回放
+
+```sh
+os-physics --run-example analysis/partition_history --fields totals,lineage/b/generations
+os-physics --run-example analysis/follower_wear --fields history/0/cuts/shoe/removed_m3
+```
+
+Export either with --example and use the analysis name after the slash
+in project.record or project.run. The [material and wear guide](docs/follower_solid.md)
+describes the separate thermal and displacement traces and the coupon data.
+In the synthetic partition_history a boundary moves out and back.
+The initial 28 J becomes 19 J then 18.592593 J relative to 300 K.
+Point b has two lifetimes. The returned material is new. Read each
+history entry for fields, material ledgers and one-sided point values.
+Times order the edits. There is no implied heat evolution between them.
+To include an external solve before any edit after the first, give that
+edit a solved object with source and complete fields on the **preceding**
+rebuilt mesh. intervening_J records the change in stored energy, including
+any external error. It cannot verify the inputs to that solve. Check the
+individual budgets even if totals/imbalance_J is small.
+
+导出算例后按斜线后的分析名记录与复算。合成内界面往返两次，以 300 K
+为基准，28 J 变为 19 J 再变为 18.592593 J。点 b 重新补料后分属两代。
+逐步查看各材独立热场、弹性初态与左右迹。时刻仅用于排序。第二次及之后
+可在改形前用 solved 提供 source 及上次新网格上的完整 fields。外部求解的
+净储能变化单列 intervening_J，其中也可能含外部误差。总账闭合不能替代
+逐步核验。另一个合成算例用约 24 nL 的实际切量检查磨损与重搜，详见
+[材料和磨损说明](docs/follower_solid.md)。

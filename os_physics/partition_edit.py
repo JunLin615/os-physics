@@ -116,6 +116,44 @@ def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
                                   "imbalance_J","removed_m3","retained_m3","added_m3")})
 
 
+def sequence(*, reference, fields, capacity_J_m3K, reference_K, edits,
+             points=None, coverage_rtol=1e-8):
+    """Advance named material fields through cuts, optionally ingesting solved states."""
+    from math import fsum
+    from .history_compare import material_history, _number
+
+    if not edits:
+        raise ValueError("give at least one partition edit")
+    history = []
+    for step in edits:
+        t = _number(step["time_s"])
+        if (set(step)-{"time_s","rebuilt","fill","solved"} or
+                history and t<=history[-1]["time_s"]):
+            raise ValueError("use ordered partition edit times and known keys")
+        state = step.get("solved")
+        if state is not None:
+            if (not history or set(state)!={"fields","source"} or
+                    not isinstance(state["source"],str) or not state["source"].strip()):
+                raise ValueError("give sourced fields between edits")
+            fields = state["fields"]
+        result = solve(reference,step["rebuilt"],fields=fields,fill=step["fill"],
+                       capacity_J_m3K=capacity_J_m3K,reference_K=reference_K,
+                       points=points,coverage_rtol=coverage_rtol)
+        change = result["totals"]["before_J"]-history[-1]["totals"]["after_J"] if history else 0.
+        history.append(dict(result,time_s=t,intervening_J=change,
+                            intervening_source=state["source"] if state is not None else None))
+        reference,fields = step["rebuilt"],result["fields"]
+    totals = {k:fsum(row["totals"][k] for row in history)
+              for k in ("removed_J","added_J","removed_m3","added_m3")}
+    totals.update(before_J=history[0]["totals"]["before_J"],
+                  after_J=history[-1]["totals"]["after_J"],
+                  intervening_J=fsum(row["intervening_J"] for row in history))
+    totals["imbalance_J"] = fsum([totals["after_J"],-totals["before_J"],
+                                  totals["removed_J"],-totals["added_J"],-totals["intervening_J"]])
+    return dict(frame=reference["frame"],reference_K=reference_K,totals=totals,history=history,
+                lineage={key:material_history(history,point=key) for key in points or {}})
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job", type=argparse.FileType("r", encoding="utf-8"))

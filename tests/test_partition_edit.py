@@ -60,3 +60,19 @@ class Partition(unittest.TestCase):
         j["fields"]["bar"]["A"]["nodes"].reverse()
         with self.assertRaisesRegex(ValueError,"node IDs"):
             partition_edit.solve(**j)
+
+    def test_solved_interval(self):
+        from os_physics import examples, project
+        case = examples.load("analysis/partition_history")
+        r = project.run(case,"partition_history")
+        self.assertEqual(r["lineage"]["b"]["generations"],2)
+        fields = r["history"][0]["fields"]
+        fields["bar"]["B"]["temperature_K"] = [312]*4
+        case["edits"][1]["solved"] = dict(fields=fields,source="synthetic uniform 6 K rise in B")
+        report = project.run(case,"partition_history")
+        self.assertAlmostEqual(report["totals"]["intervening_J"],12.)
+        self.assertAlmostEqual(report["totals"]["imbalance_J"],0.)
+        self.assertAlmostEqual(report["totals"]["after_J"]-r["totals"]["after_J"],12.)
+        case["edits"][1]["time_s"] = 1
+        with self.assertRaisesRegex(ValueError,"ordered"):
+            project.run(case,"partition_history")

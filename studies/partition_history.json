@@ -1,0 +1,347 @@
+{
+  "reference": {
+    "frame": "bench",
+    "faces": {},
+    "nodes_m": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        0.5
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "tetrahedra": [
+      [
+        0,
+        1,
+        2,
+        3
+      ],
+      [
+        3,
+        1,
+        2,
+        4
+      ]
+    ],
+    "cell_bodies": [
+      "bar",
+      "bar"
+    ],
+    "cell_regions": [
+      "A",
+      "B"
+    ]
+  },
+  "reference_K": 300,
+  "fields": {
+    "bar": {
+      "A": {
+        "nodes": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "temperature_K": [
+          302,
+          302,
+          302,
+          302
+        ],
+        "displacement_m": [
+          [
+            0.1,
+            0,
+            0
+          ],
+          [
+            0.1,
+            0,
+            0
+          ],
+          [
+            0.1,
+            0,
+            0
+          ],
+          [
+            0.1,
+            0,
+            0
+          ]
+        ]
+      },
+      "B": {
+        "nodes": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "temperature_K": [
+          306,
+          306,
+          306,
+          306
+        ],
+        "displacement_m": [
+          [
+            0,
+            0.2,
+            0
+          ],
+          [
+            0,
+            0.2,
+            0
+          ],
+          [
+            0,
+            0.2,
+            0
+          ],
+          [
+            0,
+            0.2,
+            0
+          ]
+        ]
+      }
+    }
+  },
+  "capacity_J_m3K": {
+    "A": 24,
+    "B": 48,
+    "C": 72
+  },
+  "points": {
+    "a": {
+      "body": "bar",
+      "material": "A",
+      "point_m": [
+        0,
+        0,
+        0.625
+      ]
+    },
+    "b": {
+      "body": "bar",
+      "material": "B",
+      "point_m": [
+        0,
+        0,
+        0.625
+      ]
+    },
+    "c": {
+      "body": "bar",
+      "material": "B",
+      "point_m": [
+        0,
+        0,
+        0.8
+      ]
+    },
+    "d": {
+      "body": "bar",
+      "material": "A",
+      "point_m": [
+        0,
+        0,
+        0.9
+      ]
+    },
+    "first": {
+      "body": "bar",
+      "material": "A",
+      "point_m": [
+        0,
+        0,
+        0
+      ]
+    },
+    "ab": {
+      "body": "bar",
+      "material": "B",
+      "point_m": [
+        0,
+        0,
+        0.75
+      ]
+    }
+  },
+  "edits": [
+    {
+      "time_s": 1,
+      "rebuilt": {
+        "frame": "bench",
+        "faces": {},
+        "nodes_m": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            0.75
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ],
+        "tetrahedra": [
+          [
+            0,
+            1,
+            2,
+            3
+          ],
+          [
+            3,
+            1,
+            2,
+            4
+          ]
+        ],
+        "cell_bodies": [
+          "bar",
+          "bar"
+        ],
+        "cell_regions": [
+          "A",
+          "B"
+        ]
+      },
+      "fill": {
+        "bar": {
+          "A": {
+            "temperature_K": 303,
+            "displacement_m": [
+              0.1,
+              0,
+              0
+            ]
+          },
+          "B": {
+            "temperature_K": 301,
+            "displacement_m": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "time_s": 2,
+      "rebuilt": {
+        "frame": "bench",
+        "faces": {},
+        "nodes_m": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            0.5
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ],
+        "tetrahedra": [
+          [
+            0,
+            1,
+            2,
+            3
+          ],
+          [
+            3,
+            1,
+            2,
+            4
+          ]
+        ],
+        "cell_bodies": [
+          "bar",
+          "bar"
+        ],
+        "cell_regions": [
+          "A",
+          "B"
+        ]
+      },
+      "fill": {
+        "bar": {
+          "A": {
+            "temperature_K": 303,
+            "displacement_m": [
+              0.1,
+              0,
+              0
+            ]
+          },
+          "B": {
+            "temperature_K": 301,
+            "displacement_m": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
