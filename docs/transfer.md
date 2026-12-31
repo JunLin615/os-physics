@@ -372,3 +372,68 @@ mapping.pose 另按投影点等权拟合。Render 直接取世界系毫米坐标
 7.11e-15 毫米。可传 absorbed 中的热态有限元面交点 points_mm、各点功率
 power_W 和总功率 total_W，检查漏功率与热账后按 nodes 顺序取节点热源。
 仅单次交换，未执行 CAD 拾取、体剖分、光学追迹或迭代。
+
+## CAD pick to reflected rays and heat / 从拾取到反射与回热
+
+```sh
+os-physics --run-example analysis/instrument_heat --fields case/metadata/instrument,observations/optic/history/1/area_mean_K
+# Optional native cross-check from this checkout with the installations below
+python -m benchmarks.instrument_loop
+```
+
+The standalone input preserves the native observation and pick of a synthetic
+10 mm cube (world frame bench, origin at the minimum corner). Rebuild with
+[Mech 4aaa65af](https://github.com/JunLin615/os-mech/tree/4aaa65afc94c96e04954efefe855059d5789a540)
+and compare against [Optics edf7a9e2](https://github.com/JunLin615/os-optics/tree/edf7a9e28d51be02d736c5dc08bbd1c3da8c2996).
+We installed both local checkouts alongside Physics using
+`uv pip install . ../os-mech ../os-optics` on Python 3.12.14.
+The benchmark calls build, observe and pick, then compares hit points,
+directions, nodal heat and temperatures. It needs no display.
+
+In import_contact set instrument.packet and pick from the same pose,
+observation to a named P1 face, frame to the common world frame and source
+to the beam provenance. instrument.register checks the packet ID, pick
+triangle, vertex coverage and full oriented coplanar overlap in metres
+after converting Mech mm. The example uses the hot pad's −x face.
+The two diagonals differ, so trace the actual FE triangles after registration.
+Supply one schedule entry per thermal interval, null for darkness or a bundle
+of origins_m, unit directions, incident power_W and one opaque absorptance.
+Use beam origins upstream and away from the surface and its edges.
+The physics backend uses world displacements. With backend optics, Pose
+acts once on the reference points plus local residual in mm. The native
+SurfaceG plane with triangular polygon aperture uses intersect and reflect.
+Both take the nearest forward hit on this two-sided face, with no other
+occluders, transmission, multiple reflections or finite spot model.
+
+Each solve uses the same initial state and adds only the latest mapped
+load to background heaters. At each interval end instrument.trace reports
+reflected rays, misses, and projected watts on the hot P1 face. Uncovered
+return hits stop the solve. residuals_W is the largest interval sum of
+absolute nodal changes between the applied and freshly traced watts.
+Inspect applied_nodal_W for the actual solved load. Use tolerance_W and
+max_iterations to control convergence. Do not combine with retrace.
+The example converged in three solves (2.1e−12 W final change). For 3 s,
+1.5 W splits into 0.5 missed, 0.75 reflected and 0.25 absorbed. The two
+insulated pads store 4 J electrical plus 0.75 J optical. Mean face
+temperatures at 1, 3 and 10 s are 304.108, 306.685 and 303.783 K.
+These are synthetic computations and a numerical cross-check. The mesh
+is supplied independently. There is no CAD volume meshing or measurement.
+
+独立输入保存原生 Mech 构建的合成 10 mm 方块观测包和拾取结果。右手 bench
+世界系以最小角为原点。按上列提交本地安装后运行基准可重建两者。用
+import_contact 的 instrument 指定同一姿态的 packet、pick、同系 frame、
+光束来源 source 及带标签的 observation。register 将毫米转成米，核对
+包号、拾取三角形、顶点和双向共面面积覆盖及方向。热端 −x 面两种剖分的
+对角线不同，配准后追迹实际 P1 面。每个热区间的 schedule 给世界系起点
+origins_m、单位方向 directions、各束入射 power_W 及统一吸收率 absorptance，
+暗段用 null。起点应远离面，避开擦边。physics 用实际位移，optics 对参考点
+加残差后只施加一次位姿，按毫米调用原生三角孔径平面求交与反射。仅考虑
+一个双面不透明面，取最近前向交点，无其他遮挡、透射、多次反射或光斑积分。
+
+每轮从相同初场重算，保留背景热源，仅叠加最新光热。末时刻交点回投热态面，
+漏投即报错。residuals_W 为各区间节点功率绝对改变量之和的最大值，实际
+加载见 applied_nodal_W。用 tolerance_W 和 max_iterations 控制，不与 retrace
+同用。三轮收敛，末差约 2.1e−12 W。照射 3 s，1.5 W 中漏光 0.5 W、反射
+0.75 W、吸收 0.25 W，总储热 4.75 J 含电热 4 J。1、3、10 秒面均温依次为
+304.108、306.685、303.783 K。合成计算与独立数值核对，体网格另给，
+无自动 CAD 体剖分或实测。

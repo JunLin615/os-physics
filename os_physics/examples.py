@@ -16,6 +16,7 @@ _ANALYSES = {
     "import_contact": "import_contact",
     "tie_preload": "import_contact",
     "tie_pulse": "import_contact",
+    "instrument_heat": "import_contact",
     "mount_supports": "import_contact",
     "mount_modes": "import_contact",
     "calorimetry": "calorimetry", "exchanger": "exchanger", "area_history": "area_history",

@@ -59,7 +59,7 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
     clock = case["thermal"]["times_s"]
     stages = case["stages"]
     if (switch_s not in clock[2:-1] or len(stages) != len(clock)-1
-            or {"beams", "retrace", "vibration"} & case.keys()):
+            or {"beams", "retrace", "vibration", "instrument", "contact_state"} & case.keys()):
         raise ValueError("use staged heating and cooling separated by a sampled switch_s")
     i = clock.index(switch_s)-1
 

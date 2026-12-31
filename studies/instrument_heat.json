@@ -1,0 +1,603 @@
+{
+  "frame": "bench",
+  "bodies": {
+    "hot": {
+      "mesh": {
+        "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n3\n2 1 \"mount\"\n2 2 \"joint\"\n3 3 \"pad\"\n$EndPhysicalNames\n$Nodes\n8\n1 0 0 0\n2 10 0 0\n3 0 10 0\n4 10 10 0\n5 0 0 10\n6 10 0 10\n7 0 10 10\n8 10 10 10\n$EndNodes\n$Elements\n10\n1 2 2 1 1 7 3 1\n2 2 2 1 1 5 7 1\n3 2 2 2 2 2 4 8\n4 2 2 2 2 2 8 6\n5 4 2 3 3 1 3 7 8\n6 4 2 3 3 1 7 5 8\n7 4 2 3 3 1 5 6 8\n8 4 2 3 3 1 6 2 8\n9 4 2 3 3 1 2 4 8\n10 4 2 3 3 1 4 3 8\n$EndElements\n",
+        "length_m": 0.001
+      },
+      "fixed_axes": {},
+      "foundations": {
+        "mount": {
+          "stiffness_N_m3": 100000000000.0
+        }
+      }
+    },
+    "cold": {
+      "mesh": {
+        "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n3\n2 1 \"mount\"\n2 2 \"joint\"\n3 3 \"pad\"\n$EndPhysicalNames\n$Nodes\n8\n1 0 0 0\n2 10 0 0\n3 0 10 0\n4 10 10 0\n5 0 0 10\n6 10 0 10\n7 0 10 10\n8 10 10 10\n$EndNodes\n$Elements\n10\n1 2 2 1 1 7 3 1\n2 2 2 1 1 5 7 1\n3 2 2 2 2 2 4 8\n4 2 2 2 2 2 8 6\n5 4 2 3 3 1 3 7 8\n6 4 2 3 3 1 7 5 8\n7 4 2 3 3 1 5 6 8\n8 4 2 3 3 1 6 2 8\n9 4 2 3 3 1 2 4 8\n10 4 2 3 3 1 4 3 8\n$EndElements\n",
+        "length_m": 0.001,
+        "placement": {
+          "local_frame": "pad",
+          "axes": [
+            [
+              -1,
+              0,
+              0
+            ],
+            [
+              0,
+              -1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "origin_m": [
+            0.02,
+            0.01,
+            0
+          ]
+        }
+      },
+      "fixed_axes": {},
+      "foundations": {
+        "mount": {
+          "stiffness_N_m3": 100000000000.0
+        }
+      }
+    }
+  },
+  "materials": {
+    "pad": {
+      "E_Pa": 1000000000.0,
+      "nu": 0,
+      "alpha_per_K": 2e-05
+    }
+  },
+  "pairs": [
+    {
+      "a": [
+        "hot",
+        "joint"
+      ],
+      "b": [
+        "cold",
+        "joint"
+      ],
+      "kn_Pa_m": 100000000000.0,
+      "kt_Pa_m": 10000000000.0,
+      "preload_Pa": 0,
+      "mu": 0.3,
+      "slope_W_KN": 0.01,
+      "background_W_m2K": 100
+    }
+  ],
+  "thermal": {
+    "conductivity_W_mK": {
+      "pad": 10
+    },
+    "reference_K": 300,
+    "times_s": [
+      0,
+      1,
+      3,
+      10
+    ],
+    "capacity_J_m3K": {
+      "pad": 1000000.0
+    },
+    "initial_K": {
+      "hot": 300,
+      "cold": 300
+    }
+  },
+  "stages": [
+    {
+      "shortening_m": [
+        5.5e-06
+      ],
+      "heaters": [
+        {
+          "face": [
+            "hot",
+            "mount"
+          ],
+          "power_W": 2
+        }
+      ]
+    },
+    {
+      "shortening_m": [
+        5.5e-06
+      ],
+      "heaters": [
+        {
+          "face": [
+            "hot",
+            "mount"
+          ],
+          "power_W": 1
+        }
+      ]
+    },
+    {
+      "shortening_m": [
+        5.5e-06
+      ],
+      "heaters": [
+        {
+          "face": [
+            "hot",
+            "mount"
+          ],
+          "power_W": 0
+        }
+      ]
+    }
+  ],
+  "ties": [
+    {
+      "a": [
+        "hot",
+        "mount"
+      ],
+      "b": [
+        "cold",
+        "mount"
+      ],
+      "stiffness_N_m": 10000000.0,
+      "alpha_per_K": 1e-05,
+      "conductance_W_K": 0.02
+    }
+  ],
+  "observations": {
+    "optic": {
+      "face": [
+        "hot",
+        "mount"
+      ],
+      "datum": [
+        "cold",
+        "mount"
+      ]
+    },
+    "reference": {
+      "face": [
+        "cold",
+        "mount"
+      ],
+      "datum": [
+        "hot",
+        "joint"
+      ]
+    }
+  },
+  "instrument": {
+    "source": "Synthetic 10 mm Mech cube, fixed rays from -x, opaque coating",
+    "frame": "bench",
+    "packet": {
+      "schema": "os-mech/observation/1",
+      "units": "mm",
+      "versions": {
+        "os-mech": "0.1.0.dev0",
+        "cadquery-ocp-novtk": "8.0.1.2.0"
+      },
+      "coordinates": "world",
+      "winding": "ccw_outward",
+      "subject": "part",
+      "design_id": "sha256:0217ae3a7e4d1b15ef5d5cfa12ffc1ad33db1cc54668068158eabcfa3269c58d",
+      "assembly_id": null,
+      "pose_id": null,
+      "positions": {},
+      "deflection_mm": 0.05,
+      "angle_deg": 15.0,
+      "instances": [
+        {
+          "id": null,
+          "part": null,
+          "instance_path": [],
+          "design_id": "sha256:0217ae3a7e4d1b15ef5d5cfa12ffc1ad33db1cc54668068158eabcfa3269c58d",
+          "frame": {
+            "origin": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "x": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "z": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          },
+          "vertices_mm": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              10.0
+            ],
+            [
+              0.0,
+              10.0,
+              0.0
+            ],
+            [
+              0.0,
+              10.0,
+              10.0
+            ],
+            [
+              10.0,
+              0.0,
+              0.0
+            ],
+            [
+              10.0,
+              0.0,
+              10.0
+            ],
+            [
+              10.0,
+              10.0,
+              0.0
+            ],
+            [
+              10.0,
+              10.0,
+              10.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              10.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              10.0
+            ],
+            [
+              10.0,
+              0.0,
+              10.0
+            ],
+            [
+              0.0,
+              10.0,
+              0.0
+            ],
+            [
+              10.0,
+              10.0,
+              0.0
+            ],
+            [
+              0.0,
+              10.0,
+              10.0
+            ],
+            [
+              10.0,
+              10.0,
+              10.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              10.0,
+              0.0
+            ],
+            [
+              10.0,
+              0.0,
+              0.0
+            ],
+            [
+              10.0,
+              10.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              10.0
+            ],
+            [
+              0.0,
+              10.0,
+              10.0
+            ],
+            [
+              10.0,
+              0.0,
+              10.0
+            ],
+            [
+              10.0,
+              10.0,
+              10.0
+            ]
+          ],
+          "triangles": [
+            [
+              1,
+              2,
+              0
+            ],
+            [
+              1,
+              3,
+              2
+            ],
+            [
+              5,
+              4,
+              6
+            ],
+            [
+              5,
+              6,
+              7
+            ],
+            [
+              11,
+              8,
+              9
+            ],
+            [
+              11,
+              10,
+              8
+            ],
+            [
+              15,
+              13,
+              12
+            ],
+            [
+              15,
+              12,
+              14
+            ],
+            [
+              19,
+              16,
+              17
+            ],
+            [
+              19,
+              18,
+              16
+            ],
+            [
+              23,
+              21,
+              20
+            ],
+            [
+              23,
+              20,
+              22
+            ]
+          ],
+          "triangle_faces": [
+            0,
+            0,
+            1,
+            1,
+            2,
+            2,
+            3,
+            3,
+            4,
+            4,
+            5,
+            5
+          ],
+          "faces": [
+            {
+              "type": "plane",
+              "first_vertex": 0,
+              "vertex_count": 4,
+              "first_triangle": 0,
+              "triangle_count": 2,
+              "omitted_degenerate": 0,
+              "estimated_deflection_mm": 0.0
+            },
+            {
+              "type": "plane",
+              "first_vertex": 4,
+              "vertex_count": 4,
+              "first_triangle": 2,
+              "triangle_count": 2,
+              "omitted_degenerate": 0,
+              "estimated_deflection_mm": 0.0
+            },
+            {
+              "type": "plane",
+              "first_vertex": 8,
+              "vertex_count": 4,
+              "first_triangle": 4,
+              "triangle_count": 2,
+              "omitted_degenerate": 0,
+              "estimated_deflection_mm": 0.0
+            },
+            {
+              "type": "plane",
+              "first_vertex": 12,
+              "vertex_count": 4,
+              "first_triangle": 6,
+              "triangle_count": 2,
+              "omitted_degenerate": 0,
+              "estimated_deflection_mm": 0.0
+            },
+            {
+              "type": "plane",
+              "first_vertex": 16,
+              "vertex_count": 4,
+              "first_triangle": 8,
+              "triangle_count": 2,
+              "omitted_degenerate": 0,
+              "estimated_deflection_mm": 0.0
+            },
+            {
+              "type": "plane",
+              "first_vertex": 20,
+              "vertex_count": 4,
+              "first_triangle": 10,
+              "triangle_count": 2,
+              "omitted_degenerate": 0,
+              "estimated_deflection_mm": 0.0
+            }
+          ]
+        }
+      ],
+      "observation_id": "sha256:56ba70ff309be6348be370f53b23a20d6cef39f402d96238e82b0d1b0300edc2"
+    },
+    "pick": {
+      "schema": "os-mech/pick/1",
+      "units": "mm",
+      "observation_id": "sha256:56ba70ff309be6348be370f53b23a20d6cef39f402d96238e82b0d1b0300edc2",
+      "instance": null,
+      "triangle": 0,
+      "weights": [
+        0.3333333333333333,
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "face": 0,
+      "mesh_point_mm": [
+        0.0,
+        3.333333333333333,
+        3.333333333333334
+      ],
+      "status": "ok",
+      "reason": "projected",
+      "point_mm": [
+        0.0,
+        3.333333333333333,
+        3.333333333333334
+      ],
+      "distance_mm": 0.0,
+      "normal": [
+        -1.0,
+        -0.0,
+        0.0
+      ],
+      "candidate_faces": [
+        0
+      ]
+    },
+    "observation": "optic",
+    "schedule": [
+      {
+        "origins_m": [
+          [
+            -0.1,
+            0.002,
+            0.007
+          ],
+          [
+            -0.1,
+            0.008,
+            0.003
+          ],
+          [
+            -0.1,
+            0.012,
+            0.003
+          ]
+        ],
+        "directions": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ]
+        ],
+        "power_W": [
+          0.8,
+          0.2,
+          0.5
+        ],
+        "absorptance": 0.25
+      },
+      {
+        "origins_m": [
+          [
+            -0.1,
+            0.002,
+            0.007
+          ],
+          [
+            -0.1,
+            0.008,
+            0.003
+          ],
+          [
+            -0.1,
+            0.012,
+            0.003
+          ]
+        ],
+        "directions": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ]
+        ],
+        "power_W": [
+          0.8,
+          0.2,
+          0.5
+        ],
+        "absorptance": 0.25
+      },
+      null
+    ],
+    "tolerance_W": 1e-09
+  }
+}
