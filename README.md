@@ -1671,3 +1671,25 @@ partners. The displacement jump samples the current partner at each end.
 需无初始图的摩擦延续。重入默认松弛，给非负速率时按离场时长指数衰减，
 再按入口摩擦限裁剪，零速率保留记忆。松弛、裁剪与滑功分列。仅单向重放，
 不回填力热或叠加原账。两端分别取当前配对，旋转、换伴和变压须查步长。
+
+### Register raw tracker data / 原始测量配准
+
+`os-physics --run-example analysis/raw_motion --fields rmse_m,zero_rmse_m,converted/a/registration`
+
+Export with `--example analysis/raw_motion`, edit and run with
+`--analysis raw_motion`. In Python use metrology.register(run, direction)
+before combining specimens. Provide integer ticks and [tick, common seconds]
+sync pairs for each stream. Interpolate linearly without extrapolation.
+Temperature in kelvin is raw × K_per_unit + offset_K. Use independent
+calibration and datum records. Scale tracker xyz by m_per_unit. Fit a
+proper rotation and translation per sample to ordered fixed marks in metres.
+The check point stays out of the fit. Check its signed error vector and
+the fit conditioning. Project target minus datum_m along the shared unit
+direction. Use null for a missing sample, target or temperature reading.
+Check errors do not automatically exclude observations.
+
+原始计数按各自同步点分段线性换算到公共秒钟，禁止外推。温度由独立标定
+斜率和截距换算至 K。跟踪仪每帧按固定标志点顺序做刚体配准，另留独立
+检查点，不用于拟合或自动剔除。目标减外部基准后沿单位方向投影。缺帧、
+缺目标或缺温度用空值。合成两件例标志拟合误差接近零，检查点 z 仍偏
+1 µm，整件留出 RMSE 约 1.323 µm。仅演示配准与回归，未验证真实仪器。
