@@ -608,3 +608,44 @@ does not certify timing or heat (#2683, #2660, #2655, #2630).
 步中与末态重映射能量均计参数功，不作摩擦热。区间功热按步中网格读，
 末态重新投影。−2 表示某面对的开闭类别集合变化，−1 包括仅步中出现的面对。
 三次采样之间的短穿越或局部开闭迁移可能漏检，需独立加密时间步与网格。
+
+### Travel-limited events / 按行程细分事件
+
+With installed os-physics and tests on PYTHONPATH, try this synthetic
+geometric stress test. Set `sweep_fraction` on each event_pulse command
+with swept search (also accepted by solid_pulse.to_event).
+
+```python
+from test_pulse_swept import fast_pass
+from os_physics import event_pulse
+job = fast_pass()
+job["segments"][0]["sweep_fraction"] = .25
+row = event_pulse.solve(**job)["steps"][0]
+print(row["events"], row["slip_J"], len(row["pieces"]))
+```
+
+A trial step bounds projected overlap along the solved chord by linear
+envelopes of vertex differences along both triangles' entry edge normals.
+For each candidate, limit relative vertex travel to the requested fraction
+(0,1] of the smaller minimum altitude, or advance to 95% of a distant
+entry bound. Retry from the original state, then bisect detected changes.
+See stops.sweep_trials for pre-bisection windows in fractions of each trial.
+Every accepted piece, even a travel cut without an event, advances thermal
+and spring history and counts against max_substeps. Keep remaining drives.
+The trial itself must converge. Large normal changes, grazing, acceleration
+and subcell excursions can defeat this test. Independently refine max_step_s,
+fraction and tolerance_s. trace_impulse_N_s is the actual mid-trace paired
+nodal impulse before preload subtraction, excluding ties and supports.
+trace_moment_N_m_s sums its moments in deformed midpoint coordinates about
+pivot_m. Separated faces with shear can carry a net couple.
+
+在扫掠搜索的事件指令中设置 sweep_fraction（大于零且不超过一）。
+按已求试步弦线，在两三角形初始边法向上以顶点差包络筛查投影重叠，
+候选相对行程受最小高乘该比例约束，远距离可先行至进入下界的 95%。
+从原状态重算，再二分已检出事件。sweep_trials 给二分前各试步的归一化
+候选窗。无事件的细分同样消耗步数，并推进热态与切簧，须续算剩余指令。
+试步需先收敛。转角、加速、擦边及局部短交叠仍可能漏检，须分别加密。
+节点冲量不扣预载，不含拉杆和支承。按步中变形位置取对 pivot_m 的冲量矩，
+分离表面的切力可有净力偶。合成算例 40 ms 内约 1、11 ms 进出，
+原规则漏检。比例 .5/.25/.125/.0625 滑功约 3.9155/4.0006/3.9880/3.9875 J，
+恒速几何参照 4 J，最细例机械残差约 −12.27 µJ。保留 #2683 原结果。

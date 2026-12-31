@@ -499,6 +499,13 @@ def solve(
             if swept:
                 contact, interval = contact.search.advance(contact, system, demand, free, u, dt)
                 mid, h, friction, numerical, detail = interval
+                # Trace impulses exclude the pre-balanced preload and ties.
+                traction = (np.asarray(detail["normal_impulse_N_s"])[:,None]*contact.normal
+                            + np.asarray(detail["shear_impulse_N_s"]).reshape(-1,3))
+                nodal = contact.G.T @ traction
+                arm = r+(contact.offset+u+.5*dt*mid).reshape(x.shape)
+                detail.update(trace_impulse_N_s=nodal.tolist(),
+                              trace_moment_N_m_s=np.cross(arm,nodal).sum(axis=0).tolist())
                 detail["interval_changed"] = detail["changed"]
                 detail["changed"] = []
             else:
@@ -750,9 +757,41 @@ def to_event(*, segment, tolerance_s, **case):
     left, right = 0., _number(segment["dt_s"], "dt_s", True)
     if not case.get("stops"):
         raise ValueError("supply stops for event search")
-    result = solve(**case, segments=[segment])
+    segment = dict(segment)
+    fraction = None
+    if "sweep_fraction" in segment:
+        from ._pulse_area import chord_candidates
+        fraction = _number(segment.pop("sweep_fraction"), "sweep_fraction", True)
+        if (not isinstance(case["stops"], dict) or case["stops"].get("search") != "swept"
+                or fraction > 1):
+            raise ValueError("use sweep_fraction <= 1 with swept search")
+    trials = []
+    while True:
+        result = solve(**case, segments=[dict(segment, dt_s=right)])
+        if fraction is None:
+            break
+        row = result["steps"][0]
+        state = (case["restart"]["state"] if case.get("restart") is not None
+                 else case.get("initial") or {})
+        ref = np.asarray(case["structure"]["nodes_m"]) + case["preload"]["displacement_m"]
+        start = ref + state.get("relative_m",0.) + row["projection_m"]
+        candidates, limit = chord_candidates(case["preload"]["patches"], start,
+                                              ref+row["relative_m"], fraction)
+        trials.append(dict(dt_s=right,candidates=candidates))
+        if limit >= 1:
+            break
+        if len(trials) >= 32:
+            raise ValueError("swept travel unresolved, reduce max_step_s")
+        right *= min(.95,limit)
+    def finish(bracket):
+        remaining = segment["dt_s"]-right
+        if fraction is not None:
+            segment["sweep_fraction"] = fraction
+            result["steps"][0]["stops"]["sweep_trials"] = trials
+        return dict(result=result, remaining=dict(segment, dt_s=remaining) if remaining else None,
+                    bracket_s=bracket, **(dict(advanced_s=right) if fraction is not None else {}))
     if not result["steps"][0]["stops"]["changed"]:
-        return dict(result=result, remaining=None, bracket_s=None)
+        return finish(None)
     while right-left > tolerance:
         mid = left+(right-left)/2
         if not left < mid < right:
@@ -762,9 +801,7 @@ def to_event(*, segment, tolerance_s, **case):
             right, result = mid, trial
         else:
             left = mid
-    remaining = segment["dt_s"]-right
-    return dict(result=result, remaining=dict(segment, dt_s=remaining) if remaining else None,
-                bracket_s=[left, right])
+    return finish([left,right])
 
 
 def settling(result, *, displacement_m, speed_m_s, dwell_s):
