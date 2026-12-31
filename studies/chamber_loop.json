@@ -1,0 +1,119 @@
+{
+  "frame": "bench",
+  "auxiliary_offset": 1,
+  "network": {
+    "times_s": [
+      0,
+      1,
+      2
+    ],
+    "initial_K": [
+      305,
+      300,
+      300,
+      300
+    ],
+    "capacity_J_K": [
+      100,
+      40,
+      40,
+      40
+    ],
+    "power_W": [
+      10,
+      0,
+      0,
+      0
+    ],
+    "links": [
+      [
+        0,
+        2,
+        10
+      ],
+      [
+        0,
+        3,
+        20
+      ]
+    ]
+  },
+  "cooling": {
+    "source": "synthetic",
+    "sealed": {
+      "gas_K": 300,
+      "gravity_m_s2": 10,
+      "density_kg_m3": 1000,
+      "tanks": {
+        "cold": {
+          "area_m2": 0.01,
+          "roof_m": 0.2,
+          "base_m": 0,
+          "level_m": 0.1,
+          "gas_Pa": 100000.0,
+          "layers_K": [
+            300,
+            305
+          ],
+          "mix_W_K": 1,
+          "ports_m": {
+            "low": 0.01,
+            "vent": 0.15
+          }
+        },
+        "warm": {
+          "area_m2": 0.01,
+          "roof_m": 0.2,
+          "base_m": 0.05,
+          "level_m": 0.1,
+          "gas_Pa": 100000.0,
+          "layers_K": [
+            310,
+            315
+          ],
+          "mix_W_K": 1,
+          "ports_m": {
+            "high": 0.08,
+            "air": 0.12
+          }
+        }
+      },
+      "gas_links": [
+        {
+          "a": "vent",
+          "b": "air",
+          "conductance_m3_s": 0.0001
+        }
+      ]
+    },
+    "heat_capacity_J_m3K": 4000000.0,
+    "tolerance_K": 1e-10,
+    "ports": {},
+    "branches": [
+      {
+        "a": "low",
+        "b": "high",
+        "nodes": [
+          1,
+          2
+        ],
+        "resistance_Pa_s_m3": 100000000.0,
+        "pump": {
+          "head_Pa": [
+            10000,
+            0
+          ],
+          "curve_Pa_s2_m6": 0
+        }
+      },
+      {
+        "a": "air",
+        "b": "vent",
+        "nodes": [
+          3
+        ],
+        "resistance_Pa_s_m3": 100000000.0
+      }
+    ]
+  }
+}
