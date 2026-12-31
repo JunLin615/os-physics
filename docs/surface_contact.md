@@ -1354,6 +1354,49 @@ and 30 K difference the first slab receives −18 N along x, moment
 (10,7,5) mm，300 kPa、温差 30 K 下首侧 x 向 −18 N，力矩 (0,−0.09,0.126)
 N m，向外传热 5.4 W。固定配对仍限小滑移。
 
+### A pad crossing a hole and an edge / 垫片跨孔与伸出板边
+
+After installation, edit the bundled synthetic study in Python.
+
+```python
+from os_physics import examples, layer_contact
+
+job = examples.load("analysis/layer_contact")
+job["footprints"] = {"pad": dict(origin_m=[.013, .004], size_m=[.03, .032],
+                                 shape=[3, 3], holes=[])}
+for seat in job["interfaces"]:
+    seat.update(overlap_m2=.027*.032-.017*.02,
+                gap_film=dict(k_W_mK=.024, depth_m=20e-6))
+out = layer_contact.solve(**job)
+print(out["result"]["overlap"]["1"]["uncovered_a_m2"])
+for row in out["summary"]:
+    print(row["conductance_W_K"][1], row["heat_down_W"][1])
+```
+
+Override each layer's minimum xy corner in the stack frame, xy lengths,
+cell counts and hole rectangles independently. Omitted keys inherit the
+stack defaults. Hole coordinates are fractions of **each local layer**.
+Supply the expected common area on each partially covered seat. The solver
+clips both meshes, checks that area and leaves the exposed remainder free
+of interface forces and heat. Side a is the upper solid. Here the 3 mm
+overhang and the hole leave only 524 mm² common to each pair.
+
+An optional stagnant film adds k/(depth + max(effective_gap_m, 0))
+in W/(m² K) in parallel with background and pressure terms at each
+sample. Use a positive residual path length at closure. Account for
+preload in the effective clearance. Avoid counting the same gas path
+in background. This endpoint approximation assumes fixed pairs, negligible
+film storage and no lateral flow. It excludes rail and clip_heat.
+
+按层给堆叠坐标系中最小 xy 角、宽长、网格数和局部孔洞，缺省继承全局值。
+孔洞分数相对于各自的层，空列表可取消。局部覆盖须指定预期交叠面积。
+上层为 a，下层为 b。合成例中垫片伸出 3 mm，扣除跨孔部分，每面交叠
+524 mm²，垫片未覆盖 436 mm²，板未覆盖 676 mm²。裸露处无界面传力传热。
+可选静止薄层以导热率除以正的残余厚度与有效开度正部之和，与背景和压力
+项并联。有效开度已计预压，背景勿重复计入气隙。上界面滑移、开离、再压下时
+热导依次约为 1.263、0.462、1.287 W/K。按步末固定配对，不计薄层储热或
+横向流动，不与轨道或前沿裁切换热联用。
+
 ## Shear and local cooling / 剪切与局部冷却
 
 ```sh

@@ -102,7 +102,8 @@ def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds,
     times = surface_contact._array(times_s, (len(times_s),), "times_s")
     if len(times) < 2 or times[0] != 0 or np.any(np.diff(times) <= 0):
         raise ValueError("increase heat times_s from zero")
-    conductance = area*(params[5]+params[6]*np.asarray(row["pressure_Pa"]))
+    conductance = surface_contact._conductance(area, params, np.asarray(row["pressure_Pa"]),
+                                               row["effective_gap_m"])
     history = []
     equilibrium = row
     for t, dt in zip(times[1:], np.diff(times), strict=True):

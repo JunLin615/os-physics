@@ -5,10 +5,24 @@ from . import component, import_contact, mesh, parts, solve as run
 
 
 def build(*, frame, source, size_m, shape, layers, materials, interfaces, fixtures, thermal,
-          stages, holes=None, friction_heat_to_faces=None, gravity_m_s2=None):
+          stages, holes=None, friction_heat_to_faces=None, gravity_m_s2=None, footprints=None):
     stack = component.build(frame, source, size_m, shape, layers, materials, {}, holes=holes)
     if not isinstance(source, str) or not source.strip() or len(interfaces) != len(layers)-1 or not interfaces:
         raise ValueError("give source and one law per adjacent layer pair")
+    if footprints is not None:
+        if not isinstance(footprints, dict) or set(footprints)-set(stack["parts"]):
+            raise ValueError("key footprints by layer name")
+        for name, spec in footprints.items():
+            if not isinstance(spec, dict) or set(spec)-{"origin_m", "size_m", "shape", "holes"}:
+                raise ValueError("give xy origin_m, size_m, shape or local holes per footprint")
+            block = stack["parts"][name]
+            for key in ("origin_m", "size_m", "shape"):
+                if key in spec:
+                    if np.shape(spec[key]) != (2,):
+                        raise ValueError(f"give xy {key} per footprint")
+                    block[key][:2] = spec[key]
+            if "holes" in spec:
+                block["holes"] = spec["holes"]
     points, cells, ids = [], [], []
     faces, ranges = {}, {}
     for name, block in stack["parts"].items():
