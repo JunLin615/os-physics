@@ -85,3 +85,25 @@ class Hydraulic(unittest.TestCase):
         self.ports["left"].pop("temperature_K")
         with self.assertRaisesRegex(ValueError, "single gauge"):
             hydraulic.solve(self.ports, [branch], 2e6, intervals=4)
+
+    def test_loop_with_axial_conduction(self):
+        a, b, c = self.branches
+        a.update(b="left", pump=dict(head_Pa=[200., 0., 200., 200.], curve_Pa_s2_m6=0.),
+                 axial_W_K=[.2])
+        a["segments"].append(dict(c["segments"][0], initial_K=315.))
+        net = hydraulic.solve({"left": dict(pressure_Pa=0.)}, [a, b], 2e6, intervals=4)
+        job = examples.load("analysis/layer_contact")
+        job["thermal"]["coolant_streams"] = net["coolant_streams"]
+        rows = layer_contact.solve(**job)["result"]["history"]
+        for i, row in enumerate(rows):
+            trunk, back = row["coolant_streams"]
+            if i != 1:
+                self.assertAlmostEqual(trunk["inlet_K"], back["outlet_K"])
+                self.assertAlmostEqual(back["inlet_K"], trunk["outlet_K"])
+            first, second = trunk["segments"]
+            self.assertAlmostEqual(first["axial_out_W"], .2*(first["outlet_K"]-second["outlet_K"]))
+            self.assertAlmostEqual(first["axial_out_W"], -second["axial_out_W"])
+            self.assertAlmostEqual(first["wall_out_W"], first["heat_out_W"]+first["storage_W"]
+                                   +first["axial_out_W"])
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+        self.assertLess(rows[1]["coolant_streams"][0]["segments"][0]["axial_out_W"], 0.)

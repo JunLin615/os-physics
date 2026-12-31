@@ -145,3 +145,18 @@ class WallCoolant(unittest.TestCase):
             self.assertAlmostEqual(report["storage_W"]*(b["time_s"]-a["time_s"]),
                                    .4*(report["outlet_K"]-old), places=12)
             old = report["outlet_K"]
+
+    def test_axial_reversal(self):
+        self.stream.update(axial_W_K=[.2, .5], reverse=[True, False, True, False])
+        self.stream["segments"][0]["initial_K"] = 320.
+        rows = layer_contact.solve(**self.job)["summary"]
+        for row in rows:
+            a, b, c = row["coolant_streams"][0]["segments"]
+            self.assertAlmostEqual(a["axial_out_W"], .2*(a["outlet_K"]-b["outlet_K"]))
+            self.assertAlmostEqual(c["axial_out_W"], .5*(c["outlet_K"]-b["outlet_K"]))
+            for cell in (a, b, c):
+                self.assertAlmostEqual(cell["wall_out_W"], cell["heat_out_W"]+cell["storage_W"]
+                                       +cell["axial_out_W"])
+        self.stream["axial_W_K"] = [.2]
+        with self.assertRaisesRegex(ValueError, "axial_W_K"):
+            layer_contact.solve(**self.job)

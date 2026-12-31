@@ -62,7 +62,7 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None):
 
     resistance, heads, curves = [], [], []
     for branch in branches:
-        if (set(branch)-{"pump"} != {"a", "b", "resistance_Pa_s_m3", "segments"}
+        if (set(branch)-{"pump", "axial_W_K"} != {"a", "b", "resistance_Pa_s_m3", "segments"}
                 or branch["a"] == branch["b"] or not branch["segments"]):
             raise ValueError("give distinct a and b, resistance_Pa_s_m3 and wall segments")
         pump = branch.get("pump", dict(head_Pa=0., curve_Pa_s2_m6=0.))
@@ -120,6 +120,8 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None):
                             junctions=[None if name in temperatures else name for name in (a, b)],
                             inlet_K=pack(inlet), reverse=pack((q < 0).tolist()),
                             capacity_rate_W_K=pack((cv*abs(q)).tolist())))
+        if "axial_W_K" in branch:
+            streams[-1]["axial_W_K"] = deepcopy(branch["axial_W_K"])
     return dict(pressure_Pa={name: pack(p.tolist()) for name, p in zip(nodes, pressure+datum)},
                 flow_m3_s=[pack(q.tolist()) for q in flow],
                 pump_rise_Pa=[pack(h.tolist()) for h in pump_rise],
