@@ -43,3 +43,28 @@ class Iterations(unittest.TestCase):
         token["state"]["trial_K"][0] += 1
         with self.assertRaisesRegex(ValueError,"changed"):
             hot_etalon.advance(job,budget=1,checkpoint=token)
+
+    def test_inner(self):
+        for lateral,cavity in ((False,True),(True,False),(True,True)):
+            case = examples.load("analysis/hot_backing")
+            if lateral:
+                case["spatial"]["lateral"] = dict(padding=2,tolerance=1e-9,max_rounds=100,slices=2)
+            if not cavity:
+                del case["spatial"]["cavity"]
+            else:
+                case["spatial"]["cavity"].update(amplitude=.1,tolerance=1e-8)
+            expected = hot_etalon.solve(**case)
+            token = None
+            rows = []
+            for _ in range(500):
+                page = hot_etalon.advance(case,budget=7,rounds=True,checkpoint=token)
+                rows.extend(page["steps"])
+                if page["complete"]:
+                    break
+                self.assertEqual(page["used"],7)
+                token = json.loads(json.dumps(page["checkpoint"],allow_nan=False))
+                with self.assertRaisesRegex(ValueError,"changed"):
+                    hot_etalon.advance(case,budget=1,checkpoint=token)
+            self.assertIsNotNone(token)
+            self.assertEqual(rows,expected["steps"])
+            self.assertEqual(page["final_unit_response"],expected["final_unit_response"])

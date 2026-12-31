@@ -10,7 +10,7 @@ def solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.):
 
 
 def _solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.,
-           rear_m=None, nominal_m=None, cavity=None, lateral=None):
+           rear_m=None, nominal_m=None, cavity=None, lateral=None, meter=None):
     waves = aperture_waves.solve(packet, impedance_ohm=impedance_ohm,forward_m=forward_m)
     beam = waves["forward"]
     plane = beam["plane"]
@@ -63,7 +63,7 @@ def _solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.,
     if lateral is not None:
         from ._lateral import solve as propagate
         response = propagate(e,plane,weight,index,thickness,k0,rear_m-(sum(thickness)-nominal_m),
-                             rear_m,cavity,**lateral)
+                             rear_m,cavity,meter=meter,**lateral)
         for key in ("reflected","transmitted"):
             values = np.asarray(response[key+"_xy_V_m"])
             response[key] = dict(request=emit(key=="reflected",values[...,0]+1j*values[...,1]))
@@ -84,7 +84,7 @@ def _solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.,
     if cavity is not None:
         from ._etalon_backing import circulate
         front = rear_m-(sum(thickness)-nominal_m)
-        e,ledger = circulate(e, load*np.exp(2j*k0*n0*front), plane, weight, **cavity)
+        e,ledger = circulate(e, load*np.exp(2j*k0*n0*front), plane, weight, meter=meter, **cavity)
         incident = weight*(abs(e)**2).sum(axis=0)
         extra["cavity"] = ledger
     rows = []
