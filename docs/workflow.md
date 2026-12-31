@@ -202,3 +202,28 @@ analysis="workflow" 保存流程，project.replay 按指定单位和绝对容差
 各支承两侧散热热导减半后，接杆至末次采样仍在 10 µrad 范围外，采样
 稳定时间及其差值为空。间隔 0.25 s，20 s 基准角和相对位移取序号 80，
 改变时钟时同步修改路径。结果仅限采样，未证明连续稳定。
+
+## Inspect inputs before solving / 求解前查输入
+
+```sh
+os-physics --example workflow/assembly | os-physics --inspect-input --workflow --fields inputs/part/structure/materials/0
+os-physics --example mesh_project | os-physics --inspect-input --fields layers/base/mesh/nodes_m,materials/alloy
+os-physics --example analysis/coolant_waves | os-physics --inspect-input --analysis coolant_waves
+```
+
+In Python call os_physics.discovery.inspect_input(case, workflow=True,
+paths=["steps/0"]). With inspection enabled, --fields selects input paths.
+Omit it for the root. Objects list immediate members. Arrays give length
+and a first-item summary. Append /0 or another actual index to drill down.
+The full input is loaded. The report checks top-level call signatures
+and known workflow links without solving. deferred_sources depend on
+earlier outputs, deferred_signature marks an unresolved call, and missing
+lists undiscoverable declared extension modules. Missing modules are
+reported as data. Runtime field paths, values, units, optional branches
+and native library loading still need verification.
+
+启用 --inspect-input 后 --fields 查询输入路径，省略时查看根对象。
+对象列出子键，数组报长度及首项概要，可接下标继续查。完整读入后
+核对顶层调用签名和已知工作流连接，不求解。deferred_sources 需等上游输出，
+deferred_signature 表示调用尚待核实，missing 列出声明的扩展模块中
+无法发现者，作为数据返回。运行时路径、值、单位、按需依赖与动态库仍需实查。

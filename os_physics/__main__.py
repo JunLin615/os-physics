@@ -20,7 +20,12 @@ def main():
     mode.add_argument("--list", action="store_true", help="show model inputs")
     parser.add_argument("--fields", help="comma-separated output paths, e.g. history/0/pointing_rad")
     mode.add_argument("--beam", help="Photonics beam result path or - for stdin, replaces assembly absorption")
+    parser.add_argument("--inspect-input", action="store_true",
+                        help="check signatures and list children of --fields input paths without solving")
     args = parser.parse_args()
+    if args.inspect_input and (args.list_examples or args.list_extensions or args.list or
+                               args.list_analyses or args.beam or args.example or args.run_example):
+        parser.error("--inspect-input takes model, --analysis or --workflow files")
     bundled = args.list_examples or args.example is not None or args.run_example is not None
     if bundled and args.cases:
         parser.error("bundled examples take no input files")
@@ -56,12 +61,16 @@ def main():
                     from .photonics import with_beam
                     beam = sys.stdin.read() if args.beam == "-" else Path(args.beam).read_text(encoding="utf8")
                     case = with_beam(case, loads(beam))
-                if args.workflow:
+                if args.inspect_input:
+                    from .discovery import inspect_input
+                    result = inspect_input(case, analysis=args.analysis, workflow=args.workflow,
+                                           paths=args.fields.split(",") if args.fields else None)
+                elif args.workflow:
                     from .workflow import solve
                     result = solve(**case)
                 else:
                     result = run(case, args.analysis)
-            if args.fields:
+            if args.fields and not args.inspect_input:
                 from .study import read
                 result = {k: read(result, k) for k in args.fields.split(",")}
             print(json.dumps(result, allow_nan=False))
