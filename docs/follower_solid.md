@@ -781,3 +781,48 @@ walls。沿非切削外表三角面公共切向空间投影面积向量，按固
 侧面法向锁死顶点、折叠或迭代未收敛时拒绝。不改拓扑，不支持翘曲侧壁
 重新剖分，不保证无自交。合成弯面斜壁用四面体行列式独立核得切量
 7 微升，双侧弯面接触通过原体积阈值。
+
+### Partition edit and motion energies / 分材改形与运动能账
+
+For a memory-bearing partition_edit.solve pass energy, or put it on each
+desired edit in partition_history. Use the dynamic material dictionary
+including positive rho_kg_m3, E_Pa and nu (or elasticity), optional scalar
+alpha_per_K, the corresponding relaxation_laws for Maxwell branches and
+base_velocity_m_s by body for the instant of the edit (zero by default).
+These are explicit audit inputs. Keep them consistent with the solved
+state and supply properties for both the removed and added materials.
+For example, with a single isotropic material and no Maxwell branch
+
+    energy = dict(material=dict(A=dict(E_Pa=1e7,nu=.25,rho_kg_m3=1200)),
+                  base_velocity_m_s=dict(bar=[.004,0,0]))
+
+Read materials/body/material/energy. chip_enthalpy_J is the existing
+removed_J relative to reference_K. Kinetic energy uses the affine velocity
+and consistent mass over intersections. Equilibrium and Maxwell storage
+use the cell mean temperature and constant strain on each side of the
+edit. Uniform fill has zero displacement gradient. projection_loss_J
+equals retained plus added minus projected. A negative result denotes a
+gain, possible for elastic energy. These terms are diagnostics before
+the next weld and constraint projection. Neither projection nor chips
+automatically heat the body. Other internal variables have no assigned
+energy. Auditing repeats intersection integration.
+
+Each dynamic contact step reports structure/work in joules. End forces
+(applied, constraint and contact) act over absolute displacement. Subtract
+stress work on total strain increments, kinetic energy change and the
+backward Euler velocity increment energy to obtain imbalance_J. Reaction
+work includes prescribed base motion. Contact work differs from friction
+heat. The internal term includes thermal strain work, and the separate
+constitutive ledger uses mechanical strain. See tests/test_partition_energy.py.
+
+含记忆的 partition_edit.solve 可传 energy，partition_history 在所需改形步
+逐项给出。提供切除和补入各材料的动力学 material 表、相应 Maxwell
+支路的 relaxation_laws、改形瞬间各体 base_velocity_m_s（默认零），与求解
+状态保持一致。逐体逐材查看 energy。chip_enthalpy_J 即相对 reference_K
+的 removed_J。仿射速度在交叠体上一致质量积分，平衡和 Maxwell 弹簧
+按单元平均温度及常应变储能，均匀补料位移梯度为零。投影损失等于保留
+加补入减投影后能量，弹储可增。计算重复交叠积分，在下一次粘结与约束
+投影之前，不将投影损失或切屑自动转为本体热源。其他内变量没有赋能。
+动态步 structure/work 以末步外载、约束与接触力乘绝对位移，减总应变应力功、
+动能增量和后向欧拉速度增量能得到余差。约束功含基座运动，接触功需与摩擦热
+分开，内功含热应变功，本构账另用机械应变。

@@ -97,6 +97,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     x, K, f, free, records, _ = solid._assemble(
         mesh["nodes_m"], cells, materials, list(range(len(names))),
         fixed, mesh["frame"], loads_N=loads_N)
+    applied = f.copy()
     dynamic = any("memory" in row for row in fields.values())
     if free.size and not dynamic:
         _sparse.factor(K[free][:, free], "restrain every disconnected part")
@@ -187,6 +188,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         else:
             raise ValueError(f"unresolved partition contact after {iteration} searches: {err} N, {flux} W")
         state = dict(trial,time_s=start_time+(k+1)*dt)
+        if dynamic:
+            incoming = velocity+base_velocity
         base_velocity = new_base
         if law:
             stress = [row["stress_Pa"] for row in response]
@@ -199,8 +202,20 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         if dynamic:
             velocity = (U-last)/dt
             absolute = velocity+new_base
-            structure.update(velocity_m_s=velocity.tolist(),absolute_velocity_m_s=absolute.tolist(),
-                             kinetic_J=float(.5*np.sum(absolute*(mass @ absolute))),
+            def kinetic(speed):
+                return float(.5*np.sum(speed*(mass @ speed)))
+            dx = dt*absolute.ravel()
+            du = (U-last).ravel()
+            work = dict(applied_J=float(applied @ dx),constraint_J=float(R @ dx),
+                        contact_J=float(force @ dx),
+                        internal_J=float(sum(vol*(sigma @ (B @ du[dofs]))
+                            for sigma,(dofs,B,_,_,vol) in zip(stress,records))),
+                        kinetic_change_J=kinetic(absolute)-kinetic(incoming),
+                        backward_euler_J=kinetic(absolute-incoming))
+            work["imbalance_J"] = (work["applied_J"]+work["constraint_J"]+work["contact_J"]
+                -work["internal_J"]-work["kinetic_change_J"]-work["backward_euler_J"])
+            structure.update(work=work,velocity_m_s=velocity.tolist(),absolute_velocity_m_s=absolute.tolist(),
+                             kinetic_J=kinetic(absolute),
                              momentum_Ns=(mass @ absolute).sum(axis=0).tolist())
         record = dict(
             elapsed_s=(k+1)*dt, iterations=iteration, residual_N=err, residual_W=flux,
