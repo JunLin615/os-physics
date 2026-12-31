@@ -296,11 +296,20 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
     for jump, area, _, h, _ in bonds:
         H = H + jump.T @ diags(area*h) @ jump
     T, free = assembly._boundary(len(x), fixed_K)
-    closed = []
+    fixed_walls, moving = [], {}
     if cavities:
         exterior = assembly._patch_reader(x, cells)
-        closed = [_radiation.cavity(x, exterior, structure["frame"], **spec)
-                  for spec in cavities]
+        for i, wall in enumerate(cavities):
+            spec = dict(wall)
+            geometry = spec.pop("geometry", "reference")
+            if geometry == "deformed":
+                exterior(spec["faces"])  # reserve triangles even across mixed configurations
+                moving[i] = spec
+                fixed_walls.append(None)
+            elif geometry == "reference":
+                fixed_walls.append(_radiation.cavity(x, exterior, structure["frame"], **spec))
+            else:
+                raise ValueError("choose reference or deformed cavity geometry")
     # Integrate the Robin law with the consistent P1 surface mass.
     reservoirs = []
     if baths:
@@ -337,7 +346,18 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             capacity.check(initial)
             cap = capacity.at(initial)
 
-    def balance(G, baths, conductance, extra, previous, dt, earlier=None, exchange=None):
+    def balance(G, baths, conductance, extra, previous, dt, earlier=None, exchange=None,
+                *, displacement=None):
+        closed = fixed_walls.copy()
+        geometry = {}
+        if moving:
+            # Freeze the latest equilibrium geometry only for this thermal Newton solve.
+            moved = x + displacement.reshape(x.shape)
+            exterior = assembly._patch_reader(moved, cells)
+            for i, spec in moving.items():
+                wall = _radiation.cavity(moved, exterior, structure["frame"], **spec)
+                closed[i] = wall
+                geometry[str(i)] = getattr(wall, "inner", wall).audit
         q = baseline + extra
         prior_flow = 0. if earlier is None else earlier*(G @ previous-baths)
         A = H + G.T @ (diags(conductance) if exchange is None else exchange) @ G
@@ -395,6 +415,8 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             energy["tie_cores"] = states
         if closed:
             energy["cavity_out_W"] = transfers
+        if moving:
+            energy["deformed_cavities"] = geometry
         if law or capacity or closed:
             energy["thermal_newton_iterations"] = iterations
         if law or k.ndim > 1:
@@ -1005,17 +1027,17 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             if clip_heat:
                 exchange, blocks = _front_exchange(patches, index, area, -params[0]*law[5], params)
                 conductance = np.asarray(exchange.sum(axis=1)).ravel()
-                target, heat = balance(G, baths, conductance, source, previous, dt, exchange=exchange)
+                target, heat = balance(G, baths, conductance, source, previous, dt, exchange=exchange, displacement=u)
                 heat.update(exchange_blocks_W_K=blocks.tolist(),
                             exchange_nodal_W=(G.T @ heat["heat_out_W"]).tolist())
             elif affine_heat:
                 earlier, later = _rail_weights(area, params, law[0], ramp)
-                target, heat = balance(G, baths, later, source, previous, dt, earlier)
+                target, heat = balance(G, baths, later, source, previous, dt, earlier, displacement=u)
                 heat.update(endpoint_conductance_W_K=conductance.tolist(),
                             earlier_W_K=earlier.tolist(), later_W_K=later.tolist())
                 conductance = earlier+later
             else:
-                target, heat = balance(G, baths, conductance, source, previous, dt)
+                target, heat = balance(G, baths, conductance, source, previous, dt, displacement=u)
             if friction_heat_to_faces is not None:
                 heat.update(friction_nodal_W=friction.tolist(), friction_external_W=float(external @ work/dt))
             mismatch = float(np.max(abs(target-temperature)))

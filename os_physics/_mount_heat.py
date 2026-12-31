@@ -41,6 +41,7 @@ class PulseHeat:
         self.tie_mass = links.mass
         links.commit(row.get("tie_cores", []))
         self.extra = np.asarray(case["steps"][stage].get("extra_power_W", np.zeros(len(x))))
+        self.preload = np.asarray(row["structure"]["displacement_m"]).ravel()
         self.beams = {}
         if type(retrace) is not bool:
             raise ValueError("use boolean pulse retrace")
@@ -186,7 +187,7 @@ class PulseHeat:
             increments.append(watts)
         all_k = np.r_[conductance, [k for _, k in self.straps]]
         target, fields = self.balance(self.G, self.baths, all_k,
-                                      source, self.previous, dt)
+                                      source, self.previous, dt, displacement=self.preload+displacement.ravel())
         fields.update(**details, heater_increment_W=increments, friction_J=float(work.sum()), friction_nodal_J=deposit.tolist(),
                       slip_m=slip.tolist(), conductance_W_K=conductance.tolist())
         if self.straps:

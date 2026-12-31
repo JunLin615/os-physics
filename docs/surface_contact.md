@@ -4407,7 +4407,7 @@ power, seed, method and subdivisions). For import_contact use top-level
 cavities and replace faces with ordered groups such as
 `[["shell","inside"],["heater","outside"]]`. Emissivity follows concatenated
 triangle order. Keep contact and bonded faces outside the radiating set.
-Optical visibility and view factors use the reference mesh throughout.
+Optical visibility and view factors default to the reference mesh.
 Each history row reports cavity_out_W per cavity and original triangle,
 positive outward. field_store.audit integrates these as cavity_out_J.
 Internal exchange does not count towards external cooling.
@@ -4415,7 +4415,7 @@ Internal exchange does not count towards external cooling.
 在 thermal.cavities 给出与 assembly 同格式的封闭灰体腔，可同时设置
 thermal.baths 局部热浴和压敏导热接触。命名装配在顶层用 cavities，
 以 groups 中有序的 [部件, 面组] 列表代替 faces，发射率按拼接后的三角形
-顺序。剔除接触和黏接面。遮挡和角系数始终按参考构型计算。每步按腔、按
+顺序。剔除接触和黏接面。遮挡和角系数默认按参考构型计算。每步按腔、按
 原三角形列出向外为正的 cavity_out_W，流式区间积分为 cavity_out_J，
 属于内部交换。合成黑壁、局部热浴和跨断点热账见 tests/test_contact_cavity.py。
 
@@ -4615,12 +4615,38 @@ black cavity at 300 K. An ideal restraint on the cube conducts no heat.
 The outer shell seats on a cooled plate. In each cavity, give either
 `group_emissivity` in `groups` order or `emissivity` (scalar or per triangle).
 The import_contact report adds `cavities/i/outward_W` indexed by stage
-then group. At 2 s the two heater groups together lose about 2.685 W.
+then group. At 2 s the two heater groups together lose about 2.687 W.
 This transfer is internal, separate from the 1 W heater and plate bath.
 
 合成工况中，50 mm 灰体方块悬于 100 mm 黑壁腔内，初温分别为 340 和
 300 K。理想约束不导热，外壳通过接触向冷板散热。每腔可按 groups
 顺序给 group_emissivity，或用 emissivity 给定统一值或逐三角形值。
 import_contact 的 cavities/i/outward_W 先按阶段再按面组列出向外净功率。
-2 s 时加热块两组合计放出约 2.685 W，属于内部交换，单列于 1 W
+2 s 时加热块两组合计放出约 2.687 W，属于内部交换，单列于 1 W
 外加热源和冷板热浴之外。
+
+Set `geometry` to `"deformed"` per surface_contact or import_contact cavity
+to recompute triangle areas, visibility and radiosities after each mechanical
+iterate. The thermal Newton solve uses these fixed factors until the next
+mechanical iterate. Pulse heat uses the preload plus relative displacement.
+The accepted history row (pulse: its heat record) has
+`deformed_cavities/0/view_factors` and area and sampling diagnostics for
+cavity zero, in refined triangle order when subdividing. Keep walls closed,
+disjoint and correctly wound throughout motion. Use rays for occlusion.
+A fixed seed reuses the sampling pattern but near grazing hits can change
+discontinuously. Check ray power, mesh and coupling convergence separately.
+Cost includes a dense exchange matrix per moving cavity per saved step.
+Conduction and material contact pairs remain on the reference mesh.
+In the installed case the heater translates 15 mm toward the right wall
+at step two. Its net heating of that wall rises from 0.450 to 0.619 W
+(512 rays per triangle). Choose `"reference"` to freeze the geometry.
+
+surface_contact 或 import_contact 的每个腔可用 geometry 设为 deformed。
+每次力学迭代后重算面积、可见性和辐射度，热牛顿迭代内暂时固定角系数。
+脉冲热用预载位移与相对位移之和。历史行（脉冲取 heat）的
+deformed_cavities/0 提供第零个腔的角系数、面积与采样诊断，细分后按
+子三角形排序。各壁全程应保持封闭、互不穿插、绕序正确。遮挡请用 rays。
+固定种子复用采样，掠射附近可能跳变，需分别检查射线数、网格与耦合
+收敛。每步每个运动腔存储稠密交换数据。导热与材料接触配对仍按参考
+网格。安装例第二步加热块向右移动 15 mm，右壁净吸热约从 0.450 增至
+0.619 W（每三角形 512 条射线）。设为 reference 则冻结辐射几何。
