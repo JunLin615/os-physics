@@ -2625,3 +2625,32 @@ format still loads one whole command at a time. See #2655 for time bias.
 最终步数事先未知，回放成功仍须核对已处理指令数。每条指令跨重启累计
 子步上限，超限保留已有结果，另建新库调整。两种事件库均可指定模型
 读出面重做曝光，按子步端点线性插值，遇投影跳变按原规则拒绝。
+
+### Compare pulse archives on separate clocks / 不同采样时钟的脉冲对照
+
+Export held.json above, change max_step_s to 0.005 in fine.json, then run
+
+```sh
+python -m os_physics.segment_store start fine.db fine.json --analysis event_stream --source synthetic --revision demo
+python -m os_physics.pulse_compare pieces.db fine.db --field relative_m/1/0 --unit m --limit .0001
+```
+
+pulse_compare.compare(left,right,field="relative_m/1/0",unit="m",limit=.0001)
+compares right minus left using accepted endpoints, starting at the later
+first endpoint. Use right_field for a different path. Verify the same physical
+site, axes, unit and time origin independently. Only the frame label is checked.
+Use point readings, not per-step totals. The integral of squared difference
+is exact for linear interpolation between samples. Missing or invalid readings
+exclude adjoining intervals. Projection jumps and optional --max-gap-s
+exclude incoming intervals. Stop changes are reported and retained. No
+extrapolation. RMS is null without valid duration. Contiguous same-sign
+excursions merge across isolated equalities. --max-windows limits stored
+windows, not counts or duration. Read-only checks cover result checksums,
+not plan replay. Each stream holds one segment including any nested pieces.
+
+合成 40 与 5 毫秒两组按右减左，对照首个共同可插值时刻至末端，
+覆盖 51.716 毫秒，位移差 RMS 为 0.59328 毫米，绝对差大于 0.1 毫米
+共两窗 49.677 毫秒。两组各两次开闭，保留 #2655 偏差。路径相对单步，
+自行核对物理测点、单位、方向与时钟原点。缺测或失效剔除相邻区间，
+投影跳变与超长间隔剔除前段，接触切换仍计入。窗口条数可限，统计
+不截尾。仅核读出结果校验和，计划另回放。可混读三种脉冲存档。
