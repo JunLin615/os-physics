@@ -1,5 +1,7 @@
 """Mortar quadrature in current bisector planes, with first-material memory."""
 
+from itertools import groupby
+
 import numpy as np
 from scipy.sparse import csr_matrix, eye, kron
 
@@ -19,7 +21,7 @@ def _normal(x):
     return _unit(np.cross(b-a, c-a))
 
 
-def _pieces(x, patches, normals):
+def _pieces(x, patches, normals, *, masks=False):
     for i, patch in enumerate(patches):
         for j, left in enumerate(patch["faces"]):
             a = x[left]
@@ -40,7 +42,67 @@ def _pieces(x, patches, normals):
                 for area, triangle in _clip(A, B):
                     L = _shape(A, np.linalg.inv(A[1:]-A[0]), triangle)
                     R = _shape(B, np.linalg.inv(B[1:]-B[0]), triangle)
-                    yield i, j, k, n, area, L, R
+                    if masks:
+                        # Use the original partner to avoid inverting thin clipped tiles.
+                        yield i, j, k, n, area, L, R, _shape(B, np.linalg.inv(B[1:]-B[0]), A)
+                    else:
+                        yield i, j, k, n, area, L, R
+
+
+def _partition(cell, mask):
+    """Split a convex polygon into its intersection and disjoint outside strips."""
+    outside = []
+    for plane in mask.T:
+        d = cell @ plane
+        d[abs(d) <= 32*np.finfo(float).eps] = 0.
+        if d.max() <= 0:
+            return None, None
+        if d.min() >= 0:
+            continue
+        keep, drop = [], []
+        for k, value in enumerate(d):
+            prev = d[k-1]
+            if (prev < 0 < value) or (prev > 0 > value):
+                t = prev/(prev-value)
+                cut = (1.-t)*cell[k-1]+t*cell[k]
+                keep.append(cut)
+                drop.append(cut)
+            if value >= 0:
+                keep.append(cell[k])
+            if value <= 0:
+                drop.append(cell[k])
+        cell = np.array(keep)
+        outside.append(np.array(drop))
+    return cell, outside
+
+
+def _shared(x, patches, normals):
+    """Equal shares on the actual overlap in each source material chart."""
+    for _, group in groupby(_pieces(x, patches, normals, masks=True), key=lambda p: p[:2]):
+        pieces = list(group)
+        partners = {p[2]: p[-1] for p in pieces}
+        for i,j,k,n,area,L,R,_ in pieces:
+            # Work in barycentric coordinates of this clipped triangle.
+            cells = [(np.eye(3), 1)]
+            for other, transform in partners.items():
+                if other == k:
+                    continue
+                mask = L @ transform
+                updated = []
+                for cell, count in cells:
+                    inside, strips = _partition(cell, mask)
+                    if inside is None:
+                        updated.append((cell, count))
+                    else:
+                        updated.extend((strip, count) for strip in strips)
+                        updated.append((inside, count+1))
+                cells = updated
+            for cell, count in cells:
+                for t in range(2, len(cell)):
+                    H = cell[[0,t-1,t]]
+                    size = area*abs(np.linalg.det(H))/count
+                    if size:
+                        yield i,j,k,n,size,H @ L,H @ R,count
 
 
 class Area(Search):
@@ -66,8 +128,8 @@ class Area(Search):
         if not np.allclose(predicted, faces.gap, atol=1e-12, rtol=1e-10):
             raise ValueError("area search needs geometric gaps without extra wear offsets")
         self.previous = {}
-        for i, j, k, n, area, L, R in _pieces(x, patches, self.normals):
-            self.previous.setdefault((i,j), []).append(L[:,1:])
+        for i, j, k, n, area, L, R, count in _shared(x, patches, self.normals):
+            self.previous.setdefault((i,j), []).append((L[:,1:],count))
         faces.q = faces.q0
         self.old_positions = faces.pos
 
@@ -112,19 +174,21 @@ class Area(Search):
         next_regions = {}
         material = []
         added = 0.
-        for i, j, k, n, area, L, R in _pieces(current, self.patches, self.normals):
+        multiplicity = []
+        for i, j, k, n, area, L, R, copies in _shared(current, self.patches, self.normals):
+            multiplicity.extend([copies]*3)
             patch = self.patches[i]
             left, right = patch["faces"][j], patch["other"][k]
             triangle = L[:,1:]
-            next_regions.setdefault((i,j), []).append(triangle)
+            next_regions.setdefault((i,j), []).append((triangle,copies))
             old = self.previous.get((i,j), [])
             reference_area = .5*abs(np.linalg.det(L))
-            material.append((i, j, TRIANGLE_RULE @ L, 2*reference_area/3))
-            covered = sum(size for previous in old for size, _ in _clip(triangle, previous))
+            material.append((i, j, TRIANGLE_RULE @ L, 2*reference_area/(3*copies)))
+            covered = sum(size/m for previous,m in old for size, _ in _clip(triangle, previous))
             if reference_area:
                 added += area*max(0., 1-covered/reference_area)
             if hasattr(self, "donor"):
-                self.tiles.append(((i,j),triangle,n))
+                self.tiles.append(((i,j),triangle,n,copies))
                 shear.extend(_project(triangle, n, self.donor.get((i,j), [])))
             for l, r in zip(TRIANGLE_RULE @ L, TRIANGLE_RULE @ R):
                 indices.append(i)
@@ -137,7 +201,7 @@ class Area(Search):
                 if hasattr(self, "donor"):
                     continue
                 q = np.zeros(3)
-                for previous in old:
+                for previous,_ in old:
                     edge = previous[1:]-previous[0]
                     if np.linalg.det(edge) == 0:
                         continue
@@ -178,7 +242,7 @@ class Area(Search):
         faces.pos = self.positions
         self.material = material
         self.previous = next_regions
-        self.geometry = dict(source=source, target=target, area_m2=areas,
+        self.geometry = dict(source=source, target=target, area_m2=areas, multiplicity=multiplicity,
                              projected_m2=float(sum(areas)), entered_m2=float(added),
                              normal=faces.normal.tolist(), source_reference_m=self.old_positions.tolist(),
                              target_reference_m=(right @ self.x).tolist(),
@@ -221,13 +285,13 @@ class Swept(Area):
                     q = np.repeat(q[:1],3,axis=0)
                 else:
                     q = q[3*j:3*j+3]
-                for tri in triangles:
+                for tri, copies in triangles:
                     nodal = np.column_stack((1-tri.sum(axis=1),tri)) @ q
-                    old.setdefault((i,j), []).append((tri,self.normals[i],nodal))
+                    old.setdefault((i,j), []).append((tri,self.normals[i],nodal/copies))
         else:
-            for slot, (key, tri, normal) in enumerate(self.tiles):
+            for slot, (key, tri, normal, copies) in enumerate(self.tiles):
                 nodal = np.linalg.solve(TRIANGLE_RULE, faces.q[3*slot:3*slot+3])
-                old.setdefault(key, []).append((tri,normal,nodal))
+                old.setdefault(key, []).append((tri,normal,nodal/copies))
         self.tiles = []
         self.donor = old
         super().map(faces, u)
