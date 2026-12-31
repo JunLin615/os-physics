@@ -69,3 +69,33 @@ class MountHarmonic(unittest.TestCase):
         drive["moves"][0]["translation_m"] = [1, 0, 0]
         with self.assertRaisesRegex(ValueError, "fixed axes"):
             import_contact.solve(**job)
+
+    def test_temperature_and_heat_partition(self):
+        data = examples.solve("analysis/mount_heating")
+        for row in data["vibration"]["harmonic"]["responses"]:
+            self.assertEqual(row["heat"]["status"], "complete")
+            first, second = row["heat"]["history"]
+            for previous, step in [(data["result"]["history"][1], first), (first, second)]:
+                response = step["response"]
+                self.assertAlmostEqual(response["mass_per_s"], 4*np.mean(previous["temperature_K"])-700)
+                p = response["mean_power_W"]
+                self.assertAlmostEqual(p["imbalance"], 0., places=16)
+                self.assertAlmostEqual(step["mass_heat_W"], p["mass_loss"]*.8, places=17)
+                heating = .6*p["support_0_loss"] + .7*p["dashpot_loss"] + p["contact_loss"]
+                self.assertAlmostEqual(step["device_heat_W"], heating, places=17)
+                self.assertAlmostEqual(step["deposited_J"], sum(step["nodal_W"])*.1, places=17)
+                self.assertLess(abs(step["imbalance_J"]), 1e-11)
+                self.assertGreater(p["contact_loss"], 0.)
+                self.assertGreaterEqual(min(step["nodal_W"]), 0.)
+
+    def test_stops_on_release_and_rejects_extrapolation(self):
+        job = examples.load("analysis/mount_heating")
+        h = job["vibration"]["harmonic"]
+        h["contact_N_s_m3"] = [dict(K=[200, 400], values=[1e16, 1e16])]
+        h["moves"][0]["translation_m"][1] = .001
+        heat = import_contact.solve(**job)["vibration"]["harmonic"]["responses"][0]["heat"]
+        self.assertEqual(heat["status"], "switch")
+        self.assertEqual(heat["history"], [])
+        h["mass_per_s"]["K"] = [100, 200]
+        with self.assertRaisesRegex(ValueError, "extrapolation"):
+            import_contact.solve(**job)

@@ -4519,7 +4519,7 @@ and imaginary translations on fixed axes relative to the common base.
 Likewise loads_imag adds a quadrature component to loads. Use peak
 phasors, exp(+iωt), the same for every frequency. DC needs real inputs.
 Specify dashpots here separately from transient. Use the same faces,
-unit axes and coefficients as in the transient, without heat return.
+unit axes and coefficients as in the transient, with optional heat return.
 The full modal system retains off-diagonal damping, including the effect
 of prescribed motion on the free equations. With local dampers the dense
 complex solve costs O(n³) per positive frequency for n free DOFs.
@@ -4538,7 +4538,7 @@ At 5000 Hz the synthetic supports move 10 nm in quadrature, so the first
 vibration.harmonic 的 moves 和 moves_imag 沿用静载格式，给出相对共同
 基座的约束轴平移实虚部。loads_imag 补充面力虚部。各频率共用峰值
 相量，按 exp(+iωt) 读，直流只接受实数。此处另设 dashpots，面、轴和
-系数与瞬态同义，不回热。全模态保留非对角阻尼和运动支点对自由方程
+系数与瞬态同义，可选回热。全模态保留非对角阻尼和运动支点对自由方程
 的作用。局部阻尼每个正频率做稠密复数求解，n 个自由度代价 O(n³)。
 无质量阻尼且遇共振时，各阻尼器须覆盖共振子空间，判秩容差为全部
 模态在阻尼器上投影矩阵 Frobenius 范数的 1e−12 倍。
@@ -4689,3 +4689,48 @@ matrix over the chosen interval.
 直接使用 surface_contact 时每腔可给 group_sizes，顺序列出各组细分前
 三角形数量。历史行和脉冲热记录的 cavity_pairs_W 用从零起的腔编号
 字符串作键，流式核算可在指定区间积分。
+
+### Harmonic heat history / 谐响应回热历程
+
+```sh
+os-physics --run-example analysis/mount_heating --fields vibration/harmonic/responses/1/heat
+```
+
+Use import_contact vibration.harmonic. Each frequency starts independently
+from the transient preload stage. For each interval in heat.times_s from
+zero, solve the full harmonic system at the previous temperature, then
+take one backward Euler thermal step with mean losses and continuing
+stage heat inputs. Geometry, pressure-dependent conductance and preload
+stay fixed. Only damping feeds back. Use slow envelopes spanning many
+cycles. Check time refinement and branch status. A possible switch in
+gap, total pressure (including normal viscous traction), friction or tie
+state stops heat before the affected step. Thermal drift of preload is
+outside that check.
+
+Mass drag returns heat.mass_fraction of its power by consistent tetrahedral
+integration plus lumped tie mass at bearings. Each supports entry damps
+a face mean along axis against the common base, returning heat_fraction
+by area. Both fractions default to zero. Pair dashpots use heat_fractions
+as for pulses. contact_N_s_m3 lists one normal viscosity per patch, active
+only at closed points. Half the power goes to each side (the rigid side
+leaves the model). Each coefficient including mass_per_s accepts positive
+piecewise linear {K, values} without extrapolation. Temperatures use the
+arithmetic nodal mean for mass, area means for devices (equal weights
+between faces), and local trace means for contacts. Response is at the
+interval start, temperature at the end. nodal_W includes all deposited
+losses. tie_heat_W is included in mass_heat_W. Input and rejection also
+include the preload thermal problem.
+
+从瞬态预紧步独立启动各频率。heat.times_s 从零递增，每段用上一步
+温度求全模态谐响应，平均损耗与该预紧步热源一起做一步后向欧拉。
+几何、预紧与接触热导固定，仅阻尼随温度更新。每段应跨多个振动周期，
+另查步长。间隙、含黏性项的压力、摩擦或拉杆分支可能切换时停在该步前，
+不判定慢热胀造成的预紧漂移。response 在段首，温场在段末。
+
+质量阻尼按 heat.mass_fraction 回热，体内一致积分并含端面杆质量。
+supports 沿 axis 将面均速相对基座阻尼，按 heat_fraction 面积分配，
+两种比例默认零。双面阻尼沿用脉冲的 heat_fractions。contact_N_s_m3
+按接触区给法向黏性，仅闭合点生效，两侧均分，刚壁侧排出。系数可给
+正值分段线性表 {K, values}，禁止外推。质量取全节点算术均温，面阻尼
+取面积均温，双面等权，接触取局部两侧均温。合成 5 kHz 首段 0.1 s
+回热约 0.6552 µJ。nodal_W 含全部回热，mass_heat_W 已含 tie_heat_W。

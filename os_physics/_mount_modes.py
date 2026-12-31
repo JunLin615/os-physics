@@ -218,16 +218,19 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                   mass_normalized_modes=phi.T.reshape(count, -1, 3).tolist(),
                   max_free_residual=np.max(abs(residual[free]), axis=0).tolist())
     if harmonic is not None:
-        def assess(u):
+        def assess(u, w, devices):
             jump = (B @ u).reshape(-1, 3)
             dg = np.sum(normal*jump, axis=1)
             dp = -closed.astype(float)*kn*dg
+            if devices and "contact" in devices.groups:
+                dp -= 1j*w*devices.c[devices.groups["contact"]]*dg/area
             ds = -(friction*kt)[:, None]*(jump-dg[:, None]*normal)
             dl = links.B @ u
             # The complex vector norm bounds the norm of its real part at
             # every phase. Pressure and elongation are scalar sinusoids.
             lower = margin-mu*abs(dp)-np.linalg.norm(ds, axis=1)
-            touching = np.flatnonzero(abs(dg) >= abs(gap)).tolist()
+            touching = np.flatnonzero((abs(dg) >= abs(gap)) |
+                                      (closed & (abs(dp) >= row["pressure_Pa"]))).tolist()
             switching = np.flatnonzero(abs(dl) >= abs(extension)).tolist()
             # Explicit witnesses at both quadratures (sufficient, not exhaustive).
             violation = np.zeros_like(friction)
@@ -250,8 +253,31 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
 
         excitation = dict(harmonic)
         stress_cells = excitation.pop("stress_cells", None)
-        report["harmonic"] = _response(x, surfaces, restraints, M, K, free, springs, modes, w2,
-                                       assess, **excitation)
+        from ._harmonic_heat import Losses, advance, coefficient
+        heat = excitation.pop("heat", None)
+        options = {key: excitation.pop(key) for key in ("dashpots", "supports") if key in excitation}
+        if "contact_N_s_m3" in excitation:
+            options["contact"] = excitation.pop("contact_N_s_m3")
+        drag = excitation.pop("mass_per_s")
+
+        def run(temperature, frequency=None):
+            devices = None
+            if options.get("dashpots") or options.get("supports") or options.get("contact") is not None:
+                devices = Losses(x, surfaces, B, G, area, normal, closed, index,
+                                 case["patches"], temperature=temperature,
+                                 thermal=heat is not None, **options)
+            rate = coefficient(drag, None if temperature is None else np.mean(temperature))
+            inputs = excitation if frequency is None else dict(excitation, drive_Hz=[frequency])
+            return _response(x, surfaces, restraints, M, K, free, springs, modes, w2,
+                             assess, devices=devices, mass_per_s=float(rate),
+                             capture=frequency is not None, **inputs)
+
+        report["harmonic"] = run(row.get("temperature_K"))
+        if heat is not None:
+            for sample in report["harmonic"]["responses"]:
+                hz = sample["drive_Hz"]
+                sample["heat"] = advance(case, stage, row, x, index, area, params, baths, G,
+                                         surfaces, bonds, lambda temp: run(temp, hz), **heat)
         if stress_cells is not None:
             from ._base_stress import mount_stress
             mount_stress(dict(s, materials=materials), stress_cells, row["structure"]["stress_Pa"],
@@ -266,16 +292,12 @@ def _parts(field, unit, values):
 
 def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *,
               drive_Hz, mass_per_s, loads=(), base_m_s2=(0., 0., 0.), base_imag_m_s2=None,
-              dashpots=(), moves=(), moves_imag=(), loads_imag=()):
+              devices=None, capture=False, moves=(), moves_imag=(), loads_imag=()):
     from .import_contact import _step
-    from ._mount_transient import _Dashpots
 
     freq, base = solid_modes._harmonic_drive(drive_Hz, base_m_s2, base_imag_m_s2)
     if type(mass_per_s) not in (int, float) or not 0 <= mass_per_s < np.inf:
         raise ValueError("provide finite nonnegative mass_per_s")
-    if not isinstance(dashpots, (list, tuple)):
-        raise ValueError("give a list of dashpots")
-    devices = _Dashpots(dashpots, x, surfaces, thermal=False) if dashpots else None
     prescribed = np.zeros(x.size, complex)
     force = np.zeros_like(x, dtype=complex)
     for phase, movement, load in ((1, moves, loads), (1j, moves_imag, loads_imag)):
@@ -299,7 +321,7 @@ def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *
         if not mass_per_s and resonant.any():
             # Every direction of a repeated resonant eigenspace needs dissipation.
             if devices is None or np.linalg.matrix_rank(
-                    projection[:, resonant], tol=np.linalg.norm(projection)*1e-12) < resonant.sum():
+                    projection[devices.c > 0][:, resonant], tol=np.linalg.norm(projection)*1e-12) < resonant.sum():
                 raise ValueError("undamped resonance, change drive_Hz or supply mass_per_s")
         factor = -w*w+1j*w*mass_per_s
 
@@ -323,7 +345,7 @@ def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *
         residual[free] = 0.
         foundation = -(springs @ u) if springs is not None else np.zeros_like(u)
         extra = {}
-        if devices or moves or moves_imag or loads_imag:
+        if capture or devices or moves or moves_imag or loads_imag:
             velocity = 1j*w*u
 
             def power(f):
@@ -331,15 +353,11 @@ def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *
 
             ledger = dict(loads=power(force.ravel()), base=power(inertia),
                           supports=power(residual), mass_loss=power(mass_per_s*(M @ velocity)))
+            deposit = np.zeros(len(x))
             if devices:
-                speeds = devices.trace @ velocity
-                losses = .5*devices.c*abs(speeds)**2
-                extra.update(**_parts("dashpot_speed", "m_s", speeds),
-                             **_parts("dashpot_force_on_a", "N", -devices.c*speeds),
-                             dashpot_loss_W=losses.tolist())
-                ledger["dashpot_loss"] = float(losses.sum())
+                deposit = devices.fields(velocity, _parts, ledger, extra)
             ledger["imbalance"] = (ledger["loads"]+ledger["base"]+ledger["supports"]
-                                   -ledger["mass_loss"]-ledger.get("dashpot_loss", 0.))
+                                   -sum(p for k, p in ledger.items() if k.endswith("_loss")))
             extra["mean_power_W"] = ledger
         responses.append(dict(
             drive_Hz=float(hz), max_free_residual_N=error,
@@ -348,7 +366,12 @@ def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *
             **_parts("reaction", "N", residual.reshape(-1, 3)),
             **_parts("foundation", "N", foundation.reshape(-1, 3)),
             **_parts("drag", "N", (-1j*w*mass_per_s*(M @ u)).reshape(-1, 3)),
-            **extra, **assess(u)))
+            **extra, **assess(u, w, devices)))
+    if capture:
+        responses[0]["mass_per_s"] = mass_per_s
+        if devices:
+            responses[0]["damping_N_s_m"] = devices.c.tolist()
+        return responses[0], velocity, deposit, mass_per_s
     report = dict(loads_N=force.real.tolist(), responses=responses)
     if loads_imag:
         report["loads_imag_N"] = force.imag.tolist()
