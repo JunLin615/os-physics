@@ -108,3 +108,31 @@ class Tracks(unittest.TestCase):
         plate["elastic"]["normal_N"] = 0.
         with self.assertRaisesRegex(ValueError,"positive normal_N"):
             solve(job)
+
+    def test_port_and_moment(self):
+        job = case()
+        motion = job["motion"]
+        plate = motion["thermal"]["brake_tracks"]["plate"]
+        plate.update(shape=[1,1,1], size_m=[.02,.02,.01], centre_m=[.01,.01],
+                     friction_factor=1., fraction=0.)
+        plate["elastic"] = dict(E_Pa=1e9, nu=0., alpha_per_K=0., normal_N=2.,
+                                shoe_N_m=2e6, approach_m=2e-6)
+        motion["brake"].update(point_m=[0,.01,.015], kinetic_N=0.)
+        motion["initial"]["velocity_m_rad_s"][0][2] = .01
+        report = solve(job)["motion"]
+        first, _, last = report["samples"]
+        face = first["brake_tracks"]["plate"]["elastic"]
+        # Q1 uniaxial compression in series with shoe, 10 mm roll lever.
+        k = 1/(1/2e6+.01/(1e9*.02**2))
+        force = k*1.5e-6
+        self.assertAlmostEqual(face["normal_N"], force)
+        np.testing.assert_allclose(face["generalized_N_Nm"][0], [0,0,-force,-.01*force,0,0])
+        self.assertAlmostEqual(face["work_W"], -force*.01)
+        self.assertAlmostEqual(first["brake"]["static_N"], force/2)
+        self.assertLess(last["pose_m_rad"][0][3], 0.)
+        self.assertLess(last["normal_work_J"], 0.)
+        self.assertLess(abs(report["imbalance_J"]), 1e-14)
+        plate["elastic"]["approach_m"] = -1.e-6
+        unloaded = solve(job)["motion"]["samples"][-1]
+        self.assertEqual(unloaded["normal_work_J"], 0.)
+        self.assertEqual(unloaded["brake"]["static_N"], 0.)

@@ -633,6 +633,17 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 assigned.update(track.indices)
                 tracks[key] = track
 
+    ports, port_data = {}, {}
+    for track in tracks.values():
+        if track.elastic is not None and track.elastic.approach is not None:
+            h = track.indices[0]
+            if set(track.indices).intersection(normal_links):
+                raise ValueError("select only one source of brake normal load")
+            i = indices[h]
+            track.bind(i, np.asarray(brakes[labels[h]]["point_m"]), np.array(directions)[track.indices],
+                       centres, axes[i])
+            ports.update(dict.fromkeys(track.indices, track))
+
     servos = {}
     motors = {}
     windings = {}
@@ -864,14 +875,19 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             mobility = mobility_for(A) if varying else initial_mobility
             # Nominal acceleration cancels inertial forcing. Material
             # slip excludes migration, its derivative includes A_dot dq.
-            free = A @ inverse @ net + derivative @ dq
             limits, kinetic = base_limits.copy(), base_kinetic.copy()
             for a, (h, static, dynamic) in available.items():
                 slots = disks[h] if a in planar else h
                 limits[slots] += static*force[a, 2]
                 kinetic[slots] += dynamic*force[a, 2]
             for track in tracks.values():
-                factor = track.contact(state[track.section])[3]
+                if track.indices[0] in ports:
+                    data, normal = track.port(state[track.section], x, q, dq)
+                    port_data[track] = data
+                    net += normal
+                    factor = data[3]*data[-1]["elastic"]["normal_N"]/track.elastic.load
+                else:
+                    factor = track.contact(state[track.section])[3]
                 limits[track.indices] *= factor
                 kinetic[track.indices] *= factor
             for device, scale in fading:
@@ -883,6 +899,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 multiplier = sum(force[support, 2])/ref
                 limits[disks[h]] *= multiplier
                 kinetic[disks[h]] *= multiplier
+            free = A @ inverse @ net + derivative @ dq
             reaction, demand, modes, ratio = reactions(free, mobility, velocity, mode, limits, kinetic, report)
             net += A.T @ reaction
             drive -= reaction @ nominal
@@ -927,6 +944,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     for track in tracks.values():
         track.section = slice(end, end + track.width)
         end += track.width
+        if track.indices[0] in ports:
+            track.work = end
+            end += 1
     state = np.zeros(end+2+brake_count)
 
     def zone_rates(y, info, friction):
@@ -1120,8 +1140,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                         for key, temp, energy, power, flow in zone_rates(state, info, friction)}
                 if tracks:
                     row["brake_tracks"] = {
-                        key: track.rates(state[track.section], row["temperature_K"], info, True)
+                        key: track.rates(state[track.section], row["temperature_K"], info, True,
+                                         data=port_data.get(track))
                         for key, track in tracks.items()}
+                    for key, track in tracks.items():
+                        if track in port_data:
+                            row["brake_tracks"][key]["elastic"]["work_J"] = float(state[track.work])
+                    if ports:
+                        row["normal_work_J"] = float(sum(state[track.work] for track in port_data))
                     auxiliary += sum(r["stored_J"] for r in row["brake_tracks"].values())
                 rejected = {k: float(state[storage+1+i]) for i, k in enumerate(baths)}
                 row.update(bath_out_W=exchange(state), bath_out_J=rejected, stored_J=stored,
@@ -1160,7 +1186,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                                                for k in motors)
                 out = list(exchange(y).values())
                 local_power = [absorbed-flow for *_, absorbed, flow in zone_rates(y, info, friction)]
-                track_rates = [track.rates(y[track.section], initial+y[storage]/capacity, info)
+                track_rates = [track.rates(y[track.section], initial+y[storage]/capacity, info,
+                                           data=port_data.get(track))
                                for track in tracks.values()]
                 power -= sum(net for _, net in track_rates)
                 heat.extend([power-sum(out)-sum(local_power), *out])
@@ -1170,8 +1197,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             if zones:
                 heat.extend(local_power)
             if tracks:
-                for rates, _ in track_rates:
+                for track, (rates, _) in zip(tracks.values(), track_rates):
                     heat.extend(rates)
+                    if track in port_data:
+                        heat.append(port_data[track][-1]["elastic"]["work_W"])
             heat.extend(brake_heat)
             return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
 
@@ -1200,6 +1229,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             for h, (support, _) in normal_links.items():
                 for g in disks[h]:
                     monitored[g] = support
+            monitored.update(dict.fromkeys(ports, []))
             if monitored:
                 # For nominal overlap the rail kinks split the interval. Monitor the last
                 # loaded pad leaving, or the first pad returning to a line.
@@ -1211,6 +1241,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                           for h, group in monitored.items()}
 
             def engagement(h, time, y):
+                if h in ports:
+                    track = ports[h]
+                    data, _ = track.port(y[track.section], path(time), y[:size], y[size:2*size])
+                    return data[-1]["elastic"]["margin_m"]
                 if not active[h]:
                     return -1.
                 B = patch(path(time), path(time, 1), y)[0]
@@ -1266,7 +1300,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                         margin = np.nextafter(1., np.inf) - item["_ratio"]
                         return min(margin, engagement(h, time, y)) if h in monitored else margin
                     margin = np.nextafter(item["_limit"], np.inf) - abs(item["hold_required_N"])
-                    return min(margin, engagement(h, time, y)) if h in groups else margin
+                    return min(margin, engagement(h, time, y)) if h in monitored else margin
                 switch.terminal = True
                 switch.direction = -1
                 return switch
@@ -1357,6 +1391,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 for i in np.flatnonzero(before != mode):
                     if second_axis[i] or (i in disks and 2. in (before[i], mode[i])):
                         continue
+                    if i in ports and 2. in (before[i], mode[i]):
+                        continue
                     event = "breakaway" if not before[i] else "reverse" if mode[i] else "stick"
                     entry = dict(time_s=float(time), stage=names[indices[i]], event=event)
                     if i in groups:
@@ -1411,7 +1447,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             left = right
         samples.append(sample(j+1))
     def balance(r):
-        return r["mechanical_J"] + r["loss_J"] - r["effective_work_J"] - r["guide_work_J"] - r.get("servo_work_J", 0.)
+        return r["mechanical_J"] + r["loss_J"] - r["effective_work_J"] - r["guide_work_J"] - r.get("servo_work_J", 0.) - r.get("normal_work_J", 0.)
 
     restart = dict(boundary=boundary(-1), state=state.tolist())
     if sampled:
