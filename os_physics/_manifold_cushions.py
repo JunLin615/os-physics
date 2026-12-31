@@ -488,7 +488,10 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
                     from ._manifold_slugs import size as volume
                     events = inertia.contacts(spec["ids"],islands,closed[j])
                     volumes_now = [volume(col)+d for col,d in zip(columns[j],trajectory(end)[j])]
-                    impact[j] = capture(spec,islands,closed[j],volumes_now)
+                    groups = []
+                    impact[j] = capture(spec,islands,closed[j],volumes_now,groups=groups)
+                    audit.setdefault("capture_groups", []).extend(
+                        dict(item, branch=j) for item in groups)
                     spec["ids"] = [node for k,node in enumerate(spec["ids"]) if k not in closed[j]]
                 else:
                     events, impact[j] = inertia.collide(spec,islands,closed[j])
