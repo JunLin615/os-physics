@@ -235,6 +235,8 @@ def _loop(network,cooling,auxiliary_offset,*,frame,journal=None,budget=None,time
             or not 0 <= auxiliary_offset < n):
         raise ValueError("give increasing thermal times from zero and a valid auxiliary offset")
     circuit = dict(cooling)
+    sealed = circuit.pop("sealed", None)
+    tank_state = None
     commands = np.asarray(circuit.pop("flow_times_s",times),float)
     if (commands.ndim != 1 or len(commands)<2 or commands[0]!=0 or commands[-1]!=times[-1]
             or not np.isfinite(commands).all() or np.any(np.diff(commands)<=0)):
@@ -268,6 +270,8 @@ def _loop(network,cooling,auxiliary_offset,*,frame,journal=None,budget=None,time
             raise ValueError("inconsistent thermal loop clock")
         saved = journal.read(first)
         state,previous = saved["temperature_K"],saved.get("flow_m3_s")
+        if sealed is not None and first:
+            tank_state = saved["step"]["cooling"]["sealed"]
         totals,peak = saved["totals"],saved["residual_W"]
     for i in range(first,len(clock)-1):
         if journal is not None and (budget == i-first or timer.expired()):
@@ -283,7 +287,17 @@ def _loop(network,cooling,auxiliary_offset,*,frame,journal=None,budget=None,time
                               for node,eps,area,sky in net.get("radiation",())]
         if extra is not None:
             trial["extra_power_W"] = [extra[load]]
-        heat,fluid = advance(trial,power,auxiliary_offset,**selected)
+        if sealed is None:
+            heat,fluid = advance(trial,power,auxiliary_offset,**selected)
+        else:
+            from .sealed_tank import _network_step
+            tank = dict(sealed)
+            for key in ("bath_K", "wall_power_W"):
+                if key in tank:
+                    tank[key] = held(tank[key], load)
+            heat,fluid = _network_step(advance, trial, power, auxiliary_offset, selected,
+                                       tank, tank_state, end)
+            tank_state = fluid["sealed"]
         previous = [q[0] for q in fluid["network"]["flow_m3_s"]]
         state = heat["temperature_K"]
         row = dict(load_index=load,command_index=cmd,thermal=heat,cooling=fluid)
