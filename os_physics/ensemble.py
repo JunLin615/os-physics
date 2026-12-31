@@ -269,15 +269,24 @@ def signal_deadline(job, channel, cycles, consecutive, *, label="detected", hold
     if holdout is not None and (not isinstance(holdout, list) or len(holdout) != cycles
                                 or any(item not in ("lost", "detected") for item in holdout)):
         raise ValueError("holdout needs one independent report per future cycle")
+    _validate_truth(job, future_truth, cycles)
     report = solve(**job)
+    result = first_run(report, job, channel, cycles, consecutive, label, future_truth)
+    if future_truth is not None:
+        result["future_truth"] = future_truth
+    _score_run(result, holdout, label, consecutive)
+    return result
+
+
+def _validate_truth(job, future_truth, cycles):
     if future_truth is not None and (
             not isinstance(future_truth, list) or len(future_truth) != len(job["samples"])
             or any(not isinstance(path, list) or len(path) != cycles
                    or any(type(flag) is not bool for flag in path) for path in future_truth)):
         raise ValueError("future_truth needs one boolean per draw and future cycle")
-    result = first_run(report, job, channel, cycles, consecutive, label, future_truth)
-    if future_truth is not None:
-        result["future_truth"] = future_truth
+
+
+def _score_run(result, holdout, label, consecutive):
     if holdout is not None:
         run = 0
         observed = None
@@ -288,7 +297,6 @@ def signal_deadline(job, channel, cycles, consecutive, *, label="detected", hold
                 break
         result["holdout"] = dict(first_cycle=observed,
                                  brier=(result["by_deadline"]-int(observed is not None))**2)
-    return result
 
 
 def calibrate_gate(*, source, train, holdout=None):
@@ -337,4 +345,62 @@ def calibrate_gate(*, source, train, holdout=None):
                   next_on=probabilities, train=score(matrix))
     if holdout is not None:
         result["holdout"] = score(counts(holdout))
+    return result
+
+
+def gate_deadline(job, channel, cycles, consecutive, *, source, train, candidates,
+                  label="detected", future_truth=None, holdout=None):
+    """Average first-run forecasts over a discrete prior on a shared gate."""
+    from scipy.special import logsumexp
+    from ._signal_history import first_run
+
+    gate = job["signals"][channel].get("gate")
+    if gate is None or not isinstance(candidates, list) or not candidates:
+        raise ValueError("select a gated channel and give a discrete gate prior")
+    if (type(cycles) is not int or type(consecutive) is not int or not 1 <= consecutive <= cycles
+            or label not in ("detected", "lost")):
+        raise ValueError("give a positive run length within cycles and a label")
+    _validate_truth(job, future_truth, cycles)
+    fit = calibrate_gate(source=source, train=train)
+    counts = fit["train"]["transitions"]
+    rows, scores = [], []
+    for candidate in candidates:
+        if set(candidate) != {"probability", "enable_probability", "persistence"}:
+            raise ValueError("give probability, enable_probability and persistence")
+        prior, enable, rho = (_number(candidate[k]) for k in
+                              ("probability", "enable_probability", "persistence"))
+        if not 0 < prior <= 1 or not 0 < enable < 1 or not 0 <= rho < 1:
+            raise ValueError("use positive prior mass, interior enable and persistence in [0,1)")
+        up, down = (1-rho)*enable, (1-rho)*(1-enable)
+        control = (counts[0][1]*math.log(up)+counts[0][0]*math.log1p(-up)
+                   + counts[1][0]*math.log(down)+counts[1][1]*math.log1p(-down))
+        scenario = deepcopy(job)
+        for spec in scenario["signals"].values():
+            if spec.get("gate", {}).get("name") == gate["name"]:
+                spec["gate"]["enable_probability"] = enable
+        scenario.setdefault("gate_persistence", {})[gate["name"]] = rho
+        report = solve(**scenario)
+        joint = report["selection"]["conditioning"]["log_joint_kernel"]
+        forecast = first_run(report, scenario, channel, cycles, consecutive, label, future_truth)
+        scores.append(math.log(prior)+control+joint)
+        rows.append(dict(candidate, control_log_probability=control,
+                         log_joint_kernel=joint, forecast=forecast))
+    if not math.isclose(math.fsum(r["probability"] for r in rows), 1., rel_tol=1e-12):
+        raise ValueError("gate prior masses must sum to one")
+    weights = np.exp(np.array(scores)-logsumexp(scores))
+    weights /= weights.sum()
+    for row, weight in zip(rows, weights):
+        row["posterior"] = float(weight)
+    first = weights @ np.array([r["forecast"]["first_probability"] for r in rows])
+    mean = math.fsum(first)
+    spread = math.fsum(r["posterior"]*(r["forecast"]["by_deadline"]-mean)**2 for r in rows)
+    result = dict(gate=gate["name"], calibration=fit, candidates=rows,
+                  first_probability=first.tolist(), by_deadline=mean,
+                  no_run_probability=math.fsum(r["posterior"]*r["forecast"]["no_run_probability"]
+                                               for r in rows), between_gate_std=math.sqrt(spread))
+    if holdout is not None:
+        if (not isinstance(holdout, list) or len(holdout) != cycles
+                or any(item not in ("lost", "detected") for item in holdout)):
+            raise ValueError("holdout needs one independent report per future cycle")
+    _score_run(result, holdout, label, consecutive)
     return result

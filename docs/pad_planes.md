@@ -699,3 +699,30 @@ simultaneously calibrated channels can multiply the number of states.
 模型自身判定。独立门用空字典。合成例保持率为一，次轮检出可知门始终开。
 首轮漏报、次轮误报分别更新两套计数。未来连续检出概率约 10.884%，
 其中第二次为误报。长历史、多路同时标定可能导致状态数快速增长。
+
+### Propagate gate uncertainty / 传播门控不确定度
+
+```python
+from os_physics import ensemble, examples
+job = examples.load("analysis/signal_controls")
+job["signal_rounds"][0] = {}
+job["history_truth"] = [{"samples/1":[True,True]} for _ in job["samples"]]
+r = ensemble.gate_deadline(job, "samples/1", 1, 1, source="synthetic",
+    train=[[False,True,False]], holdout=["lost"],
+    candidates=[dict(probability=.5, enable_probability=p, persistence=0.)
+                for p in (.25,.75)], future_truth=[[True] for _ in job["samples"]])
+print(r["by_deadline"], r["between_gate_std"])
+```
+
+Supply independent direct control sequences as in calibrate_gate and
+a discrete prior with interior enable probabilities and persistence below one.
+Every candidate applies to all channels on this gate, rerunning the job.
+Its posterior uses transitions conditional on initial states plus the joint
+meter and report likelihood. log_joint_kernel omits common Gaussian constants.
+Holdout only scores the mixture. between_gate_std measures variation of
+conditional success probabilities across gate hypotheses.
+
+合成两种开门率的独立控制转移似然相同。历史检出使高开门率的后验权重为
+75%，灵敏度均值更新到 17/21，下一次检出概率 50.595%。同一门控的各通道
+共用参数，每候选重跑完整任务，按控制转移和历史仪表与报告联合似然加权。
+留出只用于评分。标准差只反映候选间概率差异，未覆盖离散先验之外的模型。
