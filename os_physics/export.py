@@ -159,8 +159,8 @@ def render_assembly(packet, selections, *, source, magnification=1., tolerance_m
     return result
 
 
-def residual_aperture(packet, hits, *, plane, origin_m, u, v, tolerance_m=1e-10):
-    """Apply normal-reflection residual phase on a local reference-plane grid."""
+def residual_aperture(packet, hits, *, plane, origin_m, u, v, tolerance_m=1e-10, projected=False):
+    """Apply residual reflection phase on a flat or projected reference grid."""
     axes = _array([u,v],(2,3),"aperture axes")
     if not np.allclose(axes@axes.T,np.eye(2),rtol=0,atol=1e-12):
         raise ValueError("use orthonormal axes in the undeformed frame")
@@ -178,17 +178,34 @@ def residual_aperture(packet, hits, *, plane, origin_m, u, v, tolerance_m=1e-10)
     name = samples[0]["id"]
     obj = next(o for o in packet["scene"]["objects"] if o["id"]==name)
     xyz = np.asarray(packet["fields"][name]["points_m"])
+    normals = {}
     for i in {h["triangle"] for line in hits for h in line}:
         a,b,c = xyz[obj["triangles"][i]]
         axis = np.cross(b-a,c-a)
-        if not np.allclose(axis/np.linalg.norm(axis),normal,rtol=0,atol=1e-10):
+        normals[i] = axis/np.linalg.norm(axis)
+        if projected and not normals[i]@normal>0:
+            raise ValueError("require front-facing facets")
+        if not projected and not np.allclose(normals[i],normal,rtol=0,atol=1e-10):
             raise ValueError("align aperture normal with outward reference facets")
     ij = np.indices((rows,cols))[::-1].reshape(2,-1).T
     expected = _array(origin_m,(3,),"origin")+ij*pitch@axes
-    error = np.linalg.norm(expected-[s["reference_m"] for s in samples],axis=1)
+    offset = expected-[s["reference_m"] for s in samples]
+    error = np.linalg.norm(offset@axes.T if projected else offset,axis=1)
     if error.max()>tolerance_m:
         raise ValueError("aperture grid and reference material points differ")
-    height = (np.asarray([s["residual_m"] for s in samples])@normal).reshape(rows,cols)
+    residual = np.asarray([s["residual_m"] for s in samples])
+    extra = {}
+    if projected:
+        local = np.array([normals[h["triangle"]] for line in hits for h in line])
+        cosine = local@normal
+        height = (np.sum(residual*local,axis=1)*cosine).reshape(rows,cols)
+        extra.update(cos_incidence=cosine.reshape(rows,cols).tolist(),
+                     reference_sag_m=(-offset@normal).reshape(rows,cols).tolist(),
+                     triangle_count=len(normals))
+    else:
+        height = (residual@normal).reshape(rows,cols)
+    if "temperature_K" in samples[0]:
+        extra["temperature_K"] = np.array([s["temperature_K"] for s in samples]).reshape(rows,cols).tolist()
     # Positive height toward the source shortens the vacuum round trip.
     phase = -4*np.pi*height/wavelength
     output = dict(plane)
@@ -198,7 +215,7 @@ def residual_aperture(packet, hits, *, plane, origin_m, u, v, tolerance_m=1e-10)
         output[k] = np.stack((field.real,field.imag),axis=-1).tolist()
     return dict(plane=output,identity=samples[0]["identity"],frame=packet["frame"],
                 source=packet["source"],time_s=packet["time_s"],height_m=height.tolist(),
-                phase_rad=phase.tolist(),max_grid_error_m=float(error.max()))
+                phase_rad=phase.tolist(),max_grid_error_m=float(error.max()),**extra)
 
 
 def render_hit(packet, hit):

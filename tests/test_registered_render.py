@@ -68,3 +68,22 @@ class Registered(unittest.TestCase):
         obs["triangles"][0].reverse()
         with self.assertRaisesRegex(ValueError,"oriented"):
             scene(entry)
+
+    def test_oblique_projection(self):
+        from os_physics import instrument
+        job = self.job
+        obs = instrument.facets(job["packet"],job["pick"],"bench")
+        obs["history"] = [dict(displacement_m=[[1e-7,0,0]]*4,
+            rotation=np.eye(3).tolist(),translation_m=[0,0,0],time_s=1,rms_m=1e-7)]
+        packet = export.render_registered(job["packet"],job["pick"],obs,0,source="synthetic")
+        obj = packet["scene"]["objects"][0]
+        hit = {k:obj[k] for k in ("id","instance","instance_path","design_id")}
+        hit.update(face=0,triangle=0,weights=[1,0,0],
+                   mesh_point_mm=obj["vertices"][obj["triangles"][0][0]])
+        spec = dict(origin_m=[0,0,.01],u=[.8,0,.6],v=[0,1,0],projected=True,
+                    plane=dict(dx_nm=50,dy_nm=50,wavelength_nm=400,ex=[[[1,0]]],ey=[[[0,1]]]))
+        screen = export.residual_aperture(packet,[[hit]],**spec)
+        np.testing.assert_allclose(screen["phase_rad"],[[.6*np.pi]])
+        spec["v"] = [0,-1,0]
+        with self.assertRaisesRegex(ValueError,"front-facing"):
+            export.residual_aperture(packet,[[hit]],**spec)
