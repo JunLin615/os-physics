@@ -724,3 +724,23 @@ scene.bulk 按实体名给来源和恒定功率吸收系数 μ（每米），偏
 从零编号的四面体和逐单元实体名。各段记录起点距离、长度、单元和功率，
 另有检查代价、节点热源与积分能量。合成 3 J 中基底约吸收 0.769 J，
 探测器 1.181 J，膜 0.30 J，挡片 0.75 J。未用实测。
+
+### Directional absorption tables / 方向和温度相关的体吸收
+
+Run `os-physics --run-example workflow/instrument_tensor`. An optional
+increasing temperature_K vector in each body law takes one scalar or one
+symmetric positive semidefinite 3×3 absorption_per_m matrix per knot.
+Without knots give a constant scalar or matrix. A unit scene direction
+d samples dᵀAd in the fixed scene frame. This describes directional
+power loss, with no polarization selectivity or rotation of material
+axes during deformation. Standalone volume needs nodal temperature_K
+for tables. Coupling uses the current thermal iterate. Split the P1
+temperature profile at knots without extrapolation, integrate optical
+depth exactly and compute the variable-loss centroid by quadrature
+through at most 60 optical depths. Segment records include endpoints.
+
+在实体定律中给递增温度和对应标量或对称半正定矩阵，或直接给常矩阵。
+单位传播方向按场景固定轴取二次型，未模拟偏振选择性或随形转轴。
+单独调用传节点温度，联算采用当前热迭代场。沿线性温场在表结点切段，
+拒绝外推。光学厚度解析积分，变系数热源形心数值积分至多 60 光学厚度。
+合成 3 J 中基底 0.805252 J、探测器 1.144748 J，其余为膜和挡片。

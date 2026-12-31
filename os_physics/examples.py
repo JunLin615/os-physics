@@ -54,6 +54,7 @@ def _entries():
     studies = _directory("study_inputs", "studies")
     for name, analysis in _ANALYSES.items():
         yield "analysis/"+name, studies/(name+".json"), "analysis", analysis
+    yield "workflow/instrument_tensor", studies/"instrument_heat.json", "workflow", None
     yield "workflow/instrument_bulk", studies/"instrument_heat.json", "workflow", None
     yield "workflow/instrument_mixed", studies/"instrument_heat.json", "workflow", None
     yield "workflow/instrument_jones", studies/"instrument_heat.json", "workflow", None
@@ -316,6 +317,13 @@ def _lookup(name):
                     stage.pop("heaters")
                 job["source"] = "Synthetic beam on two clamped pads"
                 data = job
+            if key == "workflow/instrument_tensor":
+                data = load("workflow/instrument_bulk")
+                job = data["inputs"]["assembly"]["instrument"]
+                job["source"] = data["source"] = "Synthetic directional temperature-sensitive absorption"
+                job["scene"]["bulk"]["hot"].update(
+                    temperature_K=[250, 300, 400],
+                    absorption_per_m=[[[x, 0, 0], [0, x/2, 0], [0, 0, 2*x]] for x in (20, 50, 130)])
             if key == "workflow/instrument_bulk":
                 data = load("workflow/instrument_mixed")
                 job = data["inputs"]["assembly"]["instrument"]
