@@ -135,3 +135,70 @@ class PadLock(unittest.TestCase):
         end = solve(job)["motion"]["samples"][-1]
         self.assertGreater(end["pose_m_rad"][0][0], 0.)
         self.assertEqual(end["pad_brakes"]["bank"]["force_N"], [0.]*3)
+
+
+def planar_job():
+    job = locked()
+    job["motion"]["pad_brakes"]["bank"]["lock"]["planar"] = True
+    return job
+
+
+class PlanarPads(unittest.TestCase):
+    def test_yaw_breakaway(self):
+        job = planar_job()
+        m = job["motion"]
+        m["pad_brakes"]["bank"]["command"] = [1., .25, 0.]
+        servos = m["servos"]
+        servos["x"]["point_m"][1] = -.04
+        servos["opposite"] = dict(servos["x"], trim_m=-2e-6, point_m=[0., .04, .015])
+        result = solve(job)["motion"]
+        start, mid, end = result["samples"]
+        # Opposing 2 N drives 80 mm apart, four equal disks on an
+        # 80 mm radius. Breakaway when command * .32 Nm reaches .16 Nm.
+        for pad in start["pads"]["X"].values():
+            x, y, _ = pad["point_m"]
+            lock = pad["lock"]
+            self.assertTrue(lock["sticking"])
+            np.testing.assert_allclose(lock["friction_xy_N"], np.array([y, -x])*.5/.08)
+        self.assertEqual(len(result["events"]), 4)
+        self.assertEqual({e["pad"] for e in result["events"]}, set(start["pads"]["X"]))
+        for event in result["events"]:
+            self.assertEqual(event["event"], "breakaway")
+            self.assertAlmostEqual(event["time_s"], 1e-5*2/3, places=15)
+        bank = mid["pad_brakes"]["bank"]
+        np.testing.assert_allclose(bank["force_N"], [0.]*3, atol=1e-13)
+        self.assertAlmostEqual(bank["yaw_Nm"], -.02)
+        self.assertAlmostEqual(bank["loss_W"], .02*mid["velocity_m_rad_s"][0][5], places=14)
+        self.assertGreater(end["loss_J"], 0.)
+        self.assertAlmostEqual(end["temperature_K"], 300.+1000*end["loss_J"])
+        self.assertLess(abs(result["imbalance_J"]), 1e-13)
+
+    def test_offset_thrust(self):
+        job = planar_job()
+        job["motion"]["servos"]["x"].update(trim_m=3.3e-6, point_m=[0., -.04, .015])
+        # The least-norm split would overload the two lower pads.
+        self.assertGreater(np.hypot(.825 + .132*.048/.0256, .132*.064/.0256), 1.)
+        row = solve(job)["motion"]["samples"][-1]
+        for pad in row["pads"]["X"].values():
+            lock = pad["lock"]
+            self.assertTrue(lock["sticking"])
+            self.assertLess(np.linalg.norm(lock["friction_xy_N"]), lock["static_N"])
+        bank = row["pad_brakes"]["bank"]
+        np.testing.assert_allclose(bank["force_N"], [-3.3, 0., 0.], atol=1e-13)
+        self.assertAlmostEqual(bank["yaw_Nm"], -.132)
+        self.assertEqual(bank["loss_J"], 0.)
+
+    def test_diagonal_capture(self):
+        job = planar_job()
+        del job["motion"]["servos"]
+        job["motion"]["initial"]["velocity_m_rad_s"][0][:2] = [6e-6, 8e-6]
+        result = solve(job)["motion"]
+        start, _, end = result["samples"]
+        np.testing.assert_allclose(start["pad_brakes"]["bank"]["force_N"], [-.6, -.8, 0.])
+        w = np.sqrt(1e7)
+        self.assertEqual(len(result["events"]), 4)
+        for event in result["events"]:
+            self.assertEqual(event["event"], "stick")
+            self.assertAlmostEqual(event["time_s"], np.arctan(1e-5*w)/w, delta=2e-10)
+        self.assertAlmostEqual(end["loss_J"], (np.sqrt(1.001)-1.)/1e7, places=16)
+        np.testing.assert_allclose(end["velocity_m_rad_s"], np.zeros((1, 6)), atol=1e-16)
