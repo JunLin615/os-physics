@@ -122,6 +122,18 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
     if slug_state is not None:
         for i in dry:
             rates[i] += network["bypass"][i]
+    ports = {i: network["same_port"][i] for i in dry if network.get("same_port")
+             and network["same_port"][i] is not None}
+
+    def vent_rates(q):
+        if not ports:
+            return rates
+        result = rates.copy()
+        for i,port in ports.items():
+            fraction = min(max(0., -B[i]@q)/port["seal_flow_m3_s"], 1.)
+            result[i] -= fraction*network["bypass"][i]
+        return result
+
     walls = np.array([a.get("wall_K", 0.) for a in tanks])
     ua = np.array([a.get("gas_wall_W_K", 0.) for a in tanks])
     cw = np.array([a.get("wall_capacity_J_K", 1.) for a in tanks])
@@ -145,7 +157,20 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
         drive = drive_head(y,p)
         active = G.copy()
         while True:
-            q = rates_for(active)@drive
+            mobility_matrix = rates_for(active)
+            q = mobility_matrix@drive
+            # A shared dry nozzle spends rho*v²/2 on the incoming jet.
+            # With two exposed tanks the through legs are already closed,
+            # so the two scalar corrections are independent.
+            drops = np.zeros(2)
+            for i,port in ports.items():
+                free = -B[i]@q
+                if free > 0.:
+                    response = mobility_matrix@B[i]
+                    coeff = .5*port["density_kg_m3"]/port["area_m2"]**2
+                    rate = 2*free/(1+np.sqrt(1+4*coeff*(B[i]@response)*free))
+                    drops[i] = coeff*rate**2
+                    q += response*drops[i]
             if count:
                 q[base:] = y[-count:]
             if not dry and not seats.any():
@@ -156,14 +181,14 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
             if not blocked.any():
                 if diagnostic:
                     # Detect reseating after priming even when q is clipped at zero.
-                    q[seats] = (G*(drive-resistance@q))[seats]
+                    q[seats] = (G*(drive+B.T@drops-resistance@q))[seats]
                 return q
             active[blocked] = 0.
 
     def rhs(_, y):
         _, p, temp, heat = state(y)
         q = flow(y, p)
-        change = rates*(p[-1]-p[:-1])
+        change = vent_rates(q)*(p[-1]-p[:-1])
         enthalpy = gamma/(gamma-1)*change*np.where(change > 0, temp[-1], temp[:-1])
         # Independent power from the sum of pressure drops, including both headers.
         drive = drive_head(y,p)
@@ -295,6 +320,7 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
                                      if event in ("pickup", "front") else [])
     nodes, weights = np.polynomial.legendre.leggauss(6)
     losses = np.zeros(n)
+    jet_heat, jet_impulse, vent_time = np.zeros((3,2))
     common = np.zeros(2)
     impulse = np.zeros(count)
     for lo, hi in zip(sol.t, sol.t[1:]):
@@ -304,6 +330,14 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
         for node, weight in zip(nodes, weights):
             t = lo+half*(1+node)
             q = velocity(t)
+            for i,port in ports.items():
+                rate = max(0., -B[i]@q)
+                speed = rate/port["area_m2"]
+                momentum = half*weight*port["density_kg_m3"]*rate*speed
+                jet_impulse[i] += momentum
+                jet_heat[i] += .5*momentum*speed
+            if ports:
+                vent_time += half*weight*vent_rates(q)[:2]
             if count:
                 sample = sol.sol(t)
                 drive = drive_head(sample, state(sample)[1])
@@ -312,6 +346,10 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
             losses[base:] += half*weight*drag*q[base:]**2
             common += half*weight*.5*header*(B@q)**2
     audit.update(header_J=common.tolist(), evaluations=sol.nfev)
+    if ports:
+        audit.update(same_port_returns=list(ports),jet_heat_J=jet_heat.tolist(),
+                     jet_impulse_N_s=jet_impulse.tolist(),
+                     tank_conductance_J_K_s_Pa=(vent_time/end).tolist())
     def trajectory(t):
         return taps@sol.sol(t)[:n]
     per_line = (factor > 0)@losses

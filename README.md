@@ -3333,6 +3333,35 @@ and criteria fixed. A physical restart alone begins a fresh streak.
 restart 不同，断点延续同相位样点、事件、控制器队列及连续通过次数。
 stream 设 save=True 可在任一尚未确认周期保留断点。
 
+### Return through an exposed pickup / 露口后的同口回液
+
+In manifold.slugs set same_port to two entries, each null (separate
+submerged return) or an object with positive area_m2, density_kg_m3 and
+seal_flow_m3_s. While exposed the pickup blocks withdrawal and all branch
+returns share that tank's nozzle. At return flow Q the required extra
+pressure is ρ(Q/A)²/2. The remaining fraction max(0,1−Q/seal_flow_m3_s)
+of the float gas bypass stays open. The independent tank vent stays
+unchanged. gas_network.tank_conductance_J_K_s_Pa reports stroke means.
+jet_impulse_N_s integrates ρQ²/A into each tank. jet_heat_J integrates
+jet power into the return before top-layer mixing and jet_entrainment.
+It is part of resistance_J and excluded from rejected_J and liner routing.
+At immersion the original submerged model resumes. This reduced valve
+law neglects free fall, gas carry-under and wave motion. Calibrate it
+and the entrainment ratio separately.
+
+same_port 逐箱给正喷口面积、液体密度和封气流量，null 沿用独立淹没
+回口。失封后禁止抽液，汇合回流按速度头增压，浮阀气导随流量线性
+减至零。表中气导为步均值。射流冲量逐箱积分，动能计入总损失并在
+上层卷吸前回热，不再外排。再浸后恢复原模型。忽略自由落差、夹气
+和波动，气导与卷吸均须标定。按下节安装及路径运行合成例，约
+7.978 ms 露口、20.538 ms 复位，回热 454.47 µJ。
+
+~~~sh
+python -c 'from test_manifold_nozzles import nozzle; import json; print(json.dumps(nozzle()))' > nozzle.json
+python -m os_physics.parallel_cycle nozzle.json > nozzle-out.json
+python -m unittest test_manifold_nozzles
+~~~
+
 ### Inclined liquid plugs / 倾斜冷却支路的孤塞
 
 From a noneditable installation outside the checkout, add its tests directory

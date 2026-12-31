@@ -378,6 +378,7 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         if vents is not None:
             for branch,vent in zip(branches,vents):
                 branch["vent"] = dict(vent)
+        jet = audit.get("jet_heat_J",[0.,0.])
         tank_heat = []
         mixing = 0.
         flux = [fsum(b["port_in_J"][i] for b in branches) for i in range(2)]
@@ -404,7 +405,7 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
             if dual:
                 if not sealed and new <= a["expose_m3"]+1e-11*cap:
                     a["wet"] = False
-                mixing += _manifold_cushions.refill(a,out[i],new,feeds[i],q/cv,dt,cv,
+                mixing += _manifold_cushions.refill(a,out[i],new,feeds[i],(q-jet[i])/cv,dt,cv,
                     meters[i]["gravity_out_J"],_return_layer,stratify)
             elif "lower_m3" in a:
                 mixing += _return_layer(a,new,d,q/cv,dt,cv,stratify)
@@ -448,6 +449,12 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
                        rejected_J=loss-fsum(deposit),
                        system_error_J=work+state["input_J"]-gas-loss+fsum(deposit)
                                       -state["stored_J"]-liner-liquid-potential)
+        if "jet_heat_J" in audit:
+            # Nozzle kinetic energy is thermalized in the returning stream.
+            row["loss_error_J"] -= fsum(jet)
+            row["rejected_J"] -= fsum(jet)
+            row["thermal_error_J"] += fsum(jet)
+            row["system_error_J"] += fsum(jet)
         if mobile and "motion" in network:
             stored = audit["branch_potential_J"]+audit["kinetic_change_J"]
             row["mechanical_error_J"] -= stored

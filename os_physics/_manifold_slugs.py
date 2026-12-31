@@ -27,7 +27,7 @@ def initial(config, columns, capacities):
             or len(taps) != len(columns)
             or any(x is not None and not 0 < x < c for x,c in zip(taps,capacities))):
         raise ValueError("give two float conductances and an internal exposure tap or null per line")
-    if (set(config)-{"motion", "float_conductance_J_K_s_Pa", "exposure_taps_m3"} != {"plenum", "tank_conductance_J_K_s_Pa", "gaps_m3"}
+    if (set(config)-{"same_port", "motion", "float_conductance_J_K_s_Pa", "exposure_taps_m3"} != {"plenum", "tank_conductance_J_K_s_Pa", "gaps_m3"}
             or set(plenum) != {"volume_m3", "gas_Pa", "gas_K"}
             or not all(0 < x < inf for x in plenum.values())
             or len(conductance) != 2 or not all(0 <= g < inf for g in conductance)
@@ -58,6 +58,13 @@ def initial(config, columns, capacities):
     network = dict(plenum=plenum, rigid_m3=rigid, conductance=conductance, islands=islands,
                 full=[not a for a in gaps], nodes=[], return_checks=True, command=-1,
                 dry=[], bypass=list(bypass), exposure_taps=list(taps))
+    if "same_port" in config:
+        ports = config["same_port"]
+        if len(ports) != 2 or any(a is not None and (
+                set(a) != {"area_m2", "density_kg_m3", "seal_flow_m3_s"}
+                or not all(0 < x < inf for x in a.values())) for a in ports):
+            raise ValueError("give two same_port nozzles or null with positive area, density and sealing flow")
+        network["same_port"] = ports
     if "motion" in config:
         from ._manifold_inertia import configure
         configure(network, config, capacities)
