@@ -221,7 +221,20 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                 body:[i for i,face in enumerate(mesh["faces"][patch])
                       if tuple(sorted(face)) in renewed]
                 for body,patch in skins.items()}
-        state,transfer = _partition_skin.carry(skin_history,incoming,history_axes)
+        # Transient chart IDs apply to this single remap. Do not persist
+        # them as material labels in the following contact state.
+        prior_skin = skin_history
+        if skin_history.get("columns") and history_axes is None and not identities:
+            history_axes = {}
+            prior_skin = dict(skin_history,identities={})
+            incoming["identities"] = {}
+            for body,chart in skin_history["columns"].items():
+                if skins.get(body)!=chart["patch"]:
+                    raise ValueError("keep tracked wear patch for automatic history")
+                history_axes[body] = chart["axes"]
+                prior_skin["identities"][body] = chart["before"]
+                incoming["identities"][body] = chart["after"]
+        state,transfer = _partition_skin.carry(prior_skin,incoming,history_axes)
     if carry:
         state.setdefault("heat",[])
     def strain():

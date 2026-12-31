@@ -149,13 +149,13 @@ largest source coordinate difference from its first vertex. This permits
 folds, closed shells and changed triangulation on the same piecewise
 planar footprint. It rejects missing or renewed stock, inconsistent
 labels and partial facets. Use conforming, non-overlapping solids.
-Recessed or newly faceted curved surfaces need new registration.
+For explicit rebuilds, recessed or newly faceted surfaces need new registration.
 Optical detector geometry must independently satisfy the optical model.
 
 按初始外表面名称给出体与材料。各次重建可省略这些面组，保留时必须
 与计算结果一致。按同向共面三角形双向交叠核对覆盖，允许折面、闭壳和
 同一分片平面上的重新剖分。缺失、局部换料、跨面和冲突标签均拒绝。
-只适用于共形无重叠实体，退移或曲面离散发生改变需另行配准。输出外向
+只适用于共形无重叠实体，显式重建改变曲面离散需另行配准。输出外向
 三角形及上一网格逐片交叠面积，存档重启与双面读数使用同一绑定。
 
 surface_loads 替代自由度和编号载荷。随动接触使用跟踪面，不再手填
@@ -232,3 +232,51 @@ both residuals and refine in time. This iteration need not converge.
 滑功与分热导数，力学修正后重搜接触。原残差判据不变。系数下降可使
 原有切簧进一步滑动，未建闪温及弹性能回收模型。合成旋转、变步载荷
 与六节点热切线差分见 tests/test_partition_friction.py。
+
+## Automatically follow a generated cut / 自动跟随实体切削
+
+Use the same named surfaces for several generated retreat edits, with
+carry and surface_loads on each advance. List every material that may
+appear on a mixed skin. A single material still means exactly that one.
+
+```python
+job["surfaces"]["top"] = ["bar", ["A", "B"]]
+advance["surface_loads"].update(
+    pressure_Pa={"top": 10}, layer_flux_W_m2={"top": 1},
+    traction_Pa={"top": dict(origin_m=[0]*3, value_Pa=[0]*3,
+        gradient_Pa_m=[[12,0,0],[0]*3,[0]*3])})
+```
+
+All loads add. Positive pressure points inward per facet. Traction equals
+value plus gradient times position minus origin in parentheses. Both use
+the edited reference mesh and material axes, fixed within the interval.
+The consistent nodal force on vertex i integrates the affine traction as
+area times (sum of three values plus value i) divided by 12. Flux deposits
+power into the first cell layer. A clock change replaces just the named
+channel maps. The other channels hold.
+
+On generated cuts only, the solver follows clipped edges and tetrahedron
+parents, including on a named subset of the wear skin. Inspect facet_m2,
+materials, parent_cells and incident_faces. An edge or vertex may have
+several incident facets. These are candidates for ancestry. Actual history
+overlap is in the next skin_transfer chart. Auto columns follow connected
+components sharing edges and use their old area-weighted outward normals.
+Each component must remain a single-valued graph. Missing faces,
+ambiguous seams and undeclared exposures stop the run. Newly exposed
+materials cannot borrow springs from a different material. For more
+general chart choices use explicit registration as above. Explicit mesh
+rebuilds still require unchanged footprints. Planar detector bindings
+still need single-material labels. For a faceted curved gauge, inspect
+mean_K, mean_displacement_m and mean_normal_m after each edit. These
+are area means of the material-side P1 traces using local outward normals
+and exclude base motion. See tests/test_partition_facets.py for a full
+two-sided example with a journal restart between cuts.
+
+连续退移各段都用 carry 和 surface_loads。允许露出的材料逐项列明。
+基于切边端点与原单元追踪表面和子测区。新片在棱边、顶点可能有多个
+候选父面，实际同材继承量见下一段 skin_transfer。以共边连通片的旧面
+面积加权外法向建立投影，每片组须保持单值。拒绝缺片、测区归属歧义
+和意外露料。显式重建仍要求足迹不变。曲面测区按退移后分片参考面积
+对材料侧温度、位移与局部外法向位移取均值，不含基座运动。平面探测器
+仍限单材料。正压向内，仿射牵引按材料轴和参考坐标一致积分，热通量
+按面积加到邻层单元。各通道累加，异步切换只替换指明的通道。

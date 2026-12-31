@@ -57,7 +57,7 @@ def _cut(mesh,patch,volume):
     return rebuilt,report
 
 
-def retreat(mesh,names,interval):
+def retreat(mesh,names,interval,surfaces=None):
     if not interval or "skin_history" not in interval:
         raise ValueError("retreat requires a carried follower interval")
     sources = {p["source"] for p in interval["skin_history"]["pairs"]
@@ -76,9 +76,40 @@ def retreat(mesh,names,interval):
                     shape = sample.get("source_shape",TRIANGLE_RULE[sample["quadrature"]%3])
                     volume[triangles[sample["face"]]] += np.asarray(shape)*sample["wear_m3"]
         if volume.any():
-            mesh,report = _cut(mesh,patch,volume)
+            # A measurement may duplicate a subset of the cutting patch.
+            # Remove these labels only while clipping and restore by edge
+            # ancestry. A cap on an ambiguous seam must not jump zones.
+            whole = {tuple(sorted(t)) for t in triangles.tolist()}
+            aliases = {}
+            for name in surfaces or {}:
+                if name==patch:
+                    continue
+                subset = {tuple(sorted(t)) for t in mesh["faces"][name]}
+                if subset<=whole:
+                    aliases[name] = subset
+            data = dict(mesh,faces={k:v for k,v in mesh["faces"].items() if k not in aliases})
+            mesh,report = _cut(data,patch,volume)
+            if aliases:
+                from ._partition_facets import lineage
+                _,roots = lineage(data,{"layer":report})
+                incident = {}
+                for face in whole:
+                    for i in face:
+                        incident.setdefault(i,set()).add(face)
+                for name,subset in aliases.items():
+                    children = []
+                    for tri in mesh["faces"][patch]:
+                        base = {roots[i] for i in tri}
+                        hits = set.intersection(*(incident.get(i,set()) for i in base))
+                        if hits & subset:
+                            if hits-subset:
+                                raise ValueError(f"ambiguous wear seam on {name}")
+                            children.append(tri)
+                    if not children:
+                        raise ValueError(f"missing wear surface {name}")
+                    mesh["faces"][name] = children
             parents = [parents[j] for j in report["parent_cells"]]
-            cuts[source] = dict(report,requested_m3=float(volume.sum()))
+            cuts[source] = dict(report,patch=patch,aliases=sorted(aliases),requested_m3=float(volume.sum()))
     return dict(rebuilt=mesh,cuts=cuts,parent_cells=parents)
 
 
