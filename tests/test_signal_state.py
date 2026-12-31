@@ -234,3 +234,26 @@ class SignalState(unittest.TestCase):
         for data in ([[False,True]], [[True,True],[False,False]], [[1,0,1]]):
             with self.assertRaises(ValueError):
                 ensemble.calibrate_gate(source="synthetic", train=data)
+
+    def test_switch_history_updates_both_rates(self):
+        job = examples.load("analysis/signal_controls")
+        key = "samples/1"
+        job.update(gate_persistence={"trigger": 1.},
+                   history_truth=[{key:[True, False]} for _ in job["samples"]])
+        info = ensemble.solve(**job)["signals"]
+        # Both rounds enabled. One false negative, then one false positive.
+        self.assertAlmostEqual(info["evidence_probability"], .75*.2*.2*.1)
+        future = [[True,False] for _ in job["samples"]]
+        r = ensemble.signal_deadline(job, key, 2, 2, future_truth=future)
+        self.assertAlmostEqual(r["by_deadline"], 16/21*3/21)
+        job["history_truth"][0][key] = [1,0]
+        with self.assertRaisesRegex(ValueError, "history_truth"):
+            ensemble.solve(**job)
+
+    def test_draw_specific_history(self):
+        job = examples.load("analysis/signal_gate")
+        job.update(gate_persistence={"trigger": 1.},
+                   history_truth=[{"samples/1":[False, flag]} for flag in [True,False,False]])
+        info = ensemble.solve(**job)["signals"]
+        self.assertAlmostEqual(info["probabilities"][0]/info["probabilities"][1],
+                               .2*.8/(.3*.1))

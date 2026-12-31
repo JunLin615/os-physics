@@ -26,7 +26,7 @@ def _number(value):
 
 def solve(*, source, model, parameters, readings, samples, contact_events=None, comparison=None,
           analysis=None, selection=None, signals=None, signal_rounds=None, label_controls=None,
-          gate_persistence=None):
+          gate_persistence=None, history_truth=None):
     """Evaluate complete, weighted joint samples. Preserve all cross moments."""
     from .project import run
     if analysis == "ensemble" or (analysis is not None and contact_events is not None):
@@ -95,6 +95,8 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
     if label_controls is not None:
         output["label_calibration"] = fit["calibration"]
     labels = history = None
+    if history_truth is not None and gate_persistence is None:
+        raise ValueError("history_truth requires gate_persistence, use {} for independent gates")
     if gate_persistence is not None and signal_rounds is None:
         raise ValueError("gate_persistence requires aligned signal_rounds")
     if signal_rounds is not None:
@@ -108,7 +110,7 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
         else:
             from ._signal_history import integrate
             calibration = fit["calibration"] if label_controls is not None else {}
-            history = integrate(signals, signal_rows, signal_rounds, calibration, gate_persistence)
+            history = integrate(signals, signal_rows, signal_rounds, calibration, gate_persistence, history_truth)
             labels = history[0]
     if selection is not None:
         from ._sensor_selection import select
@@ -170,6 +172,8 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
         output["signals"] = summarize(signals, signal_rows, probabilities, paired_rows,
                                       signal_rounds, posterior if labels is not None else None,
                                       history=history)
+        if history_truth is not None:
+            output["signals"]["history_truth"] = deepcopy(history_truth)
     if events:
         output["contact_events"] = _event_stats.summarize(contact_events, events, probabilities)
     if motion:
