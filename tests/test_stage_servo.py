@@ -70,3 +70,47 @@ class StageServo(unittest.TestCase):
         job["motion"]["servos"]["track"]["limit_N"] = 3.
         with self.assertRaisesRegex(ValueError, "restart mismatch"):
             solve(job)
+
+    def test_motor_self_heating(self):
+        job = carriage()
+        motion = job["motion"]
+        servo = motion["servos"]["x"]
+        servo.update(limit_N=4., motor=dict(force_N_A=2., resistance_ohm=1.,
+                                           alpha_K_inv=.004, idle_W=1.))
+        with self.assertRaisesRegex(ValueError, "motor needs thermal"):
+            solve(job)
+        motion.update(brake=dict(stage="X", point_m=servo["point_m"], static_N=7., kinetic_N=1.),
+                      thermal=dict(initial_K=300., capacity_J_K=.001,
+                                   baths=dict(air=dict(temperature_K=300., conductance_W_K=1.))))
+        result = solve(job)["motion"]
+        for row in result["samples"]:
+            # Saturation, stalled at 2 A. C dT/dt = 5 - 0.984 (T-300).
+            rise = -5/.984*np.expm1(-984*row["time_s"])
+            self.assertAlmostEqual(row["temperature_K"], 300+rise, places=10)
+            drive = row["servos"]["x"]
+            self.assertEqual(drive["current_A"], 2.)
+            self.assertAlmostEqual(drive["loss_W"], 5+.016*rise)
+            self.assertEqual(drive["loss_J"], row["motor_loss_J"])
+            self.assertEqual(row["servo_work_J"], 0.)
+            self.assertLess(abs(row["thermal_imbalance_J"]), 1e-15)
+        motion.update(times_s=[.001, .00125, .002], restart=json.loads(json.dumps(result["restart"])))
+        self.assertEqual(solve(job)["motion"]["samples"][0], result["samples"][-1])
+
+    def test_motor_releases_brake(self):
+        job = carriage()
+        motion = job["motion"]
+        servo = motion["servos"]["x"]
+        servo.update(trim_m=0., encoder_m_K=-1e-6)
+        # One drive stalls at -2 N, heating the shared encoder of another.
+        motion["servos"]["heater"] = dict(servo, trim_m=-1e-6, limit_N=2., encoder_m_K=0.,
+                                         motor=dict(force_N_A=2., resistance_ohm=2.))
+        motion.update(brake=dict(stage="X", point_m=servo["point_m"], static_N=4., kinetic_N=1.),
+                      thermal=dict(initial_K=300., capacity_J_K=.001))
+        result = solve(job)["motion"]
+        # Required hold = 6 N/K * 2000 K/s * t - 2 N.
+        self.assertAlmostEqual(result["events"][0]["time_s"], .0005, places=11)
+        self.assertEqual(result["events"][0]["event"], "breakaway")
+        self.assertLess(abs(result["imbalance_J"]), 1e-11)
+        last = result["samples"][-1]
+        self.assertAlmostEqual(last["temperature_K"],
+                               300+1000*(last["motor_loss_J"]+last["loss_J"]))

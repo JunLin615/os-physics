@@ -434,14 +434,14 @@ job["motion"]["thermal"]["baths"] = dict(
 Named reservoirs exchange heat with the common stage temperature during
 integration. Positive bath_out_W and cumulative bath_out_J leave the stage.
 stored_J measures change from initial_K and thermal_imbalance_J subtracts
-storage and net rejection from all mechanical dissipation. Resume with
+storage and net rejection from mechanical dissipation plus any motor heat. Resume with
 unchanged baths. In test_baths_and_continuation two 5 W/K reservoirs at
 280 and 320 K cool a 0.01 J/K stage from 310 K to 300 + 10 exp(−2) K
 after 2 ms, including a restart. Resolve the shortest thermal time as well
 as contact events. No spatial gradients or mechanical feedback.
 
 在上例求解前增加上述热浴。各恒温热浴在积分中和整台均温交换热量，向外
-为正。stored_J 相对初温，热量残差为机械耗散减去储热和净排热，续算保持
+为正。stored_J 相对初温，热量残差为机械耗散加电机发热减去储热和净排热，续算保持
 热浴不变。合成双浴 280、320 K 各 5 W/K，热容 0.01 J/K，初温 310 K，
 中途重启后 2 毫秒温度按解析式为 300 + 10 exp(−2) K。步长须兼顾热时间
 常数和接触事件，不含空间梯度和受力反馈。
@@ -542,7 +542,7 @@ relative velocity perturbation, clipped to ±limit_N. The loop engages after
 passive static seating and acts before brake reactions at every evaluation.
 Keep servos unchanged on restart. power_W and work_J use force times the
 rate of d in the moving reference. The balance subtracts total servo_work_J
-separately. External drives exchange work without adding motor losses to
+separately. By default external drives exchange work without adding motor losses to
 thermal. Rail overlap still follows prescribed travel. No integral action,
 sample delay or thermal expansion of the mechanism.
 
@@ -552,7 +552,7 @@ trim_m − d − encoder_m_K × (T − initial_K)。两可选量默认零，温�
 thermal。连续控制力为 kp_N_m 乘误差减 kd_Ns_m 乘独立测得的相对速度扰动，
 限幅 ±limit_N。被动静力就位后接通，每次求制动反力前施力，续算保持配置。
 power_W 和 work_J 用力乘 d 的变化率及其积分，平衡式另减总 servo_work_J。
-外部驱动器损耗不回热，搭接按名义行程，不含积分控制、采样延迟和机构热膨胀。
+默认外部驱动器损耗不回热，搭接按名义行程，不含积分控制、采样延迟和机构热膨胀。
 
 In this synthetic XY case the force reaches −2 N at the 2 ms sample.
 At 6 ms the bias is 30.969 nm and cumulative work is −1.897 µJ.
@@ -560,6 +560,34 @@ At 6 ms the bias is 30.969 nm and cumulative work is −1.897 µJ.
 −1.897 µJ。test_stage_servo also checks critical damping and the analytic
 brake release time −1 ms × ln(0.75) under bath heating.
 另以临界阻尼解析解和热浴加热解锁时刻 −1 ms × ln(0.75) 核对。
+
+### Motor losses and feedback / 电机损耗与反馈
+
+Add to the tracking case before solving. 在上面的跟踪算例求解前加入以下设置。
+
+~~~python
+job["motion"]["servos"]["track"]["motor"] = dict(
+    force_N_A=2., resistance_ohm=1., alpha_K_inv=.004, idle_W=1.)
+~~~
+
+With thermal enabled, each motor draws signed current_A equal to clipped
+feedback force divided by force_N_A. Winding resistance at initial_K scales
+by 1 + alpha_K_inv × (T − initial_K) and must stay positive. Each servo's
+loss_W is idle_W + I²R, integrated as loss_J even at stall. Both idle_W
+and alpha_K_inv default to zero. Total motor_loss_J heats the same thermal
+mass as mechanical loss_J, affecting encoder drift immediately. Keep the
+two separate for mechanical balance. This excludes nominal propulsion,
+regeneration, drive voltage limits and separate winding temperatures.
+
+需设 thermal。各电机电流 current_A 为限幅后反馈力除以 force_N_A。
+初温电阻乘以 1 + alpha_K_inv × (T − initial_K)，须始终为正。各执行器
+loss_W 为 idle_W + I²R，停转仍积分为 loss_J。idle_W 和 alpha_K_inv 默认
+零。总 motor_loss_J 和机械 loss_J 共同加热，实时影响编码器，机械平衡
+单独核算。未计名义行程驱动、能量回收、电压限制与独立绕组温度。
+test_stage_servo checks a stalled 2 A motor against the bath solution
+ΔT = 5(1 − exp(−984 t))/0.984 K with t in seconds. A second synthetic
+case releases a brake at 0.5 ms via encoder drift.
+合成对照含上述 2 A 堵转热浴解析温升（秒）及温漂引起的 0.5 ms 解锁。
 
 ### Transverse locks / 横向静锁
 
