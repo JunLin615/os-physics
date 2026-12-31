@@ -5162,7 +5162,7 @@ with area mean displacements. The spring pulls A along n and B in the
 opposite direction, distributed by area. Use compact bearing patches
 because the tangent couples all bearing nodes. This approximates axial
 fastener compliance in a 3D contact solve. No bending, shank geometry,
-thread or torque relation, fastener thermal expansion or conduction.
+thread or torque relation. Thermal coupling is optional (below).
 For direct surface_contact input, use top-level foundations with faces
 and ties with triangle arrays in a and b. Put shortening_m in steps.
 
@@ -5182,10 +5182,40 @@ import_contact 各体可用 foundations 按面组设置实体弹簧参数，省�
 节点。各步 shortening_m 按序给出自由长度缩短量，省略归零，保持预紧须重复给定，
 负值表示留松量。方向 n 从 A 面形心指向 B 面形心，位移取面积平均，张力按上式
 计算，两端沿轴反向均布。切线矩阵耦合两端所有节点，宜选紧凑面组。三维接触中
-只近似紧固件轴向柔度，不计弯曲、杆身几何、螺纹、扭矩关系、紧固件热膨胀或
-导热。直接调用 surface_contact 时顶层 foundations 用 faces，ties 的 a、b
+只近似紧固件轴向柔度，不计弯曲、杆身几何、螺纹、扭矩关系。紧固件热膨胀与
+导热为可选项，见下文。直接调用 surface_contact 时顶层 foundations 用 faces，ties 的 a、b
 用三角形数组，steps 中给 shortening_m。
 
 合成例两垫片及界面串联刚度为 10/3 MN/m，各支承及紧固件刚度为 10 MN/m。
 缩短 5.5 µm 时两端合计靠近 3 µm，张力 25 N 由各端支承的 15 N 和接触的
 10 N 平衡。两端各外拉 5 N 后张力升至 27.7273 N。末步松开。
+
+### Thermally active ties · 紧固件热耦合
+
+```python
+from os_physics import examples
+from os_physics.project import run
+
+case = examples.load("analysis/tie_preload")
+case["ties"][0].update(alpha_per_K=1e-5, conductance_W_K=.02)
+row = run(case, "import_contact")["result"]["history"][0]
+print(row["structure"]["ties"][0], row["balance_W"])
+```
+
+With thermal enabled, each tie may have a constant axial expansion
+coefficient and a nonnegative conductance, each default zero. Use area
+mean temperatures TA, TB of the two bearing faces. The massless tie
+conducts G(TA−TB) from A to B even when slack. Assume a linear temperature
+profile. Subtract α L ((TA+TB)/2−reference_K) from imposed shortening at
+each coupling iteration, using initial centroid distance L. Report
+expansion_m at the mechanical iterate and bearings_K and heat_a_to_b_W
+at the thermal solution. Inspect mismatch_K for their temperature tolerance.
+In this synthetic case, 320 and 290 K give 0.6 W and 1 µm expansion on
+20 mm, reducing the first-stage tension from 25 to 20.4545 N.
+
+启用 thermal 后各紧固件可选常数轴向膨胀系数与非负热导，均默认零。端温 TA、
+TB 取各面面积平均，紧固件无热容，松弛时仍按 G(TA−TB) 从 A 向 B 导热。
+假定轴向温度线性，每轮耦合用初始形心距 L 按上式从缩短量中扣除热膨胀。
+expansion_m 对应力学迭代，bearings_K 与 heat_a_to_b_W 对应热解，温差容限
+见 mismatch_K。合成例端面 320 K 与 290 K，传热 0.6 W，20 mm 上热伸长
+1 µm，首步张力从 25 N 降到 20.4545 N。
