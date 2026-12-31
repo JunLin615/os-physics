@@ -4758,3 +4758,37 @@ limits see [coolant](docs/flow123.md), [stage](docs/dyn123.md) and
 
 两项输入随包安装，可供工作流、参数比较和单项复算。罐网分析保留全历史，
 长序列用模块逐行输出。接触切步与改形片长沿用 partition_history 入口。
+
+### Relative stops and incident fields / 相对运动遮罩和入射场
+
+~~~sh
+python benchmarks/relay_mask.py > masked.json
+python -m os_physics.thermal_relay masked.json > hot.json
+python -m os_physics.relay_field masked.json wave --revision demo --block-rows 1
+python -c 'from os_physics import field_store as f; print(f.array("wave","normal_W")[0])'
+~~~
+
+Use the same optional engines as for the moving pupil. With follow_pose,
+add masks to a sheet. Supply each mask's triangles_m in cold mechanical
+world coordinates. Omit owner for a fixed mask or name another sheet's
+picked instance for rigid motion. Every sweep maps these triangles into
+the receiving sheet using both **previous** fitted poses, including after
+a restart. Inspect mask_in_material_m and coverage. These are geometric,
+opaque stops in the existing clearance range. They act on both directions
+as the same projected aperture, with no heating of the stop, elastic
+distortion of the mask or propagation from the edge.
+
+relay_field.write streams the coherent sources to a prescribed receiver
+(target grid), before any thermal updates or clipping. The CLI uses the
+first cold grid. Read field_store.blocks by row range. Ex,Ey (V/m) and
+Hx,Hy (A/m) have trailing real and imaginary components. normal_W is signed
+per pixel. receiver.json preserves the target frame and pitch in nm,
+wavelength and drive digest. Use fresh paths. Only the receiver is tiled.
+The source and the separate coupled thermal solve still use full arrays.
+
+合成固定挡片遮住首片左列，右列最终覆盖约 0.999561。双向回热 11 轮
+收敛，吸收 1.828306 和 0.089439 mW。遮罩三角形以冷态机械世界米制
+坐标输入，可给 owner 绑定另一片的实例名。采用上轮双方刚体位姿，
+不含遮罩弹性变形、回热及边缘衍射。两向共用投影。另用独立入口按行
+输出首片冷态遮挡前的相干入射场，法向功率共 185.611062 mW。每次一行
+和两行结果相同。此处限制接收端单块行数，光源和双向求解仍需完整数组。

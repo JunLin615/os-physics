@@ -24,7 +24,7 @@ def _deposit(observation, mesh, hits, watts):
 
 def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
             origin_m, u, v, ray_clearance_m, absorptance, finite=False, thermal_rounds=0,
-            opaque_instances=(), coherent_cells=False, retain_modes=False, shared=None, visit=0):
+            opaque_instances=(), blockers_m=(), coherent_cells=False, retain_modes=False, shared=None, visit=0):
     from os_render.scene import compile_scene
     from os_render.spatial import prepare, query
 
@@ -66,7 +66,7 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
     if finite:
         from . import pupil_heat
         faces = np.asarray(obs["nodes"])[obs["triangles"]]
-        blockers = []
+        blockers = list(blockers_m)
         for name in opaque_instances:
             item, = [obj for obj in packet["instances"] if obj["id"]==name]
             blockers.extend(np.asarray(item["vertices_mm"])[item["triangles"]]/1000)
@@ -92,7 +92,7 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
         power = np.bincount([i for i,_ in skin],children,minlength=len(faces))
         model["thermal_split"] = grid_mesh,parents
     else:
-        if thermal_rounds or opaque_instances:
+        if thermal_rounds or opaque_instances or len(blockers_m):
             raise ValueError("finite cells required for bisection or obstruction")
         loads,power = _deposit(obs,mesh,hits,absorbed)
     applied = loads

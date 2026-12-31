@@ -73,6 +73,28 @@ def _digest(data):
     return hashlib.sha256(json.dumps(data,sort_keys=True,allow_nan=False).encode()).hexdigest()
 
 
+def mask_triangles(masks, receiver, poses):
+    """Map rigid masks from cold world metres into the receiving material chart."""
+    def pose(name):
+        if name is None:
+            return np.eye(3), np.zeros(3)
+        if name not in poses:
+            raise ValueError(f"unknown sheet {name}")
+        row = poses[name]
+        return np.asarray(row["rotation"]), np.asarray(row["translation_m"])
+
+    r, t = pose(receiver)
+    result = []
+    for mask in masks:
+        xyz = np.asarray(mask["triangles_m"], float)
+        if (set(mask)-{"triangles_m", "owner"} or xyz.ndim != 3 or xyz.shape[1:] != (3,3)
+                or not len(xyz) or not np.isfinite(xyz).all()):
+            raise ValueError("give finite world mask triangles in metres and optional sheet owner")
+        a, b = pose(mask.get("owner"))
+        result.extend(((xyz @ a.T + (b-t)) @ r).tolist())
+    return result
+
+
 def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, tolerance_W,
           checkpoint=None, normal_flux=False, tile_rows=None, tile_budget=None, follow_pose=False, history_limit=None):
     """Simultaneous fixed point on both incoming tangential fields in V/m."""
@@ -103,11 +125,18 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
     history = []
     incoming = None
     screens = []
+    moving_masks = any(s.get("masks") for s in sheets)
+    if moving_masks and not follow_pose:
+        raise ValueError("relative masks require follow_pose")
+    poses = {s["station"]["pick"]["instance"]: dict(rotation=np.eye(3).tolist(),
+             translation_m=[0.]*3) for s in sheets}
     completed = 0
     if checkpoint is not None:
         state = checkpoint["state"]
         if state["job"]!=key or _digest(state)!=checkpoint["digest"]:
             raise ValueError("relay inputs or restart changed")
+        if moving_masks:
+            poses = state["poses"]
         cache = {k:list(v) for k,v in state.get("tiles",{}).items()}
         history = list(state["history"])
         screens = list(state.get("screens",[]))
@@ -119,6 +148,8 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
     def pause():
         state = dict(job=key,tiles=cache,history=history,screens=screens,completed=completed,
                      incoming=None if incoming is None else [_pairs(x) for x in incoming])
+        if moving_masks:
+            state["poses"] = poses
         return dict(source=source,converged=False,history=history,partial_sweep=True,
                     checkpoint=dict(state=state,digest=_digest(state)))
 
@@ -153,9 +184,15 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
         next_fields = [np.zeros_like(x) for x in incoming]
         targets = []
         results = []
+        updated = {}
         losses = []
         for i,(spec,grid,(front,back)) in enumerate(zip(sheets,grids,incoming)):
             station = spec["station"]
+            name = station["pick"]["instance"]
+            if spec.get("masks"):
+                if "blockers_m" in station:
+                    raise ValueError("use masks or material blockers_m")
+                station = dict(station, blockers_m=mask_triangles(spec["masks"], name, poses))
             a,r = station["absorptance"],spec["reflectance"]
             if (not 0<=a<=1 or not 0<=r<=1-a or not station.get("coherent_cells")
                     or station.get("retain_modes")):
@@ -194,6 +231,9 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
             if follow_pose:
                 selection = hot["solution"]["selection"]
                 pose = selection["observation"]["history"][selection["index"]]
+                updated[name] = {k:pose[k] for k in ("rotation", "translation_m")}
+                if spec.get("masks"):
+                    results[i]["mask_in_material_m"] = station["blockers_m"]
                 fitted = pupil_pose.solve(frame=grid["frame"],rotation=pose["rotation"],
                     translation_m=pose["translation_m"], **{k:station[k] for k in ("origin_m","u","v")})
                 results[i]["registration"] = fitted
@@ -226,6 +266,7 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
         if history_limit:
             history = history[-history_limit:]
         cache = {k:cache[k] for k in drive_keys}
+        poses = updated
         incoming = next_fields
         converged = change<=tolerance_V_m and heat is not None and heat<=tolerance_W
         if converged:
@@ -253,6 +294,8 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
             state["completed"] = completed
         if tile_rows:
             state["tiles"] = cache
+        if moving_masks:
+            state["poses"] = poses
         report["checkpoint"] = dict(state=state,digest=_digest(state))
     return report
 
