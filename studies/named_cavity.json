@@ -119,6 +119,7 @@
       ],
       "source": "Synthetic black shell enclosing a gray heater",
       "power": 9,
+      "group_exchange": true,
       "geometry": "deformed"
     }
   ],

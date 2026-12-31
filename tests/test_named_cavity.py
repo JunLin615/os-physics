@@ -1,8 +1,11 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 import numpy as np
 
-from os_physics import examples, import_contact
+from os_physics import examples, field_store, import_contact
+from os_physics.thermal import SIGMA
 
 
 class NamedCavity(TestCase):
@@ -60,3 +63,39 @@ class NamedCavity(TestCase):
         frozen = import_contact.solve(**job)
         self.assertGreater(frozen["cavities"][0]["outward_W"][1][1], -.5)
         self.assertNotIn("deformed_cavities", frozen["result"]["history"][1])
+
+    def test_refined_black_enclosure(self):
+        job = examples.load("analysis/named_cavity")
+        job["bodies"]["heater"]["fixed_K"] = dict(mount=340, skin=340)
+        job["bodies"]["shell"]["fixed_K"] = dict(left=300, right=300, sides=300)
+        job["cavities"][0].update(geometry="reference", subdivisions=2, power=7)
+        wall = import_contact.solve(**job)["cavities"][0]
+        expected = .6*SIGMA*.05**2*(340**4-300**4)
+        for matrix, outward in zip(wall["net_to_W"], wall["outward_W"], strict=True):
+            net = np.asarray(matrix)
+            np.testing.assert_allclose(net, -net.T)
+            np.testing.assert_allclose(net.sum(axis=1), outward, atol=1e-12)
+            self.assertAlmostEqual(net[3, :3].sum(), expected)
+            self.assertAlmostEqual(net[4, :3].sum(), 5*expected)
+
+    def test_reflected_path_and_stream(self):
+        job = examples.load("analysis/named_cavity")
+        job["cavities"][0]["group_emissivity"][:3] = [.4]*3
+        # The heater mount faces away from the right wall. Gray shell
+        # reflections give a nonzero transfer even without a direct path.
+        opts = dict(analysis="import_contact", revision="trial", source="synthetic")
+        with TemporaryDirectory() as directory:
+            path = Path(directory)/"run"
+            field_store.stream(path, job, stop=1, **opts)
+            first = field_store.audit(path)
+            field_store.stream(path, job, resume=True, **opts)
+            field_store.stream(path, job, replay_from=1, **opts)
+            last = field_store.audit(path, start=1)
+            all_steps = field_store.audit(path)
+        def net(audit):
+            return np.asarray(audit["cavity_pairs_J"]["0"])
+        self.assertGreater(net(last)[3, 1], 0.)
+        np.testing.assert_allclose(net(first)+net(last), net(all_steps))
+        np.testing.assert_allclose(net(all_steps).sum(axis=1),
+                                   np.add.reduceat(all_steps["cavity_out_J"][0], [0, 2, 4, 12, 14]))
+        self.assertAlmostEqual(all_steps["imbalance_J"], 0.)

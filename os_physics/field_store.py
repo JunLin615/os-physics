@@ -244,6 +244,8 @@ def audit(directory, *, start=0, stop=None):
     rigid = np.array([p.get("other") is None for p in patches])
     contact = np.zeros(len(patches))
     cavity = [np.zeros(len(c["faces"])) for c in thermal.get("cavities", [])]
+    pairs = {str(i): np.zeros((len(c["group_sizes"]),)*2)
+             for i, c in enumerate(thermal.get("cavities", [])) if "group_sizes" in c}
     links = {key: np.zeros(len(case.get(key, []))) for key in ("ties", "joints")}
 
     def row(i):
@@ -264,6 +266,8 @@ def audit(directory, *, start=0, stop=None):
         contact += dt*np.bincount(index, weights=step["heat_out_W"], minlength=len(patches))
         for wall, watts in zip(cavity, step.get("cavity_out_W", []), strict=True):
             wall += dt*np.asarray(watts)
+        for key, matrix in pairs.items():
+            matrix += dt*np.asarray(step["cavity_pairs_W"][key])
         stored += step["stored_J"]
         for key, values in links.items():
             for j, link in enumerate(step["structure"].get(key, [])):
@@ -292,6 +296,7 @@ def audit(directory, *, start=0, stop=None):
                 tie_storage_J=tie_change, tie_a_to_b_J=links["ties"].tolist(),
                 joint_a_to_b_J=links["joints"].tolist(),
                 **(dict(cavity_out_J=[v.tolist() for v in cavity]) if cavity else {}),
+                **(dict(cavity_pairs_J={k: v.tolist() for k, v in pairs.items()}) if pairs else {}),
                 summed_storage_J=stored, imbalance_J=source+deposited-rejected-change)
 
 

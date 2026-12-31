@@ -4650,3 +4650,42 @@ deformed_cavities/0 提供第零个腔的角系数、面积与采样诊断，细
 收敛。每步每个运动腔存储稠密交换数据。导热与材料接触配对仍按参考
 网格。安装例第二步加热块向右移动 15 mm，右壁净吸热约从 0.450 增至
 0.619 W（每三角形 512 条射线）。设为 reference 则冻结辐射几何。
+
+### Where each group's heat goes / 面组间净传热
+
+Enable `group_exchange: true` in a named cavity. The installed heater
+example returns `cavities/0/net_to_W` by stage, sending group, receiving
+group. Positive means heat leaves the row group. These are net exchanges
+after all diffuse gray reflections. Each row sum gives the group's outward
+power. A reflected path can connect surfaces without a direct sight line.
+The matrix is antisymmetric, so count each unordered pair once.
+The first cavity's heater skin transfers about 2.757 J to the right wall
+over 5 s. This is an internal transfer.
+
+命名腔设置 group_exchange 为 true 后，cavities/0/net_to_W 按阶段、
+发送组、接收组排列，正值表示从行组流出。该反对称矩阵计入漫灰壁
+多次反射，即使两面不能直视也可交换。行和即该组净放热功率，每对
+只计一次。安装例 5 s 内加热块 skin 向右壁净传热约 2.757 J，属内部交换。
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from os_physics import examples, field_store
+job = examples.load("analysis/named_cavity")
+opts = dict(analysis="import_contact", source="synthetic", revision="trial")
+with TemporaryDirectory() as root:
+    run = Path(root)/"heater"
+    field_store.stream(run, job, stop=1, **opts)
+    field_store.stream(run, job, resume=True, **opts)
+    print(field_store.audit(run)["cavity_pairs_J"]["0"][4][1])
+```
+
+Direct surface_contact inputs can instead use `group_sizes` per cavity,
+counts partitioning the ordered original triangles before subdivision.
+Read `cavity_pairs_W` on history rows and pulse heat records, keyed by the
+zero-based cavity index as a string. Stream audits integrate the same
+matrix over the chosen interval.
+
+直接使用 surface_contact 时每腔可给 group_sizes，顺序列出各组细分前
+三角形数量。历史行和脉冲热记录的 cavity_pairs_W 用从零起的腔编号
+字符串作键，流式核算可在指定区间积分。
