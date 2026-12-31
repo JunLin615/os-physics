@@ -5136,3 +5136,56 @@ reading can agree on each grid while the force changes between grids.
 最小化所有这些差的最大绝对值。以第一组为基准，未做所有两两对比。
 夹持面外法向为 −x，因此加权 x 反力为功读数乘加权面积后取负。
 各自应力与功相符仍可能出现网格间反力变化。未推断点应力峰值。
+
+### Axial preload and elastic mounts · 轴向预紧与弹性支承
+
+```sh
+os-physics --run-example analysis/tie_preload --fields reactions,result/history/0/structure/ties,result/history/1/resultants
+os-physics --example analysis/tie_preload > tie.json
+os-physics --analysis import_contact tie.json --fields result/history/2/structure/ties
+```
+
+In import_contact each body may provide `foundations` keyed by surface
+group with [solid spring parameters](solid.md#elastic-foundations--分布弹性支承)
+excluding faces and travel_m. Use empty fixed_axes if springs alone
+restrain every rigid mode. Reactions list foundation forces and moments
+on each body separately from fixed DOFs. Every body needs restraint
+even with slack ties and open contacts.
+
+Optional top-level `ties` is a list of {a, b, stiffness_N_m}. Use two
+[body, surface] addresses with disjoint nodes. Each stage's shortening_m
+array sets absolute free-length reductions per tie in list order, all
+zero if omitted. Repeat tightening values during subsequent service
+loads. Use negative values for initial slack. The fixed axis n points
+from centroid A to B. Tension equals k max(0, shortening + n·(uB−uA)),
+with area mean displacements. The spring pulls A along n and B in the
+opposite direction, distributed by area. Use compact bearing patches
+because the tangent couples all bearing nodes. This approximates axial
+fastener compliance in a 3D contact solve. No bending, shank geometry,
+thread or torque relation, fastener thermal expansion or conduction.
+For direct surface_contact input, use top-level foundations with faces
+and ties with triangle arrays in a and b. Put shortening_m in steps.
+
+Synthetic test: the two pads and interface together have stiffness 10/3
+MN/m. Each mount and the tie have 10 MN/m. Shortening by 5.5 µm pulls
+the mounts together by 3 µm total. Tension is 25 N, balanced on each
+pad by 15 N from its mount and 10 N from contact. Pulling outward with
+5 N on each mount raises tension to 27.7273 N. The last step slackens
+the tie.
+
+import_contact 各体可用 foundations 按面组设置实体弹簧参数，省去 faces，
+不支持 travel_m。弹簧能消除全部刚体模态时 fixed_axes 可为空对象。即使接触
+全开且紧固件松弛，每个实体仍须约束充分。reactions 分列弹性支承和固定自由度
+的反力及力矩。
+
+顶层 ties 按序给出 a、b 两端 [实体名, 面组名] 和 stiffness_N_m，端点不可共用
+节点。各步 shortening_m 按序给出自由长度缩短量，省略归零，保持预紧须重复给定，
+负值表示留松量。方向 n 从 A 面形心指向 B 面形心，位移取面积平均，张力按上式
+计算，两端沿轴反向均布。切线矩阵耦合两端所有节点，宜选紧凑面组。三维接触中
+只近似紧固件轴向柔度，不计弯曲、杆身几何、螺纹、扭矩关系、紧固件热膨胀或
+导热。直接调用 surface_contact 时顶层 foundations 用 faces，ties 的 a、b
+用三角形数组，steps 中给 shortening_m。
+
+合成例两垫片及界面串联刚度为 10/3 MN/m，各支承及紧固件刚度为 10 MN/m。
+缩短 5.5 µm 时两端合计靠近 3 µm，张力 25 N 由各端支承的 15 N 和接触的
+10 N 平衡。两端各外拉 5 N 后张力升至 27.7273 N。末步松开。
