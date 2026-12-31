@@ -1,0 +1,45 @@
+import unittest
+
+import numpy as np
+
+from os_physics import examples, layer_contact
+
+
+def crossing():
+    job = examples.load("analysis/layer_contact")
+    job.update(holes=[], shape=[1,1], carry_friction=True, allow_detach=True,
+               footprints={"cap": dict(shape=[2,1])},
+               travel_m=[{"cap":[x,0]} for x in (-.08, .08)], travel_substeps=2)
+    job["stages"] = [{}, {}]
+    job["thermal"]["times_s"] = [0, 1, 5]
+    job["fixtures"] = [dict(face=[name, side], fixed_axes=[0,1,2])
+                       for name in ("cap","base","pad") for side in ("z+","z-")]
+    job["interfaces"][1]["preload_Pa"] = 1e5
+    return job
+
+
+class TravelPath(unittest.TestCase):
+    def test_between_open_ends(self):
+        job = crossing()
+        out = layer_contact.solve(**job)
+        rows = out["summary"]
+        np.testing.assert_allclose([r["time_s"] for r in rows], np.arange(1,5.1,.5))
+        np.testing.assert_allclose([r["overlap_m2"][1] for r in rows],
+                                   np.array([0,0,0,8,16,8,0,0,0])*1e-4, atol=1e-16)
+        work = rows[-1]["seats"][1]["cumulative_slip_work_J"]
+        self.assertAlmostEqual(work, 2*.0008*2e4*(.02-2e4/1e11))
+        for stage in out["stages"]:
+            for field in stage["material_work_J"].values():
+                self.assertAlmostEqual(sum(field), stage["summary"][0]["seats"][1]["cumulative_slip_work_J"])
+            self.assertAlmostEqual(stage["result"]["history"][0]["imbalance_J"], 0.)
+        last = out["stages"][-1]
+        self.assertAlmostEqual(sum(last["result"]["history"][0]["friction_nodal_W"]), 0.)
+        self.assertAlmostEqual(sum(sum(s["result"]["history"][0]["friction_nodal_W"])*.5
+                                   for s in out["stages"][1:]), work)
+
+    def test_ramp(self):
+        job = crossing()
+        job["stages"][1]["moves"] = [dict(face=["cap","z+"], translation_m=[0,0,1e-6])]
+        out = layer_contact.solve(**job)
+        self.assertEqual(out["summary"][4]["input_stage"], 1)
+        self.assertEqual(out["stages"][4]["case"]["steps"][0]["prescribed_m"][2][1], 5e-7)

@@ -1230,3 +1230,37 @@ loads balance force and moment on each new geometry.
 重求平衡。新增或原开离位置按前次位移在新配对上松弛。初始未给历史时只定位，
 勿将行程重复计入弹性位移。逐步压缩避免递归细分，需查采样覆盖和步长。
 当前配对两侧力与力矩平衡，跨网格不保证局部牵引矩守恒。
+
+### Cross a seat between saves / 步内穿越接座
+
+```python
+from os_physics import examples, layer_contact
+j = examples.load("analysis/layer_contact")
+j.update(holes=[], shape=[1,1], carry_friction=True, allow_detach=True,
+         footprints={"cap": dict(shape=[2,1])}, stages=[{}, {}],
+         travel_m=[{"cap":[x,0]} for x in (-.08,.08)], travel_substeps=2)
+j["thermal"]["times_s"] = [0,1,5]
+j["fixtures"] = [dict(face=[n,z], fixed_axes=[0,1,2])
+                 for n in ("cap","base","pad") for z in ("z+","z-")]
+j["interfaces"][1]["preload_Pa"] = 1e5
+r = layer_contact.solve(**j)
+print(sum(r["stages"][-1]["material_work_J"]["upper"]))
+```
+
+After initial seating, travel_substeps (integer ≥2) divides each interval
+between changes of relative edge order, including hole edges. Travel and
+prescribed displacements interpolate linearly. Loads, heating and coolant
+settings hold the destination values. Each returned stage advances storage
+and friction. Inspect input_stage (zero based) and stage_fraction. With
+carry_friction, material_work_J gives two copies of accumulated new work
+on the global node numbering, scattered by the upper and lower traces.
+Exclude chart seed work. Do not add the copies. Thermal shares apply separately.
+
+合成例两端均无交叠，2 至 4 秒间穿越。初次定位后按外缘和孔边相遇时刻分段，
+段内再等分，行程和规定位移线性变化，力、加热及流体输入取目标步值。
+每个子步都推进储热和摩擦。上下材料面各按形函数独立累计新增功，使用全局节点号，
+不含导入旧功，两份勿相加。两次各 800 mm² 在 20 kPa 下滑动 20 mm，
+各扣除 0.2 µm 弹性伸长，合计 0.6399936 J。仅为离散步核对。
+新覆盖点先松弛，脱开步不补算，需加密检查，不定位受力开闭的精确时刻。
+New coverage starts relaxed and departing points drop out. Refine for
+work and thermal histories. Force-driven events remain sampled.

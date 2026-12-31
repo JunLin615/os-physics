@@ -147,10 +147,65 @@ def _carry(case, names, travel, previous, charts):
     case["contact_state"] = dict(ordered=True, frame=mesh["frame"], sample_m=points.tolist(),
                                  patch_index=labels.tolist(), normal=normals.tolist(),
                                  anchor_m=anchors.tolist(), cumulative_J=work)
-    return report
+    return report, jump
 
 
-def solve(*, travel_m=None, allow_detach=False, carry_friction=False, initial_charts=None, **job):
+def _path(job, names, travels, times, subdivisions):
+    """Split relative affine motion at all changes of rectangle edge order."""
+    if subdivisions is not None and (type(subdivisions) is not int or subdivisions < 2):
+        raise ValueError("travel_substeps must be an integer >= 2")
+    edges = {}
+    for name in (names if subdivisions else []):
+        spec = dict(size_m=job["size_m"], origin_m=[0., 0.], holes=job.get("holes") or [])
+        spec.update((job.get("footprints") or {}).get(name, {}))
+        edges[name] = np.array([p for _, lo, hi in _rectangles(spec) for p in (lo, hi)])
+    for i, travel in enumerate(travels):
+        if not isinstance(travel, dict) or set(travel)-set(names):
+            raise ValueError("key travel_m by layer name")
+        end = np.array([travel.get(n, [0., 0.]) for n in names], float)
+        if end.shape != (len(names), 2) or not np.isfinite(end).all():
+            raise ValueError("give finite xy travel_m")
+        cuts = [0., 1.]
+        splits = 1
+        if i and subdivisions:
+            splits = subdivisions
+            for k, (a, b) in enumerate(zip(names, names[1:])):
+                gap = (edges[a][:, None]+start[k])-(edges[b]+start[k+1])
+                speed = (end[k+1]-start[k+1])-(end[k]-start[k])
+                for axis in np.flatnonzero(speed):
+                    roots = gap[..., axis]/speed[axis]
+                    cuts.extend(roots[(roots > 0) & (roots < 1)].tolist())
+        # Merge coincident geometric events before generating thermal clocks.
+        last = 0.
+        for stop in sorted(cuts):
+            if stop != 1. and (stop-last < 1e-13 or 1.-stop < 1e-13):
+                continue
+            for f in np.linspace(last, stop, splits+1)[1:]:
+                pose = travel
+                if f < 1:
+                    # Interpolate from the nearer end to reduce cancellation at exit.
+                    xy = start+f*(end-start) if f <= .5 else end+(1-f)*(start-end)
+                    pose = dict(zip(names, xy.tolist()))
+                t = None if times is None else (times[i+1] if f == 1 else
+                                               times[i]+f*(times[i+1]-times[i]))
+                yield i, float(f), pose, t
+            last = stop
+        start = end
+
+
+def _local_work(step, jump, previous):
+    # Scatter each sample's work once to each material surface. No heat split here.
+    work = np.asarray(step["result"]["history"][0]["slip_work_J"])
+    fields = {}
+    for name, sign in (("upper", 1), ("lower", -1)):
+        values = (sign*jump).maximum(0).T @ work
+        if previous:
+            values += previous["material_work_J"][name]
+        fields[name] = values.tolist()
+    step["material_work_J"] = fields
+
+
+def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_friction=False, initial_charts=None, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
     if type(carry_friction) is not bool or (carry_friction and travel_m is None):
         raise ValueError("carry_friction requires travel_m and a boolean")
@@ -158,6 +213,8 @@ def solve(*, travel_m=None, allow_detach=False, carry_friction=False, initial_ch
         raise ValueError("provide one initial chart or null per seat with carry_friction")
     if type(allow_detach) is not bool or (allow_detach and travel_m is None):
         raise ValueError("allow_detach requires travel_m and a boolean")
+    if travel_substeps is not None and travel_m is None:
+        raise ValueError("travel_substeps requires travel_m")
     if travel_m is None:
         return _solve(build(**job))
     if not carry_friction and (job.get("friction_heat_to_faces") is not None
@@ -171,7 +228,9 @@ def solve(*, travel_m=None, allow_detach=False, carry_friction=False, initial_ch
     base = job.get("footprints") or {}
     names = [layer["name"] for layer in job["layers"]]
     results = []
-    for i, travel in enumerate(travel_m):
+    previous_time = 0.
+    previous_moves = {}
+    for i, fraction, travel, time in _path(job, names, travel_m, times, travel_substeps):
         if not isinstance(travel, dict) or (set(base) | set(travel))-set(names):
             raise ValueError("key footprints and travel_m by layer name")
         footprints = {}
@@ -184,6 +243,15 @@ def solve(*, travel_m=None, allow_detach=False, carry_friction=False, initial_ch
             spec["origin_m"] = (shift+spec.get("origin_m", [0., 0.])).tolist()
             footprints[name] = spec
         case = build(**dict(job, footprints=footprints, stages=[job["stages"][i]]))
+        if travel_substeps:
+            step = case["steps"][0]
+            target = dict(step["prescribed_m"])
+            if fraction < 1:
+                step["prescribed_m"] = [[d, (1-fraction)*previous_moves.get(d, 0.)+
+                                         fraction*target.get(d, 0.)]
+                                        for d in sorted(previous_moves.keys() | target.keys())]
+            else:
+                previous_moves = target
         for patch, a, b in zip(case["patches"], names, names[1:]):
             if patch.get("overlap_m2") is None:
                 patch["overlap_m2"] = _common(footprints[a], footprints[b], allow_detach)
@@ -193,17 +261,21 @@ def solve(*, travel_m=None, allow_detach=False, carry_friction=False, initial_ch
                 previous = results[-1]["summary"][0]["coolant_streams"] if i else None
                 case["thermal"]["coolant_streams"] = interval_streams(
                     case["thermal"]["coolant_streams"], count, i, previous)
-            case["thermal"]["times_s"] = [0., times[i+1]-times[i]]
+            case["thermal"]["times_s"] = [0., time-previous_time]
+            previous_time = time
             if i:
                 case["thermal"]["initial_K"] = results[-1]["result"]["history"][0]["temperature_K"]
         if carry_friction:
-            carry = _carry(case, names, travel, results[-1] if i else None,
+            carry, jump = _carry(case, names, travel, results[-1] if i else None,
                            initial_charts or [None]*len(case["patches"]))
         step = _solve(case)
         if carry_friction:
+            _local_work(step, jump, results[-1] if i else None)
             step["summary"][0]["friction_history"] = carry
+        if travel_substeps:
+            step["summary"][0].update(input_stage=i, stage_fraction=fraction)
         if times is not None:
-            step["summary"][0]["time_s"] = times[i+1]
+            step["summary"][0]["time_s"] = time
         step["summary"][0].update(travel_m=travel, overlap_m2=[
             step["result"]["overlap"][str(j)]["area_m2"] for j in range(len(case["patches"]))])
         results.append(step)
