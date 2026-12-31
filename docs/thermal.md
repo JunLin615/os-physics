@@ -2482,13 +2482,30 @@ Use a fresh directory and the grid frame. Each committed directory holds
 one temperature vector, starting at zero time. Read row.json for time_s,
 and after the initial step, interval energy including optional paths and
 any cooling face temperatures. The original case stays in case.json.
-Interrupted runs leave a readable prefix. No restart or grid_probes.
+Interrupted runs leave a readable prefix. No grid_probes.
 The Python result omits history_K, interval paths, face and grid-contact
 histories. Inputs, clock, interval summaries, solver operators and current
 step still occupy memory. This journal is separate from frontier_store.
 
 目录须新建，坐标系与网格一致。初态起逐步提交温度向量，含开关插入的时刻。
 每步 row.json 记录秒钟，初态之后另有分段能量、可选路径账和冷却面温度。
-中断保留已写步，暂不续算，不支持 grid_probes。返回值省去节点温度历史、
+中断保留已写步，不支持 grid_probes。返回值省去节点温度历史、
 分段路径、冷却面与网格接触历史。输入、时间轴、分段摘要、求解算子及当前步
 仍占内存。此目录与批算数据库独立。
+
+Use --budget 2 for two new intervals, then repeat the command with
+--resume and the same case, frame, source and revision. In Python use
+budget=2 and resume=True. Count actual intervals including inserted
+switches. Zero writes only the initial state on a fresh run. Resume checks
+prefix files and restores the last temperature, cumulative scalar ledgers
+and original clock indices. Keep the software environment unchanged and
+use a single writer. Check complete and advanced. A paused run or an
+already complete journal returns a compact summary without final rates.
+Factorizations count this invocation. Peak residual is null when earlier
+steps lack residual records.
+
+首次加 --budget 2，原命令去掉预算加 --resume 即可续算。按含开关的实际
+区间计数，零预算只提交初态。单写者，保持输入、来源、坐标系、版本和运行
+环境一致。核验已提交文件后，从末温及原始时钟下标继续，保留分段能量摘要。
+complete 表示完成，advanced 为新增区间数。暂停或已完成再调用仅返回摘要，
+无终点瞬时通量。分解次数仅计本次，旧步缺残差记录时峰残差为空。
