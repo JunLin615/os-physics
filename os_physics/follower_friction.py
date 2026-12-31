@@ -93,6 +93,9 @@ def apply(skins, search, samples, state, dt):
         if ("material" in right and old and old["target"]==b and
                 right["material"][old["face"]] != right["material"][s["target_face"]]):
             old = None
+        if "table" in law:
+            from ._partition_friction import local
+            law = local(s,skins,law)
         memory, force, energy = _return(s, right, law, old, end)
         anchors.append([key, memory])
         s["force_N"] = (s["force_N"] + force).tolist()

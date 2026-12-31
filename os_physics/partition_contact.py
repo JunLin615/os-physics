@@ -103,7 +103,7 @@ def _patches(mesh, skins, lookup, cells, x):
 def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, duration, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
-         load_changes=None, supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
+         friction_tables=None, load_changes=None, supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
          max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     actual = registration(mesh, fixed=fixed, skins=skins, loads_N=loads_N,
                           cell_power_W=cell_power_W,identities=identities,history_axes=history_axes,load_changes=load_changes)
@@ -148,6 +148,9 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         count = len(schedule)
         dt = schedule[0][1]
     search = follower_contact._search(skins, pairs, allow_friction=True)
+    if friction_tables is not None:
+        from . import _partition_friction
+        _partition_friction.install(search,friction_tables)
     names = mesh["cell_regions"]
     cells = np.asarray(mesh["tetrahedra"])
     def assemble(dt,loads_N):
@@ -307,6 +310,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             if err <= tolerance_N and flux <= tolerance_W:
                 break
             J, G = follower_solid._tangents(contact["samples"],parts,surfaces,search,len(C))
+            if friction_tables:
+                G -= _partition_friction.tangent(contact["samples"],surfaces,search,dt,len(C))
             dT = _sparse.factor(A+G, "thermal correction")(-Q)
             dU = follower_solid._correction(K+P.T @ J @ P,H @ dT-R,free)
             T += relaxation*dT
@@ -359,7 +364,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                 if "slip_work_J" not in sample:
                     continue
                 a,b = sample["source"],sample["target"]
-                share = search[a][b]["friction"]["heat_to_source"]
+                share = sample.get("heat_to_source",search[a][b]["friction"]["heat_to_source"])
                 row = ledger.setdefault(a,{}).setdefault(b,
                     dict(slip_J=0.,source_J=0.,target_J=0.,wear_m3=0.))
                 value = sample["slip_work_J"]
