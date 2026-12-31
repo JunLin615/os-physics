@@ -2503,3 +2503,33 @@ Memory includes all summaries and one active model with its segment.
 全组预检，时间软限在段间检查。跨案峰值仅取完成全计划者，部分存档即使
 回放通过也不入选。Python 用 previous 传上次完整返回值，沿用可信前缀和
 轮转位置，保持顺序与文件不变。内存含所有摘要和当前求解模型及分段。
+
+### From sliding to a fixed beam / 滑移、卸载与固定光束
+
+```sh
+os-physics --run-example analysis/follower_slip --fields history/1/contact/slip_work_J,restart/cumulative_slip_J
+os-physics --run-example workflow/slip_readout --fields steps/release/fields/steps/0/before_J,steps/detector/fields/exposures/0
+os-physics --run-example analysis/chamber_loop --fields steps/1/cooling/sealed/tanks/cold/gas_Pa
+os-physics --run-example analysis/etalon --fields reflected_W,transmitted_W,absorbed_W,imbalance_W
+```
+
+Export the workflow to edit [contact](docs/follower_solid.md) and
+[release](docs/hot_modes.md). The synthetic shoe expands at 20 ppm/K.
+After seating and sliding, remove the other solids at rest. Pass
+release.observations with face and datum pairs on the released mesh.
+Reference coordinates include the final rigid placement. Elastic initial
+motion rotates into assembly axes once. Scalar restraints must remain
+axis aligned as subspaces. Fully fixed nodes accept any final placement.
+Use release.sparse_modes=0 for sparse dynamics without spectra. The two
+opposing side faces act as ideal sampling planes 10 mm apart. No refraction.
+The 20 µs fixed-beam gate reads (1.4722,31.0034) µrad including a shape
+contribution of (0.3448,11.6150) µrad. Use segment_store on the exported
+pulse with faces near and far. The separate [two-tank](docs/return_tanks.md)
+and [multiple reflection](docs/lens_cavity.md) analyses use synthetic inputs.
+
+导出流程可改热膨胀、摩擦和载荷。合成滑块滑功约 13.764 微焦，滑块分热
+30%，卸载初能约 5.557 微焦。末态放置计入参考坐标，弹性初位移转到装配轴。
+整点固定可任意转动，部分固定旋转后须仍能用坐标分量表示。指定卸载体上的
+具名观察面与基准面，稀疏动力可跳过频谱。相距 10 毫米的两侧面为理想
+采样面，不计折射。可用 near、far 在存档上重做曝光。仅端点插值，
+需核网格和步长。另两例分别为双箱反流与多层相干反射，未用实测数据。

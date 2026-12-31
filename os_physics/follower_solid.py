@@ -263,7 +263,8 @@ def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None, releas
     return result
 
 
-def _release(parts, bodies, row, step, frame, *, body, rho_kg_m3, viscous_s, segments):
+def _release(parts, bodies, row, step, frame, *, body, rho_kg_m3, viscous_s, segments,
+             observations=None, sparse_modes=None):
     """Remove other bodies and loads instantaneously, retaining elastic restraints."""
     p, spec = parts[body], bodies[body]
     current = row["bodies"][body]
@@ -275,13 +276,28 @@ def _release(parts, bodies, row, step, frame, *, body, rho_kg_m3, viscous_s, seg
     material.update(rho_kg_m3=rho_kg_m3, viscous_s=viscous_s,
                     conductivity_W_mK=spec["conductivity_W_mK"], capacity_J_m3K=spec["capacity_J_m3K"])
     # Move only the stress-free reference. Elastic displacement is initial data.
-    if not np.array_equal(p["R"], np.eye(3)):
-        raise ValueError("release requires identity final rotation")
     shift = (step.get("loads") or {}).get(body,{}).get("translation_m",[0.,0.,0.])
-    nodes = p["x"] + shift
-    fixed = np.setdiff1d(np.arange(nodes.size),p["free"]-3*p["start"])
+    R = p["R"]
+    nodes = p["x"] @ R.T + shift
+    elastic = np.asarray(current["displacement_m"]) @ R.T
+    # A rotated restraint can only pass to scalar fixed DOFs if its
+    # constrained subspace still coincides with a set of assembly axes.
+    free = np.zeros(nodes.size,dtype=bool)
+    free[p["free"]-3*p["start"]] = True
+    constrained = (~free).reshape(-1,3)
+    mask = constrained @ (R*R).T
+    selected = mask>.5
+    if np.any(np.abs((selected[:,:,None].astype(int)-constrained[:,None,:])*R)>1e-12):
+        raise ValueError("oblique release restraints require a directional support")
+    fixed = np.flatnonzero(selected)
+    options = {}
+    if sparse_modes is not None:
+        options["sparse_modes"] = sparse_modes
+    if observations is not None:
+        surfaces = [[[body,label],faces] for label,faces in p["data"]["faces"].items()]
+        options["readout"] = dict(surfaces=surfaces,observations=observations)
     structure = dict(frame=frame,nodes_m=nodes.tolist(),tetrahedra=p["cells"].tolist(),
                      fixed=fixed.tolist(),materials=[material],material_ids=[0]*len(p["cells"]))
-    return dict(structure=structure,initial=dict(relative_m=current["displacement_m"]),
+    return dict(structure=structure,initial=dict(relative_m=elastic.tolist()),
                 thermal=dict(initial_K=current["temperature_K"],reference_K=spec["reference_K"]),
-                segments=segments)
+                segments=segments,**options)
