@@ -30,10 +30,12 @@ def _mesh(folder, nodes, cells):
 
 
 def transfer(source, target, directory, *, field, location, provenance, revision,
-             nodes="x", cells="t", block_rows=4096, coverage_rtol=1e-8, nodal_steps=None):
+             nodes="x", cells="t", block_rows=4096, coverage_rtol=1e-8, nodal_steps=None, nonnegative=False):
     """Map P0 or P1 values onto stored cells and optionally P1 nodes with a two-level spatial index."""
     if nodal_steps is not None and (type(nodal_steps) is not int or nodal_steps < 0):
         raise ValueError("give nonnegative integer nodal_steps")
+    if type(nonnegative) is not bool or (nonnegative and nodal_steps is None):
+        raise ValueError("nonnegative requires a nodal projection")
     a, b = store.catalog(source), store.catalog(target)
     if a["frame"] != b["frame"]:
         raise ValueError("use a common frame")
@@ -51,6 +53,8 @@ def transfer(source, target, directory, *, field, location, provenance, revision
     for i, ids, points, dv in _tiles(sx, st, block_rows):
         bounds.append((points.min(axis=(0,1)), points.max(axis=(0,1))))
         means = data[ids].mean(axis=1) if location == "nodes" else data[i:i+len(ids)]
+        if nonnegative and np.any((data[ids] if location == "nodes" else means) < 0):
+            raise ValueError("nonnegative projection requires nonnegative source values")
         if not np.isfinite(means).all():
             raise ValueError(f"invalid source values near cell {i}")
         total += dv @ means
@@ -95,7 +99,8 @@ def transfer(source, target, directory, *, field, location, provenance, revision
             audit["incomplete_source_count"] += int(np.count_nonzero(abs(fraction-1) > coverage_rtol))
 
         if rhs is not None:
-            yield from _project(tx, tt, block_rows, rhs, lump, trailing, nodal_steps, scratch, audit)
+            yield from _project(tx, tt, block_rows, rhs, lump, trailing, nodal_steps, scratch, audit,
+                                sent if nonnegative else None)
 
     rhs = None
     with TemporaryDirectory() as scratch:
@@ -115,7 +120,7 @@ def transfer(source, target, directory, *, field, location, provenance, revision
                 overlap_integral=sent.reshape(trailing).tolist(), **audit)
 
 
-def _project(x, t, size, rhs, lump, trailing, steps, scratch, audit):
+def _project(x, t, size, rhs, lump, trailing, steps, scratch, audit, totals):
     """Row-sum lumping, then optional matrix-free Richardson sweeps."""
     u = np.memmap(Path(scratch)/"solution", mode="w+", dtype=float, shape=rhs.shape)
     starts = range(0, len(x), size)
@@ -124,6 +129,37 @@ def _project(x, t, size, rhs, lump, trailing, steps, scratch, audit):
         if lump[s].min() <= 0:
             raise ValueError("nodal projection requires all target nodes used")
         u[s] = rhs[s]/lump[s, None]
+    def project():
+        # Project onto the nonnegative simplex in the lumped norm.
+        # Removing entries below the common shift can only raise it.
+        if np.any(totals < 0):
+            raise ValueError("negative overlap total")
+        shift = np.full(len(totals), -np.inf)
+        previous = None
+        while True:
+            amount = np.zeros_like(totals)
+            volume = np.zeros_like(totals)
+            count = np.zeros(len(totals), dtype=int)
+            for i in starts:
+                s = slice(i, i+size)
+                active = u[s] > shift
+                amount += lump[s] @ np.where(active, u[s], 0.)
+                volume += lump[s] @ active
+                count += active.sum(axis=0)
+            if np.array_equal(previous, count):
+                break
+            if np.any((volume == 0) & (totals > 0)):
+                raise ValueError("unresolved positive mass")
+            shift = np.divide(amount-totals, volume, out=np.zeros_like(totals), where=volume>0)
+            shift[totals == 0] = np.inf
+            previous = count
+        for i in starts:
+            s = slice(i, i+size)
+            u[s] = np.maximum(u[s]-shift, 0.)
+
+    if totals is not None:
+        project()
+        audit["nonnegative"] = True
     # Each element's consistent mass relative to its lumped diagonal has
     # eigenvalues 1 and 1/5. Relaxation 5/3 bounds the error factor by 2/3
     # in the lumped norm on any valid mesh.
@@ -139,8 +175,13 @@ def _project(x, t, size, rhs, lump, trailing, steps, scratch, audit):
         for i in starts:
             s = slice(i, i+size)
             delta = (5/3)*(rhs[s]-product[s])/lump[s, None]
+            product[s] = u[s]
             u[s] += delta
-            change = np.maximum(change, abs(delta).max(axis=0))
+        if totals is not None:
+            project()
+        for i in starts:
+            s = slice(i, i+size)
+            change = np.maximum(change, abs(u[s]-product[s]).max(axis=0))
         audit["last_max_change"] = change.reshape(trailing).tolist()
     total = np.zeros(u.shape[1])
     for i in starts:
