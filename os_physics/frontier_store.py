@@ -777,8 +777,8 @@ def screen(path, *, metrics=None, provisional=False):
             metrics = job["metrics"]
         for name,spec in metrics.items():
             old = job["metrics"].get(name,{})
-            if any(spec.get(k) != old.get(k) for k in ("path","unit")):
-                raise ValueError("keep stored metric names, paths and units")
+            if any(spec.get(k) != old.get(k) for k in ("path","unit","reduce","require_true")):
+                raise ValueError("keep stored metric names, paths and units, reductions and guards")
         grid = _Grid(**dict(job,metrics=metrics))
         reports = {}
         offset = seen = 0
