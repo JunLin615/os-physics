@@ -612,3 +612,20 @@ This P0 output preserves integrated input on the overlap, not its centroid.
 合成例见 tests/test_transfer_cells.py 的 test_direct_target_blocks，
 每块一个四面体，节点线性场转为 1.5、4.5 W/m³，积分 0.5 W，
 不保留原场一阶矩。
+
+### Index source blocks / 源网格分块索引
+
+`from os_physics import volume_map` then
+`volume_map.transfer(src_folder, dst_folder, new_folder, field="q",
+location="nodes", provenance="both inputs", revision="local", block_rows=4096)`.
+Both stores use x and t by default. Keep a tree of source block bounds,
+build a local tree for each candidate block pair and accumulate coverage
+in temporary disk space (8 bytes per source cell). Order cells spatially
+to reduce repeated scans. Compare block_pairs to the Cartesian product.
+The same mesh validity and P0 coverage limits apply as above.
+
+源与目标均用在盘场，默认共用字段名 x、t。常驻每个源块的包围盒树，
+逐候选块对重建局部索引，另用每源单元 8 字节临时盘记录覆盖。
+单元宜按空间邻近排列，无序时可退化为所有块两两扫描。
+沿用上述网格和覆盖限制。test_disk_cross_cut 用两种剖分交叉映射，
+每块一单元，双分量积分为 5/12、1/12，源未全覆盖计数另报。

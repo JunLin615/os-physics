@@ -1,0 +1,101 @@
+"""Blockwise intersections of two stored, disjoint tetrahedral meshes."""
+from tempfile import TemporaryDirectory
+from pathlib import Path
+
+import numpy as np
+
+from . import field_store as store
+
+
+def _tiles(x, t, size):
+    for i in range(0, len(t), size):
+        ids = t[i:i+size]
+        if ids.min() < 0 or ids.max() >= len(x):
+            raise ValueError(f"invalid connectivity near cell {i}")
+        points = x[ids].astype(float)
+        dv = np.abs(np.linalg.det(points[:, 1:]-points[:, :1]))/6
+        if not np.isfinite(dv).all() or dv.min() <= 0:
+            raise ValueError(f"degenerate volume near cell {i}")
+        yield i, ids, points, dv
+
+
+def _mesh(folder, nodes, cells):
+    specs = store.catalog(folder)["fields"]
+    x, t = store.array(folder, nodes), store.array(folder, cells)
+    if (specs[nodes]["unit"] != "m" or x.shape[1:] != (3,)
+            or specs[cells]["unit"] != "index" or t.dtype.kind != "i"
+            or t.shape[1:] != (4,)):
+        raise ValueError("give stored xyz in m and tetrahedral indices")
+    return x, t
+
+
+def transfer(source, target, directory, *, field, location, provenance, revision,
+             nodes="x", cells="t", block_rows=4096, coverage_rtol=1e-8):
+    """Map P0 or P1 values onto stored P0 cells with a two-level spatial index."""
+    a, b = store.catalog(source), store.catalog(target)
+    if a["frame"] != b["frame"]:
+        raise ValueError("use a common frame")
+    if type(block_rows) is not int or block_rows < 1 or not 0 <= coverage_rtol < 1:
+        raise ValueError("give positive block_rows and coverage_rtol in [0,1)")
+    sx, st = _mesh(source, nodes, cells)
+    tx, tt = _mesh(target, nodes, cells)
+    values = store.array(source, field)
+    if location not in ("cells", "nodes") or len(values) != len(st if location == "cells" else sx):
+        raise ValueError("align the field with source cells or nodes")
+    data = values.reshape(len(values), -1)
+    total = np.zeros(data.shape[1])
+    sent = np.zeros_like(total)
+    bounds = []
+    for i, ids, points, dv in _tiles(sx, st, block_rows):
+        bounds.append((points.min(axis=(0,1)), points.max(axis=(0,1))))
+        means = data[ids].mean(axis=1) if location == "nodes" else data[i:i+len(ids)]
+        if not np.isfinite(means).all():
+            raise ValueError(f"invalid source values near cell {i}")
+        total += dv @ means
+    boxes = np.asarray(bounds)
+    find = store._box_index(boxes[:, 0], boxes[:, 1])
+    trailing = values.shape[1:]
+    specs = dict(x=dict(path=nodes, unit="m", dtype="float64", shape=tx.shape),
+                 t=dict(path=cells, unit="index", dtype="int64", shape=tt.shape),
+                 mean=dict(path=field, unit=a["fields"][field]["unit"],
+                           dtype="float64", shape=(len(tt), *trailing)))
+    audit = dict(incomplete_source_count=0, source_blocks=len(bounds), block_pairs=0)
+
+    def chunks():
+        for i, x in store.blocks(target, nodes, block_rows=block_rows):
+            yield "x", i, x
+        for i, dst, right, dv in _tiles(tx, tt, block_rows):
+            mapped = np.zeros((len(dst), data.shape[1]))
+            received = np.zeros(len(dst))
+            for k in find(right.min(axis=(0,1)), right.max(axis=(0,1))):
+                audit["block_pairs"] += 1
+                part = slice(k*block_rows, (k+1)*block_rows)
+                src = st[part]
+                left = sx[src].astype(float)
+                candidates = store._box_index(left.min(axis=1), left.max(axis=1))
+                local = data if location == "nodes" else data[part]
+                load, volume = store._integrals(src, left, local, location, candidates,
+                                                covered[part], dst, right)
+                mapped += load
+                received += volume
+            bad = np.flatnonzero(abs(received/dv-1) > coverage_rtol)
+            if bad.size:
+                raise ValueError(f"require full coverage at target cell {i+bad[0]}")
+            sent[:] += mapped.sum(axis=0)
+            yield "t", i, dst
+            yield "mean", i, (mapped/dv[:, None]).reshape(len(dst), *trailing)
+        for i, ids, _, dv in _tiles(sx, st, block_rows):
+            fraction = covered[i:i+len(ids)]/dv
+            if fraction.max() > 1+coverage_rtol:
+                raise ValueError("excess coverage across target blocks")
+            audit["incomplete_source_count"] += int(np.count_nonzero(abs(fraction-1) > coverage_rtol))
+
+    with TemporaryDirectory() as scratch:
+        covered = np.memmap(Path(scratch)/"coverage", mode="w+", dtype=float, shape=len(st))
+        manifest = store.write_blocks(directory, specs, chunks(), frame=a["frame"],
+                                      source=provenance, revision=revision)
+        del covered
+    return dict(manifest=manifest, source=a["source"], source_revision=a["revision"],
+                target=b["source"], target_revision=b["revision"], location=location,
+                source_integral=total.reshape(trailing).tolist(),
+                overlap_integral=sent.reshape(trailing).tolist(), **audit)
