@@ -4,11 +4,12 @@ import numpy as np
 
 class SurfaceCooling:
     def __init__(self, name, bc, nodes, positions, area, resistance, times, sigma, frame, shape,
-                 origin, spacing):
+                 origin, spacing, *, allow_fixed=False):
         radiation = {"emissivity", "surroundings_K"}
         convection = {"h_W_m2K", "ambient_K"}
         cooling = set(bc)-{"absorption", "external_flux"}
-        if cooling not in (set(), convection, radiation, convection | radiation):
+        fixed = allow_fixed and set(bc) == {"temperature_K"}
+        if not fixed and cooling not in (set(), convection, radiation, convection | radiation):
             raise ValueError("use emissivity with surroundings_K and/or h_W_m2K with ambient_K")
         eps = bc.get("emissivity", 0.)
         if "emissivity" in bc and (type(eps) not in (float, int) or not 0 < eps <= 1):
@@ -23,6 +24,7 @@ class SurfaceCooling:
                 raise ValueError("positive face bath temperatures and nonnegative h_W_m2K required")
             return values
 
+        self.fixed = schedule("temperature_K", None) if fixed else None
         self.name = name
         self.nodes = nodes
         self.r = resistance
@@ -55,6 +57,11 @@ class SurfaceCooling:
 
         sky, air, h = map(sample, (self.sky, self.air, self.film))
         cell = temperatures[self.nodes]
+        if self.fixed is not None:
+            self.temperature = np.full_like(cell, sample(self.fixed))
+            self.prescribed = (cell-self.temperature)/self.r
+            self.convection = self.radiation = np.zeros_like(cell)
+            return self.prescribed, 1/self.r
         if not self.radiative:
             self.temperature = (cell+self.r*(self.inward+h*air))/(1+self.r*h)
             self.convection = h*(self.temperature-air)
@@ -78,6 +85,8 @@ class SurfaceCooling:
         raise ValueError(f"surface balance did not converge on {self.name}")
 
     def result(self):
+        if self.fixed is not None:
+            self.report["fixed_face_W"] = self.prescribed.tolist()
         for name, values in self.loads.items():
             self.report[name+"_W"] = values.tolist()
         return dict(self.report, temperature_K=self.temperature.tolist(),

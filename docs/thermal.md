@@ -316,6 +316,38 @@ hold 为每个源时段一行，linear 为每个源时刻一行。按求解步�
 均功率、输入热量及求解区间内各单元累计热量。合成绝热接头的脉冲与
 移动热源分别输入 4 J 和 8 J，储热按温变比热表跨越 305 K 计算。
 
+### Conductivity at cell centers / 单元中心温变导热率
+
+```sh
+os-physics --run-example thermal-conductivity --fields temperature_K,grid/contacts,grid/conductivity
+```
+
+Instead of a scalar or array, supply grid.k_W_mK as an object with
+`source` and `csv_text`. Use T_K or T_C and k_W_mK columns with strictly
+increasing temperatures and positive conductivities. All cells share
+one isotropic law. Each residual evaluation interpolates linearly at
+cell centers and updates both interior and exterior half-cell resistances.
+The iteration holds k fixed during each linear correction and checks
+the updated heat balance. Steep curves can stall. Cell centers must
+remain within the table. Use backward Euler for transients. This is a
+cellwise constant approximation. Refine the grid for steep gradients.
+
+In table mode prescribed face temperature losses appear in
+`surface_exchange` as fixed_face_W and in paths.fixed_face_J when
+enabled, included in environment totals. In the synthetic slab, the
+cold center rise u satisfies u(1+u/10) = 4. The interface drop is 4 K at
+8 W. This checks the discrete equations.
+
+规则网格 grid.k_W_mK 也可给含 source 和 csv_text 的对象。温度列 T_K
+或 T_C 严格递增，k_W_mK 为正。所有单元共用一张各向同性表，每次计算
+残差时按中心温度线性插值，更新内部及外表面的半格热阻。每次线性修正
+固定导热率，再按更新值检查热平衡。陡峭曲线可能不收敛，中心温度必须
+在表内。瞬态用后向欧拉。格内导热率视为常数，陡梯度需加密网格。
+
+此模式下指定面温的散热率在 surface_exchange 的 fixed_face_W，
+热量在开启路径记账后的 paths.fixed_face_J，均计入环境散热。合成板
+冷端中心温升 u 满足 u(1+u/10) = 4，8 W 时接触温差 4 K，核对离散方程。
+
 ## Tabulated conductivity · 温度相关热导率表
 
 Run `os-physics examples/thermal-bar.json`. The optional bars array describes
