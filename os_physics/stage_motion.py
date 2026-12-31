@@ -92,7 +92,7 @@ def _cuts(path, rails):
     return sorted(cuts.items())
 
 
-def _disk_balance(block, rhs, limits):
+def _disk_balance(block, rhs, limits, second):
     """Balance held accelerations with minimum peak friction disk use."""
     if not len(rhs):
         return rhs
@@ -112,7 +112,14 @@ def _disk_balance(block, rhs, limits):
     if not rank:
         return reaction
     part = vh[:rank].T @ ((u[:, :rank].T @ rhs) / singular[:rank])
-    radii = np.linalg.norm(part.reshape(-1, 2), axis=1)
+    # Each surviving disk contributes two adjacent components. A scalar
+    # lock contributes one, even if other disks have opened or slipped.
+    starts = np.flatnonzero(~second[live])
+
+    def grouped(values):
+        return np.add.reduceat(values, starts, axis=0)
+
+    radii = np.sqrt(grouped(part**2))
     peak = radii.max()
     # Equal disk use attains the lower bound from least squares.
     if rank < len(part) and np.ptp(radii) > 1e-11 * peak:
@@ -120,24 +127,29 @@ def _disk_balance(block, rhs, limits):
         base = part / peak
 
         def traction(x):
-            return (base + null @ x[:-1]).reshape(-1, 2)
+            return base + null @ x[:-1]
 
         def margin(x):
-            return x[-1] - np.sum(traction(x)**2, axis=1)
+            return x[-1] - grouped(traction(x)**2)
 
         def jacobian(x):
-            grad = -2 * traction(x).ravel()[:, None] * null
-            return np.column_stack((grad[::2] + grad[1::2], np.ones(len(radii))))
+            grad = -2 * traction(x)[:, None] * null
+            return np.column_stack((grouped(grad), np.ones(len(radii))))
 
         # Epigraph of the maximum squared radius. The null basis keeps
         # every iterate in equilibrium, including for off-centre loads.
         gradient = np.r_[np.zeros(null.shape[1]), 1.]
-        result = minimize(lambda x: x[-1], gradient.copy(), jac=lambda x: gradient,
-                          constraints=dict(type="ineq", fun=margin, jac=jacobian),
-                          method="SLSQP", options=dict(ftol=1e-12))
-        if not result.success or np.min(margin(result.x)) < -1e-9:
+        # With unequal normal loads the line search can stall. Retry
+        # with rescaled objective, checking the original margins.
+        for scale in (1., .1, .01):
+            result = minimize(lambda x: scale*x[-1], gradient.copy(), jac=lambda x: scale*gradient,
+                              constraints=dict(type="ineq", fun=margin, jac=jacobian),
+                              method="SLSQP", options=dict(ftol=scale*1e-12))
+            if result.success and np.min(margin(result.x)) >= -1e-9:
+                break
+        else:
             raise ValueError(f"planar pad force distribution unresolved: {result.message}")
-        part = traction(result.x).ravel() * peak
+        part = traction(result.x) * peak
     reaction[live] = limits[live] * part
     return reaction
 
@@ -424,10 +436,13 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         groups[h].append(a)
         locks[a] = (h, static, dynamic)
 
-    if planar and (brake_count or len(planar) != len(locks)):
-        raise ValueError("use planar pad groups separately from other lock or brake constraints")
+    if planar and brake_count:
+        raise ValueError("use planar pad groups separately from standalone brakes")
 
     if labels:
+        second_axis = np.zeros(len(labels), dtype=bool)
+        for a in planar:
+            second_axis[locks[a][0]+1] = True
         home_rows = np.array(rows)
         projection = np.array(projection)
         base_limits, base_kinetic = np.array(limits), np.array(kinetic)
@@ -475,7 +490,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     reaction[[a, b]] = -kinetic[a]*slip/max(capture_speed, np.hypot(*slip))
             block = mobility[np.ix_(held, held)]
             rhs = -(free + mobility @ reaction)[held]
-            reaction[held] = (_disk_balance(block, rhs, limits[held]) if planar
+            reaction[held] = (_disk_balance(block, rhs, limits[held], second_axis[held]) if planar
                               else np.linalg.solve(block, rhs))
             ratio = utilization(reaction, mode, limits)
             if not choose or ratio.max() <= 1:
@@ -1125,7 +1140,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     roots.extend([rail_crossing(a, i, sign, lo-half, 1),
                                   rail_crossing(a, i, sign, hi+half, -1)])
                 first_switch = len(roots)
-                switches = range(0, len(labels), 2 if planar else 1)
+                switches = np.flatnonzero(~second_axis) if labels else []
                 roots.extend(switch_at(h) for h in switches)
                 result = solve_ivp(rhs, (left, right), state, method="DOP853", max_step=step,
                                    rtol=1e-8, atol=1e-13, events=roots)
@@ -1201,7 +1216,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 if groups and feedback:
                     present = patch(path(time), path(time, 1), state)[2] > 0
                 for i in np.flatnonzero(before != mode):
-                    if (planar and i % 2) or (i in disks and 2. in (before[i], mode[i])):
+                    if second_axis[i] or (i in disks and 2. in (before[i], mode[i])):
                         continue
                     event = "breakaway" if not before[i] else "reverse" if mode[i] else "stick"
                     entry = dict(time_s=float(time), stage=names[indices[i]], event=event)
@@ -1241,7 +1256,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 if labels:
                     after = evaluate(right, *args)[-1]
                     for h, key in enumerate(labels):
-                        if planar and h % 2:
+                        if second_axis[h]:
                             continue
                         if before[key]["sticking"] and not after[key]["sticking"]:
                             entry = dict(time_s=float(right), stage=names[indices[h]], event="breakaway")

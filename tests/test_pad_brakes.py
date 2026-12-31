@@ -202,3 +202,64 @@ class PlanarPads(unittest.TestCase):
             self.assertAlmostEqual(event["time_s"], np.arctan(1e-5*w)/w, delta=2e-10)
         self.assertAlmostEqual(end["loss_J"], (np.sqrt(1.001)-1.)/1e7, places=16)
         np.testing.assert_allclose(end["velocity_m_rad_s"], np.zeros((1, 6)), atol=1e-16)
+
+
+def mixed_job():
+    job = planar_job()
+    groups = job["motion"]["pad_brakes"]
+    bank = groups["bank"]
+    bank["pads"] = ["1", "2"]
+    groups["guided"] = dict(bank, pads=["0", "3"], lock=dict(static_mu=.4, kinetic_mu=.1))
+    return job
+
+
+class MixedPads(unittest.TestCase):
+    def test_mixed_release(self):
+        job = mixed_job()
+        for bank in job["motion"]["pad_brakes"].values():
+            bank["command"] = [1., .25, 0.]
+        result = solve(job)["motion"]
+        start, mid, end = result["samples"]
+        for name in ("bank", "guided"):
+            self.assertAlmostEqual(start["pad_brakes"][name]["force_N"][0], -1.)
+            self.assertAlmostEqual(mid["pad_brakes"][name]["force_N"][0], -.125)
+        self.assertCountEqual([e["pad"] for e in result["events"]], list("0123"))
+        for event in result["events"]:
+            self.assertEqual(event["event"], "breakaway")
+            self.assertAlmostEqual(event["time_s"], 1e-5*2/3, places=15)
+        self.assertGreater(end["loss_J"], 0.)
+        self.assertAlmostEqual(sum(b["loss_J"] for b in end["pad_brakes"].values()),
+                               end["loss_J"], places=15)
+
+    def test_corner_lift(self):
+        for pitch, corner in ((.3, "2"), (-.3, "3")):
+            with self.subTest(corner=corner):
+                job = mixed_job()
+                m = job["motion"]
+                m["initial"]["velocity_m_rad_s"][0][3:5] = [.4, pitch]
+                m["servos"]["x"]["trim_m"] = 1e-6
+                result = solve(job)["motion"]
+                event, = result["events"]
+                self.assertEqual((event["event"], event["pad"]), ("lift_off", corner))
+                # Before first lift the two rotations are independent
+                # oscillators and the initial vertical compression is fixed.
+                arms = np.array([.048, .064])
+                inertia = job["stages"][0]["inertia_kg_m2"][:2]
+                w = arms*np.sqrt(4*5e6/np.array(inertia))
+                rise = (arms*[.4, abs(pitch)]) @ (np.sin(w*event["time_s"])/w)
+                self.assertAlmostEqual(rise, 5e-7, delta=1e-12)
+                end = result["samples"][-1]
+                for key, pad in end["pads"]["X"].items():
+                    self.assertEqual(pad["lock"]["sticking"], key != corner)
+                opened = end["pads"]["X"][corner]
+                self.assertEqual(opened["force_on_child_N"][2], 0.)
+                self.assertEqual(opened["lock"]["static_N"], 0.)
+                if corner == "2":
+                    self.assertEqual(opened["lock"]["friction_xy_N"], [0., 0.])
+                else:
+                    self.assertEqual(opened["lock"]["force_N"], 0.)
+                banks = end["pad_brakes"].values()
+                np.testing.assert_allclose(np.sum([b["force_N"] for b in banks], axis=0),
+                                           [-1., 0., 0.], atol=1e-12)
+                self.assertAlmostEqual(sum(b["yaw_Nm"] for b in banks), 0., places=12)
+                self.assertEqual(sum(b["loss_J"] for b in banks), 0.)
