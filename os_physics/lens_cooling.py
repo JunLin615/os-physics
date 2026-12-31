@@ -298,6 +298,10 @@ def _loop(network,cooling,auxiliary_offset,*,frame,journal=None,budget=None,time
             step = _network_window if "ports_m" in tank else _network_step
             if "tanks" in tank:
                 from .chambers import step
+                if "trapped_lines" in tank:
+                    from . import _trapped_line
+                    tank["trapped_lines"] = _trapped_line.interval(
+                        tank["trapped_lines"],cmd,len(commands)-1)
             heat,fluid = step(advance, trial, power, auxiliary_offset, selected,
                                        tank, tank_state, end)
             tank_state = fluid["sealed"]
