@@ -195,7 +195,13 @@ def carry(old, new, axes=None):
         raise ValueError("retain source identities across skin history")
     start = old["state"]
     split = "panels" in start
-    previous = follower_contact._step(before,search,{},split=split,replay=start.get("panels"))[0]
+    # A pass may stop on a projection edge, gap zero or a partner tie.
+    # The stored anchors belong to the incoming branch with span pressure.
+    projection = None
+    if "last_windows" in old:
+        projection = ({tuple(site):window for site,window in old["last_windows"]},None)
+    previous = follower_contact._step(before,search,{},split=split,
+                                      replay=start.get("panels"),projection=projection)[0]
     # Retagging a stationary skin preserves each original quadrature point,
     # including the previously split seam. Avoid re-intersecting coincident
     # panels or averaging the field over an unchanged panel.

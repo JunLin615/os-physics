@@ -103,12 +103,14 @@ def audit(args, options, duration, count):
     mesh, trace, lookup, capacity = args[:4]
     initial, fixed, fields = args[6], args[9], args[15]
     x = np.asarray(mesh["nodes_m"],float)
-    if (len(fixed)!=x.size or options.get("carry") or options.get("split")
+    saved = options.get("skin_history") if options.get("carry") else None
+    if (len(fixed)!=x.size or options.get("split")
+            or saved is not None and "rotations" in saved
             or any("memory" in v for v in fields.values())
             or any(options.get(k) is not None for k in ("rotations","start_rotations"))
             or any(p.get("competition")!="minimum_gap" for p in options["pairs"])):
         raise ValueError("projection_windows requires fully fixed static translation, "
-                         "minimum_gap, unsplit sites and no carry")
+                         "minimum_gap and unsplit sites")
     cells = np.asarray(mesh["tetrahedra"])
     rows,_ = _patches(mesh,options["skins"],lookup,cells,x)
     ids = np.empty(len(capacity),int)
@@ -117,7 +119,7 @@ def audit(args, options, duration, count):
     poses = options.get("translations_m")
     if poses is None or len(poses)!=count:
         raise ValueError("give translations at each window endpoint")
-    start = options.get("start_m")
+    start = saved["translations_m"] if saved is not None else options.get("start_m")
     a = translate(mesh, poses[0] if start is None else start)
     skins = {k:contact._skin(v,x[ids],initial) for k,v in rows.items()}
     histories = []
@@ -170,11 +172,11 @@ def schedule(report, options, duration, count, tolerance):
 
     if (type(tolerance) not in (int,float) or not 0<=tolerance<np.inf
             or "opening_time_s" in options or options.get("_sweep") is not None
-            or options.get("joint") is not None or any(
+            or options.get("joint") is not None or options.get("release_heat") and any(
                 p.get("friction",{}).get("reentry_rate_per_s") is not None
                 for p in options["pairs"])):
         raise ValueError("projection_step_s requires finite nonnegative merge tolerance, "
-                         "no opening scan, joint, sweep or reentry decay")
+                         "no opening scan, joint, sweep or combined release_heat and reentry decay")
     if report["unresolved"]:
         raise ValueError("unresolved projection spans, inspect projection_windows without projection_step_s")
     mandatory = sorted({i*(duration/count) for i in range(count)} | {duration} |
@@ -230,7 +232,9 @@ def project(site, skins, previous, window):
         uv = d @ right["dual"][j]
         v = np.maximum(0.,np.r_[1-uv.sum(),uv])
         return v/v.sum()
-    start = shape(previous,previous)
     end = shape(left["x"],right["x"])
+    # During edit transfer only the incoming end of the last span is needed.
+    # Snapshot skins have independent local node numbering.
+    start = end if previous is None else shape(previous,previous)
     gap = sum(window["gap_m"])/2
     return ((gap,b,j,gap,end),1), start.tolist()

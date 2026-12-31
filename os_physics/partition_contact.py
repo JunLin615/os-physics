@@ -489,6 +489,9 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         if carry and k==count-1:
             record["skin_history"] = _partition_skin.snapshot(
                 rows,labels,ids,x,current,pairs,poses,speed,state,identities)
+            if _windows is not None:
+                record["skin_history"]["last_windows"] = [
+                    [list(site),window] for site,window in _windows[elapsed].items()]
             if front_seed:
                 record["skin_history"]["front_seed"] = dict(front_seed)
             if inherited_levels or front_levels:
