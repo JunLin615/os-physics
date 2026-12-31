@@ -1147,3 +1147,38 @@ This consumes a terminal output port without phase or coherent feedback.
 单列未决。避开法向或材料不唯一的共边与重合面，另查采样和网格。
 test_solid_stop 合成两平行面间发出 3 W，逸出 1 W，首面吸热 0.5 W，
 对面接收 1.5 W，两秒储热 4 J。限终端功率，未回送相干场。
+
+### Padded vector diffraction / 补零矢量衍射
+
+In the Node example above, use this stage with finite=True.
+
+```python
+stage = dict(s, angular_m=[2e-6,2e-6], walkoff_m=[[0,0],[105e-9,0]], padding=12)
+row = instrument.guided_cascade(r,[0,1],[1,1],[stage],source="Photonics 8d637f3",
+                                finite=True)["stages"][0]
+print(row["port_W"],row["cumulative_filtered_W"],row["escaped_W"])
+```
+
+Use aligned +z ports and a nonnegative propagation distance for each.
+An axis of length one stays invariant. Pad other axes by an integer factor
+(default 3, minimum 2). Angular propagation replaces fresnel_m. At each
+such stage Fourier transform the xyz envelopes, discard grazing and
+nonpropagating bins and project onto the plane perpendicular to the forward
+wavevector. Apply the relative phase (kz − k) z and the fractional translation.
+Specify the on-axis phase separately via path_m. Crop before masks and mixing.
+Check padding, pitch and aperture independently for wrap and sampling error.
+
+The squared envelope norm is the relay's power convention. nonpropagating_W
+and parallel_W are rejected input norms, excluded from heat. escaped_W is
+propagated norm outside the crop. This omits evanescent transport, direction
+dependent flux weighting, guide facet scattering and physical back coupling.
+It cannot predict absolute outcoupling efficiency. test_angular uses a direct
+2D plane-wave sum including the longitudinal component.
+
+只读 Photonics 8d637f3 合成 TM 两阶各 1 W。有限窗沿 +z，单行沿 y 不变。
+每段去掉掠射和非传播谱，再扣除平行于波矢的分量，两项过滤均不回热。
+按相对轴向相位衍射并允许分数像素平移，载波另用 path_m。裁剪后才加掩膜。
+补零 12 倍时过滤 1.470794 W、窗外 0.182010 W、输出 0.190325 和
+0.156871 W。补零 3 倍输出 0.195357 和 0.159190 W，须查周期回绕。
+采用包络平方范数，未含倾斜通量权重、倏逝场传输、端面散射及物理回耦，
+不能据此判定绝对出光效率。
