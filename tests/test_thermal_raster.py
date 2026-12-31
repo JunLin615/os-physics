@@ -49,3 +49,23 @@ class Raster(unittest.TestCase):
             self.spec["edges_m"]["x"] = edges
             with self.assertRaises(ValueError):
                 self.face()
+
+    def test_first_moments_with_spill(self):
+        self.grid["origin_m"] = [.01, 0, 0]
+        self.spec["allow_spill"] = True
+        del self.spec["max_abs_error_W"]
+        r = self.face()["absorption"]
+        np.testing.assert_allclose(r["source_moment_W_m"],
+                                   [[.14*.0085+.03*.0135, .17*.015, .17*.002]])
+        np.testing.assert_allclose(r["covered_moment_W_m"],
+                                   [[.04*.011+.03*.0135, .07*.015, .07*.002]])
+        np.testing.assert_allclose(r["mapped_moment_W_m"], [[.07*.015, .07*.015, .07*.002]])
+
+    def test_signed_zero_net_dipole(self):
+        self.grid["faces"]["z+"] = dict(external_flux=self.spec, ambient_K=300, h_W_m2K=100)
+        self.spec.update(edges_m=dict(x=[0, .01, .02], y=[0, .03]),
+                         flux_W_m2=[[[100, -100]], [[-100, 100]]], total_W=0)
+        self.case.update(initial_K=[300]*6, times_s=[0, 2, 5], capacity_J_K=[1]*6)
+        r = self.face()["external_flux"]
+        for key in ("source_moment_W_m", "covered_moment_W_m", "mapped_moment_W_m"):
+            np.testing.assert_allclose(r[key], [[-.0003, 0, 0], [.0003, 0, 0]], atol=1e-17)

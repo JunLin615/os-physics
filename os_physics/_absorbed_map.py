@@ -22,10 +22,21 @@ def _overlap(edges, axis, shape, origin, spacing, spill):
         raise ValueError("raster has no overlap with the face")
     indices = tuple(np.searchsorted(a, cuts[:-1], side="right")-1 for a in (target, source))
     weights = csr_matrix((np.diff(cuts), indices), shape=(shape[i], len(source)-1))
-    return weights, source, np.diff(np.clip(source, target[0], target[-1]))
+    return weights, source, np.clip(source, target[0], target[-1])
 
 
-def absorbed_map(spec, face, frame, shape, area, times, origin, spacing, *, signed=False):
+def _moments(image, axes, plane, x, y):
+    """Integrate r q dA before cell averaging, including partly covered pixels."""
+    dx, dy = np.diff(x), np.diff(y)
+    mx = dx*(x[:-1]+dx/2)
+    my = dy*(y[:-1]+dy/2)
+    moment = (dx @ image @ dy)[:, None]*plane
+    moment[:, "xyz".index(axes[0])] = mx @ image @ dy
+    moment[:, "xyz".index(axes[1])] = dx @ image @ my
+    return moment
+
+
+def absorbed_map(spec, face, frame, shape, area, times, origin, spacing, positions, *, signed=False):
     required = {"frame", "source", "axes", "flux_W_m2", "total_W"}
     if (not isinstance(spec, dict) or not required <= spec.keys()
             or spec.keys()-required-{"max_abs_error_W", "edges_m", "allow_spill"}):
@@ -45,7 +56,7 @@ def absorbed_map(spec, face, frame, shape, area, times, origin, spacing, *, sign
         spill = spec.get("allow_spill", False)
         if type(spill) is not bool or not isinstance(edges, dict) or set(edges) != set(axes):
             raise ValueError("supply edges_m by axis name and an optional boolean allow_spill")
-        (rows, x, u), (cols, y, v) = (
+        (rows, x, clipped_x), (cols, y, clipped_y) = (
             _overlap(edges[a], a, shape, origin, spacing, spill) for a in axes)
         size = rows.shape[1], cols.shape[1]
     elif "allow_spill" in spec:
@@ -59,6 +70,9 @@ def absorbed_map(spec, face, frame, shape, area, times, origin, spacing, *, sign
     extra = {}
     if raster:
         # Integrate over intersected rectangles, never interpolate point samples.
+        u, v = np.diff(clipped_x), np.diff(clipped_y)
+        full = _moments(image, axes, positions[0], x, y)
+        covered = _moments(image, axes, positions[0], clipped_x, clipped_y)
         source = np.array([np.diff(x) @ m @ np.diff(y) for m in image])
         outside = [(np.diff(x)-u) @ m @ np.diff(y) + u @ m @ (np.diff(y)-v) for m in image]
         if not np.isfinite(source).all() or not np.isfinite(outside).all():
@@ -79,6 +93,12 @@ def absorbed_map(spec, face, frame, shape, area, times, origin, spacing, *, sign
     if declared.shape != (len(power),) or not np.isfinite(declared).all() or (not signed and np.any(declared < 0)):
         raise ValueError("use finite total_W per map or scalar, nonnegative for absorption")
     total = np.array([fsum(row) for row in power])
+    mapped = power @ positions
+    if not raster:
+        full = covered = mapped
+        extra["covered_area_m2"] = float(area*len(positions))
+    extra.update(source_moment_W_m=full.tolist(), covered_moment_W_m=covered.tolist(),
+                 mapped_moment_W_m=mapped.tolist(), moment_change_W_m=(mapped-covered).tolist())
     mismatch = total-declared
     if raster:
         extra["mapping_residual_W"] = (total+outside-source).tolist()

@@ -48,3 +48,20 @@ class FaceFlux(unittest.TestCase):
         data["grid"]["faces"]["x+"]["external_flux"].update(flux_W_m2=[[-7000]], total_W=-7000)
         with self.assertRaisesRegex(ValueError, "face temperature"):
             solve(data)
+
+    def test_contact_jump_and_reversal(self):
+        data = examples.load("thermal-pulse")
+        data["grid"].update(k_W_mK=[5, 10], contacts=[[1, 0, .001]])
+        data.update(initial_K=[301, 300], extra_power_W=[[0, 10], [20, 0], [0, 0]])
+        out = solve(data)
+        contact, = out["grid"]["contacts"]
+        self.assertEqual(contact["nodes"], [0, 1])
+        self.assertAlmostEqual(contact["resistance_K_W"], 10)
+        q = np.array(contact["interval_end_W"])
+        self.assertLess(q[0], 0)
+        self.assertGreater(q[1], 0)
+        a, b = np.array(contact["interval_end_face_K"]).T
+        np.testing.assert_allclose(a-b, 10*q)
+        np.testing.assert_allclose(a+10*q, np.array(out["history_K"])[1:, 0])
+        np.testing.assert_allclose(b-5*q, np.array(out["history_K"])[1:, 1])
+        self.assertAlmostEqual(contact["jump_K"], a[-1]-b[-1])

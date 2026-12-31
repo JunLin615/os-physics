@@ -39,7 +39,7 @@ class SurfaceCooling:
             if key in bc:
                 from ._absorbed_map import absorbed_map
                 self.maps[label], self.report[key] = absorbed_map(
-                    bc[key], name, frame, shape, area, times, origin, spacing,
+                    bc[key], name, frame, shape, area, times, origin, spacing, positions,
                     signed=key == "external_flux")
         if times is not None:
             self.report["interval_end_K"] = []
