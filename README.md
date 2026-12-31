@@ -1390,3 +1390,30 @@ The caller supplies provenance and controls software versions.
 版本标记一致，由调用者保证实际软件环境。预算仅计本次新增项。
 按 next 读取后续页，仅读取时核对所选记录。完整排名需读入并校验
 全部摘要，未完成时拒绝排名。完整场用 select 重算。
+
+### Change acceptance limits after a run / 批算后再改限值
+
+```python
+from copy import deepcopy
+metrics = deepcopy(job["metrics"])
+metrics["stress"]["max"] = 3.5e6
+review = frontier_store.screen(path, metrics=metrics)
+arm = review["designs"]["4mm"]
+print(arm["counts"], arm["witnesses"])
+full = frontier_store.recover(path, arm["observed_worst"]["peak"]["index"], revision="local-1")
+```
+
+screen reads a complete journal with one ordered cursor per mesh.
+It keeps design summaries and first witnesses in memory, including the
+indices of all peers at the first disagreement. Counts refer to scenario
+and parameter combinations. Incomplete and violating groups may overlap.
+Retain at least one objective. Only existing metric names with unchanged
+paths and units can be reused. Removing a metric drops its constraints and
+missing readings. page still shows the original limits' violations.
+recover reruns only one indexed input, returning its saved summary
+alongside the new fields. Exceptions propagate. Revision is caller supplied.
+
+按网格同步读取同一工况和参数点，内存仅保留方案摘要和首个见证组等信息。
+缺测与超限可同时记数。可改目标和限值，保留至少一个目标，指标名、路径与
+单位沿用原记录。删指标也删除对应约束和缺测判据。原始分页结果不变。
+用索引和原版本标记单独恢复输入并重算全场，返回原摘要供核对，错误直接报告。
