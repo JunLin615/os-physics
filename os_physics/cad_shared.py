@@ -199,3 +199,97 @@ def prepare(step, *, frame, bodies, size_mm, axis="z", cuts_mm=(), ports=None):
             kernel.finalize()
     return dict(frame=frame,step_sha256=hashlib.sha256(data).hexdigest(),gmsh=kernel.__version__,
                 signatures=bodies,axis=axis,cuts_mm=cuts.tolist(),size_mm=size_mm,ports=ports,**out)
+
+
+def _trace(mesh, label):
+    ids = np.asarray(mesh["faces"][label])
+    tri = np.asarray(mesh["nodes_m"])[ids]
+    edges = tri[:, 1:]-tri[:, :1]
+    cross = np.cross(edges[:, 0], edges[:, 1])
+    size = np.linalg.norm(cross, axis=1)
+    return dict(ids=ids, tri=tri, dual=np.linalg.pinv(edges), normal=cross/size[:, None],
+                area=size/2, center=np.average(tri.mean(axis=1), axis=0, weights=size))
+
+
+def _nearest(point, trace):
+    """Nearest point on the union of closed triangles, including edge and vertex hits."""
+    tri = trace["tri"]
+    uv = np.einsum("ij,ijk->ik", point-tri[:, 0], trace["dual"])
+    shape = np.column_stack([1-uv.sum(axis=1), uv])
+    outside = (shape < 0).any(axis=1)
+    if outside.any():
+        subset = tri[outside]
+        edges = np.roll(subset, -1, axis=1)-subset
+        t = np.clip(((point-subset)*edges).sum(axis=2)/(edges**2).sum(axis=2), 0., 1.)
+        nearest = subset+t[:, :, None]*edges
+        rows = np.arange(len(subset))
+        k = np.argmin(((nearest-point)**2).sum(axis=2), axis=1)
+        weights = t[rows, k, None]
+        shape[outside] = (1-weights)*np.eye(3)[k]+weights*np.eye(3)[(k+1)%3]
+    distances = np.linalg.norm(np.einsum("ij,ijk->ik", shape, tri)-point, axis=1)
+    j = int(np.argmin(distances))
+    return float(distances[j]), j, shape[j].tolist()
+
+
+def _coverage(first, second, distance, cosine):
+    from .overlap import TRIANGLE_RULE
+    missed = 0.
+    peak = None
+    worst_cos = 1.
+    for i, triangle in enumerate(first["tri"]):
+        for q, point in enumerate(TRIANGLE_RULE @ triangle):
+            d, j, v = _nearest(point, second)
+            c = float(first["normal"][i] @ second["normal"][j])
+            worst_cos = min(c, worst_cos)
+            if d > distance or c < cosine:
+                missed += first["area"][i]/3
+            if peak is None or peak["distance_m"] < d:
+                peak = dict(distance_m=d, face=i, sample=q, point_m=point.tolist(),
+                            target_nodes=second["ids"][j].tolist(), target_shape=v)
+    return dict(unmatched_m2=float(missed), peak=peak, min_cosine=worst_cos)
+
+
+def audit(before, after, *, bindings, distance_m, min_cosine):
+    """Compare named CAD load and fixture footprints in a fixed frame, offline."""
+    from .overlap import _array
+    if (not bindings or before["frame"] != after["frame"] or not 0 <= distance_m < np.inf
+            or not -1 <= min_cosine <= 1):
+        raise ValueError("need bindings, common frame, distance and normal cosine limits")
+    cache = {}
+    result = {}
+    for name, spec in bindings.items():
+        if set(spec)-{"body","before","after","force_N","power_W"}:
+            raise ValueError("unknown CAD binding key")
+        body = spec["body"]
+        force = _array(spec.get("force_N", [0,0,0]), (3,), "force_N")
+        power = float(_array(spec.get("power_W", 0.), (), "power_W"))
+        report = result[name] = {}
+        traces = []
+        for side, geometry in (("before", before), ("after", after)):
+            label = spec[side]
+            if label not in (geometry["ports"] or {}):
+                raise ValueError(f"{side} needs a named CAD port")
+            patch = geometry["patches"][label]
+            if body not in patch["bodies"]:
+                raise ValueError(f"{side} port owner mismatch")
+            if (side, body) not in cache:
+                mesh = gmsh.read(**geometry["bodies"][body]["mesh"])
+                if mesh["frame"] != geometry["frame"]:
+                    raise ValueError("inconsistent mesh frame")
+                cache[side, body] = mesh
+            tr = _trace(cache[side, body], label)
+            traces.append(tr)
+            area = float(tr["area"].sum())
+            report[side] = dict(port=label, owners=patch["bodies"], cad_m2=patch["cad_m2"],
+                                mesh_m2=area, centroid_m=tr["center"].tolist(),
+                                moment_Nm=np.cross(tr["center"], force).tolist(),
+                                traction_Pa=(force/area).tolist(), flux_W_m2=power/area)
+        old, new = traces
+        delta = new["center"]-old["center"]
+        report.update(body=body, force_N=force.tolist(), power_W=power,
+                      owners_changed=report["before"]["owners"] != report["after"]["owners"],
+                      centroid_shift_m=delta.tolist(), moment_change_Nm=np.cross(delta,force).tolist(),
+                      forward=_coverage(old,new,distance_m,min_cosine),
+                      reverse=_coverage(new,old,distance_m,min_cosine))
+    return dict(frame=before["frame"], step_sha256=[g["step_sha256"] for g in (before, after)],
+                distance_m=distance_m, min_cosine=min_cosine, bindings=result)

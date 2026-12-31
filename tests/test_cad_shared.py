@@ -15,7 +15,7 @@ except (ImportError,OSError):
 
 @unittest.skipUnless(kernel,"optional Gmsh STEP importer")
 class Shared(unittest.TestCase):
-    def geometry(self, overlap=False):
+    def geometry(self, overlap=False, height=4):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         path = Path(folder.name)/"bearing.step"
@@ -23,8 +23,8 @@ class Shared(unittest.TestCase):
         try:
             kernel.option.setNumber("General.Terminal",0)
             occ = kernel.model.occ
-            core = occ.addCylinder(0,0,0,0,0,4,2)
-            sleeve = occ.addCylinder(0,0,0,0,0,4,3)
+            core = occ.addCylinder(0,0,0,0,0,height,2)
+            sleeve = occ.addCylinder(0,0,0,0,0,height,3)
             if not overlap:
                 occ.cut([(3,sleeve)],[(3,core)],removeTool=False)
             occ.synchronize()
@@ -132,3 +132,39 @@ class Shared(unittest.TestCase):
         ports["core_hold"]["faces"][0]["area_mm2"] += 1
         with self.assertRaisesRegex(ValueError, "matched 0"):
             cad_shared.prepare(path, size_mm=1, ports=ports, **spec)
+
+    def test_audit(self):
+        def build(height, size):
+            path, names = self.geometry(height=height)
+            spec = dict(frame="fixture", bodies=names, size_mm=size)
+            probe = cad_shared.prepare(path, **spec)
+            ports = {}
+            for patch in probe["patches"].values():
+                if patch["bodies"] != ["core"]:
+                    continue
+                for face in patch["faces"]:
+                    label = "tip" if face["center_mm"][2]>0 else "base"
+                    ports[label] = dict(bodies=["core"], band=0, faces=[face],
+                                        tolerance_mm=1e-6, tolerance_mm2=1e-6)
+            return cad_shared.prepare(path, ports=ports, **spec)
+
+        old, refined, longer = build(4,1), build(4,.65), build(5,.65)
+        bindings = dict(load=dict(body="core", before="tip", after="tip",
+                                  force_N=[1,0,0], power_W=2.),
+                        clamp=dict(body="core", before="base", after="base"))
+        def review(new):
+            return cad_shared.audit(old, new, bindings=bindings,
+                                    distance_m=.0001, min_cosine=.99)["bindings"]
+        rows = review(refined)
+        for side in ("forward", "reverse"):
+            self.assertEqual(rows["load"][side]["unmatched_m2"], 0.)
+        changed = review(longer)
+        json.dumps(changed, allow_nan=False)
+        self.assertEqual(changed["clamp"]["forward"]["unmatched_m2"], 0.)
+        load = changed["load"]
+        self.assertAlmostEqual(load["forward"]["unmatched_m2"], load["before"]["mesh_m2"])
+        self.assertAlmostEqual(load["moment_change_Nm"][1], .001)
+        self.assertAlmostEqual(load["after"]["flux_W_m2"]*load["after"]["mesh_m2"], 2.)
+        bindings["load"]["after"] = "patch_0"
+        with self.assertRaisesRegex(ValueError, "named CAD"):
+            review(longer)

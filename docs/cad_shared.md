@@ -100,3 +100,36 @@ distribution after a shape change. Regenerate solver state for a new mesh.
 接触两侧使用同名共享面。换网保留原选择定义，自动编号可变。改形后
 重新确认实体和面，几何签名不能证明功能身份或载荷分布不变。换网后
 不能直接复用原网格求解断点。
+
+## Compare rebuilt load and support regions / 改形后复核加载与支承区域
+
+```python
+from os_physics import cad_shared
+rows = cad_shared.audit(original, revised, distance_m=.0001, min_cosine=.99,
+    bindings=dict(load=dict(body="core", before="tip", after="tip",
+                           force_N=[1,0,0], power_W=2.),
+                  clamp=dict(body="core", before="base", after="base")))
+print(rows["bindings"]["load"]["moment_change_Nm"])
+```
+
+Supply two prepare results in a common frame. For a changed STEP inspect
+and bind each new signature independently. Explicitly pair named ports,
+keeping the owner under the same body name. Inspect owners_changed on
+shared surfaces. Optional uniform totals are reapplied to each mesh area.
+The moment is about the frame origin. Each side samples three points per
+triangle and finds the closest point on the other triangle union. Either
+excess distance or an outward normal dot product below min_cosine counts
+as unmatched area. Both directions matter. Inspect the peak witness
+including target node indices and weights. Equal distances use the first
+triangle. Cost scales with the product of face counts. This sampled check
+does not establish functional identity, detect every gap, or transfer
+history. Only listed bindings are checked.
+
+两份 prepare 结果须共用坐标系。改形后独立核对新签名并具名，再按同一体名
+逐对指定端口。共享面需查看伴体变化。总力、总功率按各自网格面积均布，
+力矩关于坐标原点。每片三点双向找最近闭三角形，等距取首片，距离超限
+或外法向点积过小都计入未匹配面积。查看最远点和目标节点权重。开销随
+两侧片数乘积增长。仅检查所列绑定，不能证明功能身份、排除小缺口或迁移历史。
+test_audit 用 Gmsh 合成芯套，4 毫米高时非嵌套换网，按上例限值两向加载面
+未匹配面积均为零。改高至 5 毫米后底面仍匹配，顶面全部超距，1 牛横载
+使 y 力矩增加 0.001 牛米。
