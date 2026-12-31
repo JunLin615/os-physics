@@ -200,3 +200,35 @@ indexed registration, independently of surface_loads.
 原内层条件。此用法走显式注册。tests/test_partition_atlas.py 中两侧
 各受压 100 Pa，滑行 5 mm，扣除弹性段后总滑功 0.096 J，合计退移
 96 mL，重新搜索后两侧各保留超过 0.49 m²。
+
+### Temperature-dependent sliding / 温变滑动
+
+In advance.follower add a table per selected source and target. Each row
+gives K, friction coefficient and fraction of heat entering the source.
+
+~~~json
+{"friction_tables":{"bar":{"seat":[[295,0.2,0.1],[310,0.05,0.85]]}}}
+~~~
+
+At each pressed quadrature point take the arithmetic mean of the two
+interpolated skin temperatures. Interpolate both properties linearly,
+rejecting out-of-range trials. Keep the ordinary pair mu as an upper
+bound for transfer of spring history between meshes. The local law
+replaces both constants during the solve. Repeat the table on each
+interval that needs it. A decreasing coefficient may cause additional
+return slip under stored elastic extension. Check constitutive validity
+independently. No flash temperature or spring energy recovery model.
+
+Each iteration uses the original incoming anchor and current geometry.
+The thermal correction includes the fixed-geometry derivative of sliding
+work and heat split, with the lower segment slope at interior knots.
+Mechanical corrections use updated thermal strain. Geometry, contact
+branch and friction forces are refreshed on the next iteration. Inspect
+both residuals and refine in time. This iteration need not converge.
+
+按热分离两侧的形函数插值得到接触点温度，再取算术均值。表中依次为
+开尔文、摩擦系数和源面分热比例。压紧时逐次查表，试算越界拒绝。
+原 mu 为切簧换网裁剪上限。各求解区间单独给表。热校正含固定几何
+滑功与分热导数，力学修正后重搜接触。原残差判据不变。系数下降可使
+原有切簧进一步滑动，未建闪温及弹性能回收模型。合成旋转、变步载荷
+与六节点热切线差分见 tests/test_partition_friction.py。
