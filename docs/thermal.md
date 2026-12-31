@@ -286,6 +286,36 @@ interval_end_face_K follow times_s[1:] and give instantaneous values.
 resistance_K_W。face_K 扣除了各自半格温降。瞬态 interval_end_W 与
 interval_end_face_K 按 times_s 去掉初值，给出各段末瞬时功率和两侧面温。
 
+### Independent volumetric heater clocks / 独立时钟的体热源
+
+```sh
+os-physics --run-example thermal-logs --fields generation_history,grid/contacts,history_K
+```
+
+For a transient Cartesian grid, each named entry in top-level
+`generation_history` gives a source description, grid frame, strictly
+increasing times_s covering the solve, law and generation_W_m3 matrix.
+Rows contain signed volumetric rates for every cell in grid order.
+Use `hold` for one row per source interval or `linear` for one row per
+source time. Each solver interval uses the integrated log divided by
+duration, added to static generation and extra_power_W. Even exponential
+propagation and modal checks see this averaged forcing. Include switching
+times and refine the solver clock to resolve peak temperatures.
+
+Inspect each source's interval_mean_W, interval_J and per-cell cell_J
+over the solved span. In this synthetic insulated joint the pulse contributes
+4 J and the moving heater 8 J. Stored energy follows the specific heat
+table across 305 K.
+
+瞬态规则网格顶层 generation_history 的每个具名热源给出来源 source、
+网格坐标系 frame、严格递增且覆盖求解区间的 times_s、插值规律 law 和
+generation_W_m3 矩阵。每行按网格次序给所有单元的带符号体热源。
+hold 为每个源时段一行，linear 为每个源时刻一行。按求解步积分再除以
+步长，叠加到静态体热源和 extra_power_W。指数推进及模态核对同样使用
+步均值，分辨峰温时应纳入开关时刻并加密步长。结果按来源给出各步
+均功率、输入热量及求解区间内各单元累计热量。合成绝热接头的脉冲与
+移动热源分别输入 4 J 和 8 J，储热按温变比热表跨越 305 K 计算。
+
 ## Tabulated conductivity · 温度相关热导率表
 
 Run `os-physics examples/thermal-bar.json`. The optional bars array describes
