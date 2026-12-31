@@ -2902,3 +2902,40 @@ as missing. Check units and sample density, especially at flow reversal.
 hold 为 end 时将末读数用于前一整段。先算全段速率再截窗，不重分配能量。
 有效段中条件不符与条件缺测时长分列，缺路径算缺测，闸门部分覆盖仍不给
 整窗值。注意检查步长和换向敏感性（#2684）。
+
+### Follow repeated edits and independent controls / 多次改形和异步控制
+
+Use the cut example with a list of successive accepted branches. Each
+index belongs to the immediately preceding archive. Keep an explicit edit
+for material changes. A pure remesh assumes unchanged material IDs.
+
+```python
+branches = [dict(path="cut.db", index=1, edit=edit)]
+side = hc.lineage_probe("old.db", branches, body="shoe", material="A",
+    point_m=[.0075,.005,.015], field="temperature_K", site="inside")
+side.update(audit=True, controls=[dict(name="force", unit="N", source="synthetic",
+    offset_s=1, min=1, samples=[[0,0],[.5,2],[1,0],[1.5,2],[2,0]])])
+print(hc.compare(side,side)["compared_s"])
+```
+
+Each branch is reconstructed once at setup. After removal or replacement,
+all later readings are missing, including refills. For partition transfers
+pass a list of `dict(result, time_s=t)` to
+`hc.material_history(events, point="b")`. Each addition opens a separate
+generation. Only retained points get a jump. Supply all edits in one frame.
+
+Controls use their own [seconds, scalar] pairs shifted onto the comparison
+clock. Intersect all bounds with the existing conditions. Linear by default,
+hold may be start or end. No extrapolation. Nulls and uncovered time count
+toward control_missing_s on otherwise eligible intervals. Each accepted
+slice consumes a cursor unit, with a minimum of one per input row. Keep
+control tables small. Audit rechecks **all** previously decoded rows on
+each resume outside this budget, including exhausted parts. It checks
+content consistency, not source authenticity. Omit audit for trusted files.
+
+逐次给出前库接受步编号与下一库路径，建表时重算每次投影。原材料消失后
+不把同坐标新料接上旧轨迹。分区改形结果逐项加 time_s，按测点名读出代次、
+左右值和保留点跳变，须同坐标系且无遗漏。各控制表的时间加自身偏移，
+按线性或首末保持取阈值交集，缺测不外推。示例在有记录的 1 至 3 秒内
+选出两段共 1 秒。每行至少占一份预算，若分成多段按段计。audit 开启时
+每次续算在预算外重读全部已比行，核对内容变化，不能验证来源真实性。

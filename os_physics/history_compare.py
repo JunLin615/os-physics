@@ -1,5 +1,6 @@
 """Compare registered probes and conservative amounts across independent journals."""
 import argparse
+from bisect import bisect_right
 from hashlib import sha256
 from itertools import combinations
 from contextlib import ExitStack
@@ -240,7 +241,113 @@ def _window(conditions, previous, current):
     return (lo,hi) if hi>lo else ()
 
 
-def _segments(rows, sample, info, start, gates, kind, offset, masks, gap, reset, state, conditions):
+def _verified(rows, state, header):
+    """Replay the exact decoded prefix before continuing with the same iterator."""
+    digest = _hash(header)
+    count = state.get("verified_rows",0)
+    for _ in range(count):
+        row = next(rows,None)
+        if row is None:
+            raise ValueError("short audited prefix")
+        digest = _hash([digest,row])
+    if digest != state.setdefault("prefix_digest",digest):
+        raise ValueError("changed audited prefix")
+    def remaining():
+        nonlocal count,digest
+        for row in rows:
+            count += 1
+            digest = _hash([digest,row])
+            state.update(verified_rows=count,prefix_digest=digest)
+            yield row
+    return remaining()
+
+
+def _schedules(controls):
+    schedules = []
+    for c in controls:
+        if (set(c)-{"name","unit","source","offset_s","samples","hold","min","max"} or
+                not all(isinstance(c.get(k),str) and c[k].strip() for k in ("name","source","unit"))
+                or c.get("hold","linear") not in ("linear","start","end")
+                or not {"min","max"}.intersection(c)
+                or (_number(c["min"]) if "min" in c else -math.inf)>
+                   (_number(c["max"]) if "max" in c else math.inf)):
+            raise ValueError("give a named control, source, unit and ordered bounds")
+        offset = _number(c.get("offset_s",0))
+        times,values = [],[]
+        for t,v in c["samples"]:
+            times.append(_number(_number(t)+offset))
+            values.append(None if v is None else _number(v))
+        if len(times)<2 or any(a>=b for a,b in zip(times,times[1:])):
+            raise ValueError("need increasing control times")
+        schedules.append((c,times,values))
+    return schedules
+
+
+def _clip(piece,schedules,info):
+    a,b = piece[:2]
+    cuts = {a,b}
+    for _,times,_ in schedules:
+        cuts.update(times[bisect_right(times,a):bisect_right(times,b)])
+    cuts = sorted(cuts)
+    for lo,hi in zip(cuts,cuts[1:]):
+        start,end = lo,hi
+        for rule,times,values in schedules:
+            i = bisect_right(times,lo)-1
+            if i<0 or i+1==len(times):
+                start = None
+                break
+            u,v = values[i:i+2]
+            if rule.get("hold")=="start":
+                v = u
+            window = _window([rule],[u],[v])
+            if window is None:
+                start = None
+                break
+            if not window:
+                end = lo
+                continue
+            t,z = times[i:i+2]
+            f,h = window
+            start = max(start,t+(z-t)*f)
+            end = min(end,z if h==1 else t+(z-t)*h)
+        if start is None:
+            info["control_missing_s"] += hi-lo
+        else:
+            info["control_outside_s"] += (hi-lo)-max(0.,end-start)
+            if end>start:
+                yield start,end,_value(piece,start),_value(piece,end)
+
+
+def _gated(stream,gates,schedules,info,state):
+    def pending():
+        queue = state["slices"]
+        while queue:
+            a,b,u,v = queue.pop()
+            piece = a,b,np.asarray(u),np.asarray(v)
+            for g in gates:
+                lo,hi = max(a,g["start_s"]),min(b,g["end_s"])
+                if hi>lo:
+                    g["gap"] |= lo != g["cursor"]
+                    g["cursor"] = hi
+                    g["covered_s"] += hi-lo
+                    g["integral"] = _add(g["integral"], _integral(piece, lo, hi))
+            yield piece
+    if state.get("slices"):
+        yield from pending()
+    for piece in stream:
+        if piece is None:
+            yield None
+            continue
+        state["slices"] = list(_clip(piece,schedules,info)) if schedules else [piece]
+        if not state["slices"]:
+            info["excluded"] += 1
+            yield None
+        else:
+            state["slices"].reverse()
+            yield from pending()
+
+
+def _segments(rows, sample, info, start, kind, offset, masks, gap, reset, state, conditions):
     last = state.get("last",None if start is None else _number(start)+offset)
     prev = _vector(state.get("prev"))
     for row in rows:
@@ -296,14 +403,6 @@ def _segments(rows, sample, info, start, gates, kind, offset, masks, gap, reset,
                         piece = (lo,hi,_value(piece,lo),_value(piece,hi)) if hi>lo else None
                 if piece is None:
                     info["excluded"] += 1
-                else:
-                    for g in gates:
-                        lo,hi = max(piece[0],g["start_s"]),min(piece[1],g["end_s"])
-                        if hi > lo:
-                            g["gap"] |= lo != g["cursor"]
-                            g["cursor"] = hi
-                            g["covered_s"] += hi-lo
-                            g["integral"] = _add(g["integral"], _integral(piece, lo, hi))
         last,prev = t,y
         state.update(last=t,prev=y)
         yield piece
@@ -312,7 +411,7 @@ def _segments(rows, sample, info, start, gates, kind, offset, masks, gap, reset,
 def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_m=None,
            location=None, offset_s=0., mask=None, max_gap_s=None, reset=None,
            body=None, mids=None, edges=None, through_index=None, from_restart=False,
-           expected_journal=None, conditions=()):
+           expected_journal=None, conditions=(), controls=(), audit=False, missing_reason=None):
     for r in conditions:
         if (not isinstance(r,dict) or set(r)-{"path","min","max","hold"} or
                 not isinstance(r.get("path"),str) or not r["path"] or
@@ -331,7 +430,17 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
         raise ValueError("check kind, field, unit and site")
     if max_gap_s is not None and _number(max_gap_s) <= 0:
         raise ValueError("positive max_gap_s required")
-    rows, model, start, info, fields, restart = _source(stack, path, state, through_index)
+    if type(audit) is not bool:
+        raise ValueError("audit must be boolean")
+    cursor = {} if audit else state
+    rows, model, start, info, fields, restart = _source(stack, path, cursor, through_index)
+    if audit:
+        if state.setdefault("stamp",cursor["stamp"]) != cursor["stamp"]:
+            raise ValueError("journal changed since checkpoint")
+        rows = _verified(rows,state,[info,start,fields])
+    schedules = _schedules(controls)
+    if schedules:
+        info.update(controls=controls,control_missing_s=0.,control_outside_s=0.)
     if expected_journal is not None and info["journal_sha256"]!=expected_journal:
         raise ValueError("different branch journal")
     if through_index is not None:
@@ -355,7 +464,11 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
         raise ValueError("unknown measurement site or field")
     info.update(field=field, unit=unit, site=site, kind=kind, point_m=point_m,
                 location=location, offset_s=offset_s, mask=mask, max_gap_s=max_gap_s)
-    if body is not None:
+    if missing_reason is not None:
+        if not from_restart or info["analysis"]!="follower_stream":
+            raise ValueError("missing material needs a follower restart")
+        info.update(missing_reason=missing_reason,body=body)
+    elif body is not None:
         from . import gmsh
         if info["analysis"] not in ("follower_stream","follower_solid") or point_m is None:
             raise ValueError("use body for follower material probes")
@@ -386,17 +499,20 @@ def _trace(stack, gates, state, *, path, field, unit, site, kind="point", point_
                 raise ValueError("use the contact mesh order")
             if location=="p2" and edges is None:
                 edges = "structure/mid_edges"
-    sample = _probe(model, field, point_m, location, info, mids, edges)
+    sample = (lambda row: None) if missing_reason else _probe(
+        model, field, point_m, location, info, mids, edges)
     if from_restart and "info" not in state:
-        initial = sample(initial_row)
-        state["prev"] = initial.tolist()
-        info.update(restart_value=initial.tolist(),restart_s=start+offset_s)
+        initial = None if missing_reason else sample(initial_row).tolist()
+        state["prev"] = initial
+        info.update(restart_value=initial,restart_s=start+offset_s)
     if conditions:
         info.update(conditions=list(conditions),outside_s=0.,condition_missing_s=0.)
     info.update(samples=0,missing=0,excluded=0,resets=0,reset=reset)
     info = state.setdefault("info",info)
-    return _segments(rows,sample,info,start,gates,kind,_number(offset_s),masks,max_gap_s,
-                     reset,state,conditions),info
+
+    stream = _segments(rows,sample,info,start,kind,_number(offset_s),masks,max_gap_s,
+                       reset,state,conditions)
+    return _gated(stream,gates,schedules,info,state),info
 
 
 def _chain(stack,gates,state,side):
@@ -409,7 +525,7 @@ def _chain(stack,gates,state,side):
     sources = []
     for i,part in enumerate(parts):
         if set(part)-{"path","body","offset_s","field","location","mids","edges","through_index",
-                      "from_restart","expected_journal"}:
+                      "from_restart","expected_journal","missing_reason"}:
             raise ValueError("keep probe identity across edits")
         sources.append(_trace(stack,gates,state.setdefault(str(i),{}),**dict(base,**part)))
     frame = sources[0][1]["frame"]
@@ -438,7 +554,7 @@ def _chain(stack,gates,state,side):
             if "restart_s" in b and "branch_value" in a and a["last_s"]==b["restart_s"]:
                 u,v = a["branch_value"],b["restart_value"]
                 summary["jumps"].append(dict(time_s=b["restart_s"],before=u,after=v,
-                    difference=None if u is None else (np.asarray(v)-u).tolist()))
+                    difference=None if u is None or v is None else (np.asarray(v)-u).tolist()))
     return sequence(),summary
 
 
@@ -560,6 +676,99 @@ def branch_probe(before, after, index, *, body, point_m, field, site, edit=None)
                        dict(path=str(after),from_restart=True,expected_journal=key)],
                 body=body,point_m=point_m,field=field,site=site,location="nodes",
                 unit="K" if field=="temperature_K" else "m")
+
+
+def material_history(events, *, point):
+    """Group one-sided partition_edit readings by uninterrupted material lifetime."""
+    observations = []
+    identity = None
+    frame = None
+    generation = 0
+    active = None
+    for event in events:
+        t = _number(event["time_s"])
+        if observations and t<=observations[-1]["time_s"]:
+            raise ValueError("need ordered edit times")
+        if frame is not None and event["frame"]!=frame:
+            raise ValueError("changed material frame")
+        frame = event["frame"]
+        record = event["lineage"][point]
+        label = {k:record[k] for k in ("body","material","point_m")}
+        if identity is not None and label!=identity:
+            raise ValueError("changed material probe")
+        identity = label
+        before,after = record["before"],record["after"]
+        present = before is not None
+        if active is not None and active!=present:
+            raise ValueError("missing intervening material edit")
+        active = after is not None
+        status = (("missing","added"),("removed","retained"))[present][active]
+        if status!=record["status"]:
+            raise ValueError("inconsistent lineage")
+        if (not observations and present) or status=="added":
+            generation += 1
+        jump = None
+        if status=="retained":
+            jump = {k:(np.asarray(after[k])-before[k]).tolist() for k in
+                    ("temperature_K","displacement_m")}
+        observations.append(dict(time_s=t,status=status,before=before,after=after,
+                                 before_id=generation if present else None,
+                                 after_id=generation if active else None,jump=jump))
+    if not observations:
+        raise ValueError("need material edits")
+    return dict(point=point,frame=frame,**identity,generations=generation,events=observations)
+
+
+def lineage_probe(path, branches, *, body, point_m, field, site, material):
+    """Verify successive follower branches. Never bridge a cut by reacquiring fill."""
+    from . import follower_remesh, gmsh
+    if field not in ("temperature_K","displacement_m","current_m"):
+        raise ValueError("choose a nodal follower field")
+    parts = []
+    lost = False
+    expected = None
+    for branch in [*branches,None]:
+        with segment_store._open(path) as db:
+            spec,key = segment_store._header(db)
+        base = spec["base"]
+        if spec["analysis"]!="follower_stream" or (expected is not None and
+                _hash(expected)!=_hash(base)):
+            raise ValueError("restart differs from the reconstructed branch")
+        reason = None
+        if body not in base["geometry"]["bodies"]:
+            reason = "body absent"
+        elif lost:
+            reason = "original material lost"
+        else:
+            mesh = gmsh.read(**base["geometry"]["bodies"][body]["mesh"])
+            try:
+                _probe(mesh,field,point_m,"nodes",{},None,None)
+            except ValueError as error:
+                if "uncovered" not in str(error):
+                    raise
+                reason = "point outside"
+        if not parts and reason:
+            raise ValueError("initial material point missing")
+        lost |= bool(reason)
+        part = dict(path=str(path),expected_journal=key,from_restart=bool(parts),
+                    missing_reason=reason)
+        parts.append(part)
+        if branch is None:
+            break
+        edit = branch.get("edit")
+        if edit is not None:
+            if edit["old_material"].get(body)!=material:
+                raise ValueError("different material at edit")
+            material = edit["new_material"].get(body)
+            lost |= material!=edit["old_material"].get(body)
+        index = part["through_index"] = branch["index"]
+        with segment_store._open(branch["path"]) as db:
+            target,_ = segment_store._header(db)
+        result = follower_remesh.from_archive(path,index,rebuilt=target["base"]["geometry"],edit=edit)
+        expected = result["job"]
+        path = branch["path"]
+    return dict(parts=parts,body=body,point_m=point_m,field=field,site=site,
+                location="nodes",unit="K" if field=="temperature_K" else "m")
 
 
 def batch(jobs, *, budget, checkpoint=None):
