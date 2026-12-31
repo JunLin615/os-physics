@@ -1,0 +1,41 @@
+import unittest
+import numpy as np
+from os_physics import instrument
+
+
+class Angular(unittest.TestCase):
+    def test_direct_plane_wave_sum(self):
+        hit = dict(incident_direction=[0,0,1],incident_W=1.,jones_xyz=[[1,0],[0,0],[0,0]])
+        profiles = np.zeros((2,2,3,2))
+        profiles[:,0,0,0] = 1
+        kw = dict(source="synthetic",profiles=profiles,pitch_m=[.4,.5],
+                  wavelength_m=1.,finite=True,optical_offsets_m=[0,0])
+        stage = dict(unitary=[[[1,0],[0,0]],[[0,0],[1,0]]],angular_m=[.75,0],walkoff_m=[[.1,-.2],[0,0]],padding=2)
+        mask = dict(unitary=stage["unitary"],absorptance=np.full((2,2,3),.25),
+                    reflectance=np.full((2,2,3),.5))
+        first,last = instrument.grid_cascade([hit,dict(hit,incident_W=0)],[stage,mask],**kw)
+        # Direct sum on 4 x 6 reciprocal points for a unit impulse.
+        field = np.zeros((4,6,3),complex)
+        for j in range(-2,2):
+            for i in range(-3,3):
+                u,v = i/2.4,j/2
+                if u*u+v*v >= 1:
+                    continue
+                w = np.sqrt(1-u*u-v*v)
+                vector = np.array([1-u*u,-u*v,-u*w])
+                for y,x in np.ndindex(4,6):
+                    phase = u*(x*.4-.1)+v*(y*.5+.2)+(w-1)*.75
+                    field[y,x] += vector*np.exp(2j*np.pi*phase)/24
+        power = np.sum(abs(field)**2,axis=-1)
+        kept = power[:2,:3].sum()
+        np.testing.assert_allclose(first["pixel_W"][0],power[:2,:3],atol=1e-14)
+        self.assertAlmostEqual(first["escaped_W"][0],power.sum()-kept)
+        self.assertAlmostEqual(first["cross_xyz_W"][0][0][2][2][0],
+                               np.sum(abs(field[:2,:3,2])**2))
+        self.assertGreater(first["nonpropagating_W"][0],0)
+        self.assertGreater(first["parallel_W"][0],0)
+        self.assertAlmostEqual(last["absorbed_W"][0],kept*.25)
+        self.assertAlmostEqual(last["reflected_W"][0],kept*.5)
+        self.assertAlmostEqual(last["balance_error_W"],0.)
+        with self.assertRaisesRegex(ValueError,"padding"):
+            instrument.grid_cascade([hit,dict(hit,incident_W=0)],[dict(stage,walkoff_m=[[2,0],[0,0]])],**kw)

@@ -628,7 +628,7 @@ def lens_port(refraction, ray, *, jones_xyz, power_W, plane_z_m=None, return_ind
 
 def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
                  optical_offsets_m=None, coherence=None, finite=False):
-    """Propagate scalar envelopes with periodic diffraction or finite pixel shifts."""
+    """Relay periodic envelopes, finite pixel shifts or padded vector angular spectra."""
     from ._instrument_jones import initial
 
     n = len(hits)
@@ -661,9 +661,9 @@ def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
     results = []
     if type(finite) is not bool:
         raise ValueError("finite must be boolean")
-    absorbed = escaped = reflected = 0.
+    absorbed = escaped = reflected = filtered = 0.
     for stage in stages:
-        if set(stage)-{"unitary","path_m","walkoff_m","fresnel_m","absorptance","reflectance"} or "unitary" not in stage:
+        if set(stage)-{"unitary","path_m","walkoff_m","fresnel_m","absorptance","reflectance","angular_m","padding"} or "unitary" not in stage:
             raise ValueError("give a unitary coupler and optional path_m, walkoff_m, fresnel_m, absorptance")
         pairs = np.asarray(stage["unitary"],float)
         path = np.asarray(stage.get("path_m",np.zeros(n)),float)
@@ -676,7 +676,19 @@ def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
         if not np.allclose(u.conj().T @ u,np.eye(n),atol=1e-10,rtol=0):
             raise ValueError("unitary stage required")
         details = {}
-        if finite:
+        if "padding" in stage and "angular_m" not in stage:
+            raise ValueError("padding requires angular_m")
+        if "angular_m" in stage:
+            from ._angular import propagate
+            if not finite or "fresnel_m" in stage or not np.allclose(
+                    directions,[0,0,1],atol=1e-12,rtol=0):
+                raise ValueError("angular_m requires finite +z ports without fresnel_m")
+            incoming, details = propagate(field,pitch,wavelength_m,path,stage["angular_m"],
+                                          shift,stage.get("padding",3))
+            escaped += sum(details["escaped_W"])
+            filtered += sum(details["nonpropagating_W"])+sum(details["parallel_W"])
+            details.update(cumulative_escaped_W=escaped)
+        elif finite:
             pixels = shift/pitch
             if np.any(z) or not np.allclose(pixels,np.rint(pixels),atol=1e-9,rtol=0):
                 raise ValueError("finite window needs integer pixel shifts and zero fresnel_m")
@@ -700,6 +712,8 @@ def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
                       -.5*wavelength_m*z[:,None,None]*(fx**2+fy**2))
             spectra = np.fft.fft2(field)*np.exp(2j*np.pi*cycles)[:,None,None,:,:]
             incoming = np.fft.ifft2(spectra)
+        if filtered or "angular_m" in stage:
+            details["cumulative_filtered_W"] = filtered
         if "absorptance" in stage or "reflectance" in stage:
             masks = []
             for key in ("absorptance","reflectance"):
@@ -729,7 +743,7 @@ def grid_cascade(hits, stages, *, profiles, pitch_m, source, wavelength_m,
         results.append(dict(source=source, wavelength_m=wavelength_m, pitch_m=pitch.tolist(),
             pixel_W=power.tolist(), port_W=power.sum(axis=(1,2)).tolist(),
             cross_xyz_W=np.stack((cross.real,cross.imag),axis=-1).tolist(),
-            balance_error_W=float(watts.sum()-power.sum()-absorbed-escaped-reflected), **details))
+            balance_error_W=float(watts.sum()-power.sum()-absorbed-escaped-reflected-filtered), **details))
     return results
 
 
