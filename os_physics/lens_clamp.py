@@ -1,0 +1,111 @@
+"""Clamped circular optics with a polygonal rim and two spherical caps."""
+import numpy as np
+from . import annulus, solid, transfer
+from ._radiation import _SHAPE, _WEIGHTS
+
+
+def geometry(frame, radius_m, thickness_m, shape, curvature_per_m, clear_radius_m, seat_bands):
+    """Collapse the inner cylinder to one vertex per axial plane."""
+    nr, nt, nz = shape
+    c = np.asarray(curvature_per_m, float)
+    if (c.shape != (2,) or not np.isfinite(c).all() or not 0 < radius_m < np.inf
+            or np.any(abs(c)*radius_m >= 1)):
+        raise ValueError("give two signed curvatures with |curvature| times radius below one")
+    ring = annulus.solve(shape, radius_m, 2*radius_m, thickness_m, frame)
+    layers = np.arange((nr+1)*nt*(nz+1)).reshape(nz+1,nt,nr+1)
+    layers[:,:,0] = layers[:,0:1,0]
+    kept, mapping = np.unique(layers.ravel(), return_inverse=True)
+    ids = mapping.reshape(layers.shape)
+    if (type(seat_bands) is not int or not 1 <= seat_bands < nr
+            or not 0 < clear_radius_m < radius_m):
+        raise ValueError("clear aperture and seat must each span at least one radial band")
+    r = np.r_[np.linspace(0, clear_radius_m, nr-seat_bands+1)[:-1],
+              np.linspace(clear_radius_m, radius_m, seat_bands+1)]
+    angle = np.arange(nt)*2*np.pi/nt
+    sag = c[:,None]*r**2/(1+np.sqrt(1-(c[:,None]*r)**2))
+    sag[1] += thickness_m
+    if min(sag[1]-sag[0]) <= 0:
+        raise ValueError("lens surfaces intersect before the rim")
+    z = np.linspace(*sag, nz+1)
+    x = np.stack(np.broadcast_arrays(r*np.cos(angle[:,None]), r*np.sin(angle[:,None]),
+                                     z[:,None,:]), axis=-1).reshape(-1,3)[kept]
+
+    def collapse(indices):
+        table = mapping[indices]
+        return table[np.all(np.diff(np.sort(table, axis=1), axis=1) > 0, axis=1)]
+
+    cells = collapse(ring["tetrahedra"])
+    volumes = np.linalg.det(x[cells[:,1:]]-x[cells[:,:1]])/6
+    if not np.isfinite(volumes).all() or np.any(volumes <= 0):
+        raise ValueError("nonpositive lens volume, check geometry and mesh")
+    patches = {}
+    for name, side, layer in (("back","z-",0), ("front","z+",-1)):
+        faces = collapse(ring["faces"][side])
+        boundary = ids[layer,:,nr-seat_bands:].ravel()
+        outer = np.isin(faces, boundary).all(axis=1)
+        # Associate all outer triangles with its starting sector.
+        sectors = []
+        for i in range(nt):
+            quad = ids[layer,[i,(i+1)%nt],nr-seat_bands:].ravel()
+            sectors.append(faces[np.isin(faces, quad).all(axis=1)])
+        patches[name] = dict(clear=faces[~outer], pads=np.asarray(sectors))
+    return x, cells, patches, float(volumes.sum())
+
+
+def figure(x, faces, motion):
+    """Fit one area-weighted rigid motion over the clear aperture."""
+    pts = x[faces]
+    normals = np.cross(pts[:,1]-pts[:,0], pts[:,2]-pts[:,0])
+    areas = np.linalg.norm(normals, axis=1)/2
+    normals /= 2*areas[:,None]
+    weights = (areas[:,None]*_WEIGHTS).ravel()/areas.sum()
+    samples = (_SHAPE @ pts).reshape(-1,3)
+    d = np.asarray(motion["displacement_m"])
+    u = (_SHAPE @ d[faces]).reshape(-1,3)
+    if "mid_edges" in motion:
+        u += transfer._edge_correction(faces, np.repeat(faces,len(_SHAPE),axis=0),
+            np.tile(_SHAPE,(len(faces),1)), d, motion["mid_edges"], motion["mid_displacement_m"])
+    center = weights @ samples
+    shift = weights @ u
+    a = samples-center
+    b = a+(u-shift)
+    rotation = transfer._rotation((weights[:,None]*b).T @ a)
+    translation = shift+(np.eye(3)-rotation) @ center
+    residual = b @ rotation-a
+    sag = np.sum(residual*np.repeat(normals,len(_SHAPE),axis=0), axis=1)
+    return dict(area_m2=float(areas.sum()), triangles=faces.tolist(),
+                pose=transfer._transform(rotation, translation),
+                sag_rms_m=float(np.sqrt(weights @ sag**2)), sampled_pv_m=float(np.ptp(sag)),
+                samples_m=samples.tolist(), weights=weights.tolist(),
+                residual_m=residual.tolist(), sag_m=sag.tolist())
+
+
+def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material,
+          pad_forces_N, seat, clear_radius_m, seat_bands=1, gravity_m_s2=(0,0,0), order=1, delta_K=0.):
+    """Apply axial forces on the outer front band over a bonded rear seat."""
+    nr, nt, nz = shape
+    if type(nr) is not int or nr < 2 or type(nt) is not int or nt < 4:
+        raise ValueError("use at least two radial bands and four angular sectors")
+    x, cells, patches, volume = geometry(
+        frame, radius_m, thickness_m, shape, curvature_per_m, clear_radius_m, seat_bands)
+    forces = np.asarray(pad_forces_N, float)
+    if forces.ndim == 0:
+        forces = np.full(nt, float(forces))
+    if forces.shape != (nt,) or not np.isfinite(forces).all() or min(forces) < 0:
+        raise ValueError("provide nonnegative clamp force per sector")
+    if set(seat) != {"normal_N_m3","tangent_N_m3"} or min(seat.values()) <= 0:
+        raise ValueError("bonded seat needs positive normal and tangent stiffness")
+    tractions = []
+    for faces, force in zip(patches["front"]["pads"], forces):
+        a, b, c = x[faces].transpose(1,0,2)
+        area = np.linalg.norm(np.cross(b-a,c-a),axis=1).sum()/2
+        tractions.extend([[face,[0.,0.,-float(force/area)]] for face in faces.tolist()])
+    case = dict(frame=frame, nodes_m=x.tolist(), tetrahedra=cells.tolist(),
+                material_ids=[0]*len(cells), materials=[material], fixed=[], order=order,
+                tractions=tractions, gravity_m_s2=gravity_m_s2,
+                delta_K=np.broadcast_to(delta_K,(len(x),)).tolist(),
+                foundations=[dict(faces=patches["back"]["pads"].reshape(-1,3).tolist(), **seat)])
+    motion = solid.solve(**case)
+    return dict(source=source, frame=frame, volume_m3=volume, case=dict(kind="solid",**case),
+                fields=motion, clear_radius_m=clear_radius_m,
+                surfaces={key: figure(x, row["clear"], motion) for key,row in patches.items()})

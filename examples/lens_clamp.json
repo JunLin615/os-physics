@@ -1,0 +1,8 @@
+{
+  "kind":"lens_clamp","source":"Synthetic spherical singlet with three axial pads","frame":"cell",
+  "radius_m":0.015,"clear_radius_m":0.01125,"thickness_m":0.005,"shape":[4,12,2],"curvature_per_m":[5,-10],
+  "material":{"E_Pa":72000000000,"nu":0.17,"rho_kg_m3":2200,"alpha_per_K":5e-7},
+  "gravity_m_s2":[0,0,-9.81],"order":2,
+  "pad_forces_N":[1,0,0,0,1,0,0,0,1,0,0,0],
+  "seat":{"normal_N_m3":1e11,"tangent_N_m3":1e10}
+}

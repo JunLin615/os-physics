@@ -35,6 +35,7 @@ _MODELS += ("axial_touch",)
 _MODELS += ("force_gates",)
 _MODELS += ("ray_monitor",)
 _MODELS += ("component",)
+_MODELS += ("lens_clamp",)
 
 
 def capabilities():

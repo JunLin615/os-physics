@@ -1,0 +1,45 @@
+import unittest
+import numpy as np
+from os_physics import examples, solve
+from os_physics.lens_clamp import figure
+
+
+class Lens(unittest.TestCase):
+    def test_weight_and_preload(self):
+        case = examples.load("lens_clamp")
+        r = solve(case)
+        np.testing.assert_allclose(r["fields"]["foundation_force_N"],
+            [0,0,3+9.81*2200*r["volume_m3"]], atol=1e-9)
+        front = r["surfaces"]["front"]
+        self.assertGreater(front["sag_rms_m"], 0.)
+        self.assertAlmostEqual(sum(front["weights"]), 1.)
+        points = np.asarray(front["samples_m"])
+        posed = (points+front["residual_m"]) @ np.array(front["pose"]["rotation"]).T
+        posed += front["pose"]["translation_m"]
+        self.assertGreater(np.linalg.norm(posed-points), 0.)
+
+    def test_polygon_volume_and_coverage(self):
+        case = examples.load("lens_clamp")
+        case.update(order=1, curvature_per_m=[0.,0.], pad_forces_N=.25)
+        for nr, bands in [(4,1),(8,2)]:
+            r = solve(dict(case, shape=[nr,12,2], seat_bands=bands))
+            self.assertAlmostEqual(r["volume_m3"], 3*.015**2*.005, places=15)
+            self.assertAlmostEqual(r["surfaces"]["back"]["area_m2"], 3*.01125**2)
+            self.assertAlmostEqual(r["fields"]["foundation_resultants"][0]["area_m2"],
+                                   3*(.015**2-.01125**2))
+            self.assertEqual(len(r["case"]["tetrahedra"]), (6*nr-3)*12*2)
+
+    def test_pose_removed_once(self):
+        points = np.array([[0.,0.,0.],[.01,0.,0.],[.01,.01,.001],[0.,.01,0.]])
+        rot = np.array([[0.,1.,0.],[-1.,0.,0.],[0.,0.,1.]])
+        u = points @ rot.T + [.003,.002,.001]-points
+        f = figure(points,np.array([[0,1,2],[0,2,3]]),dict(displacement_m=u))
+        np.testing.assert_allclose(f["pose"]["rotation"],rot,atol=1e-14)
+        self.assertLess(f["sag_rms_m"],1e-16)
+
+    def test_invalid_edges(self):
+        case = examples.load("lens_clamp")
+        for invalid in (dict(pad_forces_N=[1]), dict(curvature_per_m=[50,-50]),
+                        dict(clear_radius_m=.02), dict(seat_bands=4)):
+            with self.assertRaises(ValueError):
+                solve(dict(case, **invalid))
