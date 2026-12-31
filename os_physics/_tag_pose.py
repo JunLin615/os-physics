@@ -66,3 +66,47 @@ def observe(xyz, surfaces, result, observations):
                             triangles=face.tri.tolist(), area_m2=face.area,
                             centroid_m=face.center.tolist(), history=history)
     return output
+
+
+class _Tangent:
+    """Differentiate the area-weighted rigid fit at a preloaded face."""
+    def __init__(self, face, preload):
+        self.face = face
+        self.r, self.t, residual, _ = face.fit(preload)
+        self.y = face.local+residual
+        self.weights = face.w[:, None]*face.q
+        # R.T C is symmetric at the proper rotation optimum. Differentiate
+        # this condition for the infinitesimal rotation in face coordinates.
+        s = face.sample(self.y).T @ self.weights
+        self.operator = np.trace(s)*np.eye(3)-s
+
+    def apply(self, displacement):
+        d = displacement[self.face.nodes]
+        mean = self.face.w @ self.face.sample(d)
+        local = (d-mean) @ self.r
+        m = self.face.sample(local).T @ self.weights
+        rhs = (m-m.T)[[2, 0, 1], [1, 2, 0]]
+        spin = np.linalg.solve(self.operator, rhs)
+        rotation = self.r @ spin
+        translation = mean-np.cross(rotation, self.r @ self.face.center)
+        return rotation, translation, local-np.cross(spin, self.y)
+
+
+def harmonic(xyz, surfaces, preload, observations, responses):
+    """Add face, datum and relative peak increments to each drive row."""
+    def pose(rotation, translation):
+        return dict(rotation_real_rad=rotation.real.tolist(), rotation_imag_rad=rotation.imag.tolist(),
+                    translation_real_m=translation.real.tolist(), translation_imag_m=translation.imag.tolist())
+
+    for name, spec in observations.items():
+        face = _Tangent(_Face(xyz, surfaces, spec["face"]), preload)
+        datum = _Tangent(_Face(xyz, surfaces, spec["datum"]), preload)
+        for row in responses:
+            u = np.asarray(row["relative_real_m"])+1j*np.asarray(row["relative_imag_m"])
+            w, t, residual = face.apply(u)
+            wd, td, _ = datum.apply(u)
+            relative = pose(datum.r.T @ (w-wd),
+                            datum.r.T @ (t-td-np.cross(wd, face.t-datum.t)))
+            row.setdefault("observations", {})[name] = dict(
+                **pose(w, t), datum=pose(wd, td), relative=relative,
+                residual_real_m=residual.real.tolist(), residual_imag_m=residual.imag.tolist())

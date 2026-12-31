@@ -4549,3 +4549,30 @@ dashpot_speed 与 dashpot_force_on_a 按输入顺序沿轴取值。每个
 dashpot_loss_W 为 c|v|²/2。合成例 5000 Hz 两支点振幅各 10 nm，
 相差四分之一周期，首个 10 N s/m 阻尼器耗散 0.987 µW，自由面间的
 第二个耗散 1.024 µW。先检查 branch 判定该分支是否可用。
+
+### Harmonic motion of a named face / 命名面谐振动
+
+```sh
+os-physics --run-example analysis/mount_harmonic --fields vibration/harmonic/responses/1/observations/optic/relative
+```
+
+Each harmonic response with observations now includes first-order
+increments of the stage's reference-area rigid fits. Face and datum
+rotations are spatial vectors in the common base frame. Relative motion
+is in the fitted datum frame, including movement of its axes. Translation
+is the increment of the transform's origin term. In the synthetic
+5000 Hz case the relative z rotation is (1.474 + 2.553 i) µrad.
+Residual displacement uses the face's original axes and node order.
+For either quadrature, with stage face rotation R, reference point x,
+stage residual e and increments w, t and de, reconstruct the nodal
+increment as w × (R (x + e)) + t + R de. Use the face transform alone
+or compose datum and relative motion once. These derivatives assume
+a unique smooth fit, small vibrations and the reported contact branch.
+
+每个带 observations 的频点给出所选静态阶段按参考面积拟合的刚体运动
+一阶增量。面与基准的空间转角矢量在共同基座系中，relative 在拟合的
+基准系中，已扣除基准轴转动影响。平移是变换原点项的增量。合成例
+5000 Hz 相对 z 转角为 (1.474 + 2.553 i) µrad。残差按面原始坐标轴与
+节点顺序给出。实虚部各自按上式重建，R 为静态面旋转，x 为原始点，
+e 为静态残差，w、t、de 分别为转角、平移和残差增量。直接用面变换
+或组合一次基准和相对运动。要求拟合光滑唯一、振幅小、接触分支有效。
