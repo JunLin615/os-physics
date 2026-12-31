@@ -445,3 +445,20 @@ class Storage(unittest.TestCase):
         store.advance(self.path,interleave=True,budget=0,**spec)
         rows = store.refine(self.path,revision="v1",budget=13,strategy="mesh")["proposals"]
         self.assertEqual(rows[-1]["reason"],"spread")
+
+    def test_gain_stop(self):
+        spec = dict(self.spec,designs={"a":{}},meshes={"x":{},"y":{"links/0/2":1}},
+                    ranges={"power_W/0":[0,8,9]})
+        spec["metrics"]["T"]["max"] = 309
+        store.advance(self.path,interleave=True,budget=0,**spec)
+        def run(n):
+            return store.refine(self.path,revision="v1",budget=n,strategy="gain",
+                                min_gain=1,whole_levels=True)
+        first = run(7)
+        self.assertEqual((first["completed"],first["needed"],first["stopped"]),(6,2,"budget"))
+        self.assertEqual(first["pending"]["gain"],1.5)
+        second = run(20)
+        self.assertEqual(second["proposals"][0],dict(first["pending"],added=2))
+        self.assertEqual((second["completed"],second["stopped"]),(8,"min_gain"))
+        self.assertEqual(second["pending"]["gain"],.5)
+        self.assertEqual(store.resume(self.path,revision="v1")["completed"],18)
