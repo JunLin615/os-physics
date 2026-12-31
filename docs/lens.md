@@ -596,3 +596,29 @@ start on journal resume. Accepted steps survive a later invalid load.
 断点重启从头重放时钟和载荷，已发布段逐项核对，后续输入错误保留前面成果。
 合成双棱柱先输入 1 W 一秒，再断开接触施加 4 W/m² 两秒，最后换冷浴，
 三段外加热量为 1、4、0 J。见 tests/test_quadratic_heat.py。
+
+### Temperature-dependent P2 conduction / 二阶温变张量
+
+For quadratic_heat or a lens_gradient thermal input with both orders set
+to 2, try the following material in place of the constant conductivity.
+
+```python
+thermal.update(conductivity_W_mK=[[[1.4,.1,0],[.1,1.6,0],[0,0,1.5]]],
+               conductivity_law=dict(reference_K=[300], range_K=[[280,380]],
+                                     slope_W_mK2=[[[.01,0,0],[0,.01,0],[0,0,.005]]]))
+```
+
+Use one scalar or symmetric tensor per material in mesh axes. Positive
+definiteness is checked at both limits. P2 gradient products are quadratic,
+so pairing their nodal interpolant with temperature through the consistent
+mass integrates the affine correction exactly on straight tetrahedra.
+Newton starts from the constant-conductivity solve each step. Inspect
+newton_iterations and last_update_K. The validity check covers final
+nodes and midpoints only. Check interior extrema and refinement separately.
+
+双二阶镜片或直接二阶热输入均可用上例。按材料给网格轴下的标量或对称张量，
+两端正定，热容仍为常量。形函数梯度乘积为二次式，与温度用一致质量矩阵
+精确积分。每步从常导热解开始，牛顿迭代最多 30 次，末次最大修正不超过
+1e−10 K。有效范围仅核对收敛后的顶点和边中点，另查单元内极值。
+合成双棱柱以 T=303−z K、轴向热导率 2+0.5(T−300)、体热源 −0.5 W/m³
+核对全节点解，另将张量和瞬态几何共同旋转比较。

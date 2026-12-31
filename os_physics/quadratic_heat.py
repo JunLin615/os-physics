@@ -29,13 +29,15 @@ def _operators(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K
     x = np.asarray(nodes_m, float)
     cells = np.asarray(tetrahedra)
     mat = np.asarray(material_ids)
-    k = np.asarray(conductivity_W_mK, float)
+    from . import _conductivity
+    k = _conductivity.field(conductivity_W_mK, len(conductivity_W_mK))
+    _conductivity.positive(k)
     if (x.ndim != 2 or x.shape[1] != 3 or not np.isfinite(x).all()
             or cells.ndim != 2 or cells.shape[1] != 4 or cells.dtype.kind not in 'iu'
             or not len(cells) or not np.array_equal(np.unique(cells), np.arange(len(x)))
             or mat.shape != (len(cells),) or mat.dtype.kind not in 'iu' or min(mat) < 0
-            or k.ndim != 1 or max(mat) >= len(k) or not np.isfinite(k).all()
-            or min(k) <= 0 or not 0 < reference_K < np.inf):
+            or max(mat) >= len(k)
+            or not 0 < reference_K < np.inf):
         raise ValueError("check mesh, positive conductivity per material and reference_K")
     jac = x[cells[:, 1:]]-x[cells[:, :1]]
     vol = np.linalg.det(jac)/6
@@ -75,8 +77,10 @@ def _operators(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K
         edge_grad = np.stack([4*(w[i]*grad[:, j]+w[j]*grad[:, i])
                               for i, j in combinations(range(4), 2)], axis=1)
         B = np.concatenate(((4*w-1)[:, None]*grad, edge_grad), axis=1)
-        local += B @ B.transpose(0, 2, 1)/4
-    K = assemble(dofs, local*(vol*k[mat])[:, None, None])
+        weighted = B if k.ndim == 1 else B @ k[mat]
+        local += weighted @ B.transpose(0, 2, 1)/4
+    scale = vol*k[mat] if k.ndim == 1 else vol
+    K = assemble(dofs, local*scale[:, None, None])
     rhs = np.zeros(size)
     power = np.broadcast_to(generation_W_m3, vol.shape)*vol
     np.add.at(rhs, dofs, power[:, None]*mass.sum(axis=1))
@@ -116,10 +120,57 @@ def _operators(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K
     M = None
     if capacity_J_m3K is not None:
         capacity = np.asarray(capacity_J_m3K, float)
-        if capacity.shape != k.shape or not np.isfinite(capacity).all() or min(capacity) <= 0:
+        if capacity.shape != (len(k),) or not np.isfinite(capacity).all() or min(capacity) <= 0:
             raise ValueError("positive material capacities required")
         M = assemble(dofs, (vol*capacity[mat])[:, None, None]*mass)
     return K, M, rhs, links, dofs, edges, mass, mixed, weights, input_W
+
+
+def _nonlinear(nodes, ids, conductivity, law, dofs, mass, reference):
+    """Integrate the affine conductivity increment and its tangent exactly."""
+    from . import _conductivity, _sparse
+
+    k = _conductivity.field(conductivity, len(conductivity))
+    model = _conductivity.Law(dofs, np.asarray(ids).tolist(), k, **law)
+    slope = model.slopes[model.ids]
+    if slope.ndim == 1:
+        slope = slope[:, None, None]*np.eye(3)
+    vertices = np.asarray(nodes, float)[dofs[:, :4]]
+    jac = vertices[:, 1:]-vertices[:, :1]
+    volume = np.linalg.det(jac)/6
+    inv = np.linalg.inv(jac).transpose(0, 2, 1)
+    grad = np.concatenate((-inv.sum(axis=1, keepdims=True), inv), axis=1)
+    pairs = list(combinations(range(4), 2))
+    eye = np.eye(4)
+    samples = np.vstack((eye, [(eye[i]+eye[j])/2 for i,j in pairs]))
+
+    def advance(matrix, rhs):
+        d = spsolve(matrix, rhs)
+        for iteration in range(1, 31):
+            values = d[dofs]
+            # Gradient products are quadratic. Interpolate them at all ten
+            # P2 nodes, then pair with the P2 temperature via the mass matrix.
+            change = (values+(reference-model.ref)[:, None]) @ mass
+            blocks = np.zeros((len(dofs),10,10))
+            tangent = np.zeros_like(blocks)
+            for i, w in enumerate(samples):
+                edge = np.stack([4*(w[a]*grad[:, b]+w[b]*grad[:, a]) for a,b in pairs], axis=1)
+                B = np.concatenate(((4*w-1)[:, None]*grad, edge), axis=1)
+                local = (B @ slope @ B.transpose(0,2,1))*volume[:,None,None]
+                blocks += change[:, i,None,None]*local
+                tangent += (local @ values[:,:,None])*mass[i]
+            correction = _sparse.matrix(dofs, blocks, len(d))
+            residual = rhs-(matrix+correction) @ d
+            J = matrix+correction+_sparse.matrix(dofs, tangent, len(d))
+            step = spsolve(J, residual)
+            d += step
+            error = float(np.max(np.abs(step)))
+            if error <= 1e-10:
+                model.check(reference+d)
+                return d, dict(newton_iterations=iteration, last_update_K=error)
+        raise ValueError("unresolved P2 conductivity iteration")
+
+    return advance
 
 
 def _load(schedule):
@@ -132,12 +183,14 @@ def _load(schedule):
 
 def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
           fluxes=(), baths=(), contacts=(), generation_W_m3=0.,
-          times_s=None, initial_K=None, capacity_J_m3K=None, *, loads=None, restart_delta=None, live=False):
+          times_s=None, initial_K=None, capacity_J_m3K=None, *, conductivity_law=None, loads=None, restart_delta=None, live=False):
     """Yield each accepted field and its energy balance."""
     K, M, rhs, links, dofs, edges, mass, mixed, weights, input_W = _operators(
         nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
         fluxes, baths, contacts, generation_W_m3, capacity_J_m3K)
     size = len(rhs)
+    advance = None if conductivity_law is None else _nonlinear(
+        nodes_m, material_ids, conductivity_W_mK, conductivity_law, dofs, mass, reference_K)
     schedule = None if loads is None else iter(loads)
     if times_s is None:
         if schedule is not None:
@@ -174,18 +227,23 @@ def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
                 load.get("fluxes", fluxes), active, load.get("contacts", contacts),
                 load.get("generation_W_m3", generation_W_m3), None)
         stored = 0.
-        if end is None:
-            d = spsolve(K, rhs)
-        else:
+        matrix, force = K, rhs
+        if end is not None:
             A = M/(end-start)
             previous = d
-            d = spsolve(K+A, rhs+A @ previous)
+            matrix, force = K+A, rhs+A @ previous
+        diagnostics = {}
+        if advance is None:
+            d = spsolve(matrix, force)
+        else:
+            d, diagnostics = advance(matrix, force)
+        if end is not None:
             stored = float((A @ (d-previous)).sum())
         if not np.isfinite(d).all() or min(d)+reference_K <= 0:
             raise ValueError("unresolved or nonpositive nodal temperature")
         flow = [float(g @ ((d[f]-(d[b] if isinstance(b, np.ndarray) else b)) @ weights))
                 for f, b, g in links]
-        row = dict(time_s=end, bath_W=flow[:bath_count], contact_W=flow[bath_count:],
+        row = dict(**diagnostics, time_s=end, bath_W=flow[:bath_count], contact_W=flow[bath_count:],
                             storage_W=stored, imbalance_W=input_W-stored-sum(flow[:bath_count]))
         if schedule is not None:
             row.update(load=load, input_W=input_W)
@@ -196,7 +254,7 @@ def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
 
 def solve(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
           fluxes=(), baths=(), contacts=(), generation_W_m3=0.,
-          times_s=None, initial_K=None, capacity_J_m3K=None, *, loads=None):
+          times_s=None, initial_K=None, capacity_J_m3K=None, *, conductivity_law=None, loads=None):
     """Optional interval overrides. Return temperatures and solid.solve moments."""
     steps = _steps(**locals())
     history = []

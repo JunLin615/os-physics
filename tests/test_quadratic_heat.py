@@ -122,3 +122,39 @@ class QuadraticHeat(unittest.TestCase):
         for invalid in (loads[:2], loads+[{}], [{}, {"reference_K":290}, {}]):
             with self.assertRaises(ValueError):
                 quadratic_heat.solve(**case, loads=invalid, times_s=times)
+
+    def test_tensor_manufactured(self):
+        # T = 303-z. kzz = 2 + 0.5*(T-300), so div(q) = -0.5.
+        case = dict(self.model, conductivity_W_mK=[np.diag([4,3,2])]*2,
+                    conductivity_law=dict(reference_K=[300]*2, range_K=[[299,310]]*2,
+                        slope_W_mK2=[[[0,.02,0],[.02,0,0],[0,0,.5]]]*2),
+                    generation_W_m3=-.5, contacts=[],
+                    fluxes=[dict(faces=[[0,1,2]], inward_W_m2=3.5),
+                            dict(faces=[[6,7,8]], inward_W_m2=3)],
+                    baths=[dict(faces=[[3,4,5]], bath_K=299, h_W_m2K=1),
+                           dict(faces=[[9,10,11]], bath_K=298.5, h_W_m2K=1)])
+        result = quadratic_heat.solve(**case)
+        z = case["nodes_m"][:,2]
+        np.testing.assert_allclose(result["temperature_K"], 303-z, atol=1e-10, rtol=0)
+        np.testing.assert_allclose(result["mid_temperature_K"],
+                                   303-z[result["mid_edges"]].mean(axis=1), atol=1e-10, rtol=0)
+        self.assertLess(result["history"][0]["last_update_K"],1e-10)
+        case["conductivity_law"]["range_K"] = [[299,302]]*2
+        with self.assertRaisesRegex(ValueError, "outside"):
+            quadratic_heat.solve(**case)
+
+    def test_rotate_tensor_pulse(self):
+        matrix = np.diag([1.,2.,3.])
+        slope = np.diag([.1,.2,.3])
+        rotation = np.array([[.6,0,.8],[0,1,0],[-.8,0,.6]])
+        def run(R):
+            return quadratic_heat.solve(**dict(self.model, nodes_m=self.model["nodes_m"] @ R.T,
+                conductivity_W_mK=[R @ matrix @ R.T]*2, initial_K=300, times_s=[0,1,2],
+                capacity_J_m3K=[1,2], loads=[{}, dict(generation_W_m3=0)],
+                conductivity_law=dict(reference_K=[300]*2, range_K=[[295,310]]*2,
+                                      slope_W_mK2=[R @ slope @ R.T]*2)))
+        baseline, rotated = run(np.eye(3)), run(rotation)
+        for key in ("temperature_K","mid_temperature_K"):
+            np.testing.assert_allclose(baseline[key], rotated[key], rtol=0, atol=1e-10)
+        for row in rotated["history"]:
+            self.assertAlmostEqual(row["imbalance_W"], 0, places=11)
