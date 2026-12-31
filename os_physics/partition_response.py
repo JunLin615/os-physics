@@ -107,12 +107,16 @@ def _path(case,result):
         left = result["history"][i-1]["time_s"]
         previous_time = left
         impulse = 0.
+        energy = {}
         for r in steps:
             c = r["contact"]
             current = left+r["elapsed_s"]
             structure = r["structure"]
             reaction = structure.get("world_reaction_N",structure["reaction_N"])
             impulse = impulse+(current-previous_time)*np.asarray(reaction)
+            power = {body:item["heat_W"] for body,item in c["bodies"].items()}
+            for body,value in power.items():
+                energy[body] = energy.get(body,0.)+(current-previous_time)*value
             previous_time = current
             samples = c["samples"]
             areas = {(s["source"],s["face"],s["quadrature"]):s["area_m2"] for s in samples}
@@ -126,6 +130,7 @@ def _path(case,result):
             wear += sum(s.get("wear_m3",0.) for s in samples)
             values = dict(time_s=current,temperature_K=r["temperature_K"],
                 interval_reaction_impulse_Ns=impulse.tolist(),
+                contact_heat_W=power,interval_contact_J=energy.copy(),
                 reaction_N=r["structure"]["reaction_N"],displacement_m=r["structure"]["displacement_m"],
                 active_spring_J=float(springs),released_J=released,slip_J=slip,wear_m3=wear,
                 closed_m2=c["closed_m2"],located_wear_m3=sum(v[1] for _,v in r["state"].get("wear",[])),
