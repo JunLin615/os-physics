@@ -74,6 +74,9 @@ def _core_branch(face):
 
 def _switch(step, memory):
     contact = _contact(step)
+    if "target" in step.get("stops", {}) and "geometry" not in step["stops"]:
+        contact += (step["entry_stops"]["target"], step["stops"]["target"],
+                    step["stops"]["interval_state"])
     if _core_branch(step.get("entry_stops", {})) is not None:
         contact += (_core_branch(step["entry_stops"]), _core_branch(step["stops"]))
     if memory:
@@ -92,6 +95,7 @@ def _trajectory(case, ends, count, fields):
     events = []
     previous_branch = previous_face = previous_ties = None
     prior_track = {}
+    previous_target = None
     memory = "shear_tangent_Pa" in (case["mount"].get("initial") or {})
     if result["pulse"].get("invalid_since_s") is not None:
         raise ValueError("preload branch changed, cannot form a frozen cycle response")
@@ -126,7 +130,13 @@ def _trajectory(case, ends, count, fields):
         for step in steps:
             for label, at in (("entry_stops", entry_s),
                               ("stops", step["time_s"])):
-                ties = _core_branch(step.get(label, {}))
+                face = step.get(label, {})
+                if "target" in face and "geometry" not in face:
+                    target = tuple(face["target"])
+                    if target != previous_target:
+                        events.append((("material_target",target),at))
+                        previous_target = target
+                ties = _core_branch(face)
                 if ties is not None and ties != previous_ties:
                     events.append((("tie_tension", ties), at))
                     previous_ties = ties
@@ -134,6 +144,8 @@ def _trajectory(case, ends, count, fields):
             if memory:
                 face = step["stops"]
                 branch = tuple(face["state"])
+                if "target" in face and "geometry" not in face:
+                    branch = (tuple(face["interval_state"]),branch)
                 if "initial_return" in step["entry_stops"]:
                     events.append((("initial_return",tuple(step["entry_stops"]["initial_return"])),0.))
                 if branch != previous_face:
