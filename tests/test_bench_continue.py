@@ -158,3 +158,35 @@ class Continuation(TestCase):
             with patch.object(surface_contact, "_advance", side_effect=AssertionError):
                 self.assertEqual(bench.stream_cycles(path, resume=True,
                                  stop_on_confirmation=True, **args), last)
+
+    def test_gate_checkpoint(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from os_physics import posts, field_store
+        job = dict(posts.periodic(), cycles=6, max_extensions=0, missing_s=[3601])
+        monitor = {k:job[k] for k in ("near","far","detector","phase_check","missing_s")}
+        args = dict(assembly=job["assembly"],cycles=6,monitor=monitor,checkpoint=True,
+                    revision="checkpoint",source="synthetic")
+        with TemporaryDirectory() as root:
+            path = Path(root)/"run"
+            first = bench.stream_cycles(path,through=3,**args)
+            args["resume"] = True
+            read = field_store._read_step
+            def recent(step,key):
+                self.assertGreaterEqual(int(step.name[5:]),first["steps"]-len(job["assembly"]["stages"]))
+                return read(step,key)
+            with patch.object(field_store,"_read_step",recent):
+                stop = bench.stream_cycles(path,stop_on_confirmation=True,**args)
+                self.assertEqual(stop["completed"],5)
+                self.assertEqual(stop,bench.stream_cycles(path,stop_on_confirmation=True,**args))
+                with patch.object(bench,"_save_cycle",side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                    bench.stream_cycles(path,**args)
+                with patch.object(surface_contact,"_advance",side_effect=AssertionError):
+                    last = bench.stream_cycles(path,**args)
+            self.assertEqual(last["first_confirmed_cycle"],5)
+            self.assertFalse(last["latest"]["repeatable"])
+            self.assertEqual(last,bench.stream_cycles(path,**dict(args,checkpoint=False)))
+            file = path/"cycle-1.json"
+            file.write_text(file.read_text().replace("confirmed_pairs","broken"))
+            with self.assertRaisesRegex(ValueError,"checkpoint checksum"):
+                bench.stream_cycles(path,**args)

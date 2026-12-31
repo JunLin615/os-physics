@@ -586,7 +586,7 @@ def _read_step(path, case_hash):
 class Journal:
     """Single-writer dynamic field series for JSON-compatible solver states."""
 
-    def __init__(self, directory, fields, *, frame, source, revision, case, resume=False):
+    def __init__(self, directory, fields, *, frame, source, revision, case, resume=False, _trusted_steps=0):
         if not all(isinstance(v, str) and v.strip() for v in (frame, source, revision)):
             raise ValueError("name frame, source and revision")
         self.root = Path(directory)
@@ -607,9 +607,15 @@ class Journal:
         for path in sorted(self.root.glob("step-*")):
             if path != self._path(self.count):
                 raise ValueError("missing step in journal")
+            if self.count+1 < _trusted_steps:
+                self.count += 1
+                continue
             row = _read_step(path, self.key)
             self.time_s = self._clock(row)
             self.count += 1
+
+        if self.count < _trusted_steps:
+            raise ValueError("journal ends before checkpoint")
 
     def _path(self, index):
         return self.root/f"step-{index:09d}"

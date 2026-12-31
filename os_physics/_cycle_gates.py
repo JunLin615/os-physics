@@ -34,7 +34,7 @@ def evaluate(samples, reference, baseline, width, repetition, missing, *,
 
 
 def stream(paths, baseline, period, cycles, missing, *, windows_s, consecutive, limit_rad,
-           limit_K, drift_floor_rad, max_far_loss_J, limit_m=None):
+           limit_K, drift_floor_rad, max_far_loss_J, limit_m=None, _prior=None):
     """Consume one period and its comparison to the previous period at a time."""
     def valid(x):
         return type(x) in (int, float) and math.isfinite(x) and x >= 0
@@ -50,7 +50,12 @@ def stream(paths, baseline, period, cycles, missing, *, windows_s, consecutive, 
             raise ValueError("keep windows_s inside one period from seating")
 
     confirmed = possible = 0
-    for n, (path, reference, row) in enumerate(paths):
+    start_cycle = 0
+    if _prior is not None:
+        last_row = _prior
+        start_cycle = last_row["cycle"]
+        confirmed,possible = last_row["confirmed_pairs"],last_row["possible_pairs"]
+    for n, (path, reference, row) in enumerate(paths,start_cycle):
         start = path[0]["time_s"]
         intervals = [[start+a, path[-1]["time_s"] if b == period else start+b]
                      for a, b in windows_s]

@@ -905,3 +905,22 @@ can break a later pair. This check is independent of static recovery.
 早停，不截断既有记录。合成例第 5 轮首次确认，继续至第 12 轮连续 9 对
 符合。另查最新一对，后续缺测可打断确认。与静态恢复分开，不能证明
 无限期稳定。
+
+### Resume from a gate checkpoint / 从周期判稳检查点续算
+
+Add `kw["checkpoint"] = True` before the first online call above. Each
+completed period atomically replaces cycle-1.json with the latest gates,
+signed drift runs, pair counters and first confirmation. Use only with
+trusted, unchanged local history. Resume checks case identity, checkpoint
+checksum, step names, the anchor step and any later fields. It reads
+the last period again for comparison when advancing. Earlier payloads
+are trusted. Directory enumeration and clock advancement still scale
+with history length. An interrupted checkpoint write leaves the last
+complete checkpoint or none. Later accepted steps are reused. Omit
+checkpoint to verify and reconstruct the entire history independently.
+
+上例首次运行前在 kw 加 checkpoint=True。每轮结束原子替换检查点，保存
+曝光、连续漂移、配对计数及首次确认。仅适用可信未改动的本地历史。恢复
+核对算例、检查点校验和、步名、锚点步和后续场，推进时另读末轮作比较。
+更早场文件不逐一核验，目录枚举和时钟仍随历史增长。写入中断后从旧检查点
+或开头恢复，复用之后的已提交步。去掉该选项可独立全量核验并重建判稳状态。

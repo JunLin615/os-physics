@@ -153,17 +153,52 @@ def journal(directory, *, revision, source, resume=False, **job):
     return result
 
 
-def _open_series(directory, analysis, job, source, revision, resume):
+def _open_series(directory, analysis, job, source, revision, resume, trusted_steps=0):
     from .field_store import Journal
 
     fields = dict(temperature=dict(path="temperature_K", unit="K", dtype="float64"),
                   displacement=dict(path="structure/displacement_m", unit="m", dtype="float64"))
     return Journal(directory, fields, frame=job["assembly"]["frame"], revision=revision,
-                   source=source, case=dict(analysis=analysis, job=job), resume=resume)
+                   source=source, case=dict(analysis=analysis, job=job), resume=resume, _trusted_steps=trusted_steps)
+
+
+def _save_cycle(log,row,first,steps):
+    import hashlib
+    import json
+    from tempfile import TemporaryDirectory
+    from pathlib import Path
+    from .field_store import _digest, _json
+
+    state = dict(case=log.key, latest=row, first_confirmed_cycle=first, steps=steps,
+                 anchor=_digest(log._path(steps-1)/"checks.json"))
+    raw = json.dumps(state,allow_nan=False)
+    with TemporaryDirectory(dir=log.root) as temp:
+        path = Path(temp)/"checkpoint"
+        _json(path,dict(state=raw,digest=hashlib.sha256(raw.encode()).hexdigest()))
+        path.replace(log.root/"cycle-1.json")
+
+
+def _load_cycle(directory):
+    import hashlib
+    from pathlib import Path
+    from . import project
+    from .field_store import _digest
+
+    path = Path(directory)/"cycle-1.json"
+    if not path.exists():
+        return None
+    record = project.loads(path.read_text(encoding="utf8"))
+    raw = record["state"]
+    if hashlib.sha256(raw.encode()).hexdigest() != record["digest"]:
+        raise ValueError("cycle checkpoint checksum mismatch")
+    state = project.loads(raw)
+    if _digest(path.parent/"case.json") != state["case"]:
+        raise ValueError("cycle checkpoint case mismatch")
+    return state
 
 
 def stream_cycles(directory, assembly, cycles, *, revision, source, seating_steps=1,
-                  resume=False, through=None, monitor=None, stop_on_confirmation=False):
+                  resume=False, through=None, monitor=None, stop_on_confirmation=False, checkpoint=False):
     """Solve a fixed number of periods without retaining prior fields in memory."""
     through = cycles if through is None else through
     if (type(cycles) is not int or type(through) is not int or not 1 <= through <= cycles
@@ -186,7 +221,18 @@ def stream_cycles(directory, assembly, cycles, *, revision, source, seating_step
     job = dict(assembly=assembly, cycles=cycles, seating_steps=seating_steps)
     if monitor is not None:
         job["monitor"] = monitor
-    log = _open_series(directory,"bench_stream",job,source,revision,resume)
+    if type(checkpoint) is not bool or (checkpoint and monitor is None):
+        raise ValueError("checkpoint requires a monitor")
+    state = _load_cycle(directory) if resume and checkpoint else None
+    completed = state["latest"]["cycle"] if state else 0
+    trusted = state["steps"] if state else 0
+    if state and (not 1 <= completed <= through or trusted != seating_steps+completed*width):
+        raise ValueError("cycle checkpoint outside requested range")
+    log = _open_series(directory,"bench_stream",job,source,revision,resume,trusted)
+    if state:
+        from .field_store import _digest
+        if _digest(log._path(trusted-1)/"checks.json") != state["anchor"]:
+            raise ValueError("cycle checkpoint anchor changed")
     if log.count > seating_steps+through*width:
         raise ValueError("through precedes committed steps")
 
@@ -202,6 +248,8 @@ def stream_cycles(directory, assembly, cycles, *, revision, source, seating_step
             if period:
                 base = clock[-1]
                 clock[seating_steps:] = [base]+[base+t for t in offsets]
+            if period < completed:
+                continue
             start = log.count-shift
             if start < end:
                 prior = log.read(log.count-1) if log.count else None
@@ -213,39 +261,51 @@ def stream_cycles(directory, assembly, cycles, *, revision, source, seating_step
     shift = 0
     if monitor is not None:
         return _online(periods(), log, compiled, surfaces, observations, cycles, width,
-                       offsets[-1], stop_on_confirmation, **monitor)
+                       offsets[-1], stop_on_confirmation, checkpoint, state, **monitor)
     for _ in periods():
         pass
     return dict(completed=through,steps=log.count,end_s=log.time_s)
 
 
 def _online(periods, log, compiled, surfaces, observations, cycles, width, period,
-            stop, *, detector, near, far, phase_check, missing_s=()):
+            stop, checkpoint, state, *, detector, near, far, phase_check, missing_s=()):
     from ._cycle_gates import stream
     if (not detector.get("spot") or not observations or
             any(detector.get(k) is not None for k in ("opaque", "criteria", "exposures"))):
         raise ValueError("use a passive spot on named observations and phase_check windows")
     xyz = np.asarray(compiled["structure"]["nodes_m"])
 
+    def measure(first):
+        history = [log.read(i) for i in range(first, first+width+1)]
+        fields = dict(history=history, frame=compiled["structure"]["frame"])
+        faces = observe(xyz, surfaces, fields, observations)
+        sensor = ray_monitor.solve(near=faces[near], far=faces[far], **detector)
+        return history,sensor["samples"],sensor["reference"]
+
+    row = state["latest"] if state else None
+    first_confirmed = state["first_confirmed_cycle"] if state else None
+
     def paths():
         previous = None
+        if state:
+            if stop and row["repeatable"] and state["steps"] == log.count:
+                return
+            previous,last_samples,_ = measure(state["steps"]-width-1)
         for first in periods:
-            history = [log.read(i) for i in range(first, first+width+1)]
-            fields = dict(history=history, frame=compiled["structure"]["frame"])
-            faces = observe(xyz, surfaces, fields, observations)
-            sensor = ray_monitor.solve(near=faces[near], far=faces[far], **detector)
-            samples = sensor["samples"]
+            history,samples,reference = measure(first)
             comparison = None
             if previous is not None:
                 comparison = _adjacent(previous[:-1]+history, last_samples[:-1]+samples,
                                        width, missing_s)
             previous, last_samples = history, samples
-            yield samples, sensor["reference"], dict(previous=comparison)
+            yield samples, reference, dict(previous=comparison)
 
-    first_confirmed = None
-    for row in stream(paths(), detector["baseline_m"], period, cycles, missing_s, **phase_check):
+    for row in stream(paths(), detector["baseline_m"], period, cycles, missing_s,
+                      _prior=row, **phase_check):
         if row["repeatable"] and first_confirmed is None:
             first_confirmed = row["cycle"]
+        if checkpoint:
+            _save_cycle(log,row,first_confirmed,len(compiled["steps"])+(row["cycle"]-1)*width)
         # Never truncate a committed prefix when resuming with early stopping.
         if stop and row["repeatable"] and log.count == len(compiled["steps"])+(row["cycle"]-1)*width:
             break
