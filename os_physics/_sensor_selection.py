@@ -7,7 +7,7 @@ from .ensemble import _number
 
 
 def select(spec, readings, draws, probabilities):
-    if not isinstance(spec, dict) or set(spec) != {"target", "channels", "count"}:
+    if not isinstance(spec, dict) or set(spec)-{"observed"} != {"target", "channels", "count"}:
         raise ValueError("selection needs target, channels and count")
     target, channels, count = spec["target"], spec["channels"], spec["count"]
     if not isinstance(target, str) or target not in readings:
@@ -69,6 +69,39 @@ def select(spec, readings, draws, probabilities):
                             calibration_rms={k: float(np.linalg.norm(v[:, subset] @ weights))
                                              for k, v in effects.items()}))
     results.sort(key=lambda row: row["rms"])
-    return dict(target=target, unit=readings[target], mean=float(mean[list(readings).index(target)]),
+    result = dict(target=target, unit=readings[target], mean=float(mean[list(readings).index(target)]),
                 prior_std=float(np.linalg.norm(y)), channel_units=units,
                 centers=dict(zip(names, mean[indices].tolist())), ranked=results)
+    if "observed" in spec:
+        result["conditioning"] = _condition(spec["observed"], names, draws[:, indices],
+                                             sigma, shared, probabilities)
+    return result
+
+
+def _condition(observed, names, predictions, sigma, shared, prior):
+    """Integrate Gaussian calibration sources separately for every physical draw."""
+    if not isinstance(observed, dict) or set(observed)-set(names):
+        raise ValueError("give observed values by channel, null or absent for missing")
+    ids = [i for i, name in enumerate(names) if observed.get(name) is not None]
+    data = np.asarray([_number(observed[names[i]]) for i in ids])
+    noise = np.asarray(sigma)[ids]
+    scores = []
+    distances = []
+    for j, prediction in enumerate(predictions):
+        # Whiten independent noise first so kelvin and radians can share a fit.
+        residual = (data-prediction[ids])/noise
+        covariance = np.eye(len(ids))
+        for effect in shared.values():
+            scaled = effect[j, ids]/noise
+            covariance += np.outer(scaled, scaled)
+        factor = np.linalg.cholesky(covariance)
+        z = np.linalg.solve(factor, residual)
+        distances.append(float(z @ z))
+        scores.append(-.5*distances[-1]-np.log(np.diag(factor)).sum())
+    if not np.isfinite(scores).all():
+        raise ValueError("check observation and noise scales")
+    weights = np.exp(scores-np.max(scores))*prior
+    weights /= weights.sum()
+    return dict(used=[names[i] for i in ids], missing=[s for s in names if observed.get(s) is None],
+                squared_mahalanobis=distances, probabilities=weights.tolist(),
+                effective_count=float(1/(weights @ weights)))

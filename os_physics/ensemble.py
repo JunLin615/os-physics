@@ -87,6 +87,14 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
     if selection is not None:
         from ._sensor_selection import select
         output["selection"] = select(selection, readings, values[:, len(parameters):], probabilities)
+    posterior = output.get("selection", {}).get("conditioning")
+    if posterior is not None:
+        weights = np.asarray(posterior["probabilities"])
+        shift = weights @ (values-reference)
+        delta = values-reference-shift
+        cov = (delta.T*weights) @ delta
+        posterior.update(mean=(reference+shift).tolist(), std=np.sqrt(cov.diagonal()).tolist(),
+                         covariance=cov.tolist())
     if comparison is not None:
         other = solve(source=source, model=comparison["model"], parameters=parameters,
                       readings=readings, samples=samples, analysis=analysis)
@@ -103,6 +111,9 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
             j = len(parameters)+list(readings).index(path)
             metrics = _paired(values[:,j], other_values[:,j], probabilities, target, limit, tie,
                               readings[path])
+            if posterior is not None:
+                metrics["conditional"] = _paired(values[:,j], other_values[:,j], weights,
+                                                 target, limit, tie, readings[path])
             effects.append(dict(path=path, **metrics))
         output["comparison"] = dict(samples=other["samples"], effects=effects)
     if events:
