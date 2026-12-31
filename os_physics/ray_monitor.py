@@ -177,7 +177,9 @@ def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m=None,
     if exposures is not None:
         if spot is None or not isinstance(exposures, list) or not exposures:
             raise ValueError("use a nonempty exposures list with a spot")
-        extra["exposures"] = _expose(rows, zero, baseline_m, exposures)
+        gates = _expose(rows, zero, baseline_m, exposures)
+        extra["exposures"] = gates
+        extra["exposure_summary"] = _gate_errors(gates, summary)
     return dict(frame=frame, source=source, base_relative=base_response is not None, **extra,
                 summary=summary,
                 baseline_m=baseline_m, axes=axes.tolist(),
@@ -355,3 +357,24 @@ def _summary(samples, *, target_rad=(0., 0.), limit_rad=None, dwell_s=0.):
                 detected_count=len(rows)-len(missed), missed_indices=missed,
                 outside_indices=outside, sampled_peak_rad=peak, sampled_peak_s=peak_time,
                 settled_sample_s=settled, end_s=end)
+
+
+def _gate_errors(gates, summary):
+    target = np.asarray(summary["target_rad"])
+    limit = summary["limit_rad"]
+    missed, outside, errors = [], [], []
+    for index, gate in enumerate(gates):
+        if not gate["detected"]:
+            missed.append(index)
+            gate["error_rad"] = None
+            continue
+        error = float(np.hypot(*(np.asarray(gate["reading_rad"])-target)))
+        gate["error_rad"] = error
+        errors.append(error)
+        if limit is not None and error > limit:
+            outside.append(index)
+    return dict(detected_count=len(errors), missed_indices=missed, outside_indices=outside,
+                detected_peak_rad=max(errors, default=None),
+                complete_peak_rad=None if missed else max(errors),
+                margin_rad=None if missed or limit is None else limit-max(errors),
+                within=None if limit is None else not (missed or outside))

@@ -1,0 +1,28 @@
+{
+  "name":"compare", "analysis":"variants",
+  "case":{
+    "analysis":"workflow", "base":null,
+    "variants":{
+      "softer_mount":{
+        "inputs/assembly/bodies/hot/foundations/mount/stiffness_N_m3":50000000000,
+        "inputs/assembly/bodies/cold/foundations/mount/stiffness_N_m3":50000000000
+      },
+      "higher_preload":{
+        "inputs/assembly/stages/0/shortening_m/0":0.000008,
+        "inputs/assembly/stages/1/shortening_m/0":0.000008,
+        "inputs/assembly/stages/2/shortening_m/0":0.000008
+      }
+    },
+    "metrics":{
+      "common_rad":"steps/detector/fields/exposures/0/error_rad",
+      "staggered_rad":"steps/detector/fields/exposures/1/error_rad",
+      "all_gates_rad":"steps/detector/fields/exposure_summary/complete_peak_rad",
+      "margin_rad":"steps/detector/fields/exposure_summary/margin_rad",
+      "sampled_stress_Pa":"steps/mount/fields/vibration/sampled/peak_von_mises_Pa",
+      "first_change_s":"steps/mount/fields/vibration/sampled/first_change_s",
+      "min_tension_N":"steps/mount/fields/vibration/sampled/min_tension_N/0",
+      "max_tension_N":"steps/mount/fields/vibration/sampled/max_tension_N/0"
+    }
+  },
+  "bind":{"base":"inputs/design"}
+}

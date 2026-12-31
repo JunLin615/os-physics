@@ -54,6 +54,7 @@ def solve(case, result, surfaces, *, stage, count=None, harmonic=None, transient
         report["transient"] = integrate(x, surfaces, K, M, free, springs, B, area, normal,
                                          params, links, extension, row, **transient)
         recover(s, materials, row["structure"], report["transient"])
+        report["sampled"] = _summary(report["transient"])
     if not report["linearizable"] or count is None:
         return report
 
@@ -161,3 +162,15 @@ def recover(structure, materials, initial, samples):
         differences = normal-np.roll(normal, 1, axis=1)
         vm = np.hypot.reduce(np.column_stack((differences/np.sqrt(2), total[:, 3:]*np.sqrt(3))), axis=1)
         sample.update(stress_Pa=total.tolist(), von_mises_Pa=vm.tolist())
+
+
+def _summary(samples):
+    stress = np.asarray([s["von_mises_Pa"] for s in samples])
+    i, cell = np.unravel_index(np.argmax(stress), stress.shape)
+    tension = np.asarray([s["tie_tension_N"] for s in samples])
+    events = [i for i,s in enumerate(samples) if s["changed_samples"] or s["changed_ties"]]
+    return dict(peak_von_mises_Pa=float(stress[i, cell]), peak_cell=int(cell),
+                peak_time_s=samples[i]["time_s"], changed_indices=events,
+                first_change_s=samples[events[0]]["time_s"] if events else None,
+                min_tension_N=tension.min(axis=0).tolist(),
+                max_tension_N=tension.max(axis=0).tolist())

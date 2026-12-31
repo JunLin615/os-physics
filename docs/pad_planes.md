@@ -404,3 +404,32 @@ shutter the missed energy falls to 0.125 mJ under linear interpolation.
 未记录的截光事件。合成例远面 0 至 2 秒漏失 1 mJ，收集 3.5 mC，
 按 1.5 和 2 mC 加权 −2/3 和 0 mm 得 −2/7 mm，第一轴为 −atan(1/350) rad。
 远面改为 1.5 至 2.5 秒后插值漏失 0.125 mJ。
+
+### Compare pulse designs / 比较脉冲工况下的装配选择
+
+```sh
+os-physics --run-example workflow/pulse_design --fields steps/compare/fields/rows
+```
+
+Each exposure error_rad is the Euclidean distance to criteria.target_rad
+(default zero). exposure_summary keeps detected_peak_rad on valid gates.
+One missing gate makes complete_peak_rad and margin_rad null. With a
+limit, within requires every gate detected and inside or on the limit.
+Margin is limit minus complete peak. Sample dwell time is separate.
+For import_contact vibration/sampled gives total equivalent stress peak
+over saved times and cells, tension extrema per tie, and indices of any
+contact state or tautness change since the previous sample.
+
+The synthetic 16 µrad limit applies to both gates. Halving both foundation
+stiffnesses moves the larger error from 17.43 to 14.47 µrad but raises
+sampled peak stress from 0.894 to 0.929 MPa. Increasing shortening to
+8 µm instead gives 17.42 µrad and still allows zero tension. No ranking
+outside these two windows, loads and discretization is implied.
+
+曝光误差为相对目标的双轴欧氏距离。detected_peak_rad 只看有效窗，
+任何漏窗令完整峰值与余量为空。给限值时，全部检出且均未超限才通过，
+余量为限值减完整峰值。采样驻留另算。vibration/sampled 返回保存时刻
+各单元等效应力峰、各连接张力极值和接触状态或张紧状态改变的采样索引。
+合成限值 16 µrad，两侧地基刚度减半使两窗较大误差从 17.43 降到
+14.47 µrad，但应力峰从 0.894 增至 0.929 MPa。改为缩短量 8 µm 时
+误差约 17.42 µrad，张力仍会降至零。不能外推至其他时窗、载荷或剖分。
