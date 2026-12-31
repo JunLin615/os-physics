@@ -193,7 +193,7 @@ def _advance(parts, search, state, operators, *, dt_s, loads=None,
             dict(time_s=end, displacement_m=U.tolist(), temperature_K=T.tolist(), partners=active))
 
 
-def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None):
+def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None, release=None):
     """Use cad_shared.prepare output or a frame and a mapping of named MSH body records."""
     frame = geometry["frame"]
     if (not steps or not pairs or set(geometry["bodies"]) != set(bodies)
@@ -232,4 +232,29 @@ def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None):
     for step in steps:
         row, restart = _advance(parts, search, restart, operators, **step, **(controls or {}))
         history.append(row)
-    return dict(frame=frame, history=history, restart=dict(model=digest, **restart))
+    result = dict(frame=frame, history=history, restart=dict(model=digest, **restart))
+    if release is not None:
+        result["pulse"] = _release(parts, bodies, history[-1], steps[-1], frame, **release)
+    return result
+
+
+def _release(parts, bodies, row, step, frame, *, body, rho_kg_m3, viscous_s, segments):
+    """Remove other bodies and loads instantaneously, retaining elastic restraints."""
+    p, spec = parts[body], bodies[body]
+    current = row["bodies"][body]
+    material = dict(spec["material"])
+    if "rho_kg_m3" in material and material["rho_kg_m3"] != rho_kg_m3:
+        raise ValueError("release density differs from original body")
+    if "elasticity" in material:
+        raise ValueError("release requires isotropic elasticity")
+    material.update(rho_kg_m3=rho_kg_m3, viscous_s=viscous_s,
+                    conductivity_W_mK=spec["conductivity_W_mK"], capacity_J_m3K=spec["capacity_J_m3K"])
+    # Move only the stress-free reference. Elastic displacement is initial data.
+    shift = (step.get("loads") or {}).get(body,{}).get("translation_m",[0.,0.,0.])
+    nodes = p["x"] + shift
+    fixed = np.setdiff1d(np.arange(nodes.size),p["free"]-3*p["start"])
+    structure = dict(frame=frame,nodes_m=nodes.tolist(),tetrahedra=p["cells"].tolist(),
+                     fixed=fixed.tolist(),materials=[material],material_ids=[0]*len(p["cells"]))
+    return dict(structure=structure,initial=dict(relative_m=current["displacement_m"]),
+                thermal=dict(initial_K=current["temperature_K"],reference_K=spec["reference_K"]),
+                segments=segments)

@@ -24,6 +24,14 @@ def fixtures(generate):
     sweep = study("base_sweep")
     sweep.pop("counts")
     models.update(
+        follower_solid=(study("follower_solid"), "history/0/contact/bodies/shoe/force_N/2", "N"),
+        solid_pulse=(study("solid_pulse"), "steps/1/switch_J", "J"),
+        rebuild_p1=(study("rebuild_p1"), "after_J", "J"),
+        coherent_return=(study("coherent_return"), "waves/input_W", "W"),
+        freeze_motion=(study("freeze_motion"), "record/coefficient_m_K/0", "m/K"),
+        score_motion=(study("score_motion"), "rmse_m", "m"),
+        hot_modes=(study("hot_modes"), "states/0/frequency_Hz/0", "Hz"),
+        follower_contact=(study("follower_contact"), "history/0/bodies/shoe/force_N/2", "N"),
         aperture_waves=(study("aperture_waves"), "reverse/signed_W", "W"),
         curved_contact=(study("curved_contact"), "history/0/contact_W", "W"),
         solid_loop=(study("solid_loop"), "bodies/plate/temperature_K/0", "K"),

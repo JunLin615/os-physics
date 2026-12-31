@@ -5,6 +5,8 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "follower_solid": "follower_solid", "solid_pulse": "solid_pulse",
+    "faceted_jacket": "solid_loop", "level_network": "thermal_loop",
     "freeze_motion": "freeze_motion", "score_motion": "score_motion",
     "follower_contact": "follower_contact", "coherent_return": "coherent_return",
     "rebuild_p1": "rebuild_p1", "hot_modes": "hot_modes", "sealed_loop": "thermal_loop",
@@ -90,6 +92,7 @@ def _entries():
     yield "workflow/bench_cycle", studies/"post_mount.json", "workflow", None
     yield "workflow/post_mount", studies/"post_mount.json", "workflow", None
     yield "workflow/table_heat", studies/"table_heat.json", "workflow", None
+    yield "workflow/release", studies/"follower_solid.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
     yield "workflow/sensor_detection", studies/"sensor_selection.json", "workflow", None
@@ -471,6 +474,13 @@ def _lookup(name):
                     for part in vector:
                         part[2] *= 100
                 data["inputs"]["table"] = table
+            if key == "workflow/release":
+                data["steps"] = data["steps"][:2]
+                data["release"] = dict(body="shoe",rho_kg_m3=2700.,viscous_s=1e-6,
+                                       segments=[dict(dt_s=1e-6) for _ in range(20)])
+                data = dict(source="Synthetic shoe after abrupt seat removal",inputs=dict(assembly=data),
+                            steps=[dict(name="seat",analysis="follower_solid",case="inputs/assembly"),
+                                   dict(name="release",analysis="solid_pulse",case="steps/seat/fields/pulse")])
             if key == "workflow/coupon":
                 data = dict(source=data["source"], inputs=dict(part=data), steps=[
                     dict(name="mesh", analysis="import_solid", case="inputs/part"),

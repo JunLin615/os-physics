@@ -83,7 +83,7 @@ def _methods():
     from .workflow import solve as workflow
     from . import solid_gauges, solid_loop
     from . import sealed_tank, return_wave
-    from . import rebuild_p1, hot_modes
+    from . import rebuild_p1, hot_modes, follower_solid, solid_pulse
     from . import follower_contact, photothermal_return
     from . import angle_stability
     from .photonics import beam_face, beam_series
@@ -95,7 +95,8 @@ def _methods():
     from . import area_response, exposure_sampling, patch_motion, probe_coverage, probe_resets, tank_scale
     from . import (base_response, calibrate, calorimetry, correlate, electrothermal, ensemble,
                    exchanger, identify, import_contact, modal_design, quality, sliding_study, window_survey)
-    return {"aperture_waves":aperture_waves.solve,
+    return {"follower_solid":follower_solid.solve, "solid_pulse":solid_pulse.solve,
+            "aperture_waves":aperture_waves.solve,
             "curved_contact":curved_contact.solve,
             "solid_loop":solid_loop.solve,
             "rebuild_p1":rebuild_p1.solve, "hot_modes":hot_modes.solve,
