@@ -111,3 +111,35 @@ class Dashpots(unittest.TestCase):
         law["K"] = [100, 200]
         with self.assertRaisesRegex(ValueError, "extrapolation"):
             import_contact.solve(**job)
+
+    def test_quadratic_reaction_and_heat(self):
+        job = examples.load("analysis/mount_supports")
+        pulse = job["vibration"]["transient"]
+        pulse["dashpots"] = [device("mount", 0, quadratic_N_s2_m2=20, heat_fractions=[.3, .4]),
+                             device("joint", 10, quadratic_N_s2_m2=100, heat_fractions=[.6, .4])]
+        v = import_contact.solve(**job)["vibration"]
+        rows = v["transient"]
+        self.assertAlmostEqual(rows[-1]["dashpot_force_on_a_N"][0], -7.2)
+        for a, b in zip(rows, rows[1:]):
+            speeds = np.array(b["dashpot_speed_m_s"])
+            force = -speeds*([0, 10]+np.abs(speeds)*[20, 100])
+            np.testing.assert_allclose(force, b["dashpot_force_on_a_N"])
+            mean = (speeds+a["dashpot_speed_m_s"])/2
+            loss = (b["time_s"]-a["time_s"])*mean**2*([0, 10]+np.abs(mean)*[20, 100])
+            np.testing.assert_allclose(loss*[.7, 1], b["heat"]["dashpot_J"])
+            self.assertLess(b["max_free_residual_N"], 1e-8)
+        self.assertAlmostEqual(v["pulse_heat"]["stored_J"], v["pulse_heat"]["input_J"], places=12)
+
+    def test_quadratic_load_replay(self):
+        job = examples.load("analysis/mount_modes")
+        pulse = job["vibration"]["transient"]
+        pulse["dashpots"] = [device("joint", 30, quadratic_N_s2_m2=500)]
+        rows = import_contact.solve(**job)["vibration"]["transient"]
+        del pulse["dashpots"]
+        for row, loads in zip(rows, pulse["loads"], strict=True):
+            force = row["dashpot_force_on_a_N"][0]
+            loads.extend([dict(face=["hot", "joint"], force_N=[0, force, 0]),
+                          dict(face=["cold", "joint"], force_N=[0, -force, 0])])
+        replay = import_contact.solve(**job)["vibration"]["transient"]
+        for a, b in zip(rows, replay, strict=True):
+            np.testing.assert_allclose(a["relative_m"], b["relative_m"], atol=1e-16, rtol=0)
