@@ -572,3 +572,35 @@ p+ρgz，另列各口实际静压 static_Pa。跨两箱口的支路在流量中�
 逐段核对 valve_steps 内的箱体能量与液量残差。外层箱体为最后一段，
 网络总账含所有子段。停流保留管内热容，惯性停止项按离散能量处理，
 无水锤及夹气。步内折返可能漏检，试算越界或超 64 段需加密。
+
+### Stratified receivers / 分层多气腔
+
+Run `os-physics --analysis thermal_loop studies/chamber_loop.json --fields steps/1/cooling/sealed`.
+Use cooling.sealed.tanks with common gas_K, liquid density and gravity.
+Each base_m is measured from one datum. Roof, level and port heights
+are relative to that base. Use absolute gas pressures and reservoir
+piezometric pressures at the datum. Each receiver supplies liquid at
+gas pressure plus density times gravity times absolute surface height.
+The implicit solve couples levels, gas pressure and the ordinary liquid
+branches. Inspect volume_error_m3, gas_error_J and supply_error_J separately.
+Adjacent equal-volume layers (bottom first) exchange by mix_W_K and
+implicit upwind displacement relative to moving boundaries. The layer
+storage is separate from network totals. For a closed circuit sum both.
+
+Liquid branches touching dry ports stop. Optional gas_links between two dry
+ports transfer ideal gas inventory PV = nRT at conductance_m3_s times
+pressure difference, positive from a to b. An empty bypass thus carries
+gas only. The original thermal nodes still store heat during isolation.
+Gas temperature is maintained externally. PV reports inventory, excludes
+bath heat and compression work accounting. No two-phase front, entrainment,
+line clearing, buoyancy sorting or water hammer. Port layers and wetness
+freeze at interval entry. Refine both clocks for crossings. Keep each active
+junction connected to a pressure boundary. Resume at command boundaries.
+
+合成双箱按统一基准给底座标高，各箱顶、液位与端口高度相对自身底座。
+气压取绝压，液支路按自由面总压联立，首秒 35.337 mL/s，停泵后反流
+20.389 mL/s。等体积层由下往上排列，按移动层界面的相对流量隐式迎风输热，
+层间另有混合热导。箱内储热与原热网分列。干口阻液，双干口可经独立
+气路吸气，首秒冷箱吸入 PV 约 0.590 J。等温气体由外界维温，PV 只表存量，
+未作气体功热账。阻液支路仍保留原节点热容，不解析夹气、排空前沿、
+浮力翻层或水锤。端口干湿和所属层按步首采样，须加密检查。

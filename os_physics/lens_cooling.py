@@ -296,6 +296,8 @@ def _loop(network,cooling,auxiliary_offset,*,frame,journal=None,budget=None,time
                 if key in tank:
                     tank[key] = held(tank[key], load)
             step = _network_window if "ports_m" in tank else _network_step
+            if "tanks" in tank:
+                from .chambers import step
             heat,fluid = step(advance, trial, power, auxiliary_offset, selected,
                                        tank, tank_state, end)
             tank_state = fluid["sealed"]
