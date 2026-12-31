@@ -5031,3 +5031,33 @@ uses the integrated affine capacity for bulk_J. No sliding search.
 两个边长 1 cm 方块初温 301、299 K，积分初焓 0.995 J。泊松比为零，
 压下 2 µm 时两体和界面串联合力 8 N，滑动回热 16.067 µJ 后开离再压。
 仅限小位移固定配对。
+
+### Rebuild again from an accepted step / 已接受步重新建图
+
+```python
+from os_physics import contact_chart, examples
+job = examples.load("analysis/chart_pair")
+saved = contact_chart.solve(**job, snapshot_step=1)["snapshot"]
+path = job["solid_path"]
+path.update(bulk=saved.pop("bulk"), steps=path["steps"][2:])
+path["thermal"]["times_s"] = [0, .01, .02]
+again = contact_chart.solve(**saved, rebuilt=job["rebuilt"], solid_path=path)
+print(again["solid"]["initial_bulk_J"])
+```
+
+Use a zero-based index or −1 for the last accepted step. Replace rebuilt
+and path geometry together for a mesh change. Retain the original reference
+coordinates, material axes and absolute displacement datum. Each interior
+sample supplies two triangles between its vertex, the edge midpoints and
+the centroid. This piecewise constant projection preserves integrated
+force, sheet enthalpy and cumulative work with traction per chart area.
+Moments can change as the sample locations change. Inspect the mapped
+ledger against history resultants before re-equilibrating. Repeated splits
+grow the mesh and can perturb stick/slip. Use a fresh local time axis.
+
+按零起步号或 −1 取末步，同时更换目标图和实体网格，保留原参考几何、
+材料轴和绝对位移基准。每个积分点用顶点到边中点和重心的两个三角形
+表示，保留开离、锚点、累计滑程与耗散。牵引按图面积折算，合力、面焓
+与累计功守恒。积分点位置改变可能影响力矩和粘滑，需对照转移账与原步
+合量。每次细分片数增加。示例在滑动后重建，以新时间轴续算开离和再压，
+体焓从 0.995016067 J 接续。

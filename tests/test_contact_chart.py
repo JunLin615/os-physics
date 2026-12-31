@@ -114,3 +114,37 @@ class Chart(unittest.TestCase):
         job["solid_path"]["patch"]["other"][0].reverse()
         with self.assertRaisesRegex(ValueError, "coincident"):
             contact_chart.solve(**job)
+
+    def test_snapshot_rebuild(self):
+        import json
+        job = examples.load("analysis/chart_pair")
+        for key in ("reference", "rebuilt"):
+            job[key]["chart_m"] = (2*np.array(job[key]["chart_m"])).tolist()
+        result = contact_chart.solve(**job, snapshot_step=1)
+        saved = json.loads(json.dumps(result["snapshot"], allow_nan=False))
+        path = job["solid_path"]
+        path.update(bulk=saved.pop("bulk"), steps=path["steps"][2:])
+        path["thermal"]["times_s"] = [0, .01, .02]
+        next_run = contact_chart.solve(**saved, rebuilt=job["rebuilt"], solid_path=path,
+                                       snapshot_step=-1)
+        before = result["solid"]["history"][1]
+        total = before["resultants"][0]
+        ledger = next_run["ledger"]["common_new"]
+        self.assertAlmostEqual(ledger["dissipated_J"], total["cumulative_slip_work_J"], places=13)
+        np.testing.assert_allclose(ledger["force_N"], total["force_N"])
+        self.assertAlmostEqual(ledger["enthalpy_J"], .0006)
+        self.assertEqual(len(saved["state"]["anchor_m"]), 24)
+        np.testing.assert_allclose(np.array(saved["state"]["anchor_m"])[::2],
+                                   np.array(before["anchor_m"])[:, [2, 1]], atol=1e-16)
+        self.assertAlmostEqual(next_run["solid"]["initial_bulk_J"], before["bulk_J"], places=11)
+        for old, new in zip(result["solid"]["history"][2:], next_run["solid"]["history"]):
+            self.assertAlmostEqual(old["bulk_J"], new["bulk_J"], places=11)
+            np.testing.assert_allclose(old["resultants"][0]["force_N"],
+                                       new["resultants"][0]["force_N"], atol=1e-8)
+
+    def test_open_snapshot(self):
+        job = examples.load("analysis/chart_solid")
+        saved = contact_chart.solve(**job, snapshot_step=2)["snapshot"]
+        self.assertTrue(all(saved["state"]["open"]))
+        self.assertGreater(max(saved["state"]["slip_m"]), 1e-6)
+        self.assertEqual(sum(saved["state"]["pressure_Pa"]), 0.)

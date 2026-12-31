@@ -74,7 +74,8 @@ def _validate(state, n):
             raise ValueError("open facets must have zero traction")
 
 
-def solve(reference, rebuilt, state, added_enthalpy_J_m2=None, solid_path=None):
+def solve(reference, rebuilt, state, added_enthalpy_J_m2=None, solid_path=None,
+          snapshot_step=None):
     """Intersect material triangles, retaining intensive data per chart area."""
     old, new = _geometry(**reference), _geometry(**rebuilt)
     a, b = old[0], new[0]
@@ -148,6 +149,10 @@ def solve(reference, rebuilt, state, added_enthalpy_J_m2=None, solid_path=None):
                   ledger=totals)
     if solid_path is not None:
         result["solid"] = _continue(result, new, **solid_path)
+        if snapshot_step is not None:
+            result["snapshot"] = _snapshot(solid_path["structure"], result, snapshot_step)
+    elif snapshot_step is not None:
+        raise ValueError("snapshot_step requires solid_path")
     return result
 
 
@@ -245,3 +250,51 @@ def _continue(mapped, target, structure, patch, steps, thermal, friction_fractio
                    friction_into_bulk_J=float(dt*sum(row["friction_nodal_W"])),
                    friction_to_support_J=float(dt*row["friction_external_W"]))
     return result
+
+
+def _snapshot(structure, result, step):
+    """Return chart inputs and bulk data after one accepted solid step."""
+    from copy import deepcopy
+
+    solid = result["solid"]
+    rows = solid["history"]
+    if type(step) is not int or not -len(rows) <= step < len(rows):
+        raise ValueError("select a solid history step")
+    step %= len(rows)
+    row = rows[step]
+    bulk = {key: deepcopy(structure[key]) for key in
+            ("frame", "nodes_m", "tetrahedra", "material_ids")}
+    bulk["temperature_K"] = list(row["temperature_K"])
+    surface = result["reference"]
+    uv, xyz, _, area, axes, _ = _geometry(**surface)
+    edges = xyz[:, 1:]-xyz[:, :1]
+    ratio = np.linalg.norm(np.cross(edges[:, 0], edges[:, 1]), axis=1)/(2*area)
+    pieces = np.asarray(solid["piece_index"])
+    previous = result["state"]
+    slip = np.sum([r["slip_m"] for r in rows[:step+1]], axis=0)
+    work = np.sum([r["slip_work_J"] for r in rows[:step+1]], axis=0)
+    reference = dict(chart_m=[], xyz_m=[], pairs=[])
+    state = {key: [] for key in previous}
+    # The three degree-two samples lie in distinct vertex control areas.
+    # Split each control area into two equal triangles for the next overlay.
+    eye = np.eye(3)
+    for q, k in enumerate(pieces):
+        i = q % 3
+        j, h = (i+1) % 3, (i+2) % 3
+        center = eye.mean(axis=0)
+        a = (eye[i]+eye[j])/2
+        b = (eye[i]+eye[h])/2
+        values = dict(
+            anchor_m=(axes[k] @ row["anchor_m"][q]).tolist(),
+            shear_Pa=(ratio[k]*(axes[k] @ row["shear_Pa"][q])).tolist(),
+            pressure_Pa=float(ratio[k]*row["pressure_Pa"][q]), open=row["state"][q] == "open",
+            slip_m=float(previous["slip_m"][k]+slip[q]),
+            dissipated_J_m2=float(previous["dissipated_J_m2"][k]+3*work[q]/area[k]),
+            enthalpy_J_m2=previous["enthalpy_J_m2"][k])
+        for shape in (np.array([eye[i], a, center]), np.array([eye[i], center, b])):
+            reference["chart_m"].append((shape @ uv[k]).tolist())
+            reference["xyz_m"].append((shape @ xyz[k]).tolist())
+            reference["pairs"].append(surface["pairs"][k])
+            for key, value in values.items():
+                state[key].append(deepcopy(value))
+    return dict(reference=reference, state=state, bulk=bulk)
