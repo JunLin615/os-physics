@@ -492,3 +492,32 @@ class ReturnTank(unittest.TestCase):
                 self.assertEqual(times, [0., 1., 1.5, 3., 5., 6.])
                 self.assertTrue(all(r["pickup_dry"] for r in rows))
                 self.assertEqual(sum(r["overflow_out_J"] for r in rows), 600.)
+
+    def test_vented_drain(self):
+        self.branches[0]["pump"]["head_Pa"] = 200.
+        self.specs["tank"] = dict(area_m2=1e-4,pickup_m=.0025,
+            layers=[dict(initial_K=t,capacity_J_K=1.) for t in (299.,301.)],
+            vented_drain=dict(effective_m2=2e-6,gravity_m_s2=8.,height_m=0.,roof_m=.02))
+        result = self.run_loop()
+        rows = result["return_tanks"]["tank"]
+        self.assertAlmostEqual(sum(r["vent_in_m3"] for r in rows),1e-6,places=18)
+        self.assertEqual(rows[-1]["layer_K"],[None,None])
+        for t,row in zip(result["times_s"][1:],rows):
+            root = max(0.,.1-.04*t)
+            self.assertAlmostEqual(row["level_m"],root**2,places=14)
+            self.assertAlmostEqual(row["headspace_m3"],(.02-root**2)*1e-4,places=18)
+            self.assertAlmostEqual(row["outlet_end_m3_s"],8e-6*root,places=18)
+            self.assertEqual(row["air_m3"],0.)
+            self.assertEqual(row["pickup_dry"],t>1.25+1e-12)
+            self.assertAlmostEqual(row["imbalance_J"],0.)
+
+    def test_raised_vented_outlet(self):
+        spec = self.specs["tank"]
+        spec.update(area_m2=1e-4,pickup_m=.0025,
+                    vented_drain=dict(effective_m2=2e-6,gravity_m_s2=8.,height_m=.0075,roof_m=.02))
+        rows = self.run_loop()["return_tanks"]["tank"]
+        self.assertAlmostEqual(rows[-1]["level_m"],.0075)
+        self.assertAlmostEqual(sum(r["bleed_m3"] for r in rows),2.5e-7,places=18)
+        spec.update(makeup={})
+        with self.assertRaisesRegex(ValueError,"vented_drain"):
+            self.run_loop()

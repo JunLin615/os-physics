@@ -56,6 +56,8 @@ class Tank:
             raise ValueError("give tank parameters by name")
         data = spec.copy()
         makeup = data.pop("makeup", None)
+        outlet = data.pop("vented_drain", None)
+        self.orifice = None
         self.area = None
         if "area_m2" in data:
             self.area = _schedule(data.pop("area_m2"), None, "area_m2")[0]
@@ -135,6 +137,19 @@ class Tank:
         self.flow = self.drain = self.source = np.zeros(len(commands))
         self.suction = 0.
         self.fill, self.bleed = self.feed, self.draw
+        if "vented_drain" in spec:
+            if (not isinstance(outlet,dict) or self.pickup is None or "makeup" in spec
+                    or np.isfinite(self.rim) or set(outlet) != {
+                        "effective_m2","height_m","gravity_m_s2","roof_m"}):
+                raise ValueError("vented_drain needs pickup_m, effective_m2, height_m, "
+                                 "gravity_m_s2 and roof_m without makeup or overflow")
+            self.roof = _schedule(outlet["roof_m"],None,"roof_m")[0]
+            self.suction = self.area*cv*_schedule(outlet["height_m"],None,"height_m",zero=True)[0]
+            self.orifice = _schedule(outlet["effective_m2"],None,"effective_m2")[0]
+            self.g = _schedule(outlet["gravity_m_s2"],None,"gravity_m_s2")[0]
+            if (self.roof*self.area*cv < self.capacity.sum() or self.orifice >= self.area
+                    or max(self.pickup,self.suction) > self.roof*self.area*cv):
+                raise ValueError("check vented_drain roof and orifice dimensions")
         if "makeup" in spec:
             if isinstance(makeup, dict) and "bleed_m" in makeup:
                 if self.pickup is None or "bleed_layer" in makeup:
@@ -171,6 +186,21 @@ class Tank:
             raise ValueError("place bleed_m at or below overflow_m")
         edges = np.unique(np.r_[np.cumsum(self.capacity)[:-1], self.pickup, self.suction, self.limit])
         edges = edges[np.isfinite(edges)]
+        if self.orifice is not None:
+            # sqrt(head) decreases linearly until the vented outlet dries.
+            initial = self.capacity.sum()
+            scale = self.area*self.cv
+            root = np.sqrt(max(0.,initial-self.suction)/scale)
+            speed = self.orifice/self.area*np.sqrt(self.g/2.)
+            cuts = {0.:initial,clock[-1]:initial}
+            if root:
+                cuts[clock[-1]] = self.suction+scale*max(0.,root-speed*clock[-1])**2
+                for edge in edges[(edges >= self.suction) & (edges < initial)]:
+                    end_root = np.sqrt((edge-self.suction)/scale)
+                    t = (initial-edge)/(scale*speed*(root+end_root))
+                    if t <= clock[-1]:
+                        cuts[t] = edge
+            return sorted(cuts), [cuts[t] for t in sorted(cuts)]
         levels = [self.capacity.sum()]
         times = [0.]
         for end, fill, drain in zip(clock[1:], self.flow, self.drain):
@@ -212,6 +242,13 @@ class Tank:
 
     def sample(self, times, path):
         level = np.interp(times, *path)
+        if self.orifice is not None:
+            t,y = map(np.asarray,path)
+            if y[0] > self.suction:
+                level = self.suction+np.interp(times,t,np.sqrt(y-self.suction))**2
+                # Preserve exact layer and pickup capacities at event times.
+                level[np.searchsorted(times,t)] = y
+            self.drain = -np.diff(level)/self.cv/np.diff(times)
         if self.discharge is not None:
             # Stage, motion and other tank cuts can lie inside a spilling arc.
             t, y = map(np.asarray, path)
@@ -393,6 +430,11 @@ class Tank:
                 if self.pickup is not None:
                     record.update(pickup_dry=bool(self.dry[j]),
                                   air_m3=float(dt*(self.request[j]-self.drain[j])))
+                    if self.orifice is not None:
+                        head = max(0.,self.end[j]-self.suction)/(self.area*self.cv)
+                        record.update(vent_in_m3=float(bled),
+                                      headspace_m3=float(self.roof*self.area-self.end[j]/self.cv),
+                                      outlet_end_m3_s=float(self.orifice*np.sqrt(2*self.g*head)))
                     if self.dry[j]:
                         record.update(supply_K=None, target_K=None)
                 for key in ("layer_K", "density_kg_m3"):
