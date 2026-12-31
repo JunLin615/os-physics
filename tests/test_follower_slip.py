@@ -80,3 +80,41 @@ class Friction(unittest.TestCase):
         job["pairs"][0]["friction"]["heat_to_source"] = 1.1
         with self.assertRaisesRegex(ValueError, "fraction"):
             solve(**job)
+
+    def test_travel(self):
+        job = problem(True)
+        first, *_, last = job.pop("steps")
+        job["track_motion"] = True
+        last.update(scans=4, event_s=.001)
+        record = solve(**job, steps=[first,last])
+        rows = record["history"][1:]
+        self.assertTrue(any(r["contact"]["closed_m2"] == 0 for r in rows))
+        # Two triangle-shaped area histories over the 20 mm crossing.
+        integral = sum(r["travel"]["dt_s"]*r["contact"]["closed_m2"] for r in rows)
+        self.assertAlmostEqual(integral, .5e-4, places=13)
+        for key in ("entered_m2", "left_m2"):
+            area = sum(e[key] for r in rows for e in r["travel"]["events"])
+            self.assertAlmostEqual(area, 1e-4, places=13)
+        self.assertTrue(all(r["travel"]["dt_s"] <= .001 for r in rows if r["travel"]["events"]))
+        heat = sum(b["stored_J"] for r in rows for b in r["bodies"].values())
+        work = record["restart"]["cumulative_slip_J"]
+        self.assertAlmostEqual(heat, work, places=10)
+        # Each sample loses up to one event interval of travel on each seat.
+        self.assertLessEqual(abs(work-6*(.01-2*6e-6)), 2*6*.02*.001)
+        state = solve(**job, steps=[first])["restart"]
+        replay = solve(**job, steps=[last], restart=json.loads(json.dumps(state)))
+        self.assertEqual(replay["history"], rows)
+        self.assertEqual(replay["restart"], record["restart"])
+        with self.assertRaisesRegex(ValueError, "exhausted"):
+            solve(**job, steps=[dict(last, max_trials=4)], restart=state)
+
+    def test_travel_rotation(self):
+        job = problem(True)
+        job.update(track_motion=True, steps=job["steps"][:1])
+        R = Rotation.from_rotvec([0.,0.,.3]).as_matrix()
+        job["steps"].append(dict(scans=4, event_s=.001, dt_s=1.,
+            loads={name:dict(rotation=R.tolist(), translation_m=[0.,0.,-3e-6 if name=="shoe" else 0.])
+                   for name in job["bodies"]}))
+        result = solve(**job)
+        self.assertEqual(len(result["history"]), 5)
+        self.assertEqual(result["restart"]["cumulative_slip_J"], 0.)
