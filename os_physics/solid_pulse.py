@@ -459,6 +459,8 @@ def solve(
                 or ("layers" in stops and (not area_search or stops["layers"] not in ("share", "front")))
                 or stops.get("preload_faces") is not True or (not area_search and type(stops.get("search", False)) is not bool)):
             raise ValueError("select preload_faces with optional supports and search, layers share/front for area or swept")
+    if preload and "projection" in preload and stops != "preload_faces":
+        raise ValueError("follower projection requires fixed preload_faces")
     if faces:
         contact = _pulse_faces.Faces(preload, structure, x)
         if active:

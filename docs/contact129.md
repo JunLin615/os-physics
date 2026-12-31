@@ -67,3 +67,45 @@ With zero background the same interval is insulated. Reclosure slip heat
 remains step sensitive [#2921](https://github.com/JunLin615/os-physics/issues/2921).
 第四段完全开离后背景传热约 0.200 微焦耳，去掉背景后为零。复接触滑移热
 尚未收敛。These are sampled numerical results / 仅为采样数值结果。
+
+## Continue after a partner change / 换伴后保留各体
+
+```sh
+python - <<'PY'
+import json
+from os_physics import examples
+j = examples.load("analysis/follower_slip")
+j["steps"] = j["steps"][:2]
+j["coupled_pulse"] = dict(rho_kg_m3={k:2700 for k in j["bodies"]},
+    segments=[dict(dt_s=1e-6), dict(dt_s=1e-6,
+        loads=[dict(face=["shoe","z-"], force_N=[100,0,0])])])
+json.dump(j,open("paired.json","w"))
+PY
+os-physics --analysis follower_solid paired.json --fields pulse | python -c 'import json,sys; json.dump(json.load(sys.stdin)["pulse"],sys.stdout)' > coupled.json
+os-physics --analysis solid_pulse coupled.json --fields steps/1/slip_J,steps/1/on_base_N_s
+```
+
+Use coupled_pulse instead of release to retain all bodies. Include optional
+viscous_s by body, sparse_modes and named observations as above. Final rigid
+placement moves the reference mesh. Elastic offsets and stress rotate once.
+The stopped bases keep their final poses. Give incremental mechanical forces
+and total heating. Initial temperatures carry over, thermostats disconnect.
+Each cell expands from its own handoff temperature. All sites must have a
+partner. The projection, normal and area freeze for the pulse. Use only for
+small motion that preserves the partner and projected triangle. Contact can
+open or reclose. Constant contact conductance scales with closed time,
+and pressure conductance with mean pressure. Active elastic shear and
+heat fractions carry over. Pulse opening resets shear, without follower
+reentry memory or wear evolution. In Python, call
+`mesh_contact.traces(pulse, j["pairs"], response)` to sample the participating
+pairs. Side a is the source. In this synthetic pulse, 30% of 144.50 nJ
+sliding heat returns to the shoe.
+
+选 coupled_pulse 保留全部实体，与单体 release 互斥。可按体设 viscous_s，
+可给 sparse_modes 和命名观测。末次放置变换参考网格，弹性位移和应力只旋转
+一次。各体保留末态位姿，载荷给增量，热源给总量，撤去恒温器。各单元从
+交接温度起算热应变。所有积分点须有伙伴，脉冲内冻结投影、法向和面积，
+仅适用于不换伴且投影不跨三角面的微动。允许开合，常热导按闭合时长计，
+压力项按平均压力计。保留活动剪力和热分配，开离清零剪力，不续算重入记忆
+或磨损。traces 返回参与配对的两侧场，a 为源侧。合成脉冲约 144.50 纳焦
+滑移热中 30% 回到滑块。

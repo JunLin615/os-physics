@@ -11,10 +11,15 @@ from ._axial_ties import Ties
 
 class Faces:
     def __init__(self, p, structure, x):
-        if not p or not p["patches"] or any(t.get("other") is None for t in p["patches"]):
-            raise ValueError("preload_faces requires paired preload patches")
-        idx, area, normal, params, _, G, pos, _ = surface_contact._interfaces(
-            x, structure["tetrahedra"], p["patches"], True, structure["frame"])
+        self.share = None
+        if p and "projection" in p:
+            from ._follower_pulse import operators
+            idx, area, normal, params, G, pos, self.share = operators(x, p)
+        else:
+            if not p or not p["patches"] or any(t.get("other") is None for t in p["patches"]):
+                raise ValueError("preload_faces requires paired preload patches")
+            idx, area, normal, params, _, G, pos, _ = surface_contact._interfaces(
+                x, structure["tetrahedra"], p["patches"], True, structure["frame"])
         count = len(area)
         if not count:
             raise ValueError("no paired samples")
@@ -68,6 +73,8 @@ class Faces:
         gap = -self.depth(u)
         p = self.params[0]*np.maximum(-gap, 0.)
         h = surface_contact._conductance(self.area, self.params, p, gap)
+        if self.share is not None:
+            h[gap>0] = 0.
         extra = {}
         if self.axial:
             extra["axial"] = self.axial.report(u)
@@ -222,6 +229,12 @@ class Faces:
         heat = abs(self.G).T @ (.5*slip)
         self.q = q
         h = surface_contact._conductance(self.area, self.params, mean, gap)
+        if self.share is not None:
+            heat = self.G.maximum(0).T @ (self.share*slip) - self.G.minimum(0).T @ ((1-self.share)*slip)
+            # Only the pressure-independent term needs a time fraction.
+            # Mean pressure already includes the open interval.
+            h = self.area*(self.params[5]*np.where((start==0)&(gap==0),1.,closed)
+                           + self.params[6]*mean)
         details = dict(
             patch=self.index.tolist(), area_m2=self.area.tolist(), positions_m=self.pos.tolist(),
             normal=self.normal.tolist(), state=state.tolist(), changed=np.flatnonzero(hit).tolist(),
