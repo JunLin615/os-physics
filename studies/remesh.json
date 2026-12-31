@@ -1,0 +1,147 @@
+{
+  "reference": {
+    "mesh": {
+      "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n3\n2 1 \"clamp\"\n2 2 \"loaded face\"\n3 1 \"glass\"\n$EndPhysicalNames\n$Nodes\n4\n10 0 0 0\n30 10 0 0\n20 0 10 0\n50 0 0 10\n$EndNodes\n$Elements\n3\n8 2 2 1 1 10 30 20\n9 2 2 2 2 30 20 50\n12 4 2 1 3 10 30 20 50\n$EndElements\n",
+      "frame": "bench",
+      "length_m": 0.001,
+      "placement": {
+        "local_frame": "coupon",
+        "axes": [
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            -1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ],
+        "origin_m": [
+          0.1,
+          0.2,
+          0.3
+        ]
+      },
+      "expected": {
+        "loaded face": {
+          "area_m2": 8.660254037844386e-05,
+          "centroid_m": [
+            0.09666666666666666,
+            0.20333333333333334,
+            0.30333333333333334
+          ],
+          "outward_area_m2": [
+            -5e-05,
+            5e-05,
+            5e-05
+          ],
+          "tolerance_m": 1e-10,
+          "tolerance_m2": 1e-14
+        }
+      }
+    },
+    "source": "Synthetic registered glass coupon, millimetre source mesh",
+    "materials": {
+      "glass": {
+        "E_Pa": 70000000000.0,
+        "nu": 0.25,
+        "rho_kg_m3": 2500
+      }
+    },
+    "fixed_axes": {
+      "clamp": [
+        0,
+        1,
+        2
+      ]
+    },
+    "pressure_Pa": {
+      "loaded face": 100000
+    }
+  },
+  "rebuilt": {
+    "mesh": {
+      "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n3\n2 1 \"clamp\"\n2 2 \"loaded face\"\n3 1 \"glass\"\n$EndPhysicalNames\n$Nodes\n5\n60 5 5 0\n10 0 0 0\n30 10 0 0\n20 0 10 0\n50 0 0 10\n$EndNodes\n$Elements\n6\n8 2 2 1 1 10 30 60\n11 2 2 1 1 10 60 20\n9 2 2 2 2 30 60 50\n13 2 2 2 2 60 20 50\n12 4 2 1 3 10 30 60 50\n14 4 2 1 3 10 60 20 50\n$EndElements\n",
+      "frame": "bench",
+      "length_m": 0.001,
+      "placement": {
+        "local_frame": "coupon",
+        "axes": [
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            -1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ],
+        "origin_m": [
+          0.1,
+          0.2,
+          0.3
+        ]
+      },
+      "expected": {
+        "loaded face": {
+          "area_m2": 8.660254037844386e-05,
+          "centroid_m": [
+            0.09666666666666666,
+            0.20333333333333334,
+            0.30333333333333334
+          ],
+          "outward_area_m2": [
+            -5e-05,
+            5e-05,
+            5e-05
+          ],
+          "tolerance_m": 1e-10,
+          "tolerance_m2": 1e-14
+        }
+      }
+    },
+    "source": "Synthetic registered glass coupon, millimetre source mesh split edge",
+    "materials": {
+      "glass": {
+        "E_Pa": 70000000000.0,
+        "nu": 0.25,
+        "rho_kg_m3": 2500
+      }
+    },
+    "fixed_axes": {
+      "clamp": [
+        0,
+        1,
+        2
+      ]
+    },
+    "pressure_Pa": {
+      "loaded face": 100000
+    }
+  },
+  "observations": {
+    "spot": {
+      "patch": "loaded face",
+      "point_m": [
+        0.098,
+        0.203,
+        0.305
+      ]
+    }
+  },
+  "solve_fields": true
+}
