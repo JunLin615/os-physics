@@ -24,6 +24,7 @@ class _Body:
         self.edges = np.array(edges, float).reshape(-1, 3)
         self.i, self.j = self.edges[:, :2].astype(int).T
         self.g = self.edges[:, 2]
+        self.fraction = np.ones_like(self.g)
         if law is None:
             self.k = np.broadcast_to(grid["k_W_mK"], (3, n))
         else:
@@ -39,7 +40,7 @@ class _Body:
             self.law.update(temp, self.i, self.j, self.g)
             self.k = np.array([self.law(temp, axis) for axis in range(3)])
         return [[int(i)+self.start, int(j)+self.start, float(g)]
-                for i, j, g in zip(self.i, self.j, self.g)]
+                for i, j, g in zip(self.i, self.j, self.g*self.fraction)]
 
     def face(self, side):
         if side not in ("x-", "x+", "y-", "y+", "z-", "z+"):
@@ -128,6 +129,7 @@ def _surface(body, side, window=None):
 
 
 def solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(), audit_m=None,
+          subtract_jackets=False,
           tolerance_K=1e-9, max_iterations=50, relaxation=1.):
     """Return joint cell and fluid temperatures in one frame on the union clock."""
     return _solve(**locals())
@@ -150,6 +152,7 @@ def stream(directory, case, *, source, revision, resume=False, budget=None, time
 
 
 def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(), audit_m=None,
+           subtract_jackets=False,
            tolerance_K=1e-9, max_iterations=50, relaxation=1., journal=None, budget=None, timer=None):
     if (not bodies or not 0 < tolerance_K < np.inf or not 0 < relaxation <= 1
             or type(max_iterations) is not int or max_iterations < 1):
@@ -267,6 +270,14 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
             mapping.append(dict(kind=kind, index=index, area_m2=sum(x[4] for x in patches[start:]),
                                 patch_range=[start, len(patches)]))
 
+    if type(subtract_jackets) is not bool or (subtract_jackets and audit_m is None):
+        raise ValueError("subtract_jackets requires an audit_m tolerance")
+    if audit_m is not None:
+        from .jacket_audit import audit
+        report = audit(solids,jackets,_triangle,audit_m,subtract_jackets)
+        if subtract_jackets and (not report or any(h.get("body") in report for h in heaters)):
+            raise ValueError("give triangular jackets without embedded heaters on cut bodies")
+
     def vector(key, tail):
         return np.concatenate([*(getattr(b, key) for b in solids.values()), tail]).tolist()
 
@@ -310,8 +321,7 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
                surfaces=mapping, patch_nodes=[[p[0].start+p[2], p[3] if p[6] is None else p[6].start+p[3]]
                                              for p in patches], patch_area_m2=[p[4] for p in patches])
     if audit_m is not None:
-        from .jacket_audit import audit
-        out["jacket_audit"] = audit(solids,jackets,_triangle,audit_m)
+        out["jacket_audit"] = report
     return out
 
 
