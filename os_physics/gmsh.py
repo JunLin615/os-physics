@@ -343,6 +343,64 @@ def transfer_panels(reference, rebuilt, panels, *, quadratic=False, require_full
                 additional_sources=sources, coverage=audits)
 
 
+def import_solid(*, mesh, materials, source, fixed_axes, pressure_Pa=None, traction_Pa=None,
+                 gravity_m_s2=(0, 0, 0), supports=(), order=1, free_modes=None):
+    """Resolve named groups into static and optional unloaded vibration cases."""
+    from itertools import combinations
+
+    if type(order) is not int or order not in (1, 2):
+        raise ValueError("order must be 1 or 2")
+    if not isinstance(fixed_axes, dict) or not isinstance(mesh, dict):
+        raise ValueError("supply mesh and fixed_axes objects")
+    geometry = read(**mesh)
+    pressure = {} if pressure_Pa is None else pressure_Pa
+    traction = {} if traction_Pa is None else traction_Pa
+    if not isinstance(pressure, dict) or not isinstance(traction, dict):
+        raise ValueError("specify pressures and tractions by physical group")
+    for group, value in pressure.items():
+        if type(value) not in (float, int) or not np.isfinite(value):
+            raise ValueError(f"give one finite pressure_Pa for {group}")
+    if set(pressure) & set(traction):
+        raise ValueError("choose pressure or vector traction per group")
+    case = solid_case(geometry, materials, supports, pressure, source, order)
+    for group, vector in traction.items():
+        if group not in geometry["faces"]:
+            raise ValueError(f"unknown traction patch {group}")
+        if (not isinstance(vector, (list, tuple)) or len(vector) != 3
+                or any(type(x) not in (float, int) or not np.isfinite(x) for x in vector)):
+            raise ValueError(f"give one xyz traction_Pa for {group}")
+        case["tractions"].extend([face, vector] for face in geometry["faces"][group])
+    fixed, mids = set(), set()
+    for group, axes in fixed_axes.items():
+        if group not in geometry["faces"]:
+            raise ValueError(f"unknown fixed patch {group}")
+        if (not isinstance(axes, list) or not axes or any(type(j) is not int or j not in range(3)
+                                                         for j in axes) or len(set(axes)) != len(axes)):
+            raise ValueError(f"give unique fixed axes 0, 1 or 2 for {group}")
+        fixed.update(3*i+j for i in geometry["node_sets"][group] for j in axes)
+        for face in geometry["faces"][group]:
+            mids.update((a, b, j) for a, b in combinations(sorted(face), 2) for j in axes)
+    case.update(fixed=sorted(fixed), gravity_m_s2=gravity_m_s2)
+    if order == 2:
+        case["midpoint_axes"] = [list(item) for item in sorted(mids)]
+    case["metadata"].update(fixed_axes=fixed_axes, pressure_Pa=pressure, traction_Pa=traction)
+    result = dict(case=case, faces=geometry["faces"], node_sets=geometry["node_sets"],
+                  unlabelled_faces=geometry["unlabelled_faces"])
+    if free_modes is not None:
+        if supports or order != 1:
+            raise ValueError("free_modes requires linear elements and fixed_axes supports only")
+        if type(free_modes) is not int or not 1 <= free_modes <= 3*len(geometry["nodes_m"])-len(fixed):
+            raise ValueError("choose a positive free_modes count within the free DOFs")
+        modal = {k: case[k] for k in ("frame", "nodes_m", "tetrahedra", "materials",
+                                      "material_ids", "fixed")}
+        result["unloaded"] = dict(kind="solid_modes", modes=free_modes, **modal,
+                                  metadata=dict(source=source, fixed_axes=fixed_axes,
+                                                **{k: case["metadata"][k] for k in
+                                                   ("node_tags", "cell_tags", "material_names",
+                                                    "placement", "length_m", "patches")}))
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mesh", type=Path)

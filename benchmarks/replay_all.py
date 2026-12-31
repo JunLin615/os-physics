@@ -49,6 +49,7 @@ def fixtures(generate):
         electrothermal=(generate("heater_feedback"), "iterations/0/power_W", "W"),
         calorimetry=(study("calorimetry"), "coolant_J/0", "J"),
         exchanger=(study("exchanger"), "exchanged_W", "W"),
+        import_solid=(study("import_solid"), "case/metadata/patches/clamp/area_m2", "m²"),
         import_contact=(generate("import_pads"), "result/history/0/resultants/0/force_N/0", "N"),
         import_loads=(generate("import_loads"), "result/temperature_K/1", "K"),
         panel_partition=(study("panel_partition"), "fractions/bead/0", "1"),
