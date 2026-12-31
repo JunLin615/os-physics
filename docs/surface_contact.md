@@ -3854,3 +3854,38 @@ and reactions see [staged clamping](mesh.md#staged-clamping--分步夹紧).
 
 每步 prescribed_m 可列出 [已固定自由度, 绝对位移米]，每项仅一次，省略即归零。
 不可与 rail 或 checkpoint 联用。具名支承、平均位移差和反力见上述分步夹紧。
+
+## Tagged assembly modes / 带标签装配的工作点模态
+
+```sh
+os-physics --run-example analysis/mount_modes --fields vibration/frequency_Hz,vibration/tie_extension_m
+os-physics --example analysis/mount_modes > mount.json
+os-physics --analysis import_contact mount.json --fields vibration/blocked,result/history/1/state
+```
+
+Add positive rho_kg_m3 to each material and vibration with a zero-based
+stage and mode count. The synthetic second thermal stage gives about 5502 Hz
+for the first mode. The dense solve uses consistent linear tetrahedral mass,
+fixed support increments, distributed foundation springs and the converged
+small-motion branch. Closed samples contribute normal stiffness. Sticking
+samples also contribute tangential stiffness unless frictionless. Taut links
+contribute axial stiffness after thermal expansion. Open samples and slack
+links contribute none. Temperature, pairing and axes stay fixed. This omits
+initial-stress geometric stiffness, link mass and thermal dynamics. Frequency
+can remain unchanged across different loads on the same branch.
+
+The output includes mass-normalized modes (mode, node, xyz in kg^-1/2)
+and maximum absolute free residual per mode (N per m sqrt(kg)).
+A zero effective gap, a frictional sample sliding or at its limit, or a tie at
+zero extension suppresses modes. Inspect blocked indices alongside the
+stage equilibrium. Near switches compare the margins to numerical errors
+and anticipated motion. No positive finite vibration amplitude is implied.
+
+各材料给正密度 rho_kg_m3，vibration 指定从零起的 stage 和模态数 count。
+合成热历程第二步首频约 5502 Hz。采用线性四面体一致质量、固定支点增量、
+弹性地基和收敛状态下的切线刚度，稠密求解。闭合点计法向，黏着点另计切向，
+无摩擦时不计切向。扣除热伸长后拉紧的连接计轴向刚度。开离和松弛时不计。
+温度、配对、轴向冻结，忽略初应力几何刚度、连接质量与动态热反馈。
+同一分支内载荷变化可以不改变频率。振型按质量归一，顺序为模态、节点、xyz。
+零有效间隙、摩擦滑移或达到极限、连接刚好松弛时查 blocked 索引，保留静力
+结果并停止模态计算。接近切换时需核对余量、数值误差及实际振幅。
