@@ -1831,3 +1831,6 @@ d 维至多 1+2d 个参数点。优先加密跨限区，否则从 64 次伪随�
 可达的轴线提议中按归一化最近距离择远。以完整参数点数作种子。保存提议，
 核对待算数，未排除高维交互。test_star_budget 五维热网络两方案 972 项，
 第 21 次求解已加密 6 W 限值，随后补齐同条件项，最终与直接枚举一致。
+
+[Public hydraulic rig temperature records and conditional prediction /
+公开液压台架温度记录与条件预测](benchmarks/data/rig/README.md)

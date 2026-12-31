@@ -21,6 +21,16 @@ The series wind value is also labelled a guess in code.
 尺寸、测点和物性数值采用作者代码设置，CSV 本身没有独立风速、几何、
 物性或输入瓦数记录。代码中风速也是初猜。未使用作者六路拟合值。
 
+**Data reuse since #2474.** Keep the original frozen 50ss1 and 50ss2
+results separate. The later [three-run comparison](#reuse-history) uses
+41 rows of 50ss3 for a retrospective whole-run holdout and also trains
+on them in the other two folds. It is no longer available for blind testing.
+Use an independent source for any new blind evaluation.
+
+**#2474 后的数据使用。** 原冻结 50ss1、50ss2 结果单独保留。后续三次
+回顾比较已用 50ss3 的 41 行做整次留出，并用于另外两折的训练。该次记录
+已读，不能称为独立盲测。后续盲测须另取真正独立的来源。
+
 ## Reproduce / 复算
 
 From the installed checkout use new output paths. The official Download
@@ -3204,6 +3214,8 @@ Signed errors use prediction minus observation, reduced over the first axis.
 PWM 列并转 JSON。每次取两组前三路拟合功率、对流系数及热导率，第三组
 全部留出。各组等权，组内等权。独立网络与模态计算差小于 6e−14 K。
 同一数据集的回顾性比较，不能推断跨实验室误差。下表为留出均方根误差。
+
+<a id="reuse-history"></a>
 
 | Run | TC1 K | TC2 K | TC3 K | TC4 K | TC5 K | TC6 K |
 |---|---|---|---|---|---|---|

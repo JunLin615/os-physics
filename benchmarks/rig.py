@@ -47,5 +47,11 @@ def study(data):
                 model=score(predicted), persistence=score(initial[:, None]))
 
 
+def excerpt():
+    """Load the offline 200-cycle raw temperature excerpt in kelvin."""
+    root = Path(__file__).parent/"data/rig"
+    return np.stack([np.loadtxt(root/f"TS{i}.txt") for i in range(1,5)], axis=-1)+273.15
+
+
 if __name__ == "__main__":
-    print(json.dumps(study(records(sys.argv[1])), allow_nan=False, indent=2))
+    print(json.dumps(study(records(sys.argv[1]) if len(sys.argv)>1 else excerpt()), allow_nan=False, indent=2))
