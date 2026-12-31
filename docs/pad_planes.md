@@ -673,3 +673,29 @@ uncertainty propagation. A lost signal alone cannot establish gate state.
 条件极大似然给保持率 .6、稳态开启率 .75。负相关时在零保持率边界合并两行。
 须两类起态和至少一次切换。留出 Brier 为 .25。不可能转移单列次数，对数概率
 为空。未传播参数不确定度。
+
+### Changing physical truth during conditioning / 历史中的逐周期真值
+
+```python
+from os_physics import ensemble, examples
+job = examples.load("analysis/signal_controls")
+key = "samples/1"
+job.update(gate_persistence={"trigger":1.},
+           history_truth=[{key:[True,False]} for _ in job["samples"]])
+print(ensemble.signal_deadline(job, key, 2, 2,
+      future_truth=[[True,False] for _ in job["samples"]])["by_deadline"])
+```
+
+Give one mapping per original draw, with a boolean per historical round
+for each overridden channel. Omitted channels and default forecasts use
+the model draw's own detection. Use gate_persistence={} for independent
+gates. The synthetic second detection proves the shared gate stayed on.
+The first loss and second detection increment separate beta error counts.
+The probability of two future detections is (16/21)(3/21) = 10.884%.
+The latter report is a false positive. Longer histories and many
+simultaneously calibrated channels can multiply the number of states.
+
+每个原始抽样可按通道指定历史各轮布尔真值，省略通道及默认预测仍用
+模型自身判定。独立门用空字典。合成例保持率为一，次轮检出可知门始终开。
+首轮漏报、次轮误报分别更新两套计数。未来连续检出概率约 10.884%，
+其中第二次为误报。长历史、多路同时标定可能导致状态数快速增长。

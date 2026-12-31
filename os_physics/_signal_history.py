@@ -4,20 +4,19 @@ import math
 import numpy as np
 
 
-def _group(keys, specs, sample, rounds, calibration, enable, persistence, *, retain=False):
+def _group(keys, specs, sample, rounds, calibration, enable, persistence, *, retain=False, paths=None):
     # Sufficient statistics per channel count enabled errors and correct labels.
-    # A draw has one fixed physical truth, so only one of its two rates updates.
-    truth = [sample[k]["detected"] for k in keys]
-    rates = ["false_negative" if flag else "false_positive" for flag in truth]
+    # Keep separate beta counts for true loss and true detection.
+    paths = paths or {}
 
     def error(i, counts, rate):
         key = keys[i]
         if key not in calibration:
             return specs[key].get(rate, 0.)
         a, b = calibration[key][rate]["posterior"]
-        if rate == rates[i]:
-            a += counts[2*i]
-            b += counts[2*i+1]
+        offset = 4*i+2*int(rate == "false_negative")
+        a += counts[offset]
+        b += counts[offset+1]
         return a/(a+b)
 
     def chance(last):
@@ -25,7 +24,7 @@ def _group(keys, specs, sample, rounds, calibration, enable, persistence, *, ret
             return enable
         return persistence*last+(1-persistence)*enable
 
-    states = {(None, (0,)*(2*len(keys))): (0., np.zeros(len(rounds)))}
+    states = {(None, (0,)*(4*len(keys))): (0., np.zeros(len(rounds)))}
     for t, row in enumerate(rounds):
         updated = {}
         for (last, counts), (score, history) in states.items():
@@ -44,13 +43,14 @@ def _group(keys, specs, sample, rounds, calibration, enable, persistence, *, ret
                         if detected:
                             break
                         continue
-                    bad = truth[i] != detected
-                    risk = error(i, counts, rates[i])
+                    truth = paths[key][t] if key in paths else sample[key]["detected"]
+                    bad = truth != detected
+                    risk = error(i, counts, "false_negative" if truth else "false_positive")
                     if (bad and risk == 0) or (not bad and risk == 1):
                         break
                     weight += math.log(risk) if bad else math.log1p(-risk)
                     if key in calibration:
-                        new[2*i+int(not bad)] += 1
+                        new[4*i+2*int(truth)+int(not bad)] += 1
                 else:
                     state = (on, tuple(new))
                     trace = history.copy()
@@ -78,10 +78,17 @@ def _group(keys, specs, sample, rounds, calibration, enable, persistence, *, ret
     return total, history, future
 
 
-def integrate(specs, rows, rounds, calibration, persistence):
+def integrate(specs, rows, rounds, calibration, persistence, history_truth=None):
     from ._signal_state import likelihood
     # Apply the same label, gate and holdout validation as fixed-rate inference.
     likelihood(specs, rows, rounds)
+    if history_truth is not None and (
+            not isinstance(history_truth, list) or len(history_truth) != len(rows)
+            or any(not isinstance(draw, dict) or set(draw)-set(specs)
+                   or any(not isinstance(path, list) or len(path) != len(rounds)
+                          or any(type(x) is not bool for x in path) for path in draw.values())
+                   for draw in history_truth)):
+        raise ValueError("history_truth requires channel paths of booleans per draw and round")
     groups = {}
     for key, spec in specs.items():
         groups.setdefault(spec.get("gate", {}).get("name"), []).append(key)
@@ -95,8 +102,9 @@ def integrate(specs, rows, rounds, calibration, persistence):
     for gate, keys in groups.items():
         enable = specs[keys[0]].get("gate", {}).get("enable_probability", 1.)
         scores, history, future = zip(*[
-            _group(keys, specs, sample, rounds, calibration, enable, persistence.get(gate, 0.))
-            for sample in rows])
+            _group(keys, specs, sample, rounds, calibration, enable, persistence.get(gate, 0.),
+                   paths=None if history_truth is None else history_truth[i])
+            for i, sample in enumerate(rows)])
         labels += scores
         if gate is not None:
             for target, values in zip(gates, np.array(history).T):
@@ -123,17 +131,15 @@ def first_run(report, job, channel, cycles, consecutive, label, future_truth=Non
         if not prior:
             continue
         states = _group(keys, info["channels"], sample, job["signal_rounds"],
-                        calibration, enable, rho, retain=True)
+                        calibration, enable, rho, retain=True,
+                        paths=info["history_truth"][draw] if "history_truth" in info else None)
         total = float(np.logaddexp.reduce([w for w, _ in states.values()]))
         initial = sample[channel]["detected"]
         trained = channel in calibration
         paths = defaultdict(float)
         for (last, counts), (score, _) in states.items():
             # Independent beta counts for false positives and false negatives.
-            stats = [0]*4
-            offset = 2*int(initial)
-            stats[offset:offset+2] = counts[2*i:2*i+2]
-            paths[last, tuple(stats), 0] += prior*math.exp(score-total)
+            paths[last, counts[4*i:4*i+4], 0] += prior*math.exp(score-total)
         for t in range(cycles):
             truth = initial if future_truth is None else future_truth[draw][t]
             offset = 2*int(truth)
