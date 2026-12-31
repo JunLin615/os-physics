@@ -2462,3 +2462,33 @@ excludes storage terms, nonlinear corrections, other matrices and factors.
 系数变化也会重组边界算子。开启 report_cost 后，operator_cost 给出含初次
 装配的时变边界重组次数，以及含界面和散热的全线性导热矩阵最大存储项数与
 CSR 字节数。未计热容项、非线性修正、其他矩阵与分解内存。
+
+## Store temperatures while solving / 求解中分步存温
+
+```sh
+os-physics --example thermal-switches > heat.json
+python -m os_physics.thermal_stream fields heat.json --source synthetic --revision demo --frame local
+```
+
+```python
+from os_physics import field_store, thermal, examples
+r = thermal.stream("other", examples.load("thermal-switches"),
+                   frame="local", source="synthetic", revision="demo")
+print(r["journal_steps"], r["temperature_K"])
+print(list(field_store.blocks("other/step-000000002", "temperature_K")))
+```
+
+Use a fresh directory and the grid frame. Each committed directory holds
+one temperature vector, starting at zero time. Read row.json for time_s,
+and after the initial step, interval energy including optional paths and
+any cooling face temperatures. The original case stays in case.json.
+Interrupted runs leave a readable prefix. No restart or grid_probes.
+The Python result omits history_K, interval paths, face and grid-contact
+histories. Inputs, clock, interval summaries, solver operators and current
+step still occupy memory. This journal is separate from frontier_store.
+
+目录须新建，坐标系与网格一致。初态起逐步提交温度向量，含开关插入的时刻。
+每步 row.json 记录秒钟，初态之后另有分段能量、可选路径账和冷却面温度。
+中断保留已写步，暂不续算，不支持 grid_probes。返回值省去节点温度历史、
+分段路径、冷却面与网格接触历史。输入、时间轴、分段摘要、求解算子及当前步
+仍占内存。此目录与批算数据库独立。

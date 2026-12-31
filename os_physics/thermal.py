@@ -211,11 +211,34 @@ def _enclosure(*, nodes, emissivity, source, area_m2=None, view_factors=None, ge
     return pairs, dict(nodes=nodes, source=source, pairs_m2=pairs, **audit)
 
 
+def stream(directory, case, *, frame, source, revision):
+    """Commit temperatures and optional path ledgers as each thermal step finishes."""
+    from .field_store import Journal
+
+    job = dict(case)
+    if (job.pop("kind", "thermal") != "thermal" or job.get("times_s") is None
+            or job.get("grid_probes") is not None or "_journal" in job):
+        raise ValueError("stream requires a transient thermal case without grid_probes")
+    if job.get("grid") and job["grid"].get("frame", "local") != frame:
+        raise ValueError("use the thermal grid frame")
+    job.pop("metadata", None)
+    fields = {"temperature_K":dict(path="temperature_K",unit="K",dtype="float64")}
+    journal = Journal(directory,fields,frame=frame,source=source,revision=revision,case=case)
+    return _solve(_journal=journal,**job)
+
+
 def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
           times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler",
           path_energy=False, coolant_streams=(), grid_probes=None, solid_storage=(), generation_history=None,
           split_at_switches=False):
     """Steady balance, backward Euler or linear exponential propagation."""
+    return _solve(**locals())
+
+
+def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
+          times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler",
+          path_energy=False, coolant_streams=(), grid_probes=None, solid_storage=(), generation_history=None,
+          split_at_switches=False, _journal=None):
     if type(split_at_switches) is not bool:
         raise ValueError("split_at_switches must be boolean")
     if split_at_switches:
@@ -499,7 +522,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         if np.any(initial <= 0) or np.any(initial[fixed] != temp[fixed]):
             raise ValueError("initial_K must be positive and match fixed_K")
         temp[:] = initial
-        history = [temp.tolist()]
+        history = [temp.tolist()] if _journal is None else None
         steps = np.diff(times)
         energy = []
         if extra_power_W is not None:
@@ -631,6 +654,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     baseline = power
     constant_ambient = ambient.copy()
     constant_h = h.copy()
+    if _journal is not None:
+        _journal.append(dict(time_s=0.,temperature_K=temp.tolist()))
     for index, dt in enumerate(steps):
         rebuild = index == 0
         if diagonal_histories:
@@ -753,7 +778,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         peak = max(peak, error)
         counts.append(iteration)
         if transient:
-            history.append(temp.tolist())
+            if history is not None:
+                history.append(temp.tolist())
             for surface in surfaces:
                 surface.report["interval_end_K"].append(surface.temperature.tolist())
             supplied = float(dt * np.sum(power))
@@ -820,11 +846,22 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                         paths[kind+"_nodes"].extend(surface.nodes.tolist())
                         paths[kind+"_J"].extend((dt*getattr(surface, kind)).tolist())
 
+            if _journal is not None:
+                faces = {surface.name:surface.report["interval_end_K"].pop() for surface in surfaces}
+                _journal.append(dict(time_s=float(times[index+1]),temperature_K=temp.tolist(),
+                                     interval=energy[-1],face_K=faces,iterations=iteration))
+                energy[-1].pop("paths",None)
+
     result = dict(temperature_K=temp.tolist(), link_W=flows[:internal].tolist(), factorizations=factorizations,
                   sink_W=np.where(fixed, -residual, 0.).tolist(),
                   environment_W=loss.tolist(), residual_W=peak, iterations=counts)
     if transient:
         result.update(integrator=integrator, times_s=times.tolist(), history_K=history, intervals=energy)
+    if _journal is not None:
+        del result["history_K"]
+        result["journal_steps"] = _journal.count
+        for surface in surfaces:
+            del surface.report["interval_end_K"]
     if split_at_switches:
         result["switches"] = switches.summary(result)
     if generation_history is not None:
@@ -858,7 +895,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             rate = flows[contact["link_index"]]
             contact.update(flow_W=float(rate), jump_K=float(rate*contact["resistance_K_W"]),
                            face_K=[float(temp[i]-ri*rate), float(temp[j]+rj*rate)])
-            if transient:
+            if transient and history is not None:
                 endpoints = np.array([[row[i], row[j]] for row in history[1:]])
                 if law:
                     ri, rj = (half/law.pair(i, j, endpoints, axis)).T
