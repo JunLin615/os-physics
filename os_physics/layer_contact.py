@@ -685,6 +685,7 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
     base = job.get("footprints") or {}
     names = [layer["name"] for layer in job["layers"]]
     results = []
+    domains = []
     previous_time = 0.
     previous_moves = {}
     if yaw_rad is not None:
@@ -777,6 +778,9 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             step["summary"][0]["yaw_rad"] = {n: footprints[n]["yaw"] for n in names}
         if history:
             _site_dose(history,step,names,footprints)
+        if reentry_rate_per_s is not None:
+            from ._wear_domain import update
+            update(domains, step, names, footprints, reentry_rate_per_s)
         results.append(step)
     result = dict(stages=results, summary=[step["summary"][0] for step in results])
     if history:
