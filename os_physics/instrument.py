@@ -947,7 +947,8 @@ def lens_field(lens, *, x_edges_m, y_edges_m, z_m, directions, electric_V_m,
 
 def aperture_spot(lens, packet, *, translation_m, frame, subdivisions=1):
     """Approximate a Photonics finite_aperture vector plane by local flux rays."""
-    if (packet.get("method") != "vector_half_space" or packet.get("status") != "propagated"
+    forward = packet.get("method") == "periodic_angular_spectrum" and packet.get("direction") == "forward"
+    if ((packet.get("method") != "vector_half_space" and not forward) or packet.get("status") != "propagated"
             or "origin_nm" not in packet or "output_z_nm" not in packet):
         raise ValueError("give a propagated finite_aperture vector plane in parallel xyz axes")
     plane = packet["plane"]
