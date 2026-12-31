@@ -2911,7 +2911,7 @@ for material changes. A pure remesh assumes unchanged material IDs.
 
 ```python
 branches = [dict(path="cut.db", index=1, edit=edit)]
-side = hc.lineage_probe("old.db", branches, body="shoe", material="Al",
+side = hc.lineage_probe("old.db", branches, body="shoe", material="A",
     point_m=[.0075,.005,.015], field="temperature_K", site="inside")
 side.update(audit=True, controls=[dict(name="force", unit="N", source="synthetic",
     offset_s=1, min=1, samples=[[0,0],[.5,2],[1,0],[1.5,2],[2,0]])])
