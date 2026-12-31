@@ -277,7 +277,7 @@ def main():
         if action == "start":
             job = load(options.pop("input"))
             if not isinstance(job,dict) or set(job)-{"base","designs","scenarios","metrics",
-                                                    "analysis","meshes","ranges"}:
+                                                    "analysis","meshes","ranges","groups"}:
                 raise ValueError("provide frontier inputs without selection or storage options")
             output = advance(**options,**job)
         else:

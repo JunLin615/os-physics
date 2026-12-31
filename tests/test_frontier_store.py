@@ -111,3 +111,21 @@ class Storage(unittest.TestCase):
         self.assertEqual(report["bad"]["T"]["missing"],6)
         self.assertFalse(report["bad"]["T"]["complete"])
         self.assertIsNone(report["bad"]["T"]["minimum"])
+
+    def test_groups(self):
+        job = dict(self.job,designs={"first":{},"second":{}},
+                   groups=dict(sink=dict(a={"links/1/2":1},b={}),
+                               lot=dict(cold={"fixed_K/2":300,"links/0/2":3},
+                                        hot={"fixed_K/2":310,"links/0/2":6})))
+        store.advance(self.path,source="test",revision="1",**job)
+        self.assertEqual(store.page(self.path)["total"],48)
+        self.assertEqual(store.report(self.path),study.frontier(**job))
+        witness = store.screen(self.path)["designs"]["first"]["worst"]["T"]
+        self.assertEqual(witness["select"],["first","on","base",5,"hot","a"])
+        self.assertAlmostEqual(witness["value"],317)
+        case = study.frontier(**job,select=witness["select"])
+        self.assertEqual(case["inputs"]["links"][0][2],6)
+        self.assertEqual(store.paired(self.path,"first")["designs"]["second"]["T"]["tied"],24)
+        job["groups"]["sink"]["a"]["links/0/2"] = 7
+        with self.assertRaisesRegex(ValueError,"overlapping"):
+            study.frontier(**job)
