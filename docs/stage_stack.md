@@ -285,7 +285,7 @@ DOP853 advances each interval with relative tolerance 1e-8 and absolute
 tolerance 1e-13 in SI. Choose max_step_s small enough to resolve contact
 and rail transitions. Events report signed gap crossings with nonzero overlap
 and normal speed. Multiple crossings within a step can be missed. Check
-step sensitivity. No rigid impulse law, automatic end stops, servo or distributed sticking.
+step sensitivity. No rigid impulse law, automatic end stops or distributed sticking.
 The synthetic XY input gives first separation at 0.528 ms, renewed contact
 at 2.590 ms at 2.904 mm/s closing speed, and total loss 4.367 µJ by 6 ms.
 
@@ -305,7 +305,7 @@ imbalance_J 为段内机械能变化加阻尼损耗减两项功，不计名义�
 
 DOP853 各段相对容差 1e-8，SI 绝对容差 1e-13。用 max_step_s 解析碰撞
 和搭接变化，核对步长敏感性。事件记录搭接非零且有法向速度的间隙过零，
-单步多次穿越可能遗漏。未计刚性冲量、自动行程限位、伺服或分布式静摩擦。
+单步多次穿越可能遗漏。未计刚性冲量、自动行程限位或分布式静摩擦。
 合成 XY 算例 0.528 ms 首次开离，2.590 ms 以 2.904 mm/s 闭合，
 6 ms 累计耗散 4.367 µJ。
 
@@ -413,14 +413,14 @@ compressed. Static initialization includes stops. force_N is signed along
 the stage axis on the child. Check wall_impact and wall_exit against step
 size. Optional thermal folds all accumulated pad, brake and stop losses into
 one insulated constant heat capacity. It assumes uniform temperature and
-no change to forces. Restart retains cumulative heat.
+no change to forces unless encoder feedback is specified. Restart retains cumulative heat.
 
 按名称为任一级设置与父级间的轴向限位，作用点为零位 point_m，sign
 取 ±1 指向限位。行程加该方向相对挠度消耗 gap_m，独立于导轨搭接。
 压缩时弹簧加载，只在受压接近时产生阻尼。初始就位计入限位。force_N
 沿子级轴正向计正。核对 wall_impact 和 wall_exit 的步长敏感性。
 可选 thermal 按整机绝热均温、定热容计算全部垫、制动和限位累计耗散
-引起的温升，续算保留热量，温度不改变受力。
+引起的温升，续算保留热量，仅设编码器反馈时温度改变受力。
 
 ### Cooling during motion / 运动中散热
 
@@ -518,3 +518,45 @@ four pads bearing 2.5 N each give a combined 2.5 N static limit and
 合成示例中 0、2 号垫在 0.304255 ms 起滑，另一对在 0.497067 ms 起滑。
 0 号垫开离后回压再锁，四垫 6 ms 锁耗散共 17.867 µJ。另用四垫各压
 2.5 N 核对总静限值 2.5 N、动阻力 1 N，复现上节对称制动结果。
+
+### Closed-loop tracking and encoder drift / 闭环跟踪与编码器温漂
+
+~~~python
+from os_physics import examples, solve
+job = examples.load("stage_motion")
+job["motion"]["servos"] = dict(track=dict(stage="X", point_m=[0, 0, .015],
+    kp_N_m=1e7, kd_Ns_m=1000., limit_N=2., encoder_m_K=1e-4))
+job["motion"]["thermal"] = dict(initial_K=300., capacity_J_K=.01)
+out = solve(job)["motion"]
+for row in out["samples"]:
+    print(row["time_s"], row["servos"]["track"])
+~~~
+
+Each named actuator senses and acts along the child axis at home point_m
+relative to the parent. For relative deflection d, position_m is nominal
+travel plus d. The loop tracks travel plus optional trim_m. The measured
+error is trim_m − d − encoder_m_K × (T − initial_K). Both optional
+coefficients default to zero. Encoder drift requires thermal. Continuous
+force on the child is kp_N_m times error minus kd_Ns_m times the independent
+relative velocity perturbation, clipped to ±limit_N. The loop engages after
+passive static seating and acts before brake reactions at every evaluation.
+Keep servos unchanged on restart. power_W and work_J use force times the
+rate of d in the moving reference. The balance subtracts total servo_work_J
+separately. External drives exchange work without adding motor losses to
+thermal. Rail overlap still follows prescribed travel. No integral action,
+sample delay or thermal expansion of the mechanism.
+
+各具名执行器在零位 point_m 沿子台轴相对父台测量并施力。相对挠度为 d，
+position_m 为名义行程加 d。跟踪目标为名义行程加 trim_m，测量误差为
+trim_m − d − encoder_m_K × (T − initial_K)。两可选量默认零，温漂需要
+thermal。连续控制力为 kp_N_m 乘误差减 kd_Ns_m 乘独立测得的相对速度扰动，
+限幅 ±limit_N。被动静力就位后接通，每次求制动反力前施力，续算保持配置。
+power_W 和 work_J 用力乘 d 的变化率及其积分，平衡式另减总 servo_work_J。
+外部驱动器损耗不回热，搭接按名义行程，不含积分控制、采样延迟和机构热膨胀。
+
+In this synthetic XY case the force reaches −2 N at the 2 ms sample.
+At 6 ms the bias is 30.969 nm and cumulative work is −1.897 µJ.
+合成 XY 算例在 2 ms 采样时为 −2 N，6 ms 温漂 30.969 nm，累计功
+−1.897 µJ。test_stage_servo also checks critical damping and the analytic
+brake release time −1 ms × ln(0.75) under bath heating.
+另以临界阻尼解析解和热浴加热解锁时刻 −1 ms × ln(0.75) 核对。
