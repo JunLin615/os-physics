@@ -185,3 +185,38 @@ class Hydraulic(unittest.TestCase):
                                    [400., -200., 100., 400.][j])
             old = q
         self.assertLess(net["flow_m3_s"][0][1], 0.)
+
+    def test_drive_and_branch_heat(self):
+        # Q = +/- 1 m3/s. Bidirectional conversion at 80%, plus fixed loss.
+        ports = dict(a=dict(pressure_Pa=[0., -20., -10.], temperature_K=300.),
+                     b=dict(pressure_Pa=0., temperature_K=300.))
+        branch = dict(self.branches[0], a="a", b="b", resistance_Pa_s_m3=6.,
+                      pump=dict(head_Pa=10., curve_Pa_s2_m6=4.,
+                                drive_efficiency=.8, idle_loss_W=.5))
+        net = hydraulic.solve(ports, [branch], 2e6, intervals=3)
+        for key, values in dict(flow_m3_s=[1., -1., 0.], pressure_power_W=[0., 20., 0.],
+                                resistance_heat_W=[6., 6., 0.], pump_drag_W=[4., 4., 0.],
+                                pump_power_W=[6., -14., 0.], drive_input_W=[13., -7.5, .5],
+                                pump_heat_W=[7., 6.5, .5], drive_loss_W=[3., 2.5, .5]).items():
+            for actual, expected in zip(net[key][0], values):
+                self.assertAlmostEqual(actual, expected, msg=key)
+        branch["pump"]["drive_efficiency"] = 1.1
+        with self.assertRaisesRegex(ValueError, "drive_efficiency"):
+            hydraulic.solve(ports, [branch], 2e6, intervals=3)
+
+    def test_energy_partition_inertial_restart(self):
+        branch = dict(self.branches[0], a="left", inertance_Pa_s2_m3=1e9,
+                      pump=dict(head_Pa=100., curve_Pa_s2_m6=1e16, drive_efficiency=.7))
+        steps = [.5, 1., .25, 2.]
+        old = -2e-7
+        net = hydraulic.solve(self.ports, [branch], 2e6, intervals=4, dt_s=steps,
+                              initial_flow_m3_s=[old])
+        for j, dt in enumerate(steps):
+            q = net["flow_m3_s"][0][j]
+            self.assertAlmostEqual(net["time_discretization_loss_J"][0][j], 5e8*(q-old)**2, places=18)
+            self.assertAlmostEqual(net["kinetic_change_J"][0][j], 5e8*(q*q-old*old), places=18)
+            power = net["pressure_power_W"][0][j]+net["drive_input_W"][0][j]
+            heat = net["resistance_heat_W"][0][j]+net["pump_heat_W"][0][j]
+            self.assertAlmostEqual(dt*(power-heat), net["kinetic_change_J"][0][j]
+                                   +net["time_discretization_loss_J"][0][j], places=18)
+            old = q

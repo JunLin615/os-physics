@@ -5456,3 +5456,30 @@ No compressibility, water hammer or conversion of pump work to heat.
 initial_flow_m3_s，续算时另传流段温度。合成回路时间常数 1 s，
 按离散递推得 100、50、16.667 和 11.111 µL/s。除线阻耗散，每步还存在
 L(Q − Qold)²/2 数值耗散，需细化步长核对时序。未含可压缩性、水锤或泵功转热。
+
+### Pump drive and fluid energy / 泵驱动与流体能量
+
+For each branch interpret the pump as an ideal head source in series
+with drag K|Q|³ W (`pump_drag_W`). The signed net `pump_power_W` is
+P = H₀Q minus drag. Give optional `pump.drive_efficiency` η in (0,1]
+and nonnegative `pump.idle_loss_W` B, constant or per interval, default
+1 and 0. The drive input is B + H₀Q/η for forward flow or B + ηH₀Q
+for reverse flow, assuming recovery. Set B to zero when switched off.
+`drive_loss_W` is this input minus H₀Q. Pump heat is drag plus drive loss.
+Use a separate linear R for the remaining pipe dissipation. This assumed
+split requires independent drive data for physical calibration.
+
+Each step satisfies the following balance, using end powers and branch
+pressure work (Pa − Pb)Q. For steady or quasi-steady flow the power
+difference on the left vanishes. Only the two heat terms are physical
+dissipation. Kinetic change can have either sign.
+
+    Δt (pressure_power_W + drive_input_W − resistance_heat_W − pump_heat_W)
+      = kinetic_change_J + time_discretization_loss_J
+
+逐支路假设理想压源串联泵内二次阻力，泵净水力功率为 H₀Q 减 K|Q|³。
+驱动效率 η 与空耗 B 可设常数或逐时段给定，默认 1、0，关机需将空耗设零。
+正向驱动输入为 B + H₀Q/η，反向假设可回收，为 B + ηH₀Q。
+驱动输入减 H₀Q 为驱动损失，加泵内阻耗即泵热。另计管阻热 RQ²。
+上式压力功率按两端压差乘流量，均用步末功率。稳态与准稳态左侧功率差为零。
+动能增量可正可负，时间离散耗散不作热源。此分配假设需独立驱动数据标定。
