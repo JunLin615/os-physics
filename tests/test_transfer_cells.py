@@ -76,3 +76,29 @@ class Projection(unittest.TestCase):
         for low in rng.random((25,3)):
             ids = np.flatnonzero(((hi > low) & (lo < low+.2)).all(axis=1))
             self.assertEqual(query(low, low+.2), ids.tolist())
+
+    def test_nonnegative_step(self):
+        target = dict(self.split, nodes_m=self.mesh["nodes_m"]+[[0,.5,0]],
+                      tetrahedra=[[0,1,4,3],[4,1,2,3]])
+        field = dict(self.field, mesh=self.split, values=[[1,0],[3,0]])
+        for mode in ("total", "moments"):
+            r = transfer_cells(field, target, location="cells", nodal=True, nonnegative=mode)
+            self.assertGreaterEqual(np.min(r["values"]), 0.)
+            np.testing.assert_allclose(r["projected_integral"], [1/3,0])
+            if mode == "moments":
+                np.testing.assert_allclose(r["projected_first_moment"], r["overlap_first_moment"])
+
+    def test_unrepresentable_centroid(self):
+        field = dict(self.field, mesh=self.split, values=[0,1])
+        with self.assertRaisesRegex(ValueError, "infeasible"):
+            transfer_cells(field, self.mesh, location="cells", nodal=True, nonnegative="moments")
+
+    def test_step_total_only(self):
+        target = dict(self.split, nodes_m=self.mesh["nodes_m"]+[[0,.5,0]],
+                      tetrahedra=[[0,1,4,3],[4,1,2,3]])
+        field = dict(self.field, mesh=self.split, values=[1,4])
+        r = transfer_cells(field, target, location="cells", nodal=True, nonnegative="total")
+        self.assertGreaterEqual(min(r["values"]), 0)
+        self.assertAlmostEqual(r["projected_integral"], 5/12)
+        with self.assertRaisesRegex(ValueError, "infeasible"):
+            transfer_cells(field, target, location="cells", nodal=True, nonnegative="moments")
