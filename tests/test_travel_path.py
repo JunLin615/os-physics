@@ -178,6 +178,17 @@ class TravelPath(unittest.TestCase):
         self.assertAlmostEqual(step["summary"][0]["seats"][1]["slip_work_J"], work)
         self.assertAlmostEqual(4*sum(result["history"][0]["friction_nodal_W"]), work)
 
+    def test_rotating_clock(self):
+        job = crossing()
+        # A square centered inside the seat first crosses at cosθ+sinθ=1.25.
+        job["footprints"]["cap"].update(size_m=[.032,.032], origin_m=[.004,.004])
+        job.update(travel_m=[{},{}], yaw_rad=[{},dict(cap=np.pi/2)], yaw_scans=10)
+        result = layer_contact.solve(**job)
+        f = np.arcsin(1.25/np.sqrt(2))*2/np.pi-.5
+        np.testing.assert_allclose([r["time_s"] for r in result["summary"]],
+                                   1+4*np.array([0,f/2,f,.5,1-f,1-f/2,1]))
+        self.assertLess(result["summary"][3]["overlap_m2"][1],.032**2)
+
     def test_partial_turn(self):
         job = crossing()
         job.update(trace_entry=True, trace_exit=True, travel_m=[{}, {}],
