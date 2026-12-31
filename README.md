@@ -2069,3 +2069,20 @@ history must fit in memory. No mid-iteration restart.
 热账。省略区间预算仍接续当前项，以后各项按整项运行。摘要与指定场
 同时提交时清除该项断点。复核与复用仅含已完成项，自适应加点前先完成
 当前项。整项仍需内存，不保存迭代内部状态。
+
+### Rank intervals by gain per second / 按实耗与收益加点
+
+Start an empty interleaved journal with ranges, then use
+`refine --strategy rate --budget 20 --min-gain 1` with its path and revision.
+The gain score above is divided by the mean measured evaluation seconds
+per sample at the two endpoints. When neither endpoint has timings, use
+the journal's refinement mean. A positive change needs at least one timing.
+Inspect gain_per_s and evaluation_s. Timings include input edits, solver
+errors and summary extraction, exclude selection and disk writes, and stay
+local to refine in this file. System load and cold starts affect order.
+
+从零预算交错库起算，按两端已测单项平均秒数折算每秒收益，均无时用本库
+refine 的总平均。正收益须有实耗记录。阈值按每秒给出，原 gain 策略不变。
+含失败项，不含选点和写盘，复用不搬计时。负载和首次导入会影响顺序。
+合成双网格测试给左右区间相同收益、单项均耗 5 和 1 秒，优先右区间，
+每秒得分 1.5。计时为测试注入值，非性能基准。

@@ -536,3 +536,22 @@ class Storage(unittest.TestCase):
             db.execute("UPDATE field_pages SET payload='[]' WHERE idx=3 AND field='link_W' AND start=1")
         with self.assertRaisesRegex(ValueError,"chunk checksum"):
             store.review(a,[b],**options)
+
+class RateStudy(unittest.TestCase):
+    def test_cost_changes_order(self):
+        # At 0 and 8 W meshes agree, at 4 they split. The right half is cheaper.
+        job = dict(base=examples.load("thermal"),designs={"a":{}},scenarios={"on":{}},
+                   meshes={"x":{},"y":{"links/0/2":1}}, ranges={"power_W/0":[0,8,9]},
+                   metrics={"T":dict(unit="K",goal="min",max=305,path="fields/temperature_K/0")})
+        with TemporaryDirectory() as root:
+            path = Path(root)/"study.db"
+            store.advance(path,source="synthetic",revision="v",interleave=True,budget=0,**job)
+            times = [v for seconds in (1,1,9,9,1,1) for v in (0,seconds*10**9)]
+            with patch.object(store,"perf_counter_ns",side_effect=times):
+                store.refine(path,revision="v",budget=6,strategy="rate")
+            result = store.refine(path,revision="v",budget=2,strategy="rate",min_gain=2)
+            self.assertEqual(result["pending"]["level"],6)
+            self.assertEqual(result["pending"]["gain_per_s"],1.5)
+            self.assertEqual(result["completed"],6)
+            store.resume(path,revision="v")
+            self.assertEqual(store.report(path),study.frontier(**job))
