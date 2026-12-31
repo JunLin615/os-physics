@@ -49,7 +49,14 @@ class Fields:
         self.cells = np.asarray(case["tetrahedra"])
         edges = sorted({tuple(sorted(e)) for ids in self.cells for e in combinations(ids,2)})
         values = np.column_stack((motion["displacement_m"],case["delta_K"]))
-        mid = _recover(self.x, values, np.array(edges))
+        self.temperature = "quadratic_recovery"
+        if "thermal_edges" in case:
+            self.temperature = "quadratic_heat"
+            mid = np.empty((len(edges), 4))
+            thermal = {tuple(e): t for e, t in zip(case["thermal_edges"], case["mid_delta_K"])}
+            mid[:, 3] = [thermal[e] for e in edges]
+        else:
+            mid = _recover(self.x, values, np.array(edges))
         self.displacement = "quadratic_recovery"
         if "mid_edges" in motion:
             self.displacement = "quadratic_solid"

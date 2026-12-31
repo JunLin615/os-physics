@@ -146,6 +146,11 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
     result = dict(source=source, frame=frame, volume_m3=volume, case=dict(kind="solid",**case),
                 fields=motion, clear_radius_m=clear_radius_m,
                 surfaces={key: figure(x, row["clear"], motion) for key,row in patches.items()})
+    if thermal is not None and "moments" in heat:
+        result["case"].pop("delta_K")
+        result["case"].update(heat["moments"])
+        case.update(thermal_edges=heat["mid_edges"],
+                    mid_delta_K=np.asarray(heat["mid_temperature_K"])-heat["reference_K"])
     if separate:
         result.update(case=resolved, contact=contact)
     if thermal is not None:

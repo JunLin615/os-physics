@@ -268,3 +268,45 @@ index 1.5 in air gives 0.04, 0.0384 and 0.9216 analytically.
 共同传播相位需另计。全反射保留相对相位。不含镀膜、回程追迹和多次反射。
 合成首步两处反射及直透份额如上，空气中折射率 1.5 平板正入射解析结果
 分别为 4%、3.84% 和 92.16%。
+
+### Direct quadratic conduction and expansion / 直接二阶传热与热膨胀
+
+```python
+from os_physics import examples, solve
+job = examples.load("lens_gradient")
+job["order"] = job["thermal"]["order"] = 2
+job["refraction"]["quadratic"] = True
+result = solve(job)
+print(result["thermal"]["history"], result["thermal"]["peak_K"])
+print(result["surfaces"]["front"]["sag_rms_m"])
+print(result["refraction"]["displaced"][0]["path"]["temperature"])
+```
+
+Synthetic steady lens, 0.23 W in and out, peak at sampled nodes 306.02204 K,
+front RMS 3.10309 nm. The bonded mount and front stops use quadratic
+elasticity. The thermal load integrates quadratic temperature times affine
+strain exactly via cell means and barycentric covariances. Replay
+`solve(result["case"])` for the final solid with cell-average stresses.
+Quadratic gradient rays consume solved edge temperatures directly. Thermal
+order defaults to 1. Separate moving seats with friction still require P1.
+
+合成稳态算例输入和排出均为 0.23 W，节点最高温 306.02204 K，前表面均方根
+残差 3.10309 nm。粘接镜座和前挡块使用二阶弹性。单元均温和重心坐标协方差
+精确传递二次温度对仿射应变的热载荷，复算结构给出单元平均应力。
+二阶梯度追迹直接读取求解出的边中点温度。传热默认一阶，摩擦移动座仍需一阶。
+
+`os_physics.quadratic_heat.solve` accepts straight tetrahedra, constant scalar
+conductivity per material and constant volumetric generation (scalar or per cell).
+Use fluxes with faces and inward_W_m2, baths with faces, h_W_m2K and bath_K,
+or contacts with faces, other and h_W_m2K. Match coincident but distinct
+triangles vertex by vertex. Contact power is positive from faces to other.
+For backward Euler supply times_s, uniform initial_K and capacity_J_m3K per
+material. History records rates in W, fields are final. Conductances are fixed,
+independent of pressure. See tests/test_quadratic_heat.py for two stacked
+prisms with a 1 K jump, 1 W transfer and an analytic parabolic temperature.
+
+独立接口采用直边四面体、按材料给定常数标量导热率、均匀或逐单元体热源。
+表面热流向内为正，热浴排出为正。接触两面节点分离、坐标逐点重合，
+正功率从 faces 流向 other，接触换热系数固定，与压力无关。
+给定时间序列、均匀初温及逐材料体积热容时采用后向欧拉，逐步记录功率，
+返回末态温度场。双棱柱解析测试含 1 K 界面温差、1 W 传热及抛物线温度。

@@ -16,7 +16,7 @@ def _patches(patches):
     return surfaces
 
 
-def evaluate(case, patches, *, sources, baths, **options):
+def evaluate(case, patches, *, sources, baths, order=1, **options):
     x = np.asarray(case["nodes_m"])
     surfaces = _patches(patches)
 
@@ -37,6 +37,26 @@ def evaluate(case, patches, *, sources, baths, **options):
                                             inward_W_m2=float(spec["power_W"]/area)))
         if "power_scale" in spec:
             loads[name]["power_scale"] = spec["power_scale"]
+    if order == 2:
+        from . import quadratic_heat, solid
+        if case["order"] != 2 or any("power_scale" in item for item in loads.values()):
+            raise ValueError("P2 heat requires P2 solid and constant source power")
+        fluxes = []
+        for item in loads.values():
+            flux = dict(item["surface_flux"])
+            name = flux.pop("source")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("provide source provenance")
+            fluxes.append(flux)
+        fields = quadratic_heat.solve(x, case["tetrahedra"], case["material_ids"],
+            fluxes=fluxes, baths=[dict(faces=patch(name), **spec) for name, spec in baths.items()],
+            **options)
+        temperatures = fields["temperature_K"]+fields["mid_temperature_K"]
+        fields.update(bath_patches=list(baths), sources=sources, peak_K=max(temperatures),
+                      minimum_K=min(temperatures))
+        return solid.solve(**case, **fields["moments"]), fields
+    if order != 1:
+        raise ValueError("thermal order must be 1 or 2")
     if "initial_K" in options and np.isscalar(options["initial_K"]):
         options["initial_K"] = [options["initial_K"]]*len(x)
     settings = dict(structure=case, absorption=None, triangles=[], fixed_K={},
