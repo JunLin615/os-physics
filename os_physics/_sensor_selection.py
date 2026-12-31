@@ -8,7 +8,8 @@ from .ensemble import _number
 
 
 def select(spec, readings, draws, probabilities):
-    if not isinstance(spec, dict) or set(spec)-{"observed", "detection"} != {"target", "channels", "count"}:
+    optional = {"observed", "detection", "persistent"}
+    if not isinstance(spec, dict) or set(spec)-optional != {"target", "channels", "count"}:
         raise ValueError("selection needs target, channels and count")
     target, channels, count = spec["target"], spec["channels"], spec["count"]
     if not isinstance(target, str) or target not in readings:
@@ -19,6 +20,13 @@ def select(spec, readings, draws, probabilities):
         raise ValueError("use named channels")
 
     names, indices, sigma, shared, units = _channels(channels, readings, draws)
+
+    if "persistent" in spec:
+        keys = spec["persistent"]
+        if ("detection" not in spec or "observed" not in spec or not isinstance(keys, list)
+                or not keys or not all(isinstance(k, str) and k in shared for k in keys)
+                or len(set(keys)) != len(keys)):
+            raise ValueError("persistent needs distinct calibration sources, observed and detection")
 
     # For each calibration source, average conditional outer products over
     # physical draws. A gain can matter even when the signal mean is zero.
@@ -85,15 +93,38 @@ def _channels(channels, readings, draws):
     return names, indices, sigma, shared, units
 
 
-def detection(spec, readings, draws, prior, posterior):
-    """Probability of all gates passing on a separately calibrated exposure."""
+def detection(spec, readings, draws, prior, posterior, baseline):
+    """Probability of all gates passing on the next exposure."""
     gates = spec["detection"]
     if not isinstance(gates, dict) or not gates or not all(isinstance(x, dict) for x in gates.values()):
         raise ValueError("provide detection thresholds by channel")
     names, indices, sigma, shared, _ = _channels(spec["channels"], readings, draws)
-    report = _condition(gates, names, draws[:, indices], sigma, shared, prior)["censored"]
+    report = _condition(gates, names, draws[:, indices], sigma, shared, None)["censored"]
     success = np.exp(report["log_probability"])
     report["success"] = float(prior @ success)
+    if "persistent" in spec:
+        # Old and new measurements have distinct independent read errors.
+        # Reuse only the named latent factors, with design-specific gains.
+        _, _, _, old, _ = _channels(spec["channels"], readings, baseline)
+        effects = {}
+        for key, v in old.items():
+            if key in spec["persistent"]:
+                effects[key] = np.hstack([v, shared[key]])
+            else:
+                effects[(key, 0)] = np.hstack([v, np.zeros_like(v)])
+                effects[(key, 1)] = np.hstack([np.zeros_like(v), shared[key]])
+        observed = {(0, k): v for k, v in spec["observed"].items()}
+        given = sum(isinstance(v, dict) for v in observed.values())
+        observed.update({(1, k): v for k, v in gates.items()})
+        both = [(j, name) for j in (0, 1) for name in names]
+        predictions = np.hstack([baseline[:, indices], draws[:, indices]])
+        conditional = _condition(observed, both, predictions, sigma*2, effects, None,
+                                 given=given)["censored"]
+        report.update(persistent=list(spec["persistent"]),
+                      conditional_log_probability=conditional["log_probability"])
+        if "log_change" in conditional:
+            report["conditional_log_change"] = conditional["log_change"]
+        success = np.exp(conditional["log_probability"])
     if posterior is not None:
         report["conditional_success"] = float(np.asarray(posterior["probabilities"]) @ success)
     return report
@@ -116,14 +147,16 @@ def _quadrature(count):
     return [(np.log(points[:n]), -np.log(n)) for n in (4096, 16384)]
 
 
-def _joint_tail(bounds, factor, rules):
+def _joint_tail(bounds, factor, rules, given):
     """Genz conditional transformation, retaining small probabilities in log space."""
     if not np.any(np.tril(factor, -1)):
-        return float(log_ndtr(bounds/np.diag(factor)).sum()), 0.
+        return float(log_ndtr(bounds[given:]/np.diag(factor)[given:]).sum()), 0.
 
     # Integrate the least probable marginal first to avoid concentrating
     # its mass at an endpoint of an earlier inverse CDF.
-    order = np.argsort(bounds/np.linalg.norm(factor, axis=1), kind="stable")
+    score = bounds/np.linalg.norm(factor, axis=1)
+    order = np.r_[np.argsort(score[:given], kind="stable"),
+                  given+np.argsort(score[given:], kind="stable")]
     bounds = bounds[order]
     factor = np.linalg.cholesky(factor[order] @ factor[order].T)
     estimates = []
@@ -131,15 +164,19 @@ def _joint_tail(bounds, factor, rules):
         z = np.empty_like(log_u)
         total = np.zeros(len(z))
         for i, bound in enumerate(bounds):
+            if i == given:
+                # Integrate previously reported events on the same nodes as
+                # the joint event, so the ratio stays bounded by one.
+                denominator = logsumexp(total+log_w) if given else 0.
             log_p = log_ndtr((bound-z[:, :i] @ factor[i, :i])/factor[i, i])
             total += log_p
             if i < z.shape[1]:
                 z[:, i] = ndtri_exp(log_p+log_u[:, i])
-        estimates.append(float(logsumexp(total+log_w)))
+        estimates.append(float(logsumexp(total+log_w)-denominator))
     return min(0., estimates[-1]), abs(estimates[1]-estimates[0])
 
 
-def _condition(observed, names, predictions, sigma, shared, prior):
+def _condition(observed, names, predictions, sigma, shared, prior, *, given=0):
     """Integrate Gaussian calibration sources separately for every physical draw."""
     if not isinstance(observed, dict) or set(observed)-set(names):
         raise ValueError("give observed values by channel, null or absent for missing")
@@ -180,13 +217,15 @@ def _condition(observed, names, predictions, sigma, shared, prior):
         log_event = 0.
         if events:
             bounds = residual[k:]-factor[k:, :k] @ z
-            log_event, change = _joint_tail(bounds, factor[k:, k:], rules)
+            log_event, change = _joint_tail(bounds, factor[k:, k:], rules, given)
             tails.append(log_event)
             changes.append(change)
         distances.append(float(z @ z))
         scores.append(-.5*distances[-1]-np.log(np.diag(factor)[:k]).sum()+log_event)
     if not np.isfinite(scores).all():
         raise ValueError("check observation and noise scales")
+    if prior is None:
+        return evidence
     weights = np.exp(scores-np.max(scores))*prior
     weights /= weights.sum()
     return dict(used=[names[i] for i in sorted(ids)], **evidence, missing=[s for s in names if observed.get(s) is None],

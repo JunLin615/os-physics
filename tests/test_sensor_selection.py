@@ -161,3 +161,41 @@ class Selection(unittest.TestCase):
         self.assertAlmostEqual(effect["detected_within_a"], .004063, places=6)
         self.assertAlmostEqual(effect["conditional"]["detected_within_a"], .000420, places=6)
         self.assertAlmostEqual(effect["detected_within_b"], fields["comparison"]["detection"]["success"])
+
+    def test_persistent_calibration(self):
+        import math
+        spec = self.case["selection"]
+        spec.update(observed={"a": dict(above=308)}, detection={"a": dict(above=308)},
+                    persistent=["span"])
+        self.case["comparison"] = dict(model=self.case["model"], criteria={
+            "temperature_K/0": dict(target=308, limit=0, tie=0)})
+        fields = run(self.case, "ensemble")
+        d = fields["comparison"]["detection"]
+        # Second state's new and old reports share variance 4 out of 5.
+        repeat = .5+math.asin(.8)/math.pi
+        self.assertAlmostEqual(math.exp(d["conditional_log_probability"][1]), repeat)
+        self.assertEqual(d["conditional_log_probability"][0], d["log_probability"][0])
+        w = fields["selection"]["conditioning"]["probabilities"][1]
+        self.assertAlmostEqual(fields["comparison"]["effects"][0]["conditional"]["detected_within_b"],
+                               repeat*w)
+        spec.update(observed={"a": 309})
+        d = run(self.case, "ensemble")["selection"]["detection"]
+        self.assertAlmostEqual(math.exp(d["conditional_log_probability"][1]),
+                               .5*math.erfc(-.8/math.sqrt(2*1.8)))
+
+        # B moves the bath down 4 K. Its second state is now at 304 K
+        # with zero calibration effect despite A's common gain.
+        other = examples.load("thermal")
+        other["fixed_K"]["2"] = 296
+        self.case["comparison"]["model"] = other
+        d = run(self.case, "ensemble")["comparison"]["detection"]
+        self.assertAlmostEqual(math.exp(d["conditional_log_probability"][1]),
+                               .5*math.erfc(4/math.sqrt(2)))
+
+    def test_persistent_requires_sources(self):
+        spec = self.case["selection"]
+        spec.update(observed={"a": 308}, detection={"a": dict(above=308)})
+        for keys in [["other"], ["span", "span"], "span", []]:
+            spec["persistent"] = keys
+            with self.assertRaisesRegex(ValueError, "persistent"):
+                run(self.case, "ensemble")
