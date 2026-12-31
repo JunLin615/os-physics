@@ -329,3 +329,25 @@ class TravelPath(unittest.TestCase):
             self.assertEqual(last["state"],"slip")
             self.assertAlmostEqual(last["shear_Pa"][0],-2e4)
             self.assertAlmostEqual(last["cumulative_slip_work_J_m2"],dose["slip_work_J_m2"])
+
+    def test_probe_return(self):
+        job = crossing()
+        job.update(residence_sites_m={"cap":[[.025,.02]]}, stages=[{}, {}, {}],
+                   travel_m=[{"cap":[x,0]} for x in (-.08,.08,-.08)])
+        job["thermal"]["times_s"] = [0,1,5,9]
+        # 3.375 to 6.625 s off the seat. Half the spring survives.
+        for rate, fraction in ((None,0.), (np.log(2).item()/3.25,.5), (0.,1.)):
+            job["site_memory"] = dict(rate_per_s=rate)
+            memory = layer_contact.solve(**job)["residence"]["cap"][0]["memory"]
+            a,b = memory["visits"]
+            self.assertAlmostEqual(a["slip_work_J_m2"], 2e4*(.04-2e-7))
+            self.assertAlmostEqual(b["entry_shear_Pa"][0], -2e4*fraction)
+            self.assertAlmostEqual(b["relaxed_J_m2"], .002*(1-fraction**2))
+            self.assertAlmostEqual(b["slip_work_J_m2"], 2e4*(.04-(1+fraction)*2e-7))
+
+    def test_probe_rim_exit(self):
+        job = crossing()
+        job.update(residence_sites_m={"cap":[[0.,.02]]}, site_memory={})
+        site = layer_contact.solve(**job)["residence"]["cap"][0]
+        self.assertGreater(site["dose"]["unmapped_s"],0.)
+        self.assertAlmostEqual(site["memory"]["slip_work_J_m2"],799.996)

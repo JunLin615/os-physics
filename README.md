@@ -1651,3 +1651,23 @@ temperatures. Labels alone cannot establish experimental independence.
 1.721、3.416 µm。整件无配对则总分为空，训练缺测轮另列。各折需可辨识。
 由调用者配准坐标系、测轴正向和外部基准，跨来源保持试件编号一致。
 仍依赖观测温度，来源与试件标签本身不能证明独立实测。
+
+### Integrate to the seat edge / 积分到接座边缘
+
+In the crossing example set `j.update(residence_sites_m={"cap":[[0.,.02]]}, site_memory={})`.
+Read `r["residence"]["cap"][0]["memory"]["visits"]`. Each accepted chord
+uses P1 displacement jumps at both ends, including an exit with zero
+remaining overlap. Shear components follow lower material axes. The first
+placement starts unloaded. Use unseeded carry_friction. Reentry resets
+by default. With `site_memory={"rate_per_s":0.5}`, decay the previous exit
+shear by exp(−rate × time away), then clip it to the entry friction disk.
+Relaxation and clipping losses are separate from sliding work. This local
+replay does not feed equilibrium or heat. Never add it to dose or seat
+totals. Refine the motion clock for yaw, pressure changes and changing
+partners. The displacement jump samples the current partner at each end.
+
+穿越例边缘点随上体移动，取两侧实体一次位移场，按下体材料轴积分至离场，
+即使末端已无交叠面积。合成例全程 40 mm 扣弹性伸长 0.2 µm 得 799.996 J/m²。
+需无初始图的摩擦延续。重入默认松弛，给非负速率时按离场时长指数衰减，
+再按入口摩擦限裁剪，零速率保留记忆。松弛、裁剪与滑功分列。仅单向重放，
+不回填力热或叠加原账。两端分别取当前配对，旋转、换伴和变压须查步长。

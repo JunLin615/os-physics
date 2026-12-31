@@ -533,7 +533,7 @@ def _local_work(step, jump, previous):
 def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_friction=False,
           initial_charts=None, project_shear=False, trace_entry=False, trace_normal=False,
           trace_exit=False, yaw_rad=None, yaw_scans=None, coolant_times_s=None,
-          residence_sites_m=None, **job):
+          residence_sites_m=None, site_memory=None, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
     if type(carry_friction) is not bool or (carry_friction and travel_m is None):
         raise ValueError("carry_friction requires travel_m and a boolean")
@@ -559,6 +559,14 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             raise ValueError("yaw_rad requires travel_m")
         if len(yaw_rad) != len(travel_m):
             raise ValueError("give one yaw_rad map per stage")
+    if site_memory is not None:
+        if residence_sites_m is None or not carry_friction or initial_charts is not None:
+            raise ValueError("site_memory requires unseeded carry_friction and residence_sites_m")
+        if not isinstance(site_memory, dict) or set(site_memory)-{"rate_per_s"}:
+            raise ValueError("site_memory accepts only rate_per_s")
+        rate = site_memory.get("rate_per_s")
+        if rate is not None and (type(rate) not in (float, int) or not np.isfinite(rate) or rate < 0):
+            raise ValueError("expected nonnegative finite rate_per_s")
     history = None
     if residence_sites_m is not None:
         if travel_substeps is None or "times_s" not in job["thermal"]:
@@ -670,6 +678,12 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
     result = dict(stages=results, summary=[step["summary"][0] for step in results])
     if history:
         result["residence"] = history
+        if site_memory is not None:
+            from ._site_path import replay
+            centers = {n: _center(spec)-travel.get(n, [0., 0.]) for n, spec in footprints.items()}
+            for upper, sites in history.items():
+                for site in sites:
+                    site["memory"] = replay(results, site, names.index(upper)-1, upper, centers, rate)
     return result
 
 
