@@ -2352,7 +2352,7 @@ uses steps) from the JSON and give --schedule segments.jsonl, one object
 per line. In Python pass an iterable as schedule to segment_store.create,
 then advance with revision. Keep the source checkout fixed to that revision.
 The environment check includes numerical libraries and thread requests.
-Each invocation verifies the full plan and committed prefix. Each new
+By default each invocation verifies the full plan and committed prefix. Each new
 result and restart state commit together. A solver error leaves the
 segment pending. Use a new journal to change inputs. Replay compares
 the committed prefix exactly, including full fields. Its complete flag
@@ -2364,7 +2364,7 @@ counts successful archived calls including result normalization.
 
 新库单写。接触用 history/0。长输入可移除 segments（接触为 steps），
 用 --schedule 传逐行 JSON 对象，或给 create 传迭代器。源码版本由调用者
-保证，另核环境。每次续算扫描校验计划与已提交前缀，结果和重启状态同时
+保证，另核环境。默认每次续算扫描校验计划与已提交前缀，结果和重启状态同时
 提交，失败项仍待算，改输入另起库。回放严格比对已提交部分，complete
 仅指该部分。内存含模型、求解器、页缓存和常数段数据，磁盘随时长增长。
 时间软限在段间检查，实耗含校验及推进，不含初次导入。累计求解时间仅含
@@ -2434,3 +2434,35 @@ branch violation in the prefix or missing coverage prevents exposure.
 输入，criteria 可给目标和限值。逐段校验至最后关窗，只对交叠段重追全场和
 刚体信号。分别积分电流、一阶矩和功率，分段线性，求和顺序与整段法不同。
 内存随单段和窗数增长。交叠段有位移投影跳变、此前分支失效或时间不足时报错。
+
+### Resume a trusted prefix / 可信前缀续算与分批复核
+
+```sh
+os-physics --example analysis/solid_pulse > model.json
+python -m os_physics.segment_store start series.db model.json --analysis solid_pulse --source synthetic --revision demo --budget 1 --field steps/0/damping_J > first.json
+python -m os_physics.segment_store resume series.db --revision demo --from-report first.json --field steps/0/damping_J
+python -m os_physics.segment_store replay series.db --revision demo --budget 2 > review.json
+python -m os_physics.segment_store replay series.db --revision demo --from-report review.json
+```
+
+Use fresh output paths. Pass the previous advance result's checkpoint
+as checkpoint in Python. Keep the same field list and operation.
+Replay requires an unchanged committed length. Each call checks the
+environment, revision, header, last processed result and newly used plan
+links. Replay compares every new result with its stored counterpart.
+This assumes a trusted unchanged prefix and single writer. Checksums
+detect accidental changes only. Local checks can miss earlier corruption
+and future plan damage. Omit the report after interruption, stale output
+or suspected damage for full checks and summary reconstruction. Replay
+then starts from zero. Summary covers processed segments only, recording
+the earliest extremum on ties, last value and arithmetic sum per finite
+scalar path. Sum increments such as energy in J. A sum of powers is
+not an energy integral.
+
+使用新文件，Python 把前次返回的 checkpoint 原样传给 advance。
+同操作、同字段次序，回放期间保持已存长度不变。局部核对环境、版本、
+库头、上次末段与新读计划链，回放另逐段核对新算全场。限单写者与可信
+未改前缀。校验和仅防意外，早期损坏和未读计划错误可能漏过。中断、
+报告过期或怀疑损坏时去掉 --from-report 全核并重建摘要，回放从头开始。
+摘要限已处理段，极值同值取首次，另列末值与算术和。合成三段阻尼热
+共 13.9077 µJ，峰值在 0.02 s。功率直接相加不能当能量。

@@ -49,3 +49,58 @@ class Segments(unittest.TestCase):
         volumes = abs(np.linalg.det(cells[:,1:]-cells[:,:1]))/6
         density = (np.sum(stress[:,:3]**2,axis=1)+2*np.sum(stress[:,3:]**2,axis=1))/(2*1e9)
         self.assertAlmostEqual(rows[0]["before_J"],float(volumes@density),places=16)
+
+    def test_local_resume_review(self):
+        with TemporaryDirectory() as root:
+            path = Path(root)/"pulse"
+            case = examples.load("analysis/solid_pulse")
+            store.create(path,case,analysis="solid_pulse",source="synthetic",revision="t")
+            fields = ["steps/0/damping_J"]
+            def run(prev=None,**kwargs):
+                return store.advance(path,revision="t",fields=fields,
+                                     checkpoint=prev and prev["checkpoint"],**kwargs)
+            a = run(budget=1)
+            b = run(a,budget=1)
+            self.assertEqual(b["verified"],"local")
+            with self.assertRaisesRegex(ValueError,"stale"):
+                run(a)
+            with self.assertRaisesRegex(ValueError,"incompatible"):
+                run(b,replay=True)
+            c = run(b)
+            self.assertEqual(c["summary"],run()["summary"])
+            expected = [s["damping_J"] for s in project.run(case,"solid_pulse")["steps"]]
+            row = c["summary"][fields[0]]
+            self.assertEqual(row["sum"],sum(expected))
+            self.assertEqual(row["max"]["index"],expected.index(max(expected)))
+            d = run(budget=2,replay=True)
+            e = run(d,replay=True)
+            self.assertEqual(e["advanced"],1)
+            self.assertEqual(e["summary"],c["summary"])
+            self.assertEqual(d["processed"],2)
+            d["checkpoint"]["state"]["next"] = 3
+            with self.assertRaisesRegex(ValueError,"checksum"):
+                run(d,replay=True)
+
+    def test_scope_of_trust(self):
+        with TemporaryDirectory() as root:
+            path = Path(root)/"pulse"
+            store.create(path,examples.load("analysis/solid_pulse"),analysis="solid_pulse",
+                         source="synthetic",revision="t")
+            def run(**kwargs):
+                return store.advance(path,revision="t",**kwargs)
+            token = run(budget=2)["checkpoint"]
+            db = sqlite3.connect(path)
+            with db:
+                db.execute("UPDATE results SET raw='{}' WHERE i=0")
+            self.assertEqual(run(checkpoint=token,budget=0)["processed"],2)
+            with self.assertRaisesRegex(ValueError,"damaged result 0"):
+                run()
+            with db:
+                db.execute("UPDATE plan SET raw='{}' WHERE i=2")
+            with self.assertRaisesRegex(ValueError,"schedule at 2"):
+                run(checkpoint=token)
+            with db:
+                db.execute("UPDATE results SET raw='{}' WHERE i=1")
+            with self.assertRaisesRegex(ValueError,"damaged result 1"):
+                run(checkpoint=token)
+            db.close()
