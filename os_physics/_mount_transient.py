@@ -4,6 +4,7 @@ from scipy.sparse.linalg import spsolve
 
 from . import _sparse
 from .import_contact import _step
+from ._mount_events import locate
 from .surface_contact import _array, _law
 
 
@@ -31,7 +32,10 @@ def _drives(times, restraints, supports):
 
 def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, params, links, extension,
               row, coupling, *, times_s, mass_per_s, loads=None, base_m_s2=None, tolerance_N=1e-8,
-              max_iterations=30, supports=()):
+              max_iterations=30, supports=(), event_step_s=None):
+    if event_step_s is not None and (type(event_step_s) not in (int, float)
+                                     or not 0 < event_step_s < np.inf):
+        raise ValueError("use a finite positive event_step_s")
     if not isinstance(times_s, list) or len(times_s) < 2:
         raise ValueError("use at least two transient times_s")
     n = len(times_s)
@@ -61,7 +65,10 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
     union, records = _drives(times, restraints, supports)
     if coupling is not None:
         union = coupling.grid(union)
-    for i, t in enumerate(union):
+    pending = union[::-1].tolist()
+    while pending:
+        i = len(samples)
+        t = pending.pop()
         j = times.searchsorted(t)
         applied = np.asarray(_step(x, {}, surfaces, loads=loads[j])["loads_N"])
         common = base[j]
@@ -88,12 +95,19 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 row["pressure_Pa"], row["shear_Pa"], row["state"], row["effective_gap_m"]))
             force = initial
         else:
-            dt = t-union[i-1]
+            dt = t-samples[-1]["time_s"]
+            start = u, v, a
             predictor = u+dt*v+.25*dt**2*a
             mid = v+.5*dt*a
 
-            def evaluate(q):
-                accel = (4/dt**2)*(q-predictor)
+            # On short event steps solve directly for the Newmark
+            # correction to avoid subtracting nearly equal displacements.
+            def evaluate(unknown):
+                if event_step_s is None:
+                    q, delta = unknown, unknown-predictor
+                else:
+                    q, delta = predictor+unknown, unknown
+                accel = (4/dt**2)*delta
                 velocity = mid+.5*dt*accel
                 # Keep the old anchor through all Newton iterations. Only
                 # the accepted endpoint commits the Coulomb return.
@@ -104,7 +118,9 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 return np.max(abs(r[free])), r, law, nodal, accel, velocity
 
             failure = f"transient contact unresolved at index {i}, refine times_s"
-            u = predictor + .25*dt**2*prescribed
+            unknown = .25*dt**2*prescribed
+            if event_step_s is None:
+                unknown = predictor + unknown
             thermal_force = 0.
             trace = []
             iterations = []
@@ -114,7 +130,8 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 if coupling is not None:
                     thermal_force, correction = coupling.mechanics(temperature, links)
                 for iteration in range(max_iterations+1):
-                    error, residual, law, force, a, v = evaluate(u)
+                    error, residual, law, force, a, v = evaluate(unknown)
+                    u = unknown if event_step_s is None else predictor+unknown
                     if error <= tolerance_N:
                         break
                     if iteration == max_iterations:
@@ -125,10 +142,10 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                         J += links.tangent(u)
                     change = spsolve(J[free][:, free], -residual[free])
                     for cut in range(20):
-                        trial = u.copy()
+                        trial = unknown.copy()
                         trial[free] += (0.5**cut)*change
                         if evaluate(trial)[0] < error:
-                            u = trial
+                            unknown = trial
                             break
                     else:
                         raise RuntimeError(failure)
@@ -138,7 +155,6 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 target, ledger = coupling.update(t, dt, law, anchors, u, temperature)
                 trace.append(float(np.max(abs(target-temperature))))
                 if trace[-1] <= coupling.tolerance:
-                    coupling.previous = target
                     heat.update(temperature_K=ledger.pop("temperature_K"),
                                 _thermal_correction=correction, heat=ledger,
                                 mismatch_K=trace, newton_iterations=iterations)
@@ -147,13 +163,13 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 temperature = target
             else:
                 raise RuntimeError(f"pulse heat unresolved at index {i}, refine times_s")
-            pressure, shear, _, state, anchors, gap = law
+            pressure, shear, _, state, updated, gap = law
 
         error = float(np.max(abs(residual[free])))
         residual[free] = 0.
         tension = links.force(u)
         foundation = -(springs @ u) if springs is not None else np.zeros_like(u)
-        samples.append(dict(
+        sample = dict(
             time_s=float(t), **heat, iterations=iteration, max_free_residual_N=error,
             relative_m=u.reshape(-1, 3).tolist(), relative_velocity_m_s=v.reshape(-1, 3).tolist(),
             absolute_accel_m_s2=(a.reshape(-1, 3)+common).tolist(),
@@ -164,6 +180,22 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
             contact_force_N=force.reshape(-1, 3).tolist(), effective_gap_m=gap.tolist(),
             tie_extension_m=(links.B @ u+links.shortening).tolist(),
             tie_tension_N=tension.tolist(), changed_samples=np.flatnonzero(state != previous).tolist(),
-            changed_ties=np.flatnonzero((tension > 0) != taut).tolist()))
+            changed_ties=np.flatnonzero((tension > 0) != taut).tolist())
+        if i:
+            if (event_step_s is not None and dt > event_step_s
+                    and (sample["changed_samples"] or sample["changed_ties"]
+                         or locate([samples[-1], sample], B, normal, links))):
+                middle = samples[-1]["time_s"] + .5*dt
+                if not samples[-1]["time_s"] < middle < t:
+                    raise RuntimeError("event_step_s below time resolution")
+                # Neither the Coulomb anchor nor the thermal state has
+                # been committed. mechanics() resets link expansion.
+                u, v, a = start
+                pending.extend((t, middle))
+                continue
+            anchors = updated
+            if coupling is not None:
+                coupling.previous = target
+        samples.append(sample)
         previous, taut = state, tension > 0
     return samples

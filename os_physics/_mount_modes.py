@@ -65,6 +65,24 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
         report.update(equilibrium_time_s=row.get("time_s"), geometric_stiffness=False)
         report["events"] = locate(report["transient"], B, normal, links)
         report["sampled"] = _summary(report["transient"])
+        if pulse.get("event_step_s") is not None:
+            rows = report["transient"]
+            transitions = []
+            for i in report["sampled"]["changed_indices"]:
+                left, right = rows[i-1:i+1]
+                for index in right["changed_samples"]:
+                    transitions.append(dict(
+                        interval=i-1, bracket_s=[left["time_s"], right["time_s"]],
+                        kind="contact", index=index, before=left["state"][index],
+                        after=right["state"][index]))
+                for index in right["changed_ties"]:
+                    transitions.append(dict(
+                        interval=i-1, bracket_s=[left["time_s"], right["time_s"]],
+                        kind="tie", index=index,
+                        before="taut" if left["tie_tension_N"][index] > 0 else "slack",
+                        after="taut" if right["tie_tension_N"][index] > 0 else "slack"))
+            report["reintegration"] = dict(event_step_s=pulse["event_step_s"],
+                                           transitions=transitions, accepted_steps=len(rows)-1)
         if coupling is not None:
             from math import fsum
             rows = report["transient"]

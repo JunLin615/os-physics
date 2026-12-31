@@ -4202,3 +4202,35 @@ then the mechanical pulse at stage index 1 absorbs about 7.01241 µJ.
 逐交点可查 band 和 stack，收敛阶段可用 photonics.stack_requests 导出。
 合成例在不同位置入射 532 nm s 光与 633 nm p 光，前两段吸收约 0.27226 和
 0.70124 J，从第二段末开始的机械脉冲另吸收约 7.01241 µJ。
+
+### Reintegrate branch changes / 分支切换重积分
+
+```python
+from os_physics import examples
+from os_physics.project import run
+job = examples.load("analysis/mount_modes")
+job["vibration"]["transient"].update(
+    event_step_s=1e-7, heat=dict(friction_heat_to_faces=[.3]))
+v = run(job, "import_contact")["vibration"]
+print(v["reintegration"], v["pulse_heat"])
+```
+
+Set positive event_step_s to retry a step in two halves when a contact
+changes between stick, slip and open, a tie changes activity or the cubic
+normal or axial interpolant predicts a crossing. Retry down to this step
+width, retaining the original knots. Only accepted steps advance friction
+anchors and temperature. Use their indices for observations and exports.
+reintegration.transitions gives endpoint changes and mechanical time
+brackets. events still estimates interpolated crossings. The synthetic
+case takes 51 accepted steps and deposits about 17.24 nJ of friction heat.
+The width controls detected changes only. Short slip excursions may remain
+hidden. Friction work still uses endpoint shear, so the final segment into
+opening contributes zero. Refine both times_s and event_step_s to check.
+
+给正 event_step_s，遇黏着、滑动、开离之间的状态改变、连接松紧切换或
+法向或轴向三次插值预报过零，就二分重算至指定步宽内。保留原时刻，
+仅接受步更新摩擦锚点和温场。观测与导出按新序号取样。
+reintegration.transitions 给出步端变化及机械钟区间，events 仍为插值。
+合成例接受 51 步，摩擦生热约 17.24 nJ。步宽只限制已发现的切换，
+步内短暂滑动仍可能漏检。摩擦功仍用末端剪力，进入开离的最后子步为零，
+需同时细化 times_s 和 event_step_s 检查。
