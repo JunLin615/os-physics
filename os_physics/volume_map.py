@@ -189,3 +189,58 @@ def _project(x, t, size, rhs, lump, trailing, steps, scratch, audit, totals):
         total += lump[s] @ u[s]
         yield "nodal", i, u[s].reshape(len(u[s]), *trailing)
     audit["projected_integral"] = total.reshape(trailing).tolist()
+
+
+def spatial_sort(source, directory, *, cell_fields, node_fields, provenance, revision,
+                 nodes="x", cells="t", block_rows=4096):
+    """Write a Morton-ordered copy with original node indices and a cell back-map."""
+    import sqlite3
+    from contextlib import closing
+
+    if type(block_rows) is not int or block_rows < 1:
+        raise ValueError("positive block_rows required")
+    info = store.catalog(source)
+    x, t = _mesh(source, nodes, cells)
+    by_cell = [cells, *cell_fields]
+    by_node = [nodes, *node_fields]
+    names = by_cell+by_node
+    if len(set(names)) != len(names) or "original_cell" in names:
+        raise ValueError("declare each field once and reserve original_cell")
+    specs = {}
+    arrays = {}
+    for name in names:
+        arrays[name] = store.array(source, name)
+        if len(arrays[name]) != len(t if name in by_cell else x):
+            raise ValueError("field length disagrees with declared location")
+        specs[name] = {k:v for k,v in info["fields"][name].items() if k != "file"}
+    specs["original_cell"] = dict(path="original_cell", unit="index", dtype="int64", shape=[len(t)])
+    lo = x.min(axis=0).astype(float)
+    span = x.max(axis=0)-lo
+    if not np.isfinite(span).all() or min(span) <= 0:
+        raise ValueError("require a finite three-dimensional mesh")
+
+    def chunks(db):
+        # A disk B-tree limits the in-memory sort to the current block.
+        db.execute("CREATE TABLE ordering (code INTEGER, id INTEGER, PRIMARY KEY(code,id)) WITHOUT ROWID")
+        for start, _, points, _ in _tiles(x,t,block_rows):
+            coords = np.clip((points.mean(axis=1)-lo)/span, 0., 1.)
+            grid = (coords*((1<<21)-1)).astype(np.int64)
+            keys = np.zeros(len(grid), dtype=np.int64)
+            for bit in range(21):
+                for axis in range(3):
+                    keys |= ((grid[:,axis] >> bit) & 1) << (3*bit+axis)
+            db.executemany("INSERT INTO ordering VALUES (?,?)",
+                           ((int(k), start+j) for j,k in enumerate(keys)))
+        for name in by_node:
+            for start in range(0,len(x),block_rows):
+                yield name, start, arrays[name][start:start+block_rows]
+        ordered = db.execute("SELECT id FROM ordering ORDER BY code,id")
+        for start in range(0,len(t),block_rows):
+            ids = np.array(ordered.fetchmany(block_rows)).ravel()
+            yield "original_cell", start, ids
+            for name in by_cell:
+                yield name, start, arrays[name][ids]
+
+    with TemporaryDirectory() as work, closing(sqlite3.connect(str(Path(work)/"keys"))) as db:
+        return store.write_blocks(directory, specs, chunks(db), frame=info["frame"],
+                                  source=provenance, revision=revision)

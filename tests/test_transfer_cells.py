@@ -202,3 +202,26 @@ class Projection(unittest.TestCase):
             self.assertGreaterEqual(q.min(),0.)
             np.testing.assert_allclose(report["projected_integral"], [5/12,0])
             np.testing.assert_allclose(q,dense["values"],atol=1e-7)
+
+    def test_spatial_order(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store, volume_map
+        with TemporaryDirectory() as root:
+            x = np.vstack([np.array(self.mesh["nodes_m"])+[i*2,0,0] for i in range(6)])
+            order = [5,0,4,1,3,2]
+            t = np.arange(24).reshape(-1,4)[order]
+            fields = {k:dict(path=k, unit=u, dtype="int64" if k=="t" else "float64")
+                      for k,u in zip(("x","t","p","q"),("m","index","K","W/m3"))}
+            field_store.write(root+"/s", dict(x=x,t=t,p=x[:,0],q=order), fields,
+                              frame="lab", source="test", revision="local")
+            kw = dict(provenance="ordered",revision="local",block_rows=2)
+            volume_map.spatial_sort(root+"/s",root+"/d",cell_fields=["q"],node_fields=["p"],**kw)
+            np.testing.assert_array_equal(field_store.array(root+"/d","original_cell"),np.argsort(order))
+            np.testing.assert_array_equal(field_store.array(root+"/d","p"),x[:,0])
+            def run(name):
+                return volume_map.transfer(root+name,root+"/d",root+name+"out",field="q",
+                                           location="cells",**kw)
+            a,b = run("/s"), run("/d")
+            self.assertLess(b["block_pairs"],a["block_pairs"])
+            for name in ("/s","/d"):
+                np.testing.assert_allclose(field_store.array(root+name+"out","mean"),np.arange(6))
