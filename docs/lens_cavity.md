@@ -209,3 +209,59 @@ irradiance_W_m2，例如 grid_cascade 的某一输出端口像素功率，须核
 非暗像素按每轴 subdivisions 等分，默认每轴一份，以独立中点射线求和。
 边缘需检查采样收敛。out["spot"] 按入射面像素记账。本例采样下 1 W
 入射，吸热 0.692308 W，逸出 0.230769 W。另列上游、截断和余差。
+
+## Joint transient / 镜片和镜体联合瞬态
+
+Start at the **steady mirror feedback** example, before changing the
+triangle for the spot. Use a synthetic insulated network with one thermal
+bridge between mirror vertex 0 and the lens rear center. This isolates the
+exchange mode of the pair. All remaining vertices store heat independently.
+
+从**镜面稳态反馈**一节的算例接续，尚未为外部光斑改变三角片。
+合成绝热网络仅在镜体 0 号节点和镜片背面中心间设一条热桥，以单独检查
+两点间热交换。其余节点各自储热。
+
+```python
+nr, nt, nz = case["shape"]
+n = len(mirror["nodes_m"]) + (1 + nr*nt)*(nz+1)
+out = instrument.mirror_transient(
+    case, mirror=mirror, triangles=[[0,1,2]], reference_K=300., launches=[launch],
+    network=dict(links=[[0,4,.01]], initial_K=[300.]*n,
+                 capacity_J_K=[.02]*n, path_energy=True),
+    times_s=[0.,1.,3.], launch_scale=[1.,0.], tolerance_W=1e-10)
+for row in out["steps"]:
+    print(row["time_s"], row["absorbed_J"], row["thermal"]["temperature_K"][4],
+          row["lens"]["surfaces"]["front"]["sag_rms_m"])
+```
+
+Number mirror nodes first, then lens vertices in lens_clamp.geometry order.
+Use a bonded lens without thermal or delta_K. Supply constant network data
+including capacities and starting temperatures for both bodies. Add links
+within and between them, or baths, as appropriate. Each interval can scale
+all launch powers together (default 1) and add a separate extra_power_W
+vector over both bodies. A lens_spot result supplies lens and launches.
+Only mirror absorption feeds back optically. Any lens heat from outside
+this model must be accounted for independently.
+
+Each backward Euler trial repeats the entire interval from the accepted
+temperatures. Both solids deform quasi-statically before each retrace.
+Inspect applied_J versus retraced absorbed_J, background_J and the thermal
+interval ledger at each end time. Thermal times_s within a step are local.
+For the 1 W pulse, the mirror absorbs 0.348667 J. The lens center rises to
+303.051 K and continues to 305.085 K in the dark. Front residual RMS grows
+from 0.175 to 0.291 nm. Check time refinement for fast changes or crossings
+between endpoints. This is a lumped network with specified conductances,
+without mechanical coupling between bodies or a calibrated mount model.
+
+先排镜体节点，再按 lens_clamp.geometry 顺序排镜片顶点。采用粘结支承，
+镜片不另给 thermal 或 delta_K。两体统一给定初温、热容等恒定网络参数，
+按需要设置体内和体间导热及热浴。每段可共同缩放各入射功率（默认 1），
+另用 extra_power_W 给出两体全部节点的附加功率。可用 lens_spot 生成
+lens 与 launches。仅镜面吸收参与光热反馈，模型外镜片热源须独立计量。
+
+隐式欧拉每轮都从上个接受温场重算整段，按两体准静态变形重追光路。
+逐段核对施加的 applied_J、重追的 absorbed_J、附加的 background_J
+和热账。每步内热网时间从零算起。例中 1 W 脉冲使镜体吸收 0.348667 J，
+镜片中心升至 303.051 K，关光后继续升至 305.085 K，前面残余 RMS 从
+0.175 增至 0.291 nm。快速变化或步间越界需加密时间检查。集总热网采用
+指定热导，未联立两体力学或标定实际支架。

@@ -906,6 +906,70 @@ def spot_feedback(lens, *, spot, **feedback):
 def mirror_feedback(lens, *, mirror, triangles, network, reference_K, launches,
                     tolerance_W, max_iterations=30, relaxation=1.):
     """Iterate steady P1 mirror loads until the retraced nodal L1 error is small."""
+    if "times_s" in network:
+        raise ValueError("give steady nodal network inputs without power_W")
+    return _mirror_step(lens, mirror, triangles, network, reference_K, launches,
+                        tolerance_W, max_iterations, relaxation)
+
+
+def mirror_transient(lens, *, mirror, triangles, network, reference_K, launches,
+                     times_s, tolerance_W, launch_scale=None, extra_power_W=None,
+                     max_iterations=30, relaxation=1.):
+    """Advance a joint mirror-then-lens network with implicit optical feedback.
+
+    Give constant network data including initial_K and capacity_J_K. Each
+    interval accepts a common multiplier for all launch powers and a separate
+    nodal background load. Each trial starts from the last accepted state.
+    """
+    from .lens_clamp import geometry
+
+    if (lens.get("kind") != "lens_clamp" or {"delta_K", "thermal"} & lens.keys()
+            or "contact" in lens["seat"]):
+        raise ValueError("give a bonded lens_clamp without delta_K or thermal")
+    if ({"times_s", "extra_power_W", "grid", "power_W"} & network.keys()
+            or "initial_K" not in network or network.get("integrator", "backward_euler") != "backward_euler"):
+        raise ValueError("give a backward Euler network with initial_K and separate times_s and loads")
+    times = np.asarray(times_s, float)
+    if (times.ndim != 1 or len(times) < 2 or times[0] != 0
+            or not np.isfinite(times).all() or min(np.diff(times)) <= 0):
+        raise ValueError("times_s must start at zero and increase strictly")
+    glass, *_ = geometry(lens["frame"], lens["radius_m"], lens["thickness_m"],
+                         lens["shape"], lens["curvature_per_m"], lens["clear_radius_m"],
+                         lens.get("seat_bands", 1))
+    offset = len(mirror["nodes_m"])
+    n = offset+len(glass)
+    count = len(times)-1
+    scales = np.ones(count) if launch_scale is None else np.asarray(launch_scale, float)
+    if scales.shape != (count,) or not np.isfinite(scales).all() or min(scales) < 0:
+        raise ValueError("give one finite nonnegative launch_scale per interval")
+    if extra_power_W is not None:
+        loads = np.asarray(extra_power_W, float)
+        if loads.shape != (count, n) or not np.isfinite(loads).all():
+            raise ValueError("extra_power_W needs one mirror-then-lens vector per interval")
+    launches = list(launches)
+    if any(type(a["power_W"]) not in (int, float) or not 0 <= a["power_W"] < np.inf
+           for a in launches):
+        raise ValueError("give nonnegative finite launch power_W")
+    previous = network["initial_K"]
+    steps = []
+    for i, duration in enumerate(np.diff(times)):
+        trial = dict(network, times_s=[0., float(duration)], initial_K=previous)
+        if extra_power_W is not None:
+            trial["extra_power_W"] = [loads[i].tolist()]
+        active = [dict(a, power_W=a["power_W"]*float(scales[i])) for a in launches]
+        row = _mirror_step(lens, mirror, triangles, trial, reference_K, active,
+                           tolerance_W, max_iterations, relaxation, size=n)
+        previous = row["thermal"]["temperature_K"]
+        row.update(time_s=float(times[i+1]), applied_J=float(duration*sum(row["power_W"])),
+                   absorbed_J=float(duration*sum(row["retraced_W"])),
+                   background_J=0. if extra_power_W is None else float(duration*loads[i].sum()))
+        steps.append(row)
+    return dict(times_s=times.tolist(), lens_offset=offset, frame=lens["frame"],
+                reference_K=reference_K, steps=steps)
+
+
+def _mirror_step(lens, mirror, triangles, network, reference_K, launches,
+                 tolerance_W, max_iterations, relaxation, size=None):
     from collections import Counter
     from itertools import combinations
     from . import thermal
@@ -919,7 +983,7 @@ def mirror_feedback(lens, *, mirror, triangles, network, reference_K, launches,
             or type(tolerance_W) not in (int, float) or not 0 < tolerance_W < np.inf
             or type(relaxation) not in (int, float) or not 0 < relaxation <= 1):
         raise ValueError("give launches, positive reference_K, tolerance_W, max_iterations and relaxation in (0,1]")
-    if {"times_s", "grid", "power_W"} & network.keys():
+    if {"grid", "power_W"} & network.keys():
         raise ValueError("give steady nodal network inputs without power_W")
     optics = lens["refraction"]
     if {"dispersion", "mirror_surface"} & optics.keys():
@@ -932,15 +996,19 @@ def mirror_feedback(lens, *, mirror, triangles, network, reference_K, launches,
             or len(set(tuple(sorted(f)) for f in face)) != len(face)):
         raise ValueError("give distinct exterior mirror triangles")
 
-    power = np.zeros(len(x))
+    power = np.zeros(len(x) if size is None else size)
     history = []
     for _ in range(max_iterations):
         heat = thermal.solve(power_W=power.tolist(), **network)
         delta = np.asarray(heat["temperature_K"])-reference_K
-        motion = model(dict(mirror, delta_K=delta.tolist()))
+        motion = model(dict(mirror, delta_K=delta[:len(x)].tolist()))
         displaced = x+motion["displacement_m"]
         panel = dict(reference_m=x[face].tolist(), displaced_m=displaced[face].tolist())
-        ref = model(dict(lens, refraction=dict(optics, mirror_surface=panel)))["refraction"]
+        case = dict(lens, refraction=dict(optics, mirror_surface=panel))
+        if size is not None:
+            case["delta_K"] = delta[len(x):].tolist()
+        glass = model(case)
+        ref = glass.pop("refraction")
         budgets = [lens_cavity(ref, **launch) for launch in launches]
         target = np.zeros_like(power)
         for budget in budgets:
@@ -953,7 +1021,8 @@ def mirror_feedback(lens, *, mirror, triangles, network, reference_K, launches,
                             upstream_W=sum(b["upstream"]["power_W"] for b in budgets)))
         if error <= tolerance_W:
             return dict(history=history, power_W=power.tolist(), retraced_W=target.tolist(),
-                        thermal=heat, solid=motion, refraction=ref, budgets=budgets)
+                        thermal=heat, solid=motion, refraction=ref, budgets=budgets,
+                        **({} if size is None else {"lens": glass}))
         power += (target-power)*relaxation
     raise ValueError(f"mirror feedback unresolved after {max_iterations} iterations, mismatch {error} W")
 
