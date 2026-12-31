@@ -765,3 +765,13 @@ Use modest ensembles. Model paths can be repeated for a repeated sequence.
 
 The synthetic two-report probabilities are 32.783% and 38.645%.
 合成连续两次检出概率分别为 32.783% 和 38.645%，包含误报。
+
+Gate forecasts reuse physical readings within one call. For the paired
+example, three draws and two designs need six model evaluations regardless
+of the number of gate candidates. Calibration, observation likelihood and
+first-run probabilities are recomputed. Only selected physical rows are
+retained for reuse. A subsequent call starts fresh.
+
+同次配对预测按设计和抽样序号复用物理读数，三组抽样、两个设计共求解六次。
+门控候选数增加时仍逐一重算标定、观测似然和连续检出概率。缓存仅保留所取
+物理读数及关联的事件与协方差，调用结束即释放，修改模型后重新求解。

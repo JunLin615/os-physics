@@ -303,3 +303,22 @@ class PairedHistory(unittest.TestCase):
         self.assertEqual(r["baseline"], manual)
         self.assertAlmostEqual(r["alternative"]["holdout"]["brier"], r["alternative"]["by_deadline"]**2)
         self.assertNotIn("history_truth", job)
+
+    def test_physical_draws_once_per_design(self):
+        from unittest.mock import patch
+        from os_physics import project
+        job = examples.load("analysis/signal_controls")
+        job["comparison"] = dict(model=deepcopy(job["model"]))
+        key = "samples/1"
+        spec = dict(source="synthetic", train=[[False,True,False]],
+                    candidates=[dict(probability=.25, enable_probability=p, persistence=.5)
+                                for p in (.1,.25,.75,.9)],
+                    history_paths={key:["samples/0",key]}, future_paths=["samples/2",key])
+        with patch.object(project, "run", wraps=project.run) as run:
+            first = ensemble.paired_gate_deadline(job, key, 2, **spec)
+            self.assertEqual(run.call_count, 2*len(job["samples"]))
+            self.assertEqual(first["delta_by_deadline"], 0.)
+            job["comparison"]["model"]["spot"]["power_W"] = [.002,.004,.002]
+            second = ensemble.paired_gate_deadline(job, key, 2, **spec)
+            self.assertEqual(run.call_count, 4*len(job["samples"]))
+            self.assertGreater(second["delta_by_deadline"], 0.)
