@@ -6,11 +6,16 @@ from pathlib import Path
 
 import numpy as np
 
-from . import project
+from . import project, _pulse_faces, solid_pulse
 from .stage_cycle_response import _trajectory, _case
 
 
 def _field(path):
+    prefix = "mount/initial/shear_tangent_Pa/"
+    if path.startswith(prefix):
+        keys = path[len(prefix):].split("/")
+        if len(keys)==2 and keys[0].isdecimal() and keys[1] in ("0","1"):
+            return "solid/stops/shear_tangent_Pa/"+"/".join(keys)
     if path.startswith(("mount/thermal/initial_K/", "mount/initial/temperature_K/")) and path.split("/")[-1].isdecimal():
         return "solid/temperature_K/"+path.split("/")[-1]
     prefix = "stage/motion/initial/"
@@ -37,14 +42,14 @@ def _field(path):
 
 
 def _coordinates(job, units):
-    """Enumerate dynamic coordinates for a fixed-restraint, memoryless-contact mount."""
+    """Enumerate dynamic coordinates for a fixed-restraint, fixed-pair mount."""
     stage, mount = job["stage"], job["mount"]
     motion = stage["motion"]
     brakes = [motion.get("brake", {}), *motion.get("brakes", {}).values(),
               *motion.get("pad_brakes", {}).values()]
     if (any("half_capacity_J" in b for b in brakes)
             or "brake_tracks" in motion.get("thermal", {})
-            or isinstance(mount.get("stops"), (dict,str))
+            or (isinstance(mount.get("stops"), dict) and mount["stops"].get("search"))
             or any("fixed" in load for load in job.get("loads") or ())):
         raise ValueError("full coordinates require fixed restraints and no extra brake or face memory")
     initial = motion["initial"]
@@ -72,6 +77,20 @@ def _coordinates(job, units):
         for i in range(3*n):
             if i not in fixed:
                 include(f"mount/initial/{key}/{i//3}/{i%3}",key)
+    if isinstance(mount.get("stops"), (dict,str)):
+        face = _pulse_faces.Faces(mount["preload"],structure,np.asarray(structure["nodes_m"],float))
+        if isinstance(mount["stops"],dict) and face.ties.cores:
+            raise ValueError("full coordinates exclude evolving tie cores")
+        start = mount["initial"]
+        if "shear_tangent_Pa" not in start:
+            u = np.ravel(start["relative_m"])
+            shear = face.trial(u,np.zeros_like(u),face.q0)[1]
+            basis = solid_pulse.shear_basis(face.normal)
+            start["shear_tangent_Pa"] = np.einsum("ijk,ik->ij",basis,shear).tolist()
+        for j,mu in enumerate(face.params[2]):
+            if mu > 0:
+                for k in range(2):
+                    include(f"mount/initial/shear_tangent_Pa/{j}/{k}", "shear_tangent_Pa")
     temperature = "mount/thermal/initial_K"
     if mount.get("preload") is not None or "temperature_K" in mount["initial"]:
         mount["initial"].setdefault("temperature_K", list(mount["thermal"]["initial_K"]))

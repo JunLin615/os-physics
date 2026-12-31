@@ -8,7 +8,7 @@ import numpy as np
 
 from scipy.interpolate import CubicHermiteSpline
 
-from . import project, stage_reaction
+from . import project, stage_reaction, solid_pulse
 from .stage_cycles import _events, _read
 
 
@@ -66,11 +66,24 @@ def _contact(step):
     return changed, branch, topology
 
 
+def _switch(step, memory):
+    contact = _contact(step)
+    if memory:
+        return (*contact,step["stops"]["state"],step["entry_stops"].get("initial_return"))
+    return contact
+
+
+def _shear(face):
+    basis = solid_pulse.shear_basis(face["normal"])
+    face["shear_tangent_Pa"] = np.einsum("ijk,ik->ij",basis,face["shear_Pa"]).tolist()
+
+
 def _trajectory(case, ends, count, fields):
     result = stage_reaction.coupled(**case)
     rows = []
     events = []
-    previous_branch = None
+    previous_branch = previous_face = None
+    memory = "shear_tangent_Pa" in (case["mount"].get("initial") or {})
     if result["pulse"].get("invalid_since_s") is not None:
         raise ValueError("preload branch changed, cannot form a frozen cycle response")
     for index, interval in enumerate(result["intervals"]):
@@ -92,10 +105,19 @@ def _trajectory(case, ends, count, fields):
         events.extend(zip(identity, times.tolist()))
         steps = result["pulse"]["steps"][2*index:2*index+2]
         for step in steps:
+            if memory:
+                face = step["stops"]
+                branch = tuple(face["state"])
+                if "initial_return" in step["entry_stops"]:
+                    events.append((("initial_return",tuple(step["entry_stops"]["initial_return"])),0.))
+                if branch != previous_face:
+                    events.append((("friction",branch),step["time_s"]))
+                    previous_face = branch
+                _shear(face)
             contact = _contact(step)
             if contact[0]:
                 events.append((("solid", *contact),step["time_s"]))
-        interval["switches"] = (identity, [_contact(r) for r in steps])
+        interval["switches"] = (identity, [_switch(r,memory) for r in steps])
         if interval["end_s"] == ends[len(rows)]:
             sample = dict(stage=stage["samples"][-1], solid=step,
                           controller=stage["restart"].get("controller"))
@@ -108,6 +130,8 @@ def _trajectory(case, ends, count, fields):
 
 
 def _sample(stage, pulse, fields):
+    if any(field.startswith("solid/stops/shear_tangent_Pa/") for field in fields):
+        _shear(pulse["steps"][-1]["stops"])
     row = dict(stage=stage["samples"][-1], solid=pulse["steps"][-1],
                controller=stage["restart"].get("controller"))
     return {path:_read(row,path) for path in fields}
@@ -125,6 +149,7 @@ def _implicit(cases, intervals, ends, fields, delta, grids=None):
                                         motion["velocity_m_s"]))
     previous = [None]*3
     mounts = [case["mount"] for case in cases]
+    memory = "shear_tangent_Pa" in (mounts[1].get("initial") or {})
     i = [s["name"] for s in cases[1]["stage"]["stages"]].index(cases[1]["name"])
     response = []
     directions = []
@@ -168,8 +193,10 @@ def _implicit(cases, intervals, ends, fields, delta, grids=None):
                 current,case["name"],mount,load,paths[j],entry,i,
                 row["start_s"],row["end_s"],force,case.get("bridge"))
             switches = (_events(stage)[0],
-                        [_contact(step) for step in pulse["steps"]])
+                        [_switch(step,memory) for step in pulse["steps"]])
             if grids is None:
+                if memory:
+                    switched |= switches[1] != row["switches"][1]
                 switched |= bool(switches[0] or any(contact[0] for contact in switches[1]))
             elif accept:
                 switched |= switches != row["switches"]
