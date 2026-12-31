@@ -4737,3 +4737,21 @@ fraction at level four with a uniform first hit.
 min_levels 控制最低细分，预算用尽计 unchecked_W。合成例末轮
 145 探点、485 次求交、22 条入射线，混合 26.544 µW，四次命中
 截断 71.966 µW。此例与首命中结果相同，未消除 #2860 原负例。
+
+### Change a valve or a bolt input / 修改滑阀或螺栓输入
+
+~~~sh
+os-physics --example analysis/coolant_waves > loop.json
+os-physics --analysis coolant_waves loop.json --fields history/0/jacket/tanks/mean/position_m/0
+os-physics --example analysis/stage_hot_reference > bolts.json
+os-physics --analysis stage_hot_reference bolts.json --fields samples/0/delta_tension_N/0
+~~~
+
+Edit SI inputs before solving. Both methods support explicit workflow
+bindings and project replay. coolant_waves collects all rows in memory.
+Use the module CLI for streaming. For inputs, independent checks and
+limits see [coolant](docs/flow123.md), [stage](docs/dyn123.md) and
+[contact](docs/geo123.md).
+
+两项输入随包安装，可供工作流、参数比较和单项复算。罐网分析保留全历史，
+长序列用模块逐行输出。接触切步与改形片长沿用 partition_history 入口。

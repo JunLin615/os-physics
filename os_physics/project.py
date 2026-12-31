@@ -97,8 +97,10 @@ def _methods():
     from . import area_response, exposure_sampling, patch_motion, probe_coverage, probe_resets, tank_scale
     from . import (base_response, calibrate, calorimetry, correlate, electrothermal, ensemble,
                    exchanger, identify, import_contact, modal_design, quality, sliding_study, window_survey)
-    from . import pupil_pose
+    from . import pupil_pose, stage_hot_reference, coolant_waves
     return {"pupil_pose":pupil_pose.solve,
+            "stage_hot_reference":stage_hot_reference.solve,
+            "coolant_waves":coolant_waves.solve,
             "return_ports":photothermal_return.return_ports,
             "etalon":etalon.solve,
             "line_cycle":line_cycle.solve,

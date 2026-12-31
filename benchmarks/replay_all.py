@@ -24,6 +24,8 @@ def fixtures(generate):
     sweep = study("base_sweep")
     sweep.pop("counts")
     models.update(
+        stage_hot_reference=(study("stage_hot_reference"), "samples/0/delta_tension_N/0", "N"),
+        coolant_waves=(study("coolant_waves"), "history/0/jacket/tanks/mean/position_m/0", "m"),
         pupil_pose=(study("pupil_pose"), "shift_m/2", "m"),
         return_ports=(study("return_ports"), "combined/collected_W/0", "W"),
         etalon=(study("etalon"), "absorbed_W", "W"),
