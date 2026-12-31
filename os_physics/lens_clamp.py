@@ -81,7 +81,8 @@ def figure(x, faces, motion):
 
 
 def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material,
-          pad_forces_N, seat, clear_radius_m, seat_bands=1, gravity_m_s2=(0,0,0), order=1, delta_K=0., stress_optic=None):
+          pad_forces_N, seat, clear_radius_m, seat_bands=1, gravity_m_s2=(0,0,0), order=1, delta_K=None,
+          stress_optic=None, thermal=None, pad_stops=()):
     """Apply axial forces on the outer front band over a bonded rear seat."""
     nr, nt, nz = shape
     if type(nr) is not int or nr < 2 or type(nt) is not int or nt < 4:
@@ -103,12 +104,31 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
     case = dict(frame=frame, nodes_m=x.tolist(), tetrahedra=cells.tolist(),
                 material_ids=[0]*len(cells), materials=[material], fixed=[], order=order,
                 tractions=tractions, gravity_m_s2=gravity_m_s2,
-                delta_K=np.broadcast_to(delta_K,(len(x),)).tolist(),
                 foundations=[dict(faces=patches["back"]["pads"].reshape(-1,3).tolist(), **seat)])
-    motion = solid.solve(**case)
+    if pad_stops:
+        stops = []
+        for spec in pad_stops:
+            sector = spec["sector"]
+            if (set(spec)-{"subdivisions"} != {"sector", "stiffness_N_m3", "gap_m"}
+                    or type(sector) is not int or not 0 <= sector < nt):
+                raise ValueError("front stops need sector, stiffness_N_m3 and gap_m")
+            stops.append(dict(faces=patches["front"]["pads"][sector].tolist(), normal=[0,0,1],
+                              **{k:v for k,v in spec.items() if k != "sector"}))
+        case["stops"] = stops
+    if thermal is None:
+        case["delta_K"] = np.broadcast_to(0. if delta_K is None else delta_K, (len(x),)).tolist()
+        motion = solid.solve(**case)
+    else:
+        from ._lens_heat import evaluate
+        if delta_K is not None:
+            raise ValueError("thermal derives delta_K from solved temperatures")
+        motion, heat = evaluate(case, patches, **thermal)
+        case["delta_K"] = (np.asarray(heat["temperature_K"])-heat["reference_K"]).tolist()
     result = dict(source=source, frame=frame, volume_m3=volume, case=dict(kind="solid",**case),
                 fields=motion, clear_radius_m=clear_radius_m,
                 surfaces={key: figure(x, row["clear"], motion) for key,row in patches.items()})
+    if thermal is not None:
+        result["thermal"] = heat
     if stress_optic is not None:
         from ._lens_optic import evaluate
         result["stress_optic"] = evaluate(case, motion, result["surfaces"], **stress_optic)

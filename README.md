@@ -1004,6 +1004,8 @@ ports 绑定外露面，fractions 用其余两轴按 xyz 顺序的左下、右�
 
 ## Loaded circular lens / 圆镜片夹紧
 
+[Heating and unilateral stops / 热源和单边限位](docs/lens.md)
+
 ```sh
 os-physics --run-example lens_clamp --fields fields/foundation_force_N,surfaces/front/sag_rms_m
 ```

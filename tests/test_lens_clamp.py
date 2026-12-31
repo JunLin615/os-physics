@@ -75,3 +75,39 @@ class Lens(unittest.TestCase):
                                (dict(max_difference_Pa=1e-3),"exceeds")]:
             with self.assertRaisesRegex(ValueError,reason):
                 solve(dict(case,stress_optic=dict(case["stress_optic"],**change)))
+
+    def test_plate_through_heat(self):
+        case = examples.load("lens_heat")
+        case.pop("stress_optic")
+        case.update(order=1, pad_stops=[], curvature_per_m=[0,0])
+        thermal = case["thermal"]
+        thermal["sources"] = dict(light=dict(patch="front",power_W=.23,source="test"))
+        thermal["baths"] = dict(back=dict(bath_K=300,h_W_m2K=500))
+        result = solve(case)
+        z = np.asarray(result["case"]["nodes_m"])[:,2]
+        expected = .23/(3*.015**2)*(1/500+z/1.4)
+        np.testing.assert_allclose(result["case"]["delta_K"],expected,atol=1e-10)
+        with self.assertRaisesRegex(ValueError,"derives"):
+            solve(dict(case, delta_K=0.))
+
+    def test_hot_retainer(self):
+        r = solve(examples.load("lens_heat"))
+        self.assertAlmostEqual(r["thermal"]["thermal_baths"][0]["heat_W"],.23)
+        fields = r["fields"]
+        first, second = fields["stop_resultants"]
+        self.assertLess(first["normal_force_N"],0.)
+        self.assertEqual(second["normal_force_N"],0.)
+        self.assertAlmostEqual(fields["foundation_force_N"][2]+first["normal_force_N"],
+                               9.81*2200*r["volume_m3"])
+        self.assertGreater(r["stress_optic"]["probes"][0]["crossed_fraction"],0.)
+
+    def test_transient_lens(self):
+        case = examples.load("lens_heat")
+        case.pop("stress_optic")
+        case.update(order=1, pad_stops=[])
+        case["thermal"].update(times_s=[0,1,3],initial_K=300,capacity_J_m3K=[1.6e6])
+        case["thermal"]["sources"]["heater"]["power_scale"] = [1,0]
+        result = solve(case)
+        rows = result["thermal"]["intervals"]
+        self.assertAlmostEqual(sum(r["input_J"] for r in rows),.63)
+        self.assertAlmostEqual(sum(r["stored_J"]+r["sink_J"] for r in rows),.63)
