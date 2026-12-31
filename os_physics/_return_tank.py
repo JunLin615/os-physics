@@ -1,4 +1,4 @@
-"""Thermal storage and external volume exchange at a pressure-balanced loop node."""
+"""Thermal storage and external volume exchange at a loop node or hydrostatic port."""
 from math import fsum
 
 import numpy as np
@@ -20,7 +20,7 @@ def _cell(cell):
             scalar("bath_K") if "bath_K" in cell else initial)
 
 
-def _stratified(diag, forward, backward, rhs, buoyancy):
+def _stratified(diag, forward, backward, rhs, density):
     """Pool inverted neighbours, conserving energy across each mixed block."""
     # diag excludes outgoing inter-cell fluxes. On pooling, both internal
     # transfers cancel, leaving the same tridiagonal problem on fewer cells.
@@ -37,9 +37,12 @@ def _stratified(diag, forward, backward, rhs, buoyancy):
         else:
             bands = np.vstack((np.r_[0., -down], d, np.r_[-up, 0.]))
             temp = solve_banded((1, 1), bands, b)
-        if not buoyancy or np.all(temp[:-1] <= temp[1:]):
+        if density is None:
             break
-        separate[separate] = temp[:-1] <= temp[1:]
+        stable = np.diff(density(temp)) <= 0.
+        if stable.all():
+            break
+        separate[separate] = stable
     t = np.repeat(temp, np.diff(np.r_[starts, len(diag)]))
     # The residual of a prefix is its additional upward convective power.
     convection = np.cumsum(rhs-diag*t)[:-1] - (forward*t[:-1]-backward*t[1:])
@@ -56,10 +59,32 @@ class Tank:
         self.area = None
         if "area_m2" in data:
             self.area = _schedule(data.pop("area_m2"), None, "area_m2")[0]
+        self.gravity = None
+        self.rim = np.inf
+        if "overflow_m" in data or "gravity_m_s2" in data:
+            if self.area is None:
+                raise ValueError("give area_m2 for overflow or hydrostatic feedback")
+            if "overflow_m" in data:
+                self.rim = _schedule(data.pop("overflow_m"), None, "overflow_m")[0]
+            if "gravity_m_s2" in data:
+                self.gravity = _schedule(data.pop("gravity_m_s2"), None, "gravity_m_s2")[0]
+                if "density" not in data:
+                    raise ValueError("give tank density for hydrostatic feedback")
+        self.table = None
+        if "density" in data:
+            law = data.pop("density")
+            if not isinstance(law, dict) or set(law) != {"temperature_K", "kg_m3"}:
+                raise ValueError("give tank density temperature_K and kg_m3")
+            temp, rho = (np.asarray(law[k], float) for k in ("temperature_K", "kg_m3"))
+            if (temp.ndim != 1 or temp.size < 2 or rho.shape != temp.shape
+                    or not np.isfinite([temp, rho]).all() or np.any(np.diff(temp) <= 0)
+                    or temp[0] <= 0 or np.any(rho <= 0)):
+                raise ValueError("give positive density on increasing positive temperature_K")
+            self.table = temp, rho
         self.buoyancy = data.pop("buoyancy", False)
         if type(self.buoyancy) is not bool or (self.buoyancy and "layers" not in data):
             raise ValueError("give boolean buoyancy for bottom-to-top tank layers")
-        self.detailed = "layers" in data or "makeup" in spec or self.area is not None
+        self.detailed = "layers" in data or "makeup" in spec or self.area is not None or self.table is not None
         if "layers" in data:
             cells = data.pop("layers")
             if not isinstance(cells, list) or len(cells) < 2:
@@ -76,6 +101,10 @@ class Tank:
             self.feed = self.draw = 0
         self.capacity, self.initial, self.ua, self.bath = np.array(
             [_cell(cell) for cell in cells], float).T
+        self.limit = np.inf if self.area is None else self.area*self.rim*cv
+        if self.capacity.sum() > self.limit:
+            raise ValueError("initial level exceeds overflow_m")
+        self.density(self.initial)
         self.state = np.tile(self.initial, (len(commands), 1))
         self.cv = cv
         self.flow = self.drain = self.source = np.zeros(len(commands))
@@ -99,28 +128,47 @@ class Tank:
                for i in (self.feed, self.draw, self.fill, self.bleed)):
             raise ValueError("give zero-based tank layer indices")
 
-    def _step(self, previous, capacity, dt, rate, enthalpy, j):
+    def density(self, t):
+        if self.table is None:
+            return -t  # only the ordering is needed for default buoyancy
+        temp, rho = self.table
+        if np.any((t < temp[0]) | (t > temp[-1])):
+            raise ValueError("tank layer outside density temperature_K table")
+        return np.interp(t, temp, rho)
+
+    def column(self, j, dt, top_m3):
+        """Unloaded pressure rise, hydraulic resistance and spill threshold."""
+        weight = self.gravity*self.density(self.state[j])/self.area
+        fixed = weight[:-1] @ (self.capacity[:-1]/self.cv)
+        free = top_m3 + dt*(self.flow[j]-self.drain[j])
+        rim = (self.limit-self.capacity[:-1].sum())/self.cv
+        return fixed + weight[-1]*free, dt*weight[-1], fixed + weight[-1]*rim
+
+    def _step(self, previous, capacity, dt, rate, draw, enthalpy, j):
         # Only the top volume varies. Below it, signed flux through each
         # interface equals all inputs minus withdrawals in the cells below.
         fill = self.flow[j]*self.cv
         drain = self.drain[j]*self.cv
         new = capacity.copy()
-        new[-1] += dt*(fill-drain)
+        new[-1] += dt*((fill-drain)+(rate-draw))
+        spill = max(0., new.sum()-self.limit)
+        new[-1] -= spill
         if new[-1] <= 0:
             raise ValueError(f"tank top layer exhausted at step {j}, reduce net withdrawal")
         edge = np.arange(len(self.axial))
-        flux = (rate*(edge >= self.feed) - rate*(edge >= self.draw)
+        flux = (rate*(edge >= self.feed) - draw*(edge >= self.draw)
                 + fill*(edge >= self.fill) - drain*(edge >= self.bleed))
         forward = self.axial + np.maximum(flux, 0.)
         backward = self.axial + np.maximum(-flux, 0.)
         diag = new/dt + self.ua
-        diag[self.draw] += rate
+        diag[self.draw] += draw
+        diag[-1] += spill/dt
         diag[self.bleed] += drain
         rhs = capacity/dt*previous + self.ua*self.bath
         rhs[self.feed] += enthalpy
         rhs[self.fill] += fill*self.source[j]
-        target, convection = _stratified(diag, forward, backward, rhs, self.buoyancy)
-        return target, flux, new, convection
+        target, convection = _stratified(diag, forward, backward, rhs, self.density if self.buoyancy else None)
+        return target, flux, new, convection, spill
 
     def history(self, name, network, rows, steps):
         records = []
@@ -129,19 +177,26 @@ class Tank:
         targets = []
         for j, (row, dt) in enumerate(zip(rows, steps)):
             returning = {}
+            outgoing = []
             for i, (branch, stream) in enumerate(zip(network, row["coolant_streams"])):
                 downstream = branch["a" if stream.get("reverse") else "b"]
+                if branch["b" if stream.get("reverse") else "a"] == name:
+                    outgoing.append(stream["capacity_rate_W_K"])
                 if downstream == name and stream["capacity_rate_W_K"]:
                     returning[i] = (stream["capacity_rate_W_K"], stream["outlet_K"])
             rate = fsum(w for w, _ in returning.values())
             enthalpy = fsum(w*t for w, t in returning.values())
-            target, flux, new, convection = self._step(previous, capacity, dt, rate, enthalpy, j)
+            draw = rate if self.gravity is None else fsum(outgoing)
+            target, flux, new, convection, spill = self._step(
+                previous, capacity, dt, rate, draw, enthalpy, j)
             targets.append(target)
             # Use the accepted iterate, including any fixed-point mismatch.
             t = self.state[j]
             storage = capacity*(t-old) + (new-capacity)*t
             cooling = dt*self.ua*(t-self.bath)
             gain = dt*fsum(w*(temp-t[self.draw]) for w, temp in returning.values())
+            gain += dt*(rate-draw)*t[self.draw]
+            spill_heat = spill*t[-1]
             volume = dt*self.flow[j]
             bled = dt*self.drain[j]
             extra = self.cv*(volume*(self.source[j]-t[self.bleed]) + (volume-bled)*t[self.bleed])
@@ -149,7 +204,7 @@ class Tank:
                           return_branches=list(returning), return_K=enthalpy/rate if rate else None,
                           capacity_rate_W_K=rate, storage_J=float(storage.sum()),
                           bath_out_J=float(cooling.sum()), return_gain_J=float(gain),
-                          imbalance_J=float(gain+extra-cooling.sum()-storage.sum()))
+                          imbalance_J=float(gain+extra-spill_heat-cooling.sum()-storage.sum()))
             if self.detailed:
                 record.update(layer_K=t.tolist(), layer_storage_J=storage.tolist(),
                               layer_bath_out_J=cooling.tolist(), interface_m3_s=(flux/self.cv).tolist(),
@@ -159,6 +214,14 @@ class Tank:
                 volumes = new/self.cv
                 record.update(layer_m3=volumes.tolist(), level_m=float(volumes.sum()/self.area),
                               bleed_m3=float(bled))
+            if np.isfinite(self.rim):
+                record.update(overflow_m3=float(spill/self.cv), overflow_out_J=float(spill_heat))
+            if self.table is not None:
+                rho = self.density(t)
+                record["density_kg_m3"] = rho.tolist()
+                if self.gravity is not None:
+                    record.update(hydrostatic_Pa=float(self.gravity*(rho @ volumes)/self.area),
+                                  supply_rate_W_K=float(draw))
             if self.buoyancy:
                 record["buoyancy_J"] = (dt*convection).tolist()
             capacity = new
