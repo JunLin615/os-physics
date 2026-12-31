@@ -117,32 +117,76 @@ def advance(patches, H, T, free, applied, index, storage=None, law=None, capacit
 class Cavity:
     """One diffuse radiosity per triangle, P1 temperature and local emission."""
 
-    def __init__(self, x, patch, frame, faces, emissivity, source, power=10, seed=0, method="rays"):
-        from .thermal import _enclosure
+    def __init__(self, x, patch, frame, faces, emissivity, source, power=10, seed=0, method="rays",
+                 surroundings_K=None, emissivity_law=None):
+        from .view_factors import solve as trace
 
         _, self.ids = patch(faces)
         count = len(faces)
-        eps = np.broadcast_to(np.asarray(emissivity, float), (count,))
-        geometry = dict(frame=frame, vertices_m=x, triangles=faces, patch=list(range(count)),
-                        power=power, seed=seed, method=method)
-        pairs, report = _enclosure(nodes=list(range(count)), emissivity=eps,
-                                   source=source, geometry=geometry)
-        self.audit = report["geometry"]
+        self.base = np.broadcast_to(np.asarray(emissivity, float), (count,))
         self.source = source
+        self.bath = surroundings_K
+        if self.bath is not None and (type(self.bath) not in (int, float) or not 0 < self.bath < np.inf):
+            raise ValueError("give positive finite surroundings_K")
+        self.audit = trace(frame=frame, vertices_m=x, triangles=faces, patch=list(range(count)),
+                           power=power, seed=seed, method=method, allow_escape=self.bath is not None)
         self.area = np.asarray(self.audit["area_m2"])
+        self.factors = np.asarray(self.audit["view_factors"])
+        self.areas = self.area
+        if self.bath is not None:
+            # Append a black terminal with effective area equal to the sum
+            # of direct escape areas. It never reflects back into the cavity.
+            escape = np.asarray(self.audit["escape"])
+            aperture = self.area @ escape
+            if aperture <= 0:
+                raise ValueError("no sampled escape to surroundings, check opening or increase power")
+            self.factors = np.pad(self.factors, ((0, 1), (0, 1)))
+            self.factors[:-1, -1] = escape
+            self.factors[-1, :-1] = self.area*escape/aperture
+            self.areas = np.append(self.area, aperture)
+        self.law = emissivity_law
+        if self.law is not None:
+            if not isinstance(self.law, dict) or set(self.law) != {"temperature_K", "scale"}:
+                raise ValueError("give emissivity_law temperature_K and scale")
+            self.knots = np.asarray(self.law["temperature_K"], float)
+            self.scale = np.asarray(self.law["scale"], float)
+            if (self.knots.ndim != 1 or len(self.knots) < 2 or self.scale.shape != self.knots.shape
+                    or not np.isfinite(self.knots).all() or not np.isfinite(self.scale).all()
+                    or self.knots[0] <= 0 or min(np.diff(self.knots)) <= 0
+                    or min(self.scale) <= 0 or max(self.scale)*max(self.base) > 1):
+                raise ValueError("give increasing positive temperature_K and scale keeping emissivity in (0,1]")
+        self._exchange(self.base)
+
+    def _exchange(self, eps):
+        from .thermal import _enclosure
+
+        size = len(self.areas)
+        pairs, _ = _enclosure(nodes=list(range(size)), area_m2=self.areas, view_factors=self.factors,
+                              emissivity=eps if self.bath is None else np.append(eps, 1.),
+                              source=self.source)
+        self.eps = eps
         self.emission = SIGMA*self.area*eps
-        self.exchange = np.zeros((count,count))
-        for i,j,a in pairs:
-            self.exchange[i,j] = self.exchange[j,i] = SIGMA*a
-        self.exchange[np.diag_indices(count)] = -self.exchange.sum(axis=1)
-        # Absorbed incident heat = local emitted heat - net outward exchange.
+        matrix = np.zeros((size, size))
+        for i, j, a in pairs:
+            matrix[i, j] = matrix[j, i] = SIGMA*a
+        matrix[np.diag_indices(size)] = -matrix.sum(axis=1)
+        self.exchange = matrix[:len(eps), :len(eps)]
+        self.external = matrix[:-1, -1] if self.bath is not None else None
         self.incoming = np.diag(self.emission)+self.exchange
+
+    def _update(self, T):
+        if self.law is not None:
+            t = T[self.ids].mean(axis=1)
+            self._exchange(self.base*np.interp(t, self.knots, self.scale))
+            slope = np.r_[0., np.diff(self.scale)/np.diff(self.knots), 0.]
+            return self.base*slope[np.searchsorted(self.knots, t, side="right")]/self.eps
 
     def evaluate(self, T, tangent):
         ids = self.ids
         temp = T[ids] @ _SHAPE.T
         # Remove an arbitrary constant fourth power from both radiation terms.
-        ref = temp[0,0]
+        sensitivity = self._update(T)
+        ref = temp[0,0] if self.bath is None else self.bath
         values = (temp-ref)*(temp+ref)*(temp**2+ref**2)*_WEIGHTS
         mean = values.sum(axis=1)
         local = self.emission[:,None]*(values @ _SHAPE)
@@ -155,24 +199,36 @@ class Cavity:
         from scipy.sparse import csr_matrix
         weights = 4*temp**3*_WEIGHTS
         blocks = np.einsum("f,fq,qi,qj->fij", self.emission, weights, _SHAPE, _SHAPE)
+        if sensitivity is not None:
+            # Varying epsilon changes local emission and absorption, and
+            # injects (E-G) d(eps) into the reflected radiosity system.
+            blocks += (local*sensitivity[:, None])[:, :, None]/3
         jac = _sparse.matrix(ids, blocks, len(T))
         rows = np.repeat(np.arange(len(ids)),3)
         index = (rows,ids.ravel())
         shape = (len(ids),len(T))
         distribute = csr_matrix((np.full(len(rows),1/3),index),shape=shape)
         derivative = csr_matrix(((weights @ _SHAPE).ravel(),index),shape=shape)
+        if sensitivity is not None:
+            derivative += diags(sensitivity*outward/self.emission) @ distribute
         return load, outward, jac-distribute.T @ csr_matrix(self.incoming) @ derivative
 
     def net_to(self, T, starts):
         """Signed transfers between contiguous groups after gray reflections."""
         temp = T[self.ids] @ _SHAPE.T
-        ref = temp[0, 0]
+        self._update(T)
+        ref = temp[0, 0] if self.bath is None else self.bath
         mean = ((temp-ref)*(temp+ref)*(temp**2+ref**2)) @ _WEIGHTS
         # First sum over recipients, then over emitters. A common offset
         # in fourth power cancels because the exchange areas are symmetric.
         columns = np.add.reduceat(self.exchange, starts, axis=1)
         outgoing = np.add.reduceat(mean[:, None]*columns, starts, axis=0)
-        return outgoing-outgoing.T
+        net = outgoing-outgoing.T
+        if self.bath is not None:
+            net = np.pad(net, ((0, 1), (0, 1)))
+            net[:-1, -1] = np.add.reduceat(self.external*mean, starts)
+            net[-1, :-1] = -net[:-1, -1]
+        return net
 
     def report(self, T):
         load, outward, _ = self.evaluate(T,False)
@@ -180,10 +236,16 @@ class Cavity:
         mean = (T[self.ids] @ _SHAPE.T)**4 @ _WEIGHTS
         emitted = self.emission*mean
         absorbed = self.incoming @ mean
-        return dict(source=self.source, geometry=self.audit, outward_W=outward.tolist(),
+        extra = {}
+        if self.bath is not None:
+            absorbed += self.external*self.bath**4
+            extra.update(surroundings_K=self.bath, surroundings_out_W=float(outward.sum()))
+        if self.law is not None:
+            extra["emissivity"] = self.eps.tolist()
+        return dict(source=self.source, geometry=self.audit, outward_W=outward.tolist(), **extra,
                     emitted_W=emitted.tolist(), absorbed_W=absorbed.tolist(),
                     nodes=nodes.tolist(), nodal_outward_W=load[nodes].tolist(),
-                    balance_W=float(load.sum()))
+                    balance_W=float(load.sum()-extra.get("surroundings_out_W", 0.)))
 
 
 def _subdivide(ids, n, size):
@@ -219,6 +281,8 @@ class RefinedCavity:
         self.inner = Cavity(self.P @ x,lambda f: (None,f),frame,refined,
                             np.repeat(eps,self.n**2),**spec)
 
+        self.bath = self.inner.bath
+
     def _sum(self, values):
         return np.reshape(values,(len(self.ids),self.n**2)).sum(axis=1)
 
@@ -236,8 +300,12 @@ class RefinedCavity:
         nodes = np.unique(self.ids)
         power = (self.P.T @ load)[nodes]
         totals = {key:self._sum(fine[key]).tolist() for key in ("emitted_W","absorbed_W","outward_W")}
+        if self.bath is not None:
+            totals.update(surroundings_K=self.bath, surroundings_out_W=fine["surroundings_out_W"])
+        if "emissivity" in fine:
+            totals["subface_emissivity"] = fine["emissivity"]
         return dict(source=fine["source"],geometry=fine["geometry"],nodes=nodes.tolist(),
-                    nodal_outward_W=power.tolist(), balance_W=float(power.sum()),
+                    nodal_outward_W=power.tolist(), balance_W=float(power.sum()-totals.get("surroundings_out_W", 0.)),
                     subdivisions=self.n, subfaces_m=self.subfaces_m.tolist(),
                     subface_outward_W=fine["outward_W"],**totals)
 

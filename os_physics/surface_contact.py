@@ -412,6 +412,8 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             sink -= load
             transfers.append(outward.tolist())
         rejection = flow[baths > 0].sum() + sink[~free].sum()
+        external = {str(i): sum(transfers[i]) for i, w in enumerate(closed) if w.bath is not None}
+        rejection += sum(external.values())
         if reservoirs:
             losses = [float((R @ (temp-t)).sum()) for R, t in reservoirs]
             rejection += sum(losses)
@@ -422,6 +424,8 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             energy["tie_cores"] = states
         if closed:
             energy["cavity_out_W"] = transfers
+        if external:
+            energy["cavity_surroundings_W"] = external
         if groups:
             energy["cavity_pairs_W"] = {str(i): closed[i].net_to(temp, starts).tolist()
                                          for i, starts in groups.items()}
