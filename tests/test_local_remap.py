@@ -36,3 +36,32 @@ class Local(unittest.TestCase):
         before = old["history"][-1]["resultants"][0]["cumulative_slip_work_J"]
         after = rebuilt["history"][0]["resultants"][0]
         self.assertAlmostEqual(after["cumulative_slip_work_J"], before+after["slip_work_J"])
+
+    def test_lumped_enthalpy(self):
+        nodes = [[0,0,0],[1,0,0],[0,1,0],[0,0,1]]
+        old = dict(nodes_m=nodes+[[.5,0,0]], tetrahedra=[[0,4,2,3],[4,1,2,3]],
+                   cell_regions=["pad"]*2)
+        new = dict(nodes_m=nodes, tetrahedra=[[0,1,2,3]], cell_regions=["pad"])
+        law = dict(pad=dict(reference_K=300, slope_J_m3K2=.5, range_K=[299,320]))
+        r = project(old, new, [300]*4+[312], {"pad": 2}, 300, 1e-10, law)
+        # Hot vertex represents 1/24 m³ with 2*12 + 0.25*12² J/m³.
+        self.assertAlmostEqual(r["before_J"], 2.5)
+        self.assertAlmostEqual(r["after_J"], 2.5)
+        np.testing.assert_allclose(r["initial_K"], 296+np.sqrt(76))
+
+    def test_bearing_and_material(self):
+        from os_physics import posts
+        case = posts.example(.001)["assembly"]
+        case["thermal"].update(times_s=[0,1,3], capacity_law=dict(
+            pad=dict(reference_K=301, slope_J_m3K2=1e4, range_K=[280,320])))
+        case["stages"] = case["stages"][:2]
+        case["thermal"]["initial_K"]["hot"] = 305
+        r = remesh.solve(case, deepcopy(case), transfer="initial")
+        hot = r["transfer"]["hot"]
+        self.assertAlmostEqual(hot["tie_before_J"], 1.)
+        self.assertAlmostEqual(hot["after_J"], 1+5*.99+.005*25)
+        r = remesh.solve(case, deepcopy(case), transfer="continue", solve_fields=True)
+        h = r["fields"]["reference"]["result"]["history"]
+        np.testing.assert_allclose(r["transfer"]["hot"]["initial_K"], h[-1]["temperature_K"][:8])
+        for row in r["transfer"].values():
+            self.assertAlmostEqual(row["before_J"], sum(row["assembled_J"])+row["tie_after_J"])

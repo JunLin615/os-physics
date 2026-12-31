@@ -1,4 +1,4 @@
-"""Conservative transfer of constant-capacity P1 fields between audited bodies."""
+"""Conservative transfer of vertex-lumped enthalpy on P1 fields between audited bodies."""
 from copy import deepcopy
 
 import numpy as np
@@ -14,7 +14,23 @@ def _cells(mesh):
     return ids, points, volume
 
 
-def project(old, new, initial, capacity, reference, tolerance):
+def _bearing(mesh, face):
+    ids = np.asarray(mesh["faces"][face])
+    a, b, c = np.asarray(mesh["nodes_m"])[ids].transpose(1, 0, 2)
+    area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+    return np.bincount(ids.ravel(), np.repeat(area/(3*area.sum()), 3),
+                       minlength=len(mesh["nodes_m"]))
+
+
+def _invert(linear, quadratic, energy):
+    # Positive capacity branch of H = linear*dT + quadratic*dT**2.
+    disc = linear**2+4*quadratic*energy
+    if np.any(disc <= 0):
+        raise ValueError("projected enthalpy outside positive capacity branch")
+    return 2*energy/(linear+np.sqrt(disc))
+
+
+def project(old, new, initial, capacity, reference, tolerance, law=None, bearings=()):
     src, left, dv = _cells(old)
     dst, right, volume = _cells(new)
     n = len(new["nodes_m"])
@@ -25,11 +41,36 @@ def project(old, new, initial, capacity, reference, tolerance):
     if (values.shape != (len(old["nodes_m"]),) or not np.isfinite(values).all()
             or min(values) <= 0 or not np.isfinite(c).all() or min(c) <= 0):
         raise ValueError("need positive local temperatures and capacities")
-    temp = values-reference
-    before = float((dv*c) @ temp[src].mean(axis=1))
-    energy, mass = np.zeros(n), np.zeros(n)
+    from ._capacity import Law
+    regions = list(capacity)
+    linear = dict(capacity)
+    quadratic = dict.fromkeys(regions, 0.)
+    if law is not None:
+        def storage(mesh, cells):
+            return Law(np.asarray(mesh["nodes_m"]), cells,
+                       np.array([regions.index(k) for k in mesh["cell_regions"]]),
+                       list(capacity.values()), **{key: [law[k][key] for k in regions]
+                                                 for key in ("reference_K", "slope_J_m3K2", "range_K")})
+        storage(old, src).check(values)
+        for k in regions:
+            spec = law[k]
+            lo, hi = spec["range_K"]
+            if not lo <= reference <= hi:
+                raise ValueError("use a common enthalpy reference inside capacity range_K")
+            quadratic[k] = spec["slope_J_m3K2"]/2
+            linear[k] += 2*quadratic[k]*(reference-spec["reference_K"])
+    dt = values-reference
+    fields = {k: dt*(linear[k]+quadratic[k]*dt) for k in regions}
+    limits = {}
+    for k, field in fields.items():
+        local = field[src[np.asarray(old["cell_regions"]) == k]]
+        if local.size:
+            limits[k] = (local.min(), local.max())
+    before = sum(v*fields[k][ids].mean() for v, k, ids in zip(dv, old["cell_regions"], src))
+    energy, mass, slope = np.zeros((3, n))
     ledger = []
     for ids, tet, region, size in zip(dst, right, new["cell_regions"], volume):
+        temp = fields[region]
         center = (tet.min(axis=0)+tet.max(axis=0))/2
         span = np.ptp(tet, axis=0)
 
@@ -58,31 +99,60 @@ def project(old, new, initial, capacity, reference, tolerance):
         scale = 1.
         for d in delta:
             if d:
-                scale = min(scale, ((temp.max() if d > 0 else temp.min())-mean)/d)
+                scale = min(scale, (limits[region][int(d > 0)]-mean)/d)
         adjusted = mean+max(0., scale)*delta
-        weight = capacity[region]*size/4
-        energy[ids] += weight*adjusted
-        mass[ids] += weight
-        ledger.append(float(total*capacity[region]))
+        energy[ids] += size/4*adjusted
+        mass[ids] += size/4*linear[region]
+        slope[ids] += size/4*quadratic[region]
+        ledger.append(float(total))
     if min(mass) <= 0:
         raise ValueError("unconnected thermal node")
-    result = reference+energy/mass
-    after = float(mass @ (result-reference))
+    bulk = _invert(mass, slope, energy)
+    tie_mass = np.zeros(n)
+    tie_before = 0.
+    for face, cap in bearings:
+        mean = _bearing(old, face) @ dt
+        weights = _bearing(new, face)
+        tie_mass += cap*weights
+        tie_before += cap*mean
+        # Keep the new bulk gradient while matching the old bearing mean.
+        energy += cap*weights*(bulk+mean-weights @ bulk)
+    mass += tie_mass
+    before = float(before+tie_before)
+    result = reference+_invert(mass, slope, energy)
+    if not np.isfinite(result).all() or min(result) <= 0:
+        raise ValueError("invalid projected temperature")
+    if law is not None:
+        storage(new, dst).check(result)
+    change = result-reference
+    after = float((mass+slope*change) @ change)
+    assembled = [float(v*np.mean(change[ids]*(linear[k]+quadratic[k]*change[ids])))
+                 for v, ids, k in zip(volume, dst, new["cell_regions"])]
     if abs(after-before) > max(tolerance, 1e-12)*float(mass.sum())*max(1., max(abs(values))):
         raise ValueError("transfer failed energy check")
     return dict(initial_K=result.tolist(), before_J=before, after_J=after,
                 difference_J=after-before, intersection_J=ledger,
-                assembled_J=((result[dst]-reference).mean(axis=1)*volume*
-                             [capacity[k] for k in new["cell_regions"]]).tolist())
+                assembled_J=assembled, tie_before_J=float(tie_before),
+                tie_after_J=float(tie_mass @ change))
 
 
 def transfer(cases, meshes, mode, result, solve_fields, tolerance):
     old, new = cases["reference"], deepcopy(cases["rebuilt"])
     thermal = old["thermal"]
     if (any(thermal[k] != new["thermal"][k] for k in ("capacity_J_m3K", "reference_K"))
-            or any("capacity_law" in a["thermal"] or any("capacity_J_K" in t for t in a.get("ties", []))
-                   or any(b.get("fixed_K") for b in a["bodies"].values()) for a in (old, new))):
-        raise ValueError("transfer requires common constant capacities without fixed_K or tie storage")
+            or thermal.get("capacity_law") != new["thermal"].get("capacity_law")
+            or old.get("ties") != new.get("ties")
+            or any(b.get("fixed_K") for a in (old, new) for b in a["bodies"].values())):
+        raise ValueError("transfer requires common capacities and ties without fixed_K")
+    bearings = {name: [] for name in old["bodies"]}
+    for tie in old.get("ties", []):
+        if "capacity_J_K" in tie:
+            cap = tie["capacity_J_K"]
+            if type(cap) not in (int, float) or not 0 < cap < np.inf:
+                raise ValueError("use positive finite tie capacity_J_K")
+            for side in ("a", "b"):
+                body, face = tie[side]
+                bearings[body].append((face, cap/2))
     values = thermal["initial_K"]
     source = None
     if mode == "continue":
@@ -101,7 +171,8 @@ def transfer(cases, meshes, mode, result, solve_fields, tolerance):
                                     cumulative_J=[p["cumulative_slip_work_J"] for p in last["resultants"]])
         result["previous_end_s"] = last["time_s"]
     ledger = {name: project(meshes["reference"][name], mesh, values[name],
-                            thermal["capacity_J_m3K"], thermal["reference_K"], tolerance)
+                            thermal["capacity_J_m3K"], thermal["reference_K"], tolerance,
+                            thermal.get("capacity_law"), bearings[name])
               for name, mesh in meshes["rebuilt"].items()}
     new["thermal"]["initial_K"] = {name: row["initial_K"] for name, row in ledger.items()}
     result.update(transfer=ledger, transferred_case=new)
