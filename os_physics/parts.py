@@ -4,6 +4,11 @@ from scipy.spatial import cKDTree
 from . import assembly, mesh, solid
 
 
+def _area(points, triangles):
+    a, b, c = np.asarray(points)[triangles].transpose(1, 0, 2)
+    return float(np.linalg.norm(np.cross(b-a, c-a), axis=1).sum()/2)
+
+
 def _initial(spec, structure, tolerance_m):
     """Sample a shared rectilinear field after snapping bonded nodes."""
     from scipy.interpolate import RegularGridInterpolator
@@ -87,6 +92,12 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
                 raise ValueError("choose surface_flux or absorption with illuminated")
             spec = dict(surface_flux)
             spec["faces"] = surface(spec.pop("anchor"))
+            if "power_W" in spec:
+                power = spec.pop("power_W")
+                if (set(spec)-{"source", "faces"} or type(power) not in (int, float)
+                        or not np.isfinite(power)):
+                    raise ValueError("use finite uniform power_W alone for surface_flux")
+                spec["inward_W_m2"] = power/_area(structure["nodes_m"], spec["faces"])
             return dict(surface_flux=spec,power_scale=power_scale)
         if ("calculation" in absorption) != (illuminated is None):
             raise ValueError("specify illuminated face only for surface absorption")
@@ -278,11 +289,16 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
     force = np.zeros_like(coordinates)
     for name,entry in anchors.items():
         part = entry["part"]
-        if set(entry)-{"part","face","point_m","traction_Pa","pressure_Pa","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation","window_m","roller","stop"}:
+        if set(entry)-{"part","face","point_m","traction_Pa","pressure_Pa","force_N","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation","window_m","roller","stop"}:
             raise ValueError(f"unknown anchor setting on {name}")
         if ("point_m" in entry) == ("face" in entry):
             raise ValueError(f"provide a point or face for {name}")
         window = {}
+        if "force_N" in entry:
+            vector = np.asarray(entry["force_N"], float)
+            if ("face" not in entry or {"pressure_Pa", "traction_Pa"} & entry.keys()
+                    or vector.shape != (3,) or not np.isfinite(vector).all()):
+                raise ValueError("use finite xyz force_N alone on a face")
         if "window_m" in entry and "face" not in entry:
             raise ValueError(f"window_m requires a face on {name}")
         if "face" in entry:
@@ -304,6 +320,11 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                 if not isinstance(spring, dict) or "faces" in spring:
                     raise ValueError(f"provide foundation stiffness only for {name}")
                 foundations.append(dict(faces=faces.tolist(), **spring))
+            if "force_N" in entry:
+                area = _area(coordinates, faces)
+                traction = (vector/area).tolist()
+                window.update(area_m2=area, traction_Pa=traction)
+                tractions.extend(_tractions(faces, coordinates, traction))
             if "pressure_Pa" in entry:
                 pressure = entry["pressure_Pa"]
                 if "traction_Pa" in entry or type(pressure) not in (float, int) or not np.isfinite(pressure):

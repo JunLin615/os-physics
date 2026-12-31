@@ -995,3 +995,16 @@ They do not predict the loaded area once the gap is exceeded.
 八步下热有限元、后向欧拉模态和指数衰减模态对应临界间隙分别约
 440.306、435.824、431.739 nm，峰值均在保存时刻之间。仅限采样及
 插值模型，不能推断接触后的受力面积。
+
+### Keep total loads fixed / 保持总载荷
+
+On a face or window use `"force_N":[5,0,-2]` instead of pressure or
+traction to distribute a global resultant uniformly over the resolved
+area. Read area_m2 and traction_Pa on the anchor. For a uniform heater
+use `"surface_flux":{"anchor":"pad","source":"synthetic","power_W":1}`
+in additional_sources. Positive power is inward. Both use reference area
+after rebuilding. Changing the footprint can still change the moment.
+
+面或窗口锚点用 force_N 指定全局合力，按重建后的参考面积均布，与压强、
+面力密度互斥。点力仍用 load_N。均匀面热源可用 power_W 指定总功率，
+向内为正，与热流密度及梯度互斥。改变窗口时总力不变，力矩可能变化。

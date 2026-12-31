@@ -37,3 +37,25 @@ class Window(unittest.TestCase):
         self.case["anchors"]["pad"] = dict(part="block", point_m=[0,0,0], window_m=[])
         with self.assertRaisesRegex(ValueError, "window_m"):
             solve(self.case)
+
+    def test_resultants_across_footprint_changes(self):
+        pad = self.case["anchors"]["pad"]
+        del pad["traction_Pa"]
+        pad["force_N"] = [5., 0., -2.]
+        flux = self.case["thermal"]["additional_sources"]["heater"]["surface_flux"]
+        del flux["inward_W_m2"]
+        flux["power_W"] = 1.
+        for start, order in ((.005, 1), (0., 2)):
+            pad["window_m"][0][1] = start
+            result = solve(dict(self.case, order=order))
+            self.assertAlmostEqual(sum(result["fields"]["sink_W"]), 1.)
+            np.testing.assert_allclose(result["cartesian"]["force_N"], [-5, 0, 2], atol=1e-8)
+            y = (.01+start)/2
+            np.testing.assert_allclose(result["cartesian"]["moment_Nm"],
+                                       [2*y, -.065, 5*y], atol=1e-10)
+        flux["inward_W_m2"] = 10
+        with self.assertRaisesRegex(ValueError, "power_W"):
+            solve(self.case)
+        pad["pressure_Pa"] = 1
+        with self.assertRaisesRegex(ValueError, "force_N"):
+            solve(self.case)
