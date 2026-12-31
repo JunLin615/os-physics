@@ -44,6 +44,7 @@ def fixtures(generate):
         stop_patch=(generate("stop_patch"), "heat_W", "W"),
         stop_bath=(generate("stop_bath"), "compression_N", "N"),
         variants=(study("stop_variants"), "rows/1/delta/load_N", "N"),
+        frontier=(study("bracket_frontier"), "designs/4mm/worst/peak/value", "K"),
         sparse_sweep=(dict(sweep, observe=[1]), "direct/relative_real_m/0/0/2", "m"),
         sparse_history=(dict(study("base_pulse"), observe=[1]), "strain_J/1", "J"),
         electrothermal=(generate("heater_feedback"), "iterations/0/power_W", "W"),

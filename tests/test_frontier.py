@@ -23,3 +23,15 @@ class Frontier(unittest.TestCase):
         job["scenarios"]["light"]["links/0"] = [0,1,4]
         with self.assertRaisesRegex(ValueError,"overlap"):
             project.run(job,"frontier")
+
+    def test_select_record(self):
+        job = examples.load("analysis/bracket_frontier")
+        job["select"] = ["4mm","heavy"]
+        key = "fields/summary/peak_final_K"
+        data = project.record(job,analysis="frontier",source="synthetic",revision="local",
+                              readings={key:dict(absolute=1e-9,unit="K")})
+        result = data["fields"]
+        self.assertEqual(result["inputs"]["layers"][0]["thickness_m"],.004)
+        self.assertEqual(result["inputs"]["ports"]["payload"]["force_N"][2],-10)
+        self.assertTrue(project.replay(data)["within"])
+        self.assertEqual(project.run(result["inputs"]),result["fields"])

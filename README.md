@@ -1329,3 +1329,11 @@ No probability weights, tolerance bands or automatic unit conversions.
 各取最坏工况后同时最小化。仅粗网格离散比较，限值须自定。设计和工况
 修改路径不可重叠。逐工况列出超限、缺测和错误，缺结果者不进入前沿。
 单位置于原求解器量纲，未换算。完整场可按对应两组修改另行复算。
+
+Set `"select":["4mm","heavy"]` in trade.json to run only that pair.
+Use `os-physics --analysis frontier trade.json --fields inputs,fields/summary`
+or omit --fields for every field. In Python, pass the same study with
+select to project.record and replay, e.g. using the reading
+`fields/summary/peak_final_K`. Solver exceptions propagate for inspection.
+给 select 后仅算指定组合，返回修改后输入与完整场，错误直接报告。
+复算路径可选温度或应力，源文件与基准方案不变。
