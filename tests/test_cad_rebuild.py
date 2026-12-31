@@ -348,3 +348,48 @@ class Rebuild(unittest.TestCase):
         force = output["result"]["structure"]["reaction_N"]
         np.testing.assert_allclose(np.sum(force,axis=0),[0,0,.12],atol=1e-10)
         np.testing.assert_allclose(np.cross(xyz,force).sum(axis=0),[.00024,-.0003,0],atol=1e-11)
+
+    def test_persistent_roles(self):
+        identity = dict(step_sha256=self.old["audit"]["step_sha256"],instance_id="mount-7",
+                        role_ids={"clamp":"F1","port":"F2"})
+        old = cad.prepare(self.path, groups=self.groups(), size_mm=3, identity=identity)
+        self.box(4,6)
+        groups = self.groups()
+        new = dict(identity,step_sha256=cad.prepare(self.path)["step_sha256"],
+                   role_ids={"fixed":"F1","hot":"F2"})
+        opts = dict(translation_m={"port":[0,0,.002]},
+                    proposed_groups={"fixed":groups["clamp"],"hot":groups["port"]})
+        job = dict(source="synthetic",material=dict(E_Pa=1e9,nu=0),fixed_axes={"clamp":[0,1,2]},
+                   fixed_K={"clamp":300},reference_K=300,conductivity_W_mK=100,
+                   datum="clamp",observe=["port"],pressure_Pa={"port":1e4},power_W={"port":1})
+        packet = cad_rebuild.review(old,self.path,{"load":job},identity=new,**opts)
+        self.assertEqual(packet["audit"]["identity"]["external_names"]["port"],"hot")
+        result = cad_rebuild.batch(self.path,packet,approved_sha256=packet["sha256"])
+        output = result["cases"]["load"]["output"]
+        self.assertEqual(output["case"]["metadata"]["cad"]["identity"]["role_ids"],identity["role_ids"])
+        self.assertAlmostEqual(max(output["result"]["temperature_K"]),303.75)
+        self.assertAlmostEqual(np.sum(output["result"]["structure"]["reaction_N"],axis=0)[2],.16)
+        for bad in (None, dict(new,instance_id="mount-8"),
+                    dict(new,step_sha256=identity["step_sha256"]),
+                    dict(new,role_ids={"fixed":"F1","hot":"F1"}),
+                    dict(new,role_ids={"fixed":"F1","hot":"F3"})):
+            rejected = cad_rebuild.review(old,self.path,{"load":job},identity=bad,**opts)
+            self.assertIsNone(rejected["sha256"])
+            self.assertIn("identity_error",rejected["audit"])
+        # Same visible names and geometry, but the IDs have traded places.
+        swapped = dict(new,role_ids={"port":"F1","clamp":"F2"})
+        rejected = cad_rebuild.review(old,self.path,{"load":job},identity=swapped,
+            proposed_groups=groups,translation_m=opts["translation_m"])
+        self.assertFalse(rejected["audit"]["roles"]["port"]["agrees"])
+        self.assertIsNone(rejected["sha256"])
+
+    def test_duplicate_instances(self):
+        groups = self.groups()
+        identity = dict(step_sha256=self.old["audit"]["step_sha256"],instance_id="fixture-1",
+                        role_ids={"clamp":"F1","port":"F2"})
+        old = cad.prepare(self.path, groups=groups, size_mm=3, identity=identity)
+        entry = dict(step=self.path,reference=old,region="alloy",fixed_axes={"clamp":[0,1,2]},
+                     registration=dict(identity=identity,proposed_groups=groups))
+        with self.assertRaisesRegex(ValueError,"distinct persistent instance IDs"):
+            cad_rebuild.review_assembly(frame="part", instances=dict(a=entry,b=entry),
+                                        materials=dict(alloy=dict(E_Pa=1e9,nu=0)))
