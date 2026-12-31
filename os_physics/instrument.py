@@ -327,3 +327,65 @@ def couple(case, surfaces, observations, *, packet, pick, observation, source, f
             _progress.pause(residuals, target)
         applied = target
     raise ValueError(f"instrument coupling unresolved after {max_iterations} solves: {residuals[-1]} W")
+
+
+def filmports(observation, s, p, *, source, temperature_K, angle_tolerance_deg=1e-7):
+    """Build both incidence laws from matched Photonics power-wave matrices."""
+    if (not isinstance(observation, str) or not observation.strip()
+            or not isinstance(source, str) or not source.strip()
+            or type(angle_tolerance_deg) not in (float, int) or not 0 <= angle_tolerance_deg < 90):
+        raise ValueError("give observation, source and nonnegative angle tolerance")
+    temperatures = np.asarray(temperature_K, float)
+    if (temperatures.shape != (2,) or not np.isfinite(temperatures).all()
+            or not 0 < temperatures[0] < temperatures[1]):
+        raise ValueError("give the validated temperature_K interval")
+    shared = None
+    ports = [{}, {}]
+    for pol, packet in (("s", s), ("p", p)):
+        request = dict(packet["input"])
+        result = packet["result"]
+        if (request.get("task") != "filmports" or request.pop("polarization", None) != pol
+                or result.get("basis") != "tangential-"+pol):
+            raise ValueError("expected tangential s and p filmports packets")
+        request.pop("incident", None)
+        if shared is not None and request != shared:
+            raise ValueError("use the same filmports stack, wavelength and angle")
+        if result["reference_planes_nm"] != s["result"]["reference_planes_nm"]:
+            raise ValueError("use common reference planes")
+        shared = request
+        left = request.get("incident_n", 1.)
+        right = request["substrate_n"]
+        angle = request.get("angle_deg", 0.)
+        if (any(type(v) not in (float, int) or not 0 < v < np.inf
+                for v in (left, right, request["wavelength_nm"]))
+                or not 0 <= angle < 90):
+            raise ValueError("give real positive indices and propagating incidence")
+        kx = left*np.sin(np.deg2rad(angle))
+        if kx >= right:
+            raise ValueError("need two propagating ports")
+        rear = float(np.rad2deg(np.arcsin(kx/right)))
+        if not np.allclose([result["kx_over_k0"], result["rear_angle_deg"]], [kx, rear],
+                           atol=1e-10, rtol=1e-10):
+            raise ValueError("inconsistent reverse angle or tangential momentum")
+        raw = np.asarray(result["S"], float)
+        if raw.shape != (2, 2, 2) or not np.isfinite(raw).all():
+            raise ValueError("need complex 2 by 2 port matrix")
+        matrix = raw[..., 0]+1j*raw[..., 1]
+        if (np.linalg.norm(matrix, 2) > 1+1e-10
+                or abs(matrix[0, 1]-matrix[1, 0]) > 1e-10):
+            raise ValueError("expected passive reciprocal filmports")
+        for j, channels in enumerate(ports):
+            r, t = matrix[j, j], matrix[1-j, j]
+            tau = min(1., float(abs(t)**2))
+            alpha = max(0., 1-tau-float(abs(r)**2))
+            channels[pol] = dict(absorptance=[alpha]*2, transmittance=[tau]*2,
+                                 r_phase_rad=float(np.angle(r)), t_phase_rad=float(np.angle(t)))
+
+    def law(j, n, substrate, incidence):
+        return {observation: dict(model="table", source=source, temperature_K=temperatures.tolist(),
+                                  wavelength_nm=request["wavelength_nm"], incident_n=n,
+                                  substrate_n=substrate, reenter=True, channels=ports[j],
+                                  port_angle_deg=incidence, angle_tolerance_deg=angle_tolerance_deg,
+                                  reference_planes_nm=s["result"]["reference_planes_nm"])}
+
+    return dict(coatings=law(0, left, right, angle), back_coatings=law(1, right, left, rear))

@@ -366,6 +366,32 @@ class ReverseStack(unittest.TestCase):
             self.assertEqual(stage["exits"][0]["incident_n"], 1.5)
             self.assertAlmostEqual(stage["balance_error_W"], 0.)
 
+    def test_two_port_channels(self):
+        from math import asin, degrees
+
+        def packet(pol, sign):
+            return dict(input=dict(task="filmports", wavelength_nm=532, polarization=pol,
+                                   angle_deg=degrees(asin(.9)), incident_n=1., substrate_n=1.5),
+                        result=dict(basis="tangential-"+pol, rear_angle_deg=degrees(asin(.6)),
+                                    kx_over_k0=.9, reference_planes_nm=[0, 0],
+                                    S=[[[.3,0], [0,sign*.8]], [[0,sign*.8], [.3,0]]]))
+
+        s, p = packet("s", 1), packet("p", -1)
+        opts = dict(source="synthetic", temperature_K=[290,310])
+        self.scene.update(instrument.filmports("sheet", s, p, **opts))
+        self.beam["jones_xyz"] = [[[0,0],[1,0],[0,0]]]
+        stage = self.run_scene()
+        hit = stage["hops"][0]["hits"][0]
+        self.assertAlmostEqual(stage["detected_W"], 1.28)
+        self.assertAlmostEqual(hit["absorbed_W"], .54)
+        self.assertAlmostEqual(hit["transmitted_jones_xyz"][1][1], 1.)
+        self.beam["directions"] = [[0,0,1]]
+        with self.assertRaisesRegex(ValueError, "angle tolerance"):
+            self.run_scene()
+        p["result"]["S"][0][0][0] = 1.
+        with self.assertRaisesRegex(ValueError, "passive"):
+            instrument.filmports("sheet", s, p, **opts)
+
     def test_dont_reuse_front(self):
         self.beam["incident_n"] = 1.
         with self.assertRaisesRegex(ValueError, "incoming medium"):
