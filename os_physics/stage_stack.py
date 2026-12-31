@@ -83,7 +83,8 @@ def _harmonic(drive, M, K, C, pads, readings, names, centres, offsets, splits):
         loss += power
         if i == 0:
             source += .5*np.vdot(force, 1j*w*base[key]).real
-    return dict(frequency_Hz=f, real=readings(u.real), imag=readings(u.imag), pads=output,
+    return dict(frequency_Hz=f, real=readings(u.real, -w*w*u.real),
+                imag=readings(u.imag, -w*w*u.imag), pads=output,
                 input_W=float(source), loss_W=float(loss), imbalance_W=float(source-loss))
 
 
@@ -134,7 +135,11 @@ def _history(history, M, K, C, pads, readings, names, centres, travel, frame, F)
         state = _numbers(saved["state"], (2*size,), "restart state")
 
     def sample(index):
-        return dict(time_s=float(t[index]), **readings(state[:size]),
+        # At a floor velocity jump take the incoming acceleration, except at start.
+        j = max(0, index-1)
+        rhs = elastic[index] + (viscous[j+1]-viscous[j])/(t[j+1]-t[j])
+        accel = A[size:2*size, :3*size] @ np.r_[state, rhs]
+        return dict(time_s=float(t[index]), **readings(state[:size], accel),
                     velocity_m_rad_s=state[size:].reshape(-1, 6).tolist())
 
     rows = [sample(0)]
@@ -168,7 +173,7 @@ def _engagement(spec, travel, rides):
 def _beam(spec, centres, i, offset):
     """Uniform beam with static shape functions and rigid end attachments."""
     _spec(spec, {"root_m", "tip_m", "EA_N", "EI_Nm2", "GJ_Nm2"},
-          {"shear_N", "line_mass_kg_m", "rotary_kg_m"}, "beam")
+          {"shear_N", "line_mass_kg_m", "rotary_kg_m", "load_N_m", "cuts_m"}, "beam")
     a, b = [_numbers(spec[key], (3,), key)+offset for key in ("root_m", "tip_m")]
     length = np.linalg.norm(b-a)
     ea, ei, gj = [_numbers(spec[key], (), key) for key in ("EA_N", "EI_Nm2", "GJ_Nm2")]
@@ -202,30 +207,77 @@ def _beam(spec, centres, i, offset):
     rotary = float(_numbers(spec.get("rotary_kg_m", 0.), (), "rotary_kg_m"))
     if line < 0 or rotary < 0 or (rotary and not line):
         raise ValueError("use nonnegative beam inertia with positive line mass for rotary inertia")
-    if line:
-        # Interpolate the section motion with constant shear force.
-        # Integrate kinetic energy exactly through degree six. rotary
-        # denotes either transverse mass moment per length (polar = 2x).
-        root = _point(centres, i-1, a)
-        tip = _point(centres, i, b)
-        rotation = np.zeros_like(R)
-        rotation[:, 6*i-3:6*i] = np.eye(3)
-        nodes, weights = np.polynomial.legendre.leggauss(4)
-        for t,w in zip((nodes+1)/2, weights*length/2):
+    cuts = spec.get("cuts_m", [])
+    if not isinstance(cuts, list):
+        raise ValueError("provide cuts_m as distances along the beam")
+    cuts = _numbers(cuts, (len(cuts),), "cuts_m")
+    # Decimal endpoint coordinates can round a segmented span down.
+    tolerance = 8*np.spacing(max(length, abs(a).max(), abs(b).max()))
+    if np.any((cuts < 0) | (cuts > length+tolerance)):
+        raise ValueError("cuts_m must lie on the beam from root to tip")
+    cuts = np.minimum(cuts, length)
+    load = _numbers(spec.get("load_N_m", np.zeros((2,3))), (2,3), "load_N_m")
+    external = np.zeros(len(matrix))
+    root = _point(centres, i-1, a)
+    tip = _point(centres, i, b)
+    rotation = np.zeros_like(R)
+    rotation[:, 6*i-3:6*i] = np.eye(3)
+    polar = bending+2*axial
+
+    def quadrature(start):
+        # Integrate the degree-six kinetic energy or the free body
+        # between a cut and the tip. W interpolates section rotation.
+        for node, weight in zip(nodes, weights):
+            t = start/length + (node+1)/2*(1-start/length)
             bow = t*(1-t)
             U = ((1-t)*root + t*tip + bow*(cross @ R)/2
                  + flex*bow*(2*t-1)*(bending @ D))
             W = rotation + t*R + (6*flex*bow/length**2)*(cross @ D)
-            consistent += w*(line*(U.T @ U) + rotary*(W.T @ (bending+2*axial) @ W))
+            yield t, weight*(length-start)/2, U, W, (1-t)*load[0]+t*load[1]
 
-    def read(u):
-        return dict(root_m=a.tolist(), tip_m=b.tolist(), relative_rotation_rad=(R @ u).tolist(),
-                    **(dict(distributed_mass_kg=float(line*length)) if line else {}),
-                    force_on_tip_N=(-force @ u).tolist(),
-                    moment_on_tip_Nm=((cross @ force/2-moment) @ u).tolist(),
-                    strain_energy_J=float(.5*u @ matrix @ u))
+    if line or load.any() or len(cuts):
+        nodes, weights = np.polynomial.legendre.leggauss(4)
+        for _, w, U, W, density in quadrature(0.):
+            consistent += w*(line*(U.T @ U) + rotary*(W.T @ polar @ W))
+            external += w*(U.T @ density)
 
-    return matrix, read, consistent
+    # Only keep the nonzero rows and columns per element for readout.
+    pair = slice(6*i-6, 6*i+6)
+    local_K = matrix[pair, pair].copy()
+    local_M = consistent[pair, pair].copy()
+    local_F = external[pair].copy()
+
+    def read(u, accel=None, loaded=False):
+        result = dict(root_m=a.tolist(), tip_m=b.tolist(), relative_rotation_rad=(R @ u).tolist(),
+                      **(dict(distributed_mass_kg=float(line*length)) if line else {}),
+                      force_on_tip_N=(-force @ u).tolist(),
+                      moment_on_tip_Nm=((cross @ force/2-moment) @ u).tolist(),
+                      strain_energy_J=float(.5*u[pair] @ local_K @ u[pair]))
+        if len(cuts) and accel is not None:
+            # accel is absolute acceleration minus gravity for total
+            # fields, absolute incremental acceleration for drive fields.
+            net = -local_K @ u[pair] - local_M @ accel[pair]
+            if loaded:
+                net += local_F
+            end = net[6:9]
+            couple = net[9:12] - np.cross(b-centres[i], end)
+            result["sections"] = []
+            for distance in cuts:
+                shear = end.copy()
+                torque = couple + (length-distance)*np.cross(axis, end)
+                for t, w, U, W, density in quadrature(distance):
+                    applied = -line*(U @ accel)
+                    if loaded:
+                        applied += density
+                    shear -= w*applied
+                    torque -= w*((t*length-distance)*np.cross(axis, applied)
+                                 - rotary*(polar @ (W @ accel)))
+                result["sections"].append(dict(distance_m=float(distance),
+                                               force_on_outboard_N=shear.tolist(),
+                                               moment_on_outboard_Nm=torque.tolist()))
+        return result
+
+    return matrix, read, consistent, external
 
 
 def _seat(K, F, stops):
@@ -286,7 +338,8 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
         centres.append(_numbers(stage["centre_m"], (3,), "centre_m") + offsets[-1])
         mass = _numbers(stage["mass_kg"], (), "mass_kg")
         inertia = _numbers(stage["inertia_kg_m2"], (3,), "inertia_kg_m2")
-        if mass <= 0 or inertia.min() <= 0 or inertia.max()*2 > inertia.sum():
+        joint = "beam" in stage and mass == 0 and not inertia.any()
+        if not joint and (mass <= 0 or inertia.min() <= 0 or inertia.max()*2 > inertia.sum()):
             raise ValueError(f"{name} needs positive mass and physical principal inertias")
         block = slice(6*i, 6*i+6)
         M[block, block] = np.diag(np.r_[[mass]*3, inertia])
@@ -312,7 +365,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
             F += J.T @ (mass*effective[i])
             total += mass
             moment += mass*point
-        combined.append(dict(mass_kg=float(total), centre_m=(moment/total).tolist()))
+        combined.append(dict(mass_kg=float(total), centre_m=(moment/total).tolist() if total else None))
         for load in stage.get("loads", []):
             _spec(load, {"point_m", "force_N"}, set(), "load")
             point = _numbers(load["point_m"], (3,), "point_m") + offsets[i+1]
@@ -320,7 +373,9 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
         if "beam" in stage:
             if not i or "axis" in stage or stage["pads"] != {}:
                 raise ValueError("beam segment needs preceding stage, empty pads and no travel axis")
-            stiffness, beams[names[i]], distributed = _beam(stage["beam"], centres, i, offsets[i])
+            stiffness, beams[names[i]], distributed, load = _beam(
+                stage["beam"], centres, i, offsets[i])
+            F += load
             M += distributed
             # Both ends have the same nominal acceleration. A uniform
             # translation gives the consistent gravity load, including couples.
@@ -393,7 +448,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
         points[_name(name)] = p
         operators[name] = _point(centres, i, p)
 
-    def readings(u):
+    def readings(u, accel=None):
         motion = {name: J @ u for name, J in operators.items()}
         result = dict(pose_m_rad=u.reshape(n, 6).tolist(),
                       displacement_m={name: d.tolist() for name, d in motion.items()})
@@ -407,7 +462,18 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
                 raise ValueError("coincident sight probes at requested travel")
             result.update(sight_rotation_rad=(np.cross(chord, motion[b]-motion[a]) /
                                               (chord @ chord)).tolist())
+        if accel is not None:
+            sections = {stage["name"]: dict(sections=beams[stage["name"]](u, accel)["sections"])
+                        for stage in stages if stage.get("beam", {}).get("cuts_m")}
+            if sections:
+                result["beams"] = sections
         return result
+
+    if any(not s["mass_kg"] for s in stages):
+        try:
+            np.linalg.cholesky(M)
+        except np.linalg.LinAlgError:
+            raise ValueError("beam joints need distributed line and rotary inertia") from None
 
     if moving:
         return M, beam_K, F, pads, stops, points, operators
@@ -439,7 +505,8 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
                   harmonic=[_harmonic(d, M, K, C, pads, readings, names, centres, offsets, splits)
                             for d in harmonic])
     if beams:
-        result["static"]["beams"] = {name: read(u) for name, read in beams.items()}
+        accel = np.column_stack((-np.asarray(effective), np.zeros((n,3)))).ravel()
+        result["static"]["beams"] = {name: read(u, accel, True) for name, read in beams.items()}
     if stops:
         result["contact_iterations"] = iterations
     if acceleration.any():

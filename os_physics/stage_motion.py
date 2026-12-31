@@ -1232,8 +1232,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         if beam_reads:
             # Only linear observables admit separate real/imaginary reads.
             record["beams"] = {
-                name: {key: value for key,value in read(delta[:size]).items()
-                       if key in ("force_on_tip_N", "moment_on_tip_Nm", "relative_rotation_rad")}
+                name: {key: value for key,value in read(delta[:size], acceleration).items()
+                       if key in ("force_on_tip_N", "moment_on_tip_Nm", "relative_rotation_rad", "sections")}
                 for name,read in beam_reads.items()}
         if acceleration is not None:
             record["absolute_m_s2_rad_s2"] = acceleration.reshape(-1,6).tolist()
@@ -1314,7 +1314,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     def sample(j):
         q, dq = state[:size], state[size:2*size]
-        _, force, loss, _, energy, sep, rate, area, mid, control, friction, contacts, info = evaluate(t[j], travel[j], speed[j], state, report=True)
+        net, force, loss, _, energy, sep, rate, area, mid, control, friction, contacts, info = evaluate(t[j], travel[j], speed[j], state, report=True)
         offsets = np.vstack((np.zeros(3), np.cumsum(axes*travel[j,:,None], axis=0)))
         position = locations(offsets, mid)
         reactions = {name: {} for name in names}
@@ -1367,7 +1367,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                    loss_J=float(np.sum(state[2*size:heat_end])), effective_work_J=float(state[-2]),
                    guide_work_J=float(state[-1]))
         if beam_reads:
-            row["beams"] = {name: {key: value for key,value in read(q).items()
+            # evaluate returns the physical net force before the
+            # prescribed frame acceleration is subtracted.
+            accel = inverse @ net - np.tile(np.r_[gravity, np.zeros(3)], n)
+            row["beams"] = {name: {key: value for key,value in read(q, accel, True).items()
                                     if key not in ("root_m", "tip_m")}
                             for name,read in beam_reads.items()}
         if tangent is not None:
