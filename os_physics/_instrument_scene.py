@@ -2,11 +2,12 @@
 import numpy as np
 
 from .transfer import _power
+from ._instrument_film import coat
 
 
 def scene_trace(observations, index, names, bundle, path, scene, backend, tolerance_m):
     from .instrument import trace
-    if (not isinstance(scene, dict) or set(scene) != {"stops", "max_hits"}
+    if (not isinstance(scene, dict) or set(scene)-{"coatings"} != {"stops", "max_hits"}
             or type(scene["max_hits"]) is not int or scene["max_hits"] < 1
             or not isinstance(scene["stops"], list)
             or any(not isinstance(s, str) or s not in observations for s in scene["stops"])):
@@ -17,11 +18,14 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
         raise ValueError("use distinct scene faces")
     absorption = {item["observation"]: item["absorptance"] for item in path[:-1]}
     absorption[names[0]] = bundle["absorptance"]
+    coatings = scene.get("coatings", {})
+    if not isinstance(coatings, dict) or not coatings.keys() <= absorption.keys():
+        raise ValueError("coatings require named mirrors")
     rays = dict(bundle)
     del rays["absorptance"]
     ids = list(range(len(bundle["power_W"])))
     hops, missed, signals = [], [], []
-    mirrors = blocked = escaped = 0.
+    mirrors = blocked = escaped = transmitted = 0.
     for depth in range(scene["max_hits"]+1):
         # Shift only after reflection to reject self intersections at the launch point.
         options = [[] for _ in ids]
@@ -57,6 +61,10 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
             if name == detector:
                 signals.append(hit)
             elif name in absorption:
+                if name in coatings and rays["power_W"][i] > 0:
+                    coat(observations[name], index, hit, rays["directions"][i],
+                         rays["power_W"][i], coatings[name])
+                    transmitted += hit["transmitted_W"]
                 mirrors += hit["absorbed_W"]
                 if hit["reflected_W"] > 0:
                     reflected.append(hit)
@@ -85,4 +93,4 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
     return dict(index=index, time_s=time, hops=hops, incident_W=incident, missed=missed,
                 missed_W=escaped, blocked_W=blocked, mirror_absorbed_W=mirrors, detected_W=detected,
                 current_A=detected*path[-1]["responsivity_A_W"], centroid_m=centroid,
-                balance_error_W=incident-escaped-mirrors-blocked-detected)
+                transmitted_W=transmitted, balance_error_W=incident-escaped-mirrors-blocked-detected-transmitted)
