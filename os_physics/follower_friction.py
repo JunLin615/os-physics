@@ -99,11 +99,19 @@ def apply(skins, search, samples, state, dt):
         # The first pressed interval also sweeps a finite sliding distance.
         entering = "entry_shape" in s and not (old and old["active"] and old["target"]==b)
         if entering:
-            old = dict(target=b,face=s["target_face"],shape=s["entry_shape"],
-                       active=True,elastic_m=[0.,0.])
+            mode = "entry"
+            if old and old["target"]==b and law.get("reentry_rate_per_s") is not None:
+                # Decay only to entry, then sweep the pressed part of the
+                # window. Use the same span pressure for both return maps.
+                entry = dict(s,target_shape=s["entry_shape"])
+                old, _, _ = _return(entry,right,law,old,state["time_s"])
+                mode = "reentered"
+            else:
+                old = dict(target=b,face=s["target_face"],shape=s["entry_shape"],
+                           active=True,elastic_m=[0.,0.])
         memory, force, energy = _return(s, right, law, old, end)
         if entering:
-            s["transport"] = "entry"
+            s["transport"] = mode
         anchors.append([key, memory])
         s["force_N"] = (s["force_N"] + force).tolist()
         work += energy

@@ -156,7 +156,7 @@ def _step(skins, search, previous, *, friction=None, split=False, replay=None, o
         if "wear" in memory:
             located = sum(v[0] for k,v in memory["wear"])
             extra.update(located_slip_J=located,unlocated_slip_J=memory["cumulative_slip_J"]-located)
-    if projection is not None:
+    if projection is not None and friction is not None:
         extra["normal_impulse_Ns"] = sum(s.get("pressure_Pa",0.)*s["area_m2"]*dt for s in samples)
     if split and friction is None:
         extra["panels"] = panels
