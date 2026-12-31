@@ -175,3 +175,14 @@ class Pulse(unittest.TestCase):
         self.assertEqual(b["branch"], ref["branch"])
         with self.assertRaisesRegex(ValueError, "positive sparse_modes"):
             solid_pulse.solve(**job, sparse_modes=0)
+
+    def test_unloaded_face(self):
+        tag = ["a", "face"]
+        self.job["readout"] = dict(surfaces=[[tag, [[0, 1, 2]]]],
+                                   observations={"spot": dict(face=tag, datum=tag)})
+        pulse = solid_pulse.solve(**self.job)
+        self.assertIsNone(pulse["invalid_since_s"])
+        rows = pulse["inertial_observations"]["spot"]["history"]
+        for row, step in zip(rows[1:], pulse["steps"]):
+            self.assertEqual(row["displacement_m"], step["inertial_m"][:3])
+            self.assertIsNone(step["invalid_since_s"])
