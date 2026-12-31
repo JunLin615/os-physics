@@ -6,6 +6,7 @@ from .project import loads, run
 
 _ANALYSES = {
     "beam_face": "beam_face",
+    "remesh": "remesh",
     "beam_series": "beam_series",
     "mount_variants": "variants",
     "base_pulse": "base_history", "nodal_history": "base_history", "base_sweep": "base_sweep",

@@ -5282,3 +5282,31 @@ x 平移约 1.8611 µm。
 与可选温度 temperature_K 均按局部顶点排列。rms_m 为矢量残差的面积均方根。
 若基准残差大，基准本身形变显著。位姿只针对所选面组，改网格后请核对面积与
 形心。力学求解仍限小位移。
+
+### Keep a bench probe fixed across rebuilds / 重剖分后固定实验台测点
+
+```sh
+os-physics --run-example analysis/remesh --fields within,observations
+os-physics --example analysis/remesh > audit.json
+os-physics --analysis remesh audit.json --fields patches,solved
+```
+
+Use two static linear import_solid inputs in the same frame. The audit
+compares the union of fixed_axes, pressure_Pa, traction_Pa and observation
+patches, including their names, loading and axis sets and bidirectional
+planar coverage. A missing or noncomparable patch fails the audit. A probe
+uses the first triangle with a reconstructed point within tolerance_m
+and returns local node indices, source tags and interpolation weights.
+With solve_fields=true both solves run only on success. Check solved before
+reading the two full fields and rebuilt minus reference probe displacements.
+This checks surface registration only. Check gravity, bulk material and
+interior geometry separately. No extra supports, dynamic cases or curved
+elements. A shared edge gives the same continuous P1 displacement.
+
+两份静态一次 import_solid 输入须共用坐标系。检查两侧固定轴、压力、
+牵引和观测面组并集，核对名称、设置和双向平面覆盖，缺面或不可比
+均不通过。测点按重构距离容差选首个合格三角形，保留节点索引、
+原标签及插值权。合成例把一条边平分，权重从 0.3、0.2、0.5 变为
+0.1、0.4、0.5，两次竖向位移均约 −5.95 nm。开启 solve_fields 且核对
+通过后才求解。查看 solved 后再读全场与新减旧位移。另核重力、材料
+和内部几何，暂不含额外支承、动力工况与曲面单元。
