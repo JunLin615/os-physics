@@ -5,7 +5,7 @@ from . import gmsh, solve as model
 
 
 def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None,
-          beams=None, vibration=None, retrace=None):
+          beams=None, vibration=None, retrace=None, gravity_m_s2=None, baths=(), relaxation=None):
     """Build a replayable staged contact case from named boundary groups."""
     if not isinstance(bodies, dict) or len(bodies) < 2 or not materials or not pairs:
         raise ValueError("provide bodies, named materials and contact pairs")
@@ -52,8 +52,12 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
         pair(**spec)
     structure = dict(frame=frame, nodes_m=nodes, tetrahedra=cells, material_ids=labels,
                      materials=list(materials.values()), fixed=sorted(set(fixed)))
+    if gravity_m_s2 is not None:
+        structure["gravity_m_s2"] = _vector(gravity_m_s2)
     case = dict(kind="surface_contact", structure=structure, patches=patches, steps=[{}],
                 metadata=dict(material_names=list(materials), bodies=reports))
+    if relaxation is not None:
+        case["relaxation"] = relaxation
     if thermal is not None:
         k = thermal["conductivity_W_mK"]
         static = {"conductivity_W_mK", "reference_K"}
@@ -81,6 +85,16 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
                 values.extend(start)
             case["thermal"].update(times_s=thermal["times_s"], initial_K=values,
                                    capacity_J_m3K=[cap[name] for name in materials])
+    if baths:
+        if thermal is None:
+            raise ValueError("baths require thermal inputs")
+        case["thermal"]["baths"] = []
+        for bath in baths:
+            if set(bath) != {"face", "temperature_K", "conductance_W_m2K"}:
+                raise ValueError("give bath face, temperature_K and conductance_W_m2K")
+            case["thermal"]["baths"].append(dict(
+                faces=surfaces[tuple(bath["face"])], temperature_K=bath["temperature_K"],
+                conductance_W_m2K=bath["conductance_W_m2K"]))
     if springs:
         case["foundations"] = springs
     if ties:
