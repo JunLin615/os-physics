@@ -97,10 +97,13 @@ def mask_triangles(masks, receiver, poses):
 
 def _two_screens(packet, source, probe, powers, station, masks, name, poses):
     """Use one thermal load vector for both incident apertures."""
-    if station.get("thermal_rounds") or "blockers_m" in station or set(masks)-{"front","back"}:
-        raise ValueError("directional_masks needs front/back masks on an unrefined common mesh")
+    if "blockers_m" in station or set(masks)-{"front","back"}:
+        raise ValueError("directional_masks needs front/back masks without station blockers_m")
     sides = [dict(station, blockers_m=mask_triangles(masks.get(k,[]),name,poses))
              for k in ("front","back")]
+    if station.get("thermal_rounds"):
+        for i, side in enumerate(sides):
+            side["_opposite"] = sides[1-i]["blockers_m"]
     # The first pass assembles the front flux. The back solve sees both.
     # Re-evaluate the front phase on that same combined load.
     loads = {}
@@ -289,7 +292,10 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
                     (clear*(1-a)-outgoing).sum()),
                 forward=_plane(plus,grid,wavelength),reverse=_plane(minus,grid,wavelength)))
             if directional:
-                results[i].update(back_coverage=rear_area.tolist(),
+                results[i].update(front_absorbed_W=audit["absorbed_W"],
+                    back_absorbed_W=rear["audit"]["absorbed_W"],
+                    back_mapping_error_W=rear["audit"]["thermal_mapping_error_W"],
+                    back_coverage=rear_area.tolist(),
                     back_phase_rad=rear["screen"]["phase_rad"],
                     directional_triangles_m=screens[i]["triangles_m"],
                     front_blocked_W=float((front_W*(1-coverage)).sum()),
