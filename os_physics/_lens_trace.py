@@ -117,7 +117,10 @@ def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
 def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1., path_optic=None,
              gradient=False, quadratic=False, reflections=False, dispersion=None, return_plane_z_m=None,
              return_orders=1, transmission_plane_z_m=None, external_mirror=False,
-             mirror_bounces=1, mirror_radius_m=None, max_visits=4096):
+             mirror_bounces=1, mirror_radius_m=None, max_visits=4096, mirror_absorptance=0.):
+    if (type(mirror_absorptance) not in (int, float) or not 0 <= mirror_absorptance <= 1
+            or (not external_mirror and mirror_absorptance)):
+        raise ValueError("mirror_absorptance requires external_mirror and a fraction in [0,1]")
     if (type(mirror_bounces) is not int or mirror_bounces < 1
             or type(max_visits) is not int or max_visits < 1
             or (mirror_radius_m is not None and (type(mirror_radius_m) not in (float, int)
@@ -380,6 +383,8 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                             continue
                         if mirror_radius_m is not None and np.linalg.norm(beam["point_m"][:2]) > mirror_radius_m:
                             beam["mirror_action"] = "escaped"
+                        elif mirror_absorptance == 1:
+                            beam["mirror_action"] = "absorbed"
                         elif len(prefix) >= mirror_bounces:
                             beam["mirror_action"] = "truncated"
                         else:
@@ -398,7 +403,7 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                     reflected = np.array([beam["direction"] for _, beam in generation]) @ flip
                     backward = trace(nodes, displaced, (points, reflected))
                     for (orders, beam), direction, back in zip(generation, reflected, backward):
-                        mirror = -flip @ (np.asarray(beam["real"])+1j*np.asarray(beam["imag"]))
+                        mirror = -np.sqrt(1-mirror_absorptance)*flip @ (np.asarray(beam["real"])+1j*np.asarray(beam["imag"]))
                         visit = dict(transmission_index=orders[0], orders=orders, direction=direction.tolist(),
                                      point_m=beam["point_m"], optical_path_m=beam["optical_path_m"],
                                      status=back["status"], hits=back["hits"], **_response(mirror, launch))
@@ -422,6 +427,7 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 reference=trace(x), displaced=trace(x+d, True))
     if external_mirror:
         report.update(external_mirror=True, mirror_bounces=mirror_bounces,
+                      mirror_absorptance=mirror_absorptance,
                       mirror_radius_m=mirror_radius_m, max_visits=max_visits)
     if path_optic is not None:
         report["wavelength_m"] = path_optic["wavelength_m"]
@@ -444,5 +450,6 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 gradient=gradient, quadratic=quadratic, reflections=reflections,
                 return_plane_z_m=return_plane_z_m, return_orders=return_orders,
                 transmission_plane_z_m=transmission_plane_z_m, external_mirror=external_mirror,
-                mirror_bounces=mirror_bounces, mirror_radius_m=mirror_radius_m, max_visits=max_visits))
+                mirror_bounces=mirror_bounces, mirror_radius_m=mirror_radius_m, max_visits=max_visits,
+                mirror_absorptance=mirror_absorptance))
     return report
