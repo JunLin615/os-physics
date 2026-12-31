@@ -10,7 +10,80 @@ from . import project
 from .mount_posterior import _summary
 
 
-def _paths(paths, factors, selected, signatures, weights, shifts, gain, A, noise, rows):
+def _intervals(times, delta, limit):
+    """Clip every linear segment against the closed two-axis tolerance disk."""
+    n = len(delta)
+    outside = np.zeros(n)
+    tail = np.zeros(n)
+    longest = np.zeros(n)
+    for j,dt in enumerate(np.diff(times)):
+        a,b = delta[:,j],delta[:,j+1]
+        good_a = np.linalg.norm(a,axis=1)<=limit
+        good_b = np.linalg.norm(b,axis=1)<=limit
+        direction = b-a
+        length = np.linalg.norm(direction,axis=1)
+        unit = direction/np.where(length,length,1)[:,None]
+        centre = -np.sum(unit*a,axis=1)
+        distance = abs(unit[:,0]*a[:,1]-unit[:,1]*a[:,0])
+        radius = np.sqrt(np.maximum(0,(limit-distance)*(limit+distance)))
+        lo = np.where(good_a,0,np.maximum(0,centre-radius))
+        hi = np.where(good_b,length,np.minimum(length,centre+radius))
+        fraction = np.clip((hi-lo)/np.where(length,length,1),0,1)
+        fraction = np.where(good_a&good_b,1,fraction)
+        inside = dt*fraction
+        outside += dt*(1-fraction)
+        run = np.where(good_a,tail,0)+inside
+        longest = np.maximum(longest,run)
+        tail = np.where(good_b,run,0)
+    return np.stack((outside,longest,tail),axis=1)
+
+
+def _continuous(request, factors, ids, weights, z, shifts, limit, dwell):
+    def evaluate(cases):
+        if set(cases)!=set(ids):
+            raise ValueError("give one trajectory per scenario id")
+        metrics = np.zeros((len(z),6))
+        span = None
+        for name,w,shift in zip(ids,weights,shifts):
+            data = cases[name]
+            times = np.asarray(data["times_s"],float)
+            values = np.asarray(data["delta_rad"],float)
+            if (times.ndim!=1 or len(times)<2 or not np.isfinite(times).all()
+                    or np.any(np.diff(times)<=0) or values.shape!=(len(times),2)
+                    or not np.isfinite(values).all()):
+                raise ValueError("require increasing times and complete two-axis knot values")
+            if span is None:
+                span = [times[0],times[-1]]
+            if span!=[times[0],times[-1]]:
+                raise ValueError("match trajectory spans")
+            delta = np.broadcast_to(values,(len(z),*values.shape)).copy()
+            for key,v in data["factors_rad"].items():
+                if not key.strip() or np.shape(v)!=values.shape or not np.isfinite(v).all():
+                    raise ValueError("give two coefficients at each trajectory knot")
+                k = factors.index(key)
+                delta += (z[:,k]+shift[k])[:,None,None]*np.asarray(v)
+            durations = _intervals(times,delta,limit)
+            metrics[:,:3] += w*durations
+            metrics[:,3:] += w*np.column_stack((durations[:,0]>0,durations[:,1:]>=dwell))
+        return span,metrics
+
+    def summary(data):
+        names = ("outside_s","longest_pass_s","passing_suffix_s","any_failure",
+                 "held_anywhere","held_through_end")
+        return {name:dict(mean=float(v.mean()),mc_se=float(v.std(ddof=1)/np.sqrt(len(z))))
+                for name,v in zip(names,data.T)}
+
+    span,nominal = evaluate(request["scenarios"])
+    out = dict(span_s=span,estimates=summary(nominal))
+    if "comparison" in request:
+        other,paired = evaluate(request["comparison"])
+        if other!=span:
+            raise ValueError("match comparison span")
+        out["comparison_minus_nominal"] = summary(paired-nominal)
+    return out
+
+
+def _paths(paths, ids, factors, selected, signatures, weights, shifts, gain, A, noise, rows):
     """One conditional latent vector per replica shared across every archive."""
     n, seed = paths["count"], paths["seed"]
     if type(n)!=int or n<2 or type(seed)!=int or seed<0:
@@ -81,6 +154,9 @@ def _paths(paths, factors, selected, signatures, weights, shifts, gain, A, noise
         results[name] = dict(windows_s=windows.tolist(),limit_rad=limit,dwell_s=dwell,
                              risk=estimate(risk),window_risk=estimate(marginal),
                              settled_by_open_s=estimate(cdf))
+        if "continuous" in path:
+            results[name]["continuous"] = _continuous(path["continuous"],factors,ids,
+                weights,z,shifts,limit,dwell)
     if not results:
         raise ValueError("select at least one path")
     for w,events in zip(weights,union):
@@ -102,6 +178,9 @@ def predict(*, experiments, scenarios, observations, targets, noise_rad2, source
     factors = sorted({k for r in rows for k in r.get("factors_rad",{})})
     if paths is not None:
         factors = sorted(set(factors).union(*(p["factors_rad"] for p in paths["series"])))
+        extra = {k for p in paths["series"] for group in p.get("continuous",{}).values()
+                 for trajectory in group.values() for k in trajectory["factors_rad"]}
+        factors = sorted(set(factors)|extra)
     B = np.zeros((2*len(rows),len(factors)))
     for j,r in enumerate(rows):
         if r["experiment"] not in experiments or type(r["window"])!=int or r["window"]<0:
@@ -174,7 +253,7 @@ def predict(*, experiments, scenarios, observations, targets, noise_rad2, source
                 archive_only={k:_summary(draws,weights,list(draws[0]["designs"]))
                               for k,draws in selected.items()})
     if paths is not None:
-        result["paths"] = _paths(paths,factors,selected,signatures,weights,shifts,gain,A,N,rows)
+        result["paths"] = _paths(paths,ids,factors,selected,signatures,weights,shifts,gain,A,N,rows)
     return result
 
 
