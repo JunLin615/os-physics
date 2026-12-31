@@ -240,7 +240,7 @@ including capacities and starting temperatures for both bodies. Add links
 within and between them, or baths, as appropriate. Each interval can scale
 all launch powers together (default 1) and add a separate extra_power_W
 vector over both bodies. A lens_spot result supplies lens and launches.
-Only mirror absorption feeds back optically. Any lens heat from outside
+By default only mirror absorption feeds back optically. Any lens heat from outside
 this model must be accounted for independently.
 
 Each backward Euler trial repeats the entire interval from the accepted
@@ -257,7 +257,7 @@ without mechanical coupling between bodies or a calibrated mount model.
 镜片不另给 thermal 或 delta_K。两体统一给定初温、热容等恒定网络参数，
 按需要设置体内和体间导热及热浴。每段可共同缩放各入射功率（默认 1），
 另用 extra_power_W 给出两体全部节点的附加功率。可用 lens_spot 生成
-lens 与 launches。仅镜面吸收参与光热反馈，模型外镜片热源须独立计量。
+lens 与 launches。默认仅镜面吸收参与光热反馈，模型外镜片热源须独立计量。
 
 隐式欧拉每轮都从上个接受温场重算整段，按两体准静态变形重追光路。
 逐段核对施加的 applied_J、重追的 absorbed_J、附加的 background_J
@@ -265,6 +265,38 @@ lens 与 launches。仅镜面吸收参与光热反馈，模型外镜片热源须
 镜片中心升至 303.051 K，关光后继续升至 305.085 K，前面残余 RMS 从
 0.175 增至 0.291 nm。快速变化或步间越界需加密时间检查。集总热网采用
 指定热导，未联立两体力学或标定实际支架。
+
+### Bulk absorption / 镜片体吸收
+
+Set `case["refraction"]["absorption_per_m"] = 100.` before the joint
+transient above. This synthetic power attenuation coefficient in m⁻¹
+gives 0.530447 J in the lens and 0.208254 J in the mirror during the
+pulse. Read lens_absorbed_J and mirror_absorbed_J separately. Their
+sum is absorbed_J. In each lens_cavity budget, absorbed_W remains the
+mirror contribution and lens_absorbed_W sums lens_power_W in vertex
+order. Both reduce residual_W. Do not add either to extra_power_W.
+
+在联合瞬态示例之前设 `case["refraction"]["absorption_per_m"] = 100.`。
+该合成功率衰减系数以 m⁻¹ 计，脉冲期间镜片、镜体分别吸收 0.530447、
+0.208254 J。分项 lens_absorbed_J 与 mirror_absorbed_J 之和为 absorbed_J。
+逐条 lens_cavity 收支中 absorbed_W 仍为镜体吸热，lens_absorbed_W
+为按顶点排列的 lens_power_W 之和，余差扣除两项。勿再计入 extra_power_W。
+
+Each complete internal pass, including ghosts and reentry, attenuates
+field amplitude by exp(−αL/2). Integrate exponential power loss against
+linear tetrahedral shape functions along the displaced ray, then retrace
+after updating both temperatures and shapes. Use straight P1 path_optic,
+external_mirror, one wavelength and incoherent paths. Blocked partial
+passes and omitted orders stay unresolved in the residual. This scalar
+loss model leaves interface Fresnel coefficients unchanged. The mirror
+accepts solid.material_ids per cell. Supply thermal capacities and links
+independently, including bridges across the two bodies.
+
+每个完整内程（含内反射与再入射）按 exp(−αL/2) 衰减场振幅，沿变形后
+光线对指数功率损耗乘线性四面体形函数积分，更新两体温度与形变后重追。
+需直线 P1 path_optic、external_mirror、单波长与非相干路径。中途受阻的
+不完整程和省略阶留在余差中。标量衰减不改变界面菲涅耳系数。镜体按
+solid.material_ids 逐单元指定材料，热容、导热及两体热桥须另给。
 
 ## Counterpropagating fields / 正反向复场
 

@@ -296,6 +296,49 @@ class JointTransient(unittest.TestCase):
         lens["delta_K"] = (np.asarray(hot["thermal"]["temperature_K"][4:])-300).tolist()
         self.assertEqual(solve(lens)["refraction"], hot["refraction"])
 
+    def test_bulk_loss_centroid_and_reverse_pass(self):
+        from os_physics.lens_clamp import geometry
+
+        lens = self.case
+        length = lens["thickness_m"]
+        lens["refraction"].update(index=1., absorption_per_m=float(np.log(2)/length))
+        ref = solve(lens)["refraction"]
+        launch, = self.options["launches"]
+        row = instrument.lens_cavity(ref, **launch)
+        # Half passes through each way. Mirror absorbs 36% of the first half.
+        self.assertAlmostEqual(row["absorbed_W"], .18)
+        self.assertAlmostEqual(row["upstream"]["power_W"], .16)
+        self.assertAlmostEqual(row["lens_absorbed_W"], .66)
+        self.assertAlmostEqual(row["residual_W"], 0.)
+        x, *_ = geometry("cell", lens["radius_m"], length, lens["shape"],
+                         [0.,0.], lens["clear_radius_m"], 1)
+        z = length*(1/np.log(2)-1)
+        np.testing.assert_allclose(np.array(row["lens_power_W"]) @ x,
+                                   [.002*.66,.001*.66,.5*z+.16*(length-z)], atol=1e-14)
+        with self.assertRaisesRegex(ValueError, "incoherent"):
+            instrument.lens_cavity(ref, coherent=True, **launch)
+
+    def test_multimaterial_mirror_with_lens_heating(self):
+        mirror = self.options["mirror"]
+        mirror["nodes_m"].append([.01,.01,.02])
+        mirror["tetrahedra"].append([1,2,3,4])
+        mirror["materials"].append(dict(E_Pa=90e9, nu=.2, alpha_per_K=1e-5))
+        mirror["material_ids"].append(1)
+        net = self.options["network"]
+        net.update(links=[[0,5,.01],[1,4,.02]], initial_K=[300.]*(self.n+1),
+                   capacity_J_K=[.02]*(self.n+1))
+        self.case["refraction"]["absorption_per_m"] = 100.
+        row, = instrument.mirror_transient(self.case, times_s=[0.,1.], **self.options)["steps"]
+        self.assertGreater(row["lens_absorbed_J"], .5)
+        self.assertGreater(row["mirror_absorbed_J"], .2)
+        self.assertGreater(row["thermal"]["temperature_K"][4], 300.)
+        self.assertAlmostEqual(row["thermal"]["intervals"][0]["stored_J"],
+                               row["mirror_absorbed_J"]+row["lens_absorbed_J"], places=9)
+        # Finite internal orders leave the residual in the glass.
+        budget, = row["budgets"]
+        self.assertTrue(0 < budget["residual_W"] < 2e-8)
+        np.testing.assert_allclose(row["retraced_W"][5:], budget["lens_power_W"])
+
     def test_background_and_input_errors(self):
         load = [0.]*(self.n-1)+[.01]
         row, = instrument.mirror_transient(self.case, times_s=[0.,2.], launch_scale=[0.],

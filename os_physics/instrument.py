@@ -786,10 +786,16 @@ def lens_cavity(refraction, ray, *, jones_xyz, power_W, coherent=False):
     data = refraction["displaced"][ray]
     if "reentries" not in data:
         raise ValueError("enable external_mirror")
+    if coherent and refraction.get("absorption_per_m"):
+        raise ValueError("distributed absorption requires incoherent paths")
+    lens_heat = np.zeros(refraction.get("lens_nodes", 0))
     ports = dict(upstream=[], incident=[], reflected=[], escaped=[], truncated=[])
     for visit in [data]+data["reentries"]:
         if visit["status"] in ("edge_front", "edge_back", "unresolved"):
             raise ValueError("unresolved cavity trace")
+        for loss in visit.get("losses", []):
+            amplitude = (np.asarray(loss["real"])+1j*np.asarray(loss["imag"])) @ field
+            lens_heat[loss["nodes"]] += np.vdot(amplitude, amplitude).real*np.asarray(loss["absorbed_fraction"])
         first = visit is data
         if not first:
             ports["reflected"].append(visit)
@@ -830,7 +836,9 @@ def lens_cavity(refraction, ray, *, jones_xyz, power_W, coherent=False):
     for hit in result["incident"]["rays"]:
         hit["absorbed_W"] = hit["power_W"]*result["mirror_absorptance"]
     result["absorbed_W"] = result["incident"]["power_W"]*result["mirror_absorptance"]
-    result["residual_W"] = power_W-result["absorbed_W"]-sum(
+    if len(lens_heat):
+        result.update(lens_power_W=lens_heat.tolist(), lens_absorbed_W=float(lens_heat.sum()))
+    result["residual_W"] = power_W-result["absorbed_W"]-float(lens_heat.sum())-sum(
         result[p]["power_W"] for p in ("upstream", "escaped", "truncated"))
     return result
 
@@ -1065,6 +1073,8 @@ def mirror_transient(lens, *, mirror, triangles, network, reference_K, launches,
         previous = row["thermal"]["temperature_K"]
         row.update(time_s=float(times[i+1]), applied_J=float(duration*sum(row["power_W"])),
                    absorbed_J=float(duration*sum(row["retraced_W"])),
+                   mirror_absorbed_J=float(duration*sum(row["retraced_W"][:offset])),
+                   lens_absorbed_J=float(duration*sum(row["retraced_W"][offset:])),
                    background_J=0. if extra_power_W is None else float(duration*loads[i].sum()))
         steps.append(row)
     return dict(times_s=times.tolist(), lens_offset=offset, frame=lens["frame"],
@@ -1089,6 +1099,8 @@ def _mirror_step(lens, mirror, triangles, network, reference_K, launches,
     if {"grid", "power_W"} & network.keys():
         raise ValueError("give steady nodal network inputs without power_W")
     optics = lens["refraction"]
+    if size is None and optics.get("absorption_per_m"):
+        raise ValueError("use mirror_transient for distributed lens absorption")
     if {"dispersion", "mirror_surface"} & optics.keys():
         raise ValueError("feedback sets mirror_surface and requires one wavelength")
     x = np.asarray(mirror["nodes_m"], float)
@@ -1115,6 +1127,8 @@ def _mirror_step(lens, mirror, triangles, network, reference_K, launches,
         budgets = [lens_cavity(ref, **launch) for launch in launches]
         target = np.zeros_like(power)
         for budget in budgets:
+            if "lens_power_W" in budget:
+                target[len(x):] += budget["lens_power_W"]
             for ray in budget["incident"]["rays"]:
                 hit = ray["mirror_hit"]
                 target[face[hit["triangle"]]] += ray["absorbed_W"]*np.asarray(hit["weights"])
