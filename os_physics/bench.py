@@ -3,7 +3,8 @@ from copy import deepcopy
 
 import numpy as np
 
-from . import examples, import_contact, ray_monitor
+from . import examples, import_contact, ray_monitor, solve as model, surface_contact
+from ._tag_pose import observe
 
 
 def example(post=True, conductance_W_m2K=250):
@@ -83,9 +84,26 @@ def _cycles(samples, history, targets, width, switch, cycles,
     return dict(rows=rows, unconfirmed_cycles=missed, unconfirmed_fraction=len(missed)/cycles)
 
 
+def _extend(case, result, extension_s):
+    """Continue a compiled fixed-pair bench at constant last-stage loading."""
+    steps = case["steps"]
+    times = case["thermal"]["times_s"]
+    ledger = case["metadata"].get("volume_loads", {})
+    start = len(steps)
+    if str(start-1) in ledger:
+        ledger[str(start)] = deepcopy(ledger[str(start-1)])
+    steps.append(deepcopy(steps[-1]))
+    times.append(times[-1]+extension_s)
+    args = {k: v for k, v in case.items() if k not in ("kind", "metadata")}
+    increment = surface_contact._advance(**args, start=start, restart=result["history"][-1])
+    result["times_s"] = increment["times_s"]
+    result["history"].extend(increment["history"])
+    return increment
+
+
 def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
           extension_s, max_extensions, missing_s=(), trigger=None, cycles=1):
-    """Hold the final stage through bounded cooling extensions. Replay friction from seating."""
+    """Hold the final stage through bounded cooling extensions. Retain accepted friction states."""
     if (any(type(x) not in (int, float) or not 0 <= x < np.inf
             for x in [switch_s, limit_K, limit_rad, dwell_s, extension_s, *missing_s])
             or not extension_s or type(max_extensions) is not int or max_extensions < 0):
@@ -100,8 +118,8 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
         raise ValueError("use staged heating and cooling separated by a sampled switch_s")
     i = clock.index(switch_s)-1
 
-    def measure(result, static=False):
-        a, b = [deepcopy(result["observations"][name]) for name in (near, far)]
+    def measure(faces, static=False):
+        a, b = [deepcopy(faces[name]) for name in (near, far)]
         if static:
             for face in (a, b):
                 face["history"][0]["time_s"] = 0.
@@ -112,7 +130,7 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
     for name, stage in (("warm", stages[i]), ("cool", stages[-1])):
         field = import_contact.solve(**dict(case, thermal=steady, stages=[stage]))
         step = field["result"]["history"][0]
-        targets[name] = dict(reading_rad=measure(field, True)[0]["reading_rad"],
+        targets[name] = dict(reading_rad=measure(field["observations"], True)[0]["reading_rad"],
                              **{k: step[k] for k in ("input_W", "balance_W", "residual_W",
                                                      "temperature_K", "mismatch_K")})
     # Seat once. Repeat every subsequent interval, including changes in preload.
@@ -124,11 +142,16 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
         clock.extend(base+dt for dt in offsets)
         stages.extend(deepcopy(template))
     start = (cycles-1)*width
+    observations = case.pop("observations")
+    compiled, surfaces, restraints, _ = import_contact._assemble(**case)
+    clock = compiled["thermal"]["times_s"]
+    xyz = np.asarray(compiled["structure"]["nodes_m"])
+    result = model(compiled)
+    history = result["history"]
+    fitted = observe(xyz, surfaces, result, observations)
+    samples = measure(fitted)
     attempts = []
     for count in range(max_extensions+1):
-        field = import_contact.solve(**case)
-        samples = measure(field)
-        history = field["result"]["history"]
         phases = {name: _phase(samples[s], history[s], targets[name], limit_rad,
                                limit_K, dwell_s, missing_s)
                   for name, s in (("warm", slice(start, start+i+1)), ("cool", slice(start+i, None)))}
@@ -137,26 +160,35 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
                              last=cool["samples"][-1]))
         if cool["status"] != "unresolved" or count == max_extensions:
             break
-        stages.append(deepcopy(stages[-1]))
-        clock.append(clock[-1]+extension_s)
+        increment = _extend(compiled, result, extension_s)
+        current = observe(xyz, surfaces, increment, observations)
+        for name, face in current.items():
+            row = face["history"][0]
+            row["index"] = len(history)-1
+            fitted[name]["history"].append(row)
+        if any(detector.get(k) is not None for k in ("criteria", "exposures", "opaque")):
+            samples = measure(fitted)
+        else:
+            samples.extend(measure(current))
     extra = {}
     if cycles > 1:
         extra["repetition"] = _cycles(samples, history, targets, width, i, cycles,
                                       limit_rad, limit_K, dwell_s, missing_s)
+    vibration = None
     if trigger is not None:
         if "stage" in trigger or "transient" not in trigger:
             raise ValueError("provide a transient trigger without stage")
         extra["trigger"] = dict(status="withheld")
         if cool["status"] == "settled":
-            stage = len(history)-1
-            case["vibration"] = dict(trigger, stage=stage)
-            # Replay the accepted schedule so load and face bindings are identical.
-            field = import_contact.solve(**case)
-            pulse = field["vibration"]
-            extra["trigger"] = dict(status="fired", time_s=clock[-1],
-                                    detector=ray_monitor.solve(
-                                        near=pulse["observations"][near],
-                                        far=pulse["observations"][far], **detector))
+            vibration = dict(trigger, stage=len(history)-1)
+    field = import_contact._report(compiled, result, surfaces, restraints,
+                                   observations, vibration, fitted=fitted)
+    if vibration is not None:
+        pulse = field["vibration"]
+        extra["trigger"] = dict(status="fired", time_s=clock[-1],
+                                detector=ray_monitor.solve(
+                                    near=pulse["observations"][near],
+                                    far=pulse["observations"][far], **detector))
     return dict(**extra, targets=targets, phases=phases, attempts=attempts, extensions=count,
                 end_s=clock[-1], mount=field, samples=samples)
 
