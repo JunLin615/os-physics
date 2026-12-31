@@ -12,7 +12,10 @@ def build(*, stage, name, mount, loads=None):
     """Return a solid_pulse input with two acceleration holds per stage interval."""
     if {"pivot_m","segments","restart"} & mount.keys():
         raise ValueError("stage provides the pivot and segments of a fresh mount")
-    result = solve(stage)
+    return _drive(stage, name, mount, loads, solve(stage))
+
+
+def _drive(stage, name, mount, loads, result):
     if mount["structure"]["frame"] != result["frame"]:
         raise ValueError("register stage and mount in one frame")
     i = result["order"].index(name)
@@ -32,8 +35,12 @@ def build(*, stage, name, mount, loads=None):
         return q,v
 
     x,v = pose(rows[0])
-    if np.any(v):
-        raise ValueError("start the base at rest")
+    if "restart" not in mount:
+        initial = dict(mount.get("initial") or {})
+        if "base_velocity_m_rad_s" in initial:
+            raise ValueError("stage supplies the initial base velocity")
+        if np.any(v):
+            mount = dict(mount, initial=dict(initial, base_velocity_m_rad_s=v.tolist()))
     segments = []
     for left,right,load in zip(rows,rows[1:],loads):
         y,w = pose(right)

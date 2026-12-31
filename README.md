@@ -3447,3 +3447,32 @@ Only accepted thermal steps contribute absorbed_J.
 预算按内层散射轮计，否则按外腔往返计。每页重建算子，保存双向复场、
 外腔入射或已收敛功率账。断点大小随场和切片数增长，不在单次 FFT
 中暂停。热步未接受时不计吸收能量，续算时勿切换预算单位。
+
+### Return support impulses to a moving carriage / 台体与实体双向反馈
+
+Use the same fresh stage_base job with `python -m os_physics.stage_reaction job.json`
+or `stage_reaction.coupled(**job)`. Start the clock at zero. Exclude the solid
+from the stage mass and payloads. Apply external solid loads (including its
+own weight if needed) explicitly through loads_N. All restraints, stops and
+foundations ride on that carriage. The initial seated stage excludes the
+new reaction. Use motion.initial for an independently prepared equilibrium.
+Initial velocity includes nominal travel and the stage twist. Displacements
+are changes from that starting pose.
+
+Each interval solves for one held centre force and moment after seating
+(motion.wrench_N_Nm, xyz then xyz, one row per stage). Two acceleration
+holds reproduce the endpoint kinematics. The opposite impulse follows from
+applied loads minus consistent-mass inertial momentum change, including
+restraint switches. Moments use reference arms in the small-angle frame.
+Inspect intervals[].residual_N_Nm and refine the original time grid.
+Impulse matching does not guarantee energy matching or resolve impulsive
+collisions. The inner solver's max_calls option limits function evaluations
+apart from Jacobian construction and the final check.
+
+台体采样、控制器采样与延迟送达分段，发现台体或导轨事件后用原三次
+行程缩短区间重解。event_s 内的端点事件不再拆步。未检出事件、实体
+内部接触根和瞬时冲击时间不保证对齐。每原区间一份恒载，可在边界
+改约束。输出 pulse 为连续实体历程，intervals 含每段台体状态与反力。
+本入口不接外部重启、内嵌读出和单向变分。合成核对见
+tests/test_stage_reaction.py，1 kg 台体带 1 kg 实体，初速 0.1 mm/s，
+与双倍质量的解析阻尼振子比较。单向 stage_base 也可带初速。
