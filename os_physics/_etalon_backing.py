@@ -57,6 +57,17 @@ def trace(optics, structure, triangles, thermal_nodes, translation_m, membrane=N
         result = solid.solve(**model,delta_K=delta[ids].tolist())
         if membrane is not None:
             result["membrane"] = ledger
+            if membrane.get("elastic") is not None:
+                from ._film_trace import film_fields
+                fields = film_fields(x,faces,mapping,result,delta[ids],**membrane)
+                face,centre,low,high = zip(*fields)
+                ledger.update(face_yx=np.reshape(face,(ny,nx)).tolist(),
+                              centre_strain_xy=np.reshape(centre,(ny,nx,3)).tolist(),
+                              low_stress_Pa=np.reshape(low,(ny,nx,3)).tolist(),
+                              high_stress_Pa=np.reshape(high,(ny,nx,3)).tolist())
+            if membrane.get("slope_penalty") is not None:
+                from ._film_trace import seam_report
+                ledger["seams"] = seam_report(x,faces,result)
         from ._film_trace import readings
         result["strain_xy"] = np.reshape(list(readings(x,mapping,result)),(ny,nx,3)).tolist()
         u = np.asarray(result["displacement_m"])[:,2]
@@ -76,7 +87,7 @@ def trace(optics, structure, triangles, thermal_nodes, translation_m, membrane=N
                          mapped=nx*ny,unmapped_yx=[],rear_z_m=z)
 
 
-def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(0.,0.,0.),elastic=None,offset_m=None):
+def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(0.,0.,0.),elastic=None,offset_m=None,slope_penalty=None):
     """Negative virtual work of a prescribed thin film on a planar P1/P2 trace."""
     thickness = np.broadcast_to(np.asarray(thickness_m,float),(len(faces),))
     stress,slope = (np.broadcast_to(np.asarray(a,float),(len(faces),3)) for a in
@@ -109,6 +120,11 @@ def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(
             loads[face,2] += bend[:3]
             for edge,value in zip(combinations(face,2),bend[3:]):
                 mid[tuple(sorted(edge))][2] += value
+    if slope_penalty is not None:
+        if offset_m is None or elastic is None:
+            raise ValueError("slope penalty needs elastic film and signed offset")
+        from ._film_trace import seam_loads
+        seam_loads(x,faces,mid,loads,thickness,offset_m,stress,slope,temperature)
     total = loads.sum(axis=0)
     moment = np.cross(x,loads).sum(axis=0)
     for (a,b),value in mid.items():
@@ -124,6 +140,8 @@ def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(
         if "surface_membrane" in structure or set(elastic)!={"E_Pa","nu","source"}:
             raise ValueError("give one elastic film with E_Pa, nu and source")
         model["surface_membrane"] = dict(triangles=faces.tolist(),thickness_m=thickness_m,offset_m=offset_m,**elastic)
+        if slope_penalty is not None:
+            model["surface_membrane"]["slope_penalty"] = slope_penalty
     return model,dict(force_N=total.tolist(),moment_Nm=moment.tolist(),
                       loads_N=loads.tolist(),midpoint_loads_N=extra)
 

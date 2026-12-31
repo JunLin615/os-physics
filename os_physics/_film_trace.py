@@ -38,7 +38,7 @@ def readings(x,mapping,result):
         yield B @ u[ids]
 
 
-def stiffness(x,cells,edges,size,*,triangles,thickness_m,E_Pa,nu,source,offset_m=None):
+def stiffness(x,cells,edges,size,*,triangles,thickness_m,E_Pa,nu,source,offset_m=None,slope_penalty=None):
     faces = np.asarray(triangles)
     exterior = Counter(tuple(sorted(f)) for c in cells for f in combinations(c,3))
     if (not isinstance(source,str) or not source.strip() or faces.ndim!=2 or
@@ -72,4 +72,116 @@ def stiffness(x,cells,edges,size,*,triangles,thickness_m,E_Pa,nu,source,offset_m
             block += area*t/3*(B.T @ D @ B)
         indices.append(ids)
         blocks.append(block)
-    return _sparse.matrix(indices,blocks,size)
+    K = _sparse.matrix(indices,blocks,size)
+    if slope_penalty is not None:
+        K += _edge_stiffness(x,faces,edge_ids,size,h,E,v,offset_m,slope_penalty)
+    return K
+
+
+def _seams(x,faces,edges):
+    """Interior edge Gauss points, independent of face orientation."""
+    adjacency = {}
+    for i,face in enumerate(faces):
+        for edge in combinations(face,2):
+            adjacency.setdefault(tuple(sorted(edge)),[]).append(i)
+    for (a,b),pair in adjacency.items():
+        if len(pair)==1:
+            continue
+        if len(pair)!=2:
+            raise ValueError("nonmanifold film edge")
+        tangent = x[b,:2]-x[a,:2]
+        length = np.linalg.norm(tangent)
+        normal = np.array([-tangent[1],tangent[0]])/length
+        nn = np.array([normal[0]**2,normal[1]**2,2*normal[0]*normal[1]])
+        for t in (.5-.5/np.sqrt(3),.5+.5/np.sqrt(3)):
+            sides = []
+            for i in pair:
+                f = faces[i]
+                w = (1-t)*(f==a)+t*(f==b)
+                spans = x[f[1:],:2]-x[f[0],:2]
+                grad = np.array([[-1,-1],[1,0],[0,1]]) @ np.linalg.inv(spans).T
+                height = (x[f[(f!=a)&(f!=b)][0],:2]-x[a,:2]) @ normal
+                ids,B = _operator(x,f,w,edges)
+                slope = -np.sign(height)*(normal @ np.array([B[0,::2],B[1,1::2]]))
+                sides.append((i,w,ids,B,curvature(grad),slope,height))
+            if sides[0][-1]*sides[1][-1]>=0:
+                raise ValueError("overlapping film across a seam")
+            yield (a,b),length/2,nn,sides
+
+
+def _edge_stiffness(x,faces,edges,size,h,E,v,z,penalty):
+    if (z is None or type(penalty) not in (float,int) or not 0<penalty<np.inf):
+        raise ValueError("positive slope penalty requires eccentric P2 film")
+    indices,blocks = [],[]
+    for _,weight,nn,sides in _seams(x,faces,edges):
+        dofs,moments,jumps = [],[],[]
+        scale = 0.
+        for i,_,ids,B,C,slope,height in sides:
+            t,m,p = h[i],E[i],v[i]
+            D = m/(1-p*p)*np.array([[1,p,0],[p,1,0],[0,0,(1-p)/2]])
+            inertia = t*(z*z+t*t/12)
+            scale = max(scale,inertia*m/(1-p*p)/abs(height))
+            dofs.extend([ids,ids[::2]+2])
+            moments.extend([t*z*(nn@D@B),inertia*(nn@D@C)])
+            jumps.extend([np.zeros(len(ids)),slope])
+        # Curvature is -Hess(w), hence the positive consistency terms.
+        moment = np.concatenate(moments)/2
+        jump = np.concatenate(jumps)
+        term = np.outer(jump,moment)
+        indices.append(np.concatenate(dofs))
+        blocks.append(weight*(term+term.T+penalty*scale*np.outer(jump,jump)))
+    return _sparse.matrix(indices,blocks,size) if blocks else 0
+
+
+def seam_loads(x,faces,mid,loads,h,z,stress,slope,temperature):
+    """Move the prescribed average edge moment to the right hand side."""
+    edges = {e:i for i,e in enumerate(mid,len(x))}
+    force = np.zeros(len(x)+len(edges))
+    for _,weight,nn,sides in _seams(x,faces,edges):
+        mean = sum(h[i]*z*(nn@(stress[i]+slope[i]*(w@temperature[faces[i]])))/2
+                   for i,w,*_ in sides)
+        for _,_,ids,_,_,jump,_ in sides:
+            force[ids[::2]//3] -= weight*mean*jump
+    loads[:,2] += force[:len(x)]
+    for e,i in edges.items():
+        mid[e][2] += force[i]
+
+
+def seam_report(x,faces,result):
+    edges = {tuple(e):i for i,e in enumerate(result["mid_edges"],len(x))}
+    uz = np.asarray(result["displacement_m"]+result["mid_displacement_m"])[:,2]
+    length = squared = 0.
+    count = 0
+    for _,weight,_,sides in _seams(x,faces,edges):
+        jump = sum(slope@uz[ids[::2]//3] for _,_,ids,_,_,slope,_ in sides)
+        squared += weight*jump**2
+        length += weight
+        count += 1
+    return dict(edges=count//2,length_m=float(length),
+                rms_slope_jump=float(np.sqrt(squared/length)) if length else None)
+
+
+def film_fields(x,faces,mapping,result,temperature,*,thickness_m,stress_Pa,elastic,
+                offset_m=None,slope_Pa_K=(0.,0.,0.),slope_penalty=None):
+    """One-sided limiting stresses at the two film skins in pixel order."""
+    n = len(faces)
+    index = {tuple(f):i for i,f in enumerate(faces)}
+    h,E,nu = [np.broadcast_to(np.asarray(a,float),(n,)) for a in
+              (thickness_m,elastic["E_Pa"],elastic["nu"])]
+    stress,slope = [np.broadcast_to(np.asarray(a,float),(n,3)) for a in (stress_Pa,slope_Pa_K)]
+    edges = {tuple(e):i for i,e in enumerate(result.get("mid_edges",[]),len(x))}
+    u = np.asarray(result["displacement_m"]+result.get("mid_displacement_m",[])).ravel()
+    for f,w in mapping:
+        i = index[tuple(f)]
+        ids,B = _operator(x,f,w,edges)
+        strain = B@u[ids]
+        bend = np.zeros(3)
+        if offset_m is not None:
+            spans = x[f[1:],:2]-x[f[0],:2]
+            grad = np.array([[-1,-1],[1,0],[0,1]]) @ np.linalg.inv(spans).T
+            bend = curvature(grad)@u[ids[::2]+2]
+        p = nu[i]
+        D = E[i]/(1-p*p)*np.array([[1,p,0],[p,1,0],[0,0,(1-p)/2]])
+        imposed = stress[i]+slope[i]*(w@temperature[f])
+        centre = strain+(offset_m or 0.)*bend
+        yield i,centre,imposed+D@(centre-h[i]*bend/2),imposed+D@(centre+h[i]*bend/2)

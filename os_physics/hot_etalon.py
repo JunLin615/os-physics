@@ -51,6 +51,11 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
         nominal = sum(layer["thickness_m"] for layer in optics["layers"])
     for link in coupling:
         if spatial is not None:
+            if "strain_plane" in link:
+                if (link["strain_plane"] not in ("backing","film") or backing is None
+                        or (link["strain_plane"]=="film" and not
+                            (spatial["backing"].get("membrane") or {}).get("elastic"))):
+                    raise ValueError("film strain plane needs elastic membrane")
             if "principal_per_strain" in link:
                 law = link["principal_per_strain"]
                 if (backing is None or lateral is None or not isinstance(law,dict)
@@ -68,7 +73,7 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                 raise ValueError("plane stress needs a backing and physical Poisson ratio")
             i = np.asarray(link["nodes"])
             if (i.shape!=shape or i.dtype.kind not in "iu" or np.any(i<0) or np.any(i>=len(T))
-                    or set(link)-{"nodes","dn_per_K","dk_per_K","alpha_z_per_K","dn_per_strain","plane_stress_nu","principal_per_strain"}):
+                    or set(link)-{"nodes","dn_per_K","dk_per_K","alpha_z_per_K","dn_per_strain","plane_stress_nu","principal_per_strain","strain_plane"}):
                 raise ValueError("give valid pixel nodes and material slopes")
             ids.append(i)
             continue
@@ -107,22 +112,26 @@ def solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
             else:
                 if backing is not None:
                     rear,elastic = backing(guess-reference_K)
+                    def strain(link):
+                        if link.get("strain_plane")=="film":
+                            return np.asarray(elastic["membrane"]["centre_strain_xy"])
+                        return np.asarray(elastic["strain_xy"])
                     for layer,link,i,cold in zip(layers,coupling,ids,optics["layers"]):
                         if "plane_stress_nu" in link:
                             nu = link["plane_stress_nu"]
                             free = (guess[i]-reference_K)*link.get("alpha_z_per_K",0.)
-                            trace_xy = np.asarray(elastic["strain_xy"])[...,:2].sum(axis=-1)
+                            trace_xy = strain(link)[...,:2].sum(axis=-1)
                             ez = free-nu/(1-nu)*(trace_xy-2*free)
                             layer["thickness_m"] = (cold["thickness_m"]*(1+ez)).tolist()
                         if "dn_per_strain" in link:
-                            dn = np.asarray(elastic["strain_xy"]) @ link["dn_per_strain"]
+                            dn = strain(link) @ link["dn_per_strain"]
                             layer["n"] = (np.asarray(layer["n"])+dn).tolist()
                 propagation = lateral
                 if strain_axes:
                     laws = list(lateral.get("principal") or [None]*len(layers))
-                    xx,yy,gamma = np.moveaxis(elastic["strain_xy"],-1,0)
-                    angle = .5*np.arctan2(gamma,xx-yy)
                     for j,(source,slope) in strain_axes.items():
+                        xx,yy,gamma = np.moveaxis(strain(coupling[j]),-1,0)
+                        angle = .5*np.arctan2(gamma,xx-yy)
                         split = slope*np.hypot(xx-yy,gamma)
                         layers[j]["n"] = (np.asarray(layers[j]["n"])-split/2).tolist()
                         laws[j] = dict(source=source,axis_rad=angle.tolist(),delta_n=split.tolist())
