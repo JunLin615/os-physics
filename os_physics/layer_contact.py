@@ -97,9 +97,67 @@ def build(*, frame, source, size_m, shape, layers, materials, interfaces, fixtur
                 metadata=dict(source=source, layer_nodes=ranges, material_names=list(materials)))
 
 
-def solve(**job):
-    """Return the editable resolved case, full history and layer/seat quantities."""
-    case = build(**job)
+def _rectangles(block):
+    origin = np.asarray(block["origin_m"][:2])
+    size = np.asarray(block["size_m"][:2])
+    yield 1, origin, origin+size
+    for lo, hi in block.get("holes", []):
+        yield -1, origin+size*lo, origin+size*hi
+
+
+def _common(a, b):
+    # Inclusion-exclusion is exact for nonintersecting holes within each layer.
+    area = sum(sa*sb*np.prod(np.maximum(0., np.minimum(ha, hb)-np.maximum(la, lb)))
+               for sa, la, ha in _rectangles(a) for sb, lb, hb in _rectangles(b))
+    if area <= 0:
+        raise ValueError("travel requires positive overlap at every seat")
+    return float(area)
+
+
+def solve(*, travel_m=None, **job):
+    """Return each resolved case and history, with optional absolute layer travel."""
+    if travel_m is None:
+        return _solve(build(**job))
+    if job.get("friction_heat_to_faces") is not None or any(law["mu"] for law in job["interfaces"]):
+        raise ValueError("travel requires frictionless interfaces without friction heat")
+    times = job["thermal"].get("times_s")
+    count = len(job["stages"])
+    if (not count or len(travel_m) != count or
+            (times is not None and (len(times) != count+1 or times[0] != 0))):
+        raise ValueError("give one travel_m map and one thermal interval per stage")
+    base = job.get("footprints") or {}
+    names = [layer["name"] for layer in job["layers"]]
+    results = []
+    for i, travel in enumerate(travel_m):
+        if not isinstance(travel, dict) or (set(base) | set(travel))-set(names):
+            raise ValueError("key footprints and travel_m by layer name")
+        footprints = {}
+        for name in names:
+            shift = np.asarray(travel.get(name, [0., 0.]), float)
+            if shift.shape != (2,) or not np.isfinite(shift).all():
+                raise ValueError("give finite xy travel_m")
+            spec = dict(size_m=job["size_m"], holes=job.get("holes") or [])
+            spec.update(base.get(name, {}))
+            spec["origin_m"] = (shift+spec.get("origin_m", [0., 0.])).tolist()
+            footprints[name] = spec
+        case = build(**dict(job, footprints=footprints, stages=[job["stages"][i]]))
+        for patch, a, b in zip(case["patches"], names, names[1:]):
+            if patch.get("overlap_m2") is None:
+                patch["overlap_m2"] = _common(footprints[a], footprints[b])
+        if times is not None:
+            case["thermal"]["times_s"] = [0., times[i+1]-times[i]]
+            if i:
+                case["thermal"]["initial_K"] = results[-1]["result"]["history"][0]["temperature_K"]
+        step = _solve(case)
+        if times is not None:
+            step["summary"][0]["time_s"] = times[i+1]
+        step["summary"][0].update(travel_m=travel, overlap_m2=[
+            step["result"]["overlap"][str(j)]["area_m2"] for j in range(len(case["patches"]))])
+        results.append(step)
+    return dict(stages=results, summary=[step["summary"][0] for step in results])
+
+
+def _solve(case):
     result = run(case)
     index = result["patch_index"]
     summary = []
