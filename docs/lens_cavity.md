@@ -640,3 +640,55 @@ truncation excess remains unchanged.
 周期延拓本身即可产生反向估计，须改窗宽、采样距和掠射阈值复核。仅无局部
 回流的正向面能转为射线。此后像元独立，64 条射线首秒吸收 197.480 µJ。
 原相干腔截断超量保留。
+
+### Return from a deformed finite pupil / 有限形变孔径的返回波
+
+Use the installed return_wave.solve independently with a separated forward
+plane and P1 triangle data. For this optional transfer check, use a read-only
+OS Photonics checkout c2ec695b24a486fb895b6070f04beb0d68e4a801 as above.
+The illumination and displacement are independent synthetic inputs.
+
+```python
+from os_photonics.finite_aperture import solve
+from os_physics import aperture_waves,examples,return_wave
+p=solve(source="synthetic circular", plane=dict(ex=[[[1,0]]],ey=[[[0,1]]],
+    field_unit_v_m=1e7,wavelength_nm=500,dx_nm=1000,dy_nm=1000),
+    origin_nm=[0,0],target_origin_nm=[-700,-700],shape=[8,8],
+    dx_nm=200,dy_nm=200,gap_nm=100000,subcells=10)
+a=aperture_waves.solve(p,impedance_ohm=376.730313)
+s=examples.solve("analysis/mirror_transient")["steps"][0]["lens"]
+r=return_wave.solve(a["forward"],s["case"]["nodes_m"],s["surfaces"]["back"]["triangles"],
+    s["fields"]["displacement_m"],frame=s["frame"],translation_m=[.002,.001,-.0001],
+    reflection=[-1,0],source="synthetic test reflection")
+print(a["forward"]["signed_W"],a["reverse"]["signed_W"],r["mapped"],r["phase_rad"][0][0])
+for m in (1,2,4):
+    b=solve(**r["request"],target_origin_nm=[-700,-700],shape=[8,8],
+            dx_nm=200,dy_nm=200,gap_nm=5000,subcells=m)
+    print(m,sum(map(sum,b["flux_z_W_m2"]))*4e-14,b["plane"]["ex"][3][3])
+```
+
+Use coincident axes and add translation_m to the incoming plane coordinates
+in metres to place it in the mechanical frame. Center samples outside the
+reference xy triangles emit zero. Inspect unmapped_yx and signed
+incident_outside_W. The continuous graph must be single valued with no
+overlaps, using a dimensionless barycentric edge tolerance of 1e−12.
+For peak phasors with exp(−iωt), multiply both tangential components by
+the supplied complex field coefficient and exp(4πinΔz/λ) at each sample.
+Δz includes the original height relative to the plane and total axial motion
+once. The return frame rotates about the incoming x axis by π, reversing
+the rows and Ey. Target coordinates are in that frame.
+
+The sampled 8×8 window 5 µm away receives 147.694, 146.375 and
+146.049 µW with 1, 2 and 4 source subdivisions per axis. The normal
+incidence phase screen neglects lateral shifts, slope polarization,
+shadowing and repeated scattering. Check pupil pitch, window and propagation
+quadrature independently. No absolute reflected power or closed-loop
+prediction follows from this test.
+
+把入射面坐标转米并加平移，和实体同轴。对单值无重叠一次三角网格按
+参考 xy 插值，边缘重心容差 1e−12，中心未覆盖处置零，另报孔外入射
+有符号功率。相位采用参考高度差加一次总轴向位移，给复振幅反射系数。
+返回系绕 x 转半圈，行反序、Ey 换号。合成光场与独立热态位移组合，
+64 点均覆盖，首点相移 −0.038719 rad。返回 5 µm 后固定窗口积分随
+源细分从 147.694 变到 146.049 µW。仅近法向薄相位屏，未计横移、坡度
+偏振、遮挡与多次散射，需分别查窗宽、采样和积分，不推断实物反射率。
