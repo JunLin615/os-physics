@@ -502,3 +502,42 @@ class Lens(unittest.TestCase):
             ports.append(port)
         with self.assertRaisesRegex(ValueError, "wavelength"):
             instrument.combine(ports, wavelength_m=650e-9, source="synthetic", unitary=[])
+
+    def test_first_ghost(self):
+        case = examples.load("lens_clamp")
+        case.pop("stress_optic")
+        case.update(order=1, curvature_per_m=[0.,0.], pad_forces_N=0,
+                    gravity_m_s2=[0.,0.,0.], refraction=dict(
+                        source="synthetic", index=1.5, reflections=True, return_plane_z_m=-.001,
+                        origins_m=[[.002,.001,-.001]], directions=[[0,0,1]]))
+        a,b = solve(case)["refraction"]["displaced"][0]["returns"]
+        self.assertAlmostEqual(a["optical_path_m"], .002)
+        self.assertAlmostEqual(b["optical_path_m"], .002+3*case["thickness_m"])
+        self.assertAlmostEqual(b["unpolarized_fraction"], .96**2*.04)
+        np.testing.assert_allclose(b["real"], np.diag([.192,.192,0]), atol=1e-12)
+
+    def test_return_block(self):
+        job = examples.load("lens_seat")
+        job["seat"]["contact"].pop("interior_level")
+        job["seat"]["barrel"] = dict(height_m=.006, layers=2, conductivity_W_mK=15.,
+            capacity_J_m3K=2e6, initial_K=300., conductance_W_m2K=500.,
+            material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+        job["refraction"].update(origins_m=[[.0045,.001,-.01]], directions=[[.5,0,1]],
+                                 reflections=True, return_plane_z_m=-.01)
+        first = solve(job)["refraction"]["displaced"][0]["returns"][0]
+        self.assertEqual(first["status"], "blocked_barrel")
+        self.assertGreater(first["point_m"][2], -.006)
+
+    def test_gradient_return_port(self):
+        from os_physics import instrument
+        job = examples.load("lens_gradient")
+        job["refraction"].update(reflections=True, return_plane_z_m=-.01)
+        ref = solve(job)["refraction"]
+        s = np.cross(ref["directions"][0], [0,0,1])
+        s /= np.linalg.norm(s)
+        port = instrument.lens_port(ref, 0, return_index=1, power_W=1.,
+                                    jones_xyz=[[x,0] for x in s])
+        self.assertAlmostEqual(port["point_m"][2], -.01)
+        self.assertGreater(port["optical_path_m"], .03)
+        self.assertAlmostEqual(port["incident_W"], .037, delta=.003)
+        self.assertGreater(len(ref["displaced"][0]["returns"][1]["path"]["segments"]), 1)
