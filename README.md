@@ -965,3 +965,39 @@ offset. Check sensitivity to step size and bearing discretization.
 径向力和储能单列，谐响应冻结分支。合成脉冲取 0.4 微米径向间隙，
 约 1.513 微秒接触、14.157 微秒脱离、16.180 微秒再接触。按三次插值
 轨迹的径向距离平方极值分段，需另查时间步和端面离散误差。
+
+## Standalone bracket and heat spreader / 独立支架和散热板
+
+```sh
+os-physics --run-example bracket --fields result/cartesian,summary
+os-physics --run-example spreader --fields summary,result/anchors/chip/mean_temperature_K
+os-physics --example spreader > my-spreader.json
+```
+
+In the component model, size_m and shape give horizontal x,y dimensions
+and subdivisions. Stack named layers from z=0 upwards. For a single arm
+add a leg extending towards negative x and downwards, with size_m and
+shape ordered by depth and drop. The rectangular heel fills the corner.
+Ports use [parts](docs/parts.md) anchors on each exposed block face.
+Optional fractions give lower and upper corners in the remaining axes
+in xyz order. Align them with the mesh. Use window_m for fixed spatial
+bounds. Call component.build on the inputs without kind to edit the
+resolved parts model. Remove thermal for a purely mechanical solve.
+
+The synthetic 5 N offset payload and gravity give a 5.350 N reaction.
+The spreader uses a surface source over the central ninth of the cap,
+with convection and radiation over the whole top including the source.
+At 30 s the sampled peak reaches 305.305 K. Of 120 J applied, 12.196 J
+remains at 120 s. Perfect bonds, linear elasticity and reference areas.
+Compare mesh and step sizes before using cell stresses near clamps or
+corners. The reported maxima use cell stresses, excluding subcell peaks.
+
+component 按 x,y 尺寸及分格数从 z=0 向上叠层。单层臂可加向负 x
+伸出并向下的支腿，按伸出量、下垂长度指定尺寸和分格，直角处填实。
+ports 绑定外露面，fractions 用其余两轴按 xyz 顺序的左下、右上比例，
+须对齐网格。固定位置用 window_m。可编辑输出 model 再用 parts 复算，
+去掉 thermal 即纯力学。合成偏载 5 N 加自重，支反力约 5.350 N。
+双层散热板中心九分之一区域施加热流，上表面含热源区均对流和辐射，
+温变热导与热容下第 30 秒采样峰温 305.305 K，120 秒时仍储热 12.196 J。
+完全粘结、线弹性、参考面积。夹持和尖角处需查网格与步长，单元应力
+最大值不包含单元内部未分辨的峰值。

@@ -1,0 +1,28 @@
+{
+  "kind":"component","frame":"fixture","source":"Synthetic bonded spreader with local heating",
+  "size_m":[0.04,0.04],"shape":[6,6],
+  "layers":[{"name":"base","thickness_m":0.004,"count":2,"material":"metal"},
+            {"name":"cap","thickness_m":0.002,"count":1,"material":"ceramic"}],
+  "materials":{
+    "metal":{"E_Pa":7e10,"nu":0.3,"alpha_per_K":0.000023},
+    "ceramic":{"E_Pa":2e11,"nu":0.22,"alpha_per_K":0.000007}
+  },
+  "ports":{
+    "root":{"part":"base","face":"x-","fixed_axes":[0,1,2]},
+    "bath":{"part":"base","face":"z-"},
+    "air":{"part":"cap","face":"z+"},
+    "chip":{"part":"cap","face":"z+","fractions":[[0.3333333333333333,0.3333333333333333],[0.6666666666666666,0.6666666666666666]]}
+  },
+  "thermal":{
+    "reference_K":300,"fixed_K":{},"observe":"chip","absorption":null,
+    "conductivity_W_mK":{"metal":150,"ceramic":25},
+    "conductivity_law":{"slope_W_mK2":{"metal":-0.1,"ceramic":0.02},"reference_K":{"metal":300,"ceramic":300},"range_K":{"metal":[280,350],"ceramic":[280,350]}},
+    "initial_K":300,"times_s":[0,1,5,10,20,30,60,120],
+    "capacity_J_m3K":{"metal":2400000,"ceramic":3000000},
+    "capacity_law":{"slope_J_m3K2":{"metal":1000,"ceramic":500},"reference_K":{"metal":300,"ceramic":300},"range_K":{"metal":[280,350],"ceramic":[280,350]}},
+    "thermal_baths":{"bath":{"h_W_m2K":500,"bath_K":300},"air":{"h_W_m2K":10,"bath_K":300}},
+    "radiation":{"air":{"emissivity":0.8,"surroundings_K":300}},
+    "additional_sources":{"chip":{"surface_flux":{"anchor":"chip","power_W":4,"source":"synthetic"},"power_scale":[1,1,1,1,1,0,0]}},
+    "snapshot_indices":[5,7]
+  }
+}

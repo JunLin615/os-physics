@@ -1,0 +1,19 @@
+{
+  "kind":"component", "frame":"fixture", "source":"Synthetic L support with offset payload",
+  "size_m":[0.06,0.02], "shape":[8,4], "order":2,
+  "layers":[{"name":"arm","thickness_m":0.005,"count":2,"material":"alloy"}],
+  "leg":{"size_m":[0.008,0.04],"shape":[2,5],"material":"alloy"},
+  "materials":{"alloy":{"E_Pa":7e10,"nu":0.3,"rho_kg_m3":2700,"alpha_per_K":0.000023}},
+  "gravity_m_s2":[0,0,-9.81],
+  "ports":{
+    "base":{"part":"leg","face":"z-","fixed_axes":[0,1,2]},
+    "payload":{"part":"arm","face":"z+","fractions":[[0.75,0.5],[1,1]],"force_N":[0,0,-5]},
+    "tip":{"part":"arm","face":"x+"}
+  },
+  "thermal":{
+    "reference_K":300,"fixed_K":{},"observe":"tip","absorption":null,
+    "conductivity_W_mK":{"alloy":150},
+    "thermal_baths":{"base":{"h_W_m2K":3000,"bath_K":300}},
+    "additional_sources":{"motor":{"surface_flux":{"anchor":"payload","power_W":1,"source":"synthetic"}}}
+  }
+}
