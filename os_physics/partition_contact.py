@@ -60,7 +60,7 @@ def _patches(mesh, skins, lookup, cells, x):
 
 
 def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
-         cell_power_W, dt, count, *, skins, pairs, expected, translations_m=None,
+         cell_power_W, dt, count, groups, fields, *, skins, pairs, expected, translations_m=None,
          max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     actual = registration(mesh, fixed=fixed, skins=skins, loads_N=loads_N,
                           cell_power_W=cell_power_W)
@@ -79,7 +79,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     x, K, f, free, records, _ = solid._assemble(
         mesh["nodes_m"], cells, [material[m] for m in names], list(range(len(names))),
         fixed, mesh["frame"], loads_N=loads_N)
-    if free.size:
+    dynamic = any("memory" in row for row in fields.values())
+    if free.size and not dynamic:
         _sparse.factor(K[free][:, free], "restrain every disconnected part")
     rows = _patches(mesh, skins, lookup, cells, x)
     # Duplicate bonded displacements onto thermal traces for skin evaluation.
@@ -97,6 +98,13 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     state = dict(anchors=[], cumulative_slip_J=0., time_s=0.)
     T = initial.copy()
     U = np.zeros_like(x)
+    eigenstrain = np.zeros_like(alpha)
+    if dynamic:
+        from ._partition_memory import inertia
+        mass,U,velocity,eigenstrain,preload = inertia(mesh,groups,fields,material,fixed,records)
+        inertia_K = sparse.kron(mass,sparse.eye(3),format="csr")/dt**2
+        K = K+inertia_K
+        f = f+preload
     original = x[cells]
     signed = np.linalg.det(original[:,1:]-original[:,:1])
     for k, poses in enumerate(translations_m):
@@ -105,10 +113,17 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         placed = x.copy()
         offset = _array([poses.get(name,[0,0,0]) for name in mesh["cell_bodies"]],
                         (len(cells),3), "translations_m")
+        if dynamic and k and not np.array_equal(offset,prior_offset):
+            raise ValueError("dynamic memory requires a stationary placement")
+        prior_offset = offset
         placed[cells] = x[cells]+offset[:,None]
         if np.any(placed[cells] != x[cells]+offset[:,None]):
             raise ValueError("inconsistent translation of bonded nodes")
         old = T.copy()
+        rhs = f
+        if dynamic:
+            last = U.copy()
+            rhs = f+inertia_K @ (last+dt*velocity).ravel()
         for iteration in range(1, max_iterations+1):
             current = placed+U
             corners = current[cells]
@@ -119,7 +134,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             contact, _ = follower_contact._step(surfaces, search, {}, friction=(state,dt,trial))
             power = sum(s["power"] for s in surfaces.values())
             force = P.T @ sum(s["forces"] for s in surfaces.values()).ravel()
-            R = K @ U.ravel()-H @ (T-datum)-f-force
+            R = K @ U.ravel()-H @ (T-datum)-rhs-force
             Q = C*(T-old)/dt+L @ T-F-power
             err = float(np.max(abs(R[free]), initial=0.))
             flux = float(max(abs(Q)))
@@ -133,11 +148,16 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         else:
             raise ValueError(f"unresolved partition contact after {iteration} searches: {err} N, {flux} W")
         state = dict(trial,time_s=(k+1)*dt)
-        stress = [D @ (B @ U.ravel()[dofs]-a*(T[t].mean()-datum))
-                  for (dofs,B,D,_,_),a,t in zip(records,alpha,trace)]
+        stress = [D @ (B @ U.ravel()[dofs]-a*(T[t].mean()-datum)-e)
+                  for (dofs,B,D,_,_),a,t,e in zip(records,alpha,trace,eigenstrain)]
         R[free] = 0.
         structure = dict(displacement_m=U.tolist(), current_m=current.tolist(),
                          stress_Pa=np.asarray(stress).tolist(), reaction_N=R.reshape(-1,3).tolist())
+        if dynamic:
+            velocity = (U-last)/dt
+            structure.update(velocity_m_s=velocity.tolist(),
+                             kinetic_J=float(.5*np.sum(velocity*(mass @ velocity))),
+                             momentum_Ns=(mass @ velocity).sum(axis=0).tolist())
         yield T.copy(), dt*power, structure, dict(
             elapsed_s=state["time_s"], iterations=iteration, residual_N=err, residual_W=flux,
             contact=contact, state=state, trace_nodes=ids.tolist(), temperature_K=T.tolist(),

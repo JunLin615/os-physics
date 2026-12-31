@@ -80,12 +80,15 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
     dt = duration/substeps
     contact_energy = np.zeros(n)
     extra = {}
+    dynamic = any("memory" in row for row in initial.values())
+    if dynamic and follower is None:
+        raise ValueError("material memory requires a dynamic follower interval")
     if follower is None:
         step = _sparse.factor(diags(C)+dt*L,"check thermal conditioning")
     else:
         from .partition_contact import _run
         run = _run(mesh,trace,lookup,C,L,F,temperature,datum,material,fixed,loads_N,
-                   cell_power_W,dt,substeps,**follower)
+                   cell_power_W,dt,substeps,groups,initial,**follower)
         extra["contact_steps"] = []
     old = temperature.copy()
     exchange = np.zeros(n)
@@ -115,6 +118,9 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         nodes = groups[body,name]["nodes"]
         result.setdefault(body,{})[name] = dict(nodes=nodes,temperature_K=temperature[sl].tolist(),
                                                 displacement_m=u[nodes].tolist())
+        if dynamic:
+            result[body][name]["memory"] = dict(initial[body,name]["memory"],
+                velocity_m_s=np.asarray(mechanics["velocity_m_s"])[nodes].tolist())
         change,load,out = (float(a[sl].sum()) for a in (stored,duration*F,exchange))
         budgets.setdefault(body,{})[name] = dict(stored_J=change,input_J=load,net_out_J=out,
                                                   imbalance_J=change-load+out)
