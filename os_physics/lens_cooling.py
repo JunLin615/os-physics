@@ -201,6 +201,26 @@ def _step(network, power_W, auxiliary_offset, *, ports, branches, heat_capacity_
 
 def thermal_loop(network, cooling, auxiliary_offset, *, frame):
     """Couple a nodal thermal network to pressure-driven branches on two clocks."""
+    return _loop(network,cooling,auxiliary_offset,frame=frame)
+
+
+def stream_loop(directory, case, *, revision, source, frame, resume=False, budget=None,
+                time_budget_s=None):
+    """Commit coupled thermal and hydraulic endpoints without retaining all fields."""
+    from .field_store import Journal
+    from .frontier_store import _Clock
+
+    timer = _Clock(time_budget_s)
+    if (type(resume) is not bool or budget is not None and (type(budget) is not int or budget < 0)
+            or set(case) != {"network","cooling","auxiliary_offset","frame"} or case["frame"] != frame):
+        raise ValueError("check thermal_loop inputs, frame, resume and interval budget")
+    fields = {"temperature_K":dict(path="temperature_K",unit="K",dtype="float64")}
+    journal = Journal(directory,fields,frame=frame,source=source,revision=revision,
+                      case=dict(analysis="thermal_loop",inputs=case),resume=resume)
+    return timer.report(**_loop(**case,journal=journal,budget=budget,timer=timer))
+
+
+def _loop(network,cooling,auxiliary_offset,*,frame,journal=None,budget=None,timer=None):
     if not isinstance(frame,str) or not frame.strip():
         raise ValueError("name the network frame")
     if set(network) & {"grid","coolant_streams","generation_history","grid_probes"}:
@@ -229,14 +249,31 @@ def thermal_loop(network, cooling, auxiliary_offset, *, frame):
         return value[index]
 
     clock = np.union1d(times,commands)
-    history = [net["initial_K"]]
+    state = net["initial_K"]
+    history = [state]
     previous = None
     rows = []
-    for start,end in zip(clock,clock[1:]):
+    keys = ("input_J","stored_J","environment_J","sink_J","imbalance_J")
+    totals = dict.fromkeys((*keys,"deposited_J"),0.)
+    peak = 0.
+    first = 0
+    if journal is not None:
+        if not journal.count:
+            journal.append(dict(time_s=0.,temperature_K=state,totals=totals,residual_W=peak))
+        first = journal.count-1
+        if first >= len(clock) or journal.time_s != clock[first]:
+            raise ValueError("inconsistent thermal loop clock")
+        saved = journal.read(first)
+        state,previous = saved["temperature_K"],saved.get("flow_m3_s")
+        totals,peak = saved["totals"],saved["residual_W"]
+    for i in range(first,len(clock)-1):
+        if journal is not None and (budget == i-first or timer.expired()):
+            break
+        start,end = clock[i:i+2]
         load = int(times.searchsorted(start,side="right"))-1
         cmd = int(commands.searchsorted(start,side="right"))-1
         selected = interval(circuit,cmd,len(commands)-1,previous)
-        trial = dict(net,times_s=[0.,float(end-start)],initial_K=history[-1])
+        trial = dict(net,times_s=[0.,float(end-start)],initial_K=state)
         trial["convection"] = [[node,held(h,load),held(air,load)]
                                for node,h,air in net.get("convection",())]
         trial["radiation"] = [[node,eps,area,held(sky,load)]
@@ -245,11 +282,22 @@ def thermal_loop(network, cooling, auxiliary_offset, *, frame):
             trial["extra_power_W"] = [extra[load]]
         heat,fluid = solve(trial,power,auxiliary_offset,**selected)
         previous = [q[0] for q in fluid["network"]["flow_m3_s"]]
-        history.append(heat["temperature_K"])
-        rows.append(dict(load_index=load,command_index=cmd,thermal=heat,cooling=fluid))
-    totals = {key:sum(row["thermal"]["intervals"][0][key] for row in rows)
-              for key in ("input_J","stored_J","environment_J","sink_J","imbalance_J")}
-    totals["deposited_J"] = sum(row["cooling"]["deposited_J"] for row in rows)
+        state = heat["temperature_K"]
+        row = dict(load_index=load,command_index=cmd,thermal=heat,cooling=fluid)
+        for key in keys:
+            totals[key] += heat["intervals"][0][key]
+        totals["deposited_J"] += fluid["deposited_J"]
+        peak = max(peak,heat["residual_W"])
+        if journal is None:
+            history.append(state)
+            rows.append(row)
+        else:
+            journal.append(dict(time_s=float(end),temperature_K=state,flow_m3_s=previous,
+                                totals=totals,residual_W=peak,step=row))
+    if journal is not None:
+        return dict(journal_steps=journal.count,times_s=clock[:journal.count].tolist(),
+                    advanced=journal.count-1-first,complete=journal.count==len(clock),
+                    temperature_K=state,flow_m3_s=previous,residual_W=peak,totals=totals)
     return dict(frame=frame,source=circuit["source"],times_s=clock.tolist(),
                 load_indices=np.searchsorted(clock,times).tolist(),history_K=history,
                 temperature_K=history[-1],steps=rows,totals=totals)

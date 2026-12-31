@@ -211,22 +211,25 @@ def _enclosure(*, nodes, emissivity, source, area_m2=None, view_factors=None, ge
     return pairs, dict(nodes=nodes, source=source, pairs_m2=pairs, **audit)
 
 
-def stream(directory, case, *, frame, source, revision, resume=False, budget=None):
+def stream(directory, case, *, frame, source, revision, resume=False, budget=None, time_budget_s=None):
     """Commit temperatures and optional path ledgers as each thermal step finishes."""
     from .field_store import Journal
+    from .frontier_store import _Clock
+
+    timer = _Clock(time_budget_s)
 
     if type(resume) is not bool or budget is not None and (type(budget) is not int or budget < 0):
         raise ValueError("give boolean resume and a nonnegative interval budget")
     job = dict(case)
     if (job.pop("kind", "thermal") != "thermal" or job.get("times_s") is None
-            or job.get("grid_probes") is not None or "_journal" in job or "_budget" in job):
+            or job.get("grid_probes") is not None or "_journal" in job or "_budget" in job or "_timer" in job):
         raise ValueError("stream requires a transient thermal case without grid_probes")
     if job.get("grid") and job["grid"].get("frame", "local") != frame:
         raise ValueError("use the thermal grid frame")
     job.pop("metadata", None)
     fields = {"temperature_K":dict(path="temperature_K",unit="K",dtype="float64")}
     journal = Journal(directory,fields,frame=frame,source=source,revision=revision,case=case,resume=resume)
-    return _solve(_journal=journal,_budget=budget,**job)
+    return timer.report(**_solve(_journal=journal,_budget=budget,_timer=timer,**job))
 
 
 def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
@@ -240,7 +243,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
 def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
           times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler",
           path_energy=False, coolant_streams=(), grid_probes=None, solid_storage=(), generation_history=None,
-          split_at_switches=False, _journal=None, _budget=None):
+          split_at_switches=False, _journal=None, _budget=None, _timer=None):
     if type(split_at_switches) is not bool:
         raise ValueError("split_at_switches must be boolean")
     if split_at_switches:
@@ -682,7 +685,7 @@ def _solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convecti
         prior_known = not first or row.get("peak_residual_W") is not None
         del row
     for index in range(first, len(steps)):
-        if _budget is not None and index-first == _budget:
+        if _timer is not None and (_budget == index-first or _timer.expired()):
             break
         dt = steps[index]
         rebuild = index == first

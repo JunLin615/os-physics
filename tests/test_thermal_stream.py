@@ -73,3 +73,32 @@ class ThermalJournal(unittest.TestCase):
         done = thermal.stream(self.path,case,resume=True,**self.options)
         self.assertEqual(done["temperature_K"],[314])
         self.assertEqual(done["factorizations"],1)
+
+    def test_circuit_restart(self):
+        from os_physics import lens_cooling as loop, project
+        case = examples.load("analysis/thermal_loop")
+        for b in case["cooling"]["branches"]:
+            b["inertance_Pa_s2_m3"] = 1e10
+        reference = project.run(case,"thermal_loop")
+        def run(**options):
+            return loop.stream_loop(self.path,case,**dict(self.options,frame=case["frame"]),**options)
+        self.assertEqual(run(time_budget_s=0)["journal_steps"],1)
+        first = run(resume=True,budget=1)
+        self.assertEqual(first["times_s"],[0.,.25])
+        with patch.object(loop,"solve",wraps=loop.solve) as calls:
+            result = run(resume=True)
+            self.assertEqual(calls.call_count,3)
+            self.assertEqual(run(resume=True)["advanced"],0)
+            self.assertEqual(calls.call_count,3)
+        self.assertEqual(result["totals"],reference["totals"])
+        self.assertEqual(result["temperature_K"],reference["temperature_K"])
+        for i,step in enumerate(reference["steps"],1):
+            row = json.loads((self.path/f"step-{i:09d}"/"row.json").read_text())
+            self.assertEqual(row["step"],step)
+
+    def test_time_limit(self):
+        job = examples.load("thermal-switches")
+        with patch("os_physics.frontier_store.monotonic",side_effect=[0,0,2,3]):
+            r = thermal.stream(self.path,job,time_budget_s=1,**self.options)
+        self.assertEqual((r["advanced"],r["overrun_s"]),(1,2))
+        self.assertFalse(r["complete"])
