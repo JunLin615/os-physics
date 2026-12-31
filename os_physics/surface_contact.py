@@ -806,11 +806,11 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         from . import _quadratic_contact as p2
         required = {"times_s", "initial_K", "capacity_J_m3K", "conductivity_W_mK", "reference_K"}
         if (not thermal or not required.issubset(thermal)
-                or set(thermal)-required-{"fluxes", "baths", "generation_W_m3"}):
+                or set(thermal)-required-{"fluxes", "baths", "generation_W_m3", "initial_mid_K"}):
             raise ValueError("P2 needs transient thermal properties and optional fluxes, baths or generation_W_m3")
         if (not patches or not steps or thermal["times_s"] is None
                 or "delta_K" in structure or clip_normal or clip_heat or rail is not None
-                or pair_limit_m is not None or ties or joints or contact_state is not None
+                or pair_limit_m is not None or ties or joints
                 or checkpoint is not None
                 or partitions is not None or any("windows" in s for s in steps)):
             raise ValueError("P2 needs transient thermal steps on fixed material pairs without extensions")

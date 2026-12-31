@@ -520,3 +520,22 @@ material pairing throughout the solve.
 背筒独立划分径向网格，保留扇区、通光口径和外缘。仅限平背面且无外伸法兰，
 步间配对固定。test_independent_barrel 以玻璃 12 片、背筒 24 片核对
 多边形环面积、逐步热账与透射路径。
+
+### Remesh between P2 steps / 步间重网格
+
+Use `r = quadratic_remesh.transfer(old["case"], old["contact"], new["case"])`
+on two resolved lens results and `solve(r["case"])` for the continued
+surface_contact fields. Supply only the next loads on a new local
+clock starting at zero. Add previous_end_s to recover global seconds.
+Keep the same domains, one material ID per separate solid and ordered
+planar patch laws. Interpolate P2 at vertices and edge midpoints, then
+shift each material uniformly to preserve integrated sensible heat.
+Inspect materials for correction_K and Joules. Equal-area transport
+averages friction anchors and carries cumulative work. The next step
+re-equilibrates. Inspect contact_transfer for moment changes. Small
+meshes only. No local energy or peak preservation guarantee.
+
+两次独立镜座计算取旧结果和新算例，按上式重启接触求解。新案仅给后续载荷，
+时间从零计。保持各实体域、独立材料编号和有序平面接触定律。二阶插值后
+按体均匀校正显热，检查校正温度及热量。等面积搬移摩擦锚点并保留累计功，
+再平衡前检查力矩变化。限小网格，不保证局部能量或峰温。未自动重跑光路。

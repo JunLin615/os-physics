@@ -153,3 +153,36 @@ class QuadraticContact(unittest.TestCase):
         for row in result["contact"]["history"]:
             self.assertAlmostEqual(row["imbalance_J"],0.)
         self.assertEqual(result["refraction"]["displaced"][0]["status"],"transmitted")
+
+    def test_remesh_barrel(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import quadratic_remesh, field_store
+        job = examples.load("lens_seat")
+        job.pop("refraction")
+        job.pop("stress_optic")
+        job["shape"] = [2,6,1]
+        job["curvature_per_m"][0] = 0.
+        job["order"] = job["thermal"]["order"] = 2
+        job["thermal"]["times_s"] = [0,1]
+        job["seat"]["moves_m"] = [[5e-6,0,1e-6]]
+        job["seat"]["barrel"] = dict(height_m=.006, layers=1, conductivity_W_mK=15.,
+            radial_bands=1, capacity_J_m3K=2e6, initial_K=300., conductance_W_m2K=500.,
+            material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+        old = solve(job)
+        job["seat"]["barrel"]["radial_bands"] = 2
+        job["seat"]["moves_m"][0][0] = 8e-6
+        new = solve(job)
+        r = quadratic_remesh.transfer(old["case"],old["contact"],new["case"])
+        for body in r["materials"]:
+            self.assertAlmostEqual(body["before_J"],body["after_J"],12)
+        after = solve(r["case"])
+        self.assertIn("pairs",after["contact_transfer"])
+        prior = sum(old["contact"]["history"][0]["slip_work_J"])
+        self.assertGreater(prior,0)
+        row = after["history"][0]
+        self.assertAlmostEqual(row["resultants"][0]["cumulative_slip_work_J"],
+                               prior+sum(row["slip_work_J"]),14)
+        with TemporaryDirectory() as root:
+            field_store.stream(root+"/run",r["case"],source="lens",revision="trial")
+            audit = field_store.audit(root+"/run")
+            self.assertAlmostEqual(audit["enthalpy_change_J"],row["stored_J"],10)
