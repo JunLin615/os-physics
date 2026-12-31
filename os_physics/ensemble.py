@@ -404,3 +404,48 @@ def gate_deadline(job, channel, cycles, consecutive, *, source, train, candidate
             raise ValueError("holdout needs one independent report per future cycle")
     _score_run(result, holdout, label, consecutive)
     return result
+
+
+def paired_gate_deadline(job, channel, consecutive, *, history_paths, future_paths,
+                         holdouts=None, **gate):
+    """Use measured baseline history to forecast two designs on the same draws."""
+    if ("history_truth" in job or not isinstance(history_paths, dict)
+            or not history_paths or not history_paths.keys() <= job["signals"].keys()
+            or not isinstance(future_paths, list) or not future_paths
+            or any(not isinstance(paths, list) or len(paths) != len(job["signal_rounds"])
+                   for paths in history_paths.values())):
+        raise ValueError("align history_paths with signal rounds and give future_paths")
+    if holdouts is None:
+        holdouts = {}
+    if not isinstance(holdouts, dict) or set(holdouts)-{"baseline", "alternative"}:
+        raise ValueError("give separate baseline and alternative holdouts")
+    baseline = deepcopy(job)
+    alternative = baseline.pop("comparison")["model"]
+
+    def truth(model, paths):
+        # Only collect physical detection, with no conditioning or signal errors.
+        specs = {}
+        for key, sequence in paths.items():
+            spec = job["signals"][key]
+            for path in sequence:
+                specs[path] = dict(value=spec["value"], unit=spec["unit"])
+        report = solve(source=job["source"], model=model, analysis=job.get("analysis"),
+                       parameters=job["parameters"], samples=job["samples"],
+                       readings=job["readings"], signals=specs)
+        return [{key: [row[path]["detected"] for path in sequence]
+                 for key, sequence in paths.items()} for row in report["signals"]["samples"]]
+
+    combined = deepcopy(history_paths)
+    combined.setdefault(channel, []).extend(future_paths)
+    rows = truth(baseline["model"], combined)
+    future = [row[channel][-len(future_paths):] for row in rows]
+    baseline["history_truth"] = [{key: row[key][:len(paths)] for key, paths in history_paths.items()}
+                                 for row in rows]
+    other = [row[channel] for row in truth(alternative, {channel: future_paths})]
+    result = dict(history_truth=baseline["history_truth"], future_truth=future,
+                  alternative_truth=other)
+    for name, sequence in (("baseline", future), ("alternative", other)):
+        result[name] = gate_deadline(baseline, channel, len(future_paths), consecutive,
+                                     future_truth=sequence, holdout=holdouts.get(name), **gate)
+    result["delta_by_deadline"] = result["alternative"]["by_deadline"]-result["baseline"]["by_deadline"]
+    return result

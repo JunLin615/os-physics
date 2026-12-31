@@ -275,3 +275,31 @@ class SignalState(unittest.TestCase):
         self.assertEqual(r["first_probability"], ensemble.gate_deadline(
             job, "samples/1", 1, 1, holdout=["detected"], **args)["first_probability"])
         self.assertNotIn("gate_persistence", job)
+
+
+class PairedHistory(unittest.TestCase):
+    def test_shared_gate_and_draws(self):
+        job = examples.load("analysis/signal_controls")
+        other = deepcopy(job["model"])
+        other["spot"]["power_W"] = [.002,.004,.002]
+        job["comparison"] = dict(model=other)
+        key = "samples/1"
+        spec = dict(source="synthetic", train=[[False,True,False]],
+                    candidates=[dict(probability=.5, enable_probability=p, persistence=.5)
+                                for p in (.25,.75)])
+        r = ensemble.paired_gate_deadline(job, key, 2,
+                history_paths={key:["samples/0",key]}, future_paths=["samples/2",key],
+                holdouts={"alternative":["lost","detected"]}, **spec)
+        self.assertEqual(r["history_truth"][1][key], [True,False])
+        self.assertEqual(r["future_truth"], [[True,True],[True,False],[True,False]])
+        self.assertEqual(r["alternative_truth"], [[True,True]]*3)
+        self.assertGreater(r["delta_by_deadline"], 0)
+        for a,b in zip(r["baseline"]["candidates"], r["alternative"]["candidates"]):
+            self.assertEqual(a["posterior"], b["posterior"])
+        manual = ensemble.gate_deadline(dict(job, history_truth=r["history_truth"],
+                comparison=dict(model=other, criteria={"samples/1/far/current_A":
+                    dict(target=.002,limit=.001,tie=0)})), key, 2, 2,
+                future_truth=r["future_truth"], **spec)
+        self.assertEqual(r["baseline"], manual)
+        self.assertAlmostEqual(r["alternative"]["holdout"]["brier"], r["alternative"]["by_deadline"]**2)
+        self.assertNotIn("history_truth", job)
