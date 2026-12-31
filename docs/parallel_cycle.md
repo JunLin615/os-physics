@@ -70,6 +70,57 @@ Resistance losses leave the model. These balances do not bound time or geometry 
 约 7.14e−12 J，泵功加重力功减阻耗、气体与气壁储能最大绝对差约 5.36e−14 J。
 阻耗外排。守恒差不能代表步长和几何误差。
 
-No common hydraulic manifold, buoyant overturning, water hammer or bubble entrainment.
+The independent-tank model excludes water hammer and bubble entrainment.
 Preserve #2714, #2698, #2695, #2684, #2681, #2608 and #2612.
-未建公共液压集管、浮力翻层、水锤和气泡夹带。原精度问题保留。
+独立回箱模型未建水锤和气泡夹带。原精度问题保留。
+
+## One pair of tanks for all jackets / 多夹套共用双箱
+
+```sh
+# Same installed environment and tests path as above / 沿用上面的环境与测试路径
+python -c 'from test_manifold_cycle import manifold; import json; print(json.dumps(manifold()))' > common.json
+python -m os_physics.parallel_cycle common.json > common-steps.json
+```
+
+For shared headers, compile each line with its liner inputs, liquid heat capacity, optional
+temperature coefficient, one scalar resistance_Pa_s_m3 for the entire branch, and one
+initial station_K per filled segment. Put the gas and drive inputs only on the resulting
+case, under manifold. Supply reservoirs (two closed wet tanks with exposure thresholds),
+gamma, optional total header_Pa_s_m3 and commands. Each command has duration_s, two pump_Pa
+increments and optionally one conductance_fraction per branch from 0 (closed) to 1.
+The installed solve and stream interfaces are unchanged.
+
+共用集管时，各支编译输入保留内衬数据、液体体积热容、可选温度系数，并给整支单个流阻
+resistance_Pa_s_m3 与各满液分段初温 station_K。仅在编译结果的 manifold 中给双湿口密闭箱
+reservoirs 及露口阈值、gamma、可选集管总流阻 header_Pa_s_m3 和 commands。
+每条命令给 duration_s、两个 pump_Pa 增量和可选的逐支 conductance_fraction，零关闭、一全开。
+沿用 solve 和 stream。
+
+Flow divides in proportion to conductance, fixed during one stroke. All open lines share
+the same pressure drop. The two headers have no storage. One tank pair supplies the total
+draw and receives the summed outlet enthalpy. With all valves shut, gas walls and filled
+jackets still exchange heat locally. At pickup exposure the result flags pickup_exposed
+and saves the event. This model cannot continue into two-phase manifold flow.
+
+各支按本步冻结的流导分流，开启支路两端压降相同。集管无储量，双箱按总取液量供液，
+按出口总焓回流。全关期间气壁和满液夹套仍分别换热。露口时保存事件，返回 pickup_exposed，
+不续算集管两相流。
+
+Either model accepts convective_adjustment=true on a layered tank. Assuming positive thermal
+expansion, a hotter bottom at stroke end triggers instantaneous energy-conserving mixing.
+overturn_J is heat shifted upward internally. Refine max_step_s for event lag.
+This approximation omits stratified pressure corrections and finite plume dynamics.
+
+两种模型的分层箱均可设 convective_adjustment=true。假定热膨胀系数为正，步末下热上冷时
+瞬时守恒混合，overturn_J 表示内部向上传热。加密 max_step_s 检查翻层延迟。
+未计分层静压修正和有限时间羽流。
+
+Synthetic result over 0.6 s / 合成 0.6 s 结果：
+
+| quantity / 量 | value / 数值 |
+|---|---|
+| Signed left draw by command / 各命令左端有符号抽量 | +0.307244, 0, −0.355385 mL |
+| Branch ratios / 分流比 | 2:1, closed / 全关, 1:2 |
+| Pump work / 泵功 | 1.987886 mJ |
+| Maximum absolute heat and mechanical residuals / 热与机械最大绝对残差 | 3.60e−12 J, 2.14e−14 J |
+| Peak discrepancy between integrated hydraulic loss and independent six-point Gauss integration of header and branch losses per dense interval / 阻耗与逐密集输出区间六点高斯独立积分的最大差 | 6.78e−18 J |
