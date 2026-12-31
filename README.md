@@ -4873,3 +4873,7 @@ For renewed contact and event substeps see [moving interfaces](docs/contact130.m
 See [beam variations](docs/dyn130.md) and [moving gas](docs/flow130.md)
 for section sensitivities, sliding boundaries and variable face inertia.
 梁截面方向变分、伙伴分界细化和移动气泡变惯量联解见以上链接。
+
+### Compare variable-length fields / 比较变长场与历程
+
+[Peak temperature, accumulated slip heat and detected angles across designs · 批量对比峰温、累计滑移热与有效读数](docs/metrics131.md)

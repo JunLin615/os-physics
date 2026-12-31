@@ -3,6 +3,8 @@ from copy import deepcopy
 import json
 import math
 
+from . import _field_metrics
+
 
 
 def _key(obj, part):
@@ -72,9 +74,10 @@ def _validate(designs, scenarios, metrics, analysis):
         raise ValueError("provide designs, scenarios, metrics and a non-frontier solver")
     directions = {}
     for key,spec in metrics.items():
-        if (set(spec)-{"path","unit","goal","min","max"} or not spec.get("path")
+        if (set(spec)-{"path","unit","goal","min","max","reduce","require_true"} or not spec.get("path")
                 or not spec.get("unit") or not {"min","max","goal"} & spec.keys()):
             raise ValueError("each metric needs path, unit and bounds or goal")
+        _field_metrics.validate(spec)
         if "goal" in spec:
             if spec["goal"] not in ("min","max"):
                 raise ValueError("choose min or max goal")
@@ -204,8 +207,11 @@ class _Grid:
         values, violations, missing = {}, [], []
         for key,spec in self.metrics.items():
             try:
-                v = read(dict(inputs=case,fields=result),spec["path"])
-            except ValueError as exc:
+                details = {}
+                v = _field_metrics.measure(dict(inputs=case, fields=result), spec, details)
+                if details:
+                    row.setdefault("reductions", {})[key] = details
+            except (ValueError, OverflowError) as exc:
                 row.setdefault("metric_errors",{})[key] = str(exc)
                 v = None
             values[key] = v
