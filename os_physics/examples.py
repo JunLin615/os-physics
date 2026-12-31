@@ -55,6 +55,7 @@ def _entries():
     yield "workflow/post_mount", studies/"post_mount.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
+    yield "workflow/sensor_detection", studies/"sensor_selection.json", "workflow", None
     yield "workflow/sensor_censor", studies/"sensor_selection.json", "workflow", None
     yield "workflow/sensor_update", studies/"sensor_selection.json", "workflow", None
     yield "workflow/sensor_selection", studies/"sensor_selection.json", "workflow", None
@@ -175,6 +176,9 @@ def _lookup(name):
                 case = risk_example()
                 data = dict(source=case["source"], inputs={},
                             steps=[dict(name="risk", analysis="ensemble", case=case)])
+            if key == "workflow/sensor_detection":
+                from ._sensor_selection import detection_example
+                data = detection_example(load("workflow/sensor_censor"))
             if key == "workflow/sensor_censor":
                 from ._sensor_selection import exposure_example
                 data = exposure_example(load("workflow/sensor_selection"))

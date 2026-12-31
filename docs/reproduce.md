@@ -2368,3 +2368,42 @@ convergence study.
 Gauss–Legendre，更多事件用固定扰动种子 76 的 4096 和 16384 点 Sobol。
 censored.log_change 是两档对数概率的绝对差，只反映采样敏感性。罕见事件和
 接近奇异的相关性需单独核对收敛。
+
+### Predicting dual-plane acquisition / 双面探测与角度合格率
+
+```sh
+os-physics --example workflow/sensor_detection > acquisition.json
+os-physics --run-example workflow/sensor_detection --fields steps/choose/fields/selection/detection,steps/choose/fields/comparison/detection,steps/choose/fields/comparison/effects
+```
+
+Set ensemble selection.detection to a map of required channel thresholds,
+for example `{"near":{"above":0.002000005},"far":{"above":0.002000005}}`
+in C. All gates must pass on the next exposure. Use the same model for
+each design. For every assembly draw, recalculate the signed calibration
+effects from that design's predictions. Read noise and calibration are
+fresh between exposures. Within an exposure the calibration sources are
+shared as specified. Omit observed to predict from the prior alone.
+
+Read success for A under selection.detection and B under comparison.detection.
+The conditional_success values update only assembly weights from observations
+of A. For each comparison criterion, detected_within_a and detected_within_b
+are joint probabilities of acquiring **and** meeting the limit on the physical
+prediction. The conditional block uses updated weights. The analog RMS ranking
+is unchanged. Always choose numeric readings, e.g. charge alone if any spot is
+lost completely. These gates model noisy comparator decisions separately from
+the detector's geometric hit status.
+
+合成例中两个比较器均要求电荷超过 2.000005 mC。每面独立读出噪声
+3 nC，共用零点误差 2 nC，均为标准差。1 至 3 秒曝光，原位双面同时
+触发概率 6.4843%，弱光点内移 200 nm 后为 99.9968%。若原位曾观测到
+近面触发、远面未触发，按更新后的装配权重再曝光，原位双面触发概率
+为 7.9366%，同时满足首轴 4 µrad 限值的联合概率为 0.0420%。
+内移方案四工况均在限内。无实测，结论对阈值和先验分布敏感。
+
+selection.detection 按通道给出全部必需的阈值事件。两方案见
+selection.detection 和 comparison.detection 的 success。
+conditional_success 仅用原方案观测更新装配权重。每次曝光重新独立标定，
+同一次内按指定来源共享误差。detected_within_a 和 detected_within_b
+按每条判据计算探测并合格的联合概率，conditional 采用更新权重。
+连续读数选点排名不变。比较器与几何命中分开，完全失光时可仅选择电荷等
+仍有数值的量，缺角不能作零处理。
