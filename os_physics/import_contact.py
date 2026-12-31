@@ -105,6 +105,16 @@ def _assemble(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(
             groups = wall.pop("groups", None)
             if "faces" in wall or not groups:
                 raise ValueError("use named groups for each cavity")
+            if any(not isinstance(g, (list, tuple)) or len(g) != 2
+                   or tuple(g) not in surfaces for g in groups):
+                raise ValueError("select an existing body and surface group per cavity wall")
+            counts = [len(surfaces[tuple(g)]) for g in groups]
+            if "group_emissivity" in wall:
+                eps = wall.pop("group_emissivity")
+                if ("emissivity" in wall or not isinstance(eps, list) or len(eps) != len(groups)
+                        or any(type(v) not in (int, float) or not 0 < v <= 1 for v in eps)):
+                    raise ValueError("give only group_emissivity in (0,1] per cavity group")
+                wall["emissivity"] = np.repeat(eps, counts).tolist()
             wall["faces"] = [face for group in groups for face in surfaces[tuple(group)]]
             case["thermal"]["cavities"].append(wall)
         case["metadata"]["cavities"] = cavities
@@ -246,6 +256,14 @@ def _report(case, result, surfaces, restraints, observations, vibration, *, fitt
                                      foundation_moment_Nm=np.cross(xyz[section], f).sum(axis=0).tolist())
         reactions.append(support)
     output = dict(case=case, result=result, reactions=reactions)
+    if case["metadata"].get("cavities"):
+        output["cavities"] = []
+        for i, spec in enumerate(case["metadata"]["cavities"]):
+            groups = spec["groups"]
+            starts = np.cumsum([0]+[len(surfaces[tuple(g)]) for g in groups[:-1]])
+            history = [np.add.reduceat(row["cavity_out_W"][i], starts).tolist()
+                       for row in result["history"]]
+            output["cavities"].append(dict(groups=groups, outward_W=history))
     if observations is not None:
         from ._tag_pose import observe
         output["observations"] = (observe(xyz, surfaces, result, observations)

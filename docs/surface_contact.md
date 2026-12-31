@@ -4601,3 +4601,26 @@ vibration.harmonic.stress_cells 选择不重复的四面体编号，从零开始
 可不同时达到峰值。直流只取 θ = 0。以两组正切半角坐标求等效应力
 平方驻点的四次方程。合成例 5000 Hz 单元 0 和 6 分别为 81.876 和
 102.694 kPa。使用冻结温度的小应变结果前请先核对 branch。
+
+### Named heater and enclosure / 命名加热块与腔壁
+
+```sh
+os-physics --run-example analysis/named_cavity --fields cavities
+os-physics --example analysis/named_cavity > heater.json
+os-physics --analysis import_contact heater.json --fields result/history/0/imbalance_J
+```
+
+The synthetic 50 mm suspended gray cube starts at 340 K inside a 100 mm
+black cavity at 300 K. An ideal restraint on the cube conducts no heat.
+The outer shell seats on a cooled plate. In each cavity, give either
+`group_emissivity` in `groups` order or `emissivity` (scalar or per triangle).
+The import_contact report adds `cavities/i/outward_W` indexed by stage
+then group. At 2 s the two heater groups together lose about 2.685 W.
+This transfer is internal, separate from the 1 W heater and plate bath.
+
+合成工况中，50 mm 灰体方块悬于 100 mm 黑壁腔内，初温分别为 340 和
+300 K。理想约束不导热，外壳通过接触向冷板散热。每腔可按 groups
+顺序给 group_emissivity，或用 emissivity 给定统一值或逐三角形值。
+import_contact 的 cavities/i/outward_W 先按阶段再按面组列出向外净功率。
+2 s 时加热块两组合计放出约 2.685 W，属于内部交换，单列于 1 W
+外加热源和冷板热浴之外。
