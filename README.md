@@ -1529,3 +1529,37 @@ observed breaches still awaiting mesh peers. No solver runs or automatic cuts.
 在已有结果保持不变时，追加样本只能维持或恶化各最坏目标。若暂定前沿已有
 方案严格支配该向量，则列出支配者。其余未决方案含未算、缺测均保守列为
 可能挑战者。待算样本与已见超限仍待其他网格的组数分列，不自动删减任务。
+
+### Compare displacement on separate clocks / 异步温度与位移
+
+```python
+from os_physics.holdout import thermal_motion
+t = dict(times_s=[-1,1,3], offset_s=1, values_K=[300,302,304], datum_K=300)
+a = dict(source="synthetic", temperatures={"wall":t}, motion_m=[[0,0],[1,-2e-6]])
+b = dict(a, motion_m=[[2,-3e-6],[4,-8e-6],[6,None]])
+print(thermal_motion({"train":a},{"test":b},max_gap_s=2))
+```
+
+Give motion pairs [seconds, metres] relative to an independently declared
+datum in a consistent frame. Add offset_s to thermometer times to reach
+the motion clock. Interpolate only within adjacent finite samples spanning
+at most max_gap_s. Null means missing. Fit signed displacement per kelvin,
+zero intercept, equal training run weights. Check singular values and
+unpaired rows. Compare held-out RMSE with zero motion on identical pairs.
+source_seen tests literal labels only. This conditional regression needs
+observed temperatures and cannot establish causal or blind validation.
+
+合成例按同一坐标系和独立零位给位移，温度计时刻加 offset_s 转到位移钟。
+限相邻有效点间短间隔插值，空值缺测。各训练轮等权拟合无截距有符号热位移
+系数。检查奇异值与未配对记录。同源留出两点误差均方根约 0.707 微米，
+另报相同配对的零位移基线。来源仅按标签核对。依赖已测温度，不能称盲测。
+
+Candidate data / 候选数据，尚未验证
+[M. Weihrauch, thermal loading of thin plates, Mendeley Data v1 (2024)](https://doi.org/10.17632/mpgzfwr7fk.1)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+The catalogue describes 2 s thermography and 4 s rigid-motion-removed
+Z displacement. Heat Cycling Data.zip has publisher SHA256
+`dc4a6789d2e59357efa478fb8da715b670a62fc9d80c2d65861580c14a5a9a25`.
+Archive access returned HTTP 403 here. No data included or scored.
+核对原始时标、空间配准、量纲与刚体扣除方式后才能按试件留出。当前未获取
+压缩包，以上校验值来自目录，未作实测验证。
