@@ -218,9 +218,13 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
     history = []
     for step in edits:
         t = _number(step["time_s"])
-        if (set(step)-{"time_s","identity","registration","rebuilt","fill","solved","advance","energy","retreat","replace","replace_cells","radial_origins_m"} or
+        if (set(step)-{"time_s","identity","registration","rebuilt","fill","solved","advance","energy","retreat","replace","replace_cells","radial_origins_m","sweep_coverage"} or
                 previous is not None and t<=previous["time_s"]):
             raise ValueError("use ordered partition edit times and known keys")
+        selection = {}
+        if "sweep_coverage" in step:
+            from ._partition_sweeps import select
+            selection = select(step,gauges)
         sweep_limits = {}
         if "radial_origins_m" in step:
             from .overlap import _array
@@ -292,7 +296,10 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
             result["retreat"] = retreat
         if gauges is not None:
             from ._partition_gauges import track
-            result["gauges"] = track(reference,rebuilt,result["fields"],gauges,step,previous)
+            result["gauges"] = track(reference,rebuilt,result["fields"],gauges,step,previous,selection)
+            if selection:
+                from ._partition_sweeps import coverage
+                result["sweep_coverage"] = coverage(selection,result["gauges"],**step["sweep_coverage"])
             for name,limit in sweep_limits.items():
                 audit = result["gauges"][name]["sweep_overlap"]
                 audit["max_sweep_pair_sum_m3"] = limit
