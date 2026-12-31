@@ -1355,9 +1355,23 @@ phase describe the nominal clock. Pass the entire restart and set
 For isolated transverse unilateral pad and wall crossings the solver
 splits the tangent path, records the root shift in seconds per ε, and
 adds the pre- minus post-contact rate times that shift, including heat.
-Use nominal overlap, free or continuously sliding brakes and resolved
-roots away from knots. Sticking, brake switches and coincident roots
-are outside this calculation. As with ordinary integration, multiple
+With independent scalar brakes the same correction covers breakaway,
+capture and reversal. Seed velocities must preserve held constraints.
+The incoming slip or remaining static force margin is differentiated
+along the orbit with a backward three-point stencil. Two stencil sizes
+must agree within 1% of the finer slope. The directional difference
+includes held request changes. Capture removes residual velocity error
+in the mass metric. Each sample gives cumulative brake_loss_J per ε by
+name (legacy for one unnamed brake). Fixed-time controller jumps retain
+their nominal time.
+
+For deflected_overlap without pad locks, use the actual carriage motion
+for all four rail corners. Each trial extends the current overlap law
+to the switching instant. The crossing record identifies lo/hi and
+inner/outer corners, with time shift in seconds per ε. Require resolved
+transverse roots away from knots. Paired brake switches, seating of a lock,
+coincident roots and grazing are unsupported. Detected ambiguous switches
+raise an error. As with ordinary integration, multiple
 crossings inside a step may escape detection. Refine max_step_s and
 difference_scale independently. Compare finite trajectories near grazing,
 saturation, yielding or thermal law corners where a derivative can be
@@ -1371,12 +1385,34 @@ ambiguous. Finite-time amplification alone cannot establish stability.
 导数，tick 和 phase_s 为名义时钟。用完整 restart 以及空 variation 对象续算。
 
 对孤立横穿的单向垫和侧壁根，按事件前后速率差乘根时移修正状态和耗热。
-限名义交叠、自由或连续滑移、远离分段端点的可分辨根。静锁、制动切换、
-同刻多根不适用。单步多次过零可能漏检。分别细化时间步与差分乘数，
+独立标量制动也可静锁、释放、捕获和反向。速度初扰须满足静锁，沿来向
+轨迹以两种步长三点后差分求滑速或静摩擦余量斜率，差值须在细步斜率的
+1% 内。方向差分含保持指令，捕获后按质量度量消除残余速度误差。
+按制动名列出累计耗散导数 brake_loss_J，单制动默认 legacy。控制器
+定时跳变仍在原时刻发生。无垫锁时可启用 deflected_overlap，跟踪实际
+交叠四个内外拐点，沿当前分支外推至切换时刻。仅限远离结点的孤立
+横穿根，成对制动切换、锁接合、同刻多根和擦边不适用，识别到歧义会
+报错。单步多次过零可能漏检。分别细化时间步与差分乘数，
 擦边、饱和、屈服及物性拐点附近用完整有限扰动复核。有限时长放大不能
 直接判定稳定性。合成例见 tests/test_stage_variation.py，其中热台初偏
 10 nm 在 0.73 ms 时对应 3.7543 nm 变化，与 ±0.1 nm 完整轨迹差分核对。
 另用单质量解析解核对阻尼入壁、出壁和 20 周期延迟控制。
+
+Run `python -m unittest test_stage_switch` with tests on PYTHONPATH
+and benchmarks linked in the working directory. Synthetic checks include
+10 nm initial offset delaying release by 10 µs, full ±0.1 nm differences
+for three switch types and a four-cycle two-inertia beam under 0.1 N m
+tip torque against an independent matrix exponential. For the moving rail
+the final velocity change is 0.752694 µm/s vs 0.752705 from scalar RK45.
+The full six-axis finite difference gives 0.725930 at 5 µs maximum step.
+[Issue #2754](https://github.com/JunLin615/os-physics/issues/2754)
+retains this failed check.
+
+安装后将 tests 加入 PYTHONPATH，工作目录链接 benchmarks，执行上条命令。
+合成例初偏 10 nm 令释放晚 10 µs，三类切换核对完整 ±0.1 nm 微扰。
+双惯量梁端受 0.1 N m 力偶，连续四周期与独立矩阵指数对照。实际交叠
+末速度变化 0.752694 µm/s，独立标量积分 0.752705，六轴完整差分在
+5 µs 步上限下仅 0.725930，保留 #2754 失败。
 
 ### Repeat a forced stroke / 周期行程复算
 

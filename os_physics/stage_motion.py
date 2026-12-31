@@ -37,16 +37,29 @@ def _geometry(stages, axes, pads):
 
     axial = {a: axes[i] @ J[a] for a, i, *_ in rails}
 
-    def evaluate(x, v, region=None, state=None):
+    def evaluate(x, v, region=None, state=None, rail_branch=None):
         fraction, rate = np.ones(len(pads)), np.zeros(len(pads))
         mid, speed = np.zeros(len(pads)), np.zeros(len(pads))
-        for a, i, sign, lo, hi, half in rails:
+        for r, (a, i, sign, lo, hi, half) in enumerate(rails):
             centre, drift = sign*x[i], sign*v[i]
             if state is not None:
                 size = J.shape[-1]
                 centre += sign*(axial[a] @ state[:size])
                 drift += sign*(axial[a] @ state[size:2*size])
             left, right = lo-centre, hi-centre
+            if rail_branch is not None:
+                # Extend the selected linear overlap law through the
+                # endpoint for the directional derivative on this side.
+                outside_lo, outside_hi, cut_lo, cut_hi = rail_branch[r]
+                if outside_lo or outside_hi:
+                    mid[a] = half if outside_lo else -half
+                    fraction[a] = 0.
+                else:
+                    l, u = left if cut_lo else -half, right if cut_hi else half
+                    dl, du = -drift if cut_lo else 0., -drift if cut_hi else 0.
+                    fraction[a], rate[a] = (u-l)/(2*half), (du-dl)/(2*half)
+                    mid[a], speed[a] = (l+u)/2, (dl+du)/2
+                continue
             width = min(half, right) - max(-half, left)
             fraction[a] = max(0., width)/(2*half)
             # During integration use the branch inside this subinterval,
@@ -68,7 +81,7 @@ def _geometry(stages, axes, pads):
     def locations(offsets, mid):
         return home + offsets[riding] + mid[:,None]*axes[index]
 
-    return evaluate, locations, rails, axial
+    return evaluate, locations, rails, axial, shift
 
 
 def _cuts(path, rails):
@@ -176,7 +189,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     pads.sort(key=lambda row: row[:2])  # Stable heat coordinates after JSON key sorting.
     size = len(M)
     inverse = np.linalg.inv(M)
-    geometry, locations, rails, axial_rows = _geometry(stages, axes, pads)
+    geometry, locations, rails, axial_rows, mid_rows = _geometry(stages, axes, pads)
     feedback = motion.get("deflected_overlap", False)
     if not isinstance(feedback, bool) or (feedback and not rails):
         raise ValueError("deflected_overlap requires a boolean and finite rails when enabled")
@@ -776,7 +789,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     def evaluate(time, x, v, state, region=None, mode=None, report=False, load=None, servo_delta=None, branch=None):
         q, dq = state[:size], state[size:2*size]
-        B, D, area, rate, mid = patch(x, v, state, region)
+        if feedback and branch is not None:
+            B, D, area, rate, mid = geometry(x, v, region, state, branch[first_edge:].reshape(-1, 4))
+        else:
+            B, D, area, rate, mid = patch(x, v, state, region)
         deformation = B @ q
         separation = deformation[:, 2]+gap
         # During differentiation keep both trials on the same contact
@@ -1007,8 +1023,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     tangent = None
     if "variation" in motion:
         from .stage_variation import Variation
-        if feedback:
-            raise ValueError("variation requires nominal rail overlap")
+        if feedback and locks:
+            raise ValueError("variation with deflected overlap requires pads without locks")
         if "restart" in motion and saved["variation"] is None:
             raise ValueError("missing variation restart")
         node = (storage, capacity) if baths or windings or zones or tracks else None
@@ -1032,10 +1048,15 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     rail_events = []
 
-    def rail_crossing(a, i, sign, bound, side):
+    def rail_crossing(a, i, sign, bound, side, edge):
         def event(time, y):
             centre = sign*(path(time)[i] + axial_rows[a] @ y[:size])
             return side*(centre-bound)
+        def gradient(time, y):
+            normal = side*sign*axial_rows[a]
+            speed = side*sign*path(time,1)[i] + normal @ y[size:2*size]
+            return normal, speed, dict(stage=names[i], pad=keys[a][1], rail=edge)
+        event.gradient = gradient
         return event
 
     def rate_vector(time, x, v, ddx, y, region, mode, load=None, servo_delta=None, branch=None):
@@ -1220,9 +1241,18 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                    loss_J=float(np.sum(state[2*size:heat_end])), effective_work_J=float(state[-2]),
                    guide_work_J=float(state[-1]))
         if tangent is not None:
-            if any(item["sticking"] for item in info.values()):
-                raise ValueError("variation requires free motion or continuous sliding")
+            if labels:
+                held = np.array([item["sticking"] for item in info.values()])
+                if any(held[h] for h in paired):
+                    raise ValueError("variation requires independent scalar locks")
+                if held.any():
+                    A = constraints(travel[j], speed[j], y=state)[0]
+                    if np.any(abs(A[held] @ tangent.delta[size:2*size]) > 1e-12):
+                        raise ValueError("variation velocity must respect held brakes")
             variation = describe(tangent.delta)
+            if brake_count:
+                variation["brake_loss_J"] = dict(zip(labels[:brake_count],
+                                                      tangent.delta[-2-brake_count:-2].tolist()))
             if sampled:
                 variation.update(servo_order=list(servos), held_N=tangent.held.tolist(),
                                  commands_N=tangent.queue.tolist(), tick=tick,
@@ -1371,7 +1401,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 B, D, *_ = patch(path(time), path(time, 1), y)
                 speed = B[a, 2] @ y[size:2*size] + D[a, 2] @ y[:size]
                 i, key = keys[a]
-                return B[a, 2], speed, dict(stage=names[i], pad=key)
+                normal = B[a, 2]
+                if feedback and a in bounds:
+                    _, sign, lo, hi, half = bounds[a]
+                    centre = sign*(path(time)[i]+axial_rows[a] @ y[:size])
+                    if lo-half < centre < hi+half:
+                        slope = -.5*sign*(int(centre < lo+half)+int(centre > hi-half))
+                        normal = normal + slope*(mid_rows[a, 2] @ y[:size])*axial_rows[a]
+                return normal, speed, dict(stage=names[i], pad=key)
             event.gradient = gradient
             return event
 
@@ -1455,8 +1492,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                             break
                         release(ratio.argmax(), [item["force_N"] for item in trial.values()], mode)
 
-            def switch_at(h):
-                def switch(time, y):
+            def switch_at(h, scalar=False):
+                def switch(time, y, servo_delta=None):
                     if mode[h] == 2:
                         return np.nextafter(-engagement(h, time, y), np.inf)
                     if mode[h]:
@@ -1466,14 +1503,15 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                             slip = np.linalg.norm(velocity[disks[h]])-capture_speed
                         else:
                             slip = mode[h]*(nominal[h] + A[h] @ y[size:2*size])
-                        return min(slip, engagement(h, time, y)) if h in monitored else slip
-                    need = evaluate(time, path(time), path(time, 1), y, region, mode)[-1]
+                        return min(slip, engagement(h, time, y)) if h in monitored and not scalar else slip
+                    need = evaluate(time, path(time), path(time, 1), y, region, mode,
+                                    servo_delta=servo_delta)[-1]
                     item = need[labels[h]]
                     if h in paired:
                         margin = np.nextafter(1., np.inf) - item["_ratio"]
-                        return min(margin, engagement(h, time, y)) if h in monitored else margin
+                        return min(margin, engagement(h, time, y)) if h in monitored and not scalar else margin
                     margin = np.nextafter(item["_limit"], np.inf) - abs(item["hold_required_N"])
-                    return min(margin, engagement(h, time, y)) if h in monitored else margin
+                    return min(margin, engagement(h, time, y)) if h in monitored and not scalar else margin
                 switch.terminal = True
                 switch.direction = -1
                 return switch
@@ -1483,8 +1521,11 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 roots.extend(wall_crossing(key, wall) for key, wall in walls.items())
                 first_edge = len(roots)
                 for a, i, sign, lo, hi, half in rails:
-                    roots.extend([rail_crossing(a, i, sign, lo-half, 1),
-                                  rail_crossing(a, i, sign, hi+half, -1)])
+                    roots.extend([rail_crossing(a, i, sign, lo-half, 1, "lo_outer"),
+                                  rail_crossing(a, i, sign, hi+half, -1, "hi_outer")])
+                    if feedback and tangent is not None:
+                        roots.extend([rail_crossing(a, i, sign, lo+half, 1, "lo_inner"),
+                                      rail_crossing(a, i, sign, hi-half, -1, "hi_inner")])
                 first_switch = len(roots)
                 switches = np.flatnonzero(~second_axis) if labels else []
                 roots.extend(switch_at(h) for h in switches)
@@ -1493,9 +1534,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 if not result.success:
                     raise ValueError(f"motion integration failed at {result.t[-1]} s: {result.message}")
                 if tangent is not None:
-                    if labels and (mode == 0).any():
-                        raise ValueError("variation requires free motion or continuous sliding")
-                    tangent.advance(result, roots[:first_edge], variation_rate, step)
+                    gaps = roots[:first_switch if feedback else first_edge]
+                    tangent.advance(result, gaps, variation_rate, step)
                 steps += len(result.t)-1
                 for a, times, states in zip(channels, result.t_events, result.y_events):
                     i, key = keys[a]
@@ -1515,7 +1555,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                                                gap_rate_m_s=float(rate)))
                 for r, (a, i, sign, *_) in enumerate(rails):
                     for side, inward in enumerate((1, -1)):
-                        index = first_edge + 2*r + side
+                        index = first_edge + (4 if feedback and tangent is not None else 2)*r + side
                         for time, y in zip(result.t_events[index], result.y_events[index]):
                             rate = inward*sign*(path(time, 1)[i] + axial_rows[a] @ y[size:2*size])
                             if time > left and rate:
@@ -1527,6 +1567,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 time = result.t[-1]
                 h = next(switches[i] for i, ts in enumerate(result.t_events[first_switch:]) if len(ts))
                 before = mode.copy()
+                if tangent is not None:
+                    if h in paired or mode[h] == 2:
+                        raise ValueError("variation requires independent scalar switches without seating")
+                    if right-time <= 32*np.spacing(abs(right)) or any(
+                            abs(g(time, state)) <= 1e-14 for g in gaps):
+                        raise ValueError("variation unresolved at simultaneous switch or cut")
+                    shift = tangent.brake_shift(result, switch_at(h, scalar=True))
+                    incoming = rhs(time, state)
                 info = evaluate(time, path(time), path(time, 1), state, region, mode)[-1]
                 if monitored:
                     sync_contact(time)
@@ -1563,6 +1611,20 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     if ratio.max() <= 1:
                         break
                     release(ratio.argmax(), demand, mode)
+                if tangent is not None:
+                    if mode[h] == 2 or np.count_nonzero(before != mode) != 1:
+                        raise ValueError("variation unresolved at simultaneous switches or opening")
+                    tangent.delta += (incoming-rhs(time, state))*shift
+                    if not mode[h]:
+                        # Remove numerical slip after capture. At a common
+                        # observation time all held rows have A delta_v = 0.
+                        dv = tangent.delta[size:2*size]
+                        dv -= inverse @ A[locked].T @ np.linalg.solve(block, A[locked] @ dv)
+                    event = "breakaway" if not before[h] else "reverse" if mode[h] else "stick"
+                    identity = (dict(pads=[keys[a][1] for a in groups[h]]) if h in groups
+                                else dict(brake=labels[h]))
+                    tangent.crossings.append(dict(time_s=float(time), shift_s=shift, event=event,
+                                                  stage=names[indices[h]], **identity))
                 if groups and feedback:
                     present = patch(path(time), path(time, 1), state)[2] > 0
                 for i in np.flatnonzero(before != mode):
