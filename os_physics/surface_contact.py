@@ -296,11 +296,18 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
     for jump, area, _, h, _ in bonds:
         H = H + jump.T @ diags(area*h) @ jump
     T, free = assembly._boundary(len(x), fixed_K)
-    fixed_walls, moving = [], {}
+    fixed_walls, moving, groups = [], {}, {}
     if cavities:
         exterior = assembly._patch_reader(x, cells)
         for i, wall in enumerate(cavities):
             spec = dict(wall)
+            if "group_sizes" in spec:
+                counts = spec.pop("group_sizes")
+                if (not isinstance(counts, list) or not counts
+                        or any(type(n) is not int or n < 1 for n in counts)
+                        or sum(counts) != len(spec["faces"])):
+                    raise ValueError("partition cavity triangles with positive integer group_sizes")
+                groups[i] = np.cumsum([0]+counts[:-1])
             geometry = spec.pop("geometry", "reference")
             if geometry == "deformed":
                 exterior(spec["faces"])  # reserve triangles even across mixed configurations
@@ -415,6 +422,9 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             energy["tie_cores"] = states
         if closed:
             energy["cavity_out_W"] = transfers
+        if groups:
+            energy["cavity_pairs_W"] = {str(i): closed[i].net_to(temp, starts).tolist()
+                                         for i, starts in groups.items()}
         if moving:
             energy["deformed_cavities"] = geometry
         if law or capacity or closed:

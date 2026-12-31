@@ -163,6 +163,17 @@ class Cavity:
         derivative = csr_matrix(((weights @ _SHAPE).ravel(),index),shape=shape)
         return load, outward, jac-distribute.T @ csr_matrix(self.incoming) @ derivative
 
+    def net_to(self, T, starts):
+        """Signed transfers between contiguous groups after gray reflections."""
+        temp = T[self.ids] @ _SHAPE.T
+        ref = temp[0, 0]
+        mean = ((temp-ref)*(temp+ref)*(temp**2+ref**2)) @ _WEIGHTS
+        # First sum over recipients, then over emitters. A common offset
+        # in fourth power cancels because the exchange areas are symmetric.
+        columns = np.add.reduceat(self.exchange, starts, axis=1)
+        outgoing = np.add.reduceat(mean[:, None]*columns, starts, axis=0)
+        return outgoing-outgoing.T
+
     def report(self, T):
         load, outward, _ = self.evaluate(T,False)
         nodes = np.unique(self.ids)
@@ -214,6 +225,9 @@ class RefinedCavity:
     def evaluate(self, T, tangent):
         load, watts, jac = self.inner.evaluate(self.P @ T,tangent)
         return self.P.T @ load, self._sum(watts), self.P.T @ jac @ self.P if tangent else None
+
+    def net_to(self, T, starts):
+        return self.inner.net_to(self.P @ T, starts*self.n**2)
 
     def report(self, T):
         fine = self.inner.report(self.P @ T)

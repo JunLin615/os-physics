@@ -109,6 +109,11 @@ def _assemble(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(
                    or tuple(g) not in surfaces for g in groups):
                 raise ValueError("select an existing body and surface group per cavity wall")
             counts = [len(surfaces[tuple(g)]) for g in groups]
+            exchange = wall.pop("group_exchange", False)
+            if type(exchange) is not bool or "group_sizes" in wall:
+                raise ValueError("use boolean group_exchange for named cavity groups")
+            if exchange:
+                wall["group_sizes"] = counts
             if "group_emissivity" in wall:
                 eps = wall.pop("group_emissivity")
                 if ("emissivity" in wall or not isinstance(eps, list) or len(eps) != len(groups)
@@ -263,7 +268,10 @@ def _report(case, result, surfaces, restraints, observations, vibration, *, fitt
             starts = np.cumsum([0]+[len(surfaces[tuple(g)]) for g in groups[:-1]])
             history = [np.add.reduceat(row["cavity_out_W"][i], starts).tolist()
                        for row in result["history"]]
-            output["cavities"].append(dict(groups=groups, outward_W=history))
+            report = dict(groups=groups, outward_W=history)
+            if spec.get("group_exchange"):
+                report["net_to_W"] = [row["cavity_pairs_W"][str(i)] for row in result["history"]]
+            output["cavities"].append(report)
     if observations is not None:
         from ._tag_pose import observe
         output["observations"] = (observe(xyz, surfaces, result, observations)
