@@ -13,7 +13,7 @@ def _sign_run(difference, previous, floor):
 
 def evaluate(samples, reference, baseline, width, repetition, missing, *,
              windows_s, consecutive, limit_rad, limit_K, drift_floor_rad,
-             max_far_loss_J):
+             max_far_loss_J, limit_m=None):
     """Track consecutive closure of temperature and optical observations."""
     def valid(x):
         return type(x) in (int, float) and math.isfinite(x) and x >= 0
@@ -21,6 +21,7 @@ def evaluate(samples, reference, baseline, width, repetition, missing, *,
     rows = repetition["rows"]
     period = samples[width]["time_s"] - samples[0]["time_s"]
     if (type(consecutive) is not int or not 1 <= consecutive < len(rows)
+            or (limit_m is not None and not valid(limit_m))
             or not all(map(valid, (limit_rad, limit_K, drift_floor_rad, max_far_loss_J)))
             or not isinstance(windows_s, list) or not windows_s):
         raise ValueError("use nonnegative phase limits, windows_s and 1 <= consecutive < cycles")
@@ -40,6 +41,9 @@ def evaluate(samples, reference, baseline, width, repetition, missing, *,
         gates = _expose(path, reference, baseline,
                         [dict(near_s=w, far_s=w) for w in intervals])
         failed = n > 0 and row["previous"]["max_delta_K"] > limit_K
+        if n and limit_m is not None:
+            failed |= row["previous"]["max_delta_m"] > limit_m
+        physical = not failed if n else None
         complete = True
         for k, (gate, (lo, hi)) in enumerate(zip(gates, intervals)):
             # Each contributing linear segment needs both endpoints.
@@ -53,6 +57,11 @@ def evaluate(samples, reference, baseline, width, repetition, missing, *,
             runs = [0, 0]
             if n:
                 last = records[-1]["gates"][k]
+                # Physical qualification uses simulated signals even across missing observations.
+                now, before = gate["reading_rad"], last["reading_rad"]
+                physical = bool(physical and now is not None and before is not None
+                                and gate["far"]["missed_J"] <= max_far_loss_J
+                                and math.dist(now, before) <= limit_rad)
                 previous = last["observed_rad"]
                 if previous is not None and current is not None:
                     change = [x-y for x, y in zip(current, previous)]
@@ -68,7 +77,7 @@ def evaluate(samples, reference, baseline, width, repetition, missing, *,
             confirmed = 0 if failed or not complete else confirmed+1
             if first is None and confirmed >= consecutive:
                 first = n+1
-        records.append(dict(cycle=n+1, gates=gates, confirmed_pairs=confirmed,
+        records.append(dict(cycle=n+1, gates=gates, physical_pair=physical, confirmed_pairs=confirmed,
                             possible_pairs=possible, repeatable=confirmed >= consecutive))
     return dict(rows=records, first_confirmed_cycle=first,
                 deadline_failed=int(possible < consecutive),

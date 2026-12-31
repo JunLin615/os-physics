@@ -255,7 +255,7 @@ def calibrate_labels(signals, controls):
     return dict(signals=fitted, calibration=audit)
 
 
-def signal_deadline(job, channel, cycles, consecutive, *, label="detected", holdout=None):
+def signal_deadline(job, channel, cycles, consecutive, *, label="detected", holdout=None, future_truth=None):
     """Forecast a fresh run of consecutive reports, scoring optional withheld cycles."""
     from ._signal_history import first_run
     if (type(cycles) is not int or type(consecutive) is not int or not 1 <= consecutive <= cycles
@@ -266,7 +266,14 @@ def signal_deadline(job, channel, cycles, consecutive, *, label="detected", hold
                                 or any(item not in ("lost", "detected") for item in holdout)):
         raise ValueError("holdout needs one independent report per future cycle")
     report = solve(**job)
-    result = first_run(report, job, channel, cycles, consecutive, label)
+    if future_truth is not None and (
+            not isinstance(future_truth, list) or len(future_truth) != len(job["samples"])
+            or any(not isinstance(path, list) or len(path) != cycles
+                   or any(type(flag) is not bool for flag in path) for path in future_truth)):
+        raise ValueError("future_truth needs one boolean per draw and future cycle")
+    result = first_run(report, job, channel, cycles, consecutive, label, future_truth)
+    if future_truth is not None:
+        result["future_truth"] = future_truth
     if holdout is not None:
         run = 0
         observed = None

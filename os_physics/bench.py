@@ -83,8 +83,11 @@ def _cycles(samples, history, targets, width, switch, cycles,
         if n:
             angles = []
             temperatures = []
+            motion = []
             for j in range(first, last+1):
                 a, b = history[j], history[j-width]
+                du = np.subtract(a["structure"]["displacement_m"], b["structure"]["displacement_m"])
+                motion.append(float(np.max(np.linalg.norm(du, axis=1))))
                 temperatures.append(float(np.max(abs(np.subtract(a["temperature_K"], b["temperature_K"])))))
                 for x, y in zip(a.get("tie_cores", []), b.get("tie_cores", []), strict=True):
                     temperatures.append(abs(x["core_K"]-y["core_K"]))
@@ -92,7 +95,7 @@ def _cycles(samples, history, targets, width, switch, cycles,
                 if (x is not None and y is not None and a["time_s"] not in missing
                         and b["time_s"] not in missing):
                     angles.append(float(np.linalg.norm(np.subtract(x, y))))
-            row["previous"] = dict(max_delta_K=max(temperatures), paired=len(angles),
+            row["previous"] = dict(max_delta_m=max(motion), max_delta_K=max(temperatures), paired=len(angles),
                                    total=width+1, max_observed_delta_rad=max(angles, default=None))
         rows.append(row)
     missed = [r["cycle"] for r in rows if r["recovery"] != "settled"]

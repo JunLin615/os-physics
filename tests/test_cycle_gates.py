@@ -70,3 +70,13 @@ class Phase(unittest.TestCase):
         self.assertEqual(r["continuation"]["end_s"],2401)
         with self.assertRaisesRegex(ValueError,"max_extra_cycles"):
             bench.solve(**dict(self.job,phase_check=None,max_extra_cycles=1))
+
+    def test_mechanical_phase(self):
+        phase = self.replay([2601])
+        self.assertIsNone(phase["rows"][0]["physical_pair"])
+        self.assertTrue(phase["rows"][-1]["physical_pair"])
+        self.assertEqual(phase["deadline_unconfirmed"], 1)
+        self.assertGreater(self.r["repetition"]["rows"][-1]["previous"]["max_delta_m"], 0)
+        strict = self.replay(limit_m=0.)
+        self.assertFalse(strict["rows"][-1]["physical_pair"])
+        self.assertEqual(strict["deadline_failed"], 1)
