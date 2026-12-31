@@ -1,0 +1,135 @@
+"""Conservative transfer of constant-capacity P1 fields between audited bodies."""
+from copy import deepcopy
+
+import numpy as np
+
+from . import import_contact
+from .voxel import _integrate
+
+
+def _cells(mesh):
+    ids = np.asarray(mesh["tetrahedra"])
+    points = np.asarray(mesh["nodes_m"])[ids]
+    volume = abs(np.linalg.det(points[:, 1:]-points[:, :1]))/6
+    return ids, points, volume
+
+
+def project(old, new, initial, capacity, reference, tolerance):
+    src, left, dv = _cells(old)
+    dst, right, volume = _cells(new)
+    n = len(new["nodes_m"])
+    values = np.asarray(initial, float)
+    if values.ndim == 0:
+        values = np.full(len(old["nodes_m"]), values)
+    c = np.array([capacity[k] for k in old["cell_regions"]], float)
+    if (values.shape != (len(old["nodes_m"]),) or not np.isfinite(values).all()
+            or min(values) <= 0 or not np.isfinite(c).all() or min(c) <= 0):
+        raise ValueError("need positive local temperatures and capacities")
+    temp = values-reference
+    before = float((dv*c) @ temp[src].mean(axis=1))
+    energy, mass = np.zeros(n), np.zeros(n)
+    ledger = []
+    for ids, tet, region, size in zip(dst, right, new["cell_regions"], volume):
+        center = (tet.min(axis=0)+tet.max(axis=0))/2
+        span = np.ptp(tet, axis=0)
+
+        def planes(x):
+            return np.linalg.inv(np.column_stack(((x-center)/span, np.ones(4)))).T
+
+        target = planes(tet)
+        candidates = ((left.max(axis=1) >= tet.min(axis=0))
+                      & (left.min(axis=1) <= tet.max(axis=0))).all(axis=1)
+        total = covered = 0.
+        guess = np.full(4, np.nan)
+        for i in np.flatnonzero(candidates & (np.asarray(old["cell_regions"]) == region)):
+            basis = planes(left[i])
+            v, moment = _integrate([target, basis])
+            covered += v*np.prod(span)
+            total += temp[src[i]] @ basis @ np.r_[moment, v]*np.prod(span)
+            w = np.column_stack(((tet-center)/span, np.ones(4))) @ basis.T
+            hit = w.min(axis=1) >= -1e-10
+            guess[hit] = w[hit] @ temp[src[i]]
+        if abs(covered/size-1) > tolerance or not np.isfinite(guess).all():
+            raise ValueError("incomplete local P1 coverage")
+        # Shift the interpolant to the exact cell mean. Limit deviations to
+        # the source range before capacity-weighted assembly at shared vertices.
+        mean = total/size
+        delta = guess-guess.mean()
+        scale = 1.
+        for d in delta:
+            if d:
+                scale = min(scale, ((temp.max() if d > 0 else temp.min())-mean)/d)
+        adjusted = mean+max(0., scale)*delta
+        weight = capacity[region]*size/4
+        energy[ids] += weight*adjusted
+        mass[ids] += weight
+        ledger.append(float(total*capacity[region]))
+    if min(mass) <= 0:
+        raise ValueError("unconnected thermal node")
+    result = reference+energy/mass
+    after = float(mass @ (result-reference))
+    if abs(after-before) > max(tolerance, 1e-12)*float(mass.sum())*max(1., max(abs(values))):
+        raise ValueError("transfer failed energy check")
+    return dict(initial_K=result.tolist(), before_J=before, after_J=after,
+                difference_J=after-before, intersection_J=ledger,
+                assembled_J=((result[dst]-reference).mean(axis=1)*volume*
+                             [capacity[k] for k in new["cell_regions"]]).tolist())
+
+
+def transfer(cases, meshes, mode, result, solve_fields, tolerance):
+    old, new = cases["reference"], deepcopy(cases["rebuilt"])
+    thermal = old["thermal"]
+    if (any(thermal[k] != new["thermal"][k] for k in ("capacity_J_m3K", "reference_K"))
+            or any("capacity_law" in a["thermal"] or any("capacity_J_K" in t for t in a.get("ties", []))
+                   or any(b.get("fixed_K") for b in a["bodies"].values()) for a in (old, new))):
+        raise ValueError("transfer requires common constant capacities without fixed_K or tie storage")
+    values = thermal["initial_K"]
+    source = None
+    if mode == "continue":
+        if old["pairs"] != new["pairs"]:
+            raise ValueError("retain ordered pair laws for contact continuation")
+        source = import_contact.solve(**old)
+        data = source["result"]
+        last = data["history"][-1]
+        values = {}
+        for name, body in source["case"]["metadata"]["bodies"].items():
+            start = body["node_offset"]
+            values[name] = last["temperature_K"][start:start+len(body["node_tags"])]
+        new["contact_state"] = dict(frame=data["frame"], sample_m=data["sample_m"],
+                                    patch_index=data["patch_index"], normal=data["normal"],
+                                    anchor_m=last["anchor_m"],
+                                    cumulative_J=[p["cumulative_slip_work_J"] for p in last["resultants"]])
+        result["previous_end_s"] = last["time_s"]
+    ledger = {name: project(meshes["reference"][name], mesh, values[name],
+                            thermal["capacity_J_m3K"], thermal["reference_K"], tolerance)
+              for name, mesh in meshes["rebuilt"].items()}
+    new["thermal"]["initial_K"] = {name: row["initial_K"] for name, row in ledger.items()}
+    result.update(transfer=ledger, transferred_case=new)
+    if solve_fields:
+        result.update(solved=True, fields=dict(reference=source or import_contact.solve(**old),
+                                               rebuilt=import_contact.solve(**new)))
+
+
+def restore(state, frame, positions, index, normals):
+    from scipy.spatial import cKDTree
+    points = np.asarray(state["sample_m"], float)
+    labels = np.asarray(state["patch_index"])
+    anchors = np.asarray(state["anchor_m"], float)
+    work = np.asarray(state["cumulative_J"], float)
+    directions = np.asarray(state["normal"], float)
+    if (state["frame"] != frame or points.shape != (len(labels), 3)
+            or directions.shape != points.shape or anchors.shape != points.shape
+            or work.shape != (index.max()+1,) or set(labels) != set(index)
+            or not np.isfinite([points, anchors, directions]).all()
+            or not np.isfinite(work).all() or min(work) < 0):
+        raise ValueError("check contact sample frame, arrays and accumulated work")
+    distance = np.empty(len(index))
+    selected = np.empty(len(index), int)
+    for i in range(len(work)):
+        old = np.flatnonzero(labels == i)
+        mask = index == i
+        distance[mask], ids = cKDTree(points[old]).query(positions[mask])
+        selected[mask] = old[ids]
+    if not np.allclose(normals, directions[selected], atol=1e-9, rtol=0):
+        raise ValueError("contact normal changed on remesh")
+    return anchors[selected], work.copy(), dict(distance_m=distance.tolist(), source=selected.tolist())
