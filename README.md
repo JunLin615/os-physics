@@ -3261,3 +3261,28 @@ pulse 指向脉冲或事件库，直接用惯性系面形，拒绝叠加基座�
 只覆盖同一区间已存接触子步，改形后重新绑定。详见上述测试。
 
 [Finite cameras on both heated film ports / 热膜双端有限像素与电子读出](docs/port_cameras.md)
+
+### Read the physical field at a CAD selection / 由 CAD 选择回读物理场
+
+Use export.render_registered(packet, pick, observation, index, source=...)
+on a native Mech observation/1 packet, successful pick and registered
+planar P1 observation. Save identity and pass it back as expected on
+subsequent selections. The native packet digest detects edits, without
+authenticating its origin. A changed assembly pose, instance path,
+design or observation requires renewed registration. Pass the returned
+scene to OS Render, then call export.render_hit(packet_from_export, hit).
+The returned cad_triangle is the original packet index. The residual
+is in the rigid fit's local axes. Displacement is total world motion.
+
+With OS Mech a482689a46515df0b5a889ad36e2306480e90b82 and OS Optics
+b13db29eb43cc641a0f6746c14c2733fd69b2b44 installed, put OS Render
+384662c9032a7df960c348c378fb44886edcee73 on PYTHONPATH with its
+Python dependencies. Run python -B benchmarks/instrument_loop.py and
+python -B benchmarks/registered_render.py.
+
+按上述提交安装 Mech、Optics 和 Render 依赖。原生拾取须通过观测包摘要、
+三角形重心坐标和完整平面覆盖核对。保留 identity，下一次以 expected
+传入，装配位姿、实例路径、设计或观测改变时重新配准。Render 查询
+回传原三角形序号、世界总位移、扣刚体后的局部残差和可用温度。合成
+立方体同一重心处，显示倍率 1 与 100 均得 306.227795 K 和 x 位移
+1.258639 µm。摘要只核内容一致性。

@@ -46,6 +46,47 @@ def render_faces(observations, index, *, source, magnification=1.):
                 frame=common[0], time_s=common[1], magnification=magnification)
 
 
+def render_registered(packet, pick, observation, index, *, source, magnification=1.,
+                      expected=None, tolerance_m=1e-9):
+    """Verify a native Mech observation and transport its identity to a Render query."""
+    from .instrument import register, _digest
+    from ._instrument import sample
+    if not isinstance(source,str) or not source.strip() or not 0<=magnification<np.inf:
+        raise ValueError("give source and finite nonnegative display scale")
+    data = dict(packet)
+    claimed = data.pop("observation_id")
+    if claimed!="sha256:"+_digest(data):
+        raise ValueError("changed Mech observation content")
+    audit = register(packet,pick,observation,tolerance_m)
+    item = next(part for part in packet["instances"] if part["id"]==pick["instance"])
+    identity = dict(observation_id=claimed,assembly_id=data["assembly_id"],pose_id=data["pose_id"],
+                    design_id=item["design_id"],instance=item["id"],instance_path=item["instance_path"],
+                    face=pick["face"])
+    if expected is not None and expected!=identity:
+        raise ValueError("re-register the changed Mech selection")
+    tri = item["triangles"][pick["triangle"]]
+    w = _array(pick["weights"],(3,),"weights")
+    if (min(w)<0 or abs(sum(w)-1)>1e-10 or not np.allclose(
+            w @ np.asarray(item["vertices_mm"])[tri],_array(pick["mesh_point_mm"],(3,),"mesh_point_mm"),
+            rtol=1e-12,atol=1e-9)):
+        raise ValueError("pick point does not match its triangle")
+    result = sample(observation["frame"],packet,item["id"],pick["face"],observation,index,tolerance_m)
+    obj = result["render"]["objects"][0]
+    ids = result["vertex_indices"]
+    points = np.asarray(item["vertices_mm"])[ids]/1000
+    state = dict(points_m=points.tolist(),displacement_m=result["mapping"]["displacement_m"],
+                 residual_m=result["optics"]["residual_m"],
+                 cad_triangles=np.flatnonzero(np.asarray(item["triangle_faces"])==pick["face"]).tolist())
+    if "temperature_K" in result["mapping"]:
+        state["temperature_K"] = result["mapping"]["temperature_K"]
+    obj.update(id="registered-"+_digest(identity),vertices=(1000*(points+magnification*np.asarray(state["displacement_m"]))).tolist(),
+               triangle_faces=[pick["face"]]*len(obj["triangles"]),
+               **{k:identity[k] for k in ("instance","instance_path","design_id")})
+    return dict(scene=result["render"],identity=identity,registration=audit,fields={obj["id"]:state},
+                source=source,frame=observation["frame"],time_s=result["time_s"],
+                magnification=magnification)
+
+
 def render_quadratic(nodes_m, faces, *, frame, source, solid=None, heat=None,
                      magnification=1., time_s=None):
     """Tessellate each P2 face into four chords and retain its polynomial fields."""
@@ -119,6 +160,13 @@ def render_hit(packet, hit):
     point = w @ np.asarray(state["points_m"])[ids]
     result = dict(id=name, frame=packet["frame"], source=packet["source"], time_s=packet["time_s"],
                   reference_m=point.tolist(), displacement_m=u.tolist(), deformed_m=(point+u).tolist())
+    if "identity" in packet:
+        identity = packet["identity"]
+        if any(key not in hit or hit[key]!=identity[key]
+               for key in ("instance","instance_path","design_id","face")):
+            raise ValueError("Render hit does not match the registered CAD face")
+        result.update(identity=identity,cad_triangle=state["cad_triangles"][i],
+                      residual_m=(w @ np.asarray(state["residual_m"])[ids]).tolist())
     if "temperature_K" in state:
         result["temperature_K"] = float(w @ np.asarray(state["temperature_K"])[ids])
     return result
