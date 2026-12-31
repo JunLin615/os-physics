@@ -1605,3 +1605,13 @@ separately. Use one writer per file and finish writes before copying.
 可含未完成分片。相同项去重，冲突拒绝发布。--retry 跳过出错或缺测记录，
 续算时重试，原库保留对照。输入顺序、来源、版本和记录环境须相同，
 未记录环境的旧库另行续算。各文件单写，复制前结束写入。
+
+Use `recover next.db 3 --revision demo --cache` with the same module
+(or recover(..., cache=True)) to store selected full fields after a verified
+recompute. A cache_hit reads that snapshot without solving. Check field_runtime
+for build and thread requests at recomputation. Omit --cache to recompute.
+Keep single-writer access. Reuse transfers summaries only.
+
+指定 --cache 时首次核对重算摘要后在本库保存全场，命中时直接读取，
+field_runtime 记录重算时的线性代数库与线程请求。省略该选项总是重算。
+仅限单写，reuse 不复制全场缓存。
