@@ -10,7 +10,7 @@ from curved_return import scene
 from port_cameras import build
 
 
-def drum(packet, item, pick, flux):
+def drum(packet, item, pick, flux, *, inputs=False):
     # Star fan for these convex drums only. Weld CAD seams before meshing.
     xyz,idx = np.unique(np.round(np.array(item["vertices_mm"])/1000,14),
                         axis=0,return_inverse=True)
@@ -25,6 +25,8 @@ def drum(packet, item, pick, flux):
                    baths=[dict(faces=bottom.tolist(),bath_K=300,h_W_m2K=1000.)])
     mechanical = dict(frame="bench",fixed=[3*int(i)+k for i in np.unique(bottom) for k in range(3)],
                       materials=[dict(E_Pa=70e9,nu=.22,alpha_per_K=8e-6)])
+    if inputs:
+        return dict(pick=pick,mesh=mesh,thermal=thermal,mechanical=mechanical)
     return instrument.heated_facets(packet,pick,mesh=mesh,thermal=thermal,mechanical=mechanical)
 
 

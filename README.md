@@ -3701,3 +3701,31 @@ after a successful page.
 按闭窗数与热迭代数同时分页，任一用尽即暂停。同一热步跨页保存场和两臂
 光源速率，接受步与吸收能量只计首次。续算须另用新像素文件，整页成功后
 再采纳。只读相机尾段可耗零次热迭代，按顶层 complete 判断结束。
+
+### Propagate between heated pupils / 片间传播与回热
+
+With the optional four engines on the same paths as heated_pupil, run
+`python benchmarks/pupil_train.py --job > train.json` then
+`python -m os_physics.pupil_train train.json`. Omit --job on the benchmark
+to include the final hot stack and Optics camera. Each independent solid
+receives steady heat before its residual reflection phase is computed.
+Use full vacuum cells, a normal plane wave power convention on input,
+and parallel unfolded grids in nm between stations. Give the matching
+world position of sample [0,0] in m, unit axes and a positive clearance
+to launch Render rays onto the selected skin. Nominal figure and rigid
+alignment are externally compensated. No cross-instance obstruction,
+return path or polarization conversion is modeled.
+
+Photonics supplies vector half-space fields and signed axial flux.
+Reject missing sample centres and local backflow. Each cell deposits
+its absorbed share uniformly on its hit triangle. Compare triangle_W,
+thermal_mapping_error_W, thermal imbalance and gap_difference_W.
+The latter includes truncation, sampling and tangential field reuse.
+It may be negative. No rescaling. Refine the CAD skin for local heat.
+
+合成双圆柱用 20 µm 展开光程，首面吸收 21.23535 mW，次面吸收
+3.04869 mW，末阵列收集 153.448 µW。按命中三角面均摊热量，光斑小于
+面片时局部温度不可信。只核对采样中心覆盖，未解遮挡、多次反射或偏振转换。
+固定首面及 2 µm 方形接收范围，源每轴积分从 8 加密到 16，次面 2×2
+入射功率从 152.434 降至 152.367 mW。再单独加密接收网格至 8×8
+得 149.354 mW。保留有限窗差和 #2619，非实测。
