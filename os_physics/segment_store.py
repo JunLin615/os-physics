@@ -10,7 +10,7 @@ from . import project
 from .frontier_store import _Clock, _digest, _dump, _open
 from .study import read
 
-_KEYS = {"solid_pulse": ("segments", "steps"), "follower_solid": ("steps", "history")}
+_KEYS = {"event_pulse": ("segments", "steps"), "solid_pulse": ("segments", "steps"), "follower_solid": ("steps", "history")}
 
 
 def create(path, case, *, analysis, source, revision, schedule=None):
