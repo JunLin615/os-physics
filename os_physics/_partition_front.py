@@ -31,7 +31,7 @@ def report(skins,search):
     return dict(closed_m2=sum(p["area_m2"] for p in patches),patches=patches)
 
 
-def seed(rows,search,levels):
+def _grid(levels):
     """Dyadic material subdivision once, before the first return map."""
     triangles = [np.eye(3)]
     for _ in range(levels):
@@ -40,7 +40,35 @@ def seed(rows,search,levels):
             x,y,z = (a+b)/2,(b+c)/2,(c+a)/2
             refined.extend([np.array(t) for t in ((a,x,z),(x,b,y),(y,c,z),(x,y,z))])
         triangles = refined
-    return {name:[triangles for _ in rows[name]] for name in search}
+    return triangles
+
+
+def seed(rows,search,levels,reference=None,limit=None):
+    """Limit panel diameters on physical reference faces before chart projection."""
+    grids = {}
+    remaining = limit["budget"] if limit else None
+    result = {}
+    for name in search:
+        result[name] = []
+        for i in range(len(rows[name])):
+            depth = levels
+            if limit:
+                tri = np.asarray(reference[name][i],float)
+                length = max(np.linalg.norm(tri-np.roll(tri,1,axis=0),axis=1))
+                if not np.isfinite(length):
+                    raise ValueError("nonfinite reference edge")
+                depth = 0
+                while length>limit["edge_m"]:
+                    length *= .5
+                    depth += 1
+                depth = max(levels,depth)
+                if depth>=remaining.bit_length() or 4**depth>remaining:
+                    raise ValueError("front_seed budget exceeded on reference triangles")
+                remaining -= 4**depth
+            if depth not in grids:
+                grids[depth] = _grid(depth)
+            result[name].append(grids[depth])
+    return result
 
 
 def integrate(contact):

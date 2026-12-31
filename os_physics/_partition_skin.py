@@ -209,9 +209,11 @@ def carry(old, new, axes=None):
     # intersecting donors. Their connectivity and local numbering may differ.
     levels = old.get("front_levels",0)
     seeds = start["panels"] if refine else None
-    if levels and not (replay or refine):
+    limit = old.get("front_seed")
+    if (levels or limit) and not (replay or refine):
         from ._partition_front import seed
-        seeds = seed({k:after[k]["rows"] for k in updated},updated,levels)
+        reference = {k:new["patches"][k]["reference_m"] for k in updated}
+        seeds = seed({k:after[k]["rows"] for k in updated},updated,levels,reference,limit)
     current = follower_contact._step(after,updated,{},split=split,
         replay=start["panels"] if replay else None,
         seed_panels=seeds)[0]
@@ -276,11 +278,13 @@ def carry(old, new, axes=None):
         paths = set()
         anchors, report = follower_remesh._mixed(source,previous,current,memory,original,revised,
             before,after,search,state["time_s"],updated,keep,rows,True,receiver_rows,paths)
-        if levels:
+        if levels or limit:
             report["refinement"] = dict(front_levels=levels,
                 method="replay" if replay else "subdivide" if refine else "reseed",
                 donor_panels=[len(p) for p in start["panels"][source]],
                 receiver_panels=[len(p) for p in current["panels"][source]])
+        if limit:
+            report["refinement"]["front_seed"] = dict(limit)
         report["routes"] = _routes(source,previous,current,original,search,start,rows,paths,wear,heat)
         if source in charts:
             chart = charts[source]

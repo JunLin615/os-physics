@@ -104,7 +104,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, duration, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
          friction_tables=None, load_changes=None, supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
-         _sweep=None, _cuts=None, _windows=None, front=False, front_levels=None, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
+         _sweep=None, _cuts=None, _windows=None, front=False, front_levels=None, front_seed=None, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     if type(front) is not bool:
         raise ValueError("front must be boolean")
     if front_levels is not None:
@@ -112,6 +112,17 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             raise ValueError("front_levels requires a nonnegative integer, front and split")
         if carry and skin_history is not None:
             raise ValueError("seed front_levels only on a fresh history")
+    if carry and skin_history is not None:
+        if front_seed is not None:
+            raise ValueError("set front_seed only on a fresh history")
+        front_seed = skin_history.get("front_seed")
+    if front_seed is not None and (
+            split is not True or not isinstance(front_seed,dict)
+            or set(front_seed)!={"edge_m","budget"}
+            or type(front_seed["edge_m"]) not in (float,int)
+            or not 0<front_seed["edge_m"]<np.inf
+            or type(front_seed["budget"]) is not int or front_seed["budget"]<1):
+        raise ValueError("front_seed requires split, positive edge_m and positive integer budget")
     inherited_levels = (skin_history.get("front_levels",0)
                         if carry and skin_history is not None else 0)
     if type(inherited_levels) is not int or inherited_levels<0 or (inherited_levels and not split):
@@ -212,9 +223,10 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     parts = {name:dict(R=np.eye(3), start=0) for name in rows}
     A = L+sparse.diags(C/dt)
     state = dict(anchors=[], cumulative_slip_J=0., time_s=0.)
-    if front_levels:
+    if (front_levels or front_seed) and not (carry and skin_history is not None):
         from ._partition_front import seed
-        state["panels"] = seed(rows,search,front_levels)
+        reference = {name:x[ids[rows[name]]] for name in search} if front_seed else None
+        state["panels"] = seed(rows,search,front_levels or 0,reference,front_seed)
     T = initial.copy()
     U = np.zeros_like(x)
     eigenstrain = np.zeros_like(alpha)
@@ -477,6 +489,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         if carry and k==count-1:
             record["skin_history"] = _partition_skin.snapshot(
                 rows,labels,ids,x,current,pairs,poses,speed,state,identities)
+            if front_seed:
+                record["skin_history"]["front_seed"] = dict(front_seed)
             if inherited_levels or front_levels:
                 record["skin_history"]["front_levels"] = inherited_levels or front_levels
             if spin:
