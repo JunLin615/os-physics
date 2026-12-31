@@ -3333,6 +3333,46 @@ and criteria fixed. A physical restart alone begins a fresh streak.
 restart 不同，断点延续同相位样点、事件、控制器队列及连续通过次数。
 stream 设 save=True 可在任一尚未确认周期保留断点。
 
+### Inclined liquid plugs / 倾斜冷却支路的孤塞
+
+From a noneditable installation outside the checkout, add its tests directory
+to PYTHONPATH. All cases below are synthetic.
+
+~~~sh
+python -c 'from test_manifold_inertia import collision; import json; print(json.dumps(collision()))' > pair.json
+python -m os_physics.parallel_cycle pair.json > pair-out.json
+python -m unittest test_manifold_inertia
+~~~
+
+In manifold.slugs add a motion list, one entry per branch. Use null to
+retain the horizontal common-pressure model. Otherwise start with one
+or more gaps. Supply area_m2 (constant bore), rise_m (right minus left,
+left datum zero), density_kg_m3, linear drag_per_s and velocity_m_s
+for each detached plug in order, positive to the right. Each vents entry
+describes a gap with positive dead_m3, gas_Pa, gas_K and nonnegative
+conductance_J_K_s_Pa to the plenum. A vent follows its gap then retains
+its dead volume after closure. Gas arrays order tanks, vents, plenum.
+Use preinstalled gaps only on motion lines. No new admission there.
+
+The detached mass obeys axial pressure force, gravity and viscous drag.
+Attached columns retain quasistatic hydraulics with a moving hydrostatic
+head. Free plugs merge inelastically. An end capture arrests the plug
+and passes its momentum to the support. Inspect gas_network for signed
+impulse_to_support_N_s by branch and quadrature impulse_error_N_s
+by incoming plug. Branch losses include drag and capture, routed by
+loss_to_liner over the accepted interval. branch_potential_J and
+kinetic_change_J include changes only. Check event and thermal step
+resolution. No water hammer, surface tension or entrapped bubbles.
+
+manifold.slugs.motion 逐支给定，null 沿用水平等压模型。倾斜支路从
+左端零高程起按均匀截面、全长高差、密度、线性阻尼和孤塞向右初速
+求解。每个初始气隙配独立死容积和通往共腔的气导，闭合后保留死腔。
+气体表顺序为双箱、气隙引管、共腔。此类支路不支持中途再进气。
+端柱准静态，孤塞沿程换热，自由碰并守动量，接回时支座接收冲量。
+阻尼与捕获耗散按支路分热，本步内摊入壁面。合成例约 16.713 ms 碰并、
+132.890 ms 接回，另有封闭绝热气室独立数值对照。须核事件和热步，
+未模拟水锤、毛细和夹气。原换向和湿润误差保留于 #2781、#2714。
+
 ### Keep the mounting surfaces during refinement / 加密时保留安装面
 
 ```sh

@@ -27,7 +27,7 @@ def initial(config, columns, capacities):
             or len(taps) != len(columns)
             or any(x is not None and not 0 < x < c for x,c in zip(taps,capacities))):
         raise ValueError("give two float conductances and an internal exposure tap or null per line")
-    if (set(config)-{"float_conductance_J_K_s_Pa", "exposure_taps_m3"} != {"plenum", "tank_conductance_J_K_s_Pa", "gaps_m3"}
+    if (set(config)-{"motion", "float_conductance_J_K_s_Pa", "exposure_taps_m3"} != {"plenum", "tank_conductance_J_K_s_Pa", "gaps_m3"}
             or set(plenum) != {"volume_m3", "gas_Pa", "gas_K"}
             or not all(0 < x < inf for x in plenum.values())
             or len(conductance) != 2 or not all(0 <= g < inf for g in conductance)
@@ -55,9 +55,13 @@ def initial(config, columns, capacities):
             plenum["volume_m3"] += b-a
             last = b
         col[1] = _cut(source, last, c)[::-1]
-    return dict(plenum=plenum, rigid_m3=rigid, conductance=conductance, islands=islands,
+    network = dict(plenum=plenum, rigid_m3=rigid, conductance=conductance, islands=islands,
                 full=[not a for a in gaps], nodes=[], return_checks=True, command=-1,
                 dry=[], bypass=list(bypass), exposure_taps=list(taps))
+    if "motion" in config:
+        from ._manifold_inertia import configure
+        configure(network, config, capacities)
+    return network
 
 
 def admit(network, columns, capacities, command, index, tanks):
@@ -79,6 +83,8 @@ def admit(network, columns, capacities, command, index, tanks):
             x = network["exposure_taps"][j]
         if x is None:
             continue
+        if network.get("motion") and network["motion"][j]:
+            raise ValueError("motion lines require preinstalled vents, no admission")
         if not 0 < x < c:
             raise ValueError("admit gas strictly inside the jacket")
         if network["full"][j]:
@@ -108,6 +114,8 @@ def limits(network, columns, capacities):
         for i, v in enumerate((left, right)):
             if v:
                 result.append((j, "empty", [int(i == 0), int(i == 1)], v))
+        if network.get("motion") and network["motion"][j]:
+            continue
         if fixed:
             x, part = fixed[-1]
             result.extend([(j, "join", [-1, 0], fixed[0][0]-left),
@@ -124,6 +132,9 @@ def settle(network, columns, capacities, branches, events):
         for e in events:
             if e["branch"] != j:
                 continue
+            if e["event"] == "merge":
+                k = e["index"]
+                fixed[k-1][1].extend(fixed.pop(k)[1])
             if e["event"] == "empty":
                 col[e["end"]] = []
             if e["event"] == "join":
@@ -152,4 +163,5 @@ def settle(network, columns, capacities, branches, events):
         gap_total += gap
         branch.update(gaps_m3=intervals, gas_m3=gap, liquid_m3=c-gap,
                       volume_error_m3=fsum(s["wet_m3"] for s in branch["segments"])-(c-gap))
-    return network["plenum"]["volume_m3"]-network["rigid_m3"]-gap_total
+    pockets = fsum(a["volume_m3"]-a["dead_m3"] for a in network["nodes"])
+    return network["plenum"]["volume_m3"]-network["rigid_m3"]+pockets-gap_total
