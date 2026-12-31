@@ -57,3 +57,46 @@ CAD 面质心定位，恰在切面归入高侧。须核实预期配对、分带�
 坐标变换或独立加密。每次改形须重新审核。合成同轴例中半径 2 mm，
 轴向切为 1 和 3 mm 两段，解析面积分别为 4π 和 12π mm²，
 三角近似分别为 12.523 和 37.482 mm²。另沿 x=0 切半并检查体积重叠拒绝。
+
+## Bind loads and restraints to CAD faces / 将载荷和支承绑定到 CAD 面
+
+Run prepare once without ports. Inspect each patch's faces, including
+the OCC type, area in mm², center of mass and bounding box in mm.
+For the previous example, bind the bottom of the core and the lower
+contact band by repeating prepare on the same STEP.
+
+```python
+def select(owners, band, surface):
+    patch, = [p for p in result["patches"].values()
+              if p["bodies"] == owners and p["band"] == band]
+    face, = [f for f in patch["faces"] if f["surface"] == surface]
+    return dict(bodies=owners, band=band, faces=[face],
+                tolerance_mm=1e-6, tolerance_mm2=1e-6)
+
+ports = dict(clamp=select(["core"], 0, "Plane"),
+             seat=select(["core", "sleeve"], 0, "Cylinder"))
+rebuilt = cad_shared.prepare(path, frame="fixture", bodies=bodies, size_mm=.7,
+                             cuts_mm=[1], ports=ports)
+print(rebuilt["bodies"]["core"]["patches"]["clamp"])
+```
+
+A port names a disjoint set of faces in a single owner group and band.
+Each signature must match exactly one face there. Check surface type
+exactly, center and box componentwise, area by absolute difference.
+Choose tolerances separately for each port. Inspect mesh area, centroid,
+covariance and outward area for each owner. Use clamp in fixed_axes,
+seat in skin on both bodies, and analogous labels for forces_N, fixed_K
+and heaters_W in [follower_solid](follower_solid.md). Automatic patch
+numbers can change. Keep the original port definitions across remeshing.
+For a changed STEP reidentify solids and verify intended faces independently.
+Geometric signatures do not prove functional identity or preserve a load
+distribution after a shape change. Regenerate solver state for a new mesh.
+
+先不指定 ports，逐组检查 CAD 面类型、面积、质心和包围盒。例中分别
+命名芯底和下带共享曲面。各端口仅在一组所属体和一个带内选面，可包含
+多张面，每张须唯一匹配，不得重复。类型精确比较，质心与包围盒逐分量
+按毫米核查，面积按平方毫米绝对差核查。容差按端口给出。再按体检查
+三角网格面积、质心、协方差和外向面积。支承、力、恒温和加热沿用面名，
+接触两侧使用同名共享面。换网保留原选择定义，自动编号可变。改形后
+重新确认实体和面，几何签名不能证明功能身份或载荷分布不变。换网后
+不能直接复用原网格求解断点。

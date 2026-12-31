@@ -55,21 +55,68 @@ def _fragment(kernel, volumes, axis, cuts):
     return owners,groups
 
 
+def _signature(model, tag):
+    occ = model.occ
+    return dict(surface=model.getType(2,tag), area_mm2=occ.getMass(2,tag),
+                center_mm=list(occ.getCenterOfMass(2,tag)), bounds_mm=list(occ.getBoundingBox(2,tag)))
+
+
+def _matches(row, target, distance, area):
+    if set(target)!=set(row) or not 0 < target["area_mm2"] < np.inf:
+        raise ValueError("use a complete CAD face signature")
+    for field in ("center_mm", "bounds_mm"):
+        value = np.asarray(target[field],float)
+        if value.shape!=(len(row[field]),) or not np.isfinite(value).all():
+            raise ValueError("need finite CAD center and bounds")
+        if np.max(abs(row[field]-value)) > distance:
+            return False
+    return row["surface"]==target["surface"] and abs(row["area_mm2"]-target["area_mm2"]) <= area
+
+
+def _bind(model, groups, names, ports):
+    """Resolve every selector against the original catalogue, independent of input order."""
+    used = {}
+    for label,spec in ports.items():
+        if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*",label)
+                or label.startswith("patch_") or label in names):
+            raise ValueError(f"reserved or invalid CAD port name {label}")
+        if (set(spec)!={"bodies","band","faces","tolerance_mm","tolerance_mm2"}
+                or not spec["faces"] or type(spec["band"]) is not int
+                or not 0 <= spec["tolerance_mm"] < np.inf
+                or not 0 <= spec["tolerance_mm2"] < np.inf):
+            raise ValueError(f"need owners, band, CAD faces and tolerances for {label}")
+        key = tuple(sorted(spec["bodies"])),spec["band"]
+        for face in spec["faces"]:
+            hits = [t for t in groups.get(key,()) if _matches(_signature(model,t),face,
+                    spec["tolerance_mm"],spec["tolerance_mm2"])]
+            if len(hits)!=1:
+                raise ValueError(f"CAD port {label} matched {len(hits)} faces, expected one")
+            if hits[0] in used:
+                raise ValueError(f"CAD face reused by {used[hits[0]]} and {label}")
+            used[hits[0]] = label
+    selected = defaultdict(list)
+    for (pair,band),tags in groups.items():
+        for tag in tags:
+            selected[pair,band,used.get(tag,"")].append(tag)
+    return selected
+
+
 def _export(kernel, owners, groups, folder, frame, names):
     model = kernel.model
     occ = model.occ
     output = {}
     geo = {}
     labels = {}
-    for index,((pair,band),tags) in enumerate(sorted(groups.items())):
-        key = f"patch_{index}"
+    for index,((pair,band,port),tags) in enumerate(sorted(groups.items())):
+        key = port or f"patch_{index}"
         labels[key] = dict(bodies=list(pair),band=band,
                            cad_m2=sum(occ.getMass(2,t) for t in tags)*1e-6,
+                           faces=[_signature(model,t) for t in tags],
                            surfaces=[model.getType(2,t) for t in tags])
     for name in names:
         volumes = [t for (_,t),body in owners.items() if body==name]
         model.addPhysicalGroup(3,volumes,name=name)
-        for label,((pair,_),tags) in zip(labels,sorted(groups.items()),strict=True):
+        for label,((pair,_,_),tags) in zip(labels,sorted(groups.items()),strict=True):
             if name in pair:
                 model.addPhysicalGroup(2,tags,name=label)
         path = Path(folder)/"body.msh"
@@ -104,7 +151,7 @@ def _export(kernel, owners, groups, folder, frame, names):
     return dict(bodies=output,patches=labels)
 
 
-def prepare(step, *, frame, bodies, size_mm, axis="z", cuts_mm=()):
+def prepare(step, *, frame, bodies, size_mm, axis="z", cuts_mm=(), ports=None):
     """Use the exact solid signatures of cad.prepare(step), in the STEP frame."""
     import gmsh as kernel
 
@@ -143,6 +190,7 @@ def prepare(step, *, frame, bodies, size_mm, axis="z", cuts_mm=()):
                         or kernel.model.getEntityName(*entity) != sig["label"]):
                     raise ValueError("STEP signature changed on import")
             owners,groups = _fragment(kernel,volumes,"xyz".index(axis),cuts)
+            groups = _bind(kernel.model,groups,ordered,{} if ports is None else ports)
             kernel.option.setNumber("Mesh.MeshSizeMax",size_mm)
             kernel.option.setNumber("Mesh.MshFileVersion",2.2)
             kernel.model.mesh.generate(3)
@@ -150,4 +198,4 @@ def prepare(step, *, frame, bodies, size_mm, axis="z", cuts_mm=()):
         finally:
             kernel.finalize()
     return dict(frame=frame,step_sha256=hashlib.sha256(data).hexdigest(),gmsh=kernel.__version__,
-                signatures=bodies,axis=axis,cuts_mm=cuts.tolist(),size_mm=size_mm,**out)
+                signatures=bodies,axis=axis,cuts_mm=cuts.tolist(),size_mm=size_mm,ports=ports,**out)

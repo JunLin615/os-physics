@@ -86,3 +86,49 @@ class Shared(unittest.TestCase):
         self.assertLess(contact["closed_m2"], 16*np.pi*1e-6)
         self.assertAlmostEqual(sum(b["stored_J"] for b in row["bodies"].values()), 0.)
         np.testing.assert_allclose(contact["residual"]["moment_Nm"], 0., atol=1e-14)
+
+    def test_named_ports(self):
+        from os_physics.follower_solid import solve
+
+        path, names = self.geometry()
+        spec = dict(frame="fixture", bodies=names)
+        probe = cad_shared.prepare(path, size_mm=1, **spec)
+        ports = {}
+        for patch in probe["patches"].values():
+            for face in patch["faces"]:
+                owners = patch["bodies"]
+                if len(owners)==2:
+                    label = "contact"
+                elif face["surface"]=="Plane":
+                    label = owners[0]+("_hold" if face["center_mm"][2]<2 else "_load")
+                else:
+                    continue
+                ports[label] = dict(bodies=owners, band=0, faces=[face],
+                                    tolerance_mm=1e-6, tolerance_mm2=1e-6)
+        result = cad_shared.prepare(path, size_mm=.7, ports=ports, **spec)
+        self.assertEqual(result["patches"]["contact"]["bodies"], ["core","sleeve"])
+        bodies = {}
+        for name in names:
+            caps = result["bodies"][name]["patches"]
+            self.assertLess(caps[name+"_hold"]["outward_area_m2"][2], 0.)
+            self.assertGreater(caps[name+"_load"]["outward_area_m2"][2], 0.)
+            bodies[name] = dict(skin=["contact"], fixed_axes={name+"_hold":[0,1,2]},
+                                material=dict(E_Pa=1e9, nu=0.), initial_K=300.,
+                                reference_K=300., capacity_J_m3K=1e6, conductivity_W_mK=10.)
+        loads = dict(core=dict(translation_m=[0,0,1e-6], forces_N={"core_load":[0,0,-1.]},
+                               heaters_W={"core_load":.01}))
+        pair = dict(source="core", target="sleeve", kn_Pa_m=1e10,
+                    search_m=1e-5, h_W_m2K=0.)
+        row, = solve(geometry=result, bodies=bodies, pairs=[pair],
+                     steps=[dict(dt_s=1., loads=loads)])["history"]
+        self.assertAlmostEqual(sum(b["stored_J"] for b in row["bodies"].values()), .01)
+        self.assertAlmostEqual(sum(r[2] for b in row["bodies"].values()
+                                   for r in b["reaction_N"]), 1., places=5)
+        with self.assertRaisesRegex(ValueError, "reused"):
+            cad_shared.prepare(path, size_mm=1, ports=dict(ports, copy=ports["contact"]), **spec)
+        ports["core_hold"]["tolerance_mm"] = 5
+        with self.assertRaisesRegex(ValueError, "matched 2"):
+            cad_shared.prepare(path, size_mm=1, ports=ports, **spec)
+        ports["core_hold"]["faces"][0]["area_mm2"] += 1
+        with self.assertRaisesRegex(ValueError, "matched 0"):
+            cad_shared.prepare(path, size_mm=1, ports=ports, **spec)
