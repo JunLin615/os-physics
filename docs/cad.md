@@ -186,13 +186,13 @@ and centroid before accepting the flux after a geometry change.
 `cad.window(nodes_m, faces, lower_m, upper_m)` clips each triangle in
 reference coordinates and integrates its linear shape functions.
 Use nodal_area_m2 divided by area_m2 for an area-mean thermometer.
-This integrates the supplied facets, including back-facing ones inside
+By default this integrates the supplied facets, including back-facing ones inside
 the box. It does not model projected illumination, shadowing, a moving
 source or the exact analytic CAD surface. Empty intersections fail.
 
 功率按实际交集面积均布，重叠相加，瞬态倍率用源名。几何改变后须复核
 面积与形心。独立接口逐三角形在参考坐标中裁剪并积分线性形函数。
-节点面积除以总面积可用于面平均测温。包括盒内背向面，未计投影、
+节点面积除以总面积可用于面平均测温。默认包括盒内背向面，未计投影、
 遮挡或移动，不代表解析 CAD 曲面。交集为空时报错。
 
 ## One STEP assembly / 单文件多实体装配
@@ -238,3 +238,38 @@ vertices at 1 nm. This is a sampled return, without measurements.
 实际 Mech 导出，合成材料、预紧和热源。两件各 16 mm³，1 W 加热
 0.1 s 储热 0.1000 J。0.2 s 峰温 302.8974 K，上件第 4 面双侧形心
 与四顶点均过 1 nm 门槛。仅采样回传，无实测。
+
+## Directional windows / 定向曲面窗
+
+On the sleeve job above, replace the window to heat the outside wall
+from +X. The ray vector points along propagation. Use absorbed irradiance
+per normal projected area for a fully absorbing patch or supply
+`power_W` instead to prescribe the total after shadowing.
+
+沿用套筒任务，将热源换成从 +X 照向外壁，方向向量沿传播方向。
+完全吸收时给垂直光线投影面上的辐照度。也可改给 power_W，指定
+扣除遮挡后仍需分摊的总功率。
+
+~~~python
+job["windows"] = dict(strip=dict(group="wall", irradiance_W_m2=5e4,
+    ray_direction=[-1, 0, 0], lower_m=[-.02, -.02, .004], upper_m=[.02, .02, .006]))
+lit = cad.solve("sleeve.step", **job)["case"]["metadata"]["windows"]["strip"]
+print(lit["power_W"], lit["projected_area_m2"], lit["projected_centroid_m"])
+~~~
+
+Outward triangles facing the source are clipped by the box, then by
+each upstream opaque shadow including blockers outside the box. Power
+uses projected P1 weights. The original area and centroid fields refer
+to visible surface area. Standalone `cad.window` uses its own faces as
+blockers unless given a complete `opaque_faces` list including self.
+The solver uses the selected solid's entire exterior. A fully shadowed
+window raises the empty-window error. Static parallel rays, no scattering,
+sibling solids or exact CAD curvature. Cost grows with receiver times
+blocker count and fragment count. Check mesh and grazing sensitivity.
+
+先按盒裁剪朝向光源的外表面，再减去上游遮挡，含盒外遮挡物。
+功率按投影面积的线性形函数积分分配，原面积及形心指可见实际表面。
+独立调用默认仅本组遮挡，可通过 opaque_faces 给出含自身的完整列表。
+求解器使用选中实体的全部外表面。全遮挡按空窗报错。仅静态平行光，
+未计散射、其他实体和精确曲率。计算量随接收面与遮挡面数量乘积、
+裁剪碎片数增长，须复核剖分与掠射敏感性。

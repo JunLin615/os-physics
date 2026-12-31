@@ -226,3 +226,42 @@ class Step(unittest.TestCase):
         args["solid"]["label"] = "Shapes/base/pad"
         with self.assertRaisesRegex(ValueError, "label"):
             cad.bind(self.path, packet, **args)
+
+    def test_projected_heater(self):
+        out = cad.solve(self.path, geometry=dict(groups=self.groups, size_mm=3),
+                        source="synthetic", material=dict(E_Pa=1e10, nu=.25, alpha_per_K=1e-5),
+                        fixed_axes=dict(base=[0,1,2]), fixed_K=dict(base=300), reference_K=300,
+                        conductivity_W_mK=100, datum="base", observe=["wall"],
+                        windows=dict(strip=dict(group="wall", irradiance_W_m2=5e4, ray_direction=[-1,0,0],
+                                                lower_m=[-.01,-.01,.003], upper_m=[.01,.01,.007])))
+        strip = out["case"]["metadata"]["windows"]["strip"]
+        self.assertAlmostEqual(strip["projected_area_m2"], .01*.004, delta=1e-6)
+        self.assertAlmostEqual(strip["projected_centroid_m"][0], np.pi*.005/4, delta=.0001)
+        projection = out["result"]["additional_projections"]["strip"]
+        self.assertAlmostEqual(projection["total_W"], 5e4*strip["projected_area_m2"])
+        self.assertAlmostEqual(projection["total_W"], 2, delta=.05)
+        np.testing.assert_allclose(projection["moment_W_m"],
+                                   strip["power_W"]*np.array(strip["projected_centroid_m"]))
+
+
+class Shadows(unittest.TestCase):
+    def test_overlap_and_depth(self):
+        # Two identical shadows in front, one full triangle behind.
+        nodes = [[0,0,0],[1,0,0],[0,1,0],[0,0,1],[.5,0,1],[0,.5,1],
+                 [0,0,-1],[1,0,-1],[0,1,-1]]
+        faces = [[0,1,2]]
+        blockers = faces+[[3,4,5],[5,4,3],[6,7,8]]
+        row = cad.window(nodes, faces, [-1,-1,-.1], [2,2,.1],
+                         ray_direction=[0,0,-2], opaque_faces=blockers)
+        self.assertAlmostEqual(row["projected_area_m2"], 3/8)
+        np.testing.assert_allclose(row["nodal_area_m2"][:3], np.array([4,7,7])/48)
+        with self.assertRaisesRegex(ValueError, "misses"):
+            cad.window(nodes, faces, [-1]*3, [2]*3, ray_direction=[0,0,1])
+
+    def test_crossing_shadow(self):
+        # Occluder height x-1/2 is upstream only for x > 1/2.
+        nodes = [[0,0,0],[1,0,0],[0,1,0],[0,0,-.5],[1,0,.5],[0,1,-.5]]
+        row = cad.window(nodes, [[0,1,2]], [-1]*3, [2]*3, ray_direction=[0,0,-1],
+                         opaque_faces=[[3,4,5]])
+        self.assertAlmostEqual(row["projected_area_m2"], 3/8)
+        np.testing.assert_allclose(row["projected_centroid_m"], [2/9,7/18,0])
