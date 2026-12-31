@@ -210,6 +210,14 @@ def _recover_shear(xy, upper, lower, seat, stages, rate, time, turns, travel):
             recovered[indices[hit]] = True
             undecayed[indices[hit]] = values[hit]
             traction[indices[hit]] = values[hit]*np.exp(-rate*(time-summary["time_s"]))
+    if missing.any() and "restart_bindings" in stages[0]:
+        from ._wear_domain import sample_saved
+        values, hit = sample_saved(xy[missing], upper, lower, seat,
+                                   stages[0]["restart_bindings"], turns)
+        restored = np.flatnonzero(missing)[hit]
+        recovered[restored] = True
+        undecayed[restored] = values[hit]
+        traction[restored] = values[hit]*np.exp(-rate*time)
     return traction,recovered,undecayed
 
 
