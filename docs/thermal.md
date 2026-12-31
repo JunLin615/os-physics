@@ -2348,3 +2348,42 @@ switches.intervals 与 total 给原分段及总热账，启用 path_energy 可�
 切换间的积分误差需另查。合成脉冲 100 J 使格心升至 301 K，3 秒后半格和
 膜热阻各为 0.05 K/W，后向欧拉每秒更新为（10 倍前温加气温）除以 11，
 6 秒末仍储存约 29.677 J。
+
+### Rotated spreaders on bonded grids / 旋转导热主轴的粘接分区
+
+```sh
+os-physics --run-example tensor_grid --fields fields/temperature_K,fields/flux_W_m2,fields/flux_jumps,fields/pose
+```
+
+Use tensor_grid for a [brick mesh](mesh.md) with one elastic material
+and constant conductivity per named region. Assign every zero-based
+brick once, x fastest. The [assembly](assembly.md) solver uses six P1
+tetrahedra per brick and shared vertices across perfect bonds. Tensor
+axes are right-handed orthonormal rows with optional active rotation
+vector in the block frame. Use a scalar, symmetric positive definite
+matrix or principal values in W/(m K). This keeps tangential heat flux.
+The cell-centered thermal grid retains its separate diagonal law and
+contact resistance model.
+
+Use face names for a full mechanical clamp, a pose observation,
+temperature constraints and signed inward surface fluxes. Other faces
+are insulated. For transients add times_s, initial_K (uniform or nodal),
+capacity_J_m3K per region and optional power_scale per flux per interval.
+Request snapshot_indices for additional mechanical solves. Export the
+returned case for independent assembly edits and replay. The synthetic
+bonded case conducts 0.05 W to the clamp. Check discretization before
+interpreting local peaks. For a uniform 45 degree spreader, adding
+−300 and +300 W/m² on y− and y+ gives T = 300 + 100 x (metres),
+with Fourier flux (−500, −300, 0) W/m².
+
+tensor_grid 用命名区域分配弹性材料与常量导热张量，砖格从零开始，x 最快，
+每格恰归一区。每砖六个线性四面体，界面共节点完美粘接。可给标量、
+对称正定矩阵或导热主值与右手正交行轴，选填网格坐标系主动旋转向量。
+保留切向热流。另一路格心 thermal 仍用对角导热与接触热阻。
+
+按面名指定全固支、位姿观测、面温和向内为正的热流，其他面绝热。
+瞬态给 times_s、均匀或逐点 initial_K、逐区 capacity_J_m3K，可选逐面逐段
+power_scale。snapshot_indices 增加力学求解。返回的 case 可直接改作
+assembly 输入复算。合成粘接例向固支端传热 0.05 W，局部峰值须核对剖分。
+整块改为 45 度导热板并在 y−、y+ 面分别施加 −300、+300 W/m²，
+解析温度和热流见上式。
