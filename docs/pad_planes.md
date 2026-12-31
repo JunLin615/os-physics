@@ -289,3 +289,47 @@ ray_monitor 的 criteria.target_rad 指定双轴目标，默认零。按双轴�
 刚度、接触热导随压力变化的斜率减半。各工况均检出三次。以合成限值
 2.5 µrad、零驻留时间比较，10 s 仅原方案及只降低刚度者在限内。
 端温和张力取第 2 个样本 3 s。未包络材料与网格不确定性。
+
+### Finite spot and clipping / 有限光斑与截光
+
+```sh
+os-physics --run-example spot_monitor --fields samples/1/far,summary
+os-physics --example spot_monitor > detector.json
+```
+
+For ray_monitor, spot.offsets_m gives pairs of offsets along the two
+axes from origin_m. Each parallel ray carries its own positive power_W
+in watts, including any quadrature weight. Both passive sensors see the
+incident distribution independently. Each uses its own spot.near or
+spot.far responsivity_A_W, constant or one nonnegative value per triangle.
+On shared edges the selected closest triangle supplies the gain (first
+on an exact tie). Inspect rays and candidates at response discontinuities.
+optical_uv_m is the captured power centroid in material coordinates.
+uv_m uses photocurrent weights. Subtract the reference current centroid
+on each plane before differencing. Both reference planes must register.
+A zero or sub-minimum_A signal is weak even with geometric hits.
+Weak readings and complete misses interrupt recovery. partial_indices
+tracks mixed hit and miss footprints independently of signal validity.
+Use with snapshots, base_response or tagged observations. This samples
+a prescribed spot without diffraction, shadowing or charge spreading.
+
+At 1 s the synthetic far plane captures 3 of 4 mW. Its 1.5 mA exceeds
+1.4 mA. The two surviving rays see −2 and +2 mm with powers 2 and 1 mW.
+The first angle is atan(−1/150) rad. Raising minimum_A to 0.0016
+excludes this sample from the peak. In both cases recovery begins at
+2 s with the 5 mrad limit and 1 s dwell.
+
+给 ray_monitor 的 spot.offsets_m 指定相对 origin_m 沿两轴的偏移对。
+每根平行射线的正功率 power_W 已含积分权重。两个被动面独立接收同一
+分布。spot.near 与 spot.far 分别给出非负响应度 responsivity_A_W，
+可统一指定或按三角形排列。共边取最近交点所在面，距离完全相同取首面，
+响应不连续时检查 rays 与 candidates。optical_uv_m 为材料坐标的收光功率
+重心，uv_m 按光电流加权，每面扣除各自参考电流重心。参考时两面须有效。
+电流为零或低于 minimum_A 时标记 weak，与完全漏检一样中断恢复计时。
+partial_indices 独立记录部分截光。适用位移快照、基座相对运动与异体
+观测面，未模拟衍射、遮挡和电荷扩散。
+
+合成例在 1 秒时远端接收 4 mW 中的 3 mW，电流 1.5 mA 高于 1.4 mA。
+材料坐标 −2 和 +2 mm 处各收 2 和 1 mW，第一轴读数 atan(−1/150) rad。
+将门限升到 1.6 mA 后该样本不参与峰值。按 5 mrad 限值、1 秒驻留，
+两种设置都自第 2 秒恢复。
