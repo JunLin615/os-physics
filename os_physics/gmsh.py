@@ -343,9 +343,90 @@ def transfer_panels(reference, rebuilt, panels, *, quadratic=False, require_full
                 additional_sources=sources, coverage=audits)
 
 
+def _dynamic_case(geometry, structure, source, spec):
+    """Integrate piecewise uniform P1 patch loads at knots or in quadrature."""
+    from inspect import signature
+    from . import base_response
+    from .frame import _array
+
+    if not isinstance(spec, dict) or ("times_s" in spec) == ("drive_Hz" in spec):
+        raise ValueError("dynamic requires either times_s or drive_Hz")
+    settings = spec.copy()
+    if settings.keys() & {"structure", "source", "nodal_loads"}:
+        raise ValueError("dynamic structure, source and nodal_loads come from import_solid")
+    transient = "times_s" in settings
+    groups = settings.pop("support_groups", None)
+    if groups is not None:
+        if ("support_nodes" in settings or not isinstance(groups, list) or not groups
+                or any(group not in geometry["faces"] for group in groups)):
+            raise ValueError("give known support_groups instead of support_nodes")
+        settings["support_nodes"] = sorted({i for g in groups for i in geometry["node_sets"][g]})
+    if transient:
+        grid = np.asarray(settings["times_s"], float)
+        if (grid.ndim != 1 or len(grid) < 2 or grid[0] != 0 or not np.isfinite(grid).all()
+                or np.any(np.diff(grid) <= 0)):
+            raise ValueError("times_s must start at zero and increase strictly")
+        size = len(grid)
+        solver = base_response.sparse_history if "observe" in settings else base_response.history
+    else:
+        settings.setdefault("base_m_s2", [0., 0., 0.])
+        size = 2
+        solver = base_response.sparse_sweep if "observe" in settings else base_response.sweep
+
+    values = {}
+    for kind, shape in (("pressure", ()), ("traction", (3,))):
+        parts = ("_Pa",) if transient else ("_Pa", "_imag_Pa")
+        for j, suffix in enumerate(parts):
+            key = kind + suffix
+            table = settings.pop(key, {})
+            if not isinstance(table, dict):
+                raise ValueError(f"dynamic {key} must map patch names to values")
+            for group, value in table.items():
+                if group not in geometry["faces"]:
+                    raise ValueError(f"unknown dynamic patch {group}")
+                if group not in values:
+                    values[group] = kind, np.zeros((size, *shape))
+                label, array = values[group]
+                if label != kind:
+                    raise ValueError("choose pressure or traction per dynamic patch")
+                if transient:
+                    array[:] = _array(value, array.shape, key)
+                else:
+                    array[j] = _array(value, shape, key)
+    if not values:
+        raise ValueError("give at least one dynamic pressure or traction patch")
+
+    xyz = np.asarray(structure["nodes_m"], float)
+    ids = sorted({i for group in values for i in geometry["node_sets"][group]})
+    index = {node: i for i, node in enumerate(ids)}
+    forces = np.zeros((size, len(ids), 3))
+    for group, (kind, array) in values.items():
+        for face in geometry["faces"][group]:
+            a, b, c = xyz[face]
+            # Integral of each linear shape is one third the triangle area.
+            area = np.cross(b-a, c-a)/6
+            vector = -array[:, None]*area if kind == "pressure" else array*np.linalg.norm(area)
+            for i in face:
+                forces[:, index[i]] += vector
+    total = forces.sum(axis=1)
+    moment = np.cross(xyz[ids], forces).sum(axis=1)
+    if not np.isfinite(forces).all() or not np.isfinite([total, moment]).all():
+        raise ValueError("nonfinite dynamic load or moment")
+    if transient:
+        loads = dict(nodes=ids, forces_N=forces.tolist())
+        audit = dict(resultant_N=total.tolist(), moment_Nm=moment.tolist())
+    else:
+        loads = dict(nodes=ids, forces_N=forces[0].tolist(), forces_imag_N=forces[1].tolist())
+        audit = dict(resultant_real_N=total[0].tolist(), resultant_imag_N=total[1].tolist(),
+                     moment_real_Nm=moment[0].tolist(), moment_imag_Nm=moment[1].tolist())
+    case = dict(structure=structure, source=source, nodal_loads=loads, **settings)
+    signature(solver).bind(**case)
+    return case, audit
+
+
 def import_solid(*, mesh, materials, source, fixed_axes, pressure_Pa=None, traction_Pa=None,
-                 gravity_m_s2=(0, 0, 0), supports=(), order=1, free_modes=None):
-    """Resolve named groups into static and optional unloaded vibration cases."""
+                 gravity_m_s2=(0, 0, 0), supports=(), order=1, free_modes=None, dynamic=None):
+    """Resolve named groups into static, unloaded modal and forced vibration cases."""
     from itertools import combinations
 
     if type(order) is not int or order not in (1, 2):
@@ -398,6 +479,12 @@ def import_solid(*, mesh, materials, source, fixed_axes, pressure_Pa=None, tract
                                                 **{k: case["metadata"][k] for k in
                                                    ("node_tags", "cell_tags", "material_names",
                                                     "placement", "length_m", "patches")}))
+    if dynamic is not None:
+        if supports or order != 1:
+            raise ValueError("dynamic requires linear elements and fixed_axes supports only")
+        structure = {k: case[k] for k in ("frame", "nodes_m", "tetrahedra", "materials",
+                                            "material_ids", "fixed")}
+        result["dynamic"], result["dynamic_loads"] = _dynamic_case(geometry, structure, source, dynamic)
     return result
 
 
