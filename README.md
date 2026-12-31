@@ -2230,3 +2230,28 @@ p2 加入直边中点。两方向分别取样，另设 volume 核查体积，不
 交叠体积加权平均约 180717 Pa，不表示等效应力。微小交叠可能漏算。
 临时磁盘表随网格增长，内存另含输入、页缓存、读取块与原始分块，
 候选搜索最坏二次耗时。缺口索引默认最多列 1024 项，总数看 unmapped_count。
+
+### Moving surfaces and a coherent return / 随动表面与相干接收
+
+```sh
+os-physics --run-example analysis/follower_contact --fields history/0/bodies/shoe/force_N,history/1/bodies/shoe/heat_W
+os-physics --run-example analysis/coherent_return --fields waves/input_W,thermal/steps/0/absorbed_J,truncated_W,reflected/unmapped_yx,receiver
+```
+
+The [four-body search](docs/follower_contact.md) takes prescribed current
+triangles and returns force and heat for an external equilibrium iteration.
+The separate [optical example](docs/lens_cavity.md) takes a saved
+vector_half_space packet. Only its forward component launches heat rays.
+Inspect waves for reconstruction errors and reverse flux. Supply mode.ex
+and mode.ey as [real,imaginary] pairs on the reflected request grid,
+in return axes (x,−y,−z). The projection uses the impedance supplied for
+wave separation and normal incidence at the return plane. No onward
+propagation in this offline command. Use the optional hot_return benchmark
+for propagation with the other engines.
+
+四体合成例按规定构形搜索，首步受力 (10,0,5) N，换伴后受热 0.1 W，
+平衡迭代由调用者完成。另一合成例输入 400 Ω、10 mW 双像素平面波，
+同束正向分量用于吸收和入口首反射。首秒吸收 7.27039 mJ，光线截断
+0.191727 mW，返回面近法向相干接收约 0.4 mW。模式按返回坐标逐点给
+复数实虚部。检查未覆盖点、反向通量和重建误差。离线命令不另行传播，
+实际跨仓传播见 benchmarks/hot_return.py，补零敏感性见 #2619。
