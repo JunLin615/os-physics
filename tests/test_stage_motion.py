@@ -1,0 +1,85 @@
+import json
+import unittest
+
+import numpy as np
+
+from os_physics import examples, solve
+
+
+class StageMotion(unittest.TestCase):
+    def test_ballistic_rebound(self):
+        job = examples.load("stage_motion")
+        stage = job["stages"][0]
+        # One kg, four parallel contacts. In free flight fall 5 um under
+        # 10 m/s². Compression follows a gravity-shifted harmonic oscillator.
+        for pad in stage["pads"].values():
+            pad.update(gap_z_m=0., damping_Ns_m=[0]*3)
+        w = np.sqrt(4*5e6)
+        impact = .001
+        rebound = impact + (2*np.pi - 2*np.arctan(w*impact))/w
+        job.update(stages=[stage], probes={}, sight=None, travel_m=[[0]]*3,
+                   motion=dict(times_s=[0, .0013, .0025], max_step_s=.00002,
+                               velocity_m_s=[[0]]*3, initial=dict(
+                                   pose_m_rad=[[0, 0, 5e-6, 0, 0, 0]], velocity_m_rad_s=[[0]*6])))
+        result = solve(job)["motion"]
+        self.assertEqual(len(result["events"]), 8)
+        for event in result["events"]:
+            first = event["event"] == "impact"
+            self.assertAlmostEqual(event["time_s"], impact if first else rebound, places=10)
+            self.assertAlmostEqual(event["gap_rate_m_s"], -.01 if first else .01, places=8)
+        self.assertEqual(result["samples"][-1]["loss_J"], 0)
+        self.assertLess(abs(result["imbalance_J"]), 1e-11)
+
+    def test_restart_in_flight(self):
+        job = examples.load("stage_motion")
+        full = solve(job)["motion"]
+        self.assertEqual([e["event"] for e in full["events"]], ["lift_off", "impact"]*2)
+        self.assertLess(abs(full["imbalance_J"]), 1e-11)
+        self.assertGreater(full["samples"][-1]["loss_J"], 0.)
+        def part(interval, **options):
+            m = job["motion"]
+            return dict(job, travel_m=job["travel_m"][interval],
+                        motion=dict(m, times_s=m["times_s"][interval],
+                                    velocity_m_s=m["velocity_m_s"][interval], **options))
+        first = solve(part(slice(2)))["motion"]
+        saved = json.loads(json.dumps(first["restart"]))
+        remaining = part(slice(1, None), restart=saved)
+        second = solve(remaining)["motion"]
+        self.assertEqual(full["samples"][1:], second["samples"])
+        self.assertEqual(full["events"], first["events"] + second["events"])
+        remaining["motion"]["velocity_m_s"][0][0] *= 2
+        with self.assertRaisesRegex(ValueError, "restart mismatch"):
+            solve(remaining)
+
+    def test_rail_motion(self):
+        job = examples.load("stage_stack")
+        for pad in job["stages"][0]["pads"].values():
+            pad.update(rides="parent", rail=dict(span_m=[-.02, .03], length_m=.01))
+        job["travel_m"] = [[.02, .01], [.022, .011]]
+        reference = solve(job)["positions"]
+        job["motion"] = dict(times_s=[0, .001], velocity_m_s=[[2, 1]]*2, max_step_s=.00005)
+        result = solve(job)["motion"]
+        rows = result["samples"]
+        np.testing.assert_allclose(rows[0]["pose_m_rad"], reference[0]["static"]["pose_m_rad"],
+                                   atol=1e-17)
+        for row, static in zip(rows, reference):
+            for stage in ("X", "Y"):
+                np.testing.assert_allclose(row["pads"][stage]["0"]["point_m"],
+                                           static["static"]["pads"][stage]["0"]["point_m"])
+        self.assertAlmostEqual(rows[-1]["pads"]["X"]["0"]["fraction"], .3)
+        self.assertGreater(abs(rows[-1]["guide_work_J"]), 1e-7)
+        self.assertLess(abs(result["imbalance_J"]), 1e-11)
+
+    def test_accelerating_carriage(self):
+        job = examples.load("stage_motion")
+        stage = job["stages"][0]
+        for pad in stage["pads"].values():
+            pad.update(point_m=pad["point_m"][:2]+[.015], damping_Ns_m=[0]*3)
+        job.update(stages=[stage], probes={}, sight=None, travel_m=[[0], [1e-6]],
+                   motion=dict(times_s=[0, .001], velocity_m_s=[[0], [.002]], max_step_s=.00005))
+        sample = solve(job)["motion"]["samples"][-1]
+        w = np.sqrt(4*2.5e6)
+        self.assertAlmostEqual(sample["pose_m_rad"][0][0], 2*(np.cos(.001*w)-1)/w**2, places=14)
+        job["acceleration_m_s2"] = [[2], [2]]
+        with self.assertRaisesRegex(ValueError, "own acceleration"):
+            solve(job)
