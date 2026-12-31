@@ -5,7 +5,7 @@ import numpy as np
 from scipy.optimize import brentq
 from scipy.sparse import block_diag, csr_matrix
 
-from . import _line_gas, _line_wet, line_cycle
+from . import _manifold_vents, _line_gas, _line_wet, line_cycle
 
 
 def _initial(a,cv):
@@ -45,10 +45,12 @@ def _static_head(tank):
 
 
 def _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts,
-               losses,flows,through,filled,deposit):
-    def clock(i,f):
+               losses,flows,through,filled,deposit,trajectory=None):
+    def clock(j,i,f):
         if f==0 or f==1:
             return f*dt
+        if trajectory is not None:
+            return brentq(lambda t:trajectory(t)[j]/trajectory(dt)[j]-f,0.,dt)
         return brentq(lambda t:path[0](t)[i]/dv[i]-f,0.,dt)
 
     def energy(col):
@@ -56,8 +58,8 @@ def _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts
 
     blocks,rhs,finish = zip(*[
         _line_wet.prepare(col,a["segments"],w,a["wall_capacity_J_K"],a["h_W_m2K"],
-                          cv,dt,flow,feeds,is_full,done,clock)
-        for a,col,w,flow,is_full,done in zip(lines,columns,walls,flows,through,filled)])
+                          cv,dt,flow,feeds,is_full,done,lambda i,f:clock(j,i,f))
+        for j,(a,col,w,flow,is_full,done) in enumerate(zip(lines,columns,walls,flows,through,filled))])
     x = _line_wet._couple(solid,state,k,dt,block_diag([csr_matrix(m) for m in blocks]),
                            np.concatenate(rhs)+deposit)
     rows = []
@@ -76,7 +78,7 @@ def _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts
 
 
 def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gamma,commands,
-        header_Pa_s_m3=0.,gas_bypass=False,loss_to_liner=None):
+        header_Pa_s_m3=0.,gas_bypass=False,loss_to_liner=None,vents=None):
     from .parallel_cycle import _check_layers, resistance, stratify, tank_feed
     cv = lines[0]["heat_capacity_J_m3K"]
     columns = [_initial(a,cv) for a in lines]
@@ -92,6 +94,10 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         raise ValueError("gas_bypass needs reimmersion above exposure and at or below initial volume")
     capacities = [fsum(s["volume_m3"] for s in a["segments"]) for a in lines]
     gaps = [0.]*len(lines)
+    if vents is not None:
+        if not gas_bypass:
+            raise ValueError("finite vents require gas_bypass")
+        vents = _manifold_vents.initial(vents,len(lines),commands)
     _check_layers(tanks)
     if loss_to_liner is not None:
         routing = np.asarray(loss_to_liner,dtype=float)
@@ -114,13 +120,15 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         exposed = any(not a["wet"] for a in tanks)
         if gas_bypass:
             gaps = [b["gas_m3"] for b in last["branches"]]
+            if vents is not None:
+                vents = [b["vent"] for b in last["branches"]]
 
     rows = []
     while (gas_bypass or not exposed) and loads[-1]-t>8*np.spacing(t) and (budget is None or len(rows)<budget):
         k = int(loads.searchsorted(t+8*np.spacing(t),side="right"))-1
         j = int(stops.searchsorted(t+8*np.spacing(t),side="right"))
         cmd = commands[j]
-        if set(cmd)-{"duration_s","pump_Pa","conductance_fraction"}:
+        if set(cmd)-({"vent_mode"} if vents is not None else set())-{"duration_s","pump_Pa","conductance_fraction"}:
             raise ValueError("use duration_s, pump_Pa and optional conductance_fraction")
         valves = cmd.get("conductance_fraction",[1.]*len(lines))
         if len(valves)!=len(lines) or any(not 0<=f<=1 for f in valves):
@@ -142,11 +150,14 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         for tank in hydraulic:
             _static_head(tank)
         release = None
+        finite = vents is not None and dry is not None
+        trajectory = None
         if dry is not None:
             wet = 1-dry
+            heads_in[dry] = 0.
+        if dry is not None and not finite:
             a = hydraulic[dry]
             a.update(capacity_m3=a["capacity_m3"]+fsum(gaps),hydro_Pa_m=0.,wet=True)
-            heads_in[dry] = 0.
             b = hydraulic[wet]
             drive = b["gas_Pa"]+b["hydro_Pa_m"]*(b["base_m"]+b["liquid_m3"]/b["area_m2"])+heads_in[wet]-a["gas_Pa"]
             if abs(drive)<1e-12*max(a["gas_Pa"],b["gas_Pa"]):
@@ -165,7 +176,7 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
             pump.update(pump_Pa=heads_in)
         total = fsum(g)
         shares = [x/total if total else 0. for x in g]
-        if dry is not None:
+        if dry is not None and not finite:
             limits[dry] = min([(c-gap)/f for c,gap,f in zip(capacities,gaps,shares)
                                if gap<c and f]+[cap*2])
             limits[wet] = min([limits[wet]]+[gap/f for gap,f in zip(gaps,shares) if gap and f])
@@ -177,16 +188,24 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         horizon = min(float(min(stops[j],loads[k+1])-t),max_step)
         path = []
         before = [dict(a) for a in hydraulic]
-        dt,_,_,dv,_,loss,heads,meters,_,audit = _line_gas.stroke(
-            hydraulic,pump,[cap,0.],cap,(0.,1.),gamma,[equivalent/2]*2,horizon,limits,path,
-            isolated=not total,release=release)
+        if finite:
+            dt,flows,trajectory,loss,heads,meters,audit,header,losses = _manifold_vents.stroke(
+                hydraulic,vents,dry,heads_in,g,header_Pa_s_m3,gamma,horizon,gaps,capacities,cmd["vent_mode"])
+            total_flow = fsum(flow[wet] for flow in flows)
+            shares = [flow[wet]/total_flow if total_flow else 0. for flow in flows]
+            dv = None
+        else:
+            dt,_,_,dv,_,loss,heads,meters,_,audit = _line_gas.stroke(
+                hydraulic,pump,[cap,0.],cap,(0.,1.),gamma,[equivalent/2]*2,horizon,limits,path,
+                isolated=not total,release=release)
         if dt<=0 or t+dt<=t:
             raise ValueError("unresolved manifold event time")
         for a,b in zip(tanks,hydraulic):
             for key in ("gas_Pa","gas_K","wall_K"):
                 if key in b:
                     a[key] = b[key]
-        flows = [[d*f for d in dv] for f in shares]
+        if not finite:
+            flows = [[d*f for d in dv] for f in shares]
         through = [True]*len(lines)
         events = []
         if dry is not None:
@@ -210,41 +229,46 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
             audit.update(connected_ends=[dry],branch_events=events)
             if events:
                 audit["event"] = "front"
-            # Split the common gas inventory into tank and branch contributions.
-            q = tanks[dry]
-            pv = q["gas_Pa"]*fsum(gaps)
-            old_pv = previous[dry]["gas_Pa"]*fsum(old_gaps)
-            for name,delta in (("stored_J",(pv-old_pv)/(gamma-1)),
-                               ("gas_nR_in_J_K",pv/q["gas_K"]-old_pv/previous[dry]["gas_K"])):
-                audit[name][dry] -= delta
-                audit[name][2] = delta
+            if not finite:
+                # Split the common gas inventory into tank and branch contributions.
+                q = tanks[dry]
+                pv = q["gas_Pa"]*fsum(gaps)
+                old_pv = previous[dry]["gas_Pa"]*fsum(old_gaps)
+                for name,delta in (("stored_J",(pv-old_pv)/(gamma-1)),
+                                   ("gas_nR_in_J_K",pv/q["gas_K"]-old_pv/previous[dry]["gas_K"])):
+                    audit[name][dry] -= delta
+                    audit[name][2] = delta
         ports = dv if dry is None else [fsum(flow[i] for flow in flows) for i in range(2)]
         feeds = [tank_feed(a,d) for a,d in zip(tanks,ports)]
         old = np.concatenate(walls)
-        # Integrate Q² independently along the dense trajectory for branch and header losses.
-        integral = 0.
-        if total:
-            nodes,weights = np.polynomial.legendre.leggauss(6)
-            for start,stop in zip(path[0].ts,path[0].ts[1:]):
-                half = .5*(stop-start)
-                y = path[0](start+half*(1+nodes))
-                drive = []
-                for i,a in enumerate(before):
-                    volume = a["capacity_m3"]-a["liquid_m3"]
-                    p = (a["gas_Pa"]*volume+(gamma-1)*(y[2+i]+y[5+i]))/(volume+y[i])
-                    drive.append(p+a["hydro_Pa_m"]*(a["base_m"]+(a["liquid_m3"]-y[i])/a["area_m2"])
-                                 +heads_in[i])
-                integral += float(half*(weights@((drive[0]-drive[1])/equivalent)**2))
-        losses = [integral*f*f/x if x else 0. for f,x in zip(shares,g)]
-        header = integral*header_Pa_s_m3
+        if not finite:
+            # Integrate Q² independently along the dense trajectory for branch and header losses.
+            integral = 0.
+            if total:
+                nodes,weights = np.polynomial.legendre.leggauss(6)
+                for start,stop in zip(path[0].ts,path[0].ts[1:]):
+                    half = .5*(stop-start)
+                    y = path[0](start+half*(1+nodes))
+                    drive = []
+                    for i,a in enumerate(before):
+                        volume = a["capacity_m3"]-a["liquid_m3"]
+                        p = (a["gas_Pa"]*volume+(gamma-1)*(y[2+i]+y[5+i]))/(volume+y[i])
+                        drive.append(p+a["hydro_Pa_m"]*(a["base_m"]+(a["liquid_m3"]-y[i])/a["area_m2"])
+                                     +heads_in[i])
+                    integral += float(half*(weights@((drive[0]-drive[1])/equivalent)**2))
+            losses = [integral*f*f/x if x else 0. for f,x in zip(shares,g)]
+            header = integral*header_Pa_s_m3
         dissipation = np.array([header,*losses])
         deposit = dissipation@routing if loss_to_liner is not None else np.zeros(len(capacity))
         branches = _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts,losses,
-                              flows,through,[not gap for gap in gaps],deposit)
+                              flows,through,[not gap for gap in gaps],deposit,trajectory)
         if gas_bypass:
             for b,c,gap in zip(branches,capacities,gaps):
                 b.update(gas_m3=gap,liquid_m3=c-gap,
                          volume_error_m3=fsum(s["wet_m3"] for s in b["segments"])-(c-gap))
+        if vents is not None:
+            for branch,vent in zip(branches,vents):
+                branch["vent"] = dict(vent)
         tank_heat = []
         flux = [fsum(b["port_in_J"][i] for b in branches) for i in range(2)]
         for i,(a,d,q) in enumerate(zip(tanks,ports,flux)):
