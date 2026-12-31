@@ -62,3 +62,54 @@ class Cycle(unittest.TestCase):
         run = line_cycle.solve(**job)
         self.assertAlmostEqual(run["steps"][0]["advected_J"],4e6*4e-6*(290-301),10)
         self.assertTrue(all(t==290 for v,t in run["columns_m3_K"][0]))
+
+
+def finite():
+    job = case()
+    tanks = [dict(liquid_m3=v,capacity_m3=50e-6,expose_m3=9e-6,immerse_m3=10e-6,
+                  temperature_K=t,wet=True) for v,t in [(10e-6,308),(12e-6,290)]]
+    commands = [command(1000,-1000,2),command(-2000,2000,2)]
+    for c in commands:
+        del c["feed_K"],c["wet"]
+    return dict(job,reservoirs=tanks,liquid_m3=[4e-6,0],commands=commands)
+
+
+class Levels(unittest.TestCase):
+    def test_spill(self):
+        run = line_cycle.solve(**finite())
+        a,b,c,d,e = run["steps"]
+        # 1 mL/s until uncovering, 1 mL drain. Then 2 mL/s refill,
+        # 1 mL/s spill until the receiving pickup submerges.
+        self.assertEqual([x["wet"][0] for x in run["steps"]],[True,False,False,False,True])
+        self.assertEqual([x["mode"] for x in run["steps"]],["full","vented","vented","full","full"])
+        for row,t in zip(run["steps"],[1,2,2.5,3.5,4]):
+            self.assertAlmostEqual(row["time_s"],t,12)
+            self.assertAlmostEqual(row["exchange_error_J"],0,8)
+            self.assertAlmostEqual(sum(a["liquid_m3"] for a in row["reservoirs"])+row["liquid_m3"],
+                                   26e-6,16)
+        self.assertGreater(b["reservoirs"][1]["temperature_K"],290)
+        self.assertAlmostEqual(c["port_in_J"][1],4*b["reservoirs"][1]["temperature_K"],8)
+
+    def test_sealed_trip(self):
+        job = finite()
+        job["reservoirs"][0]["liquid_m3"] = 9.003e-6
+        job.update(liquid_m3=[1e-6]*2,commands=job["commands"][:1])
+        job["commands"][0]["head_Pa"] = [101000]*2
+        a,b,c = line_cycle.solve(**job)["steps"]
+        self.assertEqual(a["mode"],"sealed")
+        self.assertAlmostEqual(a["gas_Pa"],1e5*(2/1.994)**1.4,6)
+        self.assertFalse(a["reservoirs"][0]["wet"])
+        self.assertEqual(b["mode"],"vented")
+        self.assertEqual(c["mode"],"full")
+
+    def test_reversal_and_overflow(self):
+        job = case()
+        job["commands"] = [command(2000,1000,.25)]
+        a,b = line_cycle.solve(**job)["steps"]
+        self.assertAlmostEqual(a["gas_Pa"],101000,6)
+        self.assertGreater(a["port_in_m3"][1],0)
+        self.assertLess(b["port_in_m3"][1],0)
+        job = finite()
+        job["reservoirs"][1]["capacity_m3"] = 12.5e-6
+        with self.assertRaisesRegex(ValueError,"overflow"):
+            line_cycle.solve(**job)
