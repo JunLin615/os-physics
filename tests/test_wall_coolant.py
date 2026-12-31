@@ -160,3 +160,36 @@ class WallCoolant(unittest.TestCase):
         self.stream["axial_W_K"] = [.2]
         with self.assertRaisesRegex(ValueError, "axial_W_K"):
             layer_contact.solve(**self.job)
+
+    def test_stopped_heater_restart(self):
+        self.stream.update(capacity_rate_W_K=0., inlet_K=310.,
+                           segments=[dict(face=["base", 0, "all"], h_W_m2K=1000.,
+                                          capacity_J_K=.32, initial_K=300.,
+                                          source_W=[.64, 0., 1.28, 0.])])
+        self.job["fixtures"].append(dict(face=["base", 0, "all"], fixed_K=300.))
+        rows = layer_contact.solve(**self.job)["result"]["history"]
+        for row, value in zip(rows, [301., 300.5, 302.25, 301.125]):
+            self.assertAlmostEqual(row["coolant_streams"][0]["outlet_K"], value)
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+        case = layer_contact.build(**self.job)
+        with TemporaryDirectory() as root:
+            path = Path(root)/"heated"
+            opts = dict(source="synthetic", revision="test")
+            field_store.stream(path, case, stop=2, **opts)
+            field_store.stream(path, case, resume=True, **opts)
+            for start, joules in [(0, 1.92), (2, 1.28)]:
+                audit = field_store.audit(path, start=start)
+                self.assertAlmostEqual(audit["imbalance_J"], 0.)
+                self.assertAlmostEqual(audit["coolant_source_J"][0], joules)
+
+    def test_source_remains_on_reversal(self):
+        self.stream.update(reverse=[False, True, False, True], capacity_rate_W_K=.2)
+        self.stream["segments"][0]["source_W"] = [.5, .25, .5, .25]
+        for i, row in enumerate(layer_contact.solve(**self.job)["result"]["history"]):
+            report, = row["coolant_streams"]
+            watts = .25 if i % 2 else .5
+            self.assertEqual(report["source_W"], watts)
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+            for j, cell in enumerate(report["segments"]):
+                self.assertAlmostEqual(cell["wall_out_W"]+(0. if j else watts),
+                                       cell["storage_W"]+cell["heat_out_W"])

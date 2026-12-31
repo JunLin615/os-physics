@@ -451,12 +451,14 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         if reservoirs:
             losses = [float((R @ (temp-t)).sum()) for R, t in reservoirs]
             rejection += sum(losses)
+        total_input = q.sum()
         if coolant_streams:
             reports = [_wall_coolant.balance(temp, *stream) for stream in channels]
             core_rate += sum(report["storage_W"] for report in reports)
             rejection += sum(report["heat_out_W"] for report in reports)
-        net = rejection + rate.sum() + core_rate - q.sum()
-        energy = {} if dt is None else dict(input_J=float(dt*q.sum()), rejected_J=float(dt*rejection),
+            total_input += sum(report.get("source_W", 0.) for report in reports)
+        net = rejection + rate.sum() + core_rate - total_input
+        energy = {} if dt is None else dict(input_J=float(dt*total_input), rejected_J=float(dt*rejection),
                                             stored_J=float(dt*(rate.sum()+core_rate)), imbalance_J=float(-dt*net))
         if coolant_streams:
             energy["coolant_streams"] = reports
@@ -484,7 +486,7 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             energy["cell_flux_W_m2"] = flux.tolist()
         if reservoirs:
             energy["bath_out_W"] = losses
-        return temp, dict(input_W=float(q.sum()), temperature_K=temp.tolist(), heat_out_W=flow.tolist(),
+        return temp, dict(input_W=float(total_input), temperature_K=temp.tolist(), heat_out_W=flow.tolist(),
                           sink_W=np.where(free, 0., sink).tolist(), balance_W=float(net),
                           residual_W=float(np.max(np.abs(sink[free]), initial=0.)), **energy)
     return balance, initial, cap

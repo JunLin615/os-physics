@@ -758,6 +758,7 @@ def audit(directory, *, start=0, stop=None):
     source = deposited = outside = work = fixed = baths = stored = 0.
     coolant = thermal.get("coolant_streams", [])
     out = np.zeros(len(coolant))
+    fluid_source = np.zeros(len(coolant))
     for i in range(start, end):
         step = row(i)
         dt = times[i+1]-times[i]
@@ -774,6 +775,9 @@ def audit(directory, *, start=0, stop=None):
             matrix += dt*np.asarray(step["cavity_pairs_W"][key])
         for j, report in enumerate(step.get("coolant_streams", [])):
             out[j] += dt*report["heat_out_W"]
+            for seg in coolant[j]["segments"]:
+                watts = seg.get("source_W", 0.)
+                fluid_source[j] += dt*(watts[i] if isinstance(watts, list) else watts)
         stored += step["stored_J"]
         for key, values in links.items():
             for j, link in enumerate(step["structure"].get(key, [])):
@@ -816,6 +820,9 @@ def audit(directory, *, start=0, stop=None):
                     new = step["coolant_streams"][j]["segments"][k]["outlet_K"]
                     gains[j] += seg["capacity_J_K"]*(new-old)
         fluid = dict(coolant_storage_J=gains.tolist(), coolant_out_J=out.tolist())
+        if fluid_source.any():
+            fluid["coolant_source_J"] = fluid_source.tolist()
+            source += float(fluid_source.sum())
         change += float(gains.sum())
         rejected += float(out.sum())
     return dict(start=start, stop=end, interval_s=[times[start], times[end]], source_J=source,
