@@ -261,3 +261,37 @@ Synthetic / 合成例：exposure, first fill, float and restart / 露口、首�
 Pump work / 泵功 7.82475 mJ. Independent check / 独立解析校核：rigid adiabatic donor /
 刚性绝热供气腔 p/p₀ = (n/n₀)^γ. These checks do not establish time convergence /
 时间步误差仍须另查 #2714、#2698。
+
+## Finite overturn after return / 回灌后的有限时间翻层
+
+```sh
+python -c 'from test_manifold_plume import plume; import json; print(json.dumps(plume()))' > plume.json
+python -m os_physics.parallel_cycle plume.json > result.json
+python -m unittest test_manifold_plume
+```
+
+On a density-corrected manifold tank, set overturn_m3_s ≥ 0 and disable
+convective_adjustment. After withdrawal or top return, a hotter lower layer drives
+a prescribed equal-volume exchange in both directions for the stroke duration.
+overturn_m3 is one direction's volume. With lower and upper volumes L and U,
+the upper-minus-lower contrast decays at (1/L + 1/U) times the sum of this
+rate and mix_W_K divided by volumetric heat capacity (only the conductance
+is divided). The tank and step mixing_potential_J give the change in
+mean-subtracted gravitational energy during this exchange, including conduction.
+For area A, the change is −ρgβ L U/(2A) times the contrast change.
+The opposite energy enters sensible heat uniformly and both thermal_error_J
+and system_error_J (if present) include the potential change. Unstable mixing
+releases heat and stable diffusion draws heat. This split model omits potential
+changes caused by uniform heating and advection. Refine max_step_s for changing
+levels. Supply the turnover rate independently. There is no resolved plume velocity.
+
+分层静压箱可设非负 overturn_m3_s，关闭瞬时 convective_adjustment。
+每步先完成抽液或顶部回灌。下层偏热时按给定流率双向等体积交换，
+overturn_m3 为单向累计交换量（本步）。层温差按两层体积倒数和乘
+（翻层流率 + mix_W_K / 体积热容）指数衰减。逐箱及整步 mixing_potential_J
+记录本步交换与导热造成的相对均温密度分布势能增量，按上式计算。
+显热均匀补回相反数并入热账和系统账。未计均温变化和进出液所致势能变化。
+需独立给定翻层流率，未解羽流速度场，液位变化时须细化时间步。
+
+Synthetic fixed-volume inversion / 合成定容倒置例：16 K × exp(−1.6 t/s),
+12.3421 µJ released in 0.6 s / 0.6 秒释放 12.3421 微焦，独立核对两层质心。

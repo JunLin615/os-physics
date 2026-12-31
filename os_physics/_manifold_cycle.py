@@ -1,5 +1,5 @@
 """Common pressure headers feeding parallel jackets. One gas and hydraulic solve per stroke."""
-from math import fsum, isclose, isfinite
+from math import expm1, fsum, isclose, isfinite
 
 import numpy as np
 from scipy.optimize import brentq
@@ -42,6 +42,31 @@ def _static_head(tank):
     depth = tank["lower_m3"]/tank["area_m2"]
     tank["hydro_Pa_m"] *= high
     tank["base_m"] = low/high*(tank["base_m"]+depth)-depth
+
+
+def _return_layer(tank,new,d,flux,dt,cv,stratify):
+    """Advance tank advection first, then exchange at fixed post-stroke levels."""
+    if "overturn_m3_s" not in tank:
+        stratify(tank,new,d,flux,dt,cv)
+        return 0.
+    # Liquid inflow and withdrawal use the existing finite pickup and top feed.
+    stratify(tank,new,d,flux,0.,cv)
+    lower = tank["lower_m3"]
+    upper = new-lower
+    contrast = tank["upper_K"]-tank["lower_K"]
+    rate = tank["overturn_m3_s"] if contrast<0 else 0.
+    exchange = rate+tank.get("mix_W_K",0.)/cv
+    change = contrast*expm1(-dt*exchange*(1/lower+1/upper))
+    # Integrate the density anomaly times height over both layers. A uniform
+    # temperature correction does not alter this mean-subtracted potential.
+    potential = -tank["hydro_Pa_m"]*tank["expansion_per_K"]*lower*upper*change/(2*tank["area_m2"])
+    mean = tank["temperature_K"]-potential/(cv*new)
+    delta = contrast+change
+    tank.update(temperature_K=mean,lower_K=mean-delta*upper/new,
+                upper_K=mean+delta*lower/new,overturn_m3=rate*dt,
+                mixing_potential_J=potential)
+    line_cycle._positive(tank["lower_K"],tank["upper_K"])
+    return potential
 
 
 def _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts,
@@ -99,6 +124,11 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
             raise ValueError("finite vents require gas_bypass")
         vents = _manifold_vents.initial(vents,len(lines),commands)
     _check_layers(tanks)
+    finite_mixing = any("overturn_m3_s" in a for a in tanks)
+    for a in tanks:
+        if "overturn_m3_s" in a and (not 0<=a["overturn_m3_s"]<np.inf
+                or "expansion_per_K" not in a or a.get("convective_adjustment")):
+            raise ValueError("finite overturn requires nonnegative overturn_m3_s, density layers and no instant adjustment")
     if loss_to_liner is not None:
         routing = np.asarray(loss_to_liner,dtype=float)
         if (routing.shape!=(len(lines)+1,len(capacity)) or not np.all(routing>=0)
@@ -270,6 +300,7 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
             for branch,vent in zip(branches,vents):
                 branch["vent"] = dict(vent)
         tank_heat = []
+        mixing = 0.
         flux = [fsum(b["port_in_J"][i] for b in branches) for i in range(2)]
         for i,(a,d,q) in enumerate(zip(tanks,ports,flux)):
             vol = a["liquid_m3"]
@@ -288,7 +319,7 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
                 raise ValueError("invalid shared reservoir level")
             old_vt = vol*a["temperature_K"]
             if "lower_m3" in a:
-                stratify(a,new,d,q/cv,dt,cv)
+                mixing += _return_layer(a,new,d,q/cv,dt,cv,stratify)
             else:
                 a.update(liquid_m3=new,temperature_K=(old_vt-q/cv)/new)
             tank_heat.append(cv*(new*a["temperature_K"]-old_vt))
@@ -314,6 +345,10 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
                        thermal_error_J=row["thermal_error_J"]+fsum(deposit),
                        system_error_J=work+gravity+state["input_J"]-gas-rejected
                                       -state["stored_J"]-liner-liquid)
+        if finite_mixing:
+            row.update(mixing_potential_J=mixing,thermal_error_J=row["thermal_error_J"]-mixing)
+            if "system_error_J" in row:
+                row["system_error_J"] -= mixing
         rows.append(row)
         if journal:
             journal.append(dict(row,columns=columns,walls=walls))
