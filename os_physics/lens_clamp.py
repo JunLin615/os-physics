@@ -82,7 +82,7 @@ def figure(x, faces, motion):
 
 def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material,
           pad_forces_N, seat, clear_radius_m, seat_bands=1, gravity_m_s2=(0,0,0), order=1, delta_K=None,
-          stress_optic=None, thermal=None, pad_stops=()):
+          stress_optic=None, thermal=None, pad_stops=(), refraction=None):
     """Apply axial forces on the outer front band over a bonded rear seat."""
     nr, nt, nz = shape
     if type(nr) is not int or nr < 2 or type(nt) is not int or nt < 4:
@@ -132,4 +132,7 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
     if stress_optic is not None:
         from ._lens_optic import evaluate
         result["stress_optic"] = evaluate(case, motion, result["surfaces"], **stress_optic)
+    if refraction is not None:
+        from ._lens_trace import evaluate
+        result["refraction"] = evaluate(case, motion, result["surfaces"], **refraction)
     return result
