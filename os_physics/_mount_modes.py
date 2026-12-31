@@ -66,6 +66,10 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
     blocked = dict(touch_samples=np.flatnonzero(gap == 0).tolist(),
                    friction_limit_samples=np.flatnonzero(limiting).tolist(),
                    zero_extension_ties=np.flatnonzero(extension == 0).tolist())
+    reference = np.ravel(row["structure"]["displacement_m"])
+    if links.guides:
+        blocked["radial_touch"] = [k for k, g in links.guides.items()
+                                   if g.report(reference)["margin_m"] == 0]
     report = dict(stage=stage, frame=s["frame"], mass_kg=mass, blocked=blocked,
                   closed=closed.tolist(), sticking=(friction & ~limiting).tolist(),
                   friction_margin_Pa=margin.tolist(), tie_extension_m=extension.tolist(),
@@ -179,6 +183,8 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
     K += B.T @ D @ B
     if ties:
         K += links.B.T @ diags(links.k*(extension > 0)) @ links.B
+    for guide in links.guides.values():
+        K += guide.tangent(reference)
     w2, modes = eigh(K[free][:, free].toarray(), M[free][:, free].toarray())
     if geometric_stiffness:
         # Compare to a backward-error scale of the mass-normalized spectrum.
@@ -222,9 +228,11 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                 violation |= friction & (trial >= limit)
             sliding = np.flatnonzero(violation).tolist()
             uncertain = np.flatnonzero(friction & ~violation & (lower <= 0)).tolist()
+            risk = [k for k, g in links.guides.items()
+                    if np.linalg.norm(g.G @ u) >= abs(g.report(reference)["margin_m"])]
             status = ("switch" if touching or switching or sliding else
-                      "unresolved" if uncertain else "within")
-            return dict(branch=status, contact_switch_samples=touching,
+                      "unresolved" if uncertain or risk else "within")
+            return dict(branch=status, radial_risk=risk, contact_switch_samples=touching,
                         tie_switch_indices=switching, friction_limit_samples=sliding,
                         friction_risk_samples=uncertain,
                         friction_margin_lower_Pa=lower.tolist(),

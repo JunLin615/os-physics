@@ -920,7 +920,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                     nodal = area[:, None]*(law[0][:, None]*normals + law[1])
                 residual = K @ v - force - B.T @ nodal.ravel()
                 if ties:
-                    residual += links.B.T @ links.force(v)
+                    residual += links.B.T @ links.force(v) + links.radial(v)
                 error = float(np.max(abs(residual[free]), initial=0.))
                 return error, residual, law, nodal, distance, energy, active, normal_weights
 
@@ -940,6 +940,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 J = K + B.T @ tangent @ B
                 if ties:
                     J += links.tangent(u)
+                    for guide in links.guides.values():
+                        J += guide.tangent(u)
                 try:
                     tangent = J[free][:, free].tocsc()
                     factor = splu(tangent)
@@ -969,7 +971,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 nodal = area[:, None]*(law[0][:, None]*normals + law[1])
                 reaction = K @ u - force - B.T @ nodal.ravel()
                 if ties:
-                    reaction += links.B.T @ links.force(u)
+                    reaction += links.B.T @ links.force(u) + links.radial(u)
             elif step_id and slip_rule == "linear" and rail is not None:
                 # Rail contact nodes are constrained. Only reactions change.
                 law, slip, work, ramp = _rail_ramp(
@@ -978,7 +980,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 nodal = area[:, None]*(law[0][:, None]*normals + law[1])
                 reaction = K @ u - force - B.T @ nodal.ravel()
                 if ties:
-                    reaction += links.B.T @ links.force(u)
+                    reaction += links.B.T @ links.force(u) + links.radial(u)
             elif step_id and slip_rule == "linear":
                 slip, work, _ = _linear_work((pressure, shear, opening), law, anchors, area, params)
             elif slip is None:
