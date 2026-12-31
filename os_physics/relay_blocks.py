@@ -20,42 +20,49 @@ def _hash(path):
 
 def kernel():
     from os_photonics import aperture_path, finite_aperture
-    from . import thermal_relay
+    from . import thermal_relay, relay_receiver, pupil_heat
     return _digest([_hash(Path(path)) for path in (
-        __file__, thermal_relay.__file__, aperture_path.__file__, finite_aperture.__file__)])
+        __file__, thermal_relay.__file__, relay_receiver.__file__, pupil_heat.__file__, aperture_path.__file__, finite_aperture.__file__)])
+
+
+def _dtype(components):
+    if components in (1,5):
+        return np.float64
+    if components in (2,4):
+        return np.complex128
+    raise ValueError("use 1 or 5 real channels or 2 or 4 complex channels")
 
 
 def load(root, key, components=2):
-    """Open verified [row,column,component] complex amplitudes, read only."""
+    """Open verified [row,column,component] data, read only."""
     if not isinstance(key, str) or len(key) != 64 or set(key)-set("0123456789abcdef"):
         raise ValueError("invalid relay plane digest")
     path = Path(root)/(key+".npy")
     if path.is_symlink() or _hash(path) != key:
         raise ValueError("relay plane changed")
     value = np.load(path, mmap_mode="r", allow_pickle=False)
-    if (value.dtype != np.complex128 or value.ndim != 3 or
+    if (value.dtype != _dtype(components) or value.ndim != 3 or
             value.shape[-1] != components or min(value.shape) < 1):
         raise ValueError("invalid relay plane shape or type")
     return value
 
 
 def store(root, shape, chunks, components=2):
-    """Store consecutive complex row blocks. Default channels are Ex,Ey."""
-    if (len(shape) != 2 or any(type(x) is not int or x < 1 for x in shape)
-            or components not in (2,4)):
-        raise ValueError("give positive [height,width] and two or four components")
+    """Store consecutive row blocks. Default channels are Ex,Ey."""
+    if (len(shape) != 2 or any(type(x) is not int or x < 1 for x in shape)):
+        raise ValueError("give positive [height,width]")
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=root) as tmp:
         path = Path(tmp)/"plane.npy"
-        out = np.lib.format.open_memmap(path, mode="w+", dtype=np.complex128,
+        out = np.lib.format.open_memmap(path, mode="w+", dtype=_dtype(components),
                                          shape=(*shape,components))
         start = 0
         for piece in chunks:
-            rows = np.asarray(piece, dtype=np.complex128)
+            rows = np.asarray(piece, dtype=_dtype(components))
             if (rows.shape[1:] != out.shape[1:] or not len(rows)
                     or start+len(rows)>len(out) or not np.isfinite(rows).all()):
-                raise ValueError("invalid complex relay rows")
+                raise ValueError("invalid relay rows")
             out[start:start+len(rows)] = rows
             start += len(rows)
         if start != len(out):
