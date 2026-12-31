@@ -834,3 +834,16 @@ ray=dict(origin=[.3,.3,1],direction=[0,0,-1])
 hit=s.request(dict(op="query",rays=[ray]))["results"][0]["hits"][0]
 print(hit["triangle"],export.render_hit(packet,hit))
 ```
+
+### Rolling bench statistics / 台架滚动统计
+
+Use `bench.rolling("cycles", 2)` during or after a journal run. For a
+specific two-cycle window ending at nominal cycle 3 use through=3.
+Only selected rows are read and checksummed. A single writer and a
+contiguous journal prefix are assumed. Run full resume for a complete
+audit. The window excludes seating, partial cycles, added confirmation
+cycles and cooling extensions. Statistics weight each cycle equally.
+
+按最近完整的原定周期或指定末轮读取，逐步核验选中窗口，假定单写者且前缀连续。
+不含就位、不完整周期、追加确认轮与展期。逐轮给输入、滑功、固体及杆芯
+采样峰温，按轮等权统计均值、最大值和总体标准差。全历史核验仍用续算入口。
