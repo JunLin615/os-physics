@@ -106,7 +106,30 @@ def _common(a, b, allow_empty=False):
     return max(0., float(area))
 
 
-def _carry(case, names, travel, previous, charts, project_shear):
+def _residence(points, delta, footprint):
+    """Fraction since last geometric entry, tracing upper sites backwards."""
+    residence = np.ones(len(points))
+    for sign, lo, hi in _rectangles(footprint):
+        enter, leave = np.zeros(len(points)), np.ones(len(points))
+        for k, speed in enumerate(delta):
+            if speed == 0:
+                # Motion along a hole rim does not traverse the void.
+                outside = (points[:, k] <= lo[k]) | (points[:, k] >= hi[k])
+                if sign < 0:
+                    leave[outside] = 0.
+                continue
+            a = (points[:, k]-lo[k])/speed
+            b = (points[:, k]-hi[k])/speed
+            enter = np.maximum(enter, np.minimum(a, b))
+            leave = np.minimum(leave, np.maximum(a, b))
+        if sign > 0:
+            residence = np.clip(leave, 0., 1.)
+        else:
+            residence = np.minimum(residence, np.where(enter < leave, enter, 1.))
+    return residence
+
+
+def _carry(case, names, travel, previous, charts, project_shear, entry):
     from . import contact_chart, surface_contact
 
     mesh = case["structure"]
@@ -142,6 +165,13 @@ def _carry(case, names, travel, previous, charts, project_shear):
         values, source = contact_chart.sample_anchors(points[ids, :2]-upper, triangles, prior, closed)
         keep = source >= 0
         audit = {}
+        if previous and entry is not None:
+            fraction = _residence(points[ids, :2], upper-lower, entry[a])
+            fresh = fraction < 1.
+            keep &= ~fresh
+            anchors[ids[fresh], :2] -= fraction[fresh, None]*(upper-lower)
+            audit.update(entered_m2=float(weights[ids[fresh]].sum()),
+                         residence_fraction=fraction.tolist())
         if previous and project_shear:
             from ._seat_transfer import project
             shear = np.asarray(row["shear_Pa"]).reshape(-1, 3)[mask, :2]
@@ -215,12 +245,14 @@ def _local_work(step, jump, previous):
 
 
 def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_friction=False,
-          initial_charts=None, project_shear=False, **job):
+          initial_charts=None, project_shear=False, trace_entry=False, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
     if type(carry_friction) is not bool or (carry_friction and travel_m is None):
         raise ValueError("carry_friction requires travel_m and a boolean")
     if type(project_shear) is not bool or (project_shear and not carry_friction):
         raise ValueError("project_shear requires carry_friction and a boolean")
+    if type(trace_entry) is not bool or (trace_entry and (not carry_friction or project_shear)):
+        raise ValueError("trace_entry needs carry_friction without project_shear")
     if initial_charts is not None and (not carry_friction or len(initial_charts) != len(job["interfaces"])):
         raise ValueError("provide one initial chart or null per seat with carry_friction")
     if type(allow_detach) is not bool or (allow_detach and travel_m is None):
@@ -279,7 +311,8 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
                 case["thermal"]["initial_K"] = results[-1]["result"]["history"][0]["temperature_K"]
         if carry_friction:
             carry, jump = _carry(case, names, travel, results[-1] if i else None,
-                               initial_charts or [None]*len(case["patches"]), project_shear)
+                               initial_charts or [None]*len(case["patches"]), project_shear,
+                               footprints if trace_entry else None)
         step = _solve(case)
         if carry_friction:
             _local_work(step, jump, results[-1] if i else None)

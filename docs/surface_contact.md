@@ -5600,3 +5600,23 @@ audit includes nonzero coolant_source_J by stream within source_J.
 停流须给储热参数。水力参数不随温度变化。段和支路报告非零 source_W，
 段平衡时将其加到壁面来热，总输入仅计一次。场存储审计将非零流道热源逐路
 列为 coolant_source_J，已包含在 source_J 中。
+
+### Moving layer entry / 移动层进入
+
+In `layer_contact.solve` with `travel_m` and `carry_friction=True`, set
+`trace_entry=True` to trace each final upper material sample backwards
+along the relative xy translation. The last entry through the lower
+rectangle or out of its holes starts a relaxed spring at the previous
+elastic jump evaluated on the new pair. Only subsequent rigid travel
+loads it. Inspect per-seat `friction_history` after the first pose for
+`residence_fraction` in sample order and quadrature `entered_m2`.
+Use without `project_shear`. Refine `travel_substeps` for material lost
+before the endpoint and changes in pressure or elastic motion.
+
+移动层开启 travel_m、carry_friction 和 trace_entry，沿相对平移反查上层材料点
+最近一次进入下层矩形或离开孔洞的时刻。以新配对处上一步弹性位移差为松弛基准，
+仅计进入后的刚性行程。首姿态后逐座读取 friction_history 的样点驻留比例
+residence_fraction 和新进入积分面积 entered_m2。与 project_shear 互斥。
+步末前退出、压力与弹性变化仍需加密 travel_substeps。合成算例
+`test_travel_path.TravelPath.test_entry_work` 验算 20 kPa × 800 mm² ×
+(10 mm − 0.2 µm) = 0.1599968 J，含两面材料累计量和回热。
