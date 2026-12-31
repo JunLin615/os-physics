@@ -13,10 +13,10 @@ def configure(network, config, capacities):
         if spec is None:
             network["motion"].append(None)
             continue
-        if (set(spec) != {"area_m2", "rise_m", "density_kg_m3", "drag_per_s",
-                          "velocity_m_s", "vents"} or not gaps
+        if (set(spec)-{"attached"} != {"area_m2", "rise_m", "density_kg_m3", "drag_per_s",
+                          "velocity_m_s", "vents"} or (not gaps and "attached" not in spec)
                 or len(spec["vents"]) != len(gaps)
-                or len(spec["velocity_m_s"]) != len(gaps)-1
+                or len(spec["velocity_m_s"]) != max(0,len(gaps)-1)
                 or not all(isfinite(x) for x in spec["velocity_m_s"])
                 or not 0 < spec["area_m2"] < float("inf")
                 or not 0 < spec["density_kg_m3"] < float("inf")
@@ -24,7 +24,17 @@ def configure(network, config, capacities):
                 or not abs(spec["rise_m"]) <= c/spec["area_m2"]):
             raise ValueError("check bore, rise, drag, gap vents and detached velocities")
         ids = []
-        for (a,b), vent in zip(gaps, spec["vents"]):
+        spare = []
+        if "attached" in spec:
+            cfg = spec["attached"]
+            if (set(cfg) != {"stub_m3","velocity_m_s","admissions"}
+                    or not 0 < cfg["stub_m3"] < float("inf")
+                    or len(cfg["velocity_m_s"]) != 1+int(bool(gaps))
+                    or not all(isfinite(x) for x in cfg["velocity_m_s"])):
+                raise ValueError("give entrance stub volumes, attached speeds and admission vents")
+            spare = cfg["admissions"]
+        intervals = list(gaps)+[(0.,0.)]*len(spare)
+        for (a,b), vent in zip(intervals, [*spec["vents"],*spare]):
             if (set(vent) != {"dead_m3", "gas_Pa", "gas_K", "conductance_J_K_s_Pa"}
                     or not all(isfinite(x) and (x>=0 if k=="conductance_J_K_s_Pa" else x>0) for k,x in vent.items())):
                 raise ValueError("each vent needs a nonnegative conductance, dead volume and gas state")
@@ -33,6 +43,9 @@ def configure(network, config, capacities):
             network["conductance"].append(vent["conductance_J_K_s_Pa"])
             network["plenum"]["volume_m3"] -= b-a
         state = dict(spec, ids=ids, velocity_m_s=list(spec["velocity_m_s"]))
+        if "attached" in spec:
+            state["attached"] = dict(cfg, admissions=ids[len(gaps):])
+            state["ids"] = ids[:len(gaps)]
         del state["vents"]
         network["motion"].append(state)
 
@@ -76,6 +89,19 @@ def setup(network, columns, capacities, taps, D, n):
     return head, slope, np.array(mass), np.array(drag), np.array(velocity), branches, boundaries
 
 
+def contacts(ids, islands, gaps):
+    """Coalesce internal islands from right to left before attaching either end."""
+    events = []
+    for k in sorted(gaps):
+        if k == 0:
+            events.append(dict(event="join" if islands else "fill", end=0))
+        elif k == len(ids)-1:
+            events.append(dict(event="join", end=1))
+        else:
+            events.append(dict(event="merge", index=k))
+    return sorted(events, key=lambda e: -e.get("index",0))
+
+
 def collide(spec, islands, gaps):
     """Group simultaneous contacts, conserving axial momentum for free mergers."""
     speeds = spec["velocity_m_s"]
@@ -83,17 +109,9 @@ def collide(spec, islands, gaps):
     rho = spec["density_kg_m3"]
     members = []
     new_speeds = []
-    events = []
     lost = 0.
     spec["support_impulse_N_s"] = 0.
     for k in range(len(ids)):
-        if k in gaps:
-            if k == 0:
-                events.append(dict(event="join" if islands else "fill", end=0))
-            elif k == len(ids)-1:
-                events.append(dict(event="join", end=1))
-            else:
-                events.append(dict(event="merge", index=k))
         if k and (k not in gaps or k == len(ids)-1):
             free = k not in gaps and members[0] not in gaps
             masses = [rho*size(islands[h][1]) for h in members]
@@ -108,5 +126,4 @@ def collide(spec, islands, gaps):
         members.append(k)
     spec["ids"] = [i for k,i in enumerate(ids) if k not in gaps]
     spec["velocity_m_s"] = new_speeds
-    # Coalesce internal islands from right to left before attaching either end.
-    return sorted(events, key=lambda e: -e.get("index",0)), lost
+    return contacts(ids, islands, gaps), lost
