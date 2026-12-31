@@ -46,3 +46,33 @@ class Projection(unittest.TestCase):
                      dict(self.split, tetrahedra=[[0,1,2,4]])]:
             with self.assertRaises(ValueError):
                 transfer_cells(self.field, mesh, location="nodes")
+
+    def test_affine_projection_and_partial_refusal(self):
+        r = transfer_cells(self.field, self.split, location="nodes", nodal=True)
+        np.testing.assert_allclose(r["values"], [0,12,0,0,6], atol=1e-13)
+        self.assertAlmostEqual(r["projected_integral"], .5)
+        half = dict(self.split, tetrahedra=self.split["tetrahedra"][:1])
+        with self.assertRaisesRegex(ValueError, "complete"):
+            transfer_cells(dict(self.field, mesh=half, values=[1]), self.mesh,
+                           location="cells", nodal=True)
+
+    def test_discontinuous_load_moments(self):
+        target = dict(self.split, nodes_m=self.mesh["nodes_m"]+[[0,.5,0]],
+                      tetrahedra=[[0,1,4,3],[4,1,2,3]])
+        field = dict(self.field, mesh=self.split, values=[[1,-1],[4,2]])
+        r = transfer_cells(field, target, location="cells", nodal=True)
+        centers = np.array(self.split["nodes_m"])[self.split["tetrahedra"]].mean(axis=1)
+        expected = centers.T @ field["values"]/12
+        np.testing.assert_allclose(np.array(target["nodes_m"]).T @ r["nodal_integrals"],
+                                   expected, atol=1e-14)
+        np.testing.assert_allclose(r["projected_integral"], [5/12,1/12])
+
+    def test_tree_matches_scan(self):
+        from os_physics.field_store import _box_index
+        rng = np.random.default_rng(84)
+        lo = rng.random((203,3))
+        hi = lo+rng.random(lo.shape)/4
+        query = _box_index(lo, hi)
+        for low in rng.random((25,3)):
+            ids = np.flatnonzero(((hi > low) & (lo < low+.2)).all(axis=1))
+            self.assertEqual(query(low, low+.2), ids.tolist())

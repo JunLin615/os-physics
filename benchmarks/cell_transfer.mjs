@@ -34,3 +34,28 @@ for (const [i,cell] of target.tetrahedra.entries()) {
 }
 assert.ok(Math.abs(total-out.overlap_integral) < 1e-12)
 console.log({dir, total_W:total, averages:out.values})
+
+// Cut the same tetrahedron from the other edge. Source density 1 plus
+// 3 on the B-side. The extra region splits along B-Q-D, Q=(1/3,1/3,0).
+const cross = {...mesh, nodes_m:[...nodes_m,[0,.5,0]], tetrahedra:[[0,1,4,3],[4,1,2,3]]}
+const jump = {...source, mesh:target, location:'cells', values:[1,4]}
+const projection = spawnSync('python', ['-m','os_physics.field_store',save('jump.json',jump),
+                              '--transfer-nodes',save('cross.json',cross)], {encoding:'utf8'})
+assert.equal(projection.status,0,projection.stderr)
+const result = JSON.parse(projection.stdout)
+const loads = [1,2,1,2,2].map(n => n/48)
+// Each column gives target basis functions at the four sub-tet vertices.
+const B=[0,1,0,0,0], D=[0,0,0,1,0], Q=[0,1/3,0,0,2/3]
+for (const [v,corner] of [[1/36,[.5,.5,0,0,0]],[1/18,[0,0,1,0,0]]]) {
+  for (let k=0;k<5;k++) loads[k] += 3*v*(B[k]+Q[k]+D[k]+corner[k])/4
+}
+const integrated = Array(5).fill(0)
+for (const cell of cross.tetrahedra) {
+  const sum = cell.reduce((s,k) => s+result.values[k],0)
+  for (const k of cell) integrated[k] += (sum+result.values[k])/240
+}
+for (const [i,value] of loads.entries()) {
+  assert.ok(Math.abs(value-result.nodal_integrals[i]) < 1e-13)
+  assert.ok(Math.abs(value-integrated[i]) < 1e-13)
+}
+console.log({loads, projection:result.values})

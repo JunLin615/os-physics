@@ -183,7 +183,36 @@ def compare_registered(left, right, *, location, limit=8):
     return dict(report, right_indices=mapping, location=location, name=left["name"], unit=left["unit"])
 
 
-def transfer_cells(source, target, *, location, coverage_rtol=1e-8):
+def _box_index(lo, hi):
+    """Median-split bounding volume tree, with deterministic source ordering."""
+    centers = (lo+hi)/2
+
+    def build(ids):
+        lower, upper = lo[ids].min(axis=0), hi[ids].max(axis=0)
+        if len(ids) <= 16:
+            return lower, upper, ids, ()
+        axis = np.ptp(centers[ids], axis=0).argmax()
+        mid = len(ids)//2
+        order = ids[np.argpartition(centers[ids, axis], mid)]
+        return lower, upper, None, (build(order[:mid]), build(order[mid:]))
+
+    root = build(np.arange(len(lo)))
+
+    def query(low, high):
+        stack, found = [root], []
+        while stack:
+            lower, upper, ids, children = stack.pop()
+            if np.any(upper <= low) or np.any(lower >= high):
+                continue
+            if children:
+                stack.extend(children)
+            else:
+                found.extend(ids[((hi[ids] > low) & (lo[ids] < high)).all(axis=1)])
+        return sorted(found)
+    return query
+
+
+def transfer_cells(source, target, *, location, coverage_rtol=1e-8, nodal=False):
     """Integrate source P0/P1 fields over arbitrary straight target tetrahedra."""
     from .voxel import _integrate
     from ._remap import _cells
@@ -207,6 +236,9 @@ def transfer_cells(source, target, *, location, coverage_rtol=1e-8):
     data = values.astype(float).reshape(count, -1)
     means = data if location == "cells" else data[src].mean(axis=1)
     lo, hi = left.min(axis=1), left.max(axis=1)
+    candidates = _box_index(lo, hi)
+    if nodal:
+        rhs = np.zeros((len(target["nodes_m"]), data.shape[1]))
     covered = np.zeros(len(src))
     mapped = np.zeros((len(dst), data.shape[1]))
     received = np.zeros(len(dst))
@@ -218,14 +250,23 @@ def transfer_cells(source, target, *, location, coverage_rtol=1e-8):
             return np.linalg.inv(np.column_stack(((points-center)/span, np.ones(4)))).T
 
         face = planes(tet)
-        for i in np.flatnonzero(((hi >= low) & (lo <= high)).all(axis=1)):
+        for i in candidates(low, high):
             basis = planes(left[i])
-            v, moment = _integrate([face, basis])
+            if nodal and location == "nodes":
+                v, moment, gram = _integrate([face, basis], quadratic=True)
+            else:
+                v, moment = _integrate([face, basis])
             if not v:
                 continue
             weight = v*np.prod(span)
             covered[i] += weight
             received[j] += weight
+            if nodal:
+                if location == "nodes":
+                    load = face @ gram @ basis.T @ data[src[i]]
+                else:
+                    load = np.outer(face @ np.r_[moment, v], data[i])
+                rhs[dst[j]] += np.prod(span)*load
             if location == "nodes":
                 mapped[j] += np.prod(span)*(np.r_[moment, v] @ basis.T @ data[src[i]])
             else:
@@ -244,7 +285,23 @@ def transfer_cells(source, target, *, location, coverage_rtol=1e-8):
     averages = [restore(row/v) if abs(f-1) <= coverage_rtol else None
                 for row, v, f in zip(mapped, volume, incoming)]
     total, sent = dv @ means, mapped.sum(axis=0)
-    return dict(mesh=target, name=source["name"], unit=source["unit"], location="cells",
+    details = {}
+    if nodal:
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.linalg import splu
+
+        if missing or len(np.unique(dst)) != len(rhs):
+            raise ValueError("nodal projection requires complete target coverage and used nodes")
+        blocks = volume[:, None, None]*(1+np.eye(4))/20
+        rows, cols = np.broadcast_arrays(dst[:, :, None], dst[:, None, :])
+        mass = coo_matrix((blocks.ravel(), (rows.ravel(), cols.ravel())),
+                          shape=(len(rhs), len(rhs))).tocsc()
+        solution = splu(mass).solve(rhs)
+        averages = list(map(restore, solution))
+        details.update(nodal_integrals=list(map(restore, rhs)),
+                       projected_integral=restore((mass @ solution).sum(axis=0)))
+    return dict(mesh=target, name=source["name"], unit=source["unit"], **details,
+                location="nodes" if nodal else "cells",
                 values=averages, source_fraction=outgoing.tolist(), target_fraction=incoming.tolist(),
                 incomplete_target=missing, incomplete_source=unused,
                 source_integral=restore(total), overlap_integral=restore(sent),
@@ -560,6 +617,7 @@ def main():
     select.add_argument("--create", type=Path, help="JSON case, optional analysis and write options")
     select.add_argument("--field")
     select.add_argument("--compare", type=Path)
+    select.add_argument("--transfer-nodes", type=Path, help="target mesh JSON for P1 projection")
     select.add_argument("--transfer-cells", type=Path, help="target mesh JSON for a source field JSON")
     select.add_argument("--compare-json", type=Path, help="compare two complete JSON files")
     parser.add_argument("--limit", type=int, default=8, help="examples per JSON difference category")
@@ -581,10 +639,10 @@ def main():
             print(json.dumps(dict(field=args.blocks, frame=info["frame"], start=i,
                                   spec=info["fields"][args.blocks], rows=rows.tolist()), allow_nan=False))
         return
-    if args.transfer_cells:
+    if args.transfer_cells or args.transfer_nodes:
         source = project.loads(args.directory.read_text(encoding="utf8"))
-        target = project.loads(args.transfer_cells.read_text(encoding="utf8"))
-        output = transfer_cells(source, target, location=source["location"])
+        target = project.loads((args.transfer_cells or args.transfer_nodes).read_text(encoding="utf8"))
+        output = transfer_cells(source, target, location=source["location"], nodal=bool(args.transfer_nodes))
     elif args.compare_json:
         output = compare_json(project.loads(args.directory.read_text(encoding="utf8")),
                               project.loads(args.compare_json.read_text(encoding="utf8")),
