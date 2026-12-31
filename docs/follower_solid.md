@@ -866,3 +866,35 @@ time step to assess angular resolution. See tests/test_partition_spin.py.
 相同三项，rotations 只取末帧表。初始绝对速度等于基座平移速度加前帧旋转的
 局部速度再加 (R−Rprev)(x+u)/dt。内节点力对转动弦位移的离散功单列于
 work.rotation_J，不转为热源。需加密步长核对角分辨率。
+
+### Cut through a creased wall / 切过折面侧壁
+
+In follower_wear use directions={"shoe":"clip"} for a body whose rim is
+locked by three independent side normals. This option changes connectivity.
+It supports a single named wearing patch with positive wear at every patch
+node, no fully consumed cell, inward edges to the next layer, and one
+geometric entity per physical group. Use named loads and supports. Rebind
+indexed data after a cut. The input geometry is preserved by solve.
+
+Assign each patch vertex a negative level equal in magnitude to its nominal
+nodal depth times a common multiplier. At each adjacent interior vertex
+use the mean inward edge projection along the incident patch vertex normals.
+Clip each affected tetrahedron at the affine zero level. Fit the multiplier
+to total chip volume by integrating the discarded tetrahedra. Thus depth_m
+reports nominal depth, not a pointwise erosion guarantee. The smallest
+global vertex fixes face diagonals on both sides. Surviving tags and physical
+groups persist. Read parent_cells and cut_edges in old zero-based indices.
+Subsequent temperature transfer and volume tolerances still apply.
+Slivers, repeated growth of cell count and incomplete wear coverage can
+limit continued cutting. Check mesh and batch sensitivity separately.
+See tests/test_follower_clip.py for a 7 µL crease cut and renewed contact.
+
+三条独立侧壁法向锁死时可给 follower_wear 的 directions={"shoe":"clip"}。
+单个命名磨损面组各点磨耗须为正，不能整单元耗尽，入体边指向内部，
+每个物理组只含一个几何实体。用命名载荷和约束，切后按编号的数据需重绑。
+源点标量取负名义深度乘统一系数，相邻内点取各入体边沿对应点内法向投影
+的平均值。在一次标量场零面分割四面体，按弃置体积求系数。depth_m 仅为
+名义值，保证总体积，不保证逐点深度。最小全局顶点决定共享面对角线。
+保留未切实体标签和物理组，parent_cells 及 cut_edges 用原零基编号。
+原热场迁移及体积阈值仍有效。薄片、单元增长或局部无磨耗可能限制续切，
+需另核网格和批长敏感性。见 tests/test_follower_clip.py 的 7 µL 折壁切除与重搜。
