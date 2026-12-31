@@ -10,7 +10,7 @@ from . import project
 from .mount_posterior import _summary
 
 
-def _intervals(times, delta, limit, known=None, passing=False):
+def _intervals(times, delta, limit, known=None, passing=False, missing=None):
     """Clip every linear segment against the closed two-axis tolerance disk."""
     n = len(delta)
     outside = np.zeros(n)
@@ -20,6 +20,14 @@ def _intervals(times, delta, limit, known=None, passing=False):
         a,b = delta[:,j],delta[:,j+1]
         good_a = np.linalg.norm(a,axis=1)<=limit
         good_b = np.linalg.norm(b,axis=1)<=limit
+        if missing is not None:
+            if missing[j]:
+                good_a.fill(passing)
+            if missing[j+1]:
+                good_b.fill(passing)
+        if dt==0:
+            tail = np.where(good_a & good_b,tail,0)
+            continue
         if known is not None and not known[j]:
             # The open interval is unobserved. Its two endpoints remain known.
             if passing:
@@ -57,7 +65,8 @@ def _continuous(request, factors, ids, weights, z, shifts, limit, dwell):
         for name,w,shift in zip(ids,weights,shifts):
             data = cases[name]
             times = np.asarray(data["times_s"],float)
-            values = np.asarray(data["delta_rad"],float)
+            missing = np.array([v is None for v in data["delta_rad"]],bool)
+            values = np.asarray([[0.,0.] if v is None else v for v in data["delta_rad"]],float)
             if (times.ndim!=1 or len(times)<2 or not np.isfinite(times).all()
                     or np.any(np.diff(times)<0) or times[0]>=times[-1] or values.shape!=(len(times),2)
                     or not np.isfinite(values).all()):
@@ -76,7 +85,9 @@ def _continuous(request, factors, ids, weights, z, shifts, limit, dwell):
             if (known.dtype.kind!="b" or known.shape!=(len(times)-1,)
                     or np.any(~known & (np.diff(times)==0))):
                 raise ValueError("give a boolean per interval and keep both sides of jumps")
-            durations = _intervals(times,delta,limit,known,passing)
+            if np.any(known & (np.diff(times)>0) & (missing[1:]|missing[:-1])):
+                raise ValueError("mark both intervals bordering a missing knot unknown")
+            durations = _intervals(times,delta,limit,known,passing,missing)
             metrics[:,:3] += w*durations
             metrics[:,3:] += w*np.column_stack((durations[:,0]>0,durations[:,1:]>=dwell))
         return span,metrics
@@ -89,7 +100,7 @@ def _continuous(request, factors, ids, weights, z, shifts, limit, dwell):
 
     span,nominal = evaluate(request["scenarios"])
     def incomplete(cases):
-        return any(not all(c.get("known",[])) for c in cases.values())
+        return any(not all(c.get("known",[])) or any(v is None for v in c["delta_rad"]) for c in cases.values())
 
     def limits(cases,initial):
         if not incomplete(cases):
@@ -210,8 +221,41 @@ def _paths(paths, ids, factors, selected, signatures, weights, shifts, gain, A, 
     return dict(count=n,seed=seed,series=results,any_failure=estimate(joint))
 
 
-def predict(*, experiments, scenarios, observations, targets, noise_rad2, source, paths=None):
+def predict(*, experiments, scenarios, observations, targets, noise_rad2, source, paths=None, replay=None):
     """Each named factor is one independent standard-normal latent variable."""
+    if replay is not None:
+        from copy import deepcopy
+        from .archive_monitor import refinement
+        reports = {k:refinement(**v["study"]) if "study" in v else v
+                   for k,v in experiments.items()}
+        kwargs = dict(experiments=reports,observations=observations,targets=targets,
+                      noise_rad2=noise_rad2,source=source)
+        result = predict(**kwargs,scenarios=scenarios,paths=paths)
+        if not replay or set(replay)-{"mesh","time"}:
+            raise ValueError("select mesh or time replay")
+        result["replay"] = {}
+        for label,spec in replay.items():
+            changes = spec["levels"]
+            if not changes or changes.keys()-reports.keys():
+                raise ValueError("identify changed experiments")
+            paired = deepcopy(scenarios)
+            for row in paired:
+                for name,level in changes.items():
+                    old,index = row["choices"][name]
+                    a,b = (reports[name]["results"][k] for k in (old,level))
+                    def signature(r):
+                        return (r["limit_rad"],r["target_rad"],r["reference_index"],
+                            [(d["probability"],{n:[g["window_s"] for g in v["exposures"]]
+                              for n,v in d["designs"].items()}) for d in r["draws"]])
+                    if signature(a)!=signature(b):
+                        raise ValueError("retain paired windows and draw weights on replay")
+                    row["choices"][name] = [level,index]
+            updated = predict(**kwargs,scenarios=paired,paths=spec.get("paths",paths))
+            updated["target_change_rad"] = np.subtract(updated["target_mean_rad"],
+                                                       result["target_mean_rad"]).tolist()
+            updated["levels"] = changes
+            result["replay"][label] = updated
+        return result
     if not isinstance(source,str) or not source.strip() or not observations or not targets or not experiments:
         raise ValueError("identify experiments, observations, targets and source")
     prior = np.array([r["probability"] for r in scenarios],float)

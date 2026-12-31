@@ -4081,3 +4081,52 @@ path search. Count each visit's absorbed_W once.
 面片交叠按深度逐区裁剪，遮挡与溢出单列，热源按二次形函数分配。
 回程以各次吸收总绝对变化判停。相位仍取中心，温度回读仍按原顶点线性插值。
 非实测，不保证局部收敛或光场截断误差。保留 #2619 和 #2752。
+
+### Commit pixels with the restart / 相机像素与断点一起提交
+
+Use fresh local paths on a filesystem with hard links. With the optional
+camera engines installed, try the two calls below after exporting the
+port_history example. A bundle contains one page.result JSON row and
+pixels.data JSON rows in id order. Read the result with port_history.read_page
+even if stdout failed. In Python use port_history.publish(path, **job).
+The legacy --pixels JSONL option now publishes only after successful
+computation but stores no checkpoint.
+
+~~~sh
+python -m os_physics.port_history dual.json --budget 100 --window-budget 1 --page a.db
+python -m os_physics.port_history dual.json --budget 100 --window-budget 2 --previous-page a.db --page b.db
+~~~
+
+双预算示例把 windows_s 改为 [[0,0.002],[0.002,0.004],[0.004,0.03]]。
+单写者，先写同盘临时库，再一次发布到新路径。求解或序列化失败时不发布，
+既有文件不覆盖。仅保证本地可见性原子化，不保证断电后目录持久。
+
+### Recondition after discretization changes / 变更离散后重算后验
+
+After dynamic_mount.py --levels mounts, run
+
+~~~sh
+python benchmarks/replay_mount.py mounts/study.json > posterior.json
+python -m os_physics.experiment_posterior posterior.json
+~~~
+
+For replay use experiments entries containing study (archive_monitor inputs)
+or results (saved levels). Each replay levels map replaces the chosen level
+for every scenario of each named experiment, keeping draw indices fixed.
+Recompute likelihoods and all predictions. Use archive_factors_rad for
+continuous trajectories. Supply a replacement paths per replay if knot
+coefficients change. Pair draw identities independently. The example's time
+level also uses the finer mesh. Compare it to mesh for a time-only change.
+Use separate levels with the same mesh to vary time alone.
+
+Inertial journals with trajectory="bounds" apply each displacement projection
+at segment entry and refit the rigid face. Preserve both sides of internal
+jumps. Any weak knot leaves its neighboring positive intervals unknown,
+including leading and trailing gaps. Shutters still integrate current and
+first moments. Missing zero references prevent inference.
+
+合成惯性库在 10 ms 的约束投影保留左右值，20 和 30 ms 信号不足，
+两段各 10 ms 标为未知。显式连续轨迹允许空值，邻接正时长段须标记未知。
+网格与时间两组可独立替换层并重新条件化，保持物理抽样、零位规则与窗不变。
+示例仅一个情景，多情景解析权重见 tests/test_monitor_replay.py。
+仍须检查跨步漏峰、抽样误差及 #94、#78、#2806。
