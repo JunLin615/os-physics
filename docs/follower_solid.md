@@ -395,7 +395,7 @@ combined 另计匹配伴体法向力。变形面积上的旧弹簧能减丢弃�
 未记录位置的功单列。
 
 Synthetic check / 合成核对。半幅切补各 0.5 mL，补入 1 J。24 µJ 滑功与
-24 pL 磨损各半去留。旧剪力对应保留材料 −3 N，重新搜索为 −2.75 N，
+24 nL 磨损各半去留。旧剪力对应保留材料 −3 N，重新搜索为 −2.75 N，
 绕 z 力矩 0.015 对 0.0129167 N·m。The half-width cut adds 1 J and retains
 12 µJ of sliding history and 12 pL of wear. New shear differs from the uniform
 half-area reference because contact is still sampled once per region (#2682).
@@ -445,3 +445,63 @@ value. A later addition at the same location begins a new history.
 合成单纯形内 1/24 m³ 从 B 换为 A。热量 28 − 12 + 3 = 19 J。可把 `fields` 交给下一次改形。
 位移一致投影仅作初猜，未施加粘结或重求平衡。温度集总投影守热量，保留点可能跳变
 (#2689)。测点重心坐标容差 1e−10。切除点无后值，同处新增材料另起历程。
+
+### Wear between load blocks / 载荷段间磨损退移
+
+Use `follower_wear.solve` or `python -m os_physics.follower_wear wear.json`.
+Each nonempty batch holds the reference mesh fixed through all accepted follower
+steps. Supply a separately sourced coupon for each directed material pair. Its
+removed source volume divided by sliding work gives m³/J. The code does not
+verify provenance or extrapolation to a new operating regime. If the pair also
+sets `wear_m3_J`, it must agree. All friction work still becomes heat. Removed
+sensible heat is accounted separately. No fracture energy or debris reheating
+is included.
+
+用 `follower_wear.solve` 或 `python -m os_physics.follower_wear wear.json`。
+每个非空载荷段内保持参考网格。每个有向材料对单列试片来源、磨损体积和滑功，
+用其比值 m³/J。使用者核实来源和工况外推范围，若另设 `wear_m3_J` 须一致。
+摩擦功全转为热，切除显热另计，不含断裂能或磨屑返热。
+
+```python
+from os_physics import examples, follower_wear
+import json
+job = examples.load("analysis/follower_slip")
+steps = job.pop("steps")
+for body in job["bodies"].values():
+    body["fixed_axes"] = {"z-":[0,1,2], "z+":[0,1,2]}
+job.update(reference_K=300, materials=dict(shoe="pad", left="rail", right="insert"),
+           coupons=dict(pad=dict(
+               rail=dict(source="synthetic coupon A", slip_J=2., removed_m3=2e-6),
+               insert=dict(source="synthetic coupon B", slip_J=2., removed_m3=1e-6))),
+           batches=[steps[:2], [steps[1]]])
+with open("wear.json","w") as f:
+    json.dump(job,f)
+r = follower_wear.solve(**job)
+print(r["history"][0]["cuts"], r["history"][1]["run"]["history"][0]["contact"]["bodies"]["shoe"]["force_N"])
+```
+
+These synthetic coupons magnify wear to check the geometry. 24 µJ removes
+24 nL from 1 cm², so the face recedes 240 nm and 30 N drops to 27.6 N.
+`sites` keeps separate partner contributions even at the same source sample.
+Prior work without a site is reported separately and never debited again.
+Each sample scatters volume by P1 shape, then divides by lumped area projected
+along one outward direction per source (first face normal by default). Use a
+single-valued surface with parallel side walls. Inverted cells, stale patch
+checks or excessive cut/fill errors fail the edit. The entire renewed skin
+loses its old shear springs, including unworn subareas. Each search still picks
+one nearest partner per quadrature point at a time. `mapping` re-searches
+immediately. The next batch re-equilibrates. To continue, pass geometry,
+bodies, pairs, controls and restart from `job`, the same materials, coupons
+and datum, returned `directions` and `pending_m3` and new batches. Do not change
+node identities between calls. Inspect `unresolved` for motion too small to
+change coordinates (#2694). Check sensitivity to batch length and mesh (#2696).
+
+合成试片放大磨损以核对几何。24 µJ 在 1 cm² 上切除 24 nL，退移 240 nm，
+30 N 降至 27.6 N。`sites` 逐样点分伴体保留贡献，未定位旧功单列且不重复扣除。
+样点体积按 P1 形函数分配到节点，除以沿指定外向单位向量（默认首面法向）
+投影的集总面积。需单值表面及平行退移方向的侧壁。单元翻转、原面校验失效或
+切补体积超差会报错。更新整个表皮时释放全部旧切簧，包括未磨损子区。
+每个积分点同一时刻仍选一个最近伴体。`mapping` 立即重搜，下一段再平衡。
+续算传回 `job` 的 geometry、bodies、pairs、controls、restart，原材料、试片、
+基准温度，以及返回的 `directions` 和 `pending_m3`，另给新载荷段，保持节点身份。
+`unresolved` 列出不足以改变坐标的退移 (#2694)。应检查段长、网格敏感性 (#2696)。
