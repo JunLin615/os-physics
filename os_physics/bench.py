@@ -51,6 +51,25 @@ def _phase(samples, history, target, limit_rad, limit_K, dwell_s, missing):
                 missed_s=[r["time_s"] for r in rows if r["reading_rad"] is None])
 
 
+def _adjacent(history, samples, width, missing):
+    angles = []
+    temperatures = []
+    motion = []
+    for j in range(width, 2*width+1):
+        a, b = history[j], history[j-width]
+        du = np.subtract(a["structure"]["displacement_m"], b["structure"]["displacement_m"])
+        motion.append(float(np.max(np.linalg.norm(du, axis=1))))
+        temperatures.append(float(np.max(abs(np.subtract(a["temperature_K"], b["temperature_K"])))))
+        for x, y in zip(a.get("tie_cores", []), b.get("tie_cores", []), strict=True):
+            temperatures.append(abs(x["core_K"]-y["core_K"]))
+        x, y = samples[j]["reading_rad"], samples[j-width]["reading_rad"]
+        if (x is not None and y is not None and a["time_s"] not in missing
+                and b["time_s"] not in missing):
+            angles.append(float(np.linalg.norm(np.subtract(x, y))))
+    return dict(max_delta_m=max(motion), max_delta_K=max(temperatures), paired=len(angles),
+                           total=width+1, max_observed_delta_rad=max(angles, default=None))
+
+
 def _cycles(samples, history, targets, width, switch, cycles,
             limit_rad, limit_K, dwell_s, missing):
     """Nominal deadlines exclude any extra recovery steps after the last cycle."""
@@ -81,22 +100,8 @@ def _cycles(samples, history, targets, width, switch, cycles,
                    anchor_change_m=np.subtract(end["anchor_m"], history[first]["anchor_m"]).tolist(),
                    anchor_from_seating_m=np.subtract(end["anchor_m"], history[0]["anchor_m"]).tolist())
         if n:
-            angles = []
-            temperatures = []
-            motion = []
-            for j in range(first, last+1):
-                a, b = history[j], history[j-width]
-                du = np.subtract(a["structure"]["displacement_m"], b["structure"]["displacement_m"])
-                motion.append(float(np.max(np.linalg.norm(du, axis=1))))
-                temperatures.append(float(np.max(abs(np.subtract(a["temperature_K"], b["temperature_K"])))))
-                for x, y in zip(a.get("tie_cores", []), b.get("tie_cores", []), strict=True):
-                    temperatures.append(abs(x["core_K"]-y["core_K"]))
-                x, y = samples[j]["reading_rad"], samples[j-width]["reading_rad"]
-                if (x is not None and y is not None and a["time_s"] not in missing
-                        and b["time_s"] not in missing):
-                    angles.append(float(np.linalg.norm(np.subtract(x, y))))
-            row["previous"] = dict(max_delta_m=max(motion), max_delta_K=max(temperatures), paired=len(angles),
-                                   total=width+1, max_observed_delta_rad=max(angles, default=None))
+            row["previous"] = _adjacent(history[first-width:last+1], samples[first-width:last+1],
+                                        width, missing)
         rows.append(row)
     missed = [r["cycle"] for r in rows if r["recovery"] != "settled"]
     failed = [r["cycle"] for r in rows if r["deadline_failed"]]
@@ -158,17 +163,19 @@ def _open_series(directory, analysis, job, source, revision, resume):
 
 
 def stream_cycles(directory, assembly, cycles, *, revision, source, seating_steps=1,
-                  resume=False, through=None):
+                  resume=False, through=None, monitor=None, stop_on_confirmation=False):
     """Solve a fixed number of periods without retaining prior fields in memory."""
     through = cycles if through is None else through
     if (type(cycles) is not int or type(through) is not int or not 1 <= through <= cycles
             or type(seating_steps) is not int or not 1 <= seating_steps < len(assembly["stages"])):
         raise ValueError("give a seating prefix and a positive cycle range")
     case = deepcopy(assembly)
-    case.pop("observations",None)
+    observations = case.pop("observations", None)
+    if type(stop_on_confirmation) is not bool or (stop_on_confirmation and monitor is None):
+        raise ValueError("stop_on_confirmation requires a monitor")
     if {"beams","retrace","vibration","instrument","contact_state"} & case.keys():
         raise ValueError("use a fixed contact assembly without optical feedback or pulse")
-    compiled = import_contact._assemble(**case)[0]
+    compiled, surfaces, *_ = import_contact._assemble(**case)
     args = {k:v for k,v in compiled.items() if k not in ("kind","metadata")}
     clock = args["thermal"]["times_s"]
     end = len(args["steps"])
@@ -177,6 +184,8 @@ def stream_cycles(directory, assembly, cycles, *, revision, source, seating_step
     offsets = [t-clock[seating_steps] for t in clock[seating_steps+1:]]
     width = len(offsets)
     job = dict(assembly=assembly, cycles=cycles, seating_steps=seating_steps)
+    if monitor is not None:
+        job["monitor"] = monitor
     log = _open_series(directory,"bench_stream",job,source,revision,resume)
     if log.count > seating_steps+through*width:
         raise ValueError("through precedes committed steps")
@@ -186,19 +195,62 @@ def stream_cycles(directory, assembly, cycles, *, revision, source, seating_step
             raise ValueError("bench step out of sequence")
         log.append(row)
 
-    for period in range(through):
-        shift = period*width
-        if period:
-            base = clock[-1]
-            clock[seating_steps:] = [base]+[base+t for t in offsets]
-        start = log.count-shift
-        if start >= end:
-            continue
-        prior = log.read(log.count-1) if log.count else None
-        if prior and prior["time_s"] != clock[start]:
-            raise ValueError("bench clock changed")
-        surface_contact._advance(**args,start=start,restart=prior,accept=accept)
+    def periods():
+        nonlocal shift
+        for period in range(through):
+            shift = period*width
+            if period:
+                base = clock[-1]
+                clock[seating_steps:] = [base]+[base+t for t in offsets]
+            start = log.count-shift
+            if start < end:
+                prior = log.read(log.count-1) if log.count else None
+                if prior and prior["time_s"] != clock[start]:
+                    raise ValueError("bench clock changed")
+                surface_contact._advance(**args,start=start,restart=prior,accept=accept)
+            yield shift+seating_steps-1
+
+    shift = 0
+    if monitor is not None:
+        return _online(periods(), log, compiled, surfaces, observations, cycles, width,
+                       offsets[-1], stop_on_confirmation, **monitor)
+    for _ in periods():
+        pass
     return dict(completed=through,steps=log.count,end_s=log.time_s)
+
+
+def _online(periods, log, compiled, surfaces, observations, cycles, width, period,
+            stop, *, detector, near, far, phase_check, missing_s=()):
+    from ._cycle_gates import stream
+    if (not detector.get("spot") or not observations or
+            any(detector.get(k) is not None for k in ("opaque", "criteria", "exposures"))):
+        raise ValueError("use a passive spot on named observations and phase_check windows")
+    xyz = np.asarray(compiled["structure"]["nodes_m"])
+
+    def paths():
+        previous = None
+        for first in periods:
+            history = [log.read(i) for i in range(first, first+width+1)]
+            fields = dict(history=history, frame=compiled["structure"]["frame"])
+            faces = observe(xyz, surfaces, fields, observations)
+            sensor = ray_monitor.solve(near=faces[near], far=faces[far], **detector)
+            samples = sensor["samples"]
+            comparison = None
+            if previous is not None:
+                comparison = _adjacent(previous[:-1]+history, last_samples[:-1]+samples,
+                                       width, missing_s)
+            previous, last_samples = history, samples
+            yield samples, sensor["reference"], dict(previous=comparison)
+
+    first_confirmed = None
+    for row in stream(paths(), detector["baseline_m"], period, cycles, missing_s, **phase_check):
+        if row["repeatable"] and first_confirmed is None:
+            first_confirmed = row["cycle"]
+        # Never truncate a committed prefix when resuming with early stopping.
+        if stop and row["repeatable"] and log.count == len(compiled["steps"])+(row["cycle"]-1)*width:
+            break
+    return dict(completed=row["cycle"], steps=log.count, end_s=log.time_s,
+                first_confirmed_cycle=first_confirmed, latest=row)
 
 
 def rolling(directory, window, *, through=None):

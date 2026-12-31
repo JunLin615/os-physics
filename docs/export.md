@@ -872,3 +872,36 @@ step. Use bench.journal separately for detector, recovery and trigger decisions.
 本次算到的周期号。每接受一步就保存全场与接触状态，支持周期中断点续算。
 推进时无需保留历次全场，重启会列出并核验历史步。rolling 仅读完整周期。
 不计算观察面、曝光、恢复与脉冲触发。合成三轮中途重启逐步对照完整台架结果。
+
+### Online exposure and repeatability / 在线曝光与判稳
+
+```python
+from os_physics import bench, posts
+job = posts.periodic()
+monitor = {k: job[k] for k in ("near", "far", "detector", "phase_check")}
+kw = dict(assembly=job["assembly"], cycles=12, monitor=monitor,
+          revision="online1", source="synthetic")
+a = bench.stream_cycles("online", through=2, **kw)
+b = bench.stream_cycles("online", resume=True, stop_on_confirmation=True, **kw)
+c = bench.stream_cycles("online", resume=True, **kw)
+print(b["completed"], c["first_confirmed_cycle"], c["latest"]["gates"])
+```
+
+Use a new directory. Keep monitor fixed on resume, including optional
+missing_s on the absolute clock. Use named face observations and a passive
+spot with phase_check windows, without blockers, separate exposures or
+criteria. After each complete period the solver compares adjacent fields,
+including tie cores, and integrates the spot currents and first moments.
+It retains only adjacent periods of fields. On restart it rereads committed
+periods to reconstruct confirmation and drift runs without solving them.
+Stopping is optional and cannot discard later committed steps. Inspect
+latest.repeatable separately from first_confirmed_cycle. Missing endpoints
+can break a later pair. This check is independent of static recovery.
+
+新目录按绝对时钟可加 monitor["missing_s"]，续算保持监测输入不变。
+按命名面与被动光斑同相位曝光，不另加遮挡、曝光或判据。每轮结束核对
+相邻两轮全场与杆芯温度，积分电流和一阶矩。仅保留相邻周期场。恢复时
+重读已提交周期以还原连续配对数和漂移方向，无需重求力热场。可切换
+早停，不截断既有记录。合成例第 5 轮首次确认，继续至第 12 轮连续 9 对
+符合。另查最新一对，后续缺测可打断确认。与静态恢复分开，不能证明
+无限期稳定。

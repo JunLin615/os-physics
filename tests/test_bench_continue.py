@@ -135,3 +135,26 @@ class Continuation(TestCase):
                 dict(assembly=assembly,cycles=3,seating_steps=1),"synthetic","v1",True)
             for i,row in enumerate(expected):
                 self.assertEqual(log.read(i),row)
+
+    def test_online_gates(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import posts
+        job = dict(posts.periodic(), cycles=6, max_extensions=0, missing_s=[3601])
+        monitor = {k: job[k] for k in ("near", "far", "detector", "phase_check", "missing_s")}
+        args = dict(assembly=job["assembly"], cycles=6, monitor=monitor,
+                    revision="online", source="synthetic")
+        expected = bench.solve(**job)["periodic"]
+        with TemporaryDirectory() as root:
+            path = root+"/run"
+            first = bench.stream_cycles(path, through=2, **args)
+            self.assertEqual(first["latest"], expected["rows"][1])
+            stop = bench.stream_cycles(path, resume=True, stop_on_confirmation=True, **args)
+            self.assertEqual(stop["completed"], 5)
+            self.assertEqual(stop["latest"], expected["rows"][4])
+            last = bench.stream_cycles(path, resume=True, **args)
+            self.assertEqual(last["latest"], expected["rows"][5])
+            self.assertFalse(last["latest"]["repeatable"])
+            self.assertEqual(last["first_confirmed_cycle"], 5)
+            with patch.object(surface_contact, "_advance", side_effect=AssertionError):
+                self.assertEqual(bench.stream_cycles(path, resume=True,
+                                 stop_on_confirmation=True, **args), last)
