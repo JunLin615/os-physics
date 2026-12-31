@@ -374,3 +374,34 @@ the discrete ledger, without an independent mesh or equilibrium solve.
 摩擦热。刚性对偶分走的摩擦热单列，未开启转换时仅计滑动功。接触热由第一面
 流出为正，只有刚性支承、定温点和热浴计入散热。紧固件和接头按 a 到 b
 记录内部传热。此项只核对离散能量账，未另作网格或平衡求解。
+
+### Stream a named assembly and read sensors / 命名装配流式求解与观测
+
+```sh
+python - <<'PY'
+from os_physics import examples, field_store
+job = examples.load("analysis/import_contact")
+job["thermal"].update(times_s=[0, .1, .4, 1], initial_K=dict(hot=320, cold=290),
+                      capacity_J_m3K=dict(pad=1e6))
+job["observations"] = dict(pad=dict(face=["hot","joint"], datum=["cold","mount"]))
+field_store.stream("assembly", job, analysis="import_contact", source="synthetic",
+                   revision="trial-1", stop=1)
+PY
+python -m os_physics.field_store assembly --resume
+python -m os_physics.field_store assembly --observe --start 1 --stop 3
+python -m os_physics.field_store assembly --audit
+```
+
+`import_contact.compile_case(**job)` resolves groups and prescribed loads
+without solving. Stream with analysis="import_contact" to do this automatically.
+The saved case contains resolved data and optional observation names. Use
+`field_store.observe("assembly", observations=job["observations"], start=1, stop=3)`
+to replace or add sensors after solving. Original step indices and end times
+are preserved. Only requested steps' manifests and displacement and temperature
+files are verified and mapped. Use replay for all fields. Vibration, instrument
+coupling and iterative beam retracing still require import_contact.solve.
+
+compile_case 只解析面组和指定载荷。流式传入 analysis="import_contact"
+可自动编译并保存解析后的输入和可选观测定义。observe 可替换或新增传感器，
+保留原步号和步末时刻。选取左闭右开区间，只校验该段清单和温度、位移文件，
+映射后取数。全字段核验用 replay_from。振动、整机耦合和迭代再追迹需用 solve。
