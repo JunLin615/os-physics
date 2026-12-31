@@ -15,15 +15,22 @@ def main():
         parser.add_argument("--"+key,required=True)
     parser.add_argument("--resume",action="store_true")
     parser.add_argument("--budget",type=int,help="maximum new intervals")
+    parser.add_argument("--analysis",choices=["thermal_loop"])
+    parser.add_argument("--time-budget-s",type=float)
     args = parser.parse_args()
     try:
         case = project.loads(args.input.read_text(encoding="utf8"))
-        result = thermal.stream(args.directory,case,source=args.source,
+        stream = thermal.stream
+        if args.analysis == "thermal_loop":
+            from .lens_cooling import stream_loop
+            stream = stream_loop
+        result = stream(args.directory,case,source=args.source,time_budget_s=args.time_budget_s,
                                 frame=args.frame,revision=args.revision,
                                 resume=args.resume,budget=args.budget)
+        summary = {k:result[k] for k in ("complete","advanced","residual_W","elapsed_s",
+                                         "time_budget_s","overrun_s","totals") if k in result}
         print(json.dumps(dict(steps=result["journal_steps"],time_s=result["times_s"][-1],
-                              complete=result["complete"],advanced=result["advanced"],
-                              residual_W=result["residual_W"]),allow_nan=False))
+                              **summary),allow_nan=False))
     except (ValueError,TypeError,KeyError,IndexError,ArithmeticError,RuntimeError,OSError,
             AttributeError) as exc:
         parser.error(str(exc))

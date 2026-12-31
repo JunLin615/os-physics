@@ -2509,3 +2509,33 @@ steps lack residual records.
 环境一致。核验已提交文件后，从末温及原始时钟下标继续，保留分段能量摘要。
 complete 表示完成，advanced 为新增区间数。暂停或已完成再调用仅返回摘要，
 无终点瞬时通量。分解次数仅计本次，旧步缺残差记录时峰残差为空。
+
+### Resume a pressure-driven circuit / 压差回路续算
+
+```sh
+os-physics --example analysis/thermal_loop > loop.json
+python -m os_physics.thermal_stream circuit loop.json --analysis thermal_loop --source synthetic --frame bench --revision demo --budget 1
+python -m os_physics.thermal_stream circuit loop.json --analysis thermal_loop --source synthetic --frame bench --revision demo --resume --time-budget-s 30
+```
+
+Use lens_cooling.stream_loop with the same options as thermal.stream.
+The case carries both clocks. Each union interval commits temperature,
+signed branch flow in original branch order, accumulated energy and peak
+thermal residual. After the initial record, row.json also holds the
+complete local thermal and hydraulic result under step. Restore both
+temperature and flow for inertance. Inspect step.cooling.residuals_K and
+junction_residual_W separately. The solver retains one interval of fields
+plus the inputs and clocks. Directory size grows with the full local
+records. Use trusted files with one writer and unchanged solver environment.
+
+Both stream commands accept time_budget_s in Python or --time-budget-s
+on the CLI. This per-call soft limit includes startup and prefix verification
+after CLI input loading. Check elapsed_s and overrun_s. A zero limit permits
+initialization. An interval started before expiry may overrun without bound.
+
+接口 lens_cooling.stream_loop 与 thermal.stream 使用相同选项。两钟并集上
+逐步提交温度、按原支路顺序的有符号流量、累计能量和热残差峰值，恢复时
+流量参与惯性。初态之后 row.json 的 step 保留各局部热解和水力解，另查
+混合残差与温度迭代误差。内存留输入、时钟和单步场，磁盘保留完整分步记录。
+保持单写、可信文件和原运行环境。两类日志的软时限均从读入命令行输入后
+独立计时，含初始化和前缀校验，零秒仍可建档。已启动区间可无界超时。
