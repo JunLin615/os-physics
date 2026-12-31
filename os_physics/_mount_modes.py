@@ -226,7 +226,7 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                         **_parts("tie_tension", "N", links.k*(extension > 0)*dl),
                         **_parts("pressure", "Pa", dp), **_parts("shear", "Pa", ds))
 
-        report["harmonic"] = _response(x, surfaces, M, K, free, springs, modes, w2,
+        report["harmonic"] = _response(x, surfaces, restraints, M, K, free, springs, modes, w2,
                                        assess, **harmonic)
     return report
 
@@ -236,28 +236,83 @@ def _parts(field, unit, values):
             f"{field}_imag_{unit}": values.imag.tolist()}
 
 
-def _response(x, surfaces, M, K, free, springs, modes, w2, assess, *,
-              drive_Hz, mass_per_s, loads=(), base_m_s2=(0., 0., 0.), base_imag_m_s2=None):
+def _response(x, surfaces, restraints, M, K, free, springs, modes, w2, assess, *,
+              drive_Hz, mass_per_s, loads=(), base_m_s2=(0., 0., 0.), base_imag_m_s2=None,
+              dashpots=(), moves=(), moves_imag=(), loads_imag=()):
     from .import_contact import _step
+    from ._mount_transient import _Dashpots
 
     freq, base = solid_modes._harmonic_drive(drive_Hz, base_m_s2, base_imag_m_s2)
     if type(mass_per_s) not in (int, float) or not 0 <= mass_per_s < np.inf:
         raise ValueError("provide finite nonnegative mass_per_s")
-    force = np.asarray(_step(x, {}, surfaces, loads=loads)["loads_N"])
-    drive = force.ravel()-M @ np.tile(base, len(x))
-    generalized = modes.T @ drive[free]
+    if not isinstance(dashpots, (list, tuple)):
+        raise ValueError("give a list of dashpots")
+    devices = _Dashpots(dashpots, x, surfaces, thermal=False) if dashpots else None
+    prescribed = np.zeros(x.size, complex)
+    force = np.zeros_like(x, dtype=complex)
+    for phase, movement, load in ((1, moves, loads), (1j, moves_imag, loads_imag)):
+        step = _step(x, restraints, surfaces, moves=movement, loads=load)
+        force += phase*np.asarray(step["loads_N"])
+        for dof, value in step["prescribed_m"]:
+            prescribed[dof] += phase*value
+    if (freq == 0).any() and (force.imag.any() or prescribed.imag.any()):
+        raise ValueError("imaginary loads and motions require positive drive_Hz")
+    inertia = -M @ np.tile(base, len(x))
+    drive = force.ravel()+inertia
+    fixed_drive = modes.T @ drive[free]
+    if devices:
+        # The trace of each complete free mode on the two attachment faces.
+        projection = devices.trace[:, free] @ modes
+        damping = projection.T @ (devices.c[:, None]*projection)
     responses = []
     for hz in freq:
         w = 2*np.pi*hz
-        if not mass_per_s and np.isclose(w2, w*w, atol=0, rtol=1e-12).any():
-            raise ValueError("undamped resonance, change drive_Hz or supply mass_per_s")
+        resonant = np.isclose(w2, w*w, atol=0, rtol=1e-12)
+        if not mass_per_s and resonant.any():
+            # Every direction of a repeated resonant eigenspace needs dissipation.
+            if devices is None or np.linalg.matrix_rank(
+                    projection[:, resonant], tol=np.linalg.norm(projection)*1e-12) < resonant.sum():
+                raise ValueError("undamped resonance, change drive_Hz or supply mass_per_s")
         factor = -w*w+1j*w*mass_per_s
-        u = np.zeros(x.size, complex)
-        u[free] = modes @ (generalized/(w2+factor))
-        residual = K @ u + factor*(M @ u) - drive
+
+        def dynamic(u):
+            f = K @ u + factor*(M @ u)
+            if devices:
+                f += (1j*w)*(devices.matrix @ u)
+            return f
+
+        generalized = fixed_drive
+        if moves or moves_imag:
+            generalized = modes.T @ (drive-dynamic(prescribed))[free]
+        u = prescribed.copy()
+        if devices and w:
+            coupled = np.diag(w2+factor)+1j*w*damping
+            u[free] = modes @ np.linalg.solve(coupled, generalized)
+        else:
+            u[free] = modes @ (generalized/(w2+factor))
+        residual = dynamic(u) - drive
         error = float(np.max(abs(residual[free])))
         residual[free] = 0.
         foundation = -(springs @ u) if springs is not None else np.zeros_like(u)
+        extra = {}
+        if devices or moves or moves_imag or loads_imag:
+            velocity = 1j*w*u
+
+            def power(f):
+                return float(.5*np.vdot(velocity, f).real)
+
+            ledger = dict(loads=power(force.ravel()), base=power(inertia),
+                          supports=power(residual), mass_loss=power(mass_per_s*(M @ velocity)))
+            if devices:
+                speeds = devices.trace @ velocity
+                losses = .5*devices.c*abs(speeds)**2
+                extra.update(**_parts("dashpot_speed", "m_s", speeds),
+                             **_parts("dashpot_force_on_a", "N", -devices.c*speeds),
+                             dashpot_loss_W=losses.tolist())
+                ledger["dashpot_loss"] = float(losses.sum())
+            ledger["imbalance"] = (ledger["loads"]+ledger["base"]+ledger["supports"]
+                                   -ledger["mass_loss"]-ledger.get("dashpot_loss", 0.))
+            extra["mean_power_W"] = ledger
         responses.append(dict(
             drive_Hz=float(hz), max_free_residual_N=error,
             **_parts("relative", "m", u.reshape(-1, 3)),
@@ -265,8 +320,11 @@ def _response(x, surfaces, M, K, free, springs, modes, w2, assess, *,
             **_parts("reaction", "N", residual.reshape(-1, 3)),
             **_parts("foundation", "N", foundation.reshape(-1, 3)),
             **_parts("drag", "N", (-1j*w*mass_per_s*(M @ u)).reshape(-1, 3)),
-            **assess(u)))
-    return dict(loads_N=force.tolist(), responses=responses)
+            **extra, **assess(u)))
+    report = dict(loads_N=force.real.tolist(), responses=responses)
+    if loads_imag:
+        report["loads_imag_N"] = force.imag.tolist()
+    return report
 
 
 def recover(structure, materials, initial, samples):
