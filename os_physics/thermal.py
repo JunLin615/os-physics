@@ -46,6 +46,7 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
     centers = origin + (ijk + 0.5) * d
     faces = dict(faces or {})
     interfaces = {}
+    contact_data = []
     for i, j, r in contacts:
         if (type(i) is not int or type(j) is not int or not 0 <= i < n or not 0 <= j < n
                 or not np.isfinite(r) or r < 0):
@@ -59,7 +60,15 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
         half_r = d[axis] / (2 * area * k)
         planes = np.moveaxis(cells, axis, 0)
         for i, j in zip(planes[:-1].flat, planes[1:].flat):
-            contact = interfaces.pop((int(i), int(j)), 0.) / area
+            pair = int(i), int(j)
+            contact = interfaces.pop(pair, None)
+            if contact is not None:
+                contact_data.append(dict(nodes=list(pair), link_index=len(links), axis=letter,
+                                         center_m=((centers[i]+centers[j])/2).tolist(),
+                                         area_m2=float(area), resistance_m2K_W=float(contact),
+                                         resistance_K_W=float(contact/area),
+                                         half_cell_K_W=[float(half_r[i]), float(half_r[j])]))
+            contact = 0. if contact is None else contact/area
             links.append([int(i), int(j), 1 / (half_r[i] + half_r[j] + contact)])
         for side, plane in [("-", planes[0]), ("+", planes[-1])]:
             bc = faces.pop(letter + side, {})
@@ -91,6 +100,8 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
         raise ValueError(f"unknown faces {list(faces)}, choose x-, x+, y-, y+, z- or z+")
     geometry = dict(centers_m=centers.tolist(), frame=frame, shape=list(shape),
                     spacing_m=d.tolist(), origin_m=origin.tolist())
+    if contact_data:
+        geometry["contacts"] = contact_data
     return power, links, baths, cap, geometry, surfaces
 
 
@@ -781,6 +792,17 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         result["surface_exchange"] = {surface.name: surface.result() for surface in surfaces}
     if geometry:
         result.update(grid=geometry, power_W=power.tolist())
+        for contact in geometry.get("contacts", []):
+            i, j = contact["nodes"]
+            ri, rj = contact["half_cell_K_W"]
+            rate = flows[contact["link_index"]]
+            contact.update(flow_W=float(rate), jump_K=float(rate*contact["resistance_K_W"]),
+                           face_K=[float(temp[i]-ri*rate), float(temp[j]+rj*rate)])
+            if transient:
+                endpoints = np.array([[row[i], row[j]] for row in history[1:]])
+                q = (endpoints[:, 0]-endpoints[:, 1])/(ri+rj+contact["resistance_K_W"])
+                contact.update(interval_end_W=q.tolist(),
+                               interval_end_face_K=(endpoints+q[:, None]*[-ri, rj]).tolist())
         if grid_probes is not None:
             from ._grid_probes import observe
             result["grid_probes"] = observe(grid, result, grid_probes, series_allowed, extra_power_W)

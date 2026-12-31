@@ -243,6 +243,18 @@ against `total_W`, even when spill is enabled.
 （面内加面外减源图功率）。不重新归一化。若给功率容差，源图和面内两项
 均与上游声明比较。
 
+For each absorption or external map inspect the Cartesian first moments
+∫ r q dA (W m, xyz order in the grid frame). `source_moment_W_m` uses
+all pixels, `covered_moment_W_m` clips them to the face and
+`mapped_moment_W_m` uses thermal patch centers. `moment_change_W_m`
+is mapped minus covered. These remain defined for zero net power.
+`covered_area_m2` includes zero-flux pixels.
+
+每张吸收或外部热流图均给出网格坐标系 xyz 顺序的一阶矩 ∫ r q dA，单位 W m。
+source_moment_W_m 按整图计算，covered_moment_W_m 限面内覆盖区，
+mapped_moment_W_m 按热网格面片中心计算。moment_change_W_m 为落格后减覆盖区，
+即使净功率为零也有定义。covered_area_m2 包含热流为零的像素。
+
 ## Contact and heater pulses · 接触与脉冲加热
 
 Run `os-physics examples/thermal-pulse.json --fields intervals,temperature_K`.
@@ -261,6 +273,18 @@ grid.contacts 每行给相邻单元编号与面接触热阻 m² K/W，每对填�
 的节点功率，每个时段一行，时间点应包含开关时刻。示例先加热 2 W 共 3 秒，再
 自然冷却 4 秒。intervals 每段给出输入、环境散热、恒温节点散热、储能变化和收支
 差额，单位 J。按后向欧拉取时段末散热率，能量守恒仍需配合时间步加密检查。
+
+Run `os-physics --run-example thermal-solid-storage --fields grid/contacts`.
+Each explicit contact reports the adjacent nodes in increasing grid coordinate
+order and the corresponding link index. Final flow_W and jump_K are positive
+from first to second. face_K removes each half-cell drop. The jump equals
+flow_W times resistance_K_W. For transients interval_end_W and
+interval_end_face_K follow times_s[1:] and give instantaneous values.
+
+上述命令按网格坐标递增方向报告每个显式接触的节点、连接编号、面积与热阻。
+末值 flow_W 与 jump_K 均以第一侧流向第二侧为正，温差等于功率乘以
+resistance_K_W。face_K 扣除了各自半格温降。瞬态 interval_end_W 与
+interval_end_face_K 按 times_s 去掉初值，给出各段末瞬时功率和两侧面温。
 
 ## Tabulated conductivity · 温度相关热导率表
 
