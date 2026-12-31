@@ -33,20 +33,71 @@ def _native(nodes_m, tetrahedra, cell_regions, faces, frame, expected=None):
                             list(range(len(tetrahedra))))
 
 
-def _resolve(mesh, regions, selections):
+def _volumes(grid):
+    x = np.asarray(grid["nodes_m"])
+    labels = np.asarray(grid["cell_regions"])
+    connectivity = np.asarray(grid["tetrahedra"])
+    for name in sorted(set(labels.tolist())):
+        cells = connectivity[labels == name]
+        points = x[cells]
+        dv = np.linalg.det(points[:, 1:] - points[:, :1])/6
+        yield name, (cells, points, dv)
+
+
+def _audit_regions(grid, reference, expected, tolerance_m, coverage_tolerance, check_volume):
+    from .field_store import _box_index, _integrals
+
+    audit = {}
+    if expected is not None and set(expected) != set(grid["cell_regions"]):
+        raise ValueError("give independent dimensions for every region")
+    for name, (cells, points, dv) in _volumes(grid):
+        volume = float(dv.sum())
+        center = np.average(points.mean(axis=1), axis=0, weights=dv)
+        row = audit[name] = dict(volume_m3=volume, centroid_m=center.tolist())
+        if expected is not None:
+            spec = expected[name]
+            target = np.asarray(spec["centroid_m"], float)
+            v = spec["volume_m3"]
+            if (target.shape != (3,) or not 0 < v < np.inf
+                    or not abs(volume/v-1) <= coverage_tolerance
+                    or not np.linalg.norm(center-target) <= tolerance_m):
+                raise ValueError(f"check region {name} scale and placement: {row}")
+        if reference is not None and check_volume:
+            src, left, weights = reference[name]
+            find = _box_index(left.min(axis=1), left.max(axis=1))
+            sent = np.zeros_like(weights)
+            _, received = _integrals(src, left, np.empty((len(src), 0)), "cells",
+                                     find, sent, cells, points)
+            row.update(common_m3=float(received.sum()),
+                       reference_error=float(np.max(abs(sent/weights-1))),
+                       layer_error=float(np.max(abs(received/dv-1))))
+            if not (row["reference_error"] <= coverage_tolerance and
+                    row["layer_error"] <= coverage_tolerance):
+                raise ValueError(f"changed volume coverage at {name}: {row}")
+    return audit
+
+
+def _resolve(mesh, regions, selections, merge_faces=False):
     if "text" in mesh:
         if type(mesh.get("length_m")) not in (int, float):
             raise ValueError("specify metres per MSH unit as length_m")
         grid = gmsh.read(**mesh)
     else:
         grid = _native(**mesh)
-    for labels, names in ((regions, grid["cell_regions"]), (selections, grid["faces"])):
+    if type(merge_faces) is not bool:
+        raise ValueError("merge_faces must be boolean")
+    for labels, names, merge in ((regions, grid["cell_regions"], False),
+                                 (selections, grid["faces"], merge_faces)):
         if (not labels or set(labels) != set(names) or not _names(labels)
-                or not _names(labels.values()) or len(set(labels.values())) != len(labels)):
+                or not _names(labels.values())
+                or (not merge and len(set(labels.values())) != len(labels))):
             raise ValueError("map all local regions and selections to distinct physical IDs")
     grid["cell_regions"] = [regions[k] for k in grid["cell_regions"]]
-    for field in ("faces", "node_sets", "patches"):
-        grid[field] = {selections[k]: v for k, v in grid[field].items()}
+    groups = {}
+    for local, triangles in grid["faces"].items():
+        groups.setdefault(selections[local], []).extend(triangles)
+    grid.update(faces=groups, patches=gmsh._patches(np.asarray(grid["nodes_m"]), groups),
+                node_sets={k: np.unique(v).tolist() for k, v in groups.items()})
     owners = {tuple(sorted(face)): region for cell, region in
               zip(grid["tetrahedra"], grid["cell_regions"]) for face in combinations(cell, 3)}
     anchors = {}
@@ -85,23 +136,29 @@ def _structure(grid, anchors, materials, assignments, fixed_axes, traction_Pa,
 
 def solve(source, frame, layers, materials, assignments, fixed_axes, *,
           thermal=None, traction_Pa=None, pressure_Pa=None, gravity_m_s2=(0, 0, 0),
-          order=1, tolerance_m=1e-10, coverage_tolerance=1e-10):
+          order=1, expected_regions=None, check_volume=False, tolerance_m=1e-10, coverage_tolerance=1e-10):
     """Check all selection identities before solving any mesh in the project."""
     if (not layers or not materials or not _names([source, frame, *layers, *materials])
             or set(assignments.values()) != set(materials)):
         raise ValueError("name source, frame, layers and assign every material")
     if not 0 <= tolerance_m < np.inf or not 0 <= coverage_tolerance < 1:
         raise ValueError("specify distance and fractional coverage tolerances")
-    reference = None
+    if type(check_volume) is not bool:
+        raise ValueError("check_volume must be boolean")
+    reference = volumes = None
     output = {}
     for key, layer in layers.items():
         try:
             grid, anchors = _resolve(**layer)
             if grid["frame"] != frame or set(grid["cell_regions"]) != set(assignments):
                 raise ValueError("frame or physical regions differ from project")
+            regions = _audit_regions(grid, volumes, expected_regions, tolerance_m,
+                                     coverage_tolerance, check_volume)
             audit = {}
             if reference is None:
                 reference, original = grid, anchors
+                if check_volume:
+                    volumes = dict(_volumes(grid))
             else:
                 if anchors.keys() != original.keys():
                     raise ValueError("physical selection IDs differ")
@@ -122,7 +179,7 @@ def solve(source, frame, layers, materials, assignments, fixed_axes, *,
             case = (dict(kind="solid", metadata=meta, **structure) if thermal is None else
                     dict(kind="assembly", metadata=meta,
                          **parts._thermal(structure, materials, anchors, tolerance_m, **thermal)))
-            output[key] = dict(case=case, selections=anchors, audit=audit)
+            output[key] = dict(case=case, selections=anchors, audit=audit, region_audit=regions)
         except (KeyError, ValueError, TypeError) as exc:
             raise ValueError(f"layer {key}: {exc}") from exc
     for key, row in output.items():
