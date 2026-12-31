@@ -1016,7 +1016,25 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     elif "initial" in motion:
         init = motion["initial"]
         fields = ["pose_m_rad", "velocity_m_rad_s"]
-        _spec(init, set(fields), set(), "initial")
+        optional = {"commands_N"} if sampled else set()
+        if sampled and lag and "commands_N" in init:
+            optional.add("held_N")
+        if powered:
+            optional.update({"stored_J", "winding_J"})
+        _spec(init, set(fields), optional, "initial")
+        if "stored_J" in init:
+            state[storage] = float(_numbers(init["stored_J"], (), "stored_J"))
+            if initial + state[storage]/capacity <= 0:
+                raise ValueError("nonpositive initial stage temperature")
+            state[servo_start-1] = state[storage]
+        if "winding_J" in init:
+            _spec(init["winding_J"], set(windings), set(), "winding_J")
+            for name, (node, cap, _) in windings.items():
+                energy = float(_numbers(init["winding_J"][name], (), "winding_J"))
+                if initial + energy/cap <= 0:
+                    raise ValueError("nonpositive initial winding temperature")
+                state[motor_end+node] = energy
+                state[servo_start-1] += energy
         state[:2*size] = np.stack([_numbers(init[f], (n, 6), f) for f in fields]).ravel()
     else:
         # Iterate elastic seating with updated local overlap. A prescribed
@@ -1072,6 +1090,15 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 raise ValueError("controller restart clock mismatch")
             commands = _numbers(history["commands_N"], commands.shape, "controller commands_N")
             held_force[:] = _numbers(history["held_N"], held_force.shape, "held_N") if lag else commands[0]
+        elif "commands_N" in motion.get("initial", {}):
+            # State is supplied just after sampling at the initial epoch.
+            if tangent is not None:
+                raise ValueError("explicit queue requires a separate finite perturbation")
+            commands[:] = _numbers(init["commands_N"], commands.shape, "initial commands_N")
+            if lag and "held_N" not in init:
+                raise ValueError("give held_N with delayed initial commands_N")
+            held_force[:] = _numbers(init["held_N"], held_force.shape, "held_N") if lag else commands[0]
+            tick = 1
         else:
             latch()
 
