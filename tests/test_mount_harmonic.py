@@ -99,3 +99,53 @@ class MountHarmonic(unittest.TestCase):
         h["mass_per_s"]["K"] = [100, 200]
         with self.assertRaisesRegex(ValueError, "extrapolation"):
             import_contact.solve(**job)
+
+    def test_rebalance_matches_explicit_thermal_stages(self):
+        from os_physics import surface_contact
+        job = examples.load("analysis/mount_heating")
+        job["ties"][0].update(core_initial_K=305., capacity_J_K=.5, conductance_W_K=.3)
+        job["vibration"]["geometric_stiffness"] = True
+        h = job["vibration"]["harmonic"]
+        h.update(drive_Hz=[5000])
+        h["heat"]["rebalance"] = True
+        data = import_contact.solve(**job)
+        history = data["vibration"]["harmonic"]["responses"][0]["heat"]["history"]
+        self.assertEqual(len(history), 2)
+        drive = data["vibration"]["harmonic"]["responses"][0]
+        self.assertEqual(history[0]["response"]["observations"], drive["observations"])
+        for face in drive["heat"]["observations"].values():
+            self.assertEqual([row["time_s"] for row in face["history"]], [3.1, 3.2])
+        # Replay from the original start using the deposited power as an
+        # external load. No static restart or harmonic solver in this path.
+        case = data["case"]
+        held = case["steps"][1]
+        extra = np.array(held["extra_power_W"])
+        steps = case["steps"][:2] + [
+            dict(held, extra_power_W=(extra+f["nodal_W"]).tolist()) for f in history]
+        replay = surface_contact.solve(
+            case["structure"], case["patches"], steps,
+            thermal=dict(case["thermal"], times_s=[0, 1, 3, 3.1, 3.2]),
+            ties=case["ties"], foundations=case["foundations"])["history"]
+        for previous, step, expected in zip(replay[1:3], history, replay[2:], strict=True):
+            end = step["equilibrium"]
+            self.assertAlmostEqual(step["response"]["mass_per_s"], 4*np.mean(previous["temperature_K"])-700)
+            np.testing.assert_allclose(step["response"]["stress"]["preload_Pa"],
+                                       np.asarray(previous["structure"]["stress_Pa"])[[0, 6]])
+            self.assertAlmostEqual(end["time_s"], expected["time_s"])
+            self.assertAlmostEqual(end["tie_cores"][0]["core_K"], expected["tie_cores"][0]["core_K"])
+            for key in ("temperature_K", "pressure_Pa", "anchor_m", "conductance_W_K"):
+                np.testing.assert_allclose(end[key], expected[key], atol=1e-12)
+            self.assertFalse(np.allclose(previous["conductance_W_K"], end["conductance_W_K"]))
+            self.assertLess(abs(step["imbalance_J"]), 1e-11)
+
+    def test_drift_to_friction_limit(self):
+        job = examples.load("analysis/mount_heating")
+        job["pairs"][0]["mu"] = .03
+        h = job["vibration"]["harmonic"]
+        h["drive_Hz"] = [5000]
+        h["heat"].update(rebalance=True, times_s=[0, 30, 60])
+        heat = import_contact.solve(**job)["vibration"]["harmonic"]["responses"][0]["heat"]
+        self.assertEqual(heat["status"], "blocked")
+        self.assertEqual(len(heat["history"]), 1)
+        self.assertIn("slip", heat["history"][0]["equilibrium"]["state"])
+        self.assertTrue(heat["blocked"]["blocked"]["friction_limit_samples"])

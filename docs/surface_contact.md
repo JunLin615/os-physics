@@ -4704,7 +4704,7 @@ Use import_contact vibration.harmonic. Each frequency starts independently
 from the transient preload stage. For each interval in heat.times_s from
 zero, solve the full harmonic system at the previous temperature, then
 take one backward Euler thermal step with mean losses and continuing
-stage heat inputs. Geometry, pressure-dependent conductance and preload
+stage heat inputs. By default geometry, pressure-dependent conductance and preload
 stay fixed. Only damping feeds back. Use slow envelopes spanning many
 cycles. Check time refinement and branch status. A possible switch in
 gap, total pressure (including normal viscous traction), friction or tie
@@ -4727,7 +4727,7 @@ include the preload thermal problem.
 
 从瞬态预紧步独立启动各频率。heat.times_s 从零递增，每段用上一步
 温度求全模态谐响应，平均损耗与该预紧步热源一起做一步后向欧拉。
-几何、预紧与接触热导固定，仅阻尼随温度更新。每段应跨多个振动周期，
+默认几何、预紧与接触热导固定，仅阻尼随温度更新。每段应跨多个振动周期，
 另查步长。间隙、含黏性项的压力、摩擦或拉杆分支可能切换时停在该步前，
 不判定慢热胀造成的预紧漂移。response 在段首，温场在段末。
 
@@ -4834,3 +4834,41 @@ actually used when tables are present.
 开启后每轮热迭代重算段末系数并用于力学和回热。耗散采用段末
 系数乘段均速平方并按步长积分，变系数时与两端力梯形功有差异，
 需加密时间步评估。使用表时各样本给出实际采用的系数。
+
+### Rebalance on a slow thermal clock / 慢热漂移下重求预紧
+
+```sh
+os-physics --run-example analysis/mount_drift --fields vibration/harmonic/responses/0/heat
+```
+
+Set vibration.harmonic.heat.rebalance to true. Each slow interval
+holds the stage loads, prescribed moves, tie shortening, compiled power
+map and start-of-interval mean damping losses. The static thermal contact
+solve advances temperature, tie cores, friction anchors, pressure-dependent
+conductance, stress and displacement together. Read the end state under
+equilibrium (absolute thermal time), and the drive at the start under
+response (including selected stress peaks and face phasors). The outer
+time_s is elapsed. heat.observations tracks end poses and residuals.
+Each subsequent drive rebuilds the tangent, modes and branch checks,
+including initial stress if selected. A blocked or unstable next drive
+keeps prior steps. The final equilibrium is not tested for another drive.
+
+Refine the slow grid to resolve drift. This split model freezes power
+during each slow step, without retracing light or returning slow slip
+work as heat. It cannot follow impacts or rapid branch switching. The
+example's transient support pulse and harmonic envelope are independent
+experiments from the same preload. The synthetic 5 kHz case gives tie
+forces of 23.61259 and 23.59529 N after 0.1 and 0.2 s.
+
+设置 vibration.harmonic.heat.rebalance 为 true。每个慢步保持预紧步的
+载荷、规定位移、拉杆缩短量、编译后的热源和段首谐响应平均回热功率。
+静态热接触联立更新温度、杆芯、摩擦锚点、压力相关热导、应力及位移。
+外层 time_s 为历时，equilibrium 为段末平衡场及绝对热时钟，response
+为段首驱动，含所选应力峰值及面位姿相量。heat.observations 给段末
+位姿和残余面形。下段重建切线、模态和分支检查，按设置计入初应力。
+不可线性化或失稳时保留已完成步骤，末步后不再检查下一次驱动。
+
+需加密慢步评估漂移。段内功率冻结，不追迹光路，不把慢滑移功回热，
+不解析碰撞或快速切换。示例的支点脉冲与谐响应分别从同一预紧状态
+出发。合成 5 kHz 工况在 0.1 和 0.2 s 后拉力为 23.61259 和 23.59529 N，
+接触总热导分别为 0.120850 和 0.121181 W/K。

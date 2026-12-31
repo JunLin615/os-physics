@@ -1,4 +1,4 @@
-"""Slow thermal envelopes for independent frozen-branch harmonic drives."""
+"""Slow thermal envelopes for independent harmonic drives."""
 import numpy as np
 from scipy.sparse import csr_matrix, diags, vstack
 
@@ -75,8 +75,22 @@ class Losses:
         return self.deposit @ losses
 
 
+def _equilibrate(case, stage, previous, source, dt):
+    # Reuse the static solver's material anchors, cumulative work and core
+    # restart, with a local one-step clock and the original stage loads.
+    step = case["steps"][stage]
+    inputs = {k: case[k] for k in ("structure", "patches", "ties", "foundations",
+                                    "joints", "relaxation") if k in case}
+    thermal = dict(case["thermal"], times_s=[0., float(dt)])
+    held = dict(step, extra_power_W=(step.get("extra_power_W", 0.) + source).tolist())
+    return surface_contact._advance(**inputs, thermal=thermal, steps=[held],
+                                    restart=previous)["history"][0]
+
+
 def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds, response,
-            *, times_s, mass_fraction=0.):
+            refresh, *, times_s, mass_fraction=0., rebalance=False):
+    if type(rebalance) is not bool:
+        raise ValueError("use boolean rebalance")
     s = case["structure"]
     links = Ties(x, s["tetrahedra"], case.get("ties", []), True)
     heat = PulseHeat(case, stage, row, x, links, index, area, params, baths, G, surfaces,
@@ -87,8 +101,16 @@ def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds,
         raise ValueError("increase heat times_s from zero")
     conductance = area*(params[5]+params[6]*np.asarray(row["pressure_Pa"]))
     history = []
+    equilibrium = row
     for t, dt in zip(times[1:], np.diff(times), strict=True):
-        sample, velocity, devices, drag = response(heat.previous)
+        if rebalance and history:
+            drive = refresh(equilibrium)
+            if isinstance(drive, dict):
+                status = drive.get("stability", {}).get("status", "blocked")
+                return dict(status=status, history=history, blocked=drive)
+        else:
+            drive = response(heat.previous)
+        sample, velocity, devices, drag = drive
         if sample["branch"] != "within":
             return dict(status=sample["branch"], history=history, blocked=sample)
         factor = .5*drag*mass_fraction
@@ -98,10 +120,19 @@ def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds,
         source += bearing
         mass = float(source.sum())
         source += devices
-        temp, fields = heat.balance(G, baths, conductance, heat.extra+source, heat.previous,
-                                    dt, displacement=heat.preload)
-        links.commit(fields.get("tie_cores", []))
-        heat.previous = temp
+        if rebalance:
+            equilibrium = _equilibrate(case, stage, equilibrium, source, dt)
+            equilibrium["time_s"] = float(row["time_s"]+t)
+            fields = {k: equilibrium[k] for k in (
+                "temperature_K", "input_W", "heat_out_W", "sink_W", "balance_W",
+                "residual_W", "input_J", "rejected_J", "stored_J", "imbalance_J",
+                "conductance_W_K", "mismatch_K")}
+            fields["equilibrium"] = equilibrium
+        else:
+            temp, fields = heat.balance(G, baths, conductance, heat.extra+source, heat.previous,
+                                        dt, displacement=heat.preload)
+            links.commit(fields.get("tie_cores", []))
+            heat.previous = temp
         history.append(dict(time_s=float(t), response=sample, mass_heat_W=mass,
                             tie_heat_W=float(bearing.sum()), device_heat_W=float(devices.sum()),
                             nodal_W=source.tolist(), deposited_J=float(source.sum()*dt), **fields))
