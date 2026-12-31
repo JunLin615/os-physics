@@ -197,3 +197,34 @@ class Paths(unittest.TestCase):
         self.assertAlmostEqual(sum(power),1)
         self.assertAlmostEqual(sum(w for r,w in zip(rays,power) if r["origin_m"][0]<.13),.625)
         self.assertAlmostEqual(run(5)[1]["shadow"]["unchecked_W"],1)
+
+    def test_return_shadow(self):
+        # Every incident sample meets the same splitter at z=1. Only
+        # reflected rays left of x=.13 encounter a second object at z=-1.
+        def intersect(x,d):
+            if d[2]>0 and x[2]<1:
+                return dict(id="splitter",mesh_point_mm=[1000*x[0],1000*x[1],1000],
+                            normal=[0,0,1])
+            if d[2]<0 and x[0]<.13:
+                self.assertLess(x[2],1)
+                return dict(id="return",mesh_point_mm=[1000*x[0],1000*x[1],-1000],
+                            normal=[0,0,1])
+
+        def label(p,d):
+            return paths._probe_trace(p,d,["","R","T"],1e-8,intersect)
+
+        def cell(a):
+            return [[[a,0]]]
+        wave = dict(plane=dict(ex=cell(1),ey=cell(0),field_unit_v_m=2,
+                        dx_nm=1e9,dy_nm=1e9,wavelength_nm=500),
+                    ez_V_m=cell(0),flux_z_W_m2=[[1]],
+                    H_A_m=dict(x=cell(0),y=cell(1),z=cell(0)))
+        args = ([dict(wave=wave,offset_m=[0,0])],[0,0,0],[[1,0,0],[0,1,0]],1,5e-7,100)
+        rays,audit = paths.coherent_launch(*args,first_hit=label,levels=4,probe_budget=500)
+        power = sum(paths._power(paths._complex(r["field_sqrt_W"],(3,))) for r in rays
+                    if r["origin_m"][0]<.13)
+        self.assertAlmostEqual(power,.625)
+        self.assertAlmostEqual(audit["shadow"]["mixed_W"],.0625)
+        rays,_ = paths.coherent_launch(*args,first_hit=lambda p,d:True,
+                                        levels=4,min_levels=2,probe_budget=105)
+        self.assertEqual(len(rays),16)

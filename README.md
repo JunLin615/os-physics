@@ -4715,3 +4715,25 @@ obstructions. Check convergence before interpreting a result.
 本轮各片热解，增加断点体积，恢复无需重解。全场和单轮热解仍需内存。
 合成双片算例 14 轮收敛，吸收 3.7312 和 0.3745 mW，第五块后恢复与
 整算逐字节相同。未做实测或独立衍射精度认证。
+
+### Follow later shadow edges / 后续分支遮挡
+
+~~~sh
+python benchmarks/path_budget.py | jq 'del(.refinement) | .coherent.center_m[2]=0.005997 | .shadow={levels:3,min_levels:1,probe_budget:1000,paths:["RR","RT","T"]} | .ray_budget=2000' > routes.json
+os-physics --analysis facet_paths routes.json --fields overlay,truncation,balance_W,feedback/converged
+~~~
+
+Choose geometric prefixes shorter than max_hits. R reflects and T
+continues straight. Compare the next object or miss after each prefix
+and each of its ancestors, sharing intersections. Probes ignore coating
+strength, so even dark branches can trigger splits. probe_budget counts
+launch points. Each costs at most one query per distinct prefix including
+the root. min_levels requests uniform initial quarters where the budget
+permits. Neither this nor the five probes guarantees finding narrow gaps.
+The separate return-edge test gives 0.625 for an exact 0.63 incident
+fraction at level four with a uniform first hit.
+
+路径按反射 R、直透 T 逐步查询，含空路径和公共前缀，随热态重算。
+min_levels 控制最低细分，预算用尽计 unchecked_W。合成例末轮
+145 探点、485 次求交、22 条入射线，混合 26.544 µW，四次命中
+截断 71.966 µW。此例与首命中结果相同，未消除 #2860 原负例。
