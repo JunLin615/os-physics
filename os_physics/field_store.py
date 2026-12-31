@@ -583,6 +583,66 @@ def _read_step(path, case_hash):
     return project.loads((path/"row.json").read_text(encoding="utf8"))
 
 
+class Journal:
+    """Single-writer dynamic field series for JSON-compatible solver states."""
+
+    def __init__(self, directory, fields, *, frame, source, revision, case, resume=False):
+        if not all(isinstance(v, str) and v.strip() for v in (frame, source, revision)):
+            raise ValueError("name frame, source and revision")
+        self.root = Path(directory)
+        record = self.root/"case.json"
+        self.origin = dict(frame=frame, source=source, revision=revision)
+        spec = project.loads(json.dumps(dict(format="os-physics/journal-1", fields=fields,
+                                             case=case, **self.origin), allow_nan=False))
+        self.fields = spec["fields"]
+        if resume:
+            if project.loads(record.read_text(encoding="utf8")) != spec:
+                raise ValueError("journal case, fields or provenance changed")
+        else:
+            self.root.mkdir()
+            _json(record, spec)
+        self.key = _digest(record)
+        self.count = 0
+        self.time_s = None
+        for path in sorted(self.root.glob("step-*")):
+            if path != self._path(self.count):
+                raise ValueError("missing step in journal")
+            row = _read_step(path, self.key)
+            self.time_s = self._clock(row)
+            self.count += 1
+
+    def _path(self, index):
+        return self.root/f"step-{index:09d}"
+
+    def _clock(self, row):
+        end = row.get("time_s")
+        if (not isinstance(end, (int,float)) or isinstance(end, bool) or not np.isfinite(end)
+                or self.time_s is not None and end <= self.time_s):
+            raise ValueError("give strictly increasing finite time_s")
+        return end
+
+    def read(self, index):
+        if type(index) is not int or not 0 <= index < self.count:
+            raise IndexError("select a committed journal step")
+        return _read_step(self._path(index), self.key)
+
+    def append(self, row):
+        from tempfile import TemporaryDirectory
+
+        end = self._clock(row)
+        target = self._path(self.count)
+        with TemporaryDirectory(dir=self.root) as work:
+            stage = Path(work)/"stage"
+            write(stage, row, self.fields, **self.origin)
+            _json(stage/"row.json", row)
+            hashes = {p.name: _digest(p) for p in stage.iterdir()}
+            _json(stage/"checks.json", dict(case=self.key, step=target.name, files=hashes))
+            stage.rename(target)
+        self.time_s = end
+        self.count += 1
+        return target
+
+
 def stream(directory, case, *, source, revision, stop=None, resume=False, replay_from=None,
            analysis=None):
     """Commit transient surface contact after each accepted step, or replay a range.
