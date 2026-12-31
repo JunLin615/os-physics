@@ -4,6 +4,7 @@ from scipy.sparse import csr_matrix, diags, vstack
 
 from . import surface_contact
 from ._axial_ties import Ties
+from . import _radiation
 from ._mount_heat import PulseHeat, _drag_distribution
 from ._mount_transient import _Dashpots, coefficient
 from .import_contact import _weights
@@ -80,7 +81,7 @@ def _equilibrate(case, stage, previous, source, dt, friction_heat_to_faces):
     # restart, with a local one-step clock and the original stage loads.
     inputs = {k: case[k] for k in ("structure", "patches", "ties", "foundations",
                                     "joints", "relaxation") if k in case}
-    thermal = dict(case["thermal"], times_s=[0., float(dt)])
+    thermal = dict(_radiation.hold_ports(case["thermal"], stage), times_s=[0., float(dt)])
     held = dict(case["steps"][stage], extra_power_W=source.tolist())
     return surface_contact._advance(**inputs, thermal=thermal, steps=[held],
                                     friction_heat_to_faces=friction_heat_to_faces, restart=previous)["history"][0]

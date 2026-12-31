@@ -2,7 +2,7 @@
 import numpy as np
 from scipy.sparse import diags
 
-from . import solid, surface_contact
+from . import _radiation, solid, surface_contact
 from .import_contact import _step
 
 
@@ -104,7 +104,8 @@ class PulseHeat:
                                 for r, i in zip(records, s["material_ids"], strict=True)])
         self.expansion = surface_contact._expansion(structure, records, x.size)
         self.elastic = np.stack([r[2] for r in records])
-        self.balance = surface_contact._thermal(structure, x, links=links, bonds=bonds, **case["thermal"])[0]
+        thermal = _radiation.hold_ports(case["thermal"], stage)
+        self.balance = surface_contact._thermal(structure, x, links=links, bonds=bonds, **thermal)[0]
 
     def grid(self, times):
         if any(clock[-1] > times[-1] for clock, _, _ in self.heaters):

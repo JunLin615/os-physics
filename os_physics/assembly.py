@@ -418,7 +418,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             exterior(interface["a"])
             exterior(interface["b"])
         for spec in cavities:
-            closed.append(_radiation.cavity(x, exterior, structure["frame"], **spec))
+            closed.append(_radiation.cavity(x, exterior, structure["frame"],
+                                            intervals=None if times_s is None else len(times_s)-1, **spec))
         for spec in radiation:
             radiators.append(_radiation.boundary(
                 x, exterior, 1 if times_s is None else len(times_s)-1, **spec))
@@ -612,6 +613,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 builds += 1
                 operator_nnz = max(operator_nnz, H.nnz)
                 operator_bytes = max(operator_bytes, H.data.nbytes + H.indices.nbytes + H.indptr.nbytes)
+            for wall in closed:
+                wall.at(i)
             applied = q + bath_load(i)
             iterations = 0
             if feedback:

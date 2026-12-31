@@ -367,7 +367,7 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
     if cavities:
         exterior = assembly._patch_reader(x, cells)
         for i, wall in enumerate(cavities):
-            spec = dict(wall)
+            spec = dict(wall, intervals=None if times_s is None else len(times_s)-1)
             if "group_sizes" in spec:
                 counts = spec.pop("group_sizes")
                 if (not isinstance(counts, list) or not counts
@@ -423,7 +423,7 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             cap = capacity.at(initial)
 
     def balance(G, baths, conductance, extra, previous, dt, earlier=None, exchange=None,
-                *, displacement=None):
+                *, displacement=None, interval=0):
         closed = fixed_walls.copy()
         geometry = {}
         if moving:
@@ -434,6 +434,8 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
                 wall = _radiation.cavity(moved, exterior, structure["frame"], **spec)
                 closed[i] = wall
                 geometry[str(i)] = getattr(wall, "inner", wall).audit
+        for wall in closed:
+            wall.at(interval)
         q = baseline + extra
         prior_flow = 0. if earlier is None else earlier*(G @ previous-baths)
         A = H + G.T @ (diags(conductance) if exchange is None else exchange) @ G
@@ -500,6 +502,10 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             energy["cavity_out_W"] = transfers
         if external:
             energy["cavity_surroundings_W"] = external
+            if any(spec.get("allow_dark_ports") for spec in cavities):
+                energy["cavity_port_area_m2"] = {
+                    str(i): getattr(w, "inner", w).audit["port_area_m2"]
+                    for i, w in enumerate(closed) if w.bath is not None}
         if groups:
             energy["cavity_pairs_W"] = {str(i): closed[i].net_to(temp, starts).tolist()
                                          for i, starts in groups.items()}
@@ -1145,17 +1151,20 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             if clip_heat:
                 exchange, blocks = _front_exchange(patches, index, area, -params[0]*law[5], params)
                 conductance = np.asarray(exchange.sum(axis=1)).ravel()
-                target, heat = balance(G, baths, conductance, source, previous, dt, exchange=exchange, displacement=u)
+                target, heat = balance(G, baths, conductance, source, previous, dt, exchange=exchange,
+                                       displacement=u, interval=step_id)
                 heat.update(exchange_blocks_W_K=blocks.tolist(),
                             exchange_nodal_W=(G.T @ heat["heat_out_W"]).tolist())
             elif affine_heat:
                 earlier, later = _rail_weights(area, params, law[0], ramp)
-                target, heat = balance(G, baths, later, source, previous, dt, earlier, displacement=u)
+                target, heat = balance(G, baths, later, source, previous, dt, earlier,
+                                       displacement=u, interval=step_id)
                 heat.update(endpoint_conductance_W_K=conductance.tolist(),
                             earlier_W_K=earlier.tolist(), later_W_K=later.tolist())
                 conductance = earlier+later
             else:
-                target, heat = balance(G, baths, conductance, source, previous, dt, displacement=u)
+                target, heat = balance(G, baths, conductance, source, previous, dt,
+                                       displacement=u, interval=step_id)
             if friction_heat_to_faces is not None:
                 heat.update(friction_nodal_W=friction.tolist(), friction_external_W=float(external @ work/dt))
             if "windows" in step:

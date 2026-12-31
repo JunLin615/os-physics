@@ -1736,11 +1736,47 @@ the oriented cavity triangles. Deformed geometry retraces first hits on
 each geometry update while the sky stays fixed. raw_port_escape and
 port_escape are fractions of **all** departing diffuse power before and
 after reciprocal balancing. Scaling preserves the sampled split on each
-patch. Inspect max_port_half_change and vary power and seed. Every port
-needs sampled visibility. No spectral or atmospheric attenuation model.
+patch. Inspect max_port_half_change and vary power and seed. By default each
+port needs sampled visibility. No spectral or atmospheric attenuation model.
 
 每个黑体温度配一个装配轴系非零向量，按逃逸射线与方向夹角最小分区，
 并列取首项。遮挡面须纳入有向腔壁，变形更新时重新追踪，外界方向固定。
 修正前后份额均以各面全部出射功率为分母，需核对半样本变化及采样收敛。
 合成上下半球 270、310 K，首步向上净排 1.01950 W，向下净吸 0.08476 W。
-各区均需采到逃逸射线，不含光谱或大气衰减。
+默认各区均需采到逃逸射线，不含光谱或大气衰减。
+
+### Changing temperatures and hidden ports / 时变外界与遮挡端口
+
+For transient assembly, surface_contact or import_contact cavities, a
+two-dimensional surroundings_K gives one row of positive Kelvin values
+per times_s interval, one column per port. Use [[270], [310]] for one
+varying bath. A flat list still specifies simultaneous constant baths.
+The interval row is held throughout the implicit step, including geometry
+updates. Assembly reports the final row. Named contact retains the whole
+table. Downstream pulse and harmonic heat hold the selected preload row.
+
+Use allow_dark_ports only when zero visibility is plausible. Ports with
+zero sampled aperture keep their original positions and zero transfers
+in net_to_W, even if all are hidden. Check geometry.unsampled_ports
+(zero-based) and port_area_m2, or cavity_port_area_m2 in contact history.
+Repeat with different ray counts and seeds. A missed small opening also
+gives zero sampled area.
+
+```python
+from os_physics import examples, import_contact
+
+job = examples.load("analysis/cavity_sky")
+job["cavities"][0].update(port_directions=[[-1, 0, 0], [1, 0, 0]],
+                          surroundings_K=[[370, 270], [250, 370]],
+                          allow_dark_ports=True)
+print(import_contact.solve(**job)["cavities"][0]["port_net_W"])
+```
+
+瞬态腔体可用二维 surroundings_K，按 times_s 区间逐行给各端口正温度（K），
+单口用单列，扁平列表仍为多个恒温口。隐式步内及变形迭代保持该行，
+assembly 输出末行，命名接触保留全表，后续脉冲与谐振发热沿用所选预载行。
+仅在可能全遮挡时启用 allow_dark_ports。零采样面积端口保留位置及零交换，
+可查几何审计的 unsampled_ports（从零编号）与 port_area_m2，或接触历史
+cavity_port_area_m2。漏采小开口也会得零，需改变射线数和种子核查。
+上例合成腔体仅向 +x 开口，−x 区两步均为零，+x 区由净排 1.957 W
+转为净吸 4.638 W。

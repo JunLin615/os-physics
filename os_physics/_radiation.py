@@ -118,7 +118,8 @@ class Cavity:
     """One diffuse radiosity per triangle, P1 temperature and local emission."""
 
     def __init__(self, x, patch, frame, faces, emissivity, source, power=10, seed=0, method="rays",
-                 surroundings_K=None, emissivity_law=None, escape_fractions=None, port_directions=None):
+                 surroundings_K=None, emissivity_law=None, escape_fractions=None, port_directions=None,
+                 allow_dark_ports=False, intervals=None):
         from .view_factors import solve as trace
 
         _, self.ids = patch(faces)
@@ -127,6 +128,16 @@ class Cavity:
         self.source = source
         self.bath = surroundings_K
         self.ports = np.atleast_1d(np.asarray([] if self.bath is None else self.bath, float))
+        self.schedule = None
+        if self.ports.ndim == 2:
+            if (intervals is None or len(self.ports) != intervals or not intervals
+                    or not self.ports.shape[1] or not np.isfinite(self.ports).all()
+                    or self.ports.min() <= 0):
+                raise ValueError("give positive finite surroundings_K rows per times_s interval")
+            self.schedule = self.ports
+            self.at(0)
+        if type(allow_dark_ports) is not bool or (allow_dark_ports and self.bath is None):
+            raise ValueError("use boolean allow_dark_ports with surroundings_K")
         if self.bath is not None and (self.ports.ndim != 1 or not len(self.ports)
                                       or not np.isfinite(self.ports).all() or min(self.ports) <= 0):
             raise ValueError("give positive finite surroundings_K")
@@ -152,13 +163,18 @@ class Cavity:
                     raise ValueError("escape_fractions must partition each face escape over all ports")
                 escape = np.asarray(self.audit["escape"])[:, None]*shares
             aperture = self.area @ escape
-            if min(aperture) <= 0:
+            if min(aperture) <= 0 and not allow_dark_ports:
                 raise ValueError("no sampled escape to surroundings, check opening or increase power")
             self.factors = np.pad(self.factors, ((0, m), (0, m)))
             self.factors[:count, count:] = escape
-            self.factors[count:, :count] = (self.area[:, None]*escape/aperture).T
+            self.factors[count:, :count] = np.divide(
+                self.area[:, None]*escape, aperture, where=aperture > 0,
+                out=np.zeros_like(escape)).T
+            if allow_dark_ports:
+                self.audit["unsampled_ports"] = np.flatnonzero(aperture == 0).tolist()
             self.areas = np.append(self.area, aperture)
             self.audit["port_area_m2"] = aperture.tolist()
+        self.active = np.flatnonzero(self.areas > 0)
         self.law = emissivity_law
         self.tables = []
         if self.law is not None:
@@ -181,17 +197,27 @@ class Cavity:
                 self.tables.append((knots, scale, np.r_[0., np.diff(scale)/np.diff(knots), 0.]))
         self._exchange(self.base)
 
+    def at(self, interval):
+        if self.schedule is not None:
+            self.ports = self.schedule[interval]
+            self.bath = self.ports.tolist()
+
     def _exchange(self, eps):
         from .thermal import _enclosure
 
         size = len(self.areas)
-        pairs, _ = _enclosure(nodes=list(range(size)), area_m2=self.areas, view_factors=self.factors,
-                              emissivity=np.append(eps, np.ones(len(self.ports))),
+        # Eliminate zero-area ports only for radiosity. Restore the full
+        # ordering in the exchange matrix, even when the entire sky is hidden.
+        active = self.active
+        pairs, _ = _enclosure(nodes=active.tolist(), area_m2=self.areas[active],
+                              view_factors=self.factors[np.ix_(active, active)],
+                              emissivity=np.append(eps, np.ones(len(self.ports)))[active],
                               source=self.source)
         self.eps = eps
         self.emission = SIGMA*self.area*eps
         matrix = np.zeros((size, size))
         for i, j, a in pairs:
+            i, j = active[i], active[j]
             matrix[i, j] = matrix[j, i] = SIGMA*a
         matrix[np.diag_indices(size)] = -matrix.sum(axis=1)
         self.exchange = matrix[:len(eps), :len(eps)]
@@ -212,6 +238,11 @@ class Cavity:
             self._exchange(self.base*factors)
             return slope/factors
 
+    def _reference(self, temp):
+        if len(self.active) == len(self.ids):
+            return temp[0, 0]
+        return self.ports[self.active[len(self.ids)]-len(self.ids)]
+
     def _offset(self, ref):
         return (self.ports-ref)*(self.ports+ref)*(self.ports**2+ref**2)
 
@@ -220,7 +251,7 @@ class Cavity:
         temp = T[ids] @ _SHAPE.T
         # Remove an arbitrary constant fourth power from both radiation terms.
         sensitivity = self._update(T)
-        ref = temp[0,0] if self.bath is None else self.ports[0]
+        ref = self._reference(temp)
         values = (temp-ref)*(temp+ref)*(temp**2+ref**2)*_WEIGHTS
         mean = values.sum(axis=1)
         local = self.emission[:,None]*(values @ _SHAPE)
@@ -252,7 +283,7 @@ class Cavity:
         """Signed transfers between contiguous groups after gray reflections."""
         temp = T[self.ids] @ _SHAPE.T
         self._update(T)
-        ref = temp[0, 0] if self.bath is None else self.ports[0]
+        ref = self._reference(temp)
         mean = ((temp-ref)*(temp+ref)*(temp**2+ref**2)) @ _WEIGHTS
         # First sum over recipients, then over emitters. A common offset
         # in fourth power cancels because the exchange areas are symmetric.
@@ -319,6 +350,10 @@ class RefinedCavity:
 
         self.bath = self.inner.bath
 
+    def at(self, interval):
+        self.inner.at(interval)
+        self.bath = self.inner.bath
+
     def _sum(self, values):
         return np.reshape(values,(len(self.ids),self.n**2)).sum(axis=1)
 
@@ -346,6 +381,17 @@ class RefinedCavity:
                     nodal_outward_W=power.tolist(), balance_W=float(power.sum()-totals.get("surroundings_out_W", 0.)),
                     subdivisions=self.n, subfaces_m=self.subfaces_m.tolist(),
                     subface_outward_W=fine["outward_W"],**totals)
+
+
+def hold_ports(thermal, stage):
+    """Downstream pulse clocks hold the selected preload interval's sky."""
+    if not thermal.get("cavities"):
+        return thermal
+    walls = []
+    for spec in thermal["cavities"]:
+        ports = spec.get("surroundings_K")
+        walls.append(dict(spec, surroundings_K=ports[stage]) if np.ndim(ports) == 2 else spec)
+    return dict(thermal, cavities=walls)
 
 
 def cavity(x, patch, frame, subdivisions=1, **spec):

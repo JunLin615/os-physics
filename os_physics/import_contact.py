@@ -294,7 +294,7 @@ def _report(case, result, surfaces, restraints, observations, vibration, *, fitt
                                                   for row in result["history"]])
             if spec.get("group_exchange"):
                 report["net_to_W"] = [row["cavity_pairs_W"][str(i)] for row in result["history"]]
-                if np.size(spec.get("surroundings_K", [])) > 1:
+                if np.atleast_1d(spec.get("surroundings_K", [])).shape[-1] > 1:
                     report["port_net_W"] = [np.sum(matrix, axis=0)[len(groups):].tolist()
                                             for matrix in report["net_to_W"]]
             output["cavities"].append(report)
