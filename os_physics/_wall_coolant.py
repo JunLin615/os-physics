@@ -30,7 +30,7 @@ def prepare(x, cells, streams, count):
     exterior = assembly._patch_reader(x, cells)
     records = []
     for stream in streams:
-        if set(stream)-{"reverse", "junctions", "axial_W_K"} != {"capacity_rate_W_K", "inlet_K", "segments"} or not stream["segments"]:
+        if set(stream)-{"reverse", "junctions", "axial_W_K", "exchange"} != {"capacity_rate_W_K", "inlet_K", "segments"} or not stream["segments"]:
             raise ValueError("give coolant capacity_rate_W_K, inlet_K and ordered segments")
         rates = _schedule(stream["capacity_rate_W_K"], count, "capacity_rate_W_K", zero=True)
         inlets = _schedule(stream["inlet_K"], count, "inlet_K")
@@ -56,7 +56,26 @@ def prepare(x, cells, streams, count):
             raise ValueError("give one axial_W_K conductance between each adjacent pair")
         axial = [_schedule(g, None, "axial_W_K", zero=True)[0] for g in links]
         records.append((rates, inlets, segments, _directions(stream, count), ends, axial))
-    return records
+    exchange = {}
+    for i, stream in enumerate(streams):
+        links = stream.get("exchange", [])
+        if not isinstance(links, list):
+            raise ValueError("give coolant exchange as a list")
+        for link in links:
+            if not isinstance(link, dict) or set(link) != {"segment", "to", "W_K"}:
+                raise ValueError("give exchange segment, to and W_K")
+            j, target = link["segment"], link["to"]
+            if (not isinstance(target, list) or len(target) != 2
+                    or any(type(v) is not int for v in (j, *target))
+                    or not 0 <= j < len(records[i][2])
+                    or not 0 <= target[0] < len(records) or target[0] == i
+                    or not 0 <= target[1] < len(records[target[0]][2])):
+                raise ValueError("give exchange indices to a segment in another stream")
+            pair = tuple(sorted(((i, j), tuple(target))))
+            if pair in exchange:
+                raise ValueError("give each exchange pair only once")
+            exchange[pair] = _schedule(link["W_K"], None, "exchange W_K")[0]
+    return records, exchange
 
 
 def _routes(records, interval):
@@ -94,12 +113,10 @@ def _fluid_block(rows, rate, axial):
     return matrix
 
 
-def _branch(record, interval, dt, previous, width):
-    """Each cell temperature is gain*inlet + offset + trace @ T_wall."""
-    rates, _, segments, directions, _, links = record
+def _rows(record, interval, dt, previous):
+    _, _, segments, directions, _, links = record
     reverse = directions[interval]
     axial = links[::-1] if reverse else links
-    rate = rates[interval]
     walls, rows = [], []
     indices = range(len(segments))
     for j in reversed(indices) if reverse else indices:
@@ -109,6 +126,13 @@ def _branch(record, interval, dt, previous, width):
         walls.append(R*h[interval])
         rows.append((weights*h[interval], area, storage, old))
 
+    return walls, rows, axial
+
+
+def _branch(record, interval, dt, previous, width):
+    """Each cell temperature is gain*inlet + offset + trace @ T_wall."""
+    walls, rows, axial = _rows(record, interval, dt, previous)
+    rate = record[0][interval]
     if any(axial):
         system = _fluid_block(rows, rate, axial)
         response = np.linalg.solve(system, np.eye(len(rows)))
@@ -148,11 +172,67 @@ def _loop_inlets(records, routes, interval, branches):
     return [(constants[i], maps.getrow(i)) for i in range(n)]
 
 
-def eliminate(records, interval, dt, previous, H, supply):
+def _coupled(records, exchange, routes, interval, dt, previous, H, supply):
+    """Eliminate all fluid cells together when heat crosses stream boundaries."""
+    branches = [_rows(r, interval, dt, None if previous is None else previous[i])
+                for i, r in enumerate(records)]
+    starts = np.cumsum([0]+[len(rows) for _, rows, _ in branches])
+    size = starts[-1]
+    system = np.zeros((size, size))
+    mix = np.zeros((len(records), size))
+    fixed = np.zeros(len(records))
+    rhs = np.zeros(size)
+    weights = []
+    index = {}
+    for i, (walls, rows, axial) in enumerate(branches):
+        rate = records[i][0][interval]
+        lo, hi = starts[i:i+2]
+        system[lo:hi, lo:hi] = _fluid_block(rows, rate, axial)
+        if routes[i]:
+            incoming = [records[k][0][interval] for k in routes[i]]
+            mix[i, starts[np.array(routes[i])+1]-1] = np.asarray(incoming)/sum(incoming)
+        else:
+            fixed[i] = records[i][1][interval]
+        system[lo] -= rate*mix[i]
+        rhs[lo] += rate*fixed[i]
+        for j, (wall, (w, _, storage, old)) in enumerate(zip(walls, rows)):
+            index[i, j] = hi-1-j if records[i][3][interval] else lo+j
+            rhs[lo+j] += storage*old
+            weights.append(csr_matrix(w))
+            H = H + wall
+    cross = np.zeros_like(system)
+    for (a, b), g in exchange.items():
+        u, v = index[a], index[b]
+        cross[u, u] += g
+        cross[v, v] += g
+        cross[u, v] -= g
+        cross[v, u] -= g
+    response = np.linalg.solve(system+cross, np.eye(size))
+    W = vstack(weights)
+    offsets = response @ rhs
+    traces = csr_matrix(response) @ W
+    H = H - W.T @ traces
+    supply = supply + W.T @ offsets
+    inlets = fixed + mix @ offsets
+    maps = csr_matrix(mix) @ traces
+    reports = []
+    for i, (_, rows, axial) in enumerate(branches):
+        span = slice(starts[i], starts[i+1])
+        extra = (offsets[span], traces[span], cross[span] @ offsets,
+                 csr_matrix(cross[span]) @ traces)
+        reports.append((records[i][0][interval], (inlets[i], maps.getrow(i)),
+                        rows, records[i][3][interval], axial, extra))
+    return H, supply, reports
+
+
+def eliminate(prepared, interval, dt, previous, H, supply):
     """Each outlet equals offset + trace @ T. Carry this affine map downstream."""
+    records, exchange = prepared
     reports = [None]*len(records)
     outlets = {}
     routes = _routes(records, interval)
+    if exchange:
+        return _coupled(records, exchange, routes, interval, dt, previous, H, supply)
     branches = [_branch(record, interval, dt, None if previous is None else previous[i], H.shape[0])
                 for i, record in enumerate(records)]
     loop = None
@@ -184,21 +264,26 @@ def eliminate(records, interval, dt, previous, H, supply):
     return H, supply, reports
 
 
-def balance(temp, rate, inlet_map, segments, reverse, axial):
+def balance(temp, rate, inlet_map, segments, reverse, axial, extra=None):
     inlet = float(inlet_map[0]+(inlet_map[1] @ temp)[0])
     rows = []
     upstream = inlet
     conductive = any(axial)
-    if conductive:
+    if extra is not None:
+        offsets, traces, shift, flux = extra
+        cells = offsets + traces @ temp
+        cross = shift + flux @ temp
+    elif conductive:
         rhs = np.array([w @ temp + storage*old for w, _, storage, old in segments])
         rhs[0] += rate*inlet
         cells = np.linalg.solve(_fluid_block(segments, rate, axial), rhs)
+    if conductive:
         outward = np.diff(np.r_[0., -np.diff(cells)*axial, 0.])
     for j, (w, area, storage, old) in enumerate(segments):
         ua = w.sum()
         wall = float(w @ temp/ua)
         rise = (ua*(wall-upstream)+storage*(old-upstream))/(rate+ua+storage)
-        if conductive:
+        if conductive or extra is not None:
             rise = float(cells[j]-upstream)
         outlet = float(upstream+rise)
         if not 0 < outlet < np.inf:
@@ -208,6 +293,8 @@ def balance(temp, rate, inlet_map, segments, reverse, axial):
                          storage_W=float(storage*(outlet-old))))
         if conductive:
             rows[-1]["axial_out_W"] = float(outward[j])
+        if extra is not None:
+            rows[-1]["exchange_out_W"] = float(cross[j])
         upstream = outlet
     # Keep the material ordering for restart, audit and layer travel.
     if reverse:

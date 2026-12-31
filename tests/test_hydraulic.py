@@ -107,3 +107,39 @@ class Hydraulic(unittest.TestCase):
                                    +first["axial_out_W"])
             self.assertAlmostEqual(row["imbalance_J"], 0.)
         self.assertLess(rows[1]["coolant_streams"][0]["segments"][0]["axial_out_W"], 0.)
+
+    def test_exchange_reverses_and_stops(self):
+        a, b, c = self.branches
+        a.update(axial_W_K=[.2], exchange=[dict(segment=1, to=[1, 0], W_K=.4)])
+        a["segments"].append(dict(c["segments"][0], initial_K=315.))
+        net = hydraulic.solve(self.ports, [a, b], 2e6, intervals=4)
+        job = examples.load("analysis/layer_contact")
+        job["thermal"]["coolant_streams"] = net["coolant_streams"]
+        for row in layer_contact.solve(**job)["result"]["history"]:
+            trunk, pad = row["coolant_streams"]
+            x, y = trunk["segments"]
+            z, = pad["segments"]
+            self.assertAlmostEqual(x["exchange_out_W"], 0.)
+            self.assertAlmostEqual(y["exchange_out_W"], .4*(y["outlet_K"]-z["outlet_K"]))
+            self.assertAlmostEqual(y["exchange_out_W"], -z["exchange_out_W"])
+            for cell in (x, y, z):
+                self.assertAlmostEqual(cell["wall_out_W"], cell["heat_out_W"]+cell["storage_W"]
+                                       +cell.get("axial_out_W", 0.)+cell["exchange_out_W"])
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+        net["coolant_streams"][1]["exchange"] = [dict(segment=0, to=[0, 1], W_K=.4)]
+        with self.assertRaisesRegex(ValueError, "only once"):
+            layer_contact.solve(**job)
+
+    def test_exchange_loop(self):
+        a, b, c = self.branches
+        a.update(b="left", pump=dict(head_Pa=200., curve_Pa_s2_m6=0.))
+        b.update(exchange=[dict(segment=0, to=[2, 0], W_K=.3)])
+        net = hydraulic.solve({"left": dict(pressure_Pa=0.)}, self.branches, 2e6, intervals=4)
+        job = examples.load("analysis/layer_contact")
+        job["thermal"]["coolant_streams"] = net["coolant_streams"]
+        for row in layer_contact.solve(**job)["result"]["history"]:
+            trunk, pad, cap = row["coolant_streams"]
+            self.assertAlmostEqual(trunk["inlet_K"], (pad["outlet_K"]+2*cap["outlet_K"])/3)
+            self.assertAlmostEqual(pad["inlet_K"], trunk["outlet_K"])
+            self.assertAlmostEqual(cap["inlet_K"], trunk["outlet_K"])
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
