@@ -4235,3 +4235,35 @@ python -m os_physics.pupil_train edge.json > edge-out.json
 吸收 13.27209 mW，未返回 398.16281 mW，反射中的常数模式为
 552.78270 mW，其余 97.54989 mW 单列。按同一位置的共边核验接缝，
 用积分侧法向。定相位时模式功率比例为覆盖率平方。保留 #2619。
+
+### Disk schedules and trajectory audits / 磁盘日程与逐段后验
+
+From the port_history example export one [open,close] pair per JSONL line,
+seconds, in increasing nonoverlapping order. Omit windows_s from the job.
+
+~~~sh
+jq -c '.windows_s[]' job.json > shutters.jsonl
+jq 'del(.windows_s)' job.json > camera.json
+python -m os_physics.port_history camera.json --schedule shutters.jsonl --page first.db --budget 100 --window-budget 1
+python -m os_physics.port_history camera.json --schedule shutters.jsonl --previous-page first.db --page second.db --budget 100 --window-budget 2
+~~~
+
+In Python open the lines and use `with port_history.schedule(lines) as gates:`
+then pass windows_s=gates to publish. Each invocation snapshots the full
+schedule on temporary disk, 16 bytes per window, and binds the checkpoint
+to the ordered binary64 pairs. Reuse the context across pages to avoid rescans.
+Poses and thermal inputs still reside in memory.
+
+For experiment_posterior continuous scenarios, comparison, mesh or time,
+replace a scenario trajectory by a local file descriptor such as
+`{"jsonl":"knots.jsonl","sha256":"...","factors_rad":["gain"]}`.
+Use the raw file SHA256. Each line holds time_s, delta_rad (pair or null),
+factors_rad (map every declared factor to a pair), and optional boolean
+known_from_previous (default true). Use false for positive intervals touching
+a missing knot. Keep jumps as two rows at the same time. The two sequential
+passes return bounds even when identical. Only use trusted local jobs.
+
+磁盘日程与原内嵌日程的断点分开。合成三窗分两页与一次计算的六行像素、
+漂移完全一致。后验按行读入，驻留相邻结点与各抽样的累计量，跨零时长
+跳变和未知段保界。文件须预先按共同基准生成，热输入、观察窗与原档案
+生成仍可能驻内存。非异机验证。保留 #2806、#94 和 #78。
