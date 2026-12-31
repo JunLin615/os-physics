@@ -1,0 +1,11 @@
+{
+  "source":"Synthetic passive dual-target sensor fixed to the accelerating base",
+  "spot":{
+    "offsets_m":[[-0.004,0],[0,0],[0.004,0]],
+    "power_W":[0.001,0.002,0.001],
+    "near":{"responsivity_A_W":0.4},
+    "far":{"responsivity_A_W":0.5,"minimum_A":0.0014}
+  },
+  "exposures":[{"near_s":[0,0.00002],"far_s":[0,0.00002]},
+               {"near_s":[0,0.00001],"far_s":[0.00001,0.00002]}]
+}

@@ -45,6 +45,7 @@ def _entries():
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
     yield "workflow/scan_design", studies/"scan_design.json", "workflow", None
+    yield "workflow/pulse_monitor", studies/"pulse_monitor.json", "workflow", None
     yield "workflow/absorbing_scan", studies/"absorption.json", "workflow", None
     yield "workflow/tracked_scan", studies/"retrace.json", "workflow", None
     yield "workflow/contact_scan", studies/"contact_scan.json", "workflow", None
@@ -77,6 +78,18 @@ def _lookup(name):
                 design["steps"][1]["case"]["criteria"] = dict(limit_rad=2.5e-6)
                 data = dict(source="Synthetic mount and contact sensitivities",
                             inputs=dict(design=design), steps=[data])
+            if key == "workflow/pulse_monitor":
+                job = load("workflow/absorbing_scan")
+                assembly = job["inputs"]["assembly"]
+                drive = load("analysis/mount_modes")
+                assembly["materials"] = drive["materials"]
+                assembly["vibration"] = drive["vibration"]
+                detector = job["steps"][1]
+                detector["case"].update(data)
+                detector["bind"] = dict(near="steps/mount/fields/vibration/observations/optic",
+                                        far="steps/mount/fields/vibration/observations/reference")
+                job["source"] = "Synthetic thermal preload, mechanical pulse and gated spot readout"
+                data = job
             if key == "workflow/absorbing_scan":
                 job = load("workflow/tracked_scan")
                 job["inputs"]["assembly"]["retrace"]["absorption"] = data

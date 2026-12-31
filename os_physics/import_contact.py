@@ -135,6 +135,20 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
     if vibration is not None:
         from . import _mount_modes
         output["vibration"] = _mount_modes.solve(case, result, surfaces, **vibration)
+        response = output["vibration"]
+        if observations is not None and "transient" in response:
+            initial = result["history"][response["stage"]]
+            offset = np.asarray(initial["structure"]["displacement_m"])
+            states = []
+            for sample in response["transient"]:
+                motion = offset + np.asarray(sample["relative_m"])
+                fields = dict(time_s=sample["time_s"], structure=dict(displacement_m=motion))
+                if "temperature_K" in initial:
+                    fields["temperature_K"] = initial["temperature_K"]
+                states.append(fields)
+            response["observations"] = observe(
+                xyz, surfaces, dict(frame=frame, history=states), observations)
+            response["equilibrium_time_s"] = initial.get("time_s")
     return output
 
 
