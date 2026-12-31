@@ -181,3 +181,38 @@ checks both pressure integrals and thermal loads before opening the file.
 先插值有符号压强再取正部，零等值线为接触前沿。热量按末次试探压强核算。
 节点压紧力和热量已按形函数积分，直接求和，前沿外节点也可分到非零值。
 早期切分结果若无 stop_surface 须从输入复算。写入前检查压强积分和热载荷。
+
+## Contact steps / 接触装配分步结果
+
+```python
+from os_physics import examples
+from os_physics.export import write_vtk, write_contact_vtk
+
+mount = examples.solve("workflow/contact_scan")["steps"]["mount"]["fields"]
+write_vtk("bodies.vtk", mount["case"], mount["result"], snapshot_index=1, display_scale=100)
+write_contact_vtk("contact.vtk", mount["result"], 1)
+```
+
+For surface_contact, snapshot_index selects the zero-based mechanical
+step, default last. Step 1 in this example ends at 3 s. For the CLI
+use a resolved surface_contact input, --snapshot-index 1 for bodies or
+--contact-cloud 1 for contact samples. Use separate fresh output paths.
+Body fields include physical deformation, stress, reactions and available
+temperature, thermal sink and foundation loads. Imported body_id indexes
+body_names in metadata_utf8. Tie results also travel there. Some readers
+including meshio 5.3.5 omit this global field. Retain the JSON results.
+
+The cloud uses reference positions, even when displaying a magnified
+volume. Use display_scale zero to overlay. Sample force_N and heat_out_W
+are integrated quantities. Sum force_N within a patch to recover its
+resultant. Keep weight_m2 for integrating densities. State codes 0, 1,
+2 mean open, stick, slip. This cloud represents solver samples only.
+
+surface_contact 的 snapshot_index 从零编号，默认末步，例中第 1 号步末为
+3 s。命令行使用解析后的 surface_contact 输入，分别给 --snapshot-index 1
+和 --contact-cloud 1，输出至不同新文件。实体保留真实位移、应力、反力和
+可用的温度、热汇、弹性支承载荷。body_id 对应 metadata_utf8 的 body_names，
+紧固件结果也在该字段。meshio 5.3.5 等读取器可能丢弃全局字段，请保留 JSON。
+接触点云始终用参考坐标，叠加显示请取放大系数零。force_N 和 heat_out_W
+为积分量，按面组直接累加，密度积分才需面积权重。状态 0、1、2 依次表示
+张开、黏着、滑移。点云仅代表求解采样点。

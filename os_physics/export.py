@@ -33,8 +33,8 @@ def _quadratic_cells(cells, n, edges):
 def write_vtk(path, case, result=None, *, display_scale=0.0, snapshot_index=None):
     """Write a new VTK file, solving case if no corresponding result is supplied."""
     kind = case.get("kind")
-    if kind not in ("solid", "assembly", "parts"):
-        raise ValueError("export requires a solid, assembly or parts case")
+    if kind not in ("solid", "assembly", "parts", "surface_contact"):
+        raise ValueError("export requires a solid, assembly, surface_contact or parts case")
     if not np.isfinite(display_scale) or display_scale < 0:
         raise ValueError("display_scale must be finite and nonnegative")
     if snapshot_index is not None and (type(snapshot_index) is not int or snapshot_index<0):
@@ -56,15 +56,25 @@ def write_vtk(path, case, result=None, *, display_scale=0.0, snapshot_index=None
         metadata.update(source=case["source"],part_names=list(case["parts"]))
         case = dict(result["case"],metadata=metadata)
         kind,result = case["kind"],result["fields"]
-    if snapshot_index is not None:
+    contact = kind == "surface_contact"
+    if contact:
+        if len(result["history"]) != len(case["steps"]) or not result["history"]:
+            raise ValueError("match contact history to case steps")
+        if snapshot_index is None:
+            snapshot_index = len(result["history"])-1
+        if snapshot_index >= len(result["history"]):
+            raise ValueError("choose a zero-based contact step")
+        state = result["history"][snapshot_index]
+        result = dict(result, structure=state["structure"])
+    elif snapshot_index is not None:
         matches = [r for r in result.get("snapshots",[]) if r["index"]==snapshot_index]
         if kind!="assembly" or len(matches)!=1:
             raise ValueError("request a saved thermal snapshot_index")
         state = matches[0]
         result = dict(result,structure=state["structure"],flux_W_m2=state["flux_W_m2"],
                       temperature_K=result["history_K"][snapshot_index])
-    mesh = case["structure"] if kind == "assembly" else case
-    solid = result["structure"] if kind == "assembly" else result
+    mesh = case["structure"] if contact or kind == "assembly" else case
+    solid = result["structure"] if contact or kind == "assembly" else result
     if result.get("kind", kind) != kind or solid["frame"] != mesh["frame"]:
         raise ValueError("result kind and frame must match case")
     n = len(mesh["nodes_m"])
@@ -106,6 +116,19 @@ def write_vtk(path, case, result=None, *, display_scale=0.0, snapshot_index=None
     geometry = _array(nodes + display_scale * u, (n, 3), "display geometry")
     info = dict(kind=kind, order=order, frame=mesh["frame"], display_scale=float(display_scale),
                 metadata=case.get("metadata", {}))
+    if contact:
+        info["step_index"] = snapshot_index
+        if "time_s" in state:
+            info["time_s"] = state["time_s"]
+        if "ties" in solid:
+            info["tie_results"] = solid["ties"]
+        bodies = info["metadata"].get("bodies", {})
+        if bodies:
+            names = sorted(bodies, key=lambda k: bodies[k]["cell_offset"])
+            info["body_names"] = names
+            offsets = [bodies[name]["cell_offset"] for name in names] + [m]
+            if offsets[0] != 0 or any(k <= j for j,k in zip(offsets, offsets[1:])):
+                raise ValueError("check body cell offsets")
     if kind == "assembly":
         info.update(source=result["projection"]["source"], reference_K=case["reference_K"])
         if snapshot_index is not None:
@@ -149,7 +172,14 @@ def write_vtk(path, case, result=None, *, display_scale=0.0, snapshot_index=None
         if name in solid:
             vectors = solid[name]+solid.get("mid_"+name,[])
             emit(f"VECTORS {name} double", _array(vectors,(n,3),name))
-    if kind == "assembly":
+    if contact:
+        if "foundation_loads_N" in solid:
+            emit("VECTORS foundation_loads_N double",
+                 _array(solid["foundation_loads_N"], (n,3), "foundation_loads_N"))
+        for key in ("temperature_K", "sink_W"):
+            if key in state:
+                scalar(key, state[key], n)
+    elif kind == "assembly":
         scalar("temperature_K", thermal_field(result["temperature_K"], "temperature_K"), n)
         power = np.asarray(result["projection"]["nodal_power_W"]) * info.get("power_scale", 1.)
         if snapshot_index is None and "applied_power_W" in result:
@@ -164,6 +194,8 @@ def write_vtk(path, case, result=None, *, display_scale=0.0, snapshot_index=None
     stream.write(f"CELL_DATA {m}\n")
     emit("TENSORS stress_Pa double", tensor)
     scalar("material_id", mesh["material_ids"], m)
+    if contact and bodies:
+        scalar("body_id", np.repeat(np.arange(len(names)), np.diff(offsets)), m)
     if labels is not None:
         names = {name:i for i,name in enumerate(info["metadata"]["part_names"])}
         scalar("part_id",[names[label] for label in labels],m)
@@ -260,18 +292,66 @@ def write_stop_vtk(path, result, interval):
             np.savetxt(stream, values, fmt="%.17g")
 
 
+def write_contact_vtk(path, result, step_index):
+    """Export reference contact samples and their integrated and intensive fields."""
+    if (result.get("kind") != "surface_contact" or type(step_index) is not int
+            or not 0 <= step_index < len(result["history"])):
+        raise ValueError("choose a zero-based surface_contact step")
+    row = result["history"][step_index]
+    n = len(result["weight_m2"])
+    xyz = _array(result["sample_m"], (n, 3), "sample_m")
+    states = ["open", "stick", "slip"]
+    scalars = {k: result[k] for k in ("patch_index", "weight_m2")}
+    scalars.update(state_id=[states.index(v) for v in row["state"]])
+    for key in ("pressure_Pa", "effective_gap_m", "slip_m", "slip_work_J",
+                "heat_out_W", "conductance_W_K"):
+        if key in row:
+            scalars[key] = row[key]
+    info = dict(frame=result["frame"], step_index=step_index, state_names=states,
+                coordinates="reference_m", metadata=result.get("metadata", {}))
+    if "time_s" in row:
+        info["time_s"] = row["time_s"]
+    encoded = json.dumps(info, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    stream = StringIO()
+    stream.write("# vtk DataFile Version 3.0\nOS Physics SI contact samples\n"
+                 "ASCII\nDATASET UNSTRUCTURED_GRID\n")
+    stream.write(f"FIELD FieldData 1\nmetadata_utf8 1 {len(encoded)} unsigned_char\n")
+    np.savetxt(stream, np.frombuffer(encoded, dtype=np.uint8), fmt="%d")
+    stream.write(f"POINTS {n} double\n")
+    np.savetxt(stream, xyz, fmt="%.17g")
+    stream.write(f"CELLS {n} {2*n}\n")
+    np.savetxt(stream, np.arange(n), fmt="1 %d")
+    stream.write(f"CELL_TYPES {n}\n" + "1\n"*n)
+    stream.write(f"POINT_DATA {n}\n")
+    for name, values in scalars.items():
+        stream.write(f"SCALARS {name} double 1\nLOOKUP_TABLE default\n")
+        np.savetxt(stream, _array(values, (n,), name), fmt="%.17g")
+    for name, values in (("normal", result["normal"]), ("shear_Pa", row["shear_Pa"]),
+                         ("force_N", row["force_N"])):
+        stream.write(f"VECTORS {name} double\n")
+        np.savetxt(stream, _array(values, (n,3), name), fmt="%.17g")
+    with Path(path).open("x", encoding="ascii") as destination:
+        destination.write(stream.getvalue())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--display-scale", type=float, default=0.0)
     parser.add_argument("--snapshot-index",type=int)
+    parser.add_argument("--contact-cloud", type=int, help="zero-based contact step for sample export")
     parser.add_argument("--stop-interval", type=int, help="zero-based local pressure interval")
     args = parser.parse_args()
     try:
         case = loads(args.case.read_text(encoding="utf-8"))
         if not isinstance(case, dict):
             raise ValueError("expected JSON object")
+        if args.contact_cloud is not None:
+            if args.stop_interval is not None or args.snapshot_index is not None or args.display_scale != 0:
+                raise ValueError("contact clouds use reference positions and contact step index only")
+            write_contact_vtk(args.output, solve(case), args.contact_cloud)
+            return
         if args.stop_interval is not None:
             if args.snapshot_index is not None or args.display_scale != 0:
                 raise ValueError("stop clouds use reference coordinates and interval indices")
