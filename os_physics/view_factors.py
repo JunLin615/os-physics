@@ -42,7 +42,8 @@ def _balance(area, raw):
     raise ValueError("unresolved reciprocal balance, refine rays or check geometry")
 
 
-def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0, method="rays", allow_escape=False):
+def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0, method="rays", allow_escape=False,
+          port_directions=None):
     """patch[i] is the zero-based thermal patch of inward triangle i."""
     v = np.asarray(vertices_m, float)
     ids = np.asarray(triangles)
@@ -70,6 +71,8 @@ def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0, method="rays
     normals = cross/length[:,None]
     frames = np.linalg.pinv(sides)
     area = np.bincount(groups, weights=length/2)
+    if port_directions is not None and not allow_escape:
+        raise ValueError("port_directions requires allow_escape")
     if method == "contour":
         from ._contour import factors
         raw = factors(v, ids, groups, normals, area)
@@ -81,6 +84,18 @@ def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0, method="rays
     if method != "rays":
         raise ValueError("choose rays or contour")
     counts = np.zeros((2,len(area),len(area)))
+    if port_directions is not None:
+        axes = np.asarray(port_directions, float)
+        if (not allow_escape or axes.ndim != 2 or axes.shape[1] != 3 or not len(axes)
+                or not np.isfinite(axes).all()):
+            raise ValueError("port_directions needs open rays and finite xyz directions")
+        norms = np.linalg.norm(axes, axis=1)
+        if min(norms) <= 0 or not np.isfinite(norms).all():
+            raise ValueError("nonzero port_directions required")
+        axes = axes/norms[:, None]
+        if np.any(np.triu(axes @ axes.T, 1) >= 1-1e-14):
+            raise ValueError("distinct port_directions required")
+        ports = np.zeros((2, len(area), len(axes)))
     count = 2**power
     for i,(face,g) in enumerate(zip(tri,groups)):
         sampler = qmc.Sobol(4, scramble=True, seed=seed+i)
@@ -94,6 +109,9 @@ def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0, method="rays
             rays = (np.sqrt(1-r[:,None])*normals[i] + np.sqrt(r[:,None]) *
                     (np.cos(angle)*tangent+np.sin(angle)*transverse))
             hit = _hits(start,rays,i,tri,normals,frames,allow_escape)
+            if port_directions is not None:
+                zone = np.argmax(rays[hit < 0] @ axes.T, axis=1)
+                ports[int(offset >= count//2), g] += length[i]/2*np.bincount(zone, minlength=len(axes))
             hit = hit[hit >= 0]
             counts[int(offset >= count//2),g] += length[i]/2*np.bincount(groups[hit], minlength=len(area))
     raw = counts.sum(axis=0)/count/area[:,None]
@@ -116,6 +134,13 @@ def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0, method="rays
             raise ValueError("unresolved open view factors, refine rays or check geometry")
         fine = exchange/area[:, None]
         audit["escape"] = (escape/area).tolist()
+        if port_directions is not None:
+            raw_ports = ports.sum(axis=0)/count/area[:, None]
+            total = raw_ports.sum(axis=1, keepdims=True)
+            split = np.divide(raw_ports, total, where=total > 0, out=np.zeros_like(raw_ports))
+            audit.update(port_directions=axes.tolist(), raw_port_escape=raw_ports.tolist(),
+                         port_escape=(split*escape[:, None]/area[:, None]).tolist(),
+                         max_port_half_change=float(abs(raw_ports-2*ports[0]/count/area[:, None]).max()))
     else:
         fine = _balance(area, raw)
     return dict(frame=frame, area_m2=area.tolist(), rays_per_triangle=count, seed=seed, **audit,

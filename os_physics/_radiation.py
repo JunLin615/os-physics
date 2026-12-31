@@ -118,7 +118,7 @@ class Cavity:
     """One diffuse radiosity per triangle, P1 temperature and local emission."""
 
     def __init__(self, x, patch, frame, faces, emissivity, source, power=10, seed=0, method="rays",
-                 surroundings_K=None, emissivity_law=None, escape_fractions=None):
+                 surroundings_K=None, emissivity_law=None, escape_fractions=None, port_directions=None):
         from .view_factors import solve as trace
 
         _, self.ids = patch(faces)
@@ -132,19 +132,25 @@ class Cavity:
             raise ValueError("give positive finite surroundings_K")
         if escape_fractions is not None and self.bath is None:
             raise ValueError("escape_fractions needs surroundings_K")
+        if port_directions is not None and (escape_fractions is not None or
+                np.shape(port_directions) != (len(self.ports), 3)):
+            raise ValueError("give one port_directions vector per bath instead of escape_fractions")
         self.audit = trace(frame=frame, vertices_m=x, triangles=faces, patch=list(range(count)),
-                           power=power, seed=seed, method=method, allow_escape=self.bath is not None)
+                           power=power, seed=seed, method=method, port_directions=port_directions, allow_escape=self.bath is not None)
         self.area = np.asarray(self.audit["area_m2"])
         self.factors = np.asarray(self.audit["view_factors"])
         self.areas = self.area
         if self.bath is not None:
             m = len(self.ports)
-            shares = (np.ones((count, 1)) if escape_fractions is None
-                      else np.asarray(escape_fractions, float))
-            if (shares.shape != (count, m) or not np.isfinite(shares).all() or shares.min() < 0
-                    or np.max(abs(shares.sum(axis=1)-1)) > 1e-13):
-                raise ValueError("escape_fractions must partition each face escape over all ports")
-            escape = np.asarray(self.audit["escape"])[:, None]*shares
+            if port_directions is not None:
+                escape = np.asarray(self.audit["port_escape"])
+            else:
+                shares = (np.ones((count, 1)) if escape_fractions is None
+                          else np.asarray(escape_fractions, float))
+                if (shares.shape != (count, m) or not np.isfinite(shares).all() or shares.min() < 0
+                        or np.max(abs(shares.sum(axis=1)-1)) > 1e-13):
+                    raise ValueError("escape_fractions must partition each face escape over all ports")
+                escape = np.asarray(self.audit["escape"])[:, None]*shares
             aperture = self.area @ escape
             if min(aperture) <= 0:
                 raise ValueError("no sampled escape to surroundings, check opening or increase power")

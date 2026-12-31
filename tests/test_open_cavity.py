@@ -113,3 +113,33 @@ class OpenCavity(TestCase):
         self.assertEqual(net.shape, (6, 6))
         self.assertAlmostEqual(audit["cavity_surroundings_J"]["0"], net[:, -2:].sum())
         self.assertAlmostEqual(audit["imbalance_J"], 0.)
+
+    def test_directional_escape(self):
+        from os_physics import view_factors
+        # Two equal triangles facing up. A third directly above shades one.
+        base = [[0,0,0],[1,0,0],[0,1,0]]
+        job = dict(frame="lab", vertices_m=base+[[2,0,0],[3,0,0],[2,1,0]],
+                   triangles=[[0,1,2],[3,4,5]], patch=[0,0], power=11,
+                   allow_escape=True, port_directions=[[0,1,0],[0,-2,0]])
+        clear = view_factors.solve(**job)
+        np.testing.assert_allclose(clear["port_escape"], [[.5,.5]], atol=.001)
+        job.update(vertices_m=job["vertices_m"]+[[0,0,.1],[0,1,.1],[1,0,.1]],
+                   triangles=job["triangles"]+[[6,7,8]], patch=[0,0,1])
+        shaded = view_factors.solve(**job)
+        self.assertLess(shaded["escape"][0], .8)
+        np.testing.assert_allclose(np.sum(shaded["port_escape"], axis=1), shaded["escape"])
+        job.update(port_directions=[[0,1,0],[0,2,0]])
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            view_factors.solve(**job)
+
+    def test_sky_balance(self):
+        job = examples.load("analysis/cavity_sky")
+        from os_physics import import_contact
+        result = import_contact.solve(**job)["cavities"][0]
+        for net, pair in zip(result["port_net_W"], result["net_to_W"]):
+            self.assertGreater(net[0], 0.)
+            self.assertLess(net[1], 0.)
+            self.assertAlmostEqual(sum(net), np.array(pair)[:-2,-2:].sum())
+        job["cavities"][0]["group_escape_fractions"] = [[.5,.5]]*4
+        with self.assertRaisesRegex(ValueError, "port_directions"):
+            import_contact.solve(**job)
