@@ -205,9 +205,16 @@ def carry(old, new, axes=None):
     # each prior panel directly. Use its local coordinates even on thin seams.
     refine = split and not replay and not axes and not radial and all(
         old["patches"][k]["reference_m"]==new["patches"][k]["reference_m"] for k in search)
+    # Preserve the initial dyadic floor on *receiver* triangles before
+    # intersecting donors. Their connectivity and local numbering may differ.
+    levels = old.get("front_levels",0)
+    seeds = start["panels"] if refine else None
+    if levels and not (replay or refine):
+        from ._partition_front import seed
+        seeds = seed({k:after[k]["rows"] for k in updated},updated,levels)
     current = follower_contact._step(after,updated,{},split=split,
         replay=start["panels"] if replay else None,
-        seed_panels=start["panels"] if refine else None)[0]
+        seed_panels=seeds)[0]
     state = dict(time_s=start["time_s"],cumulative_slip_J=start["cumulative_slip_J"],anchors=[])
     if split:
         state["panels"] = current["panels"]
@@ -269,6 +276,11 @@ def carry(old, new, axes=None):
         paths = set()
         anchors, report = follower_remesh._mixed(source,previous,current,memory,original,revised,
             before,after,search,state["time_s"],updated,keep,rows,True,receiver_rows,paths)
+        if levels:
+            report["refinement"] = dict(front_levels=levels,
+                method="replay" if replay else "subdivide" if refine else "reseed",
+                donor_panels=[len(p) for p in start["panels"][source]],
+                receiver_panels=[len(p) for p in current["panels"][source]])
         report["routes"] = _routes(source,previous,current,original,search,start,rows,paths,wear,heat)
         if source in charts:
             chart = charts[source]
