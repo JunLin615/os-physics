@@ -1,4 +1,4 @@
-"""Partitioned common port with plunging return and immediate gas recirculation."""
+"""Partitioned common port with plunging return and optional gas suspension."""
 from math import fsum, sqrt
 
 import numpy as np
@@ -12,7 +12,7 @@ def validate(ports, count):
     for a in ports:
         if a is None:
             continue
-        if set(a) not in (required, required | optional) or not all(
+        if set(a) not in (required, required | optional, required | optional | {"bubbles"}) or not all(
                 0 < a[k] < np.inf for k in required):
             raise ValueError("invalid same_port area, density, sealing flow or plume keys")
         if "lane_fraction" in a:
@@ -37,6 +37,10 @@ class Lanes:
         self.mixed = np.zeros(2)
         self.launch = np.zeros(2)
         self.heat = np.zeros(2)
+        self.gas_impulse = np.zeros(2)
+        self.liquid_impulse = np.zeros(2)
+        self.gas_kinetic = np.zeros(2)
+        self.mixing = np.zeros(2)
         self.impact = np.zeros(2)
         self.coeff = np.zeros(taps.shape[-1])
         self.lift = np.zeros((2,taps.shape[-1]))
@@ -72,6 +76,16 @@ class Lanes:
             x = x-np.linalg.solve(np.eye(len(x))+mobility*(2*k),residual)
         raise ValueError("unresolved common port velocity heads")
 
+    def jet(self, i,b,a,area,spread,gap,volume,displacement,p,T):
+        rho = a["density_kg_m3"]
+        fall = abs(b@self.lift[i])*max(0.,gap+displacement[i])/rho
+        v = sqrt((volume/area)**2+2*fall)
+        air = volume*a["air_ratio"]*(2*fall/v**2) if fall else 0.
+        gas_mass = air*p/(a["gas_R_J_kgK"]*T)
+        incoming = rho*volume*v
+        pickup = max(0.,sqrt(incoming*rho*spread)-rho*volume-gas_mass)
+        return fall, v, gas_mass, pickup, air
+
     def accumulate(self, dt, q, displacement, pressure, temperature):
         for i,b,a,area,spread,gap in self.items:
             flow = b@q
@@ -82,17 +96,15 @@ class Lanes:
                 self.suction[i] += .5*rho*flow*u*u*dt
                 continue
             volume = -flow*dt
-            fall = abs(b@self.lift[i])*max(0.,gap+displacement[i])/rho
-            v = sqrt(u*u+2*fall)
-            # Capture stagnant headspace gas in proportion to the fall share
-            # of impact energy. Gas separates again within this same tank.
-            air = volume*a["air_ratio"]*(2*fall/v**2)
-            gas_mass = air*pressure[i]/(a["gas_R_J_kgK"]*temperature[i])
+            fall,v,gas,pickup_rate,air_rate = self.jet(
+                i,b,a,area,spread,gap,-flow,displacement,pressure[i],temperature[i])
+            gas_mass, pickup, air = dt*gas, dt*pickup_rate, dt*air_rate
             incoming = rho*volume*v
-            # Top-hat momentum flux over the spreading area, expressed as
-            # equivalent liquid mass. Entrained gas displaces some pickup.
-            pickup = max(0.,sqrt(incoming*rho*spread*dt)-rho*volume-gas_mass)
             speed = incoming/(rho*volume+gas_mass+pickup)
+            self.gas_impulse[i] += gas_mass*speed
+            self.liquid_impulse[i] += (rho*volume+pickup)*speed
+            self.gas_kinetic[i] += .5*gas_mass*speed**2
+            self.mixing[i] += .5*incoming*(v-speed)
             self.inflow[i] += volume
             self.exchange[i] += pickup/rho
             self.air[i] += air
@@ -108,5 +120,9 @@ class Lanes:
                     fall_work_J=self.fall.tolist(),suction_loss_J=self.suction.tolist(),
                     air_recirculated_m3=self.air.tolist(),air_recirculated_kg=self.air_mass.tolist(),
                     lane_return_m3=self.inflow.tolist(),lane_withdrawal_m3=self.outflow.tolist(),
+                    plume_gas_impulse_N_s=self.gas_impulse.tolist(),
+                    plume_liquid_impulse_N_s=self.liquid_impulse.tolist(),
+                    plume_gas_kinetic_J=self.gas_kinetic.tolist(),
+                    plume_mixing_J=self.mixing.tolist(),
                     nozzle_impulse_N_s=self.launch.tolist(),plume_exchange_m3=self.exchange.tolist(),
                     plume_impulse_error_N_s=(self.mixed-self.impact).tolist())

@@ -130,6 +130,13 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
     ports = {i:a for i,a in enumerate(network.get("same_port", []))
              if a and (i in dry or "lane_fraction" in a)}
     lanes = Lanes(ports, taps, tanks)
+    from ._manifold_bubbles import Suspension
+    bubbles = [Suspension(a, tanks[a["tank"]], ports[a["tank"]], lanes, gamma)
+               for a in network.get("bubbles", [])]
+    first = n+3*m
+    for bubble in bubbles:
+        bubble.slice = slice(first, first+len(bubble.y0))
+        first = bubble.slice.stop
     shared = {i:a for i,a in ports.items() if "lane_fraction" not in a}
 
     def vent_rates(q):
@@ -228,7 +235,7 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
         return attached.forces(x,q,net)
 
     def rhs(_, y):
-        _, p, temp, heat = state(y)
+        z, p, temp, heat = state(y)
         q = flow(y, p)
         change = vent_rates(q)*(p[-1]-p[:-1])
         enthalpy = gamma/(gamma-1)*change*np.where(change > 0, temp[-1], temp[:-1])
@@ -240,8 +247,17 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
             masses, forces = column_forces(y[:n],q,drive)
             acceleration = np.r_[acceleration,forces/masses]
             power -= q[ix]@forces+.5*(attached.r*attached.variable)@q[ix]**3
-        return np.concatenate([q, -p*(D@q), ua*(walls-heat/cw-temp[:2]),
-                               change, enthalpy, [power], acceleration])
+        dz = D@q
+        work = -p*dz
+        wall = ua*(walls-heat/cw-temp[:2])
+        transport = []
+        for bubble in bubbles:
+            i = bubble.i
+            du = (gamma-1)*(work[i]+wall[i]+enthalpy[i])
+            dp = (du-p[i]*dz[i])/z[i]
+            dT = (du-temp[i]*change[i])*temp[i]/(p[i]*z[i])
+            transport.extend(bubble.rhs(y[bubble.slice], q, B@y[:n], p[i], temp[i], dp, dT))
+        return np.concatenate([q, work, wall, change, enthalpy, transport, [power], acceleration])
 
     # A sealed cushion must survive. Vented slugs instead switch topology.
     margins = np.array([a["liquid_m3"]-a["expose_m3"] for a in tanks]
@@ -288,6 +304,9 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
     scale = size*max(heads)
     atol = np.array([size]*n+[scale]*(m+2)+[min(nr)]*(m-1)+[scale]*m)
     initial_state = np.r_[np.zeros(len(atol)), q0, attached.q0]
+    for bubble in bubbles:
+        initial_state = np.insert(initial_state, bubble.slice.start, bubble.y0)
+        atol = np.insert(atol, bubble.slice.start, bubble.scale)
     atol = np.r_[atol, np.maximum(np.abs(initial_state[len(atol):]), size)]
     sol = solve_ivp(rhs, (0., duration), initial_state, method="Radau",
                     events=limit, dense_output=True, rtol=1e-10, atol=atol*1e-13)
@@ -319,6 +338,13 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
         signs[active] = np.sign(q[active])
         last[active] = t
 
+    for bubble in bubbles:
+        i = bubble.i
+        for time, sample in zip(sol.t, sol.y.T):
+            if time >= end:
+                break
+            if nr[i]+sample[n+m+2+i] <= bubble.R*sum(sample[bubble.slice][:2]):
+                raise ValueError("bubbles exhaust tank headspace within stroke")
     y = sol.sol(end)
     z, p, temp, heat = state(y)
     dv = D@y[:n]
@@ -364,7 +390,7 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
     inventory = p*z/temp-nr
     audit = dict(event=event, stored_J=stored.tolist(), wall_in_J=heat.tolist(),
                  gas_nR_in_J_K=inventory.tolist(), inventory_error_J_K=fsum(inventory),
-                 vent_enthalpy_in_J=y[-m-nd:-1-nd].tolist(), piston_work_in_J=y[n:n+m].tolist(),
+                 vent_enthalpy_in_J=y[n+2*m+1:n+3*m].tolist(), piston_work_in_J=y[n:n+m].tolist(),
                  energy_error_J=fsum(stored)-fsum(y[n:n+m+2]))
     if network.get("return_checks"):
         if slug_state is not None:
@@ -417,6 +443,9 @@ def stroke(tanks, network, pump, g, header, gamma, duration, slug_state=None):
         jet_heat += lanes.heat
         jet_impulse += lanes.impact
         audit.update(lanes.report())
+    if bubbles:
+        audit["bubbles"] = [a.report(y[a.slice], p[a.i], temp[a.i], z[a.i], gamma)
+                            for a in bubbles]
     if ports:
         audit.update(same_port_returns=list(ports),jet_heat_J=jet_heat.tolist(),
                      jet_impulse_N_s=jet_impulse.tolist(),
