@@ -89,15 +89,25 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
     else:
         from .partition_contact import _run
         run = _run(mesh,trace,lookup,C,L,F,temperature,datum,material,fixed,loads_N,
-                   cell_power_W,dt,substeps,groups,initial,skin_history=skin_history,**follower)
+                   cell_power_W,dt,substeps,groups,initial,duration,skin_history=skin_history,**follower)
         extra["contact_steps"] = []
+    scheduled = follower and follower.get("load_changes")
+    supplied = duration*F
+    total = float(duration*power.sum())
+    if scheduled:
+        supplied = np.zeros_like(F)
+        total = 0.
     old = temperature.copy()
     exchange = np.zeros(n)
-    for _ in range(substeps):
+    for item in (range(substeps) if follower is None else run):
         if follower is None:
             temperature = step(C*temperature+dt*F)
         else:
-            temperature,energy,mechanics,record = next(run)
+            temperature,energy,mechanics,record,active = item
+            if scheduled:
+                dt = record["dt_s"]
+                supplied += dt*active
+                total += record["input_J"]
             contact_energy += energy
             if "constitutive" in record:
                 heat = np.asarray([r["dissipated_J"] for r in record["constitutive"]])
@@ -111,6 +121,16 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
             energy = dt*(block @ temperature[local])
             exchange[local] += energy
             face["left_to_right_J"] += float(energy[:3].sum())
+    if scheduled:
+        substeps = len(extra["contact_steps"])
+        if dynamic:
+            from math import fsum
+            work = [s["structure"]["work"] for s in extra["contact_steps"]]
+            totals = {k:fsum(w[k] for w in work) for k in work[0] if k.endswith("_J")}
+            if "supports" in work[0]:
+                totals["support_J"] = {name:fsum(w["supports"][name]["constraint_J"] for w in work)
+                                       for name in work[0]["supports"]}
+            extra["work"] = totals
     if follower is None:
         names = sorted(set(mesh["cell_regions"]))
         mechanics = solid.solve(nodes_m=mesh["nodes_m"],tetrahedra=mesh["tetrahedra"],
@@ -134,7 +154,7 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
                 for j,key in enumerate(KEYS):
                     internal[key] = [r["viscous_strain"][j] for r in rows]
                 result[body][name]["memory"]["internal"] = internal
-        change,load,out = (float(a[sl].sum()) for a in (stored,duration*F,exchange))
+        change,load,out = (float(a[sl].sum()) for a in (stored,supplied,exchange))
         budgets.setdefault(body,{})[name] = dict(stored_J=change,input_J=load,net_out_J=out,
                                                   imbalance_J=change-load+out)
         if follower is not None:
@@ -150,5 +170,5 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         if "constitutive" in record:
             extra["dissipated_J"] = float(dissipation.sum())
     return dict(fields=result,materials=budgets,interfaces=faces,structure=mechanics,
-                duration_s=duration,substeps=substeps,source=source,input_J=float(duration*power.sum()),
-                imbalance_J=float(stored.sum()-duration*power.sum()-contact_energy.sum()-dissipation.sum()),**extra)
+                duration_s=duration,substeps=substeps,source=source,input_J=total,
+                imbalance_J=float(stored.sum()-total-contact_energy.sum()-dissipation.sum()),**extra)

@@ -9,7 +9,7 @@ from .overlap import _array
 from ._partition_spin import frames, world, local, matrix
 
 
-def registration(mesh, *, fixed, skins, loads_N=None, cell_power_W=None, identities=None, history_axes=None):
+def registration(mesh, *, fixed, skins, loads_N=None, cell_power_W=None, identities=None, history_axes=None, load_changes=None):
     """Record locations and incident material labels before accepting an indexed load case."""
     x = np.asarray(mesh["nodes_m"], float)
     cells = np.asarray(mesh["tetrahedra"])
@@ -24,6 +24,22 @@ def registration(mesh, *, fixed, skins, loads_N=None, cell_power_W=None, identit
         for i in np.flatnonzero(_array(cell_power_W, (len(cells),), "cell_power_W")):
             powered.append([int(i), list(labels[i]), cells[i].tolist()])
             selected.update(cells[i])
+    if load_changes is not None:
+        from ._partition_clock import events
+        by_cell = {v[0]:v for v in powered}
+        by_node = set(loaded)
+        for _,change in events(load_changes,np.inf):
+            if "loads_N" in change:
+                force = _array(change["loads_N"],x.shape,"loads_N")
+                by_node.update(np.flatnonzero(force.any(axis=1)).tolist())
+            if "cell_power_W" in change:
+                power = _array(change["cell_power_W"],(len(cells),),"cell_power_W")
+                for i in np.flatnonzero(power):
+                    by_cell[int(i)] = [int(i),list(labels[i]),cells[i].tolist()]
+                    selected.update(cells[i])
+        loaded = sorted(by_node)
+        powered = [by_cell[i] for i in sorted(by_cell)]
+        selected.update(loaded)
     patches = {}
     for body, patch in skins.items():
         faces = mesh["faces"][patch]
@@ -78,12 +94,12 @@ def _patches(mesh, skins, lookup, cells, x):
 
 
 def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
-         cell_power_W, dt, count, groups, fields, *, skins, pairs, expected, translations_m=None,
+         cell_power_W, dt, count, groups, fields, duration, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
-         supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
+         load_changes=None, supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
          max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     actual = registration(mesh, fixed=fixed, skins=skins, loads_N=loads_N,
-                          cell_power_W=cell_power_W,identities=identities,history_axes=history_axes)
+                          cell_power_W=cell_power_W,identities=identities,history_axes=history_axes,load_changes=load_changes)
     if history_axes and not (carry and skin_history):
         raise ValueError("history axes require an incoming carried skin")
     if actual != expected:
@@ -117,18 +133,27 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
         translations_m = [start_m or {}]*count
     if len(translations_m) != count:
         raise ValueError("one set of absolute translations per substep")
+    if load_changes:
+        from ._partition_clock import align
+        translations_m,rotations,schedule = align(duration,load_changes,translations_m,rotations,
+            translations_m[0] if start_m is None else start_m,
+            rotations[0] if start_rotations is None else start_rotations)
+        count = len(schedule)
+        dt = schedule[0][1]
     search = follower_contact._search(skins, pairs, allow_friction=True)
     names = mesh["cell_regions"]
     cells = np.asarray(mesh["tetrahedra"])
-    materials = [material[m] for m in names]
-    law = None
-    if relaxation_laws is not None:
-        from ._partition_relax import Relaxation
-        law = Relaxation(relaxation_laws,names,groups,fields,dt)
-        materials = [law.tangent(i,m) for i,m in enumerate(materials)]
-    x, K, f, free, records, _ = solid._assemble(
-        mesh["nodes_m"], cells, materials, list(range(len(names))),
-        fixed, mesh["frame"], loads_N=loads_N)
+    def assemble(dt,loads_N):
+        materials = [material[m] for m in names]
+        law = None
+        if relaxation_laws is not None:
+            from ._partition_relax import Relaxation
+            law = Relaxation(relaxation_laws,names,groups,fields,dt)
+            materials = [law.tangent(i,m) for i,m in enumerate(materials)]
+        return law,solid._assemble(
+            mesh["nodes_m"], cells, materials, list(range(len(names))),
+            fixed, mesh["frame"], loads_N=loads_N)
+    law,(x,K,f,free,records,_) = assemble(dt,loads_N)
     applied = f.copy()
     dynamic = any("memory" in row for row in fields.values())
     if supports is not None:
@@ -147,10 +172,12 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     P = sparse.kron(sparse.csr_matrix((np.ones(len(ids)), (np.arange(len(ids)), ids)),
                                       shape=(len(ids), len(x))), sparse.eye(3), format="csr")
     alpha = np.array([material[m].get("alpha_per_K", 0.) for m in names])[:,None]*[1,1,1,0,0,0]
-    blocks = [v/4*B.T @ D @ a for (_, B, D, _, v), a in zip(records, alpha)]
-    H = sparse.coo_matrix((np.repeat(blocks, 4),
-        (np.repeat([r[0] for r in records], 4), np.tile(trace,(1,12)).ravel())),
-        shape=(x.size,len(C))).tocsr()
+    def thermal(records):
+        blocks = [v/4*B.T @ D @ a for (_, B, D, _, v), a in zip(records, alpha)]
+        return sparse.coo_matrix((np.repeat(blocks, 4),
+            (np.repeat([r[0] for r in records], 4), np.tile(trace,(1,12)).ravel())),
+            shape=(x.size,len(C))).tocsr()
+    H = thermal(records)
     parts = {name:dict(R=np.eye(3), start=0) for name in rows}
     A = L+sparse.diags(C/dt)
     state = dict(anchors=[], cumulative_slip_J=0., time_s=0.)
@@ -193,6 +220,26 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     initial_base = world(basis,x)+prior-x if spin else prior
     start_time = state["time_s"]
     for k, command in enumerate(translations_m):
+        elapsed = (k+1)*dt
+        if load_changes:
+            elapsed,dt,change = schedule[k]
+            if "cell_power_W" in change:
+                F = np.bincount(trace.ravel(),np.repeat(np.asarray(change["cell_power_W"],float)/4,4),
+                                minlength=len(C))
+            if k:
+                loads_N = change.get("loads_N",loads_N)
+                previous = law
+                law,(x,K,f,free,records,_) = assemble(dt,loads_N)
+                if law:
+                    law.z = previous.z
+                applied = f.copy()
+                H = thermal(records)
+                A = L+sparse.diags(C/dt)
+                if dynamic:
+                    inertia_K = sparse.kron(mass,sparse.eye(3),format="csr")/dt**2
+                    K = K+inertia_K
+                    for e,(dofs,B,D,_,vol) in zip(eigenstrain,records):
+                        f[dofs] += vol*B.T @ D @ e
         offset = _partition_skin.translate(mesh,command)
         if spin:
             old_orientation,orientation = orientation,rotations[k]
@@ -252,7 +299,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             U += relaxation*dU.reshape(-1,3)
         else:
             raise ValueError(f"unresolved partition contact after {iteration} searches: {err} N, {flux} W")
-        state = dict(trial,time_s=start_time+(k+1)*dt)
+        state = dict(trial,time_s=start_time+elapsed)
         base_velocity = new_base
         if law:
             stress = [row["stress_Pa"] for row in response]
@@ -308,10 +355,12 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                 row["wear_m3"] += sample.get("wear_m3",0.)
             contact["pairs"] = ledger
         record = dict(
-            elapsed_s=(k+1)*dt, iterations=iteration, residual_N=err, residual_W=flux,
+            elapsed_s=elapsed, iterations=iteration, residual_N=err, residual_W=flux,
             contact=contact, state=state, trace_nodes=ids.tolist(), temperature_K=T.tolist(),
             structure=structure, registration=actual)
 
+        if load_changes:
+            record.update(dt_s=dt,input_J=float(dt*F.sum()),changed=sorted(set(change)-{"time_s"}))
         if k==0:
             record["initial"] = dict(current_m=initial_position.tolist(),
                 base_displacement_m=initial_base.tolist(),temperature_K=initial.tolist())
@@ -325,4 +374,4 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             if spin:
                 record["skin_history"].update(rotations=orientation,previous_rotations=old_orientation,
                                               rotation_dt_s=dt)
-        yield T.copy(), dt*power, structure, record
+        yield T.copy(), dt*power, structure, record, F
