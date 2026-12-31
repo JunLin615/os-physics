@@ -59,7 +59,7 @@ class _Body:
         return self.spacing[axis]/(2*self.k[axis, i])
 
 
-def _triangle(body, vertices_m):
+def _triangle(body, vertices_m, *, centroids=False):
     """Clip in barycentric coordinates. Twice parameter area is the power fraction."""
     from ._halfplane import clip
 
@@ -94,15 +94,22 @@ def _triangle(body, vertices_m):
                     pieces.append((index+(i,), piece))
         parts = pieces
     shares = []
+    centers = []
     for index, p in parts:
         x, y = p[0]
         fraction = sum((u-x)*(t-y)-(v-y)*(s-x)
                        for (u,v),(s,t) in zip(p[1:],p[2:]))
         if fraction > 0:
+            if centroids:
+                bary = sum(((u-x)*(t-y)-(v-y)*(s-x))*np.array([x+u+s,y+v+t])
+                           for (u,v),(s,t) in zip(p[1:],p[2:]))/(3*fraction)
+                centers.append(points[0,0]+bary@edges[:,0])
             shares.append((np.ravel_multi_index(index,body.shape,order="F"), fraction))
     if not np.isclose(sum(f for _,f in shares), 1., rtol=1e-12, atol=0.):
         raise ValueError("unresolved heat triangle clipping")
     cells, weights = map(np.asarray,zip(*shares))
+    if centroids:
+        return cells, area*weights, centers
     return cells, area*weights
 
 
@@ -120,7 +127,7 @@ def _surface(body, side, window=None):
     return axis, cells[areas > 0], areas[areas > 0], w
 
 
-def solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(),
+def solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(), audit_m=None,
           tolerance_K=1e-9, max_iterations=50, relaxation=1.):
     """Return joint cell and fluid temperatures in one frame on the union clock."""
     return _solve(**locals())
@@ -142,7 +149,7 @@ def stream(directory, case, *, source, revision, resume=False, budget=None, time
     return timer.report(**_solve(**case, journal=journal, budget=budget, timer=timer))
 
 
-def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(),
+def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(), audit_m=None,
            tolerance_K=1e-9, max_iterations=50, relaxation=1., journal=None, budget=None, timer=None):
     if (not bodies or not 0 < tolerance_K < np.inf or not 0 < relaxation <= 1
             or type(max_iterations) is not int or max_iterations < 1):
@@ -302,6 +309,9 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
                        for k, b in solids.items()}, auxiliary_offset=offset, heaters=sources,
                surfaces=mapping, patch_nodes=[[p[0].start+p[2], p[3] if p[6] is None else p[6].start+p[3]]
                                              for p in patches], patch_area_m2=[p[4] for p in patches])
+    if audit_m is not None:
+        from .jacket_audit import audit
+        out["jacket_audit"] = audit(solids,jackets,_triangle,audit_m)
     return out
 
 

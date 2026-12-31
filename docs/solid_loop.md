@@ -142,3 +142,25 @@ volume nor detect overlap with other surfaces.
 矩形夹套仍另加半格热阻。合成两折面与三格基座交叠，每格有效面积
 100√1.9 mm²。曲面需自行三角化并核对加密和覆盖，重叠片叠加，
 未扣除流道体积，未检测与其余面的重叠。
+
+### Audit embedded jacket triangles / 内置夹套面审计
+
+Set `audit_m=1e-14` in the synthetic faceted_jacket example, or choose
+the plane distance tolerance in metres for your geometry. Inspect
+jacket_audit by body. Each pair of triangular jackets near the same
+plane is clipped in projection, reporting overlap area on the later
+triangle. Cost is quadratic. Verify very small slivers and near-parallel
+surfaces independently. Rectangular jackets, heaters and interfaces are
+outside this audit. For a closed consistently oriented surface with
+exactly matched vertex coordinates and no reported overlaps, integrate
+signed volume by the divergence theorem in each cell (x fastest).
+Use outward normals. A null volume means a failed prerequisite.
+Check for self-intersections and reversed or nested shells separately.
+No volume is removed by this diagnostic. Duplicate sheets still conduct.
+
+在折面示例加入 audit_m，按模型尺度指定平面距离公差。逐体两两检查近共面
+三角夹套，重叠面积按后一片投影平面计，极小狭片和近似平行需复核。
+不含矩形夹套、热源与接头。顶点精确相等、每条有向边有唯一反向边且未报
+重叠时，按散度定理分格积分有符号体积，x 最快。法向取朝外，另查自交、
+嵌套、翻面。条件不足返回空值。测试四面体跨三格，体积比 19:7:1。
+仅审计，未扣除实体热容或导热，重叠仍累加。
