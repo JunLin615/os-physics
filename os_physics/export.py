@@ -173,6 +173,9 @@ def write_vtk(path, case, result=None, *, display_scale=0.0, snapshot_index=None
             vectors = solid[name]+solid.get("mid_"+name,[])
             emit(f"VECTORS {name} double", _array(vectors,(n,3),name))
     if contact:
+        for key in ("relative_velocity_m_s", "absolute_accel_m_s2"):
+            if key in solid:
+                emit(f"VECTORS {key} double", _array(solid[key], (n, 3), key))
         if "foundation_loads_N" in solid:
             emit("VECTORS foundation_loads_N double",
                  _array(solid["foundation_loads_N"], (n,3), "foundation_loads_N"))
@@ -194,6 +197,8 @@ def write_vtk(path, case, result=None, *, display_scale=0.0, snapshot_index=None
     stream.write(f"CELL_DATA {m}\n")
     emit("TENSORS stress_Pa double", tensor)
     scalar("material_id", mesh["material_ids"], m)
+    if "von_mises_Pa" in solid:
+        scalar("von_mises_Pa", solid["von_mises_Pa"], m)
     if contact and bodies:
         scalar("body_id", np.repeat(np.arange(len(names)), np.diff(offsets)), m)
     if labels is not None:

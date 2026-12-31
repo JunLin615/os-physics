@@ -252,3 +252,33 @@ scalars against user tolerances. Use trusted inputs that fit in memory.
 按存档字段重建 VTK 后逐字节核对，写入器变化也可能导致差异。
 另行复算仅检查选定标量与指定容差，未验证全部字段的跨环境一致性。
 限可放入内存的可信输入。普通 VTK 阅读器可单独打开解压后的视图。
+
+### Mechanical pulse views / 机械脉冲场
+
+```python
+from os_physics import examples, exchange
+
+exchange.write("pulse.zip", examples.load("workflow/pulse_monitor"),
+    analysis="workflow", step="mount", pulse=True, indices=[0, 6, 7, 10],
+    source="Synthetic heating and pulse", revision="local trial",
+    readings={"steps/detector/fields/exposures/0/reading_rad/0":
+              dict(unit="rad", absolute=1e-10)})
+print(exchange.check("pulse.zip")["within"])
+```
+
+For import_contact use pulse=True to index the mechanical transient.
+Read vibration/transient/i/stress_Pa in xx, yy, zz, xy, yz, zx order.
+These P1 fields include frozen equilibrium stress plus the incremental
+elastic tensor. Compute von Mises after adding tensors. Pulse VTK includes
+total displacement in the translating base frame, total fixed reactions
+and foundation loads, base-relative velocity, absolute acceleration,
+frozen temperature when available and the paired reference contact cloud.
+Mechanical time starts at zero. The VTK metadata preserves the originating
+stage and equilibrium time. Individual transient reaction_N and foundation_N
+in the JSON remain increments. The complete project retains tie histories.
+
+pulse=True 按机械瞬态索引。一次四面体应力按 xx、yy、zz、xy、yz、zx
+排列，先把冻结平衡应力和弹性增量相加再求等效值。VTK 给平移基座系
+总位移、总约束反力与地基力、相对速度、绝对加速度、可用时的冻结温度
+及配套参考接触点云。机械时钟从零起，元数据保留预紧步及平衡时刻。
+JSON 瞬态 reaction_N 和 foundation_N 仍为增量，连接张力见完整工程。
