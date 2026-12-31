@@ -2280,3 +2280,28 @@ and a local digest alone cannot establish independence or timing.
 标签均不得与训练重叠，真实性及登记时间由外部核验。按件汇总再等权，
 整件无配对则总分为空。两个示例使用既有合成数据演示，热位移预测
 RMSE 2.108 µm，差于零基线 1.581 µm。未新增实测或盲测。
+
+### Compare separate studies / 跨研究核对场
+
+Use two fresh exports of analysis/bracket_frontier. In the second change
+base.shape to [8,2]. Capture the nodes, tetrahedra and temperatures listed
+above. Run each study with shard 0 1, the same source and its own revision.
+
+```sh
+python -m os_physics.mesh_review first.db second.db --indices 0 0 --mesh-path shape --field result/fields/temperature_K --unit K --frame fixture
+```
+
+Pass mesh_paths=["shape"] in Python. Each named path exists in both resolved
+cases. After masking those edits, require identical ordered JSON, analysis
+and source. Check the actual loads and attachments independently. Only
+declare discretization changes. Omission retains the same-study rule.
+Inspect both input hashes, revisions, environments, elapsed seconds and
+temporary database sizes. Each capture chunk is verified once per pass.
+SQLite RTree narrows candidates when available with enclosing bounds.
+Original double bounds still apply. Large overlaps can still cost quadratic time.
+
+分别导出两份支架批算，第二份改 base.shape，每份取首项分片并存上述三场。
+重复 --mesh-path 指明允许不同的离散参数，省略时仍限同研究。其余解析后的
+输入含键序、分析及来源必须一致，加载区和约束实际位置另核。记录两侧摘要、
+环境、版本、临时库字节数与总耗时。逐块校验，空间索引不可用或包围盒失真
+时回退扫描，仍按双精度边界复查。最坏耗时仍可为二次。
