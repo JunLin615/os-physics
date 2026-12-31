@@ -28,6 +28,17 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
           analysis=None, selection=None, signals=None, signal_rounds=None, label_controls=None,
           gate_persistence=None, history_truth=None):
     """Evaluate complete, weighted joint samples. Preserve all cross moments."""
+    return _evaluate(None, source=source, model=model, parameters=parameters, readings=readings,
+                     samples=samples, contact_events=contact_events, comparison=comparison,
+                     analysis=analysis, selection=selection, signals=signals, signal_rounds=signal_rounds,
+                     label_controls=label_controls, gate_persistence=gate_persistence,
+                     history_truth=history_truth)
+
+
+def _evaluate(cache, /, *, source, model, parameters, readings, samples, contact_events=None, comparison=None,
+          analysis=None, selection=None, signals=None, signal_rounds=None, label_controls=None,
+          gate_persistence=None, history_truth=None):
+    """Optional call-local cache for a fixed model, sample order and readout list."""
     from .project import run
     if analysis == "ensemble" or (analysis is not None and contact_events is not None):
         raise ValueError("use a non-ensemble analysis without model contact_events")
@@ -55,6 +66,15 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
     rows, motion, events = [], [], []
     signal_rows = []
     for i, sample in enumerate(samples):
+        if cache is not None and i in cache:
+            row, channels, vibration, event = cache[i]
+            rows.append(row)
+            signal_rows.append({key: channels[key] for key in signals})
+            if vibration is not None:
+                motion.append(vibration)
+            if contact_events is not None:
+                events.append(event)
+            continue
         case = deepcopy(model)
         try:
             seen = set()
@@ -80,6 +100,11 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
             # The random shutter law is conditionally zero-mean at each draw.
             if analysis is None and case["kind"] in ("support_drive", "shutter") and "linear_covariance_rad2" in result:
                 motion.append(result["linear_covariance_rad2"])
+            if cache is not None:
+                channels = (extract(cache["capture"], result) if "capture" in cache
+                            else signal_rows[-1])
+                cache[i] = (row, channels, motion[-1] if motion else None,
+                            events[-1] if events else None)
         except (KeyError, IndexError, TypeError, ArithmeticError, ValueError, RuntimeError) as exc:
             raise ValueError(f"sample {i}: {exc}") from exc
 
@@ -130,7 +155,8 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
         output["selection"]["detection"] = detection(
             selection, readings, baseline, probabilities, posterior, baseline)
     if comparison is not None:
-        other = solve(source=source, model=comparison["model"], parameters=parameters,
+        other_cache = cache.setdefault("other", {}) if cache is not None else None
+        other = _evaluate(other_cache, source=source, model=comparison["model"], parameters=parameters,
                       readings=readings, samples=samples, analysis=analysis,
                       signals=signals)
         if set(comparison) != {"model","criteria"} or not comparison["criteria"]:
@@ -351,6 +377,13 @@ def calibrate_gate(*, source, train, holdout=None):
 def gate_deadline(job, channel, cycles, consecutive, *, source, train, candidates,
                   label="detected", future_truth=None, holdout=None):
     """Average first-run forecasts over a discrete prior on a shared gate."""
+    return _forecast({}, job, channel, cycles, consecutive, source=source, train=train,
+                     candidates=candidates, label=label, future_truth=future_truth, holdout=holdout)
+
+
+def _forecast(cache, /, job, channel, cycles, consecutive, *, source, train, candidates,
+                  label="detected", future_truth=None, holdout=None):
+    """Average first-run forecasts over a discrete prior on a shared gate."""
     from scipy.special import logsumexp
     from ._signal_history import first_run
 
@@ -379,7 +412,7 @@ def gate_deadline(job, channel, cycles, consecutive, *, source, train, candidate
             if spec.get("gate", {}).get("name") == gate["name"]:
                 spec["gate"]["enable_probability"] = enable
         scenario.setdefault("gate_persistence", {})[gate["name"]] = rho
-        report = solve(**scenario)
+        report = _evaluate(cache, **scenario)
         joint = report["selection"]["conditioning"]["log_joint_kernel"]
         forecast = first_run(report, scenario, channel, cycles, consecutive, label, future_truth)
         scores.append(math.log(prior)+control+joint)
@@ -422,14 +455,18 @@ def paired_gate_deadline(job, channel, consecutive, *, history_paths, future_pat
     baseline = deepcopy(job)
     alternative = baseline.pop("comparison")["model"]
 
-    def truth(model, paths):
+    cache = {"capture": job["signals"]}
+
+    def truth(model, paths, *, save=False):
         # Only collect physical detection, with no conditioning or signal errors.
         specs = {}
         for key, sequence in paths.items():
             spec = job["signals"][key]
             for path in sequence:
                 specs[path] = dict(value=spec["value"], unit=spec["unit"])
-        report = solve(source=job["source"], model=model, analysis=job.get("analysis"),
+        report = _evaluate(cache if save else None, source=job["source"],
+                       model=model, analysis=job.get("analysis"),
+                       contact_events=job.get("contact_events") if save else None,
                        parameters=job["parameters"], samples=job["samples"],
                        readings=job["readings"], signals=specs)
         return [{key: [row[path]["detected"] for path in sequence]
@@ -437,7 +474,7 @@ def paired_gate_deadline(job, channel, consecutive, *, history_paths, future_pat
 
     combined = deepcopy(history_paths)
     combined.setdefault(channel, []).extend(future_paths)
-    rows = truth(baseline["model"], combined)
+    rows = truth(baseline["model"], combined, save=True)
     future = [row[channel][-len(future_paths):] for row in rows]
     baseline["history_truth"] = [{key: row[key][:len(paths)] for key, paths in history_paths.items()}
                                  for row in rows]
@@ -445,7 +482,7 @@ def paired_gate_deadline(job, channel, consecutive, *, history_paths, future_pat
     result = dict(history_truth=baseline["history_truth"], future_truth=future,
                   alternative_truth=other)
     for name, sequence in (("baseline", future), ("alternative", other)):
-        result[name] = gate_deadline(baseline, channel, len(future_paths), consecutive,
+        result[name] = _forecast(cache, baseline, channel, len(future_paths), consecutive,
                                      future_truth=sequence, holdout=holdouts.get(name), **gate)
     result["delta_by_deadline"] = result["alternative"]["by_deadline"]-result["baseline"]["by_deadline"]
     return result
