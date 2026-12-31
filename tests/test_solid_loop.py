@@ -1,0 +1,79 @@
+import json
+import unittest
+
+import numpy as np
+from scipy.optimize import root
+
+from os_physics import solid_loop
+
+
+class SolidLoop(unittest.TestCase):
+    def test_nonlinear_bodies(self):
+        result = solid_loop.solve(**solid_loop.example())
+        json.dumps(result, allow_nan=False)
+        self.assertEqual(result["times_s"], [0., .5, 1., 2.])
+        np.testing.assert_allclose(result["heaters"][0]["applied_W"], [[2, 1], [0, 0]])
+        np.testing.assert_allclose(result["patch_area_m2"], np.array([1, .5, .5, 1, 1, 1, 1])*1e-4)
+        self.assertAlmostEqual(result["totals"]["input_J"], 3.)
+        self.assertAlmostEqual(result["totals"]["imbalance_J"], 0., places=9)
+
+        # Independent six-volume balances in kelvin above 300 K.
+        # 3 g per upper cell and cp=500+10*rise. Lower cells and liquid
+        # each have 1 J/K. A 1000 Pa drop gives capacity rate 1 W/K.
+        old = np.zeros(6)
+        for i, (dt, on, bath) in enumerate(((.5, 1, 0), (.5, 1, -1), (1, 0, -1))):
+            def balance(x, flux=False):
+                a, b, c, l, r, f = x
+                kl, kr = 7.5+.25*l, 22.5+.75*r
+                left = 1e-4/(.0015+.005/kl)
+                right = 1e-4/(.0015+.005/kr)
+                lateral = 1e-4*(l-r)/(.0075/kl+.0075/kr)
+                q1 = left*(l-a)
+                q2 = .5*left*(l-b)
+                q3 = .5*right*(r-b)
+                q4 = right*(r-c)
+                out = .1*(a+b+c-3*f)
+                if flux:
+                    return [q1+q2+q3+q4, out]
+                change = (x-old)/dt
+                change[3:5] *= 1.5+.015*(x[3:5]+old[3:5])
+                return change + [.1*(2*a-b-f)-q1, .1*(3*b-a-c-f)-q2-q3,
+                                 .1*(2*c-b-f)-q4, lateral+q1+q2-2*on,
+                                 q3+q4-lateral-on, f-bath-out]
+
+            answer = root(balance, old, tol=1e-11)
+            self.assertTrue(answer.success)
+            np.testing.assert_allclose(result["history_K"][i+1], answer.x+300, rtol=0, atol=1e-9)
+            np.testing.assert_allclose(result["steps"][i]["thermal"]["surface_W"],
+                                       balance(answer.x, True), rtol=0, atol=1e-9)
+            old = answer.x
+
+    def test_partial_contact_and_reversed_heat(self):
+        job = solid_loop.example()
+        job["bodies"]["plate"]["grid"]["origin_m"][0] = .005
+        job["heaters"] = []
+        job["bodies"]["plate"]["initial_K"] = [299., 299.]
+        job["jackets"][0]["window_m"] = [[.005, 0], [.015, .01]]
+        result = solid_loop.solve(**job)
+        self.assertAlmostEqual(result["surfaces"][0]["area_m2"], .00025)
+        self.assertAlmostEqual(result["surfaces"][1]["area_m2"], .0001)
+        self.assertLess(result["steps"][0]["thermal"]["surface_W"][0], 0.)
+        self.assertAlmostEqual(result["totals"]["imbalance_J"], 0., places=8)
+
+    def test_bad_inputs(self):
+        job = solid_loop.example()
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            solid_loop.solve(**job, max_iterations=1)
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            solid_loop.solve(**dict(job, jackets=job["jackets"]*2))
+        job["heaters"][0]["window_m"][1][0] = .04
+        with self.assertRaisesRegex(ValueError, "covered"):
+            solid_loop.solve(**job)
+        job["heaters"] = []
+        job["bodies"]["plate"]["grid"]["origin_m"][2] = .02
+        with self.assertRaisesRegex(ValueError, "coincident"):
+            solid_loop.solve(**job)
+        job["interfaces"] = []
+        job["bodies"]["plate"]["initial_K"][0] = 311
+        with self.assertRaisesRegex(ValueError, "outside"):
+            solid_loop.solve(**job)
