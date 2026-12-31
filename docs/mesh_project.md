@@ -71,3 +71,52 @@ A matching volume and centroid alone do not prove matching geometry.
 check_volume 按物理身份逐区与首层求四面体交，region_audit 给交叠
 体积、双向逐单元最大覆盖比例误差。假定各层内部无重叠，计算量可大，
 会拒绝超差的有意改形。单查体积和质心不足以证明形状相同。
+
+### Unloaded vibration and field slices / 无预载振动和场切片
+
+Run in a fresh directory. The synthetic bar's 1000 Pa peak on the end
+face gives −0.1 N along x and the total mass is 5 g.
+
+```sh
+os-physics --example mesh_project > bar.json
+python - <<'PY'
+import json
+case = json.load(open("bar.json"))
+case["materials"]["alloy"]["rho_kg_m3"] = 2500
+case.update(free_modes=2, check_volume=True, dynamic=dict(
+    times_s=[0,1e-5,2e-5], mass_per_s=0, stiffness_s=0,
+    support_groups=["mount"], pressure_Pa={"heater":[0,1000,0]}))
+json.dump(case, open("pulse.json","x"))
+json.dump(dict(revision="trial", fields=dict(
+    u=dict(path="layers/fine/dynamic/fields/relative_m", unit="m", dtype="float64"))),
+    open("spec.json","x"))
+PY
+os-physics pulse.json --store data spec.json --fields layers/fine/unloaded/fields/frequency_Hz,layers/fine/dynamic/loads
+os-physics --rows data u 1 2
+```
+
+P1 only. Static loads, thermal strains and prestress do not enter
+vibration. See [mesh dynamics](mesh.md) for patch inputs. A base drive
+alone also works. Use drive_Hz with counts for a modal sweep instead of
+times_s. Use observe_groups for sparse direct response without modal
+counts, stress_regions for cell stresses. Inspect layer-specific indices
+in dynamic/case and replay with dynamic/analysis. Check time resolution,
+damping and modal truncation independently.
+
+For any single solve, --store exports rectangular arrays from the full
+result before --fields filtering. Give frame and source in the spec if
+absent from the output. Supply units yourself and use int64 for indices.
+Without --fields the CLI prints the manifest. --rows reads a half-open
+range along axis zero from a trusted store without solving or loading
+the whole array. The solve still holds the full result in memory.
+
+新目录运行上例。合成杆端压峰值 1000 Pa 对应 x 合力 −0.1 N，总质量
+5 g。振动限一次元，不继承静载、热应变和预应力。可单给基座激励。
+用 drive_Hz 和 counts 替换 times_s 做模态扫频。用 observe_groups
+按面组选稀疏直接响应并去掉模态数量参数，用 stress_regions 选应力区。
+逐层检查 dynamic/case 下标并按 dynamic/analysis 重算。另查时间步、
+阻尼及截断误差。
+
+任一单次求解可在筛选前用 --store 存矩形数组。结果缺 frame 或 source
+时在规格中补齐，单位由用户指定，下标用 int64。不带 --fields 输出目录清单。
+--rows 只读可信目录中首维左闭右开区间，无须重算。求解仍需全结果内存。

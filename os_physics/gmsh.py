@@ -409,7 +409,7 @@ def transfer_panels(reference, rebuilt, panels, *, quadratic=False, require_full
                 additional_sources=sources, coverage=audits)
 
 
-def _dynamic_case(geometry, structure, source, spec):
+def _dynamic_case(geometry, structure, source, spec, *, allow_base=False):
     """Integrate piecewise uniform P1 patch loads at knots or in quadrature."""
     from inspect import signature
     from . import base_response
@@ -460,6 +460,10 @@ def _dynamic_case(geometry, structure, source, spec):
                 else:
                     array[j] = _array(value, shape, key)
     if not values:
+        if allow_base and spec.keys() & {"base_m_s2", "base_imag_m_s2", "acceleration_logs"}:
+            case = dict(structure=structure, source=source, **settings)
+            signature(solver).bind(**case)
+            return case, {}
         raise ValueError("give at least one dynamic pressure or traction patch")
 
     xyz = np.asarray(structure["nodes_m"], float)

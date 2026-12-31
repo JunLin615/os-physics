@@ -134,9 +134,30 @@ def _structure(grid, anchors, materials, assignments, fixed_axes, traction_Pa,
     return case
 
 
+def _drive(grid, vibration, source, spec):
+    if not isinstance(spec, dict) or spec.keys() & {"support_nodes", "observe", "stress_cells"}:
+        raise ValueError("use support_groups, observe_groups and stress_regions in dynamic")
+    settings = spec.copy()
+    for key, names in (("observe_groups", grid["faces"]), ("stress_regions", grid["cell_regions"])):
+        if key not in settings:
+            continue
+        selected = settings.pop(key)
+        if not isinstance(selected, list) or not selected or not set(selected) <= set(names):
+            raise ValueError(f"give known physical IDs in {key}")
+        if key == "observe_groups":
+            settings["observe"] = sorted({i for k in selected for i in grid["node_sets"][k]})
+        else:
+            settings["stress_cells"] = [i for i, name in enumerate(names) if name in selected]
+    inputs, loads = gmsh._dynamic_case(grid, vibration, source, settings, allow_base=True)
+    method = ("sparse_" if "observe" in inputs else "base_") + (
+        "history" if "times_s" in inputs else "sweep")
+    return dict(analysis=method, case=inputs, loads=loads)
+
+
 def solve(source, frame, layers, materials, assignments, fixed_axes, *,
           thermal=None, traction_Pa=None, pressure_Pa=None, gravity_m_s2=(0, 0, 0),
-          order=1, expected_regions=None, check_volume=False, tolerance_m=1e-10, coverage_tolerance=1e-10):
+          order=1, expected_regions=None, check_volume=False, tolerance_m=1e-10,
+          coverage_tolerance=1e-10, free_modes=None, dynamic=None):
     """Check all selection identities before solving any mesh in the project."""
     if (not layers or not materials or not _names([source, frame, *layers, *materials])
             or set(assignments.values()) != set(materials)):
@@ -145,6 +166,8 @@ def solve(source, frame, layers, materials, assignments, fixed_axes, *,
         raise ValueError("specify distance and fractional coverage tolerances")
     if type(check_volume) is not bool:
         raise ValueError("check_volume must be boolean")
+    if (free_modes is not None or dynamic is not None) and order != 1:
+        raise ValueError("use order 1 for vibration")
     reference = volumes = None
     output = {}
     for key, layer in layers.items():
@@ -179,12 +202,26 @@ def solve(source, frame, layers, materials, assignments, fixed_axes, *,
             case = (dict(kind="solid", metadata=meta, **structure) if thermal is None else
                     dict(kind="assembly", metadata=meta,
                          **parts._thermal(structure, materials, anchors, tolerance_m, **thermal)))
-            output[key] = dict(case=case, selections=anchors, audit=audit, region_audit=regions)
+            row = output[key] = dict(case=case, selections=anchors, audit=audit,
+                                     region_audit=regions)
+            vibration = {k: structure[k] for k in ("frame", "nodes_m", "tetrahedra",
+                                                     "materials", "material_ids", "fixed")}
+            if free_modes is not None:
+                row["unloaded"] = dict(case=dict(kind="solid_modes", modes=free_modes,
+                                                 metadata=meta, **vibration))
+            if dynamic is not None:
+                row["dynamic"] = _drive(grid, vibration, source, dynamic)
         except (KeyError, ValueError, TypeError) as exc:
             raise ValueError(f"layer {key}: {exc}") from exc
     for key, row in output.items():
         try:
             row["fields"] = run(row["case"])
+            if "unloaded" in row:
+                row["unloaded"]["fields"] = run(row["unloaded"]["case"])
+            if "dynamic" in row:
+                from . import project
+                job = row["dynamic"]
+                job["fields"] = project.run(job["case"], job["analysis"])
         except (KeyError, ValueError, TypeError, RuntimeError) as exc:
             raise ValueError(f"layer {key}: {exc}") from exc
     return dict(source=source, frame=frame, reference=next(iter(layers)), layers=output)

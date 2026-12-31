@@ -94,3 +94,39 @@ class MeshProject(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "volume coverage"):
                 solve(dict(self.case, check_volume=True))
             run.assert_not_called()
+
+    def test_named_drive(self):
+        self.case["materials"]["alloy"]["rho_kg_m3"] = 2500
+        self.case.update(free_modes=2, dynamic=dict(
+            times_s=[0, 1e-5, 2e-5], pressure_Pa=dict(heater=[0, 1000, 0]),
+            support_groups=["mount"], mass_per_s=0, stiffness_s=0))
+        out = solve(self.case)
+        for row in out["layers"].values():
+            job = row["dynamic"]
+            self.assertEqual(job["analysis"], "base_history")
+            self.assertAlmostEqual(job["loads"]["resultant_N"][1][0], -.1)
+            self.assertAlmostEqual(job["fields"]["mass_kg"], .005)
+            for a,b in zip(row["unloaded"]["fields"]["frequency_Hz"],
+                           job["fields"]["frequency_Hz"]):
+                self.assertAlmostEqual(a, b, places=6)
+            self.assertGreater(job["fields"]["strain_J"][-1], 0)
+            self.assertEqual(job["fields"], project.run(job["case"], job["analysis"]))
+
+    def test_harmonic(self):
+        self.case["materials"]["alloy"]["rho_kg_m3"] = 2500
+        self.case.update(dynamic=dict(drive_Hz=[1, 100], counts=[2],
+            pressure_imag_Pa=dict(heater=1000), mass_per_s=1, stiffness_s=0))
+        for row in solve(self.case)["layers"].values():
+            job = row["dynamic"]
+            self.assertEqual(job["analysis"], "base_sweep")
+            self.assertAlmostEqual(job["loads"]["resultant_imag_N"][0], -.1)
+
+    def test_base_only(self):
+        self.case["materials"]["alloy"]["rho_kg_m3"] = 2500
+        self.case.update(dynamic=dict(times_s=[0, 1e-5], mass_per_s=1, stiffness_s=0,
+            observe_groups=["heater"], stress_regions=["body"], base_m_s2=[[0,0,0],[1,0,0]]))
+        for row in solve(self.case)["layers"].values():
+            job = row["dynamic"]
+            self.assertEqual(job["analysis"], "sparse_history")
+            self.assertEqual(job["fields"]["observe"], row["selections"]["heater"]["nodes"])
+            self.assertEqual(len(job["case"]["stress_cells"]), len(job["case"]["structure"]["tetrahedra"]))

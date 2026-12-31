@@ -22,7 +22,29 @@ def main():
     mode.add_argument("--beam", help="Photonics beam result path or - for stdin, replaces assembly absorption")
     parser.add_argument("--inspect-input", action="store_true",
                         help="check signatures and list children of --fields input paths without solving")
+    parser.add_argument("--store", nargs=2, metavar=("DIRECTORY", "SPEC"),
+                        help="write selected result arrays to a new field store")
+    mode.add_argument("--rows", nargs=4, metavar=("DIRECTORY", "NAME", "START", "STOP"),
+                      help="read a half-open range from a stored array as JSON lines")
     args = parser.parse_args()
+    if args.store and (len(args.cases) > 1 or args.inspect_input or args.rows or
+                       args.list_examples or args.list_extensions or args.list or
+                       args.list_analyses or args.example):
+        parser.error("--store needs one solve")
+    if args.rows:
+        if args.cases or args.fields or args.inspect_input:
+            parser.error("--rows takes no cases, --fields or --inspect-input")
+        from .field_store import blocks, catalog
+        folder, name, start, stop = args.rows
+        try:
+            info = catalog(folder)
+            for i, rows in blocks(folder, name, start=int(start), stop=int(stop)):
+                print(json.dumps(dict(field=name, frame=info["frame"], source=info["source"],
+                                      revision=info["revision"], spec=info["fields"][name],
+                                      start=i, rows=rows.tolist()), allow_nan=False))
+        except (ValueError, OSError, TypeError, KeyError, EOFError) as exc:
+            parser.error(str(exc))
+        return
     if args.inspect_input and (args.list_examples or args.list_extensions or args.list or
                                args.list_analyses or args.beam or args.example or args.run_example):
         parser.error("--inspect-input takes model, --analysis or --workflow files")
@@ -70,6 +92,17 @@ def main():
                     result = solve(**case)
                 else:
                     result = run(case, args.analysis)
+            if args.store:
+                from .field_store import write
+                folder, spec = args.store
+                options = loads(Path(spec).read_text(encoding="utf8"))
+                for key in ("frame", "source"):
+                    if isinstance(result, dict) and isinstance(result.get(key), str):
+                        if options.setdefault(key, result[key]) != result[key]:
+                            raise ValueError(f"store {key} differs from result")
+                manifest = write(folder, result, **options)
+                if not args.fields:
+                    result = manifest
             if args.fields and not args.inspect_input:
                 from .study import read
                 result = {k: read(result, k) for k in args.fields.split(",")}
