@@ -22,6 +22,9 @@ def _clock(times, fluxes, cooling, fixed, snapshots):
         if "power_scale" in spec:
             logs["flux/"+face] = {"power_scale": spec["power_scale"]}
     for name, spec in cooling.items():
+        if "h_W_m2K" in spec and (isinstance(spec["h_W_m2K"], list) or
+                                   isinstance(spec["h_W_m2K"], dict) and "times_s" in spec["h_W_m2K"]):
+            logs["fan/"+name] = {"h_W_m2K": spec["h_W_m2K"]}
         if "bath_K" in spec:
             logs["bath/"+name] = {"ambient_K": spec["bath_K"]}
         if "surroundings_K" in spec:
@@ -121,7 +124,10 @@ def solve(grid, regions, clamp, observe, fixed_K, fluxes, reference_K,
         if keys not in (convection, emission, convection | emission):
             raise ValueError("cooling needs convection and/or radiation parameters")
         if "bath_K" in spec:
-            baths[name] = dict(faces=patch, h_W_m2K=spec["h_W_m2K"],
+            h = spec["h_W_m2K"]
+            if isinstance(h, list) or isinstance(h, dict) and "times_s" in h:
+                h = expand("fan/"+name, h)
+            baths[name] = dict(faces=patch, h_W_m2K=h,
                                bath_K=expand("bath/"+name, spec["bath_K"]))
         if "surroundings_K" in spec:
             radiators[name] = dict(faces=patch, emissivity=spec["emissivity"],
@@ -135,7 +141,7 @@ def solve(grid, regions, clamp, observe, fixed_K, fluxes, reference_K,
         sources[face] = dict(surface_flux=dict(flux, faces=faces[face]), power_scale=expand("flux/"+face, scale))
     if type(initial_K) in (float, int):
         initial_K = [initial_K]*len(block["nodes_m"])
-    case = dict(kind="assembly", structure=structure, absorption=None, triangles=[],
+    case = dict(kind="assembly", report_cost=True, structure=structure, absorption=None, triangles=[],
                 conductivity_W_mK=conductivity, fixed_K=thermostat, reference_K=reference_K,
                 observe=nodes[observe], additional_sources=sources, times_s=times_s,
                 initial_K=initial_K, capacity_J_m3K=capacity or None,
@@ -152,7 +158,7 @@ def solve(grid, regions, clamp, observe, fixed_K, fluxes, reference_K,
     fields = assembly.solve(**{k: v for k, v in case.items() if k != "kind"})
     rows = fields.get("intervals", [fields])
     state = fields["structure"]
-    cost = dict(thermal_nodes=len(block["nodes_m"]), free_temperatures=len(block["nodes_m"])-len(thermostat),
+    cost = dict(**fields["operator_cost"], thermal_nodes=len(block["nodes_m"]), free_temperatures=len(block["nodes_m"])-len(thermostat),
                 tetrahedra=6*count, thermal_steps=len(rows),
                 newton_iterations=sum(row.get("newton_iterations", 0) for row in rows),
                 mechanical_dofs=state["dofs"], stiffness_nnz=state["stiffness_nnz"],

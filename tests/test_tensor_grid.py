@@ -84,3 +84,22 @@ class TensorGrid(unittest.TestCase):
         case["cooling"] = {"off": dict(face="x+", bricks=[0], h_W_m2K=1, bath_K=300)}
         with self.assertRaisesRegex(ValueError, "touch"):
             solve(case)
+
+    def test_fan_factorization_and_clock(self):
+        case = examples.load("tensor_grid")
+        for spec in case["regions"].values():
+            spec["capacity_J_m3K"] = 1e6
+        case.update(initial_K=300, times_s=[0, 4], fixed_K={}, fluxes={})
+        fan = dict(source="Synthetic fan", times_s=[0, 1, 2, 3, 4], law="hold", values=[0, 50, 50, 0])
+        case["cooling"] = {"tip": dict(face="x+", h_W_m2K=fan, bath_K=290)}
+        result = solve(case)
+        self.assertEqual(result["cost"]["scheduled_bath_builds"], 3)
+        self.assertGreater(result["cost"]["max_linear_csr_bytes"], result["cost"]["max_linear_nnz"]*8)
+        last = 300
+        for step, h in zip(result["fields"]["intervals"], fan["values"]):
+            case.update(initial_K=last, times_s=[0, 1], cooling={} if not h else {
+                "tip": dict(face="x+", h_W_m2K=h, bath_K=290)})
+            independent = solve(case)["fields"]
+            last = independent["temperature_K"]
+            self.assertAlmostEqual(step["bath_J"][0], independent["intervals"][0]["sink_J"])
+        np.testing.assert_allclose(last, result["fields"]["temperature_K"], atol=1e-11, rtol=0)

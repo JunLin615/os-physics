@@ -2436,3 +2436,29 @@ tensor_grid 的 interfaces 沿 axis 在第 index 个内部分格面整面分开�
 快照按原请求编号，requested/indices 映到联合时钟。合成例用五个后向欧拉步、
 三次力学求解，输入 0.0875 J，储热约 0.060603 J。内部界面传热不计入散热。
 cost 统计规模和迭代数，不含分解填充或耗时。热账闭合不能证明离散精度。
+
+### Switch a local fan / 独立切换局部风冷
+
+```python
+from os_physics import examples, solve
+case = examples.load("tensor-cooling")
+case["cooling"]["tip"]["h_W_m2K"] = dict(
+    source="Synthetic fan", times_s=[0, 1, 3, 4], law="hold", values=[0, 100, 0])
+out = solve(case)
+print(out["cost"], out["requested"]["total"]["bath_J"])
+```
+
+Use a hold log or one nonnegative h per requested interval for a
+spatially uniform patch. Zero turns convection off while radiation
+continues. The exported assembly accepts a list on its resolved clock.
+Changing h rebuilds the bath matrix even for identical step lengths.
+With report_cost enabled, operator_cost counts these builds including
+the initial schedule and reports peak stored entries and CSR bytes of
+the full linear conduction operator with interfaces and baths. This
+excludes storage terms, nonlinear corrections, other matrices and factors.
+
+局部均匀换热系数可用保持型记录或每个请求区间一个非负值。零关停对流，
+不影响辐射。导出的 assembly 用联合时钟逐段列表。即使步长不变，换热
+系数变化也会重组边界算子。开启 report_cost 后，operator_cost 给出含初次
+装配的时变边界重组次数，以及含界面和散热的全线性导热矩阵最大存储项数与
+CSR 字节数。未计热容项、非线性修正、其他矩阵与分解内存。
