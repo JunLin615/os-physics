@@ -1,4 +1,6 @@
 """Ordered, well-mixed cells coupled implicitly to P1 wall triangles."""
+from graphlib import TopologicalSorter
+
 import numpy as np
 from scipy.sparse import csr_matrix
 
@@ -28,7 +30,7 @@ def prepare(x, cells, streams, count):
     exterior = assembly._patch_reader(x, cells)
     records = []
     for stream in streams:
-        if set(stream)-{"reverse"} != {"capacity_rate_W_K", "inlet_K", "segments"} or not stream["segments"]:
+        if set(stream)-{"reverse", "junctions"} != {"capacity_rate_W_K", "inlet_K", "segments"} or not stream["segments"]:
             raise ValueError("give coolant capacity_rate_W_K, inlet_K and ordered segments")
         rates = _schedule(stream["capacity_rate_W_K"], count, "capacity_rate_W_K", zero=True)
         inlets = _schedule(stream["inlet_K"], count, "inlet_K")
@@ -45,17 +47,56 @@ def prepare(x, cells, streams, count):
             h = _schedule(segment["h_W_m2K"], count, "h_W_m2K")
             R, w, _, area = assembly._bath(x, exterior, 1, segment["faces"], 1., inlets[0])
             segments.append((R, w, area, h, capacity, initial))
-        records.append((rates, inlets, segments, _directions(stream, count)))
+        ends = stream.get("junctions", [None, None])
+        if (not isinstance(ends, list) or len(ends) != 2 or any(
+                v is not None and (not isinstance(v, str) or not v) for v in ends)):
+            raise ValueError("give two coolant junction names or null for reservoirs")
+        records.append((rates, inlets, segments, _directions(stream, count), ends))
     return records
+
+
+def _routes(records, interval):
+    """Check continuity and identify upstream outlets at each internal node."""
+    feeds, draws = {}, {}
+    rates = [row[0][interval] for row in records]
+    for i, (_, _, _, reverse, ends) in enumerate(records):
+        if not rates[i]:
+            continue
+        a, b = ends[::-1] if reverse[interval] else ends
+        if a is not None:
+            draws.setdefault(a, []).append(i)
+        if b is not None:
+            feeds.setdefault(b, []).append(i)
+    routes = {i: [] for i in range(len(records))}
+    for node in feeds.keys() | draws.keys():
+        sources = feeds.get(node, [])
+        sinks = draws.get(node, [])
+        total = sum(rates[i] for i in sources)
+        if not np.isclose(total, sum(rates[i] for i in sinks), rtol=1e-9, atol=0.):
+            raise ValueError(f"unbalanced coolant capacity rates at {node}")
+        for i in sinks:
+            routes[i] = sources
+    return routes
 
 
 def eliminate(records, interval, dt, previous, H, supply):
     """Each outlet equals offset + trace @ T. Carry this affine map downstream."""
-    reports = []
-    for i, (rates, inlets, segments, directions) in enumerate(records):
+    reports = [None]*len(records)
+    outlets = {}
+    routes = _routes(records, interval)
+    for i in TopologicalSorter(routes).static_order():
+        rates, inlets, segments, directions, _ = records[i]
         rate, inlet = rates[interval], inlets[interval]
         offset = inlet
         trace = csr_matrix((1, H.shape[0]))
+        if routes[i]:
+            incoming = sum(records[j][0][interval] for j in routes[i])
+            offset = 0.
+            for j in routes[i]:
+                fraction = records[j][0][interval]/incoming
+                offset += fraction*outlets[j][0]
+                trace = trace + fraction*outlets[j][1]
+        inlet_map = (offset, trace)
         rows = []
         reverse = directions[interval]
         indices = range(len(segments))
@@ -70,11 +111,13 @@ def eliminate(records, interval, dt, previous, H, supply):
             H = H + R*h[interval] - csr_matrix(w).T @ trace
             supply = supply + w*offset
             rows.append((w, area, storage, old))
-        reports.append((rate, inlet, rows, reverse))
+        outlets[i] = (offset, trace)
+        reports[i] = (rate, inlet_map, rows, reverse)
     return H, supply, reports
 
 
-def balance(temp, rate, inlet, segments, reverse):
+def balance(temp, rate, inlet_map, segments, reverse):
+    inlet = float(inlet_map[0]+(inlet_map[1] @ temp)[0])
     rows = []
     upstream = inlet
     for w, area, storage, old in segments:

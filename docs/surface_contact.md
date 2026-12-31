@@ -5268,3 +5268,48 @@ job["thermal"]["coolant_streams"][0].update(
 
 Synthetic second interval / 合成第二时段：330 K → 296.714814 K，
 `heat_out_W` = −3.328519 W. The fluid supplies heat / 流体供热。
+
+### Pressure-driven coolant branches / 压力驱动的流道网络
+
+```python
+from os_physics import hydraulic, examples, layer_contact
+ports = dict(left=dict(pressure_Pa=[300., 0., 100., 300.], temperature_K=295.),
+             right=dict(pressure_Pa=[0., 300., 100., 0.], temperature_K=298.))
+branches = [dict(a=a, b=b, resistance_Pa_s_m3=r*1e9,
+                 segments=[dict(face=[name, 0, "all"], h_W_m2K=800.,
+                                capacity_J_K=.4, initial_K=295.)])
+            for a, b, r, name in (("mid", "right", 1., "base"),
+                                  ("left", "mid", 3., "pad"),
+                                  ("left", "mid", 1.5, "cap"))]
+net = hydraulic.solve(ports, branches, heat_capacity_J_m3K=2e6, intervals=4)
+print(net["pressure_Pa"]["mid"], net["flow_m3_s"])
+job = examples.load("analysis/layer_contact")
+job["thermal"]["coolant_streams"] = net["coolant_streams"]
+for row in layer_contact.solve(**job)["result"]["history"]:
+    print(sum(s["heat_out_W"] for s in row["coolant_streams"]), row["imbalance_J"])
+```
+
+Use fixed gauge pressures and supply temperatures at external reservoirs,
+constant or per interval. Omit intervals for a single operating point.
+Each branch has an ordered wall stream. Positive volume flow goes from a
+to b, with Q = (Pa − Pb)/R. Positive net_supply_m3_s leaves a reservoir.
+Each connected component needs a reservoir. For this synthetic case the
+parallel pair gives 1e9 Pa s/m³, equal to the trunk. The midpoint holds
+150, 150, 100 and 150 Pa, and the trunk carries +150, −150, 0 and +150
+µL/s. The first mix weights pad and cap outlet temperatures 1:2.
+Internal junctions conserve volume, with one fluid and ideal instantaneous
+mixing of current-step outlet enthalpies. Generated inlet_K values at
+junctions are placeholders replaced in the implicit solve for moving fluid.
+Keep all streams together. At zero flow supply stored segments as above.
+
+适用小型稳态线阻管网，瞬态逐段给定储槽表压与供液温度，流量随即响应。
+各连通分量至少一个定压储槽，支路正向从 a 到 b，储槽净供液量以流出为正。
+合成例并联等效阻力等于总管阻力，首段总流量 150 µL/s，pad 和 cap 按
+1:2 混合，第二段反向分流，第三段停泵，第四段复流。内部节点无容积，
+流动时由当前步上游出口焓同步确定入口温度，覆盖生成输入中的占位值。
+全网流道一并传入，停泵仍需逐段储热。各段独立给换热系数。
+
+Assumptions / 假设：constant volumetric heat capacity and resistance,
+prescribed h, dense pressure solve for small networks, no fluid inertia,
+viscous heating or driven recirculation loops / 容积热容及阻力恒定，小型稠密
+求解，不含流体惯性、黏性产热及强制环流。
