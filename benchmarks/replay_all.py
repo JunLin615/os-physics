@@ -50,6 +50,7 @@ def fixtures(generate):
         calorimetry=(study("calorimetry"), "coolant_J/0", "J"),
         exchanger=(study("exchanger"), "exchanged_W", "W"),
         import_solid=(study("import_solid"), "case/metadata/patches/clamp/area_m2", "m²"),
+        bench=(study("recovery_pulse"), "end_s", "s"),
         remesh=(study("remesh"), "observations/spot/change_m/2", "m"),
         beam_face=(study("beam_face"), "mapping/mapped_W", "W"),
         beam_series=(study("beam_series"), "total_absorbed_J", "J"),

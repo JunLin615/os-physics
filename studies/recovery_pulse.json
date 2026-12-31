@@ -1,0 +1,640 @@
+{
+  "assembly": {
+    "frame": "mount",
+    "bodies": {
+      "hot": {
+        "mesh": {
+          "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n4\n2 1 \"mount\"\n2 2 \"joint\"\n3 3 \"pad\"\n2 4 \"foot\"\n$EndPhysicalNames\n$Nodes\n8\n1 0 0 0\n2 10 0 0\n3 0 10 0\n4 10 10 0\n5 0 0 10\n6 10 0 10\n7 0 10 10\n8 10 10 10\n$EndNodes\n$Elements\n12\n1 2 2 1 1 7 3 1\n2 2 2 1 1 5 7 1\n3 2 2 2 2 2 4 8\n4 2 2 2 2 2 8 6\n5 2 2 4 4 1 4 2\n6 2 2 4 4 1 3 4\n7 4 2 3 3 1 3 7 8\n8 4 2 3 3 1 7 5 8\n9 4 2 3 3 1 5 6 8\n10 4 2 3 3 1 6 2 8\n11 4 2 3 3 1 2 4 8\n12 4 2 3 3 1 4 3 8\n$EndElements\n",
+          "length_m": 0.001
+        },
+        "fixed_axes": {}
+      },
+      "cold": {
+        "mesh": {
+          "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n4\n2 1 \"mount\"\n2 2 \"joint\"\n3 3 \"pad\"\n2 4 \"foot\"\n$EndPhysicalNames\n$Nodes\n8\n1 0 0 0\n2 10 0 0\n3 0 10 0\n4 10 10 0\n5 0 0 10\n6 10 0 10\n7 0 10 10\n8 10 10 10\n$EndNodes\n$Elements\n12\n1 2 2 1 1 7 3 1\n2 2 2 1 1 5 7 1\n3 2 2 2 2 2 4 8\n4 2 2 2 2 2 8 6\n5 2 2 4 4 1 4 2\n6 2 2 4 4 1 3 4\n7 4 2 3 3 1 3 7 8\n8 4 2 3 3 1 7 5 8\n9 4 2 3 3 1 5 6 8\n10 4 2 3 3 1 6 2 8\n11 4 2 3 3 1 2 4 8\n12 4 2 3 3 1 4 3 8\n$EndElements\n",
+          "length_m": 0.001,
+          "placement": {
+            "local_frame": "pad",
+            "axes": [
+              [
+                -1,
+                0,
+                0
+              ],
+              [
+                0,
+                -1,
+                0
+              ],
+              [
+                0,
+                0,
+                1
+              ]
+            ],
+            "origin_m": [
+              0.02,
+              0.01,
+              0
+            ]
+          }
+        },
+        "fixed_axes": {}
+      },
+      "hot_post": {
+        "mesh": {
+          "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n5\n2 5 \"seat\"\n2 1 \"mount\"\n2 2 \"joint\"\n3 3 \"pad\"\n2 4 \"foot\"\n$EndPhysicalNames\n$Nodes\n8\n1 0 0 0\n2 10 0 0\n3 0 10 0\n4 10 10 0\n5 0 0 20\n6 10 0 20\n7 0 10 20\n8 10 10 20\n$EndNodes\n$Elements\n14\n1 2 2 1 1 7 3 1\n2 2 2 1 1 5 7 1\n3 2 2 2 2 2 4 8\n4 2 2 2 2 2 8 6\n5 2 2 4 4 1 4 2\n6 2 2 4 4 1 3 4\n7 4 2 3 3 1 3 7 8\n8 4 2 3 3 1 7 5 8\n9 4 2 3 3 1 5 6 8\n10 4 2 3 3 1 6 2 8\n11 4 2 3 3 1 2 4 8\n12 4 2 3 3 1 4 3 8\n13 2 2 5 5 5 6 8\n14 2 2 5 5 5 8 7\n$EndElements\n",
+          "length_m": 0.001,
+          "placement": {
+            "local_frame": "hot_post",
+            "axes": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                0,
+                1,
+                0
+              ],
+              [
+                0,
+                0,
+                1
+              ]
+            ],
+            "origin_m": [
+              0,
+              0.001,
+              -0.02
+            ]
+          }
+        },
+        "fixed_axes": {},
+        "foundations": {
+          "foot": {
+            "stiffness_N_m3": 100000000000.0
+          }
+        }
+      },
+      "cold_post": {
+        "mesh": {
+          "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n5\n2 5 \"seat\"\n2 1 \"mount\"\n2 2 \"joint\"\n3 3 \"pad\"\n2 4 \"foot\"\n$EndPhysicalNames\n$Nodes\n8\n1 0 0 0\n2 10 0 0\n3 0 10 0\n4 10 10 0\n5 0 0 20\n6 10 0 20\n7 0 10 20\n8 10 10 20\n$EndNodes\n$Elements\n14\n1 2 2 1 1 7 3 1\n2 2 2 1 1 5 7 1\n3 2 2 2 2 2 4 8\n4 2 2 2 2 2 8 6\n5 2 2 4 4 1 4 2\n6 2 2 4 4 1 3 4\n7 4 2 3 3 1 3 7 8\n8 4 2 3 3 1 7 5 8\n9 4 2 3 3 1 5 6 8\n10 4 2 3 3 1 6 2 8\n11 4 2 3 3 1 2 4 8\n12 4 2 3 3 1 4 3 8\n13 2 2 5 5 5 6 8\n14 2 2 5 5 5 8 7\n$EndElements\n",
+          "length_m": 0.001,
+          "placement": {
+            "local_frame": "cold_post",
+            "axes": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                0,
+                1,
+                0
+              ],
+              [
+                0,
+                0,
+                1
+              ]
+            ],
+            "origin_m": [
+              0.01,
+              0.001,
+              -0.02
+            ]
+          }
+        },
+        "fixed_axes": {},
+        "foundations": {
+          "foot": {
+            "stiffness_N_m3": 100000000000.0
+          }
+        }
+      }
+    },
+    "materials": {
+      "pad": {
+        "E_Pa": 1000000000.0,
+        "nu": 0,
+        "rho_kg_m3": 2700,
+        "alpha_per_K": 2e-05
+      }
+    },
+    "pairs": [
+      {
+        "a": [
+          "hot",
+          "joint"
+        ],
+        "b": [
+          "cold",
+          "joint"
+        ],
+        "kn_Pa_m": 100000000000.0,
+        "kt_Pa_m": 10000000000.0,
+        "preload_Pa": 0,
+        "mu": 0.3,
+        "slope_W_KN": 0.01,
+        "background_W_m2K": 100
+      }
+    ],
+    "thermal": {
+      "conductivity_W_mK": {
+        "pad": 10
+      },
+      "reference_K": 300,
+      "times_s": [
+        0,
+        1,
+        3,
+        6,
+        11,
+        21,
+        41,
+        81,
+        121,
+        201,
+        301,
+        303,
+        306,
+        311,
+        321,
+        341,
+        381,
+        421,
+        501,
+        601
+      ],
+      "capacity_J_m3K": {
+        "pad": 1000000.0
+      },
+      "initial_K": {
+        "hot": 300,
+        "cold": 300,
+        "hot_post": 300,
+        "cold_post": 300
+      }
+    },
+    "stages": [
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0.1
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0.1
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0.1
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0.1
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0.1
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0.1
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0.1
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0.1
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0.1
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0
+          }
+        ]
+      },
+      {
+        "shortening_m": [
+          5.5e-06
+        ],
+        "heaters": [
+          {
+            "face": [
+              "hot",
+              "mount"
+            ],
+            "power_W": 0
+          }
+        ]
+      }
+    ],
+    "ties": [
+      {
+        "a": [
+          "hot",
+          "mount"
+        ],
+        "b": [
+          "cold",
+          "mount"
+        ],
+        "stiffness_N_m": 10000000.0,
+        "alpha_per_K": 1e-05,
+        "conductance_W_K": 0.02,
+        "capacity_J_K": 0.4
+      }
+    ],
+    "observations": {
+      "optic": {
+        "face": [
+          "hot",
+          "joint"
+        ],
+        "datum": [
+          "cold",
+          "mount"
+        ]
+      },
+      "reference": {
+        "face": [
+          "cold",
+          "mount"
+        ],
+        "datum": [
+          "hot",
+          "joint"
+        ]
+      }
+    },
+    "relaxation": 1.0,
+    "gravity_m_s2": [
+      0,
+      0,
+      -9.81
+    ],
+    "baths": [
+      {
+        "face": [
+          "hot_post",
+          "foot"
+        ],
+        "temperature_K": 300,
+        "conductance_W_m2K": 2000
+      },
+      {
+        "face": [
+          "cold_post",
+          "foot"
+        ],
+        "temperature_K": 300,
+        "conductance_W_m2K": 2000
+      }
+    ],
+    "joints": [
+      {
+        "a": [
+          "hot",
+          "foot"
+        ],
+        "b": [
+          "hot_post",
+          "seat"
+        ],
+        "overlap_m2": 9e-05,
+        "stiffness_N_m3": 500000000000.0,
+        "conductance_W_m2K": 1500
+      },
+      {
+        "a": [
+          "cold",
+          "foot"
+        ],
+        "b": [
+          "cold_post",
+          "seat"
+        ],
+        "overlap_m2": 9e-05,
+        "stiffness_N_m3": 500000000000.0,
+        "conductance_W_m2K": 1500
+      }
+    ]
+  },
+  "detector": {
+    "source": "Synthetic passive spot fixed in the stationary bench frame",
+    "frame": "mount",
+    "origin_m": [
+      -0.01,
+      0.003,
+      0.007
+    ],
+    "direction": [
+      1,
+      0,
+      0
+    ],
+    "axes": [
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "baseline_m": 0.01,
+    "spot": {
+      "offsets_m": [
+        [
+          -0.004,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0.004,
+          0
+        ]
+      ],
+      "power_W": [
+        0.001,
+        0.002,
+        0.001
+      ],
+      "near": {
+        "responsivity_A_W": 0.4
+      },
+      "far": {
+        "responsivity_A_W": 0.5,
+        "minimum_A": 0.0014
+      }
+    }
+  },
+  "near": "optic",
+  "far": "reference",
+  "switch_s": 301,
+  "limit_rad": 1e-06,
+  "limit_K": 0.05,
+  "dwell_s": 40,
+  "extension_s": 60,
+  "max_extensions": 12,
+  "trigger": {
+    "count": 5,
+    "geometric_stiffness": true,
+    "transient": {
+      "times_s": [
+        0.0,
+        2e-06,
+        4e-06
+      ],
+      "mass_per_s": 200,
+      "update_geometric": true,
+      "heat": {
+        "friction_heat_to_faces": [
+          0.3
+        ],
+        "damping_fraction": 0.8
+      },
+      "base_m_s2": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          100
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    }
+  }
+}

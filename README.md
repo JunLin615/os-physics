@@ -742,3 +742,24 @@ separately from post cooling in tests/test_seat_pulse.py.
 
 脉冲行的接头力和弹性能含预载。未启用脉冲热反馈时，热流沿用预热步温度。
 此合成偏心例首频为 847.19 Hz。测试单独核对上部仪器的储热和流向接杆的热量。
+
+### Trigger a pulse after cooling / 冷却达标后触发脉冲
+
+```sh
+os-physics --run-example analysis/recovery_pulse --fields end_s,extensions,trigger/status,trigger/detector/samples/2/reading_rad
+os-physics --run-example workflow/swept_pulse --fields steps/mount/fields/vibration/pulse_heat
+```
+
+Use `--example analysis/recovery_pulse` with `--analysis bench` to change
+the assembly or trigger. The synthetic eccentric seats need two extensions.
+The first qualified end at 721 s supplies the mechanical preload and live
+heat state. Pulse readings start at local time zero in the translating
+base frame using the same passive spot. With max_extensions zero the
+trigger is withheld, leaving cooling observations available. This is a
+simulation only. The second example independently exercises blade motion,
+a thermal strap, opening slip, damping heat and updated initial stress.
+
+导出第一例后用 bench 分析复算。偏心接杆展期两次，721 秒确认恢复，
+按末步预紧和温场模拟脉冲，光斑相对平移基座固定，局部时间从零起算。
+设 max_extensions 为零则不触发，保留冷却读数。第二例独立联用扫边、
+导热带、开离滑动功、阻尼生热和初应力更新。仅合成模拟。
