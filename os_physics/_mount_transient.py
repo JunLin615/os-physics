@@ -99,6 +99,7 @@ def integrate(x, surfaces, K, M, free, springs, B, area, normal, params, links, 
             drag_N=(-mass_per_s*(M @ v)).reshape(-1, 3).tolist(),
             pressure_Pa=pressure.tolist(), shear_Pa=shear.tolist(), state=state.tolist(),
             contact_force_N=force.reshape(-1, 3).tolist(), effective_gap_m=gap.tolist(),
+            tie_extension_m=(links.B @ u+links.shortening).tolist(),
             tie_tension_N=tension.tolist(), changed_samples=np.flatnonzero(state != previous).tolist(),
             changed_ties=np.flatnonzero((tension > 0) != taut).tolist()))
         previous, taut = state, tension > 0

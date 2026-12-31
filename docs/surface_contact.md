@@ -3998,7 +3998,7 @@ stage. Implicit Newmark average acceleration solves all free coordinates,
 including when modes are blocked. Newton uses endpoint friction, unilateral
 normal springs and tension-only ties. The default tolerance_N is 1e-8,
 max_iterations 30. Refine times for unresolved steps, transitions and peaks.
-There is no event localization, re-pairing, restitution or thermal update.
+There is no re-pairing, restitution or thermal update.
 
 Each sample reports incremental relative motion, loads, reaction and
 foundation forces, distributed drag and absolute acceleration. Contact
@@ -4016,4 +4016,25 @@ vibration.transient 输入从零递增的 times_s、质量阻尼 mass_per_s，�
 输出相对运动、面力、支承及地基力增量、分布阻尼力与绝对加速度。
 接触应力和连接张力为总量。changed_samples 和 changed_ties 与上次保存状态
 比较。合成粗网格例在 12 微秒保存时八点开离，14 微秒连接松弛，20 微秒
-张力约 3.58 N。无事件定位、重配对、恢复系数或热更新，切换与峰值需细化步长。
+张力约 3.58 N。无重配对、恢复系数或热更新，切换与峰值需细化步长。
+
+### Within-step timing / 步内时刻
+
+```sh
+os-physics --run-example analysis/mount_modes --fields vibration/events
+```
+
+Each event gives the starting save index (interval), zero-based contact
+sample or tie index, transition and mechanical time. Interpolate signed
+compression and tie extension with cubic Hermite endpoint displacements
+and velocities. Search each monotone piece, including reversals between
+equal endpoint states. Interior tangencies are excluded and a saved zero
+is inactive. This estimates crossings of the interpolant only. It neither
+reintegrates nor locates friction changes. Refine the actual time grid
+before using these estimates.
+
+按步端位移与速度三次 Hermite 插值，逐单调段定位接触压缩量与连接伸长
+过零，包括同状态两端间的反转。步内相切不计，保存点恰为零按未激活处理。
+interval 为左端保存序号，index 为接触采样点或连接序号，均从零计。
+合成例首点开离约 10.90 微秒，松弛约 12.58 微秒，恢复拉紧约 19.72 微秒。
+仅为机械钟插值估计，未重新积分或定位黏滑，实际判断仍须细化时间步。
