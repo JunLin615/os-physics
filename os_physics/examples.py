@@ -13,6 +13,7 @@ _ANALYSES = {
     "lift_off": "bench",
     "beam_series": "beam_series",
     "mount_variants": "variants",
+    "spreader_design": "variants", "bracket_design": "variants",
     "base_pulse": "base_history", "nodal_history": "base_history", "base_sweep": "base_sweep",
     "angle_shared": "angle_stability", "angle_stability": "angle_stability",
     "calibration": "calibrate", "correlation": "correlate", "quality": "quality",

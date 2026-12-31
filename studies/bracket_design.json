@@ -1,0 +1,176 @@
+{
+  "base": {
+    "kind": "component",
+    "frame": "fixture",
+    "source": "Synthetic L support with offset payload",
+    "size_m": [
+      0.06,
+      0.02
+    ],
+    "shape": [
+      4,
+      2
+    ],
+    "order": 1,
+    "layers": [
+      {
+        "name": "arm",
+        "thickness_m": 0.005,
+        "count": 2,
+        "material": "alloy"
+      }
+    ],
+    "leg": {
+      "size_m": [
+        0.008,
+        0.04
+      ],
+      "shape": [
+        2,
+        4
+      ],
+      "material": "alloy"
+    },
+    "materials": {
+      "alloy": {
+        "E_Pa": 70000000000.0,
+        "nu": 0.3,
+        "rho_kg_m3": 2700,
+        "alpha_per_K": 2.3e-05
+      }
+    },
+    "gravity_m_s2": [
+      0,
+      0,
+      -9.81
+    ],
+    "ports": {
+      "base": {
+        "part": "leg",
+        "face": "z-",
+        "fixed_axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      "payload": {
+        "part": "arm",
+        "face": "z+",
+        "fractions": [
+          [
+            0.75,
+            0.5
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "force_N": [
+          0,
+          0,
+          -5
+        ]
+      },
+      "tip": {
+        "part": "arm",
+        "face": "x+"
+      }
+    },
+    "thermal": {
+      "reference_K": 300,
+      "fixed_K": {},
+      "observe": "tip",
+      "absorption": null,
+      "conductivity_W_mK": {
+        "alloy": 150
+      },
+      "thermal_baths": {
+        "base": {
+          "h_W_m2K": 3000,
+          "bath_K": 300
+        }
+      },
+      "additional_sources": {
+        "motor": {
+          "surface_flux": {
+            "anchor": "payload",
+            "power_W": 1,
+            "source": "synthetic"
+          }
+        }
+      },
+      "initial_K": 300,
+      "capacity_J_m3K": {
+        "alloy": 2400000
+      },
+      "times_s": [
+        0,
+        10,
+        20,
+        40,
+        60,
+        100,
+        150,
+        200,
+        250,
+        300,
+        350,
+        400,
+        450,
+        500,
+        550,
+        600
+      ]
+    },
+    "settling": {
+      "start_s": 0,
+      "dwell_s": 30,
+      "port": "tip",
+      "limit_K": 0.2,
+      "limit_m": 2e-07,
+      "steady_thermal": {
+        "reference_K": 300,
+        "fixed_K": {},
+        "observe": "tip",
+        "absorption": null,
+        "conductivity_W_mK": {
+          "alloy": 150
+        },
+        "thermal_baths": {
+          "base": {
+            "h_W_m2K": 3000,
+            "bath_K": 300
+          }
+        },
+        "additional_sources": {
+          "motor": {
+            "surface_flux": {
+              "anchor": "payload",
+              "power_W": 1,
+              "source": "synthetic"
+            }
+          }
+        }
+      }
+    }
+  },
+  "variants": {
+    "weak": {
+      "thermal/thermal_baths/base/h_W_m2K": 300,
+      "settling/steady_thermal/thermal_baths/base/h_W_m2K": 300
+    },
+    "strong": {
+      "thermal/thermal_baths/base/h_W_m2K": 6000,
+      "settling/steady_thermal/thermal_baths/base/h_W_m2K": 6000
+    }
+  },
+  "metrics": {
+    "settled_s": "summary/settling/elapsed_s",
+    "peak_final_K": "summary/peak_final_K",
+    "target_K": "steady/anchors/tip/mean_temperature_K",
+    "stored_J": "summary/net_J/stored_J",
+    "cells": "summary/cells"
+  }
+}

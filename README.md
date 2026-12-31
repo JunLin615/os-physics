@@ -1002,6 +1002,36 @@ ports 绑定外露面，fractions 用其余两轴按 xyz 顺序的左下、右�
 完全粘结、线弹性、参考面积。夹持和尖角处需查网格与步长，单元应力
 最大值不包含单元内部未分辨的峰值。
 
+### Warm-up design comparisons / 预热方案对比
+
+Run `os-physics --run-example analysis/spreader_design` or
+`os-physics --run-example analysis/bracket_design`. Use
+`examples.load("analysis/bracket_design")["base"]` with `solve` for full fields.
+In component.settling, specify start_s, dwell_s and limit_K and/or limit_m.
+Compare every mesh vertex on port (default all vertices) to the initial
+state or to a separate steady_thermal solve on the same geometry and loads.
+Edit both thermal inputs for a change in cooling. The displacement limit
+uses Euclidean distance in the fixture frame and saves all structural snapshots.
+summary/settling/elapsed_s measures time from start_s to the first sample
+within all limits through the final sample with at least dwell_s remaining.
+Null means outside at the end or short_dwell. No between-sample guarantee.
+
+Both synthetic examples use 0.2 K, 0.2 µm and 30 s dwell. Raising heat
+transfer from 500 to 1500 W/(m² K) reduces sampled warm-up from 150 to
+40 s on the 4 W plate. The 1 W bracket tip takes 550 and 400 s at 3000
+and 6000 W/(m² K). These coarse linear meshes and constant materials
+illustrate the method. Check spatial and time refinement for a decision.
+
+上述两条命令比较散热板和支架，单组完整场取 base 后调用 solve。
+settling 中用 start_s、dwell_s 和温度或位移限值。对 port 各顶点
+（默认全部）与初态或同几何载荷下独立 steady_thermal 稳态比较，
+改冷却时同步改两套输入。位移取夹具坐标系中差向量的模，会保留
+全部结构快照。elapsed_s 从起点计至首次满足全部限值并保持到末点
+且持续时间达标的采样点。末点超差或保持不足返回空值，不保证点间。
+合成算例按 0.2 K、0.2 µm 和 30 秒判定，增强冷却后，4 W 板从
+150 秒降至 40 秒，1 W 支架从 550 秒降至 400 秒。粗线性网格和
+常物性用于演示，决策前须查时间和空间离散误差。
+
 ## Loaded circular lens / 圆镜片夹紧
 
 ```sh

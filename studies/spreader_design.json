@@ -1,0 +1,179 @@
+{
+  "base": {
+    "kind": "component",
+    "frame": "fixture",
+    "source": "Synthetic bonded spreader with local heating",
+    "size_m": [
+      0.04,
+      0.04
+    ],
+    "shape": [
+      3,
+      3
+    ],
+    "layers": [
+      {
+        "name": "base",
+        "thickness_m": 0.004,
+        "count": 2,
+        "material": "metal"
+      },
+      {
+        "name": "cap",
+        "thickness_m": 0.002,
+        "count": 1,
+        "material": "ceramic"
+      }
+    ],
+    "materials": {
+      "metal": {
+        "E_Pa": 70000000000.0,
+        "nu": 0.3,
+        "alpha_per_K": 2.3e-05
+      },
+      "ceramic": {
+        "E_Pa": 200000000000.0,
+        "nu": 0.22,
+        "alpha_per_K": 7e-06
+      }
+    },
+    "ports": {
+      "root": {
+        "part": "base",
+        "face": "x-",
+        "fixed_axes": [
+          0,
+          1,
+          2
+        ]
+      },
+      "bath": {
+        "part": "base",
+        "face": "z-"
+      },
+      "air": {
+        "part": "cap",
+        "face": "z+"
+      },
+      "chip": {
+        "part": "cap",
+        "face": "z+",
+        "fractions": [
+          [
+            0.3333333333333333,
+            0.3333333333333333
+          ],
+          [
+            0.6666666666666666,
+            0.6666666666666666
+          ]
+        ]
+      }
+    },
+    "thermal": {
+      "reference_K": 300,
+      "fixed_K": {},
+      "observe": "chip",
+      "absorption": null,
+      "conductivity_W_mK": {
+        "metal": 150,
+        "ceramic": 25
+      },
+      "initial_K": 300,
+      "times_s": [
+        0,
+        5,
+        10,
+        20,
+        40,
+        60,
+        80,
+        100,
+        120,
+        150,
+        180,
+        210,
+        240,
+        270,
+        300
+      ],
+      "capacity_J_m3K": {
+        "metal": 2400000,
+        "ceramic": 3000000
+      },
+      "thermal_baths": {
+        "bath": {
+          "h_W_m2K": 500,
+          "bath_K": 300
+        },
+        "air": {
+          "h_W_m2K": 10,
+          "bath_K": 300
+        }
+      },
+      "additional_sources": {
+        "chip": {
+          "surface_flux": {
+            "anchor": "chip",
+            "power_W": 4,
+            "source": "synthetic"
+          }
+        }
+      }
+    },
+    "order": 1,
+    "settling": {
+      "start_s": 0,
+      "dwell_s": 30,
+      "port": "chip",
+      "limit_K": 0.2,
+      "limit_m": 2e-07,
+      "steady_thermal": {
+        "reference_K": 300,
+        "fixed_K": {},
+        "observe": "chip",
+        "absorption": null,
+        "conductivity_W_mK": {
+          "metal": 150,
+          "ceramic": 25
+        },
+        "thermal_baths": {
+          "bath": {
+            "h_W_m2K": 500,
+            "bath_K": 300
+          },
+          "air": {
+            "h_W_m2K": 10,
+            "bath_K": 300
+          }
+        },
+        "additional_sources": {
+          "chip": {
+            "surface_flux": {
+              "anchor": "chip",
+              "power_W": 4,
+              "source": "synthetic"
+            }
+          }
+        }
+      }
+    }
+  },
+  "variants": {
+    "weak": {
+      "thermal/thermal_baths/bath/h_W_m2K": 100,
+      "settling/steady_thermal/thermal_baths/bath/h_W_m2K": 100
+    },
+    "strong": {
+      "thermal/thermal_baths/bath/h_W_m2K": 1500,
+      "settling/steady_thermal/thermal_baths/bath/h_W_m2K": 1500
+    }
+  },
+  "metrics": {
+    "settled_s": "summary/settling/elapsed_s",
+    "peak_final_K": "summary/peak_final_K",
+    "target_K": "steady/anchors/chip/mean_temperature_K",
+    "stored_J": "summary/net_J/stored_J",
+    "cells": "summary/cells"
+  }
+}
