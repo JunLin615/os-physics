@@ -21,6 +21,18 @@ def _area(tri):
     return float(np.linalg.norm(np.cross(tri[1]-tri[0],tri[2]-tri[0]))/2)
 
 
+def _pieces(tri,n,t,m,axis,plane,tol,origin):
+    if origin is not None:
+        from ._partition_radial import clips
+        yield from clips(tri,t,origin)
+    elif n @ m>=1-1e-10 and np.max(abs((tri-t[0]) @ m))<=tol:
+        target = np.delete(t-tri[0],axis,axis=1)
+        inverse = np.linalg.inv(target[1:]-target[0])
+        for a,clip in _clip(plane,target):
+            weight = float(a/abs(n[axis]))
+            yield weight,weight,_shape(target,inverse,clip)
+
+
 def track(reference,rebuilt,fields,gauges,step,previous):
     """Intersect each retained fragment once with the next exposed skin."""
     if not isinstance(gauges,dict) or not gauges:
@@ -34,6 +46,15 @@ def track(reference,rebuilt,fields,gauges,step,previous):
     for name,pair in gauges.items():
         source = (_seed(reference,old,name,pair) if previous is None
                   else previous["gauges"][name]["fragments"])
+        origin = step.get("radial_origins_m",{}).get(name)
+        if origin is not None:
+            from ._partition_radial import validate
+            source = list(source)
+            validate([np.asarray(p["vertices_m"]) for p in source],
+                     [old[tuple(p["face"])][3] for p in source],origin)
+            faces = [new[tuple(sorted(t))] for t in rebuilt["faces"][name]]
+            validate([f[2] for f in faces],[f[3] for f in faces],origin)
+            radial_keys = [tuple(sorted(t)) for t in rebuilt["faces"][name]]
         fragments,ledger = [],{}
         integral = np.zeros(5)
         for index,piece in enumerate(source):
@@ -49,21 +70,16 @@ def track(reference,rebuilt,fields,gauges,step,previous):
             axis = np.argmax(abs(n))
             plane = np.delete(tri-tri[0],axis,axis=1)
             tol = 1e-10*np.max(abs(plane))
-            covered = 0.
-            for j in sorted(candidates(tri.min(axis=0)-tol,tri.max(axis=0)+tol)):
-                face = keys[j]
+            covered = mapped = 0.
+            targets = (radial_keys if origin is not None else
+                       [keys[j] for j in sorted(candidates(tri.min(axis=0)-tol,tri.max(axis=0)+tol))])
+            for face in targets:
                 cell,tag,t,m,size = new[face]
-                if tag!=label or cell in replaced or n @ m<1-1e-10:
+                if tag!=label or cell in replaced:
                     continue
-                if np.max(abs((tri-t[0]) @ m))>tol:
-                    continue
-                target = np.delete(t-tri[0],axis,axis=1)
-                inverse = np.linalg.inv(target[1:]-target[0])
-                for a,clip in _clip(plane,target):
-                    weight = float(a/abs(n[axis]))
-                    if weight<=1e-12*min(area,size):
+                for donor,weight,shape in _pieces(tri,n,t,m,axis,plane,tol,origin):
+                    if min(donor,weight)<=1e-12*min(area,size):
                         continue
-                    shape = _shape(target,inverse,clip)
                     if (body,material) not in tables:
                         f = fields[body][material]
                         values = np.column_stack((f["temperature_K"],f["displacement_m"]))
@@ -72,12 +88,15 @@ def track(reference,rebuilt,fields,gauges,step,previous):
                     integral += weight*np.r_[v,m @ v[1:]]
                     fragments.append(dict(face=list(face),parent=index,root=piece["root"],
                         vertices_m=(shape @ t).tolist(),material=material,area_m2=weight))
-                    covered += weight
+                    covered += donor
+                    mapped += weight
             if covered>area*(1+1e-8):
                 raise ValueError(f"excess gauge coverage on {name}")
             account["retained_m2"] += covered
             account["lost_m2"] += max(area-covered,0.)
-        total = sum((v["retained_m2"] for v in ledger.values()),0.)
+            if origin is not None:
+                account["mapped_m2"] = account.get("mapped_m2",0.)+mapped
+        total = sum((v.get("mapped_m2",v["retained_m2"]) for v in ledger.values()),0.)
         mean = integral/total if total else None
         reports[name] = dict(pair=pair,materials=ledger,fragments=fragments,area_m2=total,
             status="retained" if total else "lost",

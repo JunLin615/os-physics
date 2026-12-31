@@ -115,7 +115,10 @@ def _atlas(skin, axes, identities, origins):
 def carry(old, new, axes=None):
     before, after = (_skins(data,"current_m") for data in (old,new))
     original, revised = (_skins(data,"reference_m") for data in (old,new))
-    charts = {}
+    radial = {body:chart["origin_m"] for body,chart in old.get("columns",{}).items()
+              if "origin_m" in chart and body not in (axes or {})}
+    charts = {body:dict(origin_m=origin,before_m2=original[body]["area"].tolist(),
+                       after_m2=revised[body]["area"].tolist()) for body,origin in radial.items()}
     for name,axis in (axes or {}).items():
         if name not in original:
             raise ValueError("history axis requires an old patch")
@@ -172,10 +175,16 @@ def carry(old, new, axes=None):
             raise ValueError("retain partner fractions across edits")
         lanes = follower_contact._lanes(options)
         a,b = original[source]["material"],revised[source]["material"]
+        receiver_rows = None
         if split:
             from . import _contact_envelope as envelope
             donors,receivers = [[s for s in out["samples"] if s["source"]==source]
                                 for out in (previous,current)]
+        if source in radial:
+            from ._partition_radial import overlap
+            rows,receiver_rows = overlap(original[source],revised[source],radial[source],lanes,
+                start.get("panels",{}).get(source),current.get("panels",{}).get(source))
+        elif split:
             if replay:
                 rows = [{i:float(original[source]["area"][s["face"]]*s["fraction"])}
                         if a[s["face"]]==b[s["face"]] else {} for i,s in enumerate(donors)]
@@ -187,7 +196,7 @@ def carry(old, new, axes=None):
             rows = [{i+lane*3*len(a):area*fraction for i,area in row.items() if a[i//3]==b[j//3]}
                     for lane,(fraction,_) in enumerate(lanes) for j,row in enumerate(rows)]
         anchors, report = follower_remesh._mixed(source,previous,current,memory,original,revised,
-            before,after,search,state["time_s"],updated,keep,rows,True)
+            before,after,search,state["time_s"],updated,keep,rows,True,receiver_rows)
         if source in charts:
             chart = charts[source]
             chart["parent_faces"] = [{} for _ in b]

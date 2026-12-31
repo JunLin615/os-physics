@@ -128,7 +128,7 @@ def _dormant_site(anchor, original, revised, missing_ok=False):
 
 
 def _mixed(source, old, new, memory, original, revised, before, after, search, time,
-           updated, keep, rows, edit):
+           updated, keep, rows, edit, receiver_rows=None):
     a, b = [[s for s in contact["samples"] if s["source"] == source] for contact in (old,new)]
     laws, next_laws = [{k:v["friction"] for k,v in table.get(source,{}).items() if "friction" in v}
                        for table in (search,updated)]
@@ -171,12 +171,13 @@ def _mixed(source, old, new, memory, original, revised, before, after, search, t
     weights = np.zeros(len(b))
     unseeded = projected = 0.
     for j,(s,row) in enumerate(zip(b,rows,strict=True)):
+        received = receiver_rows[j] if receiver_rows is not None else row
         target = s["target"]
         if target in keep:
             # A surviving old anchor cannot seed a newly cut target surface.
             receiver = dict(target=target,face=s["target_face"],shape=s["target_shape"])
             if edit and _dormant_site(receiver,revised,original,missing_ok=True) is None:
-                row = {}
+                row = received = {}
             for i,area in row.items():
                 if a[i]["target"]==target:
                     previous = dict(target=target,face=a[i]["target_face"],shape=a[i]["target_shape"])
@@ -200,10 +201,10 @@ def _mixed(source, old, new, memory, original, revised, before, after, search, t
                     original[target]["material"][anchor["face"]] !=
                     revised[target]["material"][s["target_face"]]):
                 continue
-            if donor is None or area > row[donor]:
+            if donor is None or received[i] > received[donor]:
                 donor = i
-            elastic += area*decay[i]*(anchor["elastic_m"] @ _axes(before[target],anchor["face"]))
-            weights[j] += area
+            elastic += received[i]*decay[i]*(anchor["elastic_m"] @ _axes(before[target],anchor["face"]))
+            weights[j] += received[i]
             carried[i] += area
         if active:
             unseeded += max(0.,area_b[j]-weights[j])
@@ -256,7 +257,7 @@ def _mixed(source, old, new, memory, original, revised, before, after, search, t
         discarded_reference_m2=float(np.maximum(area_a-carried,0.)[[bool(v) for v in prior]].sum()),
         fresh_pressed_reference_m2=float(unseeded), shear_Pa=right.tolist(),
         sites=[dict(reference_m2=float(area), overlap_m2=sum(row.values()), carried_m2=float(w))
-               for area,row,w in zip(area_b,rows,weights)])
+               for area,row,w in zip(area_b,rows if receiver_rows is None else receiver_rows,weights)])
 
 
 def _wear(source, original, rows, wear, state, lanes):

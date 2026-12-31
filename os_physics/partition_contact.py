@@ -232,7 +232,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                 for body,patch in skins.items()}
         # Transient chart IDs apply to this single remap. Do not persist
         # them as material labels in the following contact state.
-        prior_skin = skin_history
+        prior_skin = dict(skin_history,columns={})
         if skin_history.get("columns") and history_axes is None and not identities:
             history_axes = {}
             prior_skin = dict(skin_history,identities={})
@@ -240,6 +240,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
             for body,chart in skin_history["columns"].items():
                 if skins.get(body)!=chart["patch"]:
                     raise ValueError("keep tracked wear patch for automatic history")
+                if "origin_m" in chart:
+                    continue
                 history_axes[body] = chart["axes"]
                 prior_skin["identities"][body] = chart["before"]
                 incoming["identities"][body] = chart["after"]
