@@ -32,3 +32,15 @@ class Return(unittest.TestCase):
         r = result["reflected"]
         self.assertAlmostEqual(np.linalg.norm(r["request"]["plane"]["ex"]), 2e5)
         self.assertNotEqual(r["phase_rad"][0][0], 8*np.pi)
+
+    def test_saved_plane(self):
+        job = examples.load("analysis/coherent_return")
+        r = photothermal_return.coherent_return(**job)
+        self.assertAlmostEqual(r["waves"]["reverse"]["signed_W"],0.)
+        self.assertAlmostEqual(r["launch_W"],.01)
+        self.assertGreater(r["truncated_W"],0)
+        self.assertEqual(r["reflected"]["unmapped_yx"],[])
+        self.assertAlmostEqual(r["receiver"]["window_W"],.01*.2**2)
+        phase = np.asarray(r["reflected"]["phase_rad"])[0]
+        expected = -.02*np.exp(1j*phase).mean()
+        self.assertAlmostEqual(complex(*r["receiver"]["amplitude_sqrt_W"]),expected)

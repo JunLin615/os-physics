@@ -5,6 +5,7 @@ from .project import loads, run
 
 
 _ANALYSES = {
+    "follower_contact": "follower_contact", "coherent_return": "coherent_return",
     "rebuild_p1": "rebuild_p1", "hot_modes": "hot_modes", "sealed_loop": "thermal_loop",
     "aperture_waves": "aperture_waves",
     "curved_contact": "curved_contact",

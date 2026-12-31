@@ -84,6 +84,7 @@ def _methods():
     from . import solid_gauges, solid_loop
     from . import sealed_tank, return_wave
     from . import rebuild_p1, hot_modes
+    from . import follower_contact, photothermal_return
     from . import angle_stability
     from .photonics import beam_face, beam_series
     from . import gmsh, import_loads, panel_partition, panel_jump
@@ -98,6 +99,7 @@ def _methods():
             "curved_contact":curved_contact.solve,
             "solid_loop":solid_loop.solve,
             "rebuild_p1":rebuild_p1.solve, "hot_modes":hot_modes.solve,
+            "follower_contact":follower_contact.solve, "coherent_return":photothermal_return.coherent_return,
             "sealed_tank":sealed_tank.solve, "return_wave":return_wave.solve,
             "thermal_loop":lens_cooling.thermal_loop,
             "wear_study":layer_contact.wear_study,

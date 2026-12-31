@@ -47,3 +47,21 @@ def receive(signal, mode, *, dx_m, dy_m, impedance_ohm):
     amplitude = np.sqrt(factor)*np.vdot(ref, e)/np.linalg.norm(ref)
     return dict(amplitude_sqrt_W=[float(amplitude.real), float(amplitude.imag)],
                 collected_W=float(abs(amplitude)**2), window_W=float(factor*np.vdot(e,e).real))
+
+
+def coherent_return(packet, transient, translation_m, mode, *, impedance_ohm=None, step=0):
+    """Resolve one saved incident plane and project its hot reflection on the return plane."""
+    from . import aperture_waves
+    waves = aperture_waves.solve(packet,impedance_ohm=impedance_ohm)
+    result = solve(waves["forward"],transient,translation_m,step=step)
+    plane = result["reflected"]["request"]["plane"]
+
+    def phasors(field):
+        a = np.asarray([field["ex"],field["ey"]],float)
+        if a.ndim != 4 or a.shape[-1] != 2:
+            raise ValueError("use [real, imaginary] pairs for both mode components")
+        return a[...,0]+1j*a[...,1]
+
+    projected = receive(phasors(plane),phasors(mode),dx_m=plane["dx_nm"]*1e-9,
+                        dy_m=plane["dy_nm"]*1e-9,impedance_ohm=waves["impedance_ohm"])
+    return dict(result,waves=waves,receiver=projected)
