@@ -273,3 +273,22 @@ class Storage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"checksum"):
             store.recover(self.path,6,revision="v1",cache=True)
         self.assertEqual(store.page(self.path)["completed"],2)
+
+    def test_chunks(self):
+        store.advance(self.path,budget=1,**self.spec)
+        field = "temperature_K"
+        store.partition(self.path,0,field,revision="v1",chunk=2)
+        expected = store.recover(self.path,0,revision="v1")["fields"][field]
+        with patch("os_physics.project.run",side_effect=AssertionError), patch.object(
+                store,"_environment",return_value={}):
+            page = store.slice_field(self.path,0,field,start=1,limit=2)
+            self.assertEqual(page["rows"],expected[1:3])
+            self.assertEqual(page["next"],3)
+            self.assertFalse(store.slice_field(self.path,0,field,start=len(expected))["rows"])
+        db = sqlite3.connect(self.path)
+        self.addCleanup(db.close)
+        with db:
+            db.execute("UPDATE field_pages SET payload='[]' WHERE start=2")
+        self.assertEqual(store.slice_field(self.path,0,field,limit=2)["rows"],expected[:2])
+        with self.assertRaisesRegex(ValueError,"checksum"):
+            store.slice_field(self.path,0,field)

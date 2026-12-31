@@ -1693,3 +1693,24 @@ Check errors do not automatically exclude observations.
 检查点，不用于拟合或自动剔除。目标减外部基准后沿单位方向投影。缺帧、
 缺目标或缺温度用空值。合成两件例标志拟合误差接近零，检查点 z 仍偏
 1 µm，整件留出 RMSE 约 1.323 µm。仅演示配准与回归，未验证真实仪器。
+
+### Page archived fields / 分块读取存档全场
+
+```sh
+python -m os_physics.frontier_store partition bracket.sqlite 3 result/fields/temperature_K --revision local-1 --chunk 32 --fields total
+python -m os_physics.frontier_store slice bracket.sqlite 3 result/fields/temperature_K --start 30 --limit 4 --fields rows,next
+```
+
+Use the installed journal example above. partition calls recover with
+caching and indexes one list relative to fields. This one-time operation
+needs full memory and additional disk space. Finish the writer before
+copying the journal. slice (Python slice_field) reads only intersecting
+chunks plus metadata and the selected summary. It verifies those chunks
+against the recorded cache digest. It neither verifies the full payload
+nor requires the original runtime. Inspect field_runtime and environment
+before comparing runs. Stop when next equals total.
+
+沿用安装版命令行批算示例。按全局索引和 fields 下的路径选列表，一次分块
+会读取或生成完整缓存，另占磁盘。写完后再复制。分页时仅核对所读块与
+元数据、摘要及缓存摘要值，不扫描原全场。允许跨环境离线读取，不保证
+异机复算一致。next 等于 total 时结束，分块单位为最外层列表项。
