@@ -243,7 +243,7 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
           *, steps=None, background_W_m2K=0., interior_level=0, volume_order=5,
           tolerance_m=1e-10, overlap_m2=None, tolerance_N=1e-8, tolerance_K=1e-7,
           relaxation=1., max_iterations=50, additional_contacts=(), baths=(),
-          common_point=False, mu=0., kt_Pa_m=0., heat_fraction_a=.5):
+          common_point=False, mu=0., kt_Pa_m=0., heat_fraction_a=.5, curved_edges=()):
     """Solve curved elastic bodies and heat jointly at each interval end."""
     nodes, cells, ids = np.asarray(nodes_m, float), np.asarray(tetrahedra), np.asarray(material_ids)
     clock = np.array(times_s, float)
@@ -289,6 +289,24 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
         ranges.append(slice(offset, offset+count))
         laws.append(np.broadcast_to(law, (count, len(law))))
         offset += count
+    # Imported P2 nodes are shared by every incident face and element.
+    # Validate contact nodes against the chart before assembling any bulk
+    # or surface terms. Contact traces already use the chart projection.
+    lookup = {e: i for i, e in enumerate(edges, len(nodes))}
+    for entry in curved_edges:
+        edge = np.asarray(entry["edge"])
+        point = np.asarray(entry["point_m"], float)
+        if (edge.shape != (2,) or edge.dtype.kind not in "iu" or point.shape != (3,)
+                or not np.isfinite(point).all() or set(entry) != {"edge", "point_m"}):
+            raise ValueError("give an edge vertex pair and finite point_m")
+        i = lookup.pop(tuple(sorted(edge)), None)
+        if i is None:
+            raise ValueError("give each existing curved edge once")
+        if projected[i]:
+            if np.linalg.norm(x[i]-point) > tolerance_m:
+                raise ValueError("curved edge conflicts with cylinder")
+        else:
+            x[i] = point
     jumps, ns, areas, offsets, left, right, first = zip(*patches)
     J = vstack(jumps)
     normals, area, mismatch = map(np.concatenate, (ns, areas, offsets))

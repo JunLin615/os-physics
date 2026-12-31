@@ -333,3 +333,22 @@ class Curved(unittest.TestCase):
             np.testing.assert_allclose(np.cross(out["nodes_m"], row["reaction_N"]).sum(axis=0),
                                        0., atol=1e-8)
             self.assertAlmostEqual(row["storage_W"], row["friction_W"])
+
+    def test_imported_edges(self):
+        from os_physics import curved_contact
+        model = self.split()
+        xyz = model["nodes_m"]
+        corner = (xyz[0]+xyz[4])/2
+        # Bow one planar edge by 0.15 m in the radial direction.
+        # Integrated area loss = 0.5 * 0.15 * integral(4t(1-t),0,1).
+        edge = dict(edge=[4, 0], point_m=corner+.075*xyz[0])
+        baseline = curved_contact.solve(**model)
+        out = curved_contact.solve(**model, curved_edges=[edge])
+        self.assertAlmostEqual(out["bath_conductance_W_K"][0], 2*.95)
+        self.assertNotAlmostEqual(sum(out["cell_volume_m3"]), sum(baseline["cell_volume_m3"]))
+        for row in out["history"]:
+            self.assertAlmostEqual(row["imbalance_W"], 0.)
+        with self.assertRaisesRegex(ValueError, "once"):
+            curved_contact.solve(**model, curved_edges=[edge, dict(edge, edge=[0, 4])])
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            curved_contact.solve(**model, curved_edges=[dict(edge, edge=[0, 2])])

@@ -267,3 +267,20 @@ slip_m 按步末摩擦力回热，A 分得 heat_fraction_a（默认一半），�
 Synthetic test_friction_cycle / 合成测试：1 m², 2 kPa, axial positions
 0.5 → 2 → −1 µm give B shear 500 → 1000 → −1000 Pa and heat 0 → 1 → 1 mJ.
 Opening then closing in place resets shear. 轴向往返后原位开闭，剪力归零。
+
+## Imported quadratic geometry / 导入二次几何
+
+Supply `curved_edges=[dict(edge=[4, 0], point_m=[x, y, z]), ...]` to
+curved_contact.solve. Give the absolute midside node in the model frame,
+once per edge in either orientation. All incident cells and baths share
+it. Omitted noncontact edges are straight. Supplied contact nodes must
+agree with the projected cylindrical midpoint within tolerance_m, and
+the projection takes precedence there. This does not generalize contact
+to arbitrary surfaces. In test_imported_edges a synthetic 0.15 m radial
+bow removes 0.05 m² from a 1 m² planar triangle, reducing bath
+conductance from 2 to 1.9 W/K as predicted by the quadratic edge integral.
+
+curved_edges 按无向顶点对逐条给出模型坐标系内的边中节点绝对位置，
+邻接单元及热浴共用，未指定的非接触边保持直线。接触边须在 tolerance_m
+内符合圆柱投影，采用投影值。接触仍限圆柱。合成平面三角形一边径向弯入
+0.15 m，面积由 1 减为 0.95 m²，热浴热导由 2 降至 1.9 W/K，符合解析积分。
