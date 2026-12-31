@@ -5,7 +5,8 @@ from . import component, import_contact, mesh, parts, solve as run
 
 
 def build(*, frame, source, size_m, shape, layers, materials, interfaces, fixtures, thermal,
-          stages, holes=None, friction_heat_to_faces=None, gravity_m_s2=None, footprints=None):
+          stages, holes=None, friction_heat_to_faces=None, gravity_m_s2=None, footprints=None,
+          _bindings=None):
     stack = component.build(frame, source, size_m, shape, layers, materials, {}, holes=holes)
     if not isinstance(source, str) or not source.strip() or len(interfaces) != len(layers)-1 or not interfaces:
         raise ValueError("give source and one law per adjacent layer pair")
@@ -84,6 +85,10 @@ def build(*, frame, source, size_m, shape, layers, materials, interfaces, fixtur
             raise ValueError("give initial_K by layer")
         heat["initial_K"] = [initial[name] for name, (a, b) in ranges.items() for _ in range(b-a)]
     steps = [import_contact._step(np.asarray(points), restraints, faces, **row) for row in stages]
+    if _bindings is not None:
+        from copy import deepcopy
+        _bindings.update(faces=[[list(key), value] for key, value in faces.items()],
+                         fixtures=deepcopy(fixtures))
     return dict(kind="surface_contact", structure=structure, patches=patches, thermal=heat,
                 steps=steps, foundations=springs, friction_heat_to_faces=friction_heat_to_faces,
                 metadata=dict(source=source, layer_nodes=ranges, material_names=list(materials)))
@@ -693,7 +698,9 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             spec.update(base.get(name, {}))
             spec["origin_m"] = (shift+spec.get("origin_m", [0., 0.])).tolist()
             footprints[name] = spec
-        case = build(**dict(job, footprints=footprints, stages=[job["stages"][i]]))
+        bindings = {} if wear_m3_J is not None else None
+        case = build(**dict(job, footprints=footprints, stages=[job["stages"][i]]),
+                     _bindings=bindings)
         if yaw_rad is not None:
             xyz = np.asarray(case["structure"]["nodes_m"])
             for name, (lo, hi) in case["metadata"]["layer_nodes"].items():
@@ -745,6 +752,7 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             _local_work(step, jump, results[-1] if results else None)
             step["summary"][0]["friction_history"] = carry
             if wear_m3_J is not None:
+                step["wear_bindings"] = dict(bindings, footprints=footprints)
                 step["material_wear_m3"] = {
                     side:(np.asarray(work)*wear_m3_J[side]).tolist()
                     for side,work in step["material_work_J"].items()}
@@ -839,8 +847,11 @@ def _solve(case):
     summary = []
     for row in result["history"]:
         t = np.asarray(row["temperature_K"])
-        layers = {key: dict(min_K=float(t[a:b].min()), peak_K=float(t[a:b].max()))
-                  for key, (a, b) in case["metadata"]["layer_nodes"].items()}
+        meta = case["metadata"]
+        ids = meta.get("layer_node_ids") or {
+            k:slice(a,b) for k,(a,b) in meta["layer_nodes"].items()}
+        layers = {key: dict(min_K=float(t[i].min()), peak_K=float(t[i].max()))
+                  for key, i in ids.items()}
         heat = np.bincount(index, minlength=count, weights=row["heat_out_W"])
         conductance = np.bincount(index, minlength=count, weights=row["conductance_W_K"])
         summary.append(dict(layers=layers, heat_down_W=heat.tolist(),
@@ -969,3 +980,10 @@ def worn_case(stage, duration_s, *, refine=False, coverage_rtol=1e-8):
         meta["layer_node_ids"] = {k:list(range(a,b))+extra[k]
                                   for k,(a,b) in meta.pop("layer_nodes").items()}
     return case
+
+
+def worn_path(stage, *, times_s, stages, travel_m=None, reentry_rate_per_s=None,
+              coverage_rtol=1e-8):
+    """Recede once, refine both seat surfaces and resume with new loads and xy shifts."""
+    from ._wear_path import resume
+    return resume(stage, times_s, stages, travel_m, reentry_rate_per_s, coverage_rtol)
