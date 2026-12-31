@@ -1,4 +1,4 @@
-"""Diagnostics for embedded cooling sheets and optional convex void removal."""
+"""Diagnostics for embedded cooling sheets and optional void removal."""
 from collections import Counter
 import numpy as np
 from ._halfplane import clip
@@ -29,16 +29,21 @@ def _area(a,b,tolerance):
 def audit(solids,jackets,triangulate,tolerance,subtract=False):
     if type(tolerance) not in (float,int) or not 0 <= tolerance < np.inf:
         raise ValueError("give a finite nonnegative audit_m plane tolerance")
+    shell = subtract == "shell"
     results = {}
     for name,body in solids.items():
         faces = [(j,np.asarray(entry["vertices_m"],float)) for j,entry in enumerate(jackets)
                  if entry.get("body")==name]
         if not faces:
             continue
+        if any(a.shape != (3,3) or not np.isfinite(a).all() for _,a in faces):
+            raise ValueError("give three finite xyz vertices per heat triangle")
         edges = Counter()
         overlaps = []
         volume = np.zeros(body.shape)
         if subtract:
+            if body.groups:
+                raise ValueError("no embedded sheets on bodies with fluid cells")
             vertices = np.concatenate([t for _,t in faces])
             if (np.any(vertices<=body.origin) or
                     np.any(vertices>=body.origin+body.shape*body.spacing)):
@@ -46,7 +51,8 @@ def audit(solids,jackets,triangulate,tolerance,subtract=False):
             flux = np.zeros((3,len(body.initial)))
         dx = body.spacing[0]
         for pos,(j,a) in enumerate(faces):
-            for k,b in faces[:pos]:
+            # Shell mode tests all intersections in exact arithmetic below.
+            for k,b in ([] if shell else faces[:pos]):
                 area = _area(a,b,tolerance)
                 if area:
                     overlaps.append(dict(indices=[k,j],area_m2=area))
@@ -56,17 +62,19 @@ def audit(solids,jackets,triangulate,tolerance,subtract=False):
             # Divergence theorem with x-flux equal to clipped distance
             # across each voxel, zero outside the corresponding yz column.
             n = np.cross(a[1]-a[0],a[2]-a[0])
+            if not 0 < np.linalg.norm(n) < np.inf:
+                raise ValueError("give a nondegenerate heat triangle")
             nx = n[0]/np.linalg.norm(n)
-            cells,areas,centers = triangulate(body,a,centroids=True)
+            cells,areas,centers = triangulate(body,a,centroids=True,outward=shell)
             if subtract:
                 normal = n/np.linalg.norm(n)
-                if np.max((vertices-a[0])@normal)>tolerance:
+                if not shell and np.max((vertices-a[0])@normal)>tolerance:
                     raise ValueError("require a convex outward jacket shell")
                 for axis in range(3):
                     plane = a[0,axis]
                     if np.all(a[:,axis]==plane):
                         planes = body.origin[axis]+np.arange(1,body.shape[axis])*body.spacing[axis]
-                        if np.any(planes==plane):
+                        if not shell and np.any(planes==plane):
                             raise ValueError("move coplanar jacket off the interior grid face")
                     np.add.at(flux[axis],cells,areas*normal[axis])
             for cell,area,x in zip(cells,areas,centers):
@@ -82,11 +90,47 @@ def audit(solids,jackets,triangulate,tolerance,subtract=False):
         if subtract:
             if not closed or volume.sum()<=0:
                 raise ValueError("require closed outward jackets without overlaps")
-            _subtract(body,volume,flux,results[name])
+            if shell:
+                _simple_shell(np.array([a for _,a in faces]))
+            _subtract(body,volume,flux,results[name],shell)
     return results
 
 
-def _subtract(body,volume,flux,report):
+def _simple_shell(faces):
+    """Require one connected oriented manifold, with one fan per vertex."""
+    from ._embedding import _candidates, _edge_hits
+    from fractions import Fraction
+
+    fans = {}
+    for tri in faces:
+        for i, point in enumerate(tri):
+            fans.setdefault(tuple(point), {})[tuple(tri[i-2])] = tuple(tri[i-1])
+    pending = [next(iter(fans))]
+    visited = set()
+    while pending:
+        vertex = pending.pop()
+        if vertex in visited:
+            continue
+        visited.add(vertex)
+        ring = fans[vertex].copy()
+        v = next(iter(ring))
+        while v in ring:
+            pending.append(v)
+            v = ring.pop(v)
+        if ring:
+            raise ValueError("pinched shell vertex")
+    if len(visited) != len(fans):
+        raise ValueError("require a single connected shell")
+    exact = np.vectorize(Fraction, otypes=[object])(faces)
+    for i,j in _candidates(faces):
+        for a,b in ((exact[i],exact[j]),(exact[j],exact[i])):
+            shared = [any(np.array_equal(p,q) for q in b) for p in a]
+            for weights,_ in _edge_hits(a,b):
+                if any(w and not common for w,common in zip(weights,shared)):
+                    raise ValueError("self-intersection in jacket shell")
+
+
+def _subtract(body,volume,flux,report,shell):
     # On each column the sum of signed shell projections through cell i
     # cancels the opening at the high face of i by the divergence theorem.
     full = report["full_cell_m3"]
@@ -97,16 +141,43 @@ def _subtract(body,volume,flux,report):
         end = flux[axis].reshape(body.shape,order="F").cumsum(axis=axis)
         select = axes==axis
         body.fraction[select] += end.ravel(order="F")[body.i[select]]*body.spacing[axis]/full
+    if shell:
+        report["zero_fraction_threshold"] = 1e-12
+        report["face_fraction_before_rounding"] = body.fraction.tolist()
     for values in (kept,body.fraction):
-        if np.any(values<=1e-12) or np.any(values>1+1e-12):
+        if shell:
+            if np.any(values < -1e-12):
+                raise ValueError("negative remaining shell fraction")
+            values[values <= 1e-12] = 0.
+        if (not shell and np.any(values<=1e-12)) or np.any(values>1+1e-12):
             raise ValueError("unresolved cut or fully removed cell or face")
         np.minimum(values,1.,out=values)
     body.capacity *= kept
     body.power *= kept
     for group in body.storage:
         group["mass_kg"] = (group["mass_kg"]*kept[np.array(group["nodes"])-body.start]).tolist()
+    if shell:
+        body.active = kept > 0
+        body.internal = body.fraction > 0
+        if np.any(body.internal & ~(body.active[body.i] & body.active[body.j])):
+            raise ValueError("conducting face on an empty cell")
+        nodes = np.cumsum(body.active)-1+body.start
+        storage = []
+        for item in body.storage:
+            ids = np.array(item["nodes"])-body.start
+            mask = body.active[ids]
+            if mask.any():
+                storage.append(dict(item,nodes=nodes[ids[mask]].tolist(),
+                                    mass_kg=np.array(item["mass_kg"])[mask].tolist()))
+        body.storage = storage
+        indices = np.cumsum(body.internal)-1
+        report["empty_cells"] = np.flatnonzero(~body.active).tolist()
     for contact in body.geometry.get("contacts",()):
         f = body.fraction[contact["link_index"]]
+        if shell:
+            if not f:
+                raise ValueError("solid contact entirely removed by shell")
+            contact["link_index"] = int(indices[contact["link_index"]])
         contact["area_m2"] *= f
         contact["resistance_K_W"] /= f
         contact["half_cell_K_W"] = [r/f for r in contact["half_cell_K_W"]]

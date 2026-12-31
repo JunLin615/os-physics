@@ -96,7 +96,7 @@ class _Body:
 
     def update(self, state):
         temp = state[self.cells]
-        if self.groups:
+        if not self.active.all():
             # Keep full grid indexing internally for table-law edge blocks.
             temp = self.initial.copy()
             temp[self.active] = state[self.cells]
@@ -127,7 +127,7 @@ class _Body:
         return self.spacing[axis]/(2*self.k[axis, i])
 
 
-def _triangle(body, vertices_m, *, centroids=False):
+def _triangle(body, vertices_m, *, centroids=False, outward=False):
     """Clip in barycentric coordinates. Twice parameter area is the power fraction."""
     from ._halfplane import clip
 
@@ -146,6 +146,8 @@ def _triangle(body, vertices_m, *, centroids=False):
             raise ValueError("heat triangle must be covered by its body")
         # Assign a sheet exactly on an interior grid plane to the positive side.
         first, last = planes[1:-1].searchsorted([xyz.min(), xyz.max()], side="right")
+        if outward and np.ptp(xyz) == 0 and np.cross(*edges)[axis] < 0:
+            first = last = planes[1:-1].searchsorted(xyz[0], side="left")
         d, e = edges[:, axis]
         pieces = []
         for index, polygon in parts:
@@ -241,6 +243,28 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
                 raise ValueError("solid interiors must be disjoint")
         solids[name] = body
         offset = body.cells.stop
+    shell = subtract_jackets == "shell"
+    if (not shell and type(subtract_jackets) is not bool) or (subtract_jackets and audit_m is None):
+        raise ValueError("subtract_jackets requires an audit_m tolerance")
+    if audit_m is not None:
+        from .jacket_audit import audit
+        report = audit(solids,jackets,_triangle,audit_m,subtract_jackets)
+        if subtract_jackets and (not report or any(h.get("body") in report for h in heaters)):
+            raise ValueError("give triangular jackets without embedded heaters on cut bodies")
+    if shell:
+        # Pack surviving degrees of freedom before numbering any fluid paths.
+        offset = 0
+        for name, body in solids.items():
+            shift = offset-body.start
+            for storage in body.storage:
+                storage["nodes"] = [i+shift for i in storage["nodes"]]
+            body.start = offset
+            body.nodes = np.cumsum(body.active)-1+offset
+            offset += int(body.active.sum())
+            body.cells = slice(body.start, offset)
+            if name in report:
+                body.nodes[~body.active] = -1
+                body.geometry["cell_nodes"] = [int(i) if i >= 0 else None for i in body.nodes]
     m = len(network["initial_K"])
 
     def fluid(i):
@@ -303,7 +327,9 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
             a = solids[body]
             if a.groups:
                 raise ValueError("no embedded sheets on bodies with fluid cells")
-            cells, areas = _triangle(a, vertices_m)
+            cells, areas = _triangle(a, vertices_m, outward=shell)
+            if np.any(~a.active[cells]):
+                raise ValueError("unresolved shell area on an empty cell")
             # Effective cell-to-fluid h already includes any conduction to the sheet.
             for i, area in zip(cells, areas):
                 add(a, None, i, fluid(node), area, 1/h_W_m2K)
@@ -350,14 +376,6 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
                 mapping.append(dict(info, patch_range=[start, len(patches)],
                                     area_m2=sum(p[3] for p in pieces)))
 
-    if type(subtract_jackets) is not bool or (subtract_jackets and audit_m is None):
-        raise ValueError("subtract_jackets requires an audit_m tolerance")
-    if audit_m is not None:
-        from .jacket_audit import audit
-        report = audit(solids,jackets,_triangle,audit_m,subtract_jackets)
-        if subtract_jackets and (not report or any(h.get("body") in report for h in heaters)):
-            raise ValueError("give triangular jackets without embedded heaters on cut bodies")
-
     def vector(key, tail):
         return np.concatenate([*(getattr(b, key)[b.active] for b in solids.values()), tail]).tolist()
 
@@ -396,7 +414,7 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
 
     out = lens_cooling._loop(case, circuit, offset, frame=frame, advance=advance,
                              journal=journal, budget=budget, timer=timer)
-    out.update(bodies={k: dict(b.geometry, offset=b.start, temperature_K=[out["temperature_K"][i] for i in b.nodes])
+    out.update(bodies={k: dict(b.geometry, offset=b.start, temperature_K=[out["temperature_K"][i] if i >= 0 else None for i in b.nodes])
                        for k, b in solids.items()}, auxiliary_offset=offset, heaters=sources,
                surfaces=mapping, patch_nodes=[[int(p[0].nodes[p[2]]), p[3] if p[6] is None else int(p[6].nodes[p[3]])]
                                              for p in patches], patch_area_m2=[p[4] for p in patches])

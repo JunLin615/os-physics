@@ -270,3 +270,48 @@ fluid_links 的 link_index 指向 thermal.link_W，正向从首格到次格，
 300.02105、298.77884 K。输入 90 J，储热 89.33572 J，外输 0.66428 J。
 独立稠密矩阵逐步核对含换向。需另查阶梯几何误差及膜系数。原三角闭壳
 仍限凸形和部分切格。
+
+### Nonconvex triangular channels / 非凸三角流道
+
+Set `subtract_jackets="shell"` with `audit_m` and the same triangular
+jackets as in cut.json. Use one strictly interior, outward, connected
+closed manifold per body. Share vertices exactly. The shell mode checks
+edge pairing, vertex fans and intersections using exact rational predicates
+on the represented coordinates for triangle intersections. It uses no
+welding or plane tolerance. The old convex and diagnostic modes keep their
+floating plane tests (#2681). Do not combine with fluid_cells or internal
+sheet heaters on the same body. Avoid contacts lost entirely to the cut.
+
+A facet on a grid plane puts heat on its outward solid side and blocks
+that portion of the shared conducting face. Inspect jacket_audit for
+signed_cell_m3, face_fraction_before_rounding in grid link order and
+empty_cells. Remaining fractions up to 1e-12 snap to zero. Compare
+removed_m3 to signed_volume_m3. Volume and face clipping still use
+floating point. Empty solid cells report null in cell_nodes and
+temperature_K. Use cell_nodes for packed indices. Set fluid capacity
+and effective film coefficients independently. Each surviving cell
+has a single temperature even across disconnected solid fragments.
+
+With an installed package, from the checkout run
+
+```sh
+PYTHONPATH=tests python -c 'import json,test_shell_channel as s; print(json.dumps(s.bend()))' > shellbend.json
+os-physics --analysis solid_loop shellbend.json --fields jacket_audit/base/empty_cells,totals
+```
+
+The synthetic L prism removes 4 mL and exposes 18 cm². Cells 31, 32
+and 36 vanish. Over two seconds 142 J supplies 141.01244 J of storage
+and 0.98756 J net export. The test also shears the prism while preserving
+its volume and checks the changed wall area independently.
+
+沿用 cut.json 的夹套三角输入，指定 `subtract_jackets="shell"` 和 audit_m。
+每体一个严格内部、外向、连通、共顶点的闭壳。查边配对、顶点扇与相交，
+三角相交按输入数值精确有理计算，无焊接或面容差。旧凸壳和仅审计模式
+仍用浮点面判定，见 #2681。同体不可加 fluid_cells 或内置片热源，
+不可完全切掉固体接触。共面片向外侧实体传热，并扣去共享导热面积。
+按原格检查 signed_cell_m3、原导热边序的 face_fraction_before_rounding
+与 empty_cells。剩余比例不超过 1e-12 归零，比较 removed_m3 与
+signed_volume_m3，切格积分仍为浮点。空格温度与 cell_nodes 为空，
+用 cell_nodes 取压紧后编号。液体热容和有效膜系数另给，分裂格仍均温。
+上例合成 L 形棱柱挖去 4 mL，壁面积 18 cm²，删除 31、32、36 格。
+两秒输入 142 J，储热 141.01244 J，净输出 0.98756 J。另核剪切变形后体积和壁面积。
