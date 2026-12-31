@@ -85,10 +85,12 @@ def tangent(p, s, x, T, T0, reference, sparse=False):
     ties.expand(T0, reference)
     u0 = np.asarray(p["displacement_m"])
     extension = ties.B @ u0.ravel() + ties.shortening
-    if np.any(extension == 0):
+    active = p.get("_active_axial", False)
+    if not active and np.any(extension == 0):
         raise ValueError("cannot linearize zero extension tie")
-    taut = extension > 0
-    k = ties.k * taut
+    # Active ties retain thermal and inertial operators only. Axial
+    # supplies their full mechanical law and the preload subtraction.
+    k = np.zeros_like(ties.k) if active else ties.k*(extension > 0)
     H += ties.conduction(len(x))
     ties.set_shortening([0.0] * len(k))
     ties.expand(T - T0, 0.0)
@@ -103,7 +105,8 @@ def tangent(p, s, x, T, T0, reference, sparse=False):
         opening = np.flatnonzero((gap + dg) * gap <= 0).tolist()
         sliding = np.flatnonzero(friction & (np.linalg.norm(traction, axis=1) >= mu * trial)).tolist()
         change = ties.B @ u + ties.shortening
-        switching = np.flatnonzero(extension * (extension + change) <= 0).tolist()
+        switching = ([] if active else
+                     np.flatnonzero(extension * (extension + change) <= 0).tolist())
         energy = 0.5 * u @ stiffness @ u + 0.5 * k @ change**2
         return energy, dict(
             contact_switch=opening,

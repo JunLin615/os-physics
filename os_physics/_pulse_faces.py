@@ -18,6 +18,7 @@ class Faces:
         count = len(area)
         if not count:
             raise ValueError("no paired samples")
+        self.axial = self.search = None
         self.index, self.area, self.normal, self.params, self.G, self.pos = (
             idx, area, normal, params, G, pos)
         self.jump = kron(G, eye(3), format="csr")
@@ -58,16 +59,27 @@ class Faces:
         normal = .5*self.k @ (np.maximum(self.depth(u), 0.)**2 - np.minimum(self.gap, 0.)**2)
         shear = .5*(self.area/self.params[1]) @ ((q*q-self.q0*self.q0).sum(axis=1))
         bias = self.area @ ((self.move(u)*self.q0).sum(axis=1)-self.p0*change)
-        return float(normal+shear+bias)
+        if self.search:
+            bias = self.search.preload @ u
+            normal = .5*self.k @ np.maximum(self.depth(u), 0.)**2-self.search.reference
+        return float(normal+shear+bias+(self.axial.energy(u) if self.axial else 0.))
 
     def report(self, u, q):
         gap = -self.depth(u)
         p = self.params[0]*np.maximum(-gap, 0.)
         h = surface_contact._conductance(self.area, self.params, p, gap)
-        return dict(gap_m=gap.tolist(), pressure_Pa=p.tolist(), force_N=(p*self.area).tolist(),
+        extra = {}
+        if self.axial:
+            extra["axial"] = self.axial.report(u)
+        if self.search:
+            extra.update(target=self.search.target, source_m=self.search.positions.tolist())
+        return dict(**extra, gap_m=gap.tolist(), pressure_Pa=p.tolist(), force_N=(p*self.area).tolist(),
                     conductance_W_K=h.tolist(), shear_Pa=q.tolist(), energy_J=self.energy(u, q))
 
     def reaction(self, p, q):
+        if self.search:
+            traction = p[:, None]*self.normal + q
+            return self.jump.T @ (self.area[:, None]*traction).ravel()-self.search.preload
         traction = (p-self.p0)[:, None]*self.normal + q-self.q0
         return self.jump.T @ (self.area[:, None]*traction).ravel()
 
@@ -82,6 +94,8 @@ class Faces:
         nn = self.normal[:, :, None]*self.normal[:, None, :]
         kn, kt, mu = self.params[:3]
         jac = kn[:, None, None]*nn + (kt*(mu > 0))[:, None, None]*(np.eye(3)-nn)
+        if self.axial:
+            K = self.axial.tangent(K, u)
         return self.add_blocks(K, jac*(self.depth(u)>0)[:, None, None])
 
     def envelope(self, u, q, response, T, reference):
@@ -102,10 +116,16 @@ class Faces:
         extension = self.ties.B @ (self.offset + u) + self.ties.shortening
         reserve = abs(extension) - abs(self.ties.B @ a.ravel())
         ties = np.flatnonzero(reserve <= 0).tolist()
-        return dict(tie_margin_m=reserve.tolist(), tie_switch=ties, gap_margin_m=gap_margin.tolist(), contact_switch=switch,
+        extra = {}
+        if self.axial:
+            supports = self.axial.supports
+            margin_support = abs(supports.depth(u))-abs(supports.B @ a.ravel())
+            extra.update(support_margin_m=margin_support.tolist(),
+                         support_switch=np.flatnonzero(margin_support <= 0).tolist())
+        return dict(**extra, tie_margin_m=reserve.tolist(), tie_switch=ties, gap_margin_m=gap_margin.tolist(), contact_switch=switch,
                     friction_samples=np.flatnonzero(friction).tolist(),
                     friction_margin_Pa=margin[friction].tolist(), friction_limit=slide,
-                    within=not (switch or slide or ties))
+                    within=not (switch or slide or ties or extra.get("support_switch")))
 
     def equilibrium(self, K, target, free, u):
         """One quasi-static increment from accepted anchors, with frozen heat."""
@@ -114,6 +134,8 @@ class Faces:
         for iteration in range(41):
             p, q, jac, state, _, _ = self.trial(displacement, u, self.q)
             contact = self.reaction(p, q)
+            if self.axial:
+                contact += self.axial.reaction(displacement)
             internal = K @ displacement
             residual = target + contact - internal
             error = np.linalg.norm(residual[free])
@@ -127,7 +149,8 @@ class Faces:
             mask = (self.params[2] == 0) & (p > 0)
             n = self.normal[mask]
             jac[mask] = self.params[0, mask, None, None]*n[:, :, None]*n[:, None, :]
-            tangent = self.add_blocks(K, jac)[grid]
+            base = self.axial.tangent(K, displacement) if self.axial else K
+            tangent = self.add_blocks(base, jac)[grid]
             solve = spsolve if issparse(K) else np.linalg.solve
             step = solve(tangent, residual[free])
             for halve in range(16):
@@ -135,6 +158,8 @@ class Faces:
                 candidate[free] += step / (2**halve)
                 pressure, shear = self.trial(candidate, u, self.q)[:2]
                 imbalance = target + self.reaction(pressure, shear) - K @ candidate
+                if self.axial:
+                    imbalance += self.axial.reaction(candidate)
                 if np.linalg.norm(imbalance[free]) < error:
                     displacement = candidate
                     break
@@ -157,13 +182,19 @@ class Faces:
             closed = np.where(hit, np.where(start>0, f, 1-f), (gap<0).astype(float))
             mean = .5*closed*(kn*np.maximum(start, 0.)+p)
             force = dt/2*self.reaction(mean, q)
+            if self.axial:
+                reaction, derivative, active, loads = self.axial.interval(u, end)
+                force += dt/2*reaction
             residual = rhs - A @ mid + force
             scale = np.linalg.norm(rhs[free]) + np.linalg.norm(force[free])
             if np.linalg.norm(residual[free]) <= 1e-10*scale:
                 break
             slope = .5*np.where(hit, np.where(start>0, f*f, 1-f*f), closed)
             jac += (kn*(slope-(gap<0)))[:, None, None]*nn
-            tangent = self.add_blocks(A, (dt**2/2)*jac)[grid]
+            base = A
+            if self.axial:
+                base = self.axial.supports.add(A, self.axial.B, (dt**2/2)*derivative)
+            tangent = self.add_blocks(base, (dt**2/2)*jac)[grid]
             solve = spsolve if issparse(A) else np.linalg.solve
             mid[free] += solve(tangent, residual[free])
         else:
@@ -188,4 +219,6 @@ class Faces:
             normal_work_J=(-self.area*mean*(self.B @ (dt*mid))).tolist(),
             shear_work_J=(self.area*(travel*q).sum(axis=1)).tolist(),
             slip_J=slip.tolist(), shear_discretization_J=numerical.tolist())
+        if self.axial:
+            details.update(active_fraction=active.tolist(), axial_impulse_N_s=(dt*loads).tolist())
         return mid, h, heat, numerical.sum(), details

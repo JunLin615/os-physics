@@ -437,3 +437,66 @@ center flags possible slip at samples 1, 6, 7, 8 and 9.
 剪力模和交变剪力上界（复向量模）。余量非正提示可能切换，此时线性结果
 仅供条件对照。未计换伴、瞬态漂移和非线性周期滑动。合成首频从
 5503.60 降至 4844.67 Hz，静平衡后第 1、6、7、8、9 点提示滑移风险。
+
+### Re-search and change axial branches / 重搜受载面并切换拉杆松紧
+
+```python
+import json
+from os_physics import examples, import_contact, solid_pulse
+case = examples.load("analysis/mount_heating")
+job = solid_pulse.from_mount(import_contact.solve(**case), 1)
+load = dict(dt_s=1e-5, loads_N=[[-5.,5.,0.]]*8+[[0.]*3]*8)
+job.update(stops=dict(preload_faces=True, search=True, supports=[]),
+           sparse_modes=3, equilibrium=True, segments=[load,load])
+with open("active.json", "x") as f:
+    json.dump(job, f)
+step = solid_pulse.solve(**job)["steps"][0]
+tail = solid_pulse.solve(**job, restart=step["equilibrium"]["restart"])
+print(step["remap_J"], tail["steps"][0]["frequency_Hz"])
+```
+
+```sh
+os-physics --analysis solid_pulse active.json --fields steps/0/remap_J,steps/0/equilibrium/frequency_Hz,steps/0/stops/target
+```
+
+The object form activates tension-only axial ties at their bearing averages,
+including expansion and the balanced preload subtraction. Optional supports
+use the nodal stop format in relative increment coordinates. Their heat links
+use the closed fraction. See stops.axial for tie extension and tension and
+the support report. active_fraction and axial_impulse_N_s list ties then
+supports, and changed numbers these after face samples. The same positive
+branches supply both spectra and harmonic tangents, conditional on fixed
+pairing and sticking. Zero extension means slack. The harmonic margins
+omit lateral loss of coverage. No shaft guides or separate tie core nodes.
+
+Optional search (default false) projects original first-side samples along
+reference normals onto the closest displaced opposing triangles in each patch.
+Freeze that map through each mechanical and heat step, then rebuild it for
+end reactions and the next step. interval_target, interval_state, impulse,
+work and heat describe the advance. target (null outside), source_m, state
+and pressure describe the endpoint after shear projection. No new samples
+outside the original integration domain. Axial thermal changes and signed
+changes from re-pairing are itemized as axial_parameter_J and remap_J within
+parameter_work_J. In #2683 one vertex leaving costs 0.102 J. Refine time
+and spatial sampling, retaining #2660, #2655 and #2630. No remap heat.
+Static rebalancing also iterates the trace. Its optional restart replaces
+relative velocity by zero, keeps the base path, clock and temperature and
+reports the mechanical energy jump reset_J separately. This is an imposed
+reset, with no simulated settling time or dissipation.
+
+对象写法启用轴向拉杆，按承压面平均位移、热胀及预载扣除量计算单向
+拉力。可选 supports 沿用相对增量坐标的节点限位格式，按闭合时长导热。
+stops.axial 列伸长、张力及支承。active_fraction 与 axial_impulse_N_s 先列
+拉杆再列支承，changed 在原面样点之后按此顺序编号。模态及谐响应共用
+正值分支，零伸长算松弛，假设粘着和配对冻结，谐响应裕量未检查横向
+越界。不含径向导向与独立杆芯温度。
+
+可选 search 默认关闭。沿参考法向将原第一侧材料点投影到本区当前最近
+对面三角形，步内力热冻结映射，步末重搜求反力并供下步使用。区间
+interval_target、interval_state、冲量、功和热与末端 target（越界为空）、
+source_m、剪力回投后的状态及压力分列。原积分域外不新增样点。
+parameter_work_J 包含热胀变支 axial_parameter_J 和换配对 remap_J，
+后者不回热。#2683 单顶点离场即损失 0.102 J，需检查时空采样并保留
+#2660、#2655、#2630。静态重衡也迭代配对，可选用其 restart 续算，保留
+基座、时钟与温度，相对速度置零，以 reset_J 单列机械能跳变。此人为重置
+未模拟实际稳定耗时与耗散。

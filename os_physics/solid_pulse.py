@@ -374,11 +374,23 @@ def solve(
     )
     if sparse:
         key = _digest([key, sparse_modes])
-    faces = stops == "preload_faces"
+    active = isinstance(stops, dict)
+    faces = active or stops == "preload_faces"
+    if active:
+        from ._pulse_active import Axial, Search
+        if (set(stops)-{"preload_faces", "supports", "search"}
+                or stops.get("preload_faces") is not True or type(stops.get("search", False)) is not bool):
+            raise ValueError("select preload_faces with optional supports and search")
     if faces:
         contact = _pulse_faces.Faces(preload, structure, x)
+        if active:
+            if any(set(tie) & {"radial", "core_initial_K"} for tie in preload["ties"]):
+                raise ValueError("use axial ties without radial guides or core nodes")
+            supports = _Stops(stops.get("supports", []), n)
+            if stops.get("search"):
+                contact.search = Search(contact, preload["patches"], x)
         # Keep ties, foundation and bonds. Exclude the entire frozen interface.
-        preload = dict(preload, patches=[], effective_gap_m=[], pressure_Pa=[],
+        preload = dict(preload, _active_axial=active, patches=[], effective_gap_m=[], pressure_Pa=[],
                        state=[], shear_Pa=np.empty((0, 3)), conductance_W_K=[])
     else:
         contact = _Stops(stops, n) if stops else None
@@ -404,6 +416,11 @@ def solve(
         for k in ("relative_m", "velocity_m_s", "shift_m", "speed_m_s")
     ]
     if faces:
+        if active:
+            contact.axial = Axial(contact, supports, T0, reference)
+            contact.axial.update(T, reference)
+            if contact.search:
+                contact.search.map(contact, u)
         contact.q = (_array(state["shear_Pa"], contact.q0.shape, "shear_Pa")
                      if restart is not None else contact.trial(u, np.zeros_like(u), contact.q0)[1])
     model = _model(structure, links, x, T, reference, preload, T0, sparse)
@@ -438,6 +455,9 @@ def solve(
         if faces and np.any(delta[:, 0]):
             contact.q = contact.trial(u+delta[:, 0], u, contact.q)[1]
         u, v = u + delta[:, 0], v + delta[:, 1]
+        if active and contact.search and np.any(delta[:, 0]):
+            contact.search.map(contact, u)
+            contact.q = contact.trial(u, u, contact.q)[1]
         projected = fields(u, v)
         tangent = K
         if faces:
@@ -459,6 +479,11 @@ def solve(
             result["entry_stops"] = contact.report(u, contact.q)
             mid, h, friction, numerical, detail = contact.advance(system, demand, free, u, dt)
             H = _Stops.add(H, contact.G, h)
+            if active:
+                axial = contact.axial
+                initial_active = axial.depth(u)>0
+                support_h = supports.h*np.asarray(detail["active_fraction"][len(axial.ties.k):])
+                H = supports.add(H, supports.G, support_h)
             result.update(slip_J=float(friction.sum()), shear_discretization_J=float(numerical))
         elif contact:
             mid, closed = contact.balance(system, demand, free, start, dt)
@@ -492,6 +517,27 @@ def solve(
         rhs = force + end_R - end_C @ v - end_K @ u
         parameter = sampled["energy_J"] - fields(u, v)["energy_J"]
         if faces:
+            if active:
+                cold = contact.energy(u)
+                axial.update(T, reference)
+                warm = contact.energy(u)
+                result["axial_parameter_J"] = warm-cold
+                parameter += warm-cold
+                rhs += axial.reaction(u)
+                detail["support_transferred_J"] = (dt*support_h*(supports.G @ T)).tolist()
+                changed = np.flatnonzero(initial_active != (axial.depth(u)>0))
+                detail["changed"].extend((len(contact.area)+changed).tolist())
+                if contact.search:
+                    detail["interval_target"] = contact.search.target
+                    contact.search.map(contact, u)
+                    _, contact.q, _, remapped_state, _, _ = contact.trial(u, u, contact.q)
+                    detail["interval_state"] = detail["state"]
+                    detail["state"] = remapped_state.tolist()
+                    result["remap_J"] = contact.energy(u)-warm
+                    parameter += result["remap_J"]
+                    switch_face = np.flatnonzero((np.array(result["entry_stops"]["pressure_Pa"])>0)
+                                                  != (contact.depth(u)>0))
+                    detail["changed"] = sorted(set(detail["changed"]).union(switch_face.tolist()))
             final = contact.report(u, contact.q)
             sampled["energy_J"] += final["energy_J"]
             rhs += contact.reaction(np.asarray(final["pressure_Pa"]), contact.q)
@@ -508,6 +554,15 @@ def solve(
             static = np.zeros_like(u)
             if faces:
                 static, face_report = contact.equilibrium(end_K, force+end_R, free, u)
+                if contact.search:
+                    for _ in range(30):
+                        previous_map = contact.G
+                        contact.search.map(contact, static)
+                        static, face_report = contact.equilibrium(end_K, force+end_R, free, u)
+                        if np.max(abs(previous_map-contact.G)) <= 1e-11:
+                            break
+                    else:
+                        raise ValueError("static face search unresolved, refine load increment")
             elif contact:
                 static, _ = contact.balance(end_K, force+end_R, free)
             else:
@@ -524,6 +579,15 @@ def solve(
                     q = np.asarray(face_report["shear_Pa"])
                     check["harmonic"]["faces"] = contact.envelope(
                         static, q, check["harmonic"], T, reference)
+                if active:
+                    settled = dict(time_s=time, temperature_K=T.tolist(),
+                                   relative_m=check["relative_m"], velocity_m_s=np.zeros_like(x).tolist(),
+                                   shift_m=shift.reshape(x.shape).tolist(), speed_m_s=speed.reshape(x.shape).tolist(),
+                                   shear_Pa=face_report["shear_Pa"], invalid_since_s=invalid_s)
+                    check["restart"] = dict(state=settled, sha256=_digest([key, settled]))
+                    check["reset_J"] = check["energy_J"]-sampled["energy_J"]
+                    if contact.search:
+                        contact.search.map(contact, u)
             result["equilibrium"] = check
         acceleration = np.zeros_like(u)
         acceleration[free] = _linear(M[grid], rhs[free])
