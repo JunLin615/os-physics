@@ -30,8 +30,10 @@ def _mesh(folder, nodes, cells):
 
 
 def transfer(source, target, directory, *, field, location, provenance, revision,
-             nodes="x", cells="t", block_rows=4096, coverage_rtol=1e-8):
-    """Map P0 or P1 values onto stored P0 cells with a two-level spatial index."""
+             nodes="x", cells="t", block_rows=4096, coverage_rtol=1e-8, nodal_steps=None):
+    """Map P0 or P1 values onto stored cells and optionally P1 nodes with a two-level spatial index."""
+    if nodal_steps is not None and (type(nodal_steps) is not int or nodal_steps < 0):
+        raise ValueError("give nonnegative integer nodal_steps")
     a, b = store.catalog(source), store.catalog(target)
     if a["frame"] != b["frame"]:
         raise ValueError("use a common frame")
@@ -65,6 +67,8 @@ def transfer(source, target, directory, *, field, location, provenance, revision
         for i, x in store.blocks(target, nodes, block_rows=block_rows):
             yield "x", i, x
         for i, dst, right, dv in _tiles(tx, tt, block_rows):
+            if rhs is not None:
+                np.add.at(lump, dst, dv[:, None]/4)
             mapped = np.zeros((len(dst), data.shape[1]))
             received = np.zeros(len(dst))
             for k in find(right.min(axis=(0,1)), right.max(axis=(0,1))):
@@ -75,7 +79,7 @@ def transfer(source, target, directory, *, field, location, provenance, revision
                 candidates = store._box_index(left.min(axis=1), left.max(axis=1))
                 local = data if location == "nodes" else data[part]
                 load, volume = store._integrals(src, left, local, location, candidates,
-                                                covered[part], dst, right)
+                                                covered[part], dst, right, rhs)
                 mapped += load
                 received += volume
             bad = np.flatnonzero(abs(received/dv-1) > coverage_rtol)
@@ -90,12 +94,57 @@ def transfer(source, target, directory, *, field, location, provenance, revision
                 raise ValueError("excess coverage across target blocks")
             audit["incomplete_source_count"] += int(np.count_nonzero(abs(fraction-1) > coverage_rtol))
 
+        if rhs is not None:
+            yield from _project(tx, tt, block_rows, rhs, lump, trailing, nodal_steps, scratch, audit)
+
+    rhs = None
     with TemporaryDirectory() as scratch:
         covered = np.memmap(Path(scratch)/"coverage", mode="w+", dtype=float, shape=len(st))
+        if nodal_steps is not None:
+            specs["nodal"] = dict(specs["mean"], shape=(len(tx), *trailing))
+            rhs = np.memmap(Path(scratch)/"rhs", mode="w+", dtype=float, shape=(len(tx), data.shape[1]))
+            lump = np.memmap(Path(scratch)/"lump", mode="w+", dtype=float, shape=len(tx))
         manifest = store.write_blocks(directory, specs, chunks(), frame=a["frame"],
                                       source=provenance, revision=revision)
-        del covered
+        del covered, rhs
+        if nodal_steps is not None:
+            del lump
     return dict(manifest=manifest, source=a["source"], source_revision=a["revision"],
                 target=b["source"], target_revision=b["revision"], location=location,
                 source_integral=total.reshape(trailing).tolist(),
                 overlap_integral=sent.reshape(trailing).tolist(), **audit)
+
+
+def _project(x, t, size, rhs, lump, trailing, steps, scratch, audit):
+    """Row-sum lumping, then optional matrix-free Richardson sweeps."""
+    u = np.memmap(Path(scratch)/"solution", mode="w+", dtype=float, shape=rhs.shape)
+    starts = range(0, len(x), size)
+    for i in starts:
+        s = slice(i, i+size)
+        if lump[s].min() <= 0:
+            raise ValueError("nodal projection requires all target nodes used")
+        u[s] = rhs[s]/lump[s, None]
+    # Each element's consistent mass relative to its lumped diagonal has
+    # eigenvalues 1 and 1/5. Relaxation 5/3 bounds the error factor by 2/3
+    # in the lumped norm on any valid mesh.
+    audit.update(nodal_steps=steps, last_max_change=None)
+    if steps:
+        product = np.memmap(Path(scratch)/"product", mode="w+", dtype=float, shape=u.shape)
+    for _ in range(steps):
+        product.fill(0.)
+        for _, ids, _, dv in _tiles(x, t, size):
+            local = u[ids]
+            np.add.at(product, ids, (local+local.sum(axis=1, keepdims=True))*dv[:, None, None]/20)
+        change = np.zeros(u.shape[1])
+        for i in starts:
+            s = slice(i, i+size)
+            delta = (5/3)*(rhs[s]-product[s])/lump[s, None]
+            u[s] += delta
+            change = np.maximum(change, abs(delta).max(axis=0))
+        audit["last_max_change"] = change.reshape(trailing).tolist()
+    total = np.zeros(u.shape[1])
+    for i in starts:
+        s = slice(i, i+size)
+        total += lump[s] @ u[s]
+        yield "nodal", i, u[s].reshape(len(u[s]), *trailing)
+    audit["projected_integral"] = total.reshape(trailing).tolist()
