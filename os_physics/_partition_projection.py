@@ -1,4 +1,4 @@
-"""Material-site contact histories for prescribed, piecewise linear translation."""
+"""Material-site contact histories for prescribed rigid motion."""
 from fractions import Fraction
 from itertools import combinations
 from math import fsum
@@ -105,11 +105,9 @@ def audit(args, options, duration, count):
     x = np.asarray(mesh["nodes_m"],float)
     saved = options.get("skin_history") if options.get("carry") else None
     if (len(fixed)!=x.size or options.get("split")
-            or saved is not None and "rotations" in saved
             or any("memory" in v for v in fields.values())
-            or any(options.get(k) is not None for k in ("rotations","start_rotations"))
             or any(p.get("competition")!="minimum_gap" for p in options["pairs"])):
-        raise ValueError("projection_windows requires fully fixed static translation, "
+        raise ValueError("projection_windows requires fully fixed static motion, "
                          "minimum_gap and unsplit sites")
     cells = np.asarray(mesh["tetrahedra"])
     rows,_ = _patches(mesh,options["skins"],lookup,cells,x)
@@ -122,31 +120,51 @@ def audit(args, options, duration, count):
     start = saved["translations_m"] if saved is not None else options.get("start_m")
     a = translate(mesh, poses[0] if start is None else start)
     skins = {k:contact._skin(v,x[ids],initial) for k,v in rows.items()}
+    turns = options.get("rotations")
+    orientation = (saved.get("rotations",{} if turns is not None else None)
+                   if saved is not None else options.get("start_rotations"))
+    spin = turns is not None or orientation is not None
+    if spin:
+        from ._partition_spin import frames, world
+        from ._partition_arc import history
+        if turns is None:
+            turns = [orientation]*count
+        if len(turns)!=count:
+            raise ValueError("one set of rotations per substep")
+        before = frames(mesh,turns[0] if orientation is None else orientation)
     histories = []
     previous = {}
     for index,pose in enumerate(poses):
         b = translate(mesh,pose)
         left = index*(duration/count)
         right = duration if index+1==count else (index+1)*(duration/count)
+        if spin:
+            after = frames(mesh,turns[index])
+            placed = world(before,x)[ids]
+            receivers = {k:contact._skin(v,placed,initial) for k,v in rows.items()}
         for source,laws in search.items():
             skin = skins[source]
             for i,tri in enumerate(skin["tri"]):
                 node = ids[rows[source][i,0]]
                 for q,w in enumerate(TRIANGLE_RULE):
-                    points = w @ tri + np.stack((a[node],b[node]))
-                    hits = {}
-                    for name,law in laws.items():
-                        other = skins[name]
-                        for j,n in enumerate(other["n"]):
-                            if n @ skin["n"][i]>=0:
-                                continue
-                            target = ids[rows[name][j,0]]
-                            hit = _candidate(points,other["tri"][j],np.stack((a[target],b[target])),
-                                             n,other["dual"][j],law["search_m"])
-                            if hit is not None:
-                                hits[name,j] = hit
                     area = float(skin["area"][i]/3)
-                    spans,events = _history(hits,left,right,area,laws)
+                    if spin:
+                        spans,events = history(w @ tri,skin["n"][i],node,receivers,ids,
+                                               a,b,before,after,left,right,area,laws)
+                    else:
+                        points = w @ tri + np.stack((a[node],b[node]))
+                        hits = {}
+                        for name,law in laws.items():
+                            other = skins[name]
+                            for j,n in enumerate(other["n"]):
+                                if n @ skin["n"][i]>=0:
+                                    continue
+                                target = ids[rows[name][j,0]]
+                                hit = _candidate(points,other["tri"][j],np.stack((a[target],b[target])),
+                                                 n,other["dual"][j],law["search_m"])
+                                if hit is not None:
+                                    hits[name,j] = hit
+                        spans,events = _history(hits,left,right,area,laws)
                     site = source,i,q
                     if site in previous:
                         prior = previous[site]
@@ -160,6 +178,8 @@ def audit(args, options, duration, count):
                                           spans=spans, events=events)
                     histories.append(previous[site])
         a = b
+        if spin:
+            before = after
     spans = [s for row in histories for s in row["spans"]]
     return dict(histories=histories, unresolved=any(s["unresolved"] for s in spans),
                 normal_impulse_Ns=fsum(s["normal_impulse_Ns"] for s in spans))
@@ -213,10 +233,23 @@ def schedule(report, options, duration, count, tolerance):
             for i in range(bisect_left(ticks,a)+1,bisect_left(ticks,b)+1):
                 partner = span["partner"]
                 gaps = [None,None]
-                if partner:
+                extra = {}
+                if "arc" in span:
+                    from ._partition_arc import _value, mean
+                    curve = span["arc"]
+                    row,angle = curve["coefficients_m"],curve["angle_rad"]
+                    u,v = curve["fraction"]
+                    lo,hi = [u+(v-u)*((t-a)/(b-a)) for t in ticks[i-1:i+1]]
+                    gaps = [_value(row,angle,t) for t in (lo,hi)]
+                    if ticks[i-1]==a:
+                        gaps[0] = span["gap_m"][0]
+                    if ticks[i]==b:
+                        gaps[1] = span["gap_m"][1]
+                    extra["mean_gap_m"] = mean(row,angle,lo,hi)
+                elif partner:
                     g,h1 = span["gap_m"]
                     gaps = [((b-t)*g+(t-a)*h1)/(b-a) for t in ticks[i-1:i+1]]
-                steps[ticks[i]][key] = dict(partner=partner,gap_m=gaps,state=span["state"])
+                steps[ticks[i]][key] = dict(partner=partner,gap_m=gaps,state=span["state"],**extra)
     return steps
 
 
@@ -236,5 +269,5 @@ def project(site, skins, previous, window):
     # During edit transfer only the incoming end of the last span is needed.
     # Snapshot skins have independent local node numbering.
     start = end if previous is None else shape(previous,previous)
-    gap = sum(window["gap_m"])/2
+    gap = window.get("mean_gap_m",sum(window["gap_m"])/2)
     return ((gap,b,j,gap,end),1), start.tolist()
