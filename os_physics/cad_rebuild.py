@@ -69,7 +69,7 @@ def _cylinder(x, triangles, spec, tol):
 
 
 def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_groups=None, solid=None,
-           size_mm=None, placement=None, expected=None, cylinders=None, tolerance_m=1e-10, coverage_tolerance=1e-10):
+           size_mm=None, placement=None, expected=None, cylinders=None, partitions=None, tolerance_m=1e-10, coverage_tolerance=1e-10):
     """Return new selectors only after verifying every role in a prepared STEP mesh.
 
     The target inherits the reference placement unless overridden. Apply row axes
@@ -79,7 +79,22 @@ def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_
         raise ValueError("check tolerances")
     old = gmsh.read(**reference["mesh"])
     audit = reference["audit"]
-    roles = audit["groups"]
+    roles = dict(audit["groups"])
+    if partitions:
+        labels = dict(audit["labels"])
+        for group,parts in partitions.items():
+            if (group in audit["groups"] or not isinstance(parts,list) or len(parts)<2
+                    or len(set(parts))!=len(parts) or not set(parts).issubset(roles.keys() & audit["groups"].keys())):
+                raise ValueError("merge distinct original planar roles under a fresh group")
+            if group in (cylinders or {}):
+                raise ValueError("partitions require planar roles")
+            for part in parts:
+                del roles[part]
+            roles[group] = [face for part in parts for face in audit["groups"][part]]
+            labels = {k:group if label in parts else label for k,label in labels.items()}
+            old["faces"][group] = [tri for part in parts for tri in old["faces"][part]]
+        audit = dict(audit,labels=labels)
+        old["patches"] = gmsh._patches(np.asarray(old["nodes_m"]),old["faces"])
     shifts = {} if translation_m is None else translation_m
     rotations = {} if rotation_axes is None else rotation_axes
     if set(rotations)-set(roles):
@@ -105,6 +120,8 @@ def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_
     report = dict(frame=old["frame"], reference_sha256=audit["step_sha256"],
                   rebuilt_sha256=catalog["step_sha256"], tolerance_m=tolerance_m,
                   coverage_tolerance=coverage_tolerance, roles={}, within=False, geometry=None)
+    if partitions:
+        report["partitions"] = partitions
     proposed = None
     if proposed_groups is not None:
         try:
@@ -280,6 +297,47 @@ def expand(batch_result, name):
     return output
 
 
+def _restore_partitions(reference, audit, mesh):
+    """Integrate registered old subfaces against the final merged face basis."""
+    old = gmsh.read(**reference["mesh"])
+    new = gmsh.read(frame=audit["frame"],**mesh)
+    recovered = {}
+    for group,parts in audit["partitions"].items():
+        role = audit["roles"][group]
+        xyz = gmsh._place(np.asarray(old["nodes_m"]),old["frame"],
+                          role["rotation_axes"],role["translation_m"])
+        faces = new["faces"][group]
+        ids = np.unique(faces)
+        for name in parts:
+            row = gmsh.compare_patch(dict(old,nodes_m=xyz),dict(new,faces={name:faces}),name,
+                                     tolerance_m=audit["tolerance_m"],
+                                     coverage_tolerance=audit["coverage_tolerance"],
+                                     flux_W_m2=np.ones(len(xyz)))
+            if row["reference_faces"] or row["common_m2"] <= 0:
+                raise ValueError(f"incomplete partition {name}")
+            areas = np.asarray(row["rebuilt_power_W"])
+            weights = areas/areas.sum()
+            recovered[name] = dict(group=group,area_m2=row["common_m2"],
+                                   centroid_m=(weights @ np.asarray(new["nodes_m"])[ids]).tolist(),
+                                   node_tags=row["rebuilt_node_tags"],weights=weights.tolist())
+    return recovered
+
+
+def _partition_stages(stages, audits):
+    from copy import deepcopy
+    result = deepcopy(stages)
+    for stage in result:
+        for kind in ("loads","heaters"):
+            for load in stage.get(kind,[]):
+                body,name = load["face"]
+                restored = audits[body].get("restored",{}).get(name)
+                if restored:
+                    if "face_weights" in load:
+                        raise ValueError("partition weights are resolved by review")
+                    load.update(face=[body,restored["group"]],face_weights=restored["weights"])
+    return result
+
+
 def review_assembly(*, frame, instances, materials, **job):
     """Rebind all bodies and freeze meshes and named contact inputs together."""
     if not instances or "bodies" in job:
@@ -303,6 +361,11 @@ def review_assembly(*, frame, instances, materials, **job):
     for name, audit in placed.items():
         if audit["step_sha256"] != audits[name]["rebuilt_sha256"]:
             raise ValueError(f"STEP changed during review of {name}")
+        if "partitions" in audits[name]:
+            audits[name]["restored"] = _restore_partitions(
+                instances[name]["reference"],audits[name],bodies[name]["mesh"])
+    if job.get("stages") and any("restored" in a for a in audits.values()):
+        job["stages"] = _partition_stages(job["stages"],audits)
     # Named inputs may be order-sensitive. Freeze the exact sequence of
     # mapping entries as well as values, including nested stage edits.
     packet = dict(audits=audits, placed=placed,

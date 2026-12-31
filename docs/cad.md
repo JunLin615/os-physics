@@ -559,3 +559,26 @@ in tests/test_cad_rebuild.py for a two-body thermal contact example.
 接触与各步载荷后记录摘要。摘要只标识输入，不证明约束充分或接触成立。
 执行前逐个核对 STEP 字节，使用冻结网格求解。两体例接触面高 4 mm，
 加热 0.1 秒后停热，合计储热 0.1 J。错误配准、换件或改摩擦系数均拒绝。
+
+### Recover assembly loads after a face merge / 装配合面后恢复分区载荷
+
+In review_assembly add `partitions={"port":["left","right"]}` to one
+instance's registration. Register port as a whole with the same axes
+and translation. Use a fresh group name. Give expected checks on the
+union if replacing prior expectations. Keep stage loads and heaters on
+the original names, e.g. `dict(face=["b","left"],force_N=[0,0,-1])`.
+Use port for constraints, observations and contacts. The union must
+pass the ordinary planar coverage audit. Each original footprint is then
+intersected with the actual final mesh and integrated against its linear
+shape functions. Inspect audits.b.restored for area, centroid, node tags
+and weights. The approved packet uses face_weights in ascending mesh
+node index order, normalized to one for each total force or power.
+Never reuse weights after remeshing. No partial-face restraints.
+
+在多体审核的单个实例 registration 中指定合并关系，整个新组统一配准，
+原有几何期望如需替换则按新组给出。分步力与热源沿用旧名，约束、观测和
+接触用新组。先核对平面并集覆盖，再将各旧分区与最终网格求交，按一次
+形函数积分。审核面积、质心、节点标签和归一权重，换网格须重算。仅适用
+分区均布力与热源。test_restore_partition 用 Gmsh 将合成 4 mm 方顶面
+从 1+3 mm 分区合为单面。左区 −1 N 产生 (−2,0.5,0) mN m，右区
+2 W 作用 0.1 秒，双体共储热 0.2 J。
