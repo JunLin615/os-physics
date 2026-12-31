@@ -141,9 +141,39 @@ def _prime(lines, previous, owners, tanks, wet, dt, positive):
     return start,end,rows
 
 
+def _weights(count, z, start, end, layer, moving):
+    """Fractions of a linear level path spent in each equal-volume layer."""
+    if not moving or start == end:
+        return [[layer,1.]]
+    lo,hi = sorted((start,end))
+    cuts = sorted([lo,hi]+[z*count/i for i in range(1,count) if lo < z*count/i < hi])
+    return [[min(count-1,int(z*count/((a+b)/2))),(b-a)/(hi-lo)]
+            for a,b in zip(cuts,cuts[1:])]
+
+
+def _fronts(circuit, previous, owners, tanks, wet, positive):
+    """Horizontal vented extensions after the permanently flooded nodes."""
+    branches = [dict(b) for b in circuit["branches"]]
+    fronts = {}
+    for j,line in enumerate(branches):
+        if "front_m3" not in line:
+            continue
+        a,b = line["a"],line["b"]
+        if (a not in owners or b not in owners or owners[a] == owners[b] or wet[b]
+                or sum(b in (r["a"],r["b"]) for r in branches) != 1
+                or set(line)-{"pump","front_m3"} != {"a","b","nodes","resistance_Pa_s_m3"}):
+            raise ValueError("use a resistive tank branch to a dedicated dry spill port")
+        cap = line.pop("front_m3")
+        positive(cap,line["resistance_Pa_s_m3"])
+        saved = previous["fronts"][str(j)] if previous else {}
+        z = list(tanks.values())[owners[b]]["ports_m"][b]
+        fronts[j] = (owners[b],z,cap,saved.get("liquid_m3",0.),saved.get("temperature_K") or 0.)
+    return dict(circuit,branches=branches),fronts
+
+
 def _step(advance, trial, power, offset, circuit, previous, time_s, *,
           tanks, density_kg_m3, gravity_m_s2, gas_K, gas_links=(), valves=None, gamma=None,
-          priming_lines=()):
+          priming_lines=(), moving_layers=False):
     def positive(*values):
         if any(type(x) not in (int,float,np.float64) or not 0 < x < np.inf for x in values):
             raise ValueError("positive finite chamber data required")
@@ -195,10 +225,17 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
     area,roof,base,h0,p0 = np.array([r[:5] for r in starts]).T
     old = [r[-1] for r in starts]
     total = area*roof
+    if type(moving_layers) is not bool:
+        raise ValueError("give boolean moving_layers")
+    circuit,fronts = _fronts(circuit,previous,owners,tanks,wet,positive)
+    air0 = np.zeros_like(h0)
+    air1 = air0.copy()
     gas0 = p0*area*(roof-h0)
     if priming_lines:
         air0,air1,prime = _prime(priming_lines,previous,owners,tanks,wet,dt,positive)
-        gas0 += p0*air0
+    for i,_,cap,v,_ in fronts.values():
+        air0[i] += cap-v
+    gas0 += p0*air0
     if thermal:
         initial = np.array(initial)
         inventory = gas0/initial  # nR, J/K
@@ -208,7 +245,7 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
             port = b[side]
             if port in owners:
                 ends[owners[port]].append((port,j,side=="b"))
-                if not wet[port] and j not in shut:
+                if not wet[port] and j not in shut and not (j in fronts and side=="b"):
                     shut.append(j)
     gas = []
     for link in gas_links:
@@ -228,24 +265,85 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
         h,p,*extra = np.split(x,3 if thermal else 2)
         head = p+hydro*(h+base)
         ports = dict(circuit["ports"])
+        weights = {k:_weights(len(old[i]),tanks[name]["ports_m"][k],h0[i],h[i],layer[k],moving_layers)
+                   for i,name in enumerate(tanks) for k in tanks[name]["ports_m"]}
+
+        def supply_at(port):
+            return sum(guess[owners[port]][l]*w for l,w in weights[port])
+
         for i,row in enumerate(ends):
             for port,_,_ in row:
-                ports[port] = dict(pressure_Pa=float(head[i]),temperature_K=float(guess[i][layer[port]]))
-        heat,fluid = advance(trial,power,offset,**dict(circuit,ports=ports,_shut=shut))
+                ports[port] = dict(pressure_Pa=float(head[i]),temperature_K=float(supply_at(port)))
+        local = list(circuit["branches"])
+        closed = list(shut)
+        for j,(i,z,cap,v,t) in fronts.items():
+            line = local[j]
+            spill = p[i]+hydro*(base[i]+z)
+            ports[line["b"]] = dict(pressure_Pa=float(spill),temperature_K=float(t or gas_K))
+            pump = line.get("pump",{})
+            reverse = spill-head[owners[line["a"]]]-pump.get("head_Pa",0.)
+            # A reverse step can withdraw at most the starting inventory.
+            # Add an explicit throttling resistance to enforce the bound.
+            if reverse > 0 and j not in closed:
+                if not v:
+                    closed.append(j)
+                else:
+                    r = max(line["resistance_Pa_s_m3"],
+                            reverse*dt/v-pump.get("curve_Pa_s2_m6",0.)*v/dt)
+                    local[j] = dict(line,resistance_Pa_s_m3=float(r))
+        heat,fluid = advance(trial,power,offset,**dict(circuit,branches=local,ports=ports,_shut=closed))
+        end_air = air1.copy()
+        front_rows = {}
         feeds = [[] for _ in tanks]
         for i,row in enumerate(ends):
             for port,j,at_b in row:
                 q = fluid["network"]["flow_m3_s"][j][0]*(1 if at_b else -1)
                 node = circuit["branches"][j]["nodes"][-1 if at_b else 0]
-                feeds[i].append((layer[port],q,heat["temperature_K"][node]))
+                incoming = heat["temperature_K"][node]
+                if j in fronts and at_b:
+                    _,z,cap,v,t = fronts[j]
+                    net = dt*q
+                    taken = max(0.,net)
+                    mixed = (v*t+taken*incoming)/(v+taken) if v+taken else 0.
+                    sent = max(0.,v+net-cap)
+                    liquid = min(cap,max(0.,v+net))
+                    if q < 0 and local[j]["resistance_Pa_s_m3"] > circuit["branches"][j]["resistance_Pa_s_m3"]:
+                        liquid = 0.
+                    end_air[i] += cap-liquid
+                    if sent:
+                        feeds[i].append((len(old[i])-1,sent/dt,mixed))
+                    stored = cv*(liquid*mixed-v*t)
+                    r = circuit["branches"][j]["resistance_Pa_s_m3"]
+                    name = str(j)
+                    network = fluid["network"]
+                    source = owners[local[j]["a"]]
+                    drive,loss,drag = (dt*network[key][j][0] for key in
+                                       ("drive_input_W","drive_loss_W","pump_drag_W"))
+                    pressure_work = (p[i]-p[source])*net
+                    lift = hydro*(base[i]+z-base[source]-h[source])*net
+                    dissipated = dt*network["resistance_heat_W"][j][0]
+                    front_rows[name] = dict(liquid_m3=liquid,gas_m3=cap-liquid,
+                        gas_draw_m3=v-liquid,fill_fraction=liquid/cap,
+                        temperature_K=mixed if liquid else None,delivered_m3=sent,
+                        branch_m3=net,stored_J=stored,spill_height_m=z,
+                        drive_input_J=drive,drive_loss_J=loss,pump_drag_J=drag,
+                        end_pressure_work_J=pressure_work,end_lift_J=lift,
+                        spill_drop_J=hydro*(z-h[i])*sent,
+                        mechanical_residual_J=drive-loss-drag-pressure_work-lift-dissipated,
+                        resistance_J=dt*q*q*r,
+                        throttle_J=dt*q*q*(local[j]["resistance_Pa_s_m3"]-r),
+                        volume_error_m3=liquid-v-net+sent,
+                        imbalance_J=stored-cv*(taken*incoming+min(0.,net)*t-sent*mixed))
+                else:
+                    feeds[i].extend((l,q*w,incoming) for l,w in weights[port])
         if priming_lines:
             reports = []
             for port,b,v,t,taken,sent,liquid,air in prime:
-                a,l = owners[port],layer[port]
-                supply = guess[a][l]
+                a = owners[port]
+                supply = supply_at(port)
                 mixed = (v*t+taken*supply)/(v+taken) if v+taken else 0.
                 if taken:
-                    feeds[a].append((l,-taken/dt,supply))
+                    feeds[a].extend((l,-w*taken/dt,supply) for l,w in weights[port])
                 if sent:
                     feeds[b].append((len(old[b])-1,sent/dt,mixed))
                 stored = cv*(liquid*mixed-v*t)
@@ -275,14 +373,14 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
         volume = (area*(h-h0)-delta)/total
         final = p*area*(roof-h)
         ledgers = [dict(gas_PV_J=value) for value in final]
-        if priming_lines:
-            final += p*air1
+        if priming_lines or fronts:
+            final += p*end_air
             for i,row in enumerate(ledgers):
-                row.update(gas_volume_m3=area[i]*(roof[i]-h[i])+air1[i],gas_PV_J=final[i])
+                row.update(gas_volume_m3=area[i]*(roof[i]-h[i])+end_air[i],gas_PV_J=final[i])
         if thermal:
             # First compress the original mass adiabatically, then mix
             # and exchange heat at the new volume by backward Euler.
-            ratio = (area*(roof-h0)+air0)/(area*(roof-h)+air1) if priming_lines else (roof-h0)/(roof-h)
+            ratio = (area*(roof-h0)+air0)/(area*(roof-h)+end_air) if priming_lines or fronts else (roof-h0)/(roof-h)
             work = gas0*np.expm1((gamma-1)*np.log(ratio))/(gamma-1)
             stored = (final-gas0)/(gamma-1)
             external = dt*loss_array*(bath-temp)
@@ -305,6 +403,24 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
             fluid["sealed"] = dict(gas_K=gas_K)
         if priming_lines:
             fluid["sealed"]["priming_lines"] = reports
+        if fronts:
+            fluid["sealed"]["fronts"] = front_rows
+            fluid["sealed"]["blocked_branches"] = closed
+        if moving_layers:
+            fluid["sealed"]["port_layer_weights"] = weights
+        if priming_lines or fronts:
+            # Straight path for the two moving boundaries. The mean pressure
+            # tends to p0 as the net volume change tends to zero.
+            v0 = area*(roof-h0)+air0
+            tank_change = area*(h-h0)
+            line_change = air0-end_air
+            dv = tank_change+line_change
+            integral = work if thermal else -gas0*np.log1p(-dv/v0)
+            mean = np.divide(integral,dv,out=p0.copy(),where=abs(dv)>1.e-8*v0)
+            for i,row in enumerate(ledgers):
+                row.update(gas_boundary_J=integral[i],tank_boundary_J=mean[i]*tank_change[i],
+                           line_boundary_J=mean[i]*line_change[i],
+                           boundary_residual_J=integral[i]-mean[i]*dv[i])
         return errors,heat,fluid,feeds,transfers,ledgers
 
     x = np.r_[h0,p0,initial]
@@ -336,6 +452,8 @@ def _step(advance, trial, power, offset, circuit, previous, time_s, *,
                 supply_error_J=supply,
                 static_Pa={k:p[i]+hydro*max(h[i]-z,0.) for k,z in tank["ports_m"].items()})
         if residual <= circuit["tolerance_K"]:
+            if any(h[i] >= z or h0[i] >= z for i,z,*_ in fronts.values()):
+                raise ValueError("spill port submerged, raise outlet")
             fluid["sealed"].update(time_s=time_s,tanks=results,
                 gas_transfer_PV_J=transfers,wet=wet,isolated_branches=shut,
                 port_layers=layer,iterations=iteration,residual_K=residual)

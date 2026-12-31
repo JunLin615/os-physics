@@ -726,3 +726,68 @@ next pickup opening at 2.16143 s, then delivers 1.17714 mL by 3 s.
 绝热均混，无夹气。普通压差支路仍独立。按浮阀子段内限容和隐式温度计算，
 未另插满管和排空事件，须核步长。合成例两秒时余液 0.08221 毫升，
 2.16143 秒再次吸液前已排空，随后至第三秒送达 1.17714 毫升。
+
+### Pressure-driven drain and refill / 压差支路回流排空与再充
+
+```python
+import json
+from os_physics import examples, lens_cooling
+job = examples.load("analysis/chamber_loop")
+job["network"]["times_s"] = [0,1,2,3,4]
+s = job["cooling"]["sealed"]
+s.update(gamma=1.4,moving_layers=True)
+s["tanks"]["cold"]["ports_m"]["low"] = .0495
+s["tanks"]["warm"]["ports_m"]["high"] = .14
+job["cooling"]["branches"][0].update(front_m3=1e-5,
+    pump=dict(head_Pa=[10000,0,0,4000],curve_Pa_s2_m6=1e9,drive_efficiency=.8))
+with open("pressurefront.json","x") as file:
+    json.dump(job,file)
+for step in lens_cooling.thermal_loop(**job)["steps"]:
+    print(step["cooling"]["sealed"]["fronts"]["0"])
+```
+
+Run `os-physics --analysis thermal_loop pressurefront.json --fields steps/3/cooling/sealed/fronts`.
+Use front_m3 for the volume of a horizontal, constant-area vented line
+after the flooded thermal nodes. Give a linear branch resistance, optional
+pump and two distinct tanks. Keep b a dedicated dry spill port above the
+liquid throughout. Its datum pressure equals receiver gas pressure plus
+the hydrostatic lift to b. The receiver gas includes the unfilled line.
+A dry a closes the branch. No inertance, resistance law or heat_to_segments
+on this branch. The extension starts empty, mixes adiabatically, spills
+excess into the top layer and drains backwards under reversed pressure.
+fill_fraction is the liquid length fraction. At depletion an implicit
+valve raises resistance to limit reverse volume to the initial stock.
+Inspect blocked_branches for closure and fronts by string branch index.
+The hydraulic resistance heat already includes throttle_J. Add stored_J
+to the thermal ledger exactly once. The separate drive_input_J accounts
+for electrical loss, drag, resistance, throttle and endpoint pressure and
+lift work. spill_drop_J is a subsequent fall from b to the liquid surface.
+Losses are external. Endpoint pressure work differs from integrated gas
+boundary work. Split the latter into tank_boundary_J and line_boundary_J
+on a linear volume path before gas exchange. Inspect boundary_residual_J.
+With gamma this split is already included in gas_work_in_J.
+
+Set moving_layers for all tank ports to integrate time shares as equal
+volume layers pass each height along a linear level path. The same
+port_layer_weights mix outlet temperature and split signed layer feeds.
+Use final layer temperatures and constant flow within each valve piece.
+Refine time even with closed ledgers. At 1 s steps the synthetic line
+fills, drains, stays empty, then reaches 4.518 mL at 4 s. At 0.125 s
+steps with commands unchanged it reaches 2.821 mL (#2684, #2608).
+
+在常充液换热节点后接等截面水平通气管，front_m3 给总容积。支路线性阻力，
+可带泵，两端分属不同箱。b 是专用干口且全程高于液面，按接收箱气压与
+口高折算压头，未充管段归该箱气腔。a 露口则关断。该支路不接惯性、
+变阻律或损耗回热。初始空管，绝热均混，充满后多余液体落入顶层，
+反压时向 a 回流。fill_fraction 给液柱长度占比，排空步隐式节流限量。
+按支路编号字符串查 fronts，关断见 blocked_branches。阻力热已含 throttle_J。
+热账另加一次管内 stored_J。驱动输入按电损、泵阻、管阻、节流及步末压差功
+与提升功分列，spill_drop_J 单列出流后落差，损耗不回热。步末压差功与
+气体变容积分分开。换气前沿线性体积路径拆箱与管的气体受功，检查
+boundary_residual_J。给 gamma 时气体受功总额已在 gas_work_in_J 内。
+
+moving_layers 按液面线性路径求等体积分层扫过各口的时长权重，
+port_layer_weights 同时用于出液混温和分层进出流。每个浮阀子段用
+步末层温及恒流，热账闭合仍须细化时间。合成例 1 秒步长依次充满、
+排空、止流和再充至 4.518 mL。保持指令时刻、步长改为 0.125 秒，
+4 秒余液 2.821 mL，见 #2684、#2608。
