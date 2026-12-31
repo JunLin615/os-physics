@@ -294,3 +294,20 @@ class TravelPath(unittest.TestCase):
             self.assertIn(t, out["times_s"])
         np.testing.assert_allclose(out["hydraulic"]["flow_m3_s"][0],
                                    [1e-7 if t<=2.8 else 0. for t in out["times_s"][1:]])
+
+    def test_site_dose(self):
+        job = crossing()
+        job["thermal"]["initial_K"]["cap"] = 301
+        job.update(residence_sites_m={"cap":[[.025,.02]]})
+        for fixture in job["fixtures"]:
+            fixture["fixed_K"] = 301 if fixture["face"][0]=="cap" else 300
+        for p in (1e5,0.):
+            job["interfaces"][1]["preload_Pa"] = p
+            site, = layer_contact.solve(**job)["residence"]["cap"]
+            self.assertAlmostEqual(site["total_s"],1.)
+            dose = site["dose"]
+            self.assertAlmostEqual(dose["pressed_s"],float(p>0))
+            self.assertAlmostEqual(dose["pressure_Pa_s"],p)
+            self.assertEqual(dose["unmapped_s"],0.)
+            self.assertAlmostEqual(dose["heat_down_J_m2"],20+.02*p)
+            self.assertAlmostEqual(dose["pressed_heat_down_J_m2"],2020 if p else 0.)

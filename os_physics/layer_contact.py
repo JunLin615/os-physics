@@ -664,11 +664,55 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             step["result"]["overlap"][str(j)]["area_m2"] for j in range(len(case["patches"]))])
         if yaw_rad is not None:
             step["summary"][0]["yaw_rad"] = {n: footprints[n]["yaw"] for n in names}
+        if history:
+            _site_dose(history,step,names,footprints)
         results.append(step)
     result = dict(stages=results, summary=[step["summary"][0] for step in results])
     if history:
         result["residence"] = history
     return result
+
+
+def _site_dose(history, step, names, footprints):
+    """Right endpoint pressure and downward conductive heat on upper material sites."""
+    from .contact_chart import sample_anchors
+
+    result = step["result"]
+    row = result["history"][0]
+    end = step["summary"][0]["time_s"]
+    dt = step["case"]["thermal"]["times_s"][-1]
+    for name, sites in history.items():
+        spec = footprints[name]
+        center = _center(spec)
+        shift = step["summary"][0]["travel_m"].get(name,[0.,0.])
+        xy = np.asarray([s["site_m"] for s in sites])
+        location = center + (xy+shift-center) @ _spin(spec.get("yaw",0.))
+        ids = np.flatnonzero(np.asarray(result["patch_index"]) == names.index(name)-1)
+        samples = np.asarray(result["sample_m"]).reshape(-1,3)[ids,:2].reshape(-1,3,2)
+        triangles = 2*samples-samples.mean(axis=1,keepdims=True)
+        _, source = sample_anchors(location,triangles,np.zeros((len(ids),2)),np.ones(len(ids),bool))
+        for site, k in zip(sites,source):
+            dose = site.setdefault("dose",dict(pressed_s=0.,unmapped_s=0.,pressure_Pa_s=0.,
+                                               heat_down_J_m2=0.,pressed_heat_down_J_m2=0.,
+                                               samples=[]))
+            if not any(a <= end-.5*dt <= b for a,b in site["intervals_s"]):
+                continue
+            sample = dict(time_s=end,duration_s=dt)
+            dose["samples"].append(sample)
+            if k < 0:
+                dose["unmapped_s"] += dt
+                sample.update(status="unmapped")
+                continue
+            i = int(ids[k])
+            pressure = row["pressure_Pa"][i]
+            flux = row["heat_out_W"][i]/result["weight_m2"][i]
+            sample.update(index=i,status="pressed" if pressure > 0 else "open",
+                          pressure_Pa=pressure,heat_down_W_m2=flux)
+            dose["heat_down_J_m2"] += flux*dt
+            if pressure > 0:
+                dose["pressed_s"] += dt
+                dose["pressure_Pa_s"] += pressure*dt
+                dose["pressed_heat_down_J_m2"] += flux*dt
 
 
 def _solve(case):

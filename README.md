@@ -1563,3 +1563,20 @@ Z displacement. Heat Cycling Data.zip has publisher SHA256
 Archive access returned HTTP 403 here. No data included or scored.
 核对原始时标、空间配准、量纲与刚体扣除方式后才能按试件留出。当前未获取
 压缩包，以上校验值来自目录，未作实测验证。
+
+### Follow pressure and heat on moving material / 跟踪材料点受压和传热
+
+In the crossing example above add `j["residence_sites_m"]={"cap":[[.025,.02]]}`
+before solving. Inspect `r["residence"]["cap"][0]["dose"]`. Geometric
+visits split the clock. Within visits, use the right endpoint pressure
+and downward conductive flux from the median region containing the upper
+material site, including background transfer when open. Sum only mapped
+intervals. Check unmapped_s, sample indices and step sensitivity. Positive
+pressure defines pressed time. Excludes friction generation and does not
+locate pressure transitions within a step.
+
+材料点在上体未放置坐标系给出。几何覆盖分段后取步末所在三角中线区的压力
+和向下导热通量。正压力才累计受压时长，开离时背景传热另计入总量。未映射
+时长单列，摩擦生热不计入导热。未定位步内压力变化，须查子步和转动扫描。
+test_site_dose 将上盖定在 301 K，垫面 300 K，覆盖 1 秒。100 kPa 下为
+2020 J/m²，撤预压后受压时长为零，仍有 20 J/m²。
