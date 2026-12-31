@@ -464,3 +464,31 @@ IDs, boundary labels, loads and orientation-dependent data separately.
 重合节点须给稳定唯一字符串编号。返回按左侧顺序排列的右侧节点与单元下标。
 同名同单位场按节点或单元重排后比较，限共用坐标系且不依赖单元局部顶点顺序
 的值。另查材料、边界、载荷和定向数据，不含插值或近邻配准。
+
+### Conservative field exchange / 异网格守恒传递
+
+Run `node benchmarks/cell_transfer.mjs` after installation. This synthetic
+client saves its inputs and checks the Python result with determinants
+and centroid values. For 12x W/m³ on a unit right tetrahedron the two
+half-volume cells average 1.5 and 4.5 W/m³ and receive 0.5 W together.
+
+Use `python -m os_physics.field_store field.json --transfer-cells target.json`
+or `field_store.transfer_cells(source, target, location="nodes")`. Supply
+a field as above, with location in the CLI input. Target is a mesh.
+Use continuous linear nodes or constant cells for scalar or array densities.
+Integrals have field units times m³. The algorithm clips each candidate
+tetrahedron pair and integrates affine functions on their intersection.
+Check source_fraction and target_fraction separately. Incomplete target
+averages are null. overlap_by_cell retains the partial integral. The default
+relative volume tolerance is 1e-8. Use valid nonoverlapping straight meshes
+in one frame, separately by material if required. No automatic registration,
+unit conversion or equilibrium enforcement. Candidate search scans all
+source cells for each target. Check thin intersections independently.
+
+安装后运行上述 Node 脚本，独立用行列式和形心核对安装版 CLI。合成线性热源
+分成等体积两格，均值 1.5、4.5 W/m³，合计 0.5 W。输入同前，命令行需
+在源场内写 location，目标只给网格。节点线性或单元常量密度，支持多分量。
+交叠多面体积分单位为场单位乘立方米。检查两侧覆盖率，目标格不全时均值为空，
+部分积分仍保留。相对体积容差默认 1e-8。须共用坐标系、各网格内部无重叠、
+直边四面体，必要时按材料分开。无自动配准、单位转换或平衡约束。每个目标格
+扫描全部源格，薄片交叠需另查。
