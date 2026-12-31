@@ -459,12 +459,15 @@ def solve(
     key = _model_key(structure, thermal, links, pivot_m, preload, sparse_modes, stops)
     active = isinstance(stops, dict)
     tracking = active and stops.get("search") == "follower"
+    reentry = tracking and stops.get("reentry",False)
     swept = active and stops.get("search") == "swept"
     area_search = swept or (active and stops.get("search") == "area")
     faces = active or stops == "preload_faces"
     if active:
         from ._pulse_active import Axial, Search
-        if (set(stops)-{"preload_faces", "supports", "search", "layers"}
+        if (set(stops)-{"preload_faces", "supports", "search", "layers","reentry","current_area"}
+                or any(not tracking or type(stops[k]) is not bool
+                       for k in ("reentry","current_area") if k in stops)
                 or ("layers" in stops and (not area_search or stops["layers"] not in ("share", "front")))
                 or stops.get("preload_faces") is not True or (not area_search and not tracking and type(stops.get("search", False)) is not bool)):
             raise ValueError("select preload_faces with optional supports and search, layers share/front for area or swept")
@@ -484,6 +487,7 @@ def solve(
             elif tracking:
                 from ._follower_pulse import Tracking
                 contact.search = Tracking(contact, preload["projection"], x)
+                contact.search.current_area = stops.get("current_area",False)
             elif stops.get("search"):
                 contact.search = Search(contact, preload["patches"], x)
         # Keep ties, foundation and bonds. Exclude the entire frozen interface.
@@ -558,6 +562,8 @@ def solve(
         else:
             contact.q = (_array(state["shear_Pa"], contact.q0.shape, "shear_Pa")
                      if restart is not None else contact.trial(u, np.zeros_like(u), contact.q0)[1])
+    if reentry:
+        contact.search.memory = list(state.get("dormant_shear",[None]*len(contact.area)))
     model = _model(structure, links, x, T, reference, preload, T0, sparse, partition)
     steps = []
     invalid_s = state.get("invalid_since_s")
@@ -613,6 +619,8 @@ def solve(
         demand = M @ v + dt*(force + R - K @ u)/2
         if faces:
             result["entry_stops"] = contact.report(u, contact.q)
+            if reentry:
+                contact.search.remember(contact,u,time)
             if initial_return is not None:
                 result["entry_stops"]["initial_return"] = initial_return.tolist()
                 initial_return = None
@@ -638,6 +646,13 @@ def solve(
                 detail["interval_trace"] = _trace(contact)
             if tracking:
                 detail["interval_share"] = contact.share.tolist()
+                # Two sides use the same impulse, with opposite sign, at
+                # distinct material velocities in the support frame.
+                impulse = (np.asarray(detail["normal_impulse_N_s"])[:,None]*contact.normal
+                           + np.asarray(detail["shear_impulse_N_s"]))
+                for side,weights in (("source",contact.G.maximum(0)),("target",contact.G.minimum(0))):
+                    detail[side+"_work_J"] = ((weights @ mid.reshape(-1,3))*impulse).sum(axis=1).tolist()
+                sliding = (np.asarray(detail["state"])=="slip") & (contact.params[2]>0)
             H = _Stops.add(H, contact.G, h)
             if active:
                 axial = contact.axial
@@ -736,6 +751,8 @@ def solve(
                         detail["interval_geometry"] = contact.search.geometry
                         parameter += detail["midpoint_remap_J"]
                     contact.search.map(contact, u)
+                    if reentry:
+                        detail["reentered"] = contact.search.recover(contact,u,time)
                     _, contact.q, _, remapped_state, _, _ = contact.trial(u, u, contact.q)
                     detail["interval_state"] = detail["state"]
                     detail["state"] = remapped_state.tolist()
@@ -776,9 +793,17 @@ def solve(
                                                       != (contact.depth(u)>0))
                     if tracking:
                         detail["endpoint_patch"] = contact.index.tolist()
+                        detail["endpoint_area_m2"] = contact.area.tolist()
                         changed = [i for i,(a,b) in enumerate(zip(
                             detail["interval_target"], contact.search.target)) if a != b]
                         detail["partner_changes"] = changed
+                        # Retain the interval branch only on a loaded continuation.
+                        sliding &= contact.depth(u)>0
+                        for i in changed:
+                            a,b = detail["interval_target"][i],contact.search.target[i]
+                            if a is None or b is None or a[0]!=b[0]:
+                                sliding[i] = False
+                        detail["sliding"] = sliding.tolist()
                         detail["changed"].extend(changed)
                     detail["changed"] = sorted(set(detail["changed"]).union(switch_face.tolist()))
             if tracking or (trace_faces and area_search):
@@ -912,6 +937,10 @@ def solve(
     )
     if faces:
         state["shear_Pa"] = contact.q.tolist()
+        if tracking:
+            state["sliding"] = sliding.tolist()
+            if reentry:
+                state["dormant_shear"] = contact.search.memory
         if active and contact.ties.cores:
             state["tie_cores"] = contact.axial.cores()
     output = dict(frame=frame, mass_kg=mass, steps=steps)
