@@ -292,3 +292,23 @@ class Storage(unittest.TestCase):
         self.assertEqual(store.slice_field(self.path,0,field,limit=2)["rows"],expected[:2])
         with self.assertRaisesRegex(ValueError,"checksum"):
             store.slice_field(self.path,0,field)
+
+    def test_recheck(self):
+        from os_physics import project
+        store.advance(self.path,budget=1,**self.spec)
+        field = "temperature_K"
+        store.partition(self.path,0,field,revision="v1",chunk=1)
+        before = self.path.read_bytes()
+        solve = project.run
+        def changed(*args):
+            result = solve(*args)
+            result[field][0] += 1
+            result[field][2] -= 2
+            return result
+        with patch("os_physics.project.run",side_effect=changed):
+            report = store.recheck(self.path,0,revision="v2",field=field)
+        self.assertFalse(report["summary_equal"])
+        self.assertEqual(report["comparison"]["peak"]["indices"],[2])
+        self.assertEqual(report["comparison"]["peak"]["absolute"],2)
+        self.assertEqual(report["changes"]["T"],dict(unit="K",change=1))
+        self.assertEqual(self.path.read_bytes(),before)

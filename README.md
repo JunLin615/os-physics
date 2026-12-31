@@ -1714,3 +1714,21 @@ before comparing runs. Stop when next equals total.
 会读取或生成完整缓存，另占磁盘。写完后再复制。分页时仅核对所读块与
 元数据、摘要及缓存摘要值，不扫描原全场。允许跨环境离线读取，不保证
 异机复算一致。next 等于 total 时结束，分块单位为最外层列表项。
+
+### Recheck in another environment / 跨环境只读复核
+
+```sh
+python -m os_physics.frontier_store recheck bracket.sqlite 3 --revision local-2 --field result/fields/temperature_K --fields summary_equal,changes,comparison/peak
+```
+
+After partition, use recheck in a second installation. Supply the current
+revision. It solves the archived input afresh and preserves both summaries,
+signed metric changes (new minus saved), and the largest absolute component
+difference in a rectangular numeric list, compared in binary64. Omit
+--field to compare summaries alone without partitioning. This assumes
+unchanged physical units and index correspondence. No acceptance tolerance
+or mesh registration. Original recovery and resume checks remain in force.
+
+分块后换安装环境，给当前版本标识，只读重算。保留两份摘要、新减旧的指标差，
+按双精度比较矩形数值数组，报绝对差最大位置与两值。省略 --field 仅核摘要，
+无需分块。须保证单位与下标对应，不做网格配准或自动判定。原续算和恢复仍核对环境。
