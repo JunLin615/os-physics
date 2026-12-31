@@ -175,6 +175,11 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
             key = _digest([key,"blocks-1",disk["source_rows"],disk["kernel_id"]])
     if not receiver and any("rear_depth_m" in sheet for sheet in sheets):
         raise ValueError("rear_depth_m requires receiver_rows")
+    if any("matched_bulk" in sheet for sheet in sheets):
+        from . import relay_bulk
+        if not receiver or any("rear_depth_m" not in sheet or sheet["reflectance"]!=0
+                               for sheet in sheets if "matched_bulk" in sheet):
+            raise ValueError("matched_bulk requires receiver_rows, rear_depth_m and zero reflectance")
     if archive:
         archive.update(revision=disk["revision"],relay=disk["kernel_id"])
         key = _digest([key,archive,detector])
@@ -394,6 +399,11 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
                 targets.append(dict(grid,frame=fitted["frame"]))
             else:
                 targets.append(grid)
+        exits = list(targets)
+        for i,sheet in enumerate(sheets):
+            if "matched_bulk" in sheet:
+                exits[i] = relay_bulk.rear(targets[i],sheet["rear_depth_m"])
+                relay_bulk.transmit(root,results[i],targets[i],exits[i],disk)
         if follow_pose:
             light = illumination(targets[0])
             if light is None:
@@ -402,12 +412,12 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
         next_fields[0][0] = launch
         for i,grid in enumerate(targets):
             if i+1<len(sheets):
-                wave = propagate(results[i]["forward"],grid["frame"],targets[i+1])
+                wave = propagate(results[i]["forward"],exits[i]["frame"],targets[i+1])
                 if wave is None:
                     return pause()
                 next_fields[i+1][0] = wave
             if i:
-                wave = propagate(results[i]["reverse"],grid["frame"],targets[i-1],True)
+                wave = propagate(results[i]["reverse"],grid["frame"],exits[i-1],True)
                 if wave is None:
                     return pause()
                 next_fields[i-1][1] = wave
