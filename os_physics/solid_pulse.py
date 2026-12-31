@@ -6,7 +6,8 @@ import json
 import numpy as np
 from scipy.linalg import eigh
 
-from . import solid, solid_modes
+from . import solid, solid_modes, _pulse_preload
+from ._pulse_preload import from_mount as from_mount
 from .frame import _array, _indices
 from .hot_modes import _complex, _law
 
@@ -23,7 +24,7 @@ def _number(x, name, positive=False):
     return x
 
 
-def _model(structure, links, x, T, reference):
+def _model(structure, links, x, T, reference, preload, T0):
     """Assemble consistent mass, elastic, viscous and thermal cell operators."""
     cells = structure["tetrahedra"]
     ids = structure["material_ids"]
@@ -48,11 +49,12 @@ def _model(structure, links, x, T, reference):
     C, R, H, capacity = np.zeros_like(K), np.zeros(x.size), np.zeros((n, n)), np.zeros(n)
     records, dampers = [], []
     for cell, i, mat, temp in zip(nodes, ids, mats, temperatures):
+        datum = reference if preload is None else T0[cell].mean()
         law = laws[i]
         dof = (3 * cell[:, None] + np.arange(3)).ravel()
         volume, B, D, _, _ = solid._element(x[cell], **mat)
         alpha = float(_array(law.get("alpha_per_K", 0.0), (), "alpha_per_K"))
-        strain = np.r_[np.full(3, alpha * (temp - reference)), np.zeros(3)]
+        strain = np.r_[np.full(3, alpha * (temp - datum)), np.zeros(3)]
         R[dof] += volume * B.T @ D @ strain
         records.append((dof, B, D, strain, volume))
         viscous = volume * _law(law.get("viscous_s", 0.0), temp) * B.T @ D @ B
@@ -89,6 +91,17 @@ def _model(structure, links, x, T, reference):
                 raise ValueError("use paired nodes for heat conduction")
             H[np.ix_(pair, pair)] += _law(link["conductance_W_K"], temp) * np.array([[1, -1], [-1, 1]])
 
+    if preload is not None:
+        spring, bias, conduction, inertia, cap, evaluate = _pulse_preload.tangent(
+            preload, structure, x, T, T0, reference
+        )
+        K += spring
+        R += bias
+        H += conduction
+        M += np.diag(np.repeat(inertia, 3))
+        capacity += cap
+        mass += float(inertia.sum())
+
     def fields(u, v):
         stress, energy = [], 0.5 * v @ M @ v
         for dof, B, D, strain, volume in records:
@@ -100,7 +113,16 @@ def _model(structure, links, x, T, reference):
             elongation = b @ u[dof]
             energy += 0.5 * spring * elongation**2
             forces.append(float(spring * elongation + dashpot * (b @ v[dof])))
-        return dict(energy_J=float(energy), stress_Pa=stress, link_force_N=forces)
+        output = {}
+        if preload is not None:
+            extra, status = evaluate(u)
+            energy += extra
+            output.update(
+                branch=status,
+                total_relative_m=(u.reshape(x.shape) + preload["displacement_m"]).tolist(),
+                total_stress_Pa=(np.array(stress) + preload["stress_Pa"]).tolist(),
+            )
+        return dict(energy_J=float(energy), stress_Pa=stress, link_force_N=forces, **output)
 
     def dissipation(mid):
         power = np.zeros(n)
@@ -166,6 +188,7 @@ def solve(
     initial=None,
     restart=None,
     harmonic=None,
+    preload=None,
 ):
     """Advance nonempty segments. Restart with unchanged model and a new drive list."""
     if set(structure) - {"nodes_m", "tetrahedra", "materials", "material_ids", "fixed", "frame"}:
@@ -183,7 +206,9 @@ def solve(
     conductance = _array(thermal.get("bath_W_K", [0.0] * n), (n,), "bath_W_K")
     if min(bath) <= 0 or min(conductance) < 0:
         raise ValueError("check bath_K and bath_W_K")
-    key = _digest(["solid-pulse-1", structure, thermal, links, pivot_m])
+    key = _digest(
+        ["solid-pulse-1", structure, thermal, links, pivot_m] + ([] if preload is None else [preload])
+    )
     if restart is not None:
         state = restart["state"]
         if initial is not None or restart["sha256"] != _digest([key, state]):
@@ -193,6 +218,7 @@ def solve(
         if set(state) - {"relative_m", "velocity_m_s"}:
             raise ValueError("give relative initial position and velocity")
     time = state.get("time_s", 0.0)
+    T0 = _array(thermal["initial_K"], (n,), "initial_K")
     T = _array(state.get("temperature_K", thermal["initial_K"]), (n,), "initial_K")
     if min(T) <= 0:
         raise ValueError("use positive initial_K")
@@ -200,7 +226,7 @@ def solve(
         _array(state.get(k, np.zeros_like(x)), x.shape, k).ravel().copy()
         for k in ("relative_m", "velocity_m_s", "shift_m", "speed_m_s")
     ]
-    model = _model(structure, links, x, T, reference)
+    model = _model(structure, links, x, T, reference, preload, T0)
     steps = []
     for segment in segments:
         if set(segment) - {"dt_s", "fixed", "loads_N", "base_m_s2", "angular_rad_s2", "power_W"}:
@@ -209,6 +235,8 @@ def solve(
         if time + dt <= time or not np.isfinite(time + dt):
             raise ValueError("unresolved time step")
         fixed = _indices(segment.get("fixed", structure.get("fixed", [])), x.size, "fixed")
+        if preload is not None and set(structure["fixed"]) - set(fixed):
+            raise ValueError("cannot release original preload restraints")
         free = np.setdiff1d(np.arange(x.size), fixed)
         if not len(free):
             raise ValueError("need at least one free DOF")
@@ -221,7 +249,10 @@ def solve(
         delta[fixed] = -np.column_stack((u[fixed], v[fixed]))
         delta[free] = np.linalg.solve(M[grid], -(M @ delta)[free])
         u, v = u + delta[:, 0], v + delta[:, 1]
-        switch = fields(u, v)["energy_J"] - before
+        projected = fields(u, v)
+        switch = projected["energy_J"] - before
+        if preload is not None:
+            result["entry_branch"] = projected["branch"]
         base, force = _force(segment, x, r, M)
         mid = np.zeros_like(u)
         mid[free] = np.linalg.solve(
@@ -241,7 +272,7 @@ def solve(
         )
         if min(T) <= 0 or not np.isfinite(T).all():
             raise ValueError("invalid temperature after heat step")
-        model = _model(structure, links, x, T, reference)
+        model = _model(structure, links, x, T, reference, preload, T0)
         end_K, _, end_C, end_R, _, _, end_fields, _, _ = model
         sampled = end_fields(u, v)
         # Acceleration on the updated thermal state, before the next switch.
