@@ -180,3 +180,55 @@ class ReturnTank(unittest.TestCase):
             self.specs["tank"]["makeup"] = {**dict(flow_m3_s=0., temperature_K=300.), **invalid}
             with self.assertRaises(ValueError):
                 self.run_loop()
+
+    def test_level_fill_drain_and_overturn(self):
+        self.branches[0]["pump"]["head_Pa"] = 0.
+        self.specs["tank"] = dict(
+            area_m2=1e-4, buoyancy=True,
+            layers=[dict(initial_K=t, capacity_J_K=1.) for t in (300., 301., 302.)],
+            makeup=dict(flow_m3_s=[5e-7, 0., 0., 0.], temperature_K=313.,
+                        bleed_layer=0, bleed_m3_s=[0., 5e-7, 0., 0.]))
+        records = self.run_loop()["return_tanks"]["tank"]
+        # Adding 1 J/K at 313 K triggers complete overturn to 304 K.
+        # Draining through the bottom then draws down only the free surface.
+        for j, r in enumerate(records):
+            self.assertEqual(r["layer_K"], [304.]*3)
+            self.assertAlmostEqual(r["level_m"], .015 if j else .020)
+            self.assertEqual(r["layer_m3"], [5e-7, 5e-7, 5e-7 if j else 1e-6])
+            self.assertAlmostEqual(r["makeup_gain_J"], [313., -304., 0., 0.][j])
+            self.assertAlmostEqual(r["storage_J"], r["makeup_gain_J"])
+            self.assertAlmostEqual(r["imbalance_J"], 0.)
+            flux = [5e-7, -5e-7, 0., 0.][j]
+            self.assertEqual(r["interface_m3_s"], [flux, flux])
+        self.assertEqual(records[0]["buoyancy_J"], [5., 2.])
+        self.assertEqual(records[1]["bleed_m3"], 5e-7)
+
+    def test_partial_overturn_couples_to_channel(self):
+        self.specs["tank"] = dict(
+            area_m2=1e-4, buoyancy=True, supply_layer=1,
+            layers=[dict(initial_K=t, capacity_J_K=c)
+                    for t, c in [(310., 1.), (296., 2.), (315., 1.)]],
+            makeup=dict(flow_m3_s=5e-8, bleed_m3_s=0., temperature_K=310.))
+        out = self.run_loop()
+        for i, r in enumerate(out["return_tanks"]["tank"]):
+            x, y, z = r["layer_K"]
+            self.assertAlmostEqual(x, y)
+            self.assertLess(y, z)
+            self.assertAlmostEqual(r["imbalance_J"], 0.)
+            self.assertAlmostEqual(r["level_m"], .020+.0005*(i+1))
+            self.assertEqual(r["buoyancy_J"][1], 0.)
+            if i == 0:
+                expected = (310.+2*296.+.2*r["return_K"]+.1*310.)/3.3
+                self.assertAlmostEqual(y, expected)
+                self.assertAlmostEqual(r["buoyancy_J"][0], 2*(y-296.))
+                stream = out["layer"]["result"]["history"][0]["coolant_streams"][0]
+                self.assertAlmostEqual(stream["inlet_K"], expected)
+
+    def test_level_inputs(self):
+        tank = self.specs["tank"]
+        tank["makeup"] = dict(flow_m3_s=0., bleed_m3_s=1e-6, temperature_K=300.)
+        with self.assertRaisesRegex(ValueError, "area_m2"):
+            self.run_loop()
+        tank["area_m2"] = 1e-4
+        with self.assertRaisesRegex(ValueError, "exhausted at step 0"):
+            self.run_loop()

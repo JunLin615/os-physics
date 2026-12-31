@@ -142,11 +142,62 @@ interface above carries −5e−8 m³/s while circulating and −1.5e−7 m³/s 
 pump stop. Solve advection and conduction together by backward Euler.
 All layers enter convergence. `makeup_gain_J` equals `makeup_m3` times
 volumetric heat capacity times inlet minus bleed temperature. Add it to
-`return_gain_J` in the tank balance. No buoyancy, level change, hydraulic
-storage or mixing driven by density inversion is modeled.
+`return_gain_J` in the tank balance. This example leaves level tracking and buoyancy off.
 
 各界面先合并有符号体积流量，再按净流向取上游温度，正值指向下一层。上例末界面
 循环时为 −5e−8 m³/s，停泵时为 −1.5e−7 m³/s。用后向欧拉联立求解平流和导热，
 全部层温参与收敛判断。补液体积乘体积热容再乘补、排液温差得到
-`makeup_gain_J`，与 `return_gain_J` 一同计入箱体热账。未模拟浮力、液面变化、
-水力蓄积或密度倒置引起的混合。
+`makeup_gain_J`，与 `return_gain_J` 一同计入箱体热账。本例未启用液位跟踪和浮力混合。
+
+## Filling, draining and buoyancy / 液位蓄积与浮力混合
+
+Run after the first example, with the pump stopped. This synthetic tank
+fills through its bottom, then drains there. Its free surface rises from
+15 to 20 mm and falls back to 15 mm. The 313 K feed overturns the three
+layers to (300 + 301 + 302 + 313) / 4 = 304 K.
+
+接第一例，将泵停下。合成箱从底部补液再由底部排出，液面从 15 mm 上升到
+20 mm 再回到 15 mm。313 K 补液引发三层混合，得到 304 K。
+
+```python
+branches[0]["pump"]["head_Pa"] = 0.
+store = dict(
+    area_m2=1e-4, buoyancy=True,
+    layers=[dict(initial_K=t, capacity_J_K=1.) for t in (300., 301., 302.)],
+    makeup=dict(flow_m3_s=[5e-7, 0., 0., 0.], temperature_K=313.,
+                bleed_layer=0, bleed_m3_s=[0., 5e-7, 0., 0.]))
+run = hydraulic.couple(job, {"tank": {"pressure_Pa": 0.}}, branches,
+                       2e6, laws, return_tanks={"tank": store}, tolerance_K=1e-9)
+for r in run["return_tanks"]["tank"]:
+    print(r["level_m"], r["layer_K"], r["buoyancy_J"], r["imbalance_J"])
+```
+
+Give constant horizontal `area_m2` to enable independent nonnegative
+`makeup.bleed_m3_s` on the same clock as makeup (default equal flow).
+Use liquid capacities only, with initial volume C/cv. The last layer stores
+all net inflow, including in a single mixed tank. Read `layer_m3`,
+`level_m` from the bottom and `bleed_m3` each step. The model rejects
+top layer exhaustion. There is no overflow, pressure head feedback or
+change in bath conductance. Circulating branches still balance at the node.
+Using 0 K as energy reference, storage is Δ(cv V T) and makeup gain is
+cv (V_in T_in − V_bleed T_bleed), in J.
+
+给定恒定水平截面积 `area_m2` 后可独立指定非负排量 `makeup.bleed_m3_s`，
+与补液共用时钟，默认等量。各层热容只含液体，初始体积为 C/cv，顶层承担全部
+净流入，单层混合箱也适用。每步读各层体积 `layer_m3`、距底液位 `level_m`
+及排出量 `bleed_m3`。顶层排空时报错。未模拟溢流、液位压头反馈或冷浴热导
+变化，节点循环支路仍流量平衡。以 0 K 为参考，储热为 Δ(cv V T)，补排净输入
+为 cv (补液量 × 补液温度 − 排液量 × 排液温度)，单位均为 J。
+
+For liquids whose density decreases with temperature, order layers bottom
+to top and set `buoyancy=True` for instantaneous convective adjustment.
+Each implicit step pools hotter lower neighbours with cooler upper ones,
+sums their balances and re-solves until stable. Pools reset each step.
+`buoyancy_J` reports additional upward heat per interface at the target
+solution (5 and 2 J on filling above). This closure resolves neither
+mixing time nor jets. Density affects only the stability criterion.
+
+若密度随温度升高而下降，按自下而上顺序给层，并设 `buoyancy=True`。
+每个隐式步把下热上冷的相邻层合并，合计热账后重解至稳定。下一步重新分层判断。
+`buoyancy_J` 为目标解各界面额外向上传热量，上例补液时为 5、2 J。假定瞬间
+调整，未解析混合时间或射流，密度仅用于稳定性判定。
