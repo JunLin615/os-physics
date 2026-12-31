@@ -161,3 +161,51 @@ mirror_hit 给出面片序号、法向和吸热分配的重心权重。power_W �
 为装配体下游的 N × 3 × 3 三角片坐标。光程按最近交点，逸出用
 transmission_plane_z_m。仅选中面片参与。限无自遮挡、无镜间互反射的
 单层反射面，法向歧义的棱边命中和未指向上游的反射会报错。
+
+## External spot / 外部光斑
+
+Continue with the case and mirror above, now with a smaller absorbing
+triangle. Supply measured or computed powers crossing each xy pixel
+in W, or mean irradiance on that plane in W/m². Rows index increasing
+y and columns increasing x. Do not apply another cosine. In this
+synthetic example one pixel is dark and the last straddles the mirror.
+
+沿用上面的镜片和镜体，改为较小的全吸收三角片。输入实测或计算的穿过
+xy 面各像素的功率 W，或在该平面上的平均辐照度 W/m²。行按 y 递增，
+列按 x 递增，不再乘方向余弦。下例为合成光斑，中间像素为暗区，末像素
+跨过镜面边缘。
+
+```python
+case["refraction"].update(mirror_absorptance=1.)
+mirror.update(fixed=[0,1,4,9,10,11],
+              nodes_m=[[0,0,.01],[.005,0,.01],[0,.005,.01],[0,0,.02]])
+spot = dict(x_edges_m=[.001,.002,.003,.005], y_edges_m=[.001,.0015], z_m=-.001,
+            directions=[0,0,1], jones_xyz=[[1,0],[0,0],[0,0]], source="synthetic",
+            frame="cell", wavelength_m=500e-9, irradiance_W_m2=[[1e6,0,5e5]],
+            subdivisions=2)
+out = instrument.spot_feedback(
+    case, spot=spot, mirror=mirror, triangles=[[0,1,2]], reference_K=300.,
+    network=dict(links=[[i,3,.05] for i in range(3)], fixed_K={3:300.}),
+    tolerance_W=1e-10)
+print(out["spot"], sum(out["thermal"]["sink_W"]))
+```
+
+Use instrument.lens_spot separately to generate a lens case and launches.
+The spot replaces the original ray list. Give directions and unit transverse
+Jones vectors globally or per pixel. For a power-only relay interface use
+pixel_W instead of irradiance_W_m2, e.g. a grid_cascade output port's
+pixel_W slice with consistent pitch, coordinate registration and wavelength.
+This requires a separate direction and polarization model. It discards
+interpixel phases and angular structure. Each positive pixel emits
+subdivisions² independent midpoint rays (default one). Check convergence
+at aperture edges. Pixel maps in out["spot"] refer to the launch plane.
+The 1 W example gives 0.692308 W heat and 0.230769 W escape at this
+sampling. Upstream, truncated and residual maps complete the budget.
+
+可单独调用 instrument.lens_spot 生成替换原始射线的镜片工况与入射列表。
+方向及横向单位琼斯向量可统一给定或逐像素指定。也可用 pixel_W 代替
+irradiance_W_m2，例如 grid_cascade 的某一输出端口像素功率，须核对
+间距、坐标和波长。此时须另给方向与偏振模型，丢弃像素间相位和角谱结构。
+非暗像素按每轴 subdivisions 等分，默认每轴一份，以独立中点射线求和。
+边缘需检查采样收敛。out["spot"] 按入射面像素记账。本例采样下 1 W
+入射，吸热 0.692308 W，逸出 0.230769 W。另列上游、截断和余差。

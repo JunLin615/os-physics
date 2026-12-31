@@ -835,6 +835,74 @@ def lens_cavity(refraction, ray, *, jones_xyz, power_W, coherent=False):
     return result
 
 
+def lens_spot(lens, *, x_edges_m, y_edges_m, z_m, directions, jones_xyz, source,
+              frame, wavelength_m, pixel_W=None, irradiance_W_m2=None, subdivisions=1):
+    """Sample an external, piecewise constant xy power map on the launch plane."""
+    from ._instrument_jones import initial
+
+    x, y = np.asarray(x_edges_m, float), np.asarray(y_edges_m, float)
+    if (not isinstance(source, str) or not source.strip() or frame != lens["frame"]
+            or wavelength_m != lens["refraction"]["path_optic"]["wavelength_m"]):
+        raise ValueError("give spot source and matching lens frame and wavelength_m")
+    if (type(subdivisions) is not int or subdivisions < 1
+            or type(z_m) not in (int, float) or not np.isfinite(z_m)
+            or any(a.ndim != 1 or len(a) < 2 or not np.isfinite(a).all()
+                   or min(np.diff(a)) <= 0 for a in (x, y))):
+        raise ValueError("give increasing xy edges, finite z_m and positive integer subdivisions")
+    if (pixel_W is None) == (irradiance_W_m2 is None):
+        raise ValueError("choose pixel_W or irradiance_W_m2 on the xy plane")
+    area = np.outer(np.diff(y), np.diff(x))
+    watts = np.asarray(pixel_W if pixel_W is not None else irradiance_W_m2, float)
+    if watts.shape != area.shape:
+        raise ValueError("give one value per y,x pixel")
+    if pixel_W is None:
+        watts = watts*area
+    if not np.isfinite(watts.sum()) or watts.min() < 0 or watts.max() == 0:
+        raise ValueError("give nonnegative finite spot powers with positive total")
+
+    def broadcast(value, shape):
+        raw = np.asarray(value, float)
+        if raw.shape not in (shape, area.shape+shape):
+            raise ValueError("give a single direction and polarization or one per y,x pixel")
+        return np.broadcast_to(raw, area.shape+shape)[watts > 0]
+
+    axes = broadcast(directions, (3,))
+    if not np.isfinite(axes).all() or min(axes[:,2]) <= 0:
+        raise ValueError("give finite spot directions towards +z")
+    axes /= np.linalg.norm(axes, axis=1)[:,None]
+    states = initial(dict(directions=axes, jones_xyz=broadcast(jones_xyz, (3,2))))
+    origins, rays, launches, pixels = [], [], [], []
+    offsets = (np.arange(subdivisions)+.5)/subdivisions
+    for (j,i), axis, state in zip(np.argwhere(watts > 0), axes, states):
+        for v in offsets:
+            for u in offsets:
+                origins.append([float(x[i]+(x[i+1]-x[i])*u), float(y[j]+(y[j+1]-y[j])*v), z_m])
+                rays.append(axis.tolist())
+                launches.append(dict(ray=len(launches), jones_xyz=state,
+                                     power_W=float(watts[j,i]/subdivisions**2)))
+                pixels.append([int(j), int(i)])
+    optics = dict(lens["refraction"], origins_m=origins, directions=rays)
+    return dict(lens=dict(lens, refraction=optics), launches=launches, source=source,
+                pixels_yx=pixels, pixel_W=watts.tolist(), launch_W=float(watts.sum()))
+
+
+def spot_feedback(lens, *, spot, **feedback):
+    """Retrace a sampled spot and resolve the final cavity budget by launch pixel."""
+    sampled = lens_spot(lens, **spot)
+    out = mirror_feedback(sampled["lens"], launches=sampled["launches"], **feedback)
+    maps = {key: np.zeros_like(sampled["pixel_W"])
+            for key in ("absorbed_W", "upstream_W", "escaped_W", "truncated_W", "residual_W")}
+    for (j,i), budget in zip(sampled["pixels_yx"], out["budgets"]):
+        for key in ("absorbed_W", "residual_W"):
+            maps[key][j,i] += budget[key]
+        for port in ("upstream", "escaped", "truncated"):
+            maps[port+"_W"][j,i] += budget[port]["power_W"]
+    out["spot"] = dict(source=sampled["source"], launch_W=sampled["launch_W"],
+                       pixel_W=sampled["pixel_W"], pixels_yx=sampled["pixels_yx"],
+                       **{key: value.tolist() for key, value in maps.items()})
+    return out
+
+
 def mirror_feedback(lens, *, mirror, triangles, network, reference_K, launches,
                     tolerance_W, max_iterations=30, relaxation=1.):
     """Iterate steady P1 mirror loads until the retraced nodal L1 error is small."""
