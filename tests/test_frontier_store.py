@@ -77,3 +77,20 @@ class Storage(unittest.TestCase):
         run = store.recover(self.path,11,revision="v1")
         self.assertEqual(run["saved"]["index"],11)
         self.assertAlmostEqual(run["fields"]["temperature_K"][0],308)
+
+    def test_cli(self):
+        import io
+        import json
+        def run(command,*args,code=0):
+            with patch("sys.argv",["store",command,str(self.path),*args]), \
+                    patch("sys.stdout",io.StringIO()) as out, patch("sys.stderr",io.StringIO()) as err:
+                self.assertEqual(store.main(),code)
+                return json.loads((err if code else out).getvalue())
+        with patch("sys.stdin",io.StringIO(json.dumps(self.job))):
+            self.assertEqual(run("start","-","--source","demo","--revision","v","--budget","1")["added"],1)
+        self.assertIn("error",run("resume","--revision","wrong",code=2))
+        self.assertEqual(run("resume","--revision","v")["added"],11)
+        self.assertEqual(run("page","--start","10","--fields","next"),{"next":12})
+        self.assertEqual(run("screen","--fields","frontier"),{"frontier":["good"]})
+        self.assertAlmostEqual(run("recover","5","--revision","v","--fields",
+                                   "fields/temperature_K/0")["fields/temperature_K/0"],306)

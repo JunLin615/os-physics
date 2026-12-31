@@ -181,3 +181,70 @@ def screen(path, *, metrics=None):
                 row["worst"] = worst
         result = _pareto(reports,metrics,grid.directions)
         return dict(result,source=data["source"],revision=data["revision"],total=count)
+
+
+def resume(path, *, revision, budget=None):
+    """Use the committed study description to continue without resupplying inputs."""
+    with _open(path) as db:
+        data,_,_ = _header(db)
+    return advance(path,source=data["source"],revision=revision,
+                   resume=True,budget=budget,**data["job"])
+
+
+def main():
+    import argparse
+    import sys
+    from .project import loads
+    from .study import read
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action",required=True)
+    for action in ("start","resume","page","screen","recover"):
+        command = commands.add_parser(action)
+        command.add_argument("path",help="local SQLite study")
+        if action == "start":
+            command.add_argument("input",help="frontier JSON or - for stdin")
+            command.add_argument("--source",required=True)
+        if action in ("start","resume","recover"):
+            command.add_argument("--revision",required=True)
+        if action in ("start","resume"):
+            command.add_argument("--budget",type=int)
+        if action == "page":
+            command.add_argument("--start",type=int,default=0)
+            command.add_argument("--limit",type=int,default=100)
+        if action == "screen":
+            command.add_argument("--metrics",help="replacement metrics JSON or - for stdin")
+        if action == "recover":
+            command.add_argument("index",type=int)
+        if action in ("page","screen","recover"):
+            command.add_argument("--fields",help="comma-separated output paths")
+
+    def load(name):
+        return loads(sys.stdin.read() if name == "-" else Path(name).read_text(encoding="utf8"))
+
+    options = vars(parser.parse_args())
+    action = options.pop("action")
+    fields = options.pop("fields",None)
+    try:
+        if action == "start":
+            job = load(options.pop("input"))
+            if not isinstance(job,dict) or set(job)-{"base","designs","scenarios","metrics",
+                                                    "analysis","meshes","ranges"}:
+                raise ValueError("provide frontier inputs without selection or storage options")
+            output = advance(**options,**job)
+        else:
+            if options.get("metrics"):
+                options["metrics"] = load(options["metrics"])
+            output = {"resume":resume,"page":page,"screen":screen,"recover":recover}[action](**options)
+        if fields:
+            output = {key:read(output,key) for key in fields.split(",")}
+        print(_dump(output))
+    except (ValueError,TypeError,KeyError,IndexError,ArithmeticError,RuntimeError,OSError,
+            AttributeError,sqlite3.Error) as exc:
+        print(_dump(dict(action=action,error=str(exc))),file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
