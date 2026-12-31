@@ -639,3 +639,48 @@ layer changes inside a piece remain possible.
 event_scans 默认一次，每次对剩余区间扫描，跨箱取最早变号区间的最小余量根。
 各箱按自身顶高的 1e−11 归并同时事件。逐段查看切换前后状态和热账，命令边界
 可续算。双穿越、相切仍可能遗漏，段内层号保持，扫描密度与积分步长需分别检查。
+
+### Separate gas temperatures / 多气腔功热账
+
+```python
+from os_physics import examples, lens_cooling
+job = examples.load("analysis/chamber_loop")
+s = job["cooling"]["sealed"]
+s["gamma"] = 1.4
+s["tanks"]["warm"].update(gas_K=320, gas_liquid_W_K=.1,
+                          gas_bath_K=295, gas_bath_W_K=.5)
+for row in lens_cooling.thermal_loop(**job)["steps"]:
+    r = row["cooling"]["sealed"]
+    print(r["gas_transfer_enthalpy_J"], r["tanks"]["warm"]["gas_K"])
+```
+
+Or export the example, edit cooling.sealed as above and run
+`os-physics --analysis thermal_loop job.json --fields steps/0/cooling/sealed`.
+Specify one ideal gas with constant heat capacity ratio gamma > 1.
+The common gas_K becomes a default initial temperature. Each tank may
+override it and exchange heat with the highest liquid layer or a fixed
+bath via positive constant conductances. Initial inventory nR = PV/T
+gives heat capacity nR/(gamma−1) at constant volume, updated with flow.
+
+Each step first compresses the starting gas adiabatically to the final
+volume, then transports gas and exchanges heat at that volume. Signed
+gas_transfer_PV_J equals dt times conductance times final pressure drop.
+Divide by final upstream temperature for transferred nR and multiply the
+PV transfer by gamma/(gamma−1) for enthalpy. Inspect gas_inventory_error_J_K
+and gas_imbalance_J per tank. To the network storage add stored_J and
+gas_stored_J for each tank. Add gas_work_in_J and gas_bath_in_J to input.
+Top-layer heat and gas enthalpy are internal. Sum per valve piece once.
+Check step sensitivity even when all ledgers close. No recovery of line
+losses, phase change or pressure wave model. The synthetic first second
+transfers 1.947591 J of enthalpy from warm to cold and ends at 312.980266 K
+in the warm headspace.
+
+给全组同一种理想气体的定比热比 gamma > 1。共用 gas_K 改为默认初温，
+各箱可另给初温、顶层液体热导及定温浴与热导。定容热容随存量 nR = PV/T
+更新，为 nR/(gamma−1)。先按步初气量绝热压缩或膨胀至新体积，再定容
+隐式输气换热。步末压差乘气导和时长为有向 PV 输运，除以步末上游气温
+得 nR 输运量，PV 输运乘 gamma/(gamma−1) 得焓流积分。逐箱检查气量和
+能量余差。网格储热另加各箱液体与气体储热，外输入另加气体受功和浴热。
+顶层换热和箱间焓流属于内部交换。浮阀按子段累加，须另核步长误差。
+无管损回热、相变或压力波。合成首秒暖箱向冷箱传焓 1.947591 J，
+暖箱气温降至 312.980266 K。
