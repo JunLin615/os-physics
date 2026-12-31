@@ -36,8 +36,8 @@ def solve(reference, rebuilt, observations=None, tolerance_m=1e-10, coverage_tol
             raise ValueError("use finite nonnegative tolerances")
     if coverage_tolerance >= 1 or type(solve_fields) is not bool:
         raise ValueError("give coverage_tolerance < 1, boolean solve_fields and named observations")
-    if transfer is not None and (transfer not in ("initial", "continue", "transport") or "bodies" not in reference):
-        raise ValueError("use initial, continue or transport with assemblies")
+    if transfer is not None and (transfer not in ("initial", "continue", "transport", "projection") or "bodies" not in reference):
+        raise ValueError("use initial, continue, transport or projection with assemblies")
     if "bodies" in reference or "bodies" in rebuilt:
         from ._assembly_audit import audit
         if observations is not None:

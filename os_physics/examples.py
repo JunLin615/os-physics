@@ -7,6 +7,7 @@ from .project import loads, run
 _ANALYSES = {
     "beam_face": "beam_face",
     "remesh": "remesh",
+    "remesh_contact": "remesh",
     "recovery_pulse": "bench",
     "thermal_cycles": "bench",
     "lift_off": "bench",
