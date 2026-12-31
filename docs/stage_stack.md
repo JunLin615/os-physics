@@ -881,3 +881,54 @@ gives 1 N kinetic resistance. No measured friction data.
 合成四垫总正压力 10 N，可静持 2 N。10 微秒内指令由 1 线性降至 .25，
 在 20/3 微秒同时释放。满指令下，12 微秒到达的 6 N 阶跃使其转为
 1 N 动摩擦阻力。无实测摩擦数据。
+
+### Moving brake tracks / 制动热足迹
+
+```sh
+python -m benchmarks.stage_track | os-physics - --fields motion/samples/2/brake_tracks/plate,motion/imbalance_J
+```
+
+After installation run from the checkout. In motion.thermal.brake_tracks
+name a solid for each independent brake or pair. Use legacy for brake,
+or the exact keys in brakes. axes maps each signed slip speed to a local
+unit xy direction, orthogonal for pairs. Integrate their sum from centre_m
+on the z=0 face. Stick holds the centre. The centre must stay on the
+rectangle. Integrate a Gaussian with widths sigma_m over each cell.
+covered gives the retained mass before normalizing to one. This assumes
+redistribution of all assigned heat at edges.
+
+Specify positive size_m and integer shape in local xyz order. Each equal
+volume stores energy relative to initial_K with constant capacity_J_m3K.
+conductivity_W_mK uses harmonic means across neighbours. Side faces are
+insulated. to_stage_W_m2K at the back links cell centres to the bulk stage.
+Use a constant or {K, values} law for conductivity and friction_factor.
+The latter multiplies static and sliding capacities together at the
+weighted front cell temperature, alongside optional wear. Specify positive
+factors and span the temperature range including trial steps. fraction
+directs that share of each named brake loss here. Across all zones and
+tracks the sum cannot exceed one. The stage keeps the remainder. Check
+stored_J + to_stage_J against absorbed_J separately for each track, then
+thermal_imbalance_J and mechanical imbalance_J. Restart carries cell energies,
+net transfer and footprint position.
+
+The synthetic short stroke at 20 µs reaches 301.201 K at the weighted
+spot and about 301.991 K peak. The initial factor 1.1667 falls to 1.1266.
+This is a local rectangular conduction approximation with prescribed slip
+coordinates. No pad pressure distribution, rotation of the grid, thermal
+expansion or validation of the friction law. Check grid resolution and
+max_step_s against diffusion time and footprint speed. Explicit integration
+can be expensive on fine grids.
+
+安装后在检出目录运行。motion.thermal.brake_tracks 按名给独立制动器或整对
+制动盘的实体。单个 brake 名为 legacy。axes 按制动器名把有符号实际滑速
+映射到局部 xy 单位方向，双轴正交。中心从 centre_m 在 z=0 面随滑速积分，
+不得出界。按 sigma_m 的高斯分布逐格积分，covered 为归一前覆盖率，
+边缘重分配全部指定份额。size_m 和 shape 按局部 xyz 给尺寸和格数。
+恒定体积热容，以初温为储热基准，相邻格用调和热导率，侧面绝热，背面
+格心按 to_stage_W_m2K 接台体。热导率与摩擦倍率可按温度给表，需覆盖
+试探步。以表层格加权温度更新正倍率，同步乘静动限值，可叠加磨损。
+fraction 为每个制动器回热份额，与集中热区合计不超过一，其余归台体。
+各实体储热加传给台体的热量应等于分得热，另核总热账和机械账。重启含
+格点储热、净传热与足迹位置。合成短行程末足迹均温 301.201 K，峰温
+301.991 K，摩擦倍率从 1.1667 降至 1.1266。仅矩形局部近似，无压力分布、
+旋转网格或热膨胀，物性未标定。按扩散时间和移动速度核对网格及步长。
