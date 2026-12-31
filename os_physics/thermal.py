@@ -33,7 +33,13 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
     def field(values, name):
         return _vector([values] * n if np.isscalar(values) else values, n, name)
 
-    k = field(k_W_mK, "k_W_mK")
+    law = None
+    if isinstance(k_W_mK, dict):
+        from ._grid_conductivity import GridConductivity
+        law = GridConductivity(k_W_mK)
+        k = np.ones(n)
+    else:
+        k = field(k_W_mK, "k_W_mK")
     if min(k) <= 0:
         raise ValueError("conductivity must be positive")
     cap = None
@@ -55,6 +61,7 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
         if key in interfaces:
             raise ValueError(f"duplicate contact {key}")
         interfaces[key] = r
+    mapped = {"emissivity", "surroundings_K", "absorption", "external_flux"}
     for axis, letter in enumerate("xyz"):
         area = volume / d[axis]
         half_r = d[axis] / (2 * area * k)
@@ -74,13 +81,14 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
             bc = faces.pop(letter + side, {})
             if not bc:
                 continue
-            if {"emissivity", "surroundings_K", "absorption", "external_flux"}.intersection(bc):
+            if (law and set(bc) != {"flux_W_m2"}) or mapped.intersection(bc):
                 from ._surface_cooling import SurfaceCooling
                 ids = plane.ravel()
                 positions = centers[ids].copy()
                 positions[:, axis] = origin[axis]+(0 if side == "-" else d[axis]*shape[axis])
                 surfaces.append(SurfaceCooling(letter+side, bc, ids, positions, area,
-                                               half_r[ids], times, SIGMA, frame, shape, origin, d))
+                                               half_r[ids], times, SIGMA, frame, shape, origin, d,
+                                               allow_fixed=law is not None))
                 continue
             for i in plane.flat:
                 if set(bc) == {"flux_W_m2"}:
@@ -102,7 +110,9 @@ def _grid(times, /, *, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
                     spacing_m=d.tolist(), origin_m=origin.tolist())
     if contact_data:
         geometry["contacts"] = contact_data
-    return power, links, baths, cap, geometry, surfaces
+    if law:
+        law.prepare(geometry, links, surfaces)
+    return power, links, baths, cap, geometry, surfaces, law
 
 
 class _Bar:
@@ -215,11 +225,12 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                                                        enclosures, coolant_streams)))
     geometry = {}
     surfaces = []
+    law = None
     if grid is not None:
-        p, edges, baths, cap, geometry, surfaces = _grid(times_s, **grid)
-        if surfaces:
+        p, edges, baths, cap, geometry, surfaces, law = _grid(times_s, **grid)
+        if surfaces or law:
             if exponential:
-                raise ValueError("mapped or radiating grid faces require backward_euler for transients")
+                raise ValueError("mapped faces, radiation or grid conductivity tables require backward_euler for transients")
             series_allowed = False
         if power_W is not None:
             p += _vector(power_W, len(p), "power_W")
@@ -297,9 +308,11 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     if surfaces:
         surface_diagonal = np.zeros(n)
         for surface in surfaces:
-            if surface.radiative or np.any(surface.film):
+            if surface.fixed is not None or surface.radiative or np.any(surface.film):
                 anchors.update(surface.nodes)
             if times_s is None:
+                if surface.fixed is not None:
+                    ambient_K.append(float(surface.fixed))
                 if surface.radiative:
                     ambient_K.append(float(surface.sky))
                 if surface.film:
@@ -311,6 +324,9 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     fluid_nodes = np.zeros(n, bool)
     lower = np.zeros(n)
     upper = np.full(n, np.inf)
+    if law:
+        lower.fill(law.t[0])
+        upper.fill(law.t[-1])
     transport_histories = []
     upstream, downstream, transport = [], [], []
     for stream in coolant_streams:
@@ -355,7 +371,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                 if np.any(mass <= 0):
                     raise ValueError("positive coolant inventory_kg required")
             fluid_nodes[ids] = True
-            lower[ids], upper[ids] = fluid.t[0], fluid.t[-1]
+            lower[ids] = np.maximum(lower[ids], fluid.t[0])
+            upper[ids] = np.minimum(upper[ids], fluid.t[-1])
             enthalpy = fluid.enthalpy
             fluids.append((ids, rate, inlet, enthalpy, enthalpy.derivative(), mass))
             streams.append((ids, rate, inlet, enthalpy))
@@ -488,14 +505,14 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         steps = [1.]
 
     if np.any((temp < lower) | (temp > upper)):
-        raise ValueError("initial or fixed temperature outside bar conductivity range or fluid table"
+        raise ValueError("initial or fixed temperature outside conductivity range or fluid table"
                          + (" or solid storage table" if solids else ""))
 
     # Topology and COO indices are shared by all steps and Newton updates.
     left = np.array([e[0] for e in edges] + [b.i for b in conductors] + [e[0] for e in exchanges], dtype=int)
     right = np.array([e[1] for e in edges] + [b.j for b in conductors] + [e[1] for e in exchanges], dtype=int)
     g0, slopes, refs = np.asarray([e[2:] for e in edges], float).reshape(-1, 3).T
-    nonlinear = bool(exchanges or conductors or fluids or solids or surfaces) or np.any(slopes) or np.any(rad)
+    nonlinear = bool(exchanges or conductors or fluids or solids or surfaces or law) or np.any(slopes) or np.any(rad)
     rows = np.concatenate((np.arange(n), left, right, left, right, np.asarray(downstream, int)))
     cols = np.concatenate((np.arange(n), left, left, right, right, np.asarray(upstream, int)))
     if fluids:
@@ -512,6 +529,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     regular = slice(0, len(edges))
 
     def evaluate(t, previous, storage):
+        if law:
+            law.update(t, left, right, g0)
         loss = h * t + rad * t**4 - ambient
         if surfaces:
             surface_diagonal.fill(0.)
@@ -681,10 +700,10 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                         and np.all(np.abs(change) <= 1e-9)):
                     break
                 candidate = temp[free] + change
-                if conductors or fluids or solids:
+                if conductors or fluids or solids or law:
                     candidate = np.clip(candidate, lower[free], upper[free])
                     if np.array_equal(candidate, temp[free]) and np.any(change):
-                        raise ValueError("thermal solution stalled at bar conductivity range or fluid table"
+                        raise ValueError("thermal solution stalled at conductivity range or fluid table"
                                          + (" or solid storage table" if solids else ""))
                 if solids:
                     # A steep cp peak can send successive Newton updates
@@ -769,6 +788,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                     paths = energy[-1]["paths"]
                     for name, values in surface.loads.items():
                         paths.setdefault(name+"_J", {})[surface.name] = (dt*values).tolist()
+                    if surface.fixed is not None:
+                        paths.setdefault("fixed_face_J", {})[surface.name] = (dt*surface.prescribed).tolist()
                     for kind in ("convection", "radiation"):
                         if kind == "radiation" and not surface.radiative:
                             continue
@@ -801,17 +822,25 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         result["surface_exchange"] = {surface.name: surface.result() for surface in surfaces}
     if geometry:
         result.update(grid=geometry, power_W=power.tolist())
+        if law:
+            geometry["conductivity"] = dict(law.report, final_k_W_mK=law(temp).tolist())
         for contact in geometry.get("contacts", []):
             i, j = contact["nodes"]
             ri, rj = contact["half_cell_K_W"]
+            if law:
+                half = ri
+                ri, rj = half/law(temp[[i, j]])
+                contact["half_cell_K_W"] = [float(ri), float(rj)]
             rate = flows[contact["link_index"]]
             contact.update(flow_W=float(rate), jump_K=float(rate*contact["resistance_K_W"]),
                            face_K=[float(temp[i]-ri*rate), float(temp[j]+rj*rate)])
             if transient:
                 endpoints = np.array([[row[i], row[j]] for row in history[1:]])
+                if law:
+                    ri, rj = (half/law(endpoints)).T
                 q = (endpoints[:, 0]-endpoints[:, 1])/(ri+rj+contact["resistance_K_W"])
                 contact.update(interval_end_W=q.tolist(),
-                               interval_end_face_K=(endpoints+q[:, None]*[-ri, rj]).tolist())
+                               interval_end_face_K=(endpoints+q[:, None]*np.array([-ri, rj]).T).tolist())
         if grid_probes is not None:
             from ._grid_probes import observe
             result["grid_probes"] = observe(grid, result, grid_probes, series_allowed, extra_power_W)
