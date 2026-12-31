@@ -853,16 +853,21 @@ def material_history(events, *, point):
             raise ValueError("missing intervening material edit")
         active = after is not None
         status = (("missing","added"),("removed","retained"))[present][active]
+        if status=="retained" and record["status"]=="replaced":
+            status = "replaced"
         if status!=record["status"]:
             raise ValueError("inconsistent lineage")
         if (not observations and present) or status=="added":
+            generation += 1
+        before_id = generation if present else None
+        if status=="replaced":
             generation += 1
         jump = None
         if status=="retained":
             jump = {k:(np.asarray(after[k])-before[k]).tolist() for k in
                     ("temperature_K","displacement_m")}
         observations.append(dict(time_s=t,status=status,before=before,after=after,
-                                 before_id=generation if present else None,
+                                 before_id=before_id,
                                  after_id=generation if active else None,jump=jump))
     if not observations:
         raise ValueError("need material edits")

@@ -77,7 +77,7 @@ def audit(key,old,new,previous,added,output,row,datum,*,material,relaxation_laws
         retained[0] = after[0]
         retained[1:] = _cells(new[key])[2] @ stored[row["parent_cells"]]
         fill[:] = 0.
-    elif key in old and key in new:
+    elif key in old and key in new and not row.get("replaced"):
         candidates = _box_index(left.min(axis=1),left.max(axis=1))
         for j,tet in enumerate(right):
             for i in candidates(tet.min(axis=0),tet.max(axis=0)):

@@ -47,19 +47,26 @@ def _sample(point, mesh, state):
 
 
 def solve(reference, rebuilt, *, fields, fill, capacity_J_m3K, reference_K,
-          points=None, coverage_rtol=1e-8, energy=None):
+          points=None, coverage_rtol=1e-8, energy=None, replace=None):
     """Cut and add in fixed material coordinates. Preserve two traces on shared nodes."""
     return _solve(reference,rebuilt,fields=fields,fill=fill,capacity_J_m3K=capacity_J_m3K,
-                  reference_K=reference_K,points=points,coverage_rtol=coverage_rtol,energy=energy)
+                  reference_K=reference_K,points=points,coverage_rtol=coverage_rtol,energy=energy,replace=replace)
 
 
 def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
-           coverage_rtol,energy,parents=None):
+           coverage_rtol,energy,parents=None,replace=None):
     frame = reference["frame"]
     if (frame != rebuilt["frame"] or not isinstance(frame,str) or not frame.strip()
             or not 0 < reference_K < np.inf or not 0 <= coverage_rtol < 1):
         raise ValueError("check frame, datum and tolerance")
     old, new = (_split(m, capacity_J_m3K) for m in (reference, rebuilt))
+    if replace is None:
+        replace = []
+    if (not isinstance(replace,list) or any(not isinstance(pair,list) or len(pair)!=2
+            or tuple(pair) not in old or tuple(pair) not in new for pair in replace)
+            or len(set(map(tuple,replace)))!=len(replace) or replace and parents is not None):
+        raise ValueError("replace distinct existing body-material pairs on explicit rebuild only")
+    replaced = set(map(tuple,replace))
     previous, added = _flatten(fields, old), _flatten(fill, new)
     carry = any("memory" in v for table in (previous,added) for v in table.values())
     if carry and not all("memory" in v for table in (previous,added) for v in table.values()):
@@ -101,13 +108,13 @@ def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
                 if _read(src,a)[2]!=_read(added[key],None)[2]:
                     raise ValueError("match internal variables across each material edit")
             row,dest = restrict(a,b,src,t,u,cap,reference_K,parents)
-        elif key in old and key in new:
+        elif key in old and key in new and key not in replaced:
             row = cad_reshape.reshape(a,b, temperature_K=t, displacement_m=u,
                 capacity_J_m3K=capacity_J_m3K, reference_K=reference_K,
                 added_K={body:temp}, added_displacement_m={body:shift}, coverage_rtol=coverage_rtol)
             dest = dict(nodes=b["nodes"], temperature_K=row.pop("initial_K"),
                         displacement_m=row.pop("displacement_m"))
-        elif key in old:
+        elif key in old and key not in replaced:
             cells, _, volumes = _cells(a)
             enthalpy = float(cap*(volumes @ (t[cells]-reference_K).mean(axis=1)))
             row = dict(before_J=enthalpy, removed_J=enthalpy, retained_J=0., added_J=0.,
@@ -119,11 +126,20 @@ def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
             row = dict(before_J=0., removed_J=0., retained_J=0., added_J=enthalpy,
                        after_J=enthalpy, imbalance_J=0., removed_m3=0.,
                        retained_m3=0., added_m3=volume)
+            if key in replaced:
+                cells, _, volumes = _cells(a)
+                removed = float(cap*(volumes @ (t[cells]-reference_K).mean(axis=1)))
+                row.update(replaced=True,before_J=removed,removed_J=removed,
+                           removed_m3=float(volumes.sum()))
             dest = dict(nodes=b["nodes"], temperature_K=[temp]*len(b["nodes"]),
                         displacement_m=[shift.tolist() for _ in b["nodes"]])
         if carry and parents is None:
             from ._partition_memory import transfer
-            memory = transfer(old,new,previous,added,key)
+            if key in replaced:
+                transfer(old,{},previous,added,key)
+                memory = transfer({},new,previous,added,key)
+            else:
+                memory = transfer(old,new,previous,added,key)
             if key in new:
                 dest["memory"] = memory
         if key in new:
@@ -142,6 +158,8 @@ def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
         after = _sample(point, new[key], output[body][material]) if key in new else None
         status = (("retained" if after else "removed") if before else
                   ("added" if after else "missing"))
+        if before and after and key in replaced:
+            status = "replaced"
         lineage[name] = dict(site, status=status, before=before, after=after)
     return dict(frame=frame, reference_K=reference_K, fields=output, lineage=lineage,
                 materials=reports, step_sha256=[m.get("step_sha256") for m in (reference,rebuilt)],
@@ -166,7 +184,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
     history = []
     for step in edits:
         t = _number(step["time_s"])
-        if (set(step)-{"time_s","rebuilt","fill","solved","advance","energy","retreat"} or
+        if (set(step)-{"time_s","rebuilt","fill","solved","advance","energy","retreat","replace"} or
                 previous is not None and t<=previous["time_s"]):
             raise ValueError("use ordered partition edit times and known keys")
         state = step.get("solved")
@@ -207,7 +225,7 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
         result = _solve(reference,rebuilt,fields=fields,fill=step["fill"],
                        capacity_J_m3K=capacity_J_m3K,reference_K=reference_K,
                        points=points,coverage_rtol=coverage_rtol,energy=energy,
-                       parents=retreat["parent_cells"] if "retreat" in step else None)
+                       replace=step.get("replace"),parents=retreat["parent_cells"] if "retreat" in step else None)
         if "retreat" in step:
             _partition_wear.audit(result,retreat)
             result["retreat"] = retreat
@@ -218,6 +236,8 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
             history[-1]["interval"] = interval
             if "skin_history" in interval:
                 history[-1]["skin_history"] = interval.pop("skin_history")
+                if step.get("replace"):
+                    history[-1]["skin_history"]["replaced"] = step["replace"]
         previous = history[-1]
         reference,fields = rebuilt,result["fields"]
     totals = {k:fsum(row["totals"][k] for row in history)

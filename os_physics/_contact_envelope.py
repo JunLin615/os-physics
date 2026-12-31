@@ -110,18 +110,20 @@ def remap(state, samples):
     if len(prior)!=len(state["anchors"]) or len(wear)!=len(state.get("wear",[])):
         raise ValueError("duplicate panel history")
     new = dict(state,anchors=[])
-    if "wear" in state:
-        new["wear"] = []
+    heat = {tuple(k):v for k,v in state.get("heat",[])}
+    for field in ("wear","heat"):
+        if field in state:
+            new[field] = []
     for s in samples:
         src = [s["source"],s["face"]]
         q = s["quadrature"]
         parent,local,ratio = s.pop("_parent")
         keys = [(*src,parent*6+k) for k in range(6)]
         key = src+[q]
-        if "wear" in new:
-            value = wear.get(keys[q%6])
+        for field,table in (("wear",wear),("heat",heat)):
+            value = table.get(keys[q%6])
             if value is not None:
-                new["wear"].append([key,(np.asarray(value)*ratio).tolist()])
+                new[field].append([key,(np.asarray(value)*ratio).tolist()])
         rows = [prior.get(k) for k in keys]
         if not any(rows):
             continue
