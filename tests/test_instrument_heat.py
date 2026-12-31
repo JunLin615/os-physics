@@ -721,6 +721,25 @@ class CoherentPorts(unittest.TestCase):
                 run()
 
 
+    def test_finite_ports(self):
+        import numpy as np
+        self.spec.pop("unitary")
+        identity = dict(unitary=[[[1,0],[0,0]],[[0,0],[1,0]]])
+        shift = dict(identity, walkoff_m=[[1,0],[0,-2]],
+                     reflectance=[[[0,.25]],[[0,0]]],absorptance=[[[0,.5]],[[0,0]]])
+        def run():
+            return instrument.grid_cascade([self.hit]*2,[shift,identity],
+                profiles=[[[[1,0],[1,0]]]]*2,pitch_m=[1,1],finite=True,**self.spec)
+        first,last = run()
+        np.testing.assert_allclose(first["escaped_W"],[1,2])
+        np.testing.assert_allclose(first["reflected_W"],[.25,0])
+        np.testing.assert_allclose(first["absorbed_W"],[.5,0])
+        np.testing.assert_allclose(last["pixel_W"],[[[0,.25]],[[0,0]]])
+        self.assertAlmostEqual(last["balance_error_W"],0)
+        shift["walkoff_m"][0][0] = .1
+        with self.assertRaisesRegex(ValueError,"integer"):
+            run()
+
     def test_absorber_heat(self):
         from os_physics import mesh, quadratic_heat
         import numpy as np

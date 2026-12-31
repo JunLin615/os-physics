@@ -1100,3 +1100,23 @@ clips triangles against uniform pixels and averages watts over whole faces.
 其他宽度应另设实际 pitch_m。见 test_absorber_heat，合成 2 W 均分后
 一路两像素吸收 0.5、0.25 W，透过合计 1.25 W。非对齐三角面热流密度
 0.625、0.875 W/m²，绝热体两秒储热 1.5 J，错移漏映射拒绝。
+
+### Finite ports and reflection / 有限域与反射
+
+Use finite=True in guided_cascade or grid_cascade for integer pixel
+translations with zero outside each window, no diffraction. Outside power
+escapes before the input mask and cannot re-enter. Specify reflectance
+like absorptance. Their sum cannot exceed one. reflected_pixel_W leaves
+the forward relay without retracing. In the Node example above replace
+the final call with
+
+```python
+stage = dict(s, walkoff_m=[[0,0],[1.25e-6,0]])
+out = instrument.guided_cascade(r,[0,1],[1,1],[stage],source="Photonics a5346a8",finite=True)
+print(out["stages"][0]["escaped_W"],out["stages"][0]["port_W"])
+```
+
+合成 TM 两个模式各 1 W，奇模移出半窗，逸出 0.5 W，合束后
+0.75222781、0.74777219 W。有限窗仅整像素平移，不含衍射。
+先裁剪再用逐像素反射率和吸收率，二者之和不超过一。反射功率单列，
+不参与后续正向传播，不跟踪回程相位。默认仍为周期窗。
