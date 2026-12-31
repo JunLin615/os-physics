@@ -135,7 +135,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 if coupling is None:
                     break
                 iterations.append(iteration)
-                target, ledger = coupling.update(t, dt, law, anchors)
+                target, ledger = coupling.update(t, dt, law, anchors, u, temperature)
                 trace.append(float(np.max(abs(target-temperature))))
                 if trace[-1] <= coupling.tolerance:
                     coupling.previous = target

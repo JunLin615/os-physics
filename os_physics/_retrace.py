@@ -52,42 +52,8 @@ def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, ma
         for i, name, faces, d, calc, applied in inputs:
             state = result["history"][i]
             moved = np.asarray(state["structure"]["deformed_m"])
-            target = np.zeros(len(xyz))
-            hits = []
-            for j, (point, watts) in enumerate(zip(calc["points_m"], calc["power_W"])):
-                hit = _hit(moved, xyz, faces, np.asarray(point)-upstream_m*d, d, np.eye(3)[:2])
-                if hit["status"] != "hit":
-                    raise ValueError(f"retrace missed {name} stage {i} ray {j}, check upstream and footprint")
-                del hit["uv_m"]
-                hits.append(hit)
-                w = np.maximum(hit["weights"], 0.)
-                nodes = faces[hit["triangle"]]
-                w /= w.sum()
-                temperature = float(w @ np.asarray(state["temperature_K"])[nodes])
-                hit.update(temperature_K=temperature, reference_W=watts)
-                if name in stacks:
-                    from ._coating import response
-                    rays = calc["optical"]["beam_input"].get("rays")
-                    if not rays:
-                        raise ValueError("stack requires audited incident rays")
-                    hit["stack"] = response(moved[nodes], d, temperature, rays[j]["power_W"],
-                                            **stacks[name])
-                    watts = hit["stack"]["absorbed_W"]
-                elif name in laws:
-                    law = laws[name]
-                    rays = calc["optical"]["beam_input"].get("rays")
-                    if not rays:
-                        raise ValueError("absorption requires audited incident rays")
-                    grid = law["temperature_K"]
-                    if not grid[0] <= temperature <= grid[-1]:
-                        raise ValueError(f"{name} ray {j} outside absorption temperature range")
-                    incident = rays[j]["power_W"]
-                    watts = float(watts*np.interp(temperature, grid, law["relative_absorption"]))
-                    if not np.isfinite(watts) or watts > incident:
-                        raise ValueError("absorption exceeds incident power")
-                    hit.update(incident_W=incident, outgoing_W=incident-watts)
-                hit["target_W"] = watts
-                target[nodes] += watts*w
+            target, hits = project(xyz, moved, np.asarray(state["temperature_K"]), i, name,
+                                   faces, d, calc, upstream_m, laws, stacks)
             residual = float(np.abs(target-applied).sum())
             rows.append(dict(beam=name, stage=i, hits=hits, applied_W=applied.tolist(),
                              target_W=target.tolist(), residual_W=residual))
@@ -115,3 +81,43 @@ def _validate(source, temperature_K, relative_absorption):
             or grid.shape != ratios.shape or not np.isfinite([grid, ratios]).all()
             or np.any(grid <= 0) or np.any(np.diff(grid) <= 0) or np.any(ratios < 0)):
         raise ValueError("give absorption source, increasing kelvin and nonnegative ratios")
+
+
+def project(xyz, moved, temperatures, i, name, faces, d, calc, upstream_m, laws, stacks):
+    target = np.zeros(len(xyz))
+    hits = []
+    for j, (point, watts) in enumerate(zip(calc["points_m"], calc["power_W"])):
+        hit = _hit(moved, xyz, faces, np.asarray(point)-upstream_m*d, d, np.eye(3)[:2])
+        if hit["status"] != "hit":
+            raise ValueError(f"retrace missed {name} stage {i} ray {j}, check upstream and footprint")
+        del hit["uv_m"]
+        hits.append(hit)
+        w = np.maximum(hit["weights"], 0.)
+        nodes = faces[hit["triangle"]]
+        w /= w.sum()
+        temperature = float(w @ temperatures[nodes])
+        hit.update(temperature_K=temperature, reference_W=watts)
+        if name in stacks:
+            from ._coating import response
+            rays = calc["optical"]["beam_input"].get("rays")
+            if not rays:
+                raise ValueError("stack requires audited incident rays")
+            hit["stack"] = response(moved[nodes], d, temperature, rays[j]["power_W"],
+                                    **stacks[name])
+            watts = hit["stack"]["absorbed_W"]
+        elif name in laws:
+            law = laws[name]
+            rays = calc["optical"]["beam_input"].get("rays")
+            if not rays:
+                raise ValueError("absorption requires audited incident rays")
+            grid = law["temperature_K"]
+            if not grid[0] <= temperature <= grid[-1]:
+                raise ValueError(f"{name} ray {j} outside absorption temperature range")
+            incident = rays[j]["power_W"]
+            watts = float(watts*np.interp(temperature, grid, law["relative_absorption"]))
+            if not np.isfinite(watts) or watts > incident:
+                raise ValueError("absorption exceeds incident power")
+            hit.update(incident_W=incident, outgoing_W=incident-watts)
+        hit["target_W"] = watts
+        target[nodes] += watts*w
+    return target, hits

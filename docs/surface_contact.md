@@ -4153,3 +4153,28 @@ retrace.stacks 按束设置独立单色 s 偏振膜系，同束不能再设吸�
 全部加在表面。外介质无损，基底须有传播波。每束独立指定单一波长与膜系，
 不沿用原波段标签。未计粗糙度、多体遮挡、应力光学、膜热阻与出射光再追迹。
 合成输入与独立矩阵核对均非实测，也未调用外部引擎。
+
+## Retrace during a pulse / 脉冲期间重追光线
+
+```sh
+os-physics --run-example workflow/live_pulse --fields steps/mount/fields/vibration/pulse_heat,steps/detector/fields/exposures/0/error_rad
+```
+
+Set vibration.transient.heat.retrace to true with an illuminated retraced
+equilibrium. At each implicit thermal iteration, subtract the preload
+beam distribution and deposit the newly intersected rays, preserving
+other heaters. Rays are fixed in the translating base frame. Keep the
+stage's incident pattern, recompute stack or absorption law with current
+temperatures and displacements, and stop on the pulse temperature criterion.
+Each accepted endpoint saves heat.projections. pulse_heat.absorbed_J is
+already included in input_J. Default false holds the original distribution.
+No step-internal illumination changes or occlusion. The 20 µs synthetic
+example stores 7.77976 µJ including 7.77928 µJ absorbed and 0.48745 nJ of
+friction heat. The common gate error is about 6.013 µrad.
+
+热预紧阶段须已照明并重追光线。开启上述选项后，每轮脉冲热迭代扣除原光源分布，
+保留其余热源，用预紧位移加增量重求交点，按当前温度更新膜系或吸收倍率。
+光源固定在平移基座系，保持该阶段入射图案。按脉冲温度判据停止，逐步末保存投影。
+总输入已含分束吸收热。默认关闭并保持原分布。未计步内光源改变、遮挡。
+合成 20 微秒储热 7.77976 微焦，含光吸收约 7.77928 微焦和摩擦热约 0.48745 纳焦，
+同窗误差约 6.013 微弧度。

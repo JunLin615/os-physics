@@ -52,6 +52,7 @@ def _entries():
     yield "workflow/pulse_design", studies/"pulse_design.json", "workflow", None
     yield "workflow/pulse_monitor", studies/"pulse_monitor.json", "workflow", None
     yield "workflow/absorbing_scan", studies/"absorption.json", "workflow", None
+    yield "workflow/live_pulse", studies/"live_pulse.json", "workflow", None
     yield "workflow/stack_scan", studies/"stack_scan.json", "workflow", None
     yield "workflow/tracked_scan", studies/"retrace.json", "workflow", None
     yield "workflow/contact_scan", studies/"contact_scan.json", "workflow", None
@@ -131,6 +132,13 @@ def _lookup(name):
                 detector["bind"] = dict(near="steps/mount/fields/vibration/observations/optic",
                                         far="steps/mount/fields/vibration/observations/reference")
                 job["source"] = "Synthetic thermal preload, mechanical pulse and gated spot readout"
+                data = job
+            if key == "workflow/live_pulse":
+                job = load("workflow/pulse_monitor")
+                assembly = job["inputs"]["assembly"]
+                assembly["retrace"] = load("workflow/stack_scan")["inputs"]["assembly"]["retrace"]
+                assembly["vibration"]["transient"]["heat"] = data
+                job["source"] = "Synthetic pulse with live coating absorption and friction heat"
                 data = job
             if key == "workflow/stack_scan":
                 job = load("workflow/tracked_scan")
