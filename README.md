@@ -1627,3 +1627,27 @@ seat totals for global energy balance.
 滑功密度。上下分热仅计已启用回热部分。排除历史种子功和单独离场积分，
 整体守恒另查接座总账。test_site_sliding 合成穿越首次映射松弛后滑行
 27.5 mm，扣除弹性伸长 0.2 µm，20 kPa 下累计 549.996 J/m²。
+
+### Hold out whole specimens / 按试件整组留出
+
+```sh
+os-physics --run-example analysis/specimen_motion --fields rmse_m,zero_rmse_m,folds/a
+os-physics --example analysis/specimen_motion > cycles.json
+os-physics --analysis specimen_motion cycles.json --fields folds
+```
+
+Give each thermal_motion run a specimen ID stable across cycles and sources.
+Declare the common frame, signed axis and external datum. The caller performs
+registration. Fit with equal weight per usable training run. Hold out all
+runs of each specimen together. Pool paired readings within that specimen,
+then average mean square errors equally across specimens before taking the
+root. A wholly unpaired specimen makes the overall scores null. Inspect
+excluded_runs, source_seen and all missing or unmatched observations.
+Every fold needs identifiable training data. Predictions use observed
+temperatures. Labels alone cannot establish experimental independence.
+
+合成三件四轮，分别留出各件全部周期，按可用训练轮等权拟合。先在各件内
+汇总配对平方误差，再按件等权取均方根，热位移与零位移基线分别为
+1.721、3.416 µm。整件无配对则总分为空，训练缺测轮另列。各折需可辨识。
+由调用者配准坐标系、测轴正向和外部基准，跨来源保持试件编号一致。
+仍依赖观测温度，来源与试件标签本身不能证明独立实测。

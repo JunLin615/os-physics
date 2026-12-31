@@ -24,6 +24,7 @@ def fixtures(generate):
     sweep = study("base_sweep")
     sweep.pop("counts")
     models.update(
+        specimen_motion=(study("specimen_motion"), "rmse_m", "m"),
         stop_starts=(generate("shoe_branches", "--emit"), "pairs/0/peak_difference_K", "K"),
         probe_intervals=(generate("probe_intervals"), "runs/0/length_K", "K"),
         probe_resets=(study("probe_resets"), "covered_pairs/0", "1"),
