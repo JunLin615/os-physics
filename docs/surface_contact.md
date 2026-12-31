@@ -4854,7 +4854,7 @@ including initial stress if selected. A blocked or unstable next drive
 keeps prior steps. The final equilibrium is not tested for another drive.
 
 Refine the slow grid to resolve drift. This split model freezes power
-during each slow step, without retracing light or returning slow slip
+during each slow step, without retracing light. By default it omits slow slip
 work as heat. It cannot follow impacts or rapid branch switching. The
 example's transient support pulse and harmonic envelope are independent
 experiments from the same preload. The synthetic 5 kHz case gives tie
@@ -4868,7 +4868,34 @@ forces of 23.61259 and 23.59529 N after 0.1 and 0.2 s.
 位姿和残余面形。下段重建切线、模态和分支检查，按设置计入初应力。
 不可线性化或失稳时保留已完成步骤，末步后不再检查下一次驱动。
 
-需加密慢步评估漂移。段内功率冻结，不追迹光路，不把慢滑移功回热，
+需加密慢步评估漂移。段内功率冻结，不追迹光路，默认不把慢滑移功回热，
 不解析碰撞或快速切换。示例的支点脉冲与谐响应分别从同一预紧状态
 出发。合成 5 kHz 工况在 0.1 和 0.2 s 后拉力为 23.61259 和 23.59529 N，
 接触总热导分别为 0.120850 和 0.121181 W/K。
+
+#### Slow slip heating / 慢滑移回热
+
+```python
+from os_physics import examples, import_contact
+job = examples.load("analysis/mount_drift")
+del job["vibration"]["transient"]
+job["pairs"][0]["mu"] = .03
+job["vibration"]["harmonic"]["heat"].update(times_s=[0, 30, 60], friction_heat_to_faces=[.3])
+heat = import_contact.solve(**job)["vibration"]["harmonic"]["responses"][0]["heat"]
+print(heat["status"], heat["history"][0]["friction_J"])
+```
+
+With rebalance, set friction_heat_to_faces per patch to the fraction
+going to the first face. Each thermal iteration uses endpoint Coulomb
+traction times irreversible anchor travel on sliding samples. The
+synthetic first step returns 15.05 nJ, split 30/70. The next drive
+is blocked at the friction limit. friction_nodal_J and friction_external_J
+(partner outside the mesh) partition friction_J. deposited_J and nodal_W
+still count damping alone. This omits slip before opening in a single
+step and fast cyclic microslip.
+
+开启 rebalance 后，按接触片设置 friction_heat_to_faces 给第一面的份额。
+每轮热迭代以滑移点段末库仑牵引乘不可逆锚点行程。合成首步回热
+15.05 nJ，两面分得 30% 与 70%，下次驱动因达到摩擦极限而停止。
+friction_J 分为节点 friction_nodal_J 和域外对面 friction_external_J，
+deposited_J 和 nodal_W 仍只统计阻尼。未解析步内开离前滑移及快速循环微滑。

@@ -149,3 +149,27 @@ class MountHarmonic(unittest.TestCase):
         self.assertEqual(len(heat["history"]), 1)
         self.assertIn("slip", heat["history"][0]["equilibrium"]["state"])
         self.assertTrue(heat["blocked"]["blocked"]["friction_limit_samples"])
+
+    def test_slow_slip_heat(self):
+        job = examples.load("analysis/mount_drift")
+        del job["vibration"]["transient"]
+        job["pairs"][0]["mu"] = .03
+        h = job["vibration"]["harmonic"]["heat"]
+        h.update(times_s=[0, 30, 60], friction_heat_to_faces=[.3])
+        data = import_contact.solve(**job)
+        heat = data["vibration"]["harmonic"]["responses"][0]["heat"]
+        self.assertEqual(heat["status"], "blocked")
+        step, = heat["history"]
+        start = data["result"]["history"][1]
+        end = step["equilibrium"]
+        ds = np.linalg.norm(np.array(end["anchor_m"])-start["anchor_m"], axis=1)
+        loss = .03*np.dot(data["result"]["weight_m2"], ds*end["pressure_Pa"])
+        self.assertGreater(loss, 1e-8)
+        self.assertAlmostEqual(step["friction_J"], loss, places=18)
+        self.assertAlmostEqual(sum(step["friction_nodal_J"][:8]), .3*loss, places=18)
+        self.assertAlmostEqual(sum(step["friction_nodal_J"][8:]), .7*loss, places=18)
+        self.assertEqual(step["friction_external_J"], 0)
+        self.assertAlmostEqual(step["stored_J"], 30+step["deposited_J"]+loss, places=11)
+        h["rebalance"] = False
+        with self.assertRaisesRegex(ValueError, "requires rebalance"):
+            import_contact.solve(**job)

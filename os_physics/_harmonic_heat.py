@@ -75,7 +75,7 @@ class Losses:
         return self.deposit @ losses
 
 
-def _equilibrate(case, stage, previous, source, dt):
+def _equilibrate(case, stage, previous, source, dt, friction_heat_to_faces):
     # Reuse the static solver's material anchors, cumulative work and core
     # restart, with a local one-step clock and the original stage loads.
     step = case["steps"][stage]
@@ -84,17 +84,20 @@ def _equilibrate(case, stage, previous, source, dt):
     thermal = dict(case["thermal"], times_s=[0., float(dt)])
     held = dict(step, extra_power_W=(step.get("extra_power_W", 0.) + source).tolist())
     return surface_contact._advance(**inputs, thermal=thermal, steps=[held],
-                                    restart=previous)["history"][0]
+                                    friction_heat_to_faces=friction_heat_to_faces, restart=previous)["history"][0]
 
 
 def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds, response,
-            refresh, *, times_s, mass_fraction=0., rebalance=False):
+            refresh, *, times_s, mass_fraction=0., rebalance=False, friction_heat_to_faces=None):
     if type(rebalance) is not bool:
         raise ValueError("use boolean rebalance")
+    if friction_heat_to_faces is not None and not rebalance:
+        raise ValueError("slow friction_heat_to_faces requires rebalance")
     s = case["structure"]
     links = Ties(x, s["tetrahedra"], case.get("ties", []), True)
     heat = PulseHeat(case, stage, row, x, links, index, area, params, baths, G, surfaces,
-                     friction_heat_to_faces=[0.]*len(case["patches"]), bonds=bonds,
+                     friction_heat_to_faces=([0.]*len(case["patches"]) if friction_heat_to_faces is None
+                                             else friction_heat_to_faces), bonds=bonds,
                      damping_fraction=mass_fraction)
     times = surface_contact._array(times_s, (len(times_s),), "times_s")
     if len(times) < 2 or times[0] != 0 or np.any(np.diff(times) <= 0):
@@ -121,13 +124,17 @@ def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds,
         mass = float(source.sum())
         source += devices
         if rebalance:
-            equilibrium = _equilibrate(case, stage, equilibrium, source, dt)
+            equilibrium = _equilibrate(case, stage, equilibrium, source, dt, friction_heat_to_faces)
             equilibrium["time_s"] = float(row["time_s"]+t)
             fields = {k: equilibrium[k] for k in (
                 "temperature_K", "input_W", "heat_out_W", "sink_W", "balance_W",
                 "residual_W", "input_J", "rejected_J", "stored_J", "imbalance_J",
                 "conductance_W_K", "mismatch_K")}
             fields["equilibrium"] = equilibrium
+            if friction_heat_to_faces is not None:
+                fields.update(friction_J=float(sum(equilibrium["slip_work_J"])),
+                              friction_nodal_J=(dt*np.asarray(equilibrium["friction_nodal_W"])).tolist(),
+                              friction_external_J=float(dt*equilibrium["friction_external_W"]))
         else:
             temp, fields = heat.balance(G, baths, conductance, heat.extra+source, heat.previous,
                                         dt, displacement=heat.preload)
