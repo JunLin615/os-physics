@@ -220,6 +220,16 @@ class Shared(unittest.TestCase):
             temperature_K=r["initial_K"], reference_K=300.)
         result = solid.solve(**case)
         np.testing.assert_allclose(np.sum(result["reaction_N"],axis=0), [0,0,1], atol=1e-10)
+        # Synthetic machining and filling in a fixed frame, on two distinct partitions.
+        nodes = np.array(new["nodes_m"])+[.00025,0,0]
+        thermal = {k:v for k,v in spec.items() if k!="displacement_m"}
+        edit = cad_shared.reshape(old, dict(new,nodes_m=nodes.tolist()),
+                                  added_K=dict(base=300.,cap=305.), **thermal)
+        self.assertAlmostEqual(edit["removed_J"], .00375)
+        self.assertAlmostEqual(edit["added_J"], .0025)
+        self.assertAlmostEqual(edit["after_J"], .01375)
+        self.assertAlmostEqual(edit["bodies"]["cap"]["retained_m3"]*1e9, .75)
+        self.assertAlmostEqual(edit["assembly_change_J"], 0.)
         new["regions"]["base"] = "B"
         with self.assertRaisesRegex(ValueError, "materials"):
             cad_shared.transfer(old,new,**spec)
