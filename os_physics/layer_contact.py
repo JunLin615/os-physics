@@ -106,13 +106,62 @@ def _common(a, b, allow_empty=False):
     return max(0., float(area))
 
 
-def solve(*, travel_m=None, allow_detach=False, **job):
+def _carry(case, names, travel, previous, charts):
+    from . import contact_chart, surface_contact
+
+    mesh = case["structure"]
+    labels, weights, normals, _, _, jump, points, _ = surface_contact._interfaces(
+        np.asarray(mesh["nodes_m"]), mesh["tetrahedra"], case["patches"], True, mesh["frame"])
+    anchors = np.zeros_like(points)
+    work, report = [], []
+    if previous:
+        old = previous["result"]
+        row = old["history"][0]
+        last = previous["summary"][0]["travel_m"]
+        # Relax newly covered locations at the previous elastic configuration.
+        anchors[:, :2] = (jump @ np.asarray(row["structure"]["displacement_m"]))[:, :2]
+    else:
+        last = {}
+    for j, (a, b) in enumerate(zip(names, names[1:])):
+        ids = np.flatnonzero(labels == j)
+        upper = np.subtract(travel.get(b, [0.,0.]), last.get(b, [0.,0.]))
+        lower = np.subtract(travel.get(a, [0.,0.]), last.get(a, [0.,0.]))
+        if previous:
+            mask = np.asarray(old["patch_index"], int) == j
+            samples = np.asarray(old["sample_m"]).reshape(-1, 3)[mask, :2].reshape(-1, 3, 2)
+            triangles = 2*samples-samples.mean(axis=1, keepdims=True)
+            prior = np.asarray(row["anchor_m"]).reshape(-1, 3)[mask, :2]
+            closed = np.asarray(row["pressure_Pa"])[mask] > 0
+            energy = row["resultants"][j]["cumulative_slip_work_J"]
+        elif charts[j] is not None:
+            triangles, prior, closed, energy = contact_chart.seat_history(**charts[j])
+        else:
+            work.append(0.)
+            report.append(dict(carried_m2=0., prior_J=0.))
+            continue
+        values, source = contact_chart.sample_anchors(points[ids, :2]-upper, triangles, prior, closed)
+        keep = source >= 0
+        anchors[ids[keep], :2] = values[keep]-(upper-lower)
+        work.append(energy)
+        report.append(dict(carried_m2=float(weights[ids[keep]].sum()), prior_J=energy))
+    case["contact_state"] = dict(ordered=True, frame=mesh["frame"], sample_m=points.tolist(),
+                                 patch_index=labels.tolist(), normal=normals.tolist(),
+                                 anchor_m=anchors.tolist(), cumulative_J=work)
+    return report
+
+
+def solve(*, travel_m=None, allow_detach=False, carry_friction=False, initial_charts=None, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
+    if type(carry_friction) is not bool or (carry_friction and travel_m is None):
+        raise ValueError("carry_friction requires travel_m and a boolean")
+    if initial_charts is not None and (not carry_friction or len(initial_charts) != len(job["interfaces"])):
+        raise ValueError("provide one initial chart or null per seat with carry_friction")
     if type(allow_detach) is not bool or (allow_detach and travel_m is None):
         raise ValueError("allow_detach requires travel_m and a boolean")
     if travel_m is None:
         return _solve(build(**job))
-    if job.get("friction_heat_to_faces") is not None or any(law["mu"] for law in job["interfaces"]):
+    if not carry_friction and (job.get("friction_heat_to_faces") is not None
+                               or any(law["mu"] for law in job["interfaces"])):
         raise ValueError("travel requires frictionless interfaces without friction heat")
     times = job["thermal"].get("times_s")
     count = len(job["stages"])
@@ -147,7 +196,12 @@ def solve(*, travel_m=None, allow_detach=False, **job):
             case["thermal"]["times_s"] = [0., times[i+1]-times[i]]
             if i:
                 case["thermal"]["initial_K"] = results[-1]["result"]["history"][0]["temperature_K"]
+        if carry_friction:
+            carry = _carry(case, names, travel, results[-1] if i else None,
+                           initial_charts or [None]*len(case["patches"]))
         step = _solve(case)
+        if carry_friction:
+            step["summary"][0]["friction_history"] = carry
         if times is not None:
             step["summary"][0]["time_s"] = times[i+1]
         step["summary"][0].update(travel_m=travel, overlap_m2=[

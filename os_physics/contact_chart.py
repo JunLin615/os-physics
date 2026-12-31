@@ -298,3 +298,47 @@ def _snapshot(structure, result, step):
             for key, value in values.items():
                 state[key].append(deepcopy(value))
     return dict(reference=reference, state=state, bulk=bulk)
+
+
+def sample_anchors(points, triangles, anchors, closed):
+    """Sample constant or three-control-region anchors on a planar material chart."""
+    from scipy.spatial import cKDTree
+
+    selected = np.full(len(points), -1, int)
+    result = np.zeros((len(points), 2))
+    if not len(points) or not len(triangles):
+        return result, selected
+    tree = cKDTree(points)
+    # Reverse iteration makes the first facet own shared edges.
+    for i in reversed(range(len(triangles))):
+        tri = triangles[i]
+        center = tri.mean(axis=0)
+        radius = np.linalg.norm(tri-center, axis=1).max()
+        ids = np.asarray(tree.query_ball_point(center, radius), int)
+        if not ids.size:
+            continue
+        # Recovered corners of a roundoff-only clipping sliver may coincide.
+        if np.linalg.matrix_rank(tri[1:]-tri[0]) < 2:
+            continue
+        shape = overlap._shape(tri, np.linalg.inv(tri[1:]-tri[0]), points[ids])
+        inside = shape.min(axis=1) >= -1e-10
+        ids = ids[inside]
+        # Same median partition as _snapshot, without emitting six children.
+        source = (3*i+shape[inside].argmax(axis=1) if len(anchors) == 3*len(triangles)
+                  else np.full(len(ids), i))
+        selected[ids] = np.where(closed[source], source, -1)
+        result[ids] = anchors[source]
+    return result, selected
+
+
+def seat_history(snapshot, pair):
+    """Extract a single partner in chart coordinates for an aligned xy seat."""
+    ref, state = snapshot["reference"], snapshot["state"]
+    uv, _, _, area, _, _ = _geometry(**ref)
+    _validate(state, len(uv))
+    mask = np.array([name == pair for name in ref["pairs"]])
+    if not mask.any():
+        raise ValueError("unknown chart partner")
+    return (uv[mask], np.asarray(state["anchor_m"])[mask],
+            ~np.asarray(state["open"])[mask], float(area[mask] @ np.asarray(
+                state["dissipated_J_m2"])[mask]))

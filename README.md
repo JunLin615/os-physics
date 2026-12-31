@@ -1196,3 +1196,37 @@ material nodes. The endpoint model excludes heating during the move.
 第三步两座均无交叠，末步各恢复 1600 mm²。无交叠时背景热导、力及热流
 均为零，保留座号，平均相对位移为空。各体独立约束并保留储热或散热路径。
 温度随材料节点延续，端点模型不解析移动途中发热。
+
+### Carry friction through travel / 滑行时延续摩擦
+
+```python
+from os_physics import examples, contact_chart, layer_contact
+chart = contact_chart.solve(**dict(examples.load("analysis/chart_pair"), snapshot_step=-1))
+job = examples.load("analysis/layer_contact")
+job.update(holes=[], size_m=[.01,.01], shape=[2,2], carry_friction=True,
+           travel_m=[{}, {"cap":[.001,0]}, {"pad":[.05,0]}, {}], allow_detach=True,
+           initial_charts=[None, dict(snapshot=chart["snapshot"], pair="seat")])
+for r in layer_contact.solve(**job)["summary"]:
+    print(r["friction_history"][1], r["seats"][1]["slip_work_J"])
+```
+
+Optional initial_charts imports friction only. Identify the selected partner's
+material chart coordinates and axes with upper-face xy at zero travel. Supply
+bulk temperatures independently. The synthetic example reuses a history
+across different solids. Prior work (26.067 µJ) stays in the seat ledger.
+Only new work heats the layers. Each step looks up the previous upper material
+location in the three median regions per overlap triangle, subtracts relative
+travel from the closed anchor, then solves both solids. Newly covered or
+formerly open locations start relaxed at the previous displacement on the
+current traces. Initial unseeded travel locates the body without doing work.
+Avoid also prescribing travel as elastic displacement. Check carried_m2,
+sample resolution and step size. This bounded representation preserves the
+cumulative work ledger, not local traction moments between meshes. Transpose
+loads balance force and moment on each new geometry.
+
+可选初始图仅导入摩擦。将指定配对的材料坐标、切向轴与零行程上体 xy 对齐，
+另给体温。此例在不同实体间复用合成历史。累计功保留在座账，仅本步新增功回热。
+每步按上体材料点查前次交叠三角的三个中线控制区，闭合锚点扣除相对行程后
+重求平衡。新增或原开离位置按前次位移在新配对上松弛。初始未给历史时只定位，
+勿将行程重复计入弹性位移。逐步压缩避免递归细分，需查采样覆盖和步长。
+当前配对两侧力与力矩平衡，跨网格不保证局部牵引矩守恒。
