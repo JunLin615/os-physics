@@ -3175,3 +3175,40 @@ or continuum error bounds.
 高热导下为 6.181 与 4.177 µrad。按示例 6 µrad 门槛与假设权重，任一窗
 超限的风险分别为 1 与 0.25，缺测按可能超限给上下值。若关心对零的绝对
 指向误差，接杆六次均较小。门槛和概率由使用者给定，未做实测验证。
+
+### Check two independently sampled detectors / 双面异钟观测复核
+
+In the archived mount example, add observed to a design's input alongside
+path. Each current and shift is a history_compare point specification,
+including path, field, site and unit, with optional mask, offset_s and
+max_gap_s. For example, build one detector with
+
+```python
+def plane(path,site):
+    return dict(current=dict(path=path,site=site,field="photocurrent",unit="A"),
+                shift=dict(path=path,site=site,field="xy",unit="m"))
+observed = dict(near=plane("first.jsonl","near"),far=plane("second.jsonl","far"))
+```
+
+Register shifts relative to the reference spots in the same transverse
+axes. Use nonnegative current. Each channel can have its own file and
+clock. Integrate current times shift as a quadratic on the common linear
+pieces. Require complete coverage and the detector's mean-current threshold.
+validation reports absolute predicted minus observed angle RMS (vector
+norm, equal paired window weights). A missing observed signal never
+changes the simulated risk. Check paired counts. A common origin and
+independent calibration remain external requirements.
+
+Optional dwell_s in compare requires ordered nonoverlapping windows.
+settling gives the earliest opening of a contiguous passing suffix of
+at least this duration through the last shutter. Missing simulated angles
+interrupt confirmed_s but can pass for possible_s. Neither crosses a gap
+between shutters. These are window averages only.
+
+各设计可在 path 旁加 observed。近远面分别给电流与相对参考光斑的双轴
+位移，四条通道均可异钟，沿用 history_compare 的路径、单位、测点和掩码。
+公共分段上精确积分两个线性插值量的乘积。全窗覆盖且平均电流达标后
+核对绝对角，按配对窗等权取向量均方根。观测缺失不改变模拟判定。合成
+电流与位移同步从零线性升至 1 A 和 1 µm，得到 2/3 µm。需独立校准配准。
+dwell_s 用有序无交叠窗判断持续达标，返回连续达标尾段最早开窗时刻。
+模拟缺测打断确认，可能达标时允许缺测，两者均不跨空窗。仅判断窗均值。

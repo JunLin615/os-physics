@@ -98,8 +98,94 @@ def _read(times, samples, xyz, surfaces, observations, labels, detector, window)
     return row
 
 
+def _observed(stack, *, current, shift, frame, gates, minimum):
+    """Integrate a measured spot, with separate current and centroid clocks."""
+    def channel(spec, unit, width):
+        stream, info = hc._chain(stack, [], {}, spec)
+        if (info["unit"],info["frame"],info["kind"]) != (unit,frame,"point"):
+            raise ValueError("check observed signal frame, units and kind")
+        def pieces():
+            for piece in stream:
+                if piece is not None:
+                    if piece[2].shape!=(width,) or (width==1 and min(piece[2][0],piece[3][0])<0):
+                        raise ValueError("give nonnegative current and two signed shifts")
+                    yield piece
+        return pieces(),info
+    amps, ameta = channel(current,"A",1)
+    spot, smeta = channel(shift,"m",2)
+    if ameta["site"]!=smeta["site"]:
+        raise ValueError("register current and spot at the same site")
+    rows = [dict(hc._gate(w), charge_C=0., moment=np.zeros(2)) for w in gates]
+    for a,b,i,x in _overlaps([amps,spot]):
+        for g in rows:
+            lo,hi = max(a,g["start_s"]),min(b,g["end_s"])
+            if hi<=lo:
+                continue
+            g["gap"] |= g["cursor"]!=lo
+            g["cursor"] = hi
+            g["covered_s"] += hi-lo
+            i0,i1 = (float(hc._value(i,t)[0]) for t in (lo,hi))
+            x0,x1 = (hc._value(x,t) for t in (lo,hi))
+            g["charge_C"] += (hi-lo)*(i0+i1)/2
+            g["moment"] += (hi-lo)*((2*i0+i1)*x0+(i0+2*i1)*x1)/6
+    for g in rows:
+        complete = not g.pop("gap")
+        complete &= g.pop("cursor")==g["end_s"]
+        charge = g["charge_C"]
+        hit = complete and charge>0 and charge>=(g["end_s"]-g["start_s"])*minimum
+        moment = g.pop("moment")
+        g.update(complete=complete,shift_m=(moment/charge).tolist() if hit else None)
+    return dict(current=ameta,shift=smeta),rows
+
+
+def _check(rows,observed,detector):
+    if set(observed)!={"near","far"}:
+        raise ValueError("give both registered detector records")
+    metadata = {}
+    for key,spec in observed.items():
+        with ExitStack() as stack:
+            metadata[key],samples = _observed(stack,**spec,frame=detector["frame"],
+                gates=[g["window_s"] for g in rows],
+                minimum=detector["spot"][key].get("minimum_A",0.))
+        for g,sample in zip(rows,samples):
+            g.setdefault("observed",{})[key] = sample
+    errors = []
+    for g in rows:
+        record = g["observed"]
+        near,far = [record[k]["shift_m"] for k in ("near","far")]
+        record.update(reading_rad=None,predicted_minus_observed_rad=None)
+        if near is not None and far is not None:
+            value = np.arctan2(np.asarray(far)-near,detector["baseline_m"])
+            record["reading_rad"] = value.tolist()
+            if g["reading_rad"] is not None:
+                error = np.asarray(g["reading_rad"])-value
+                record["predicted_minus_observed_rad"] = error.tolist()
+                errors.append(error@error)
+    return dict(sources=metadata,paired=len(errors),windows=len(rows),
+                rms_rad=float(np.sqrt(np.mean(errors))) if errors else None)
+
+
+def _tail(gates,dwell):
+    """First gate of a passing, contiguous suffix. Keep gaps and missing distinct."""
+    for a,b in zip(gates,gates[1:]):
+        if a["window_s"][1]>b["window_s"][0]:
+            raise ValueError("use ordered nonoverlapping gates for settling")
+    def first(allow_missing):
+        end = cursor = gates[-1]["window_s"][1]
+        start = None
+        for g in reversed(gates):
+            a,b = g["window_s"]
+            if b!=cursor or (g["pass"] is not True and not (allow_missing and g["pass"] is None)):
+                break
+            cursor = a
+            if end-a>=dwell:
+                start = a
+        return start
+    return dict(confirmed_s=first(False),possible_s=first(True),dwell_s=dwell)
+
+
 def expose(path, *, translation, rotation, detector, windows_s, near, far, pivot_m=(0,0,0),
-           offset_s=0., max_gap_s=None, opaque=None):
+           offset_s=0., max_gap_s=None, opaque=None, observed=None):
     """Trace at every common knot and shutter edge. Never bridge missing time."""
     frame = detector["frame"]
     pivot = np.asarray(pivot_m, float)
@@ -143,14 +229,19 @@ def expose(path, *, translation, rotation, detector, windows_s, near, far, pivot
             row.update(knots_s=g["times"], **_read(g["times"],g["samples"],xyz,surfaces,
                        observations,labels,detector,window))
         rows.append(row)
-    return dict(contact=info,translation=pos,rotation=rot,exposures=rows)
+    result = dict(contact=info,translation=pos,rotation=rot,exposures=rows)
+    if observed is not None:
+        result["validation"] = _check(rows,observed,detector)
+    return result
 
 
-def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference_index=None, **settings):
+def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference_index=None, dwell_s=None, **settings):
     """Paired discrete risk of exceeding a pointing limit in any common shutter."""
     if reference_index is not None and (target_rad is not None or type(reference_index)!=int
                                         or not 0<=reference_index<len(windows_s)):
         raise ValueError("choose an absolute target or one reference exposure")
+    if dwell_s is not None and hc._number(dwell_s)<0:
+        raise ValueError("give nonnegative dwell")
     target = np.asarray([0.,0.] if target_rad is None else target_rad,float)
     if (hc._number(limit_rad)<0 or target.shape!=(2,) or not np.isfinite(target).all()
             or not draws or abs(sum(hc._number(d["probability"]) for d in draws)-1)>1e-12):
@@ -171,11 +262,15 @@ def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference
                       result["exposures"][reference_index]["reading_rad"])
             observed = []
             for gate in result["exposures"]:
+                gate["pass"] = None
                 if origin is not None and gate["reading_rad"] is not None:
                     delta = np.asarray(gate["reading_rad"])-origin
                     gate["delta_rad"] = delta.tolist()
                     observed.append(float(np.linalg.norm(delta)))
                     gate["error_rad"] = observed[-1]
+                    gate["pass"] = observed[-1]<=limit_rad
+            if dwell_s is not None:
+                result["settling"] = _tail(result["exposures"],dwell_s)
             fail = any(x>limit_rad for x in observed)
             possible = fail or len(observed)<len(windows_s)
             risk[name] += p*np.array([fail,possible])
