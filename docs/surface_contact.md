@@ -5417,3 +5417,42 @@ and avoid double counting conduction already resolved in solid walls.
 换向不改编号。正恒定热导 G（W/K）使本段向外传热 G(Tᵢ − Tⱼ)，对端相反。
 上节逐段热账另加 exchange_out_W，全网合计为零。所有流段同步稠密消元，
 适用于小网。避免与已显式建模的固壁重复传热。
+
+### Flow inertia and restart / 流体惯性与续算
+
+Start again from the pressure-driven example's original three branches.
+Use a pump pulse in a closed loop. The pump stops after 1 s but the
+coolant keeps circulating. Pass identical intervals to both solvers.
+
+从压力驱动例原始三支路重新开始。在闭环中驱泵一秒，停驱后仍有余流。
+两个求解器使用相同的时段。
+
+```python
+branches[0].update(b="left", inertance_Pa_s2_m3=2e9,
+                   pump=dict(head_Pa=[400., 0., 0., 0.], curve_Pa_s2_m6=0.))
+net = hydraulic.solve(dict(left=dict(pressure_Pa=500.)), branches, 2e6,
+                      intervals=4, dt_s=[1., 1., 2., .5])
+print(net["flow_m3_s"][0], net["kinetic_energy_J"][0])
+job = examples.load("analysis/layer_contact")
+job["thermal"].update(times_s=[0., 1., 2., 4., 4.5], coolant_streams=net["coolant_streams"])
+for row in layer_contact.solve(**job)["result"]["history"]:
+    print(row["imbalance_J"])
+```
+
+Give constant branch inertance L ≥ 0 (ρ length / area for a uniform tube).
+With any positive L, supply positive dt_s as a scalar or list. The implicit
+balance is L(Q − Qold)/Δt + RQ = Pa − Pb + H. The first term is reported
+as inertial_drop_Pa and LQ²/2 as kinetic_energy_J. End flows feed the
+wall solver. Start at rest or pass a balanced signed initial_flow_m3_s
+list in branch order. Restart fluid temperatures separately. This synthetic
+loop has L/R equivalent to 1 s and gives 100, 50, 16.667 and 11.111 µL/s
+by the backward Euler recurrence. The scheme loses L(Q − Qold)²/2 per
+step in addition to physical resistance. Refine steps to check timing.
+No compressibility, water hammer or conversion of pump work to heat.
+
+各支路给非负常惯性 L（均匀管为密度乘长度除以截面积）。存在正惯性时
+给正步长常数或逐步列表。后向欧拉动量式见上，报告惯性压降与步末动能。
+壁面使用步末流量。默认静止，也可按支路顺序给节点平衡的有符号初流量
+initial_flow_m3_s，续算时另传流段温度。合成回路时间常数 1 s，
+按离散递推得 100、50、16.667 和 11.111 µL/s。除线阻耗散，每步还存在
+L(Q − Qold)²/2 数值耗散，需细化步长核对时序。未含可压缩性、水锤或泵功转热。

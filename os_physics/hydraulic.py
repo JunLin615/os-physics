@@ -32,12 +32,48 @@ def _operating_point(incidence, pressure, k, resistance, head, curve):
     raise RuntimeError("hydraulic operating point unresolved")
 
 
-def solve(ports, branches, heat_capacity_J_m3K, intervals=None):
+def _transient(incidence, relative, resistance, heads, curves, inertia, steps, initial):
+    """Backward Euler on branch flow with simultaneous junction continuity."""
+    k = len(relative)
+    free = incidence[k:]
+    previous = np.zeros(len(resistance))
+    if initial is not None:
+        if (not isinstance(initial, list) or len(initial) != len(resistance)
+                or any(type(q) not in (int, float) or not np.isfinite(q) for q in initial)):
+            raise ValueError("give finite initial_flow_m3_s per branch")
+        previous[:] = initial
+        if np.any(abs(free @ previous) > 1e-9*(abs(free) @ abs(previous))):
+            raise ValueError("balance initial_flow_m3_s at every mixing junction")
+    pressure = np.zeros((len(incidence), len(steps)))
+    pressure[:k] = relative
+    flow = np.empty_like(heads, dtype=float)
+    drop = np.empty_like(flow)
+    for j, dt in enumerate(steps):
+        extra = inertia/dt
+        slope = resistance+extra
+        driving = heads[:, j]+extra*previous
+        p = pressure[:, j]
+        source = incidence[:k].T @ p[:k]+driving
+        p[k:] = np.linalg.solve((free/slope) @ free.T, -free @ (source/slope))
+        if curves.any():
+            q = _operating_point(incidence, p, k, slope, driving, curves)
+        else:
+            q = (incidence.T @ p + driving)/slope
+        flow[:, j] = q
+        drop[:, j] = extra*(q-previous)
+        previous = q
+    return pressure, flow, dict(inertial_drop_Pa=drop.tolist(),
+                                kinetic_energy_J=(.5*inertia[:, None]*flow**2).tolist())
+
+
+def solve(ports, branches, heat_capacity_J_m3K, intervals=None, *, dt_s=None, initial_flow_m3_s=None):
     """Return pressure, signed volume flow and implicit wall coolant inputs.
 
     A pressure port with temperature is a reservoir. Without temperature
     it sets only the gauge in an otherwise closed component. Each other node is a
     storage-free mixing junction. A positive flow goes from a to b.
+    For inertance_Pa_s2_m3 give intervals and a scalar or interval list dt_s.
+    Initial flows default to rest. Return end-of-step flows and kinetic energies.
     """
     if intervals is not None and (type(intervals) is not int or intervals <= 0):
         raise ValueError("give a positive transient interval count")
@@ -60,11 +96,14 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None):
         if "temperature_K" in port:
             temperatures[name] = _schedule(port["temperature_K"], intervals, "temperature_K")
 
-    resistance, heads, curves = [], [], []
+    resistance, heads, curves, inertia = [], [], [], []
+    optional = {"pump", "axial_W_K", "exchange", "inertance_Pa_s2_m3"}
     for branch in branches:
-        if (set(branch)-{"pump", "axial_W_K", "exchange"} != {"a", "b", "resistance_Pa_s_m3", "segments"}
+        if (set(branch)-optional != {"a", "b", "resistance_Pa_s_m3", "segments"}
                 or branch["a"] == branch["b"] or not branch["segments"]):
             raise ValueError("give distinct a and b, resistance_Pa_s_m3 and wall segments")
+        inertia.append(_schedule(branch.get("inertance_Pa_s2_m3", 0.), None,
+                                 "inertance_Pa_s2_m3", zero=True)[0])
         pump = branch.get("pump", dict(head_Pa=0., curve_Pa_s2_m6=0.))
         if set(pump) != {"head_Pa", "curve_Pa_s2_m6"}:
             raise ValueError("give pump head_Pa and curve_Pa_s2_m6")
@@ -94,17 +133,27 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None):
     heads = np.asarray(heads)
     curves = np.asarray(curves)
     resistance = np.asarray(resistance)
-    try:
-        free = np.linalg.solve(laplace[k:, k:], -laplace[k:, :k] @ relative
-                               - (incidence[k:]/resistance) @ heads)
-    except np.linalg.LinAlgError as exc:
-        raise ValueError("connect each hydraulic component to a pressure port") from exc
-    pressure = np.vstack((relative, free))
-    flow = (incidence.T @ pressure + heads)/resistance[:, None]
-    if curves.any():
-        for j in range(n):
-            flow[:, j] = _operating_point(incidence, pressure[:, j], k, resistance,
-                                          heads[:, j], curves)
+    diagnostics = {}
+    if any(inertia):
+        if intervals is None or dt_s is None:
+            raise ValueError("give intervals and dt_s for fluid inertia")
+        steps = _schedule(dt_s, intervals, "dt_s")
+        pressure, flow, diagnostics = _transient(incidence, relative, resistance, heads, curves,
+                                                  np.asarray(inertia), steps, initial_flow_m3_s)
+    else:
+        if dt_s is not None or initial_flow_m3_s is not None:
+            raise ValueError("give positive branch inertance_Pa_s2_m3 to use flow history")
+        try:
+            free = np.linalg.solve(laplace[k:, k:], -laplace[k:, :k] @ relative
+                                   - (incidence[k:]/resistance) @ heads)
+        except np.linalg.LinAlgError as exc:
+            raise ValueError("connect each hydraulic component to a pressure port") from exc
+        pressure = np.vstack((relative, free))
+        flow = (incidence.T @ pressure + heads)/resistance[:, None]
+        if curves.any():
+            for j in range(n):
+                flow[:, j] = _operating_point(incidence, pressure[:, j], k, resistance,
+                                              heads[:, j], curves)
     pump_rise = heads - curves[:, None]*flow*abs(flow)
 
     def pack(values):
@@ -129,4 +178,4 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None):
                 pump_power_W=[pack(w.tolist()) for w in pump_rise*flow],
                 net_supply_m3_s={name: pack(q.tolist()) for name, q in zip(ports, incidence[:k] @ flow)
                                  if name in temperatures},
-                coolant_streams=streams)
+                coolant_streams=streams, **diagnostics)
