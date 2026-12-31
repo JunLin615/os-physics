@@ -1129,7 +1129,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             raise ValueError("missing variation restart")
         node = (storage, capacity) if powered or baths or windings or zones or tracks else None
         tangent = Variation(motion["variation"], state, n, node, commands if sampled else None,
-                            saved["variation"] if "restart" in motion else None)
+                            saved["variation"] if "restart" in motion else None, tracks,
+                            {k:(zone_start+i, z[0]) for i,(k,z) in enumerate(zones.items())},
+                            {k:(motor_end+i, cap) for k,(i,cap,_) in windings.items()})
 
     if sampled:
         if "restart" in motion:
@@ -1361,6 +1363,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     if np.any(abs(error[held]) > 1e-12):
                         raise ValueError("variation velocity must respect held brakes")
             variation = describe(tangent.delta)
+            if zones:
+                variation["zone_K"] = {k:float(tangent.delta[zone_start+i]/z[0])
+                                       for i,(k,z) in enumerate(zones.items())}
             if brake_count:
                 variation["brake_loss_J"] = dict(zip(labels[:brake_count],
                                                       tangent.delta[-2-brake_count:-2].tolist()))
