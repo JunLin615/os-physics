@@ -6,9 +6,9 @@ from scipy.linalg import expm
 from .stage_stack import _numbers, _spec
 
 
-def response(spec, state, size, rates, increments, describe, centres, mass):
+def response(spec, state, size, rates, increments, describe, centres, mass, controller=None):
     """Central differences on the same physical RHS used by the time marcher."""
-    _spec(spec, {"drives"}, {"difference_scale"}, "perturbation")
+    _spec(spec, {"drives"}, {"difference_scale","sampled_at_tick"}, "perturbation")
     scale = float(_numbers(spec.get("difference_scale",1.), (), "difference_scale"))
     if scale <= 0 or not isinstance(spec["drives"], list) or not spec["drives"]:
         raise ValueError("give positive difference_scale and nonempty perturbation drives")
@@ -16,6 +16,12 @@ def response(spec, state, size, rates, increments, describe, centres, mass):
     width = len(state)
     matrix = np.zeros((width,width))
     mismatch = np.zeros(width)
+    if controller is not None:
+        period, delay, lag, requests, labels = controller
+        feedback = np.zeros((len(labels),width))
+        h = 1e-5*scale
+        actuator = np.column_stack([(rates(state,servo_delta=v)-rates(state,servo_delta=-v))/(2*h)
+                                    for v in h*np.eye(len(labels))])
     for i, h in enumerate(increments*scale):
         if not h:
             continue
@@ -26,6 +32,8 @@ def response(spec, state, size, rates, increments, describe, centres, mass):
             raise ValueError("unresolved perturbation increment")
         a, b = rates(plus), rates(minus)
         matrix[:,i] = (a-b)/(plus[i]-minus[i])
+        if controller is not None:
+            feedback[:,i] = (requests(plus)-requests(minus))/(plus[i]-minus[i])
         # A large mismatch suggests local switching or cancellation.
         change = np.abs(a-baseline)+np.abs(b-baseline)
         ratio = np.abs((a-baseline)+(b-baseline))/(change+64*np.spacing(np.maximum(1.,abs(baseline))))
@@ -51,6 +59,8 @@ def response(spec, state, size, rates, increments, describe, centres, mass):
         if power:
             input_rate += power*(rates(state,heat=1.)-baseline)
         item = {}
+        if controller is not None:
+            loop = _Clock(matrix,actuator,feedback,input_rate,period,delay,lag,labels)
         if "frequency_Hz" in drive:
             f = float(_numbers(drive["frequency_Hz"],(),"frequency_Hz"))
             if f <= 0:
@@ -58,10 +68,15 @@ def response(spec, state, size, rates, increments, describe, centres, mass):
             omega = 2*np.pi*f
             operator = 1j*omega*np.eye(width)-matrix
             try:
-                phasor = np.linalg.solve(operator,input_rate)
+                if controller is None:
+                    phasor = np.linalg.solve(operator,input_rate)
+                    acceleration = support-omega**2*phasor[:size]
+                else:
+                    phasor, rate, held = loop.harmonic(omega)
+                    acceleration = support+rate[size:2*size]
+                    item.update(held_real_N=held.real.tolist(),held_imag_N=held.imag.tolist())
             except np.linalg.LinAlgError as error:
                 raise ValueError("unresolved perturbation resonance") from error
-            acceleration = support-omega**2*phasor[:size]
             item.update(frequency_Hz=f,real=describe(phasor.real,acceleration.real),
                         imag=describe(phasor.imag,acceleration.imag))
         if "times_s" in drive:
@@ -73,11 +88,82 @@ def response(spec, state, size, rates, increments, describe, centres, mass):
             augmented[:width,-1] = input_rate
             item["step"] = []
             for time in times:
-                delta = expm(time*augmented)[:width,-1]
-                acceleration = support+(matrix @ delta+input_rate)[size:2*size]
-                item["step"].append(dict(time_s=float(time), **describe(delta,acceleration)))
+                extra = {}
+                if controller is None:
+                    delta = expm(time*augmented)[:width,-1]
+                    rate = matrix @ delta+input_rate
+                else:
+                    delta, rate, held = loop.step(time)
+                    extra["held_N"] = held.tolist()
+                acceleration = support+rate[size:2*size]
+                item["step"].append(dict(time_s=float(time), **extra, **describe(delta,acceleration)))
         if not item:
             raise ValueError("give frequency_Hz or times_s for perturbation")
         results.append(item)
-    return dict(drives=results, difference_scale=scale,
+    clock = {} if controller is None else dict(period_s=period,delay_steps=delay,
+                                                extra_delay_s=lag,servo_order=labels)
+    return dict(drives=results, difference_scale=scale, **clock,
                 slope_mismatch=mismatch.tolist(), state_size=width)
+
+
+class _Clock:
+    """Map pre-latch plant, delayed samples, previous held force and drive."""
+    def __init__(self, plant, actuator, feedback, drive, period, delay, lag, labels):
+        n, m = len(plant), len(labels)
+        self.n, self.m, self.period, self.lag = n, m, period, lag
+        self.width = n+(delay+1)*m+1
+        self.held = slice(-m-1,-1)
+        # Free evolution between latch and delivery. Only the plant
+        # and (for harmonic excitation) external phase evolve.
+        self.flow = np.zeros((self.width,self.width))
+        self.flow[:n,:n] = plant
+        self.flow[:n,self.held] = actuator
+        self.flow[:n,-1] = drive
+        identity = np.eye(self.width)
+        request = np.zeros((m,self.width))
+        request[:,:n] = feedback
+        self.deliver = identity.copy()
+        self.deliver[self.held] = identity[n:n+m] if delay else request
+        if delay:
+            self.deliver[n:n+delay*m] = np.vstack((identity[n+m:n+delay*m],request))
+        # The request is sampled before the lag, even if delivered late.
+        self.cycle = self.transition(period)
+
+    def transition(self, elapsed):
+        if elapsed < self.lag:
+            return expm(elapsed*self.flow)
+        arrived = self.deliver.astype(self.flow.dtype)
+        if self.lag:
+            first = expm(self.lag*self.flow)
+            arrived[:self.n] = first[:self.n]
+            arrived[-1] = first[-1]
+        return expm((elapsed-self.lag)*self.flow) @ arrived
+
+    def read(self, vector):
+        return vector[:self.n], (self.flow @ vector)[:self.n], vector[self.held]
+
+    def harmonic(self, omega):
+        phase = np.exp(1j*omega*self.period)
+        if abs(phase-1) < 1e-12:
+            raise ValueError("drive aliases to DC at controller samples")
+        self.flow = self.flow.astype(complex)
+        self.flow[-1,-1] = 1j*omega
+        cycle = self.transition(self.period)
+        operator = phase*np.eye(self.width-1)-cycle[:-1,:-1]
+        state = np.linalg.solve(operator,cycle[:-1,-1])
+        record = self.read(self.transition(0.) @ np.r_[state,1.])
+        self.flow = self.flow.real.copy()
+        return record
+
+    def step(self, elapsed):
+        count = int(np.floor(elapsed/self.period))
+        offset = elapsed-count*self.period
+        tolerance = 4*np.spacing(elapsed)
+        if tolerance >= self.period:
+            raise ValueError("unresolved perturbation clock")
+        if self.period-offset <= tolerance:
+            count, offset = count+1, 0.
+        if abs(offset-self.lag) <= tolerance:
+            offset = self.lag
+        initial = np.linalg.matrix_power(self.cycle,count)[:,-1]
+        return self.read(self.transition(offset) @ initial)

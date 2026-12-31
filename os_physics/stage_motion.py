@@ -772,7 +772,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                                     for name, law in pad_brakes.items()}
         return result
 
-    def evaluate(time, x, v, state, region=None, mode=None, report=False, load=None):
+    def evaluate(time, x, v, state, region=None, mode=None, report=False, load=None, servo_delta=None):
         q, dq = state[:size], state[size:2*size]
         B, D, area, rate, mid = patch(x, v, state, region)
         deformation = B @ q
@@ -845,6 +845,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             instantaneous, offset, error = request_force(servos[key], state)
             displacement, velocity = jac @ q, jac @ dq
             request = held_force[a] if sampled else instantaneous
+            if servo_delta is not None:
+                request += servo_delta[a]
             applied = max(-limit, min(request, limit))
             net += jac*applied
             control[key] = dict(position_m=float(x[i]+displacement), error_m=float(error),
@@ -1018,8 +1020,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             return side*(centre-bound)
         return event
 
-    def rate_vector(time, x, v, ddx, y, region, mode, load=None):
-        net, _, loss, work, *_, control, friction, contacts, info = evaluate(time, x, v, y, region, mode, load=load)
+    def rate_vector(time, x, v, ddx, y, region, mode, load=None, servo_delta=None):
+        net, _, loss, work, *_, control, friction, contacts, info = evaluate(time, x, v, y, region, mode, load=load, servo_delta=servo_delta)
         acceleration = np.zeros((n, 6))
         acceleration[:, :3] = np.cumsum(ddx[:, None]*axes, axis=0)
         inertia = M @ acceleration.ravel()
@@ -1064,8 +1066,9 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     def perturbation(j, offsets, info):
         from ._stage_perturbation import response
 
-        if sampled:
-            raise ValueError("perturbation needs continuous servos, omit sampled controller")
+        lift = motion["perturbation"].get("sampled_at_tick", False)
+        if type(lift) is not bool or lift != sampled:
+            raise ValueError("use continuous servos or select sampled_at_tick with a controller")
         mode = np.array([info[key]["_mode"] for key in labels])
         explicit = bool(baths or windings or zones or tracks)
         increments = np.zeros_like(state)
@@ -1093,8 +1096,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             if track.plastic:
                 local[track.anchor] = 1e-10
 
-        def rates(y, load=None, heat=0.):
-            rate = rate_vector(t[j],travel[j],speed[j],np.zeros(n),y,None,mode,load)
+        def rates(y, load=None, heat=0., servo_delta=None):
+            rate = rate_vector(t[j],travel[j],speed[j],np.zeros(n),y,None,mode,load,servo_delta)
             if heat:
                 if not explicit:
                     raise ValueError("stage_W requires an explicit thermal node, e.g. a bath")
@@ -1127,8 +1130,13 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                                        for k,(i,cap,_) in windings.items()}
             return record
 
+        controller = None
+        if sampled:
+            def requests(y):
+                return np.array([request_force(spec,y)[0] for spec in servos.values()])
+            controller = period, delay, lag, requests, list(servos)
         result = response(motion["perturbation"],state,size,rates,increments,describe,
-                          centres+offsets[1:],M)
+                          centres+offsets[1:],M,controller)
         result["held"] = [key for key in labels if info[key]["sticking"]]
         # Track contact caches belong to the accepted trajectory.
         evaluate(t[j], travel[j], speed[j], state, report=True)

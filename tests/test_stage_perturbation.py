@@ -93,3 +93,55 @@ class CoupledDisturbance(unittest.TestCase):
         job["motion"]["controller"] = dict(period_s=.0001,delay_steps=1)
         with self.assertRaisesRegex(ValueError,"continuous servos"):
             solve(job)
+
+
+class SampledDisturbance(unittest.TestCase):
+    def test_phase_and_delay(self):
+        # Compare with the closed-form 2-state undamped oscillator.
+        job = carriage()
+        motion = job["motion"]
+        motion["servos"]["x"]["trim_m"] = 0.
+        period, lag = 1e-4, 3e-5
+        w0 = np.sqrt(1e7)
+        w = 2*np.pi*100.
+        feedback = np.array([-6e6,-8000.])
+
+        def transition(t):
+            c, s = np.cos(w0*t),np.sin(w0*t)
+            return np.array([[c,s/w0],[-w0*s,c]])
+
+        def integral(t):
+            return (np.eye(2)-transition(t))[:,0]/w0**2
+
+        for delay, extra in [(0,0.),(1,lag),(3,0.),(0,lag)]:
+            motion.update(controller=dict(period_s=period, delay_steps=delay, extra_delay_s=extra),
+                          perturbation=dict(sampled_at_tick=True, drives=[
+                              dict(frequency_Hz=100.,times_s=[0.,(1+delay)*period+extra],
+                                   load_N_Nm=[[1.,0.,0.,0.,0.,0.]])]))
+            out = solve(job)["motion"]
+            drive = out["samples"][0]["perturbation"]["drives"][0]
+            phase = np.exp(1j*w*period)
+            H = phase*np.eye(2)-transition(period)
+            # Harmonically forced particular solution minus its free evolution.
+            forcing = H @ np.array([1.,1j*w])/(w0**2-w**2)
+            old = transition(period-extra) @ integral(extra)
+            new = integral(period-extra)
+            closed = H-np.outer((old/phase+new)/phase**delay,feedback)
+            x = np.linalg.solve(closed,forcing)
+            np.testing.assert_allclose(amplitude(drive),x[0],rtol=1e-8,atol=0.)
+            command = drive["held_real_N"][0]+1j*drive["held_imag_N"][0]
+            np.testing.assert_allclose(command,feedback @ x/phase**(delay+bool(extra)),
+                                       rtol=1e-8,atol=0.)
+            # First nonzero request uses the open-loop state one tick after onset.
+            point = drive["step"][1]
+            self.assertAlmostEqual(point["held_N"][0],feedback @ integral(period),places=9)
+            self.assertAlmostEqual(point["pose_m_rad"][0][0],integral(point["time_s"])[0],places=15)
+            del motion["perturbation"]
+            self.assertEqual(solve(job)["motion"]["restart"],out["restart"])
+
+    def test_alias(self):
+        job = heated()
+        job["motion"].update(controller=dict(period_s=.01, delay_steps=0))
+        job["motion"]["perturbation"]["sampled_at_tick"] = True
+        with self.assertRaisesRegex(ValueError,"aliases"):
+            solve(job)
