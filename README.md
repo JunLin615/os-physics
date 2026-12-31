@@ -1989,3 +1989,55 @@ indices, rerun pending separately. Files stay unchanged.
 摘要、各场最大分量差及新旧求解失败。未存项标 unavailable，成功配对缺块或
 校验失败会报错。须保持单位与下标对应。软时限在项间检查，剩余 pending
 可另行复核。只读操作，不能据此推断已在另一台机器验证。
+
+### Thermal circuits and contact studies / 热流回路与接触研究
+
+```sh
+os-physics --run-example analysis/aperture_waves --fields input_W,forward/signed_W,reverse/signed_W
+os-physics --run-example analysis/thermal_loop --fields times_s,temperature_K,totals
+os-physics --run-example analysis/curved_contact --fields area_m2,history/0/force_on_a_N,history/0/contact_W
+os-physics --run-example analysis/wear_study --fields summary/0/seats/1/force_N
+```
+
+Use the name after analysis/ for project.run, project.record and study.frontier.
+In lens_cooling.thermal_loop give a nodal thermal network with constant
+power_W and optional extra_power_W per load interval. Use the load clock for
+convection conductance and bath or sky temperatures. Nodes below auxiliary_offset are reserved for solids. Use
+[pressure-driven cooling](docs/lens_cavity.md) with flow_times_s spanning
+the same period (defaults to load times). The union clock carries
+temperatures and branch inertia. Each steps entry contains a local thermal
+interval and hydraulic solve. load_indices selects the original schedule
+in history_K. Pump and resistance heat deposited_J is already in input_J.
+Check junction residuals separately. The synthetic two-solid example
+injects 3 J, reverses circulation at 0.25 s, stops heating at 0.75 s
+and stops pumping at 1 s. Tank temperature at 2 s is 299.17548 K.
+
+The [P2 saddle](docs/cylindrical_heat.md) uses opposite mesh diagonals.
+The [worn stack](docs/wear.md) turns the cap 45 degrees on a refined seat.
+Provide either seed (editable travelling layer_contact inputs, uses the
+last stage) or stage (a saved initial_stage) plus continuation containing
+worn_path options. The latter avoids rerunning the seed. Compare with
+
+```python
+from os_physics import examples, study
+job = examples.load("analysis/thermal_loop")
+print(study.frontier(base=job, analysis="thermal_loop",
+    designs={"small":{}, "large":{"network/capacity_J_K/4":10}},
+    scenarios={"nominal":{}, "warm":{"network/initial_K/4":300}},
+    metrics={"wall":dict(path="fields/temperature_K/0",unit="K",goal="min")}))
+```
+
+四项均可按名称批算、保存和回放。thermal_loop 按节点给常功率及可选逐段
+附加功率，对流热导、浴温及天空温度可按热载分段。流体节点序号从 auxiliary_offset 起，流体指令
+默认跟随热载。两钟并集上延续温度和惯性，load_indices 指原热钟在温度
+历史中的位置。各子步热账用局部时间，输入已含泵和流阻回热，混合接头
+另查残差。合成双固体共输入 3 J，0.25 秒反向，0.75 秒停热，1 秒停泵，
+2 秒箱温 299.17548 K。曲面例在鞍面两侧取相反对角线。
+磨损例上盖转 45°。seed 给可编辑移动叠层输入，取末步续算，也可改用
+stage 传已存 initial_stage，免重算原历程。continuation 给 worn_path 参数。
+
+The synthetic periodic plane uses 1 Ω impedance. Two normal waves of
+2 and 1 V/m give +125 and −31.25 fW. Use the physical medium impedance
+for measured fields. Inspect reconstruction and omitted bins separately.
+周期平面例取合成阻抗 1 Ω，正反两波为 2 和 1 V/m，有符号功率为
++125 和 −31.25 fW。实际场需用介质阻抗，另查重建误差与遗漏频点。

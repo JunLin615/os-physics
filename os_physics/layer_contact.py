@@ -996,3 +996,15 @@ def worn_path(stage, *, times_s, stages, travel_m=None, reentry_rate_per_s=None,
     """Recede once, refine both seat surfaces and resume with new loads, shifts and turns."""
     from ._wear_path import resume
     return resume(stage, times_s, stages, travel_m, reentry_rate_per_s, coverage_rtol, yaw_rad, refine_edges)
+
+
+def wear_study(continuation, *, seed=None, stage=None):
+    """Start from editable stack inputs or a previously saved wear stage."""
+    if (seed is None) == (stage is None):
+        raise ValueError("give either a layer_contact seed or an archived stage")
+    if seed is not None:
+        initial = solve(**seed)
+        if not initial.get("stages"):
+            raise ValueError("use a travelling seed with recorded wear stages")
+        stage = initial["stages"][-1]
+    return dict(initial_stage=stage, **worn_path(stage, **continuation))

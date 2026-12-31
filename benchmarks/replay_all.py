@@ -24,6 +24,10 @@ def fixtures(generate):
     sweep = study("base_sweep")
     sweep.pop("counts")
     models.update(
+        aperture_waves=(study("aperture_waves"), "reverse/signed_W", "W"),
+        curved_contact=(study("curved_contact"), "history/0/contact_W", "W"),
+        thermal_loop=(study("thermal_loop"), "temperature_K/4", "K"),
+        wear_study=(study("wear_study"), "summary/0/seats/1/force_N/2", "N"),
         mirror_transient=(study("mirror_transient"), "steps/2/cooling/network/flow_m3_s/0/0", "m³/s"),
         layer_cooling=(study("layer_cooling"), "return_tanks/tank/1/level_m", "m"),
         quadratic_heat=(study("quadratic_heat"), "history/1/contact_W/0", "W"),
