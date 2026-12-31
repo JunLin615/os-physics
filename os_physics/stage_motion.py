@@ -217,7 +217,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     for name in sorted(_name(k) for k in pad_brakes):
         law = pad_brakes[name]
         settings = {"lock"} if isinstance(law, dict) and "lock" in law else {"mu", "transition_m_s"}
-        _spec(law, {"stage", "pads", "command"} | settings, set(), "pad brake")
+        _spec(law, {"stage", "pads", "command"} | settings, {"half_capacity_J"}, "pad brake")
         on = law["pads"]
         if law["stage"] not in names or not isinstance(on, list) or not on:
             raise ValueError("pad brake needs a stage and nonempty pad list")
@@ -267,7 +267,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     directions, projection, slopes = [], [], []
     for key in labels:
         brake = brakes[key]
-        _spec(brake, {"stage", "point_m", "static_N", "kinetic_N"}, {"direction"}, "brake")
+        _spec(brake, {"stage", "point_m", "static_N", "kinetic_N"}, {"direction", "half_capacity_J"}, "brake")
         if brake["stage"] not in names or "axis" not in stages[names.index(brake["stage"])]:
             raise ValueError("brake needs a named stage with a travel axis")
         b = names.index(brake["stage"])
@@ -336,6 +336,30 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         else:
             for i in (a, b):
                 kinetic[i] /= np.sqrt(2)
+
+    def half_capacity(spec):
+        if "half_capacity_J" in spec:
+            work = float(_numbers(spec["half_capacity_J"], (), "half_capacity_J"))
+            if work <= 0:
+                raise ValueError("half_capacity_J must be positive")
+            return work
+
+    wear = {a: half_capacity(pad_brakes[name]) for name, (_, members, _) in brake_groups.items()
+            if "half_capacity_J" in pad_brakes[name] for a in members}
+    devices = [[a, b] for a, b in pairs] + [[h] for h in range(len(labels)) if h not in paired]
+    fading = []
+    for device in devices:
+        scales = {half_capacity(brakes[labels[h]]) for h in device}
+        if len(scales) != 1:
+            raise ValueError("paired brakes require identical half_capacity_J")
+        if None not in scales:
+            fading.append((device, scales.pop()))
+
+    def pad_level(a, time, y):
+        command = np.interp(time, t, pad_commands[a])
+        if a in wear:
+            command /= 1 + max(0., y[heat_index[a]])/wear[a]
+        return command
 
     def utilization(load, mode, limits):
         held = mode == 0
@@ -549,10 +573,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             jac -= sign*axes[i] @ _point(centres, i-1, point)
         walls[key] = i, sign, jac, clearance, spring, damping
 
-    baths = {}
+    baths, zones = {}, {}
     if "thermal" in motion:
         th = motion["thermal"]
-        _spec(th, {"capacity_J_K", "initial_K"}, {"baths"}, "thermal")
+        _spec(th, {"capacity_J_K", "initial_K"}, {"baths", "brake_zones"}, "thermal")
         capacity = float(_numbers(th["capacity_J_K"], (), "capacity_J_K"))
         initial = float(_numbers(th["initial_K"], (), "initial_K"))
         if min(capacity, initial) <= 0:
@@ -569,6 +593,32 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             if min(temp, conductance) <= 0:
                 raise ValueError("use positive bath temperatures and conductances")
             baths[key] = (temp, conductance)
+
+        raw = th.get("brake_zones", {})
+        if not isinstance(raw, dict):
+            raise ValueError("brake_zones requires named nodes")
+        shares = {}
+        for key in sorted(_name(k) for k in raw):
+            spec = raw[key]
+            _spec(spec, {"capacity_J_K", "initial_K", "conductance_W_K"},
+                  {"brakes", "pad_brakes"}, "brake zone")
+            cap, temp, link = (float(_numbers(spec[k], (), k)) for k in
+                               ("capacity_J_K", "initial_K", "conductance_W_K"))
+            if min(cap, temp) <= 0 or link < 0:
+                raise ValueError("invalid brake zone capacity, temperature or conductance")
+            sources = []
+            for kind, known in (("brakes", brakes), ("pad_brakes", brake_groups)):
+                fractions = spec.get(kind, {})
+                if not isinstance(fractions, dict) or fractions.keys() - known.keys():
+                    raise ValueError("unknown brake zone source")
+                for name in sorted(fractions):
+                    share = float(_numbers(fractions[name], (), "brake heat fraction"))
+                    token = kind, name
+                    shares[token] = shares.get(token, 0.) + share
+                    if share < 0 or shares[token] > 1:
+                        raise ValueError("brake heat fractions must be nonnegative and total at most one")
+                    sources.append((kind, name, share))
+            zones[key] = cap, temp, link, sources
 
     servos = {}
     motors = {}
@@ -679,7 +729,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             index += 1
 
     def temperature_change(y):
-        if baths or windings:
+        if baths or windings or zones:
             return y[storage]/capacity
         # Insulated: friction integrals duplicate a subset of pad loss.
         heat = sum(y[2*size:heat_end]) + sum(y[wall_start:storage]) + sum(y[-2-brake_count:-2])
@@ -721,7 +771,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             nominal = axes[i, :2]*v[i]
             slip = nominal + B[a, :2] @ dq
             if a in pad_commands:
-                mu *= np.interp(time, t, pad_commands[a])
+                mu *= pad_level(a, time, state)
             drag = -mu*force[a, 2]*slip/max(threshold, np.linalg.norm(slip))
             heat = -drag @ slip
             force[a, :2] += drag
@@ -733,14 +783,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         available = locks.copy()
         for a in bank_locks:
             h, static, dynamic = locks[a]
-            level = np.interp(time, t, pad_commands[a])
+            level = pad_level(a, time, state)
             available[a] = h, static*level, dynamic*level
         cross_loads = {}
         for a, (i, unit, mu, threshold) in cross_sliding.items():
             nominal = (unit @ axes[i])*v[i]
             slip = nominal + unit @ (B[a] @ dq)
             if a in bank_locks:
-                mu *= np.interp(time, t, pad_commands[a])
+                mu *= pad_level(a, time, state)
             ratio = -mu*np.clip(slip/threshold, -1., 1.)
             drag = ratio*force[a, 2]
             force[a] += drag*unit
@@ -807,6 +857,11 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 slots = disks[h] if a in planar else h
                 limits[slots] += static*force[a, 2]
                 kinetic[slots] += dynamic*force[a, 2]
+            for device, scale in fading:
+                dissipated = sum(state[-2-brake_count+h] for h in device)
+                factor = 1/(1 + max(0., dissipated)/scale)
+                limits[device] *= factor
+                kinetic[device] *= factor
             for h, (support, ref) in normal_links.items():
                 multiplier = sum(force[support, 2])/ref
                 limits[disks[h]] *= multiplier
@@ -847,10 +902,21 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     heat_index = {a: heat_end+b for b, a in enumerate([*sliding, *locks])}
     wall_start = heat_end+len(heat_index)
     storage = wall_start+len(walls)
-    servo_start = storage+len(baths)+int(bool(baths or windings))
+    servo_start = storage+len(baths)+int(bool(baths or windings or zones))
     motor_start = servo_start+len(servos)
     motor_end = motor_start+len(motors)
-    state = np.zeros(motor_end+len(windings)+2+brake_count)
+    zone_start = motor_end+len(windings)
+    state = np.zeros(zone_start+len(zones)+2+brake_count)
+
+    def zone_rates(y, info, friction):
+        for i, (key, (cap, temp, link, sources)) in enumerate(zones.items()):
+            energy = y[zone_start+i]
+            local = temp + energy/cap
+            conducted = link*(local - (initial + y[storage]/capacity))
+            absorbed = sum(f*(info[name]["loss_W"] if kind == "brakes" else
+                              sum(friction[a][2] for a in brake_groups[name][1]))
+                           for kind, name, f in sources)
+            yield key, local, energy, absorbed, conducted
 
     def exchange(y):
         temperature = initial + y[storage]/capacity
@@ -985,6 +1051,11 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             row["servos"] = control
             row["servo_work_J"] = sum(item["work_J"] for item in control.values())
         if brake_count:
+            for device, scale in fading:
+                for h in device:
+                    item = info[labels[h]]
+                    item.update(static_N=float(item["_limit"]),
+                                kinetic_N=float(item["_limit"]*base_kinetic[h]/base_limits[h]))
             capacities = {a: info[labels[a]]["_limit"] for a, _ in pairs[:len(raw_pairs)]}
             info = {key: {k: v for k, v in info[key].items() if not k.startswith("_")}
                     for key in labels[:brake_count]}
@@ -1012,13 +1083,18 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             if motors:
                 row["motor_loss_J"] = float(sum(state[motor_start:motor_end]))
                 generated += row["motor_loss_J"]
-            stored = float(state[storage]) if baths or windings else generated
+            stored = float(state[storage]) if baths or windings or zones else generated
             row["temperature_K"] = initial + stored/capacity
-            if baths or windings:
-                coil_energy = sum(state[motor_end:motor_end+len(windings)])
+            if baths or windings or zones:
+                auxiliary = sum(state[motor_end:zone_start+len(zones)])
+                if zones:
+                    row["brake_zones"] = {
+                        key: dict(temperature_K=float(temp), stored_J=float(energy),
+                                  absorbed_W=float(power), to_stage_W=float(flow))
+                        for key, temp, energy, power, flow in zone_rates(state, info, friction)}
                 rejected = {k: float(state[storage+1+i]) for i, k in enumerate(baths)}
                 row.update(bath_out_W=exchange(state), bath_out_J=rejected, stored_J=stored,
-                           thermal_imbalance_J=float(generated-stored-coil_energy-sum(rejected.values())))
+                           thermal_imbalance_J=float(generated-stored-auxiliary-sum(rejected.values())))
         if sight is not None:
             a, b = sight
             chord = p[b]-p[a]
@@ -1046,16 +1122,19 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             brake_heat = [info[k]["loss_W"] for k in labels[:brake_count]]
             motor_heat = [control[k]["loss_W"] for k in motors]
             coil_power = [control[k]["loss_W"]-control[k]["to_stage_W"] for k in windings]
-            if baths or windings:
+            if baths or windings or zones:
                 # Pad loss already includes the friction channels.
                 power = sum(loss) + sum(w["loss_W"] for w in contacts.values())
                 power += sum(brake_heat) + sum(control[k].get("to_stage_W", control[k]["loss_W"])
                                                for k in motors)
                 out = list(exchange(y).values())
-                heat.extend([power-sum(out), *out])
+                local_power = [absorbed-flow for *_, absorbed, flow in zone_rates(y, info, friction)]
+                heat.extend([power-sum(out)-sum(local_power), *out])
             heat.extend(item["power_W"] for item in control.values())
             heat.extend(motor_heat)
             heat.extend(coil_power)
+            if zones:
+                heat.extend(local_power)
             heat.extend(brake_heat)
             return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
 
@@ -1248,7 +1327,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                             continue  # already covered by contact events
                         for a in groups[i]:
                             if (info[labels[i]]["_limit"] and crossing(a)(time, state) < 0 and present[a]
-                                    and (a not in bank_locks or np.interp(time, t, pad_commands[a]) > 0)):
+                                    and (a not in bank_locks or pad_level(a, time, state) > 0)):
                                 events.append(dict(entry, pad=keys[a][1]))
                     else:
                         if not single:

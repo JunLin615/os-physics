@@ -123,3 +123,36 @@ Synthetic tests / 合成测试
   初始滚转和俯仰使角垫 2 悬空 0.108 µm，重入后关联盘恢复承载。
 - Under a 10 N initial demand the two independent devices and pads together
   dissipate 2 J/m along x. 初始驱动需求 10 N 时，沿 x 滑动每米共耗散 2 J。
+
+## Local heating and wear / 局部回热与磨损
+
+For the independent brakes above / 沿用上例
+
+```python
+m["thermal"] = dict(capacity_J_K=10., initial_K=300., brake_zones=dict(
+    rim=dict(capacity_J_K=.2, initial_K=300., conductance_W_K=.5,
+             brakes=dict(a=.7, c=.7), pad_brakes=dict(bank=.2))))
+for key in ("a", "c"):
+    m["brakes"][key] = dict(m["brakes"][key], half_capacity_J=50.)
+m["pad_brakes"]["bank"]["half_capacity_J"] = 30.
+```
+
+Each named zone takes fixed fractions of the indicated standalone axes
+(use legacy for a single brake) and pad groups. The rest heats the stage.
+Each lumped region exchanges heat only with the common stage. Read
+brake_zones at each sample for local storage relative to initial and
+signed to_stage_W. Stage stored_J excludes zones and windings. Count
+loss_J once. Choose a step resolving the thermal links.
+
+Optional empirical wear multiplies static and kinetic limits by
+1/(1+W/H), with H = half_capacity_J and W cumulative sliding work in J.
+Both axes of a pair require the same H and share W. Each guide pad
+uses its own W. Restart carries the work and zone storage. Calibrate H
+independently. No thickness change or temperature dependence.
+
+每个集总区域按固定比例接收独立制动轴或垫组的滑功，其余进入台体。
+区域只与台体换热，按初温计储热，流向台体为正。台体储热不含分区和线圈，
+总损耗只计一次。按热时间常数选步长。可选经验磨损将静动容量同步乘以
+1/(1+W/H)，双轴共用累计滑功和半容量功，各垫单独累计。续算延续热量和功。
+H 需标定，未模拟厚度或温度依赖。合成 BrakeZones 测试核对
+W+W²/(2H)=初始动摩擦力×滑距和双热容指数衰减。

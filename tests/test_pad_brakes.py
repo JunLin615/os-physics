@@ -44,13 +44,20 @@ class Distributed(unittest.TestCase):
             self.assertAlmostEqual(row["temperature_K"], 300+1000*bank["loss_J"])
         self.assertLess(abs(result["imbalance_J"]), 1e-13)
 
-    def test_groups_restart(self):
+    def test_zones_restart(self):
+        self.test_groups_restart(zones=True)
+
+    def test_groups_restart(self, zones=False):
         job = case()
         m = job["motion"]
         m["initial"]["velocity_m_rad_s"][0] = [1, 0, 0, 0, 0, 0]
         bank = m["pad_brakes"]["bank"]
         bank["pads"] = ["0", "1"]
         m["pad_brakes"]["other"] = dict(bank, pads=["2", "3"], command=[.25]*3)
+        if zones:
+            bank["half_capacity_J"] = 1e-5
+            m["thermal"]["brake_zones"] = dict(left=dict(capacity_J_K=.001, initial_K=300.,
+                conductance_W_K=1., pad_brakes=dict(bank=.3)))
         full = solve(job)["motion"]["samples"]
         a, b = (full[0]["pad_brakes"][k] for k in ("bank", "other"))
         self.assertAlmostEqual(a["yaw_Nm"], -.048)
@@ -340,3 +347,46 @@ class CombinedBrakes(unittest.TestCase):
         # Equal utilization requires c² + .125 = (1-c)².
         self.assertAlmostEqual(row["brakes"]["c"]["force_N"], -.4375)
         self.assertAlmostEqual(row["brakes"]["b"]["force_N"], -.5625)
+
+
+class BrakeZones(unittest.TestCase):
+    def test_disk_and_pad_wear(self):
+        job = combined_job()
+        m = job["motion"]
+        m["servos"]["x"]["trim_m"] = 1e-5
+        for spec in m["brakes"].values():
+            spec["half_capacity_J"] = 5e-10
+        m["pad_brakes"]["bank"]["half_capacity_J"] = 2e-10
+        m["thermal"]["brake_zones"] = dict(
+            rim=dict(capacity_J_K=1e-8, initial_K=300., conductance_W_K=0.,
+                     brakes=dict(a=.7, c=.7), pad_brakes=dict(bank=.2)),
+            shoe=dict(capacity_J_K=2e-8, initial_K=300., conductance_W_K=0.,
+                      brakes=dict(a=.3, c=.3, b=1.)))
+        end = solve(job)["motion"]["samples"][-1]
+        x = end["pose_m_rad"][0][0]
+
+        # Integrate (1+W/H)dW = F0 dx for each sliding element.
+        def work(force, half):
+            return half*(np.sqrt(1+2*force*x/half)-1)
+
+        disk, pad = work(.5, 5e-10), work(.25, 2e-10)
+        self.assertAlmostEqual(end["loss_J"], 2*disk+4*pad, delta=1e-16)
+        self.assertAlmostEqual(end["brake_pairs"][0]["static_N"], 2/(1+disk/5e-10))
+        self.assertAlmostEqual(end["pads"]["X"]["1"]["lock"]["static_N"], 1/(1+pad/2e-10))
+        for name, energy, cap in (("rim", .7*disk+.8*pad, 1e-8), ("shoe", 1.3*disk, 2e-8)):
+            self.assertAlmostEqual(end["brake_zones"][name]["temperature_K"], 300+energy/cap)
+        self.assertAlmostEqual(end["stored_J"], 3.2*pad, delta=1e-16)
+        self.assertLess(abs(end["thermal_imbalance_J"]), 1e-20)
+        m["thermal"]["brake_zones"]["shoe"]["brakes"]["a"] = .4
+        with self.assertRaisesRegex(ValueError, "fraction"):
+            solve(job)
+
+    def test_conduction(self):
+        job = case()
+        m = job["motion"]
+        m["initial"]["velocity_m_rad_s"][0][-1] = 0.
+        m["thermal"]["brake_zones"] = dict(
+            rim=dict(capacity_J_K=.001, initial_K=310., conductance_W_K=10.))
+        end = solve(job)["motion"]["samples"][-1]
+        self.assertAlmostEqual(end["temperature_K"], 305-5*np.exp(-.4))
+        self.assertAlmostEqual(end["brake_zones"]["rim"]["temperature_K"], 305+5*np.exp(-.4))
