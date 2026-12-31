@@ -241,7 +241,7 @@ def _changes(previous, current):
 
 
 def _travel(parts, search, state, operators, controls, history, *, dt_s, scans,
-            event_s, loads=None, max_trials=1000):
+            event_s, loads=None, max_trials=1000, stream=False, cursor=None):
     """Advance accepted pieces only. Trials always start from the last accepted fields."""
     from scipy.spatial.transform import Rotation
     _positive(event_s, "event_s")
@@ -252,16 +252,18 @@ def _travel(parts, search, state, operators, controls, history, *, dt_s, scans,
     loads = loads or {}
     if set(loads)-parts.keys():
         raise ValueError("unknown loaded body")
-    start = state["time_s"]
+    start = state["time_s"] if cursor is None else cursor["start_s"]
+    poses = state["poses"] if cursor is None else cursor["poses"]
     paths = {}
     for name in parts:
-        first, last = _pose(state["poses"][name]), _pose(loads.get(name, {}))
+        first, last = _pose(poses[name]), _pose(loads.get(name, {}))
         R = np.array(first["rotation"])
         omega = Rotation.from_matrix(np.array(last["rotation"]) @ R.T).as_rotvec()
         paths[name] = (R, omega, np.array(first["translation_m"]), np.array(last["translation_m"]))
-    trials = 0
-    for index in range(1, scans+1):
-        pending = [index/scans]
+    trials = 0 if cursor is None else cursor["trials"]
+    for index in range(1 if cursor is None else cursor["scan"], scans+1):
+        pending = [index/scans] if cursor is None else list(cursor["pending"])
+        cursor = None
         while pending:
             trials += 1
             if trials > max_trials:
@@ -282,7 +284,14 @@ def _travel(parts, search, state, operators, controls, history, *, dt_s, scans,
             row["travel"] = dict(fraction=f, dt_s=dt, events=events, trials=trials)
             state = trial
             history.append(row)
-    return state
+            if stream and f < 1:
+                state["poses"] = {name:_pose(load) for name,load in current.items()}
+                if not pending:
+                    index += 1
+                    pending = [index/scans]
+                return state, dict(start_s=start,poses=poses,trials=trials,
+                                   scan=index,pending=pending)
+    return state, None
 
 
 def _digest(geometry, bodies, pairs, controls, track_motion):
@@ -293,6 +302,21 @@ def _digest(geometry, bodies, pairs, controls, track_motion):
 def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None, release=None,
           track_motion=False):
     """Use cad_shared.prepare output or a frame and a mapping of named MSH body records."""
+    return _solve(geometry=geometry,bodies=bodies,pairs=pairs,steps=steps,restart=restart,
+                  controls=controls,release=release,track_motion=track_motion)
+
+
+def _advance_piece(*, geometry, bodies, pairs, steps, cursor, restart=None, controls=None,
+                   track_motion=True):
+    """One tracked step, keeping the original interpolation and remaining scan stack."""
+    if track_motion is not True or len(steps)!=1:
+        raise ValueError("follower_stream needs one tracked command")
+    return _solve(geometry=geometry,bodies=bodies,pairs=pairs,steps=steps,restart=restart,
+                  controls=controls,release=None,track_motion=True,stream=True,cursor=cursor)
+
+
+def _solve(*, geometry, bodies, pairs, steps, restart, controls, release,
+           track_motion, stream=False, cursor=None):
     frame = geometry["frame"]
     if (not steps or not pairs or set(geometry["bodies"]) != set(bodies)
             or any(not isinstance(a, str) or not a.strip() for a in bodies)):
@@ -337,14 +361,17 @@ def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None, releas
         if set(step) & {"scans", "event_s", "max_trials"}:
             if not {"scans", "event_s"} <= step.keys():
                 raise ValueError("give both scans and event_s")
-            restart = _travel(parts, search, restart, operators, controls or {}, history, **step)
+            restart, cursor = _travel(parts, search, restart, operators, controls or {}, history,
+                                      stream=stream, cursor=cursor, **step)
         else:
             row, restart = _advance(parts, search, restart, operators, **step, **(controls or {}))
             history.append(row)
-        if track_motion:
+        if track_motion and cursor is None:
             restart["poses"] = {name:_pose((step.get("loads") or {}).get(name, {})) for name in parts}
             restart["sites"] = _sites(history[-1])
     result = dict(frame=frame, history=history, restart=dict(model=digest, **restart))
+    if stream:
+        return result, cursor
     if release is not None:
         result["pulse"] = _release(parts, bodies, history[-1], steps[-1], frame, **release)
     return result

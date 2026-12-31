@@ -10,7 +10,8 @@ from . import project
 from .frontier_store import _Clock, _digest, _dump, _open
 from .study import read
 
-_KEYS = {"event_stream": ("segments", "steps"), "event_pulse": ("segments", "steps"), "solid_pulse": ("segments", "steps"), "follower_solid": ("steps", "history")}
+_KEYS = {"follower_stream": ("steps", "history"),
+         "event_stream": ("segments", "steps"), "event_pulse": ("segments", "steps"), "solid_pulse": ("segments", "steps"), "follower_solid": ("steps", "history")}
 
 
 def create(path, case, *, analysis, source, revision, schedule=None):
@@ -130,7 +131,7 @@ def advance(path, *, revision, budget=None, time_budget_s=None, replay=False,
         expected = spec.pop("plan_sha256")
         chain = _digest(_dump(spec))
         done = db.execute("SELECT coalesce(max(i)+1,0) FROM results").fetchone()[0]
-        stream = name=="event_stream"
+        stream = name in ("event_stream","follower_stream")
         if done<0 or (not stream and done>total):
             raise ValueError("unexpected extra results")
         cumulative = 0.
@@ -189,7 +190,11 @@ def advance(path, *, revision, budget=None, time_budget_s=None, replay=False,
                 case["restart"] = restart
             tick = perf_counter()
             try:
-                if stream:
+                if name=="follower_stream":
+                    from .follower_solid import _advance_piece
+                    result,cursor = _advance_piece(**case,cursor=cursor)
+                    result["command"] = dict(index=command,cursor=cursor)
+                elif stream:
                     from .event_pulse import advance_piece
                     held = case.pop(sequence)[0]
                     piece,event,cursor,count = advance_piece(**case,command=held,cursor=cursor)
@@ -278,7 +283,7 @@ def expose(path, detector, *, near, far, opaque=None):
         base = spec["base"]
         if spec["analysis"] in ("event_stream","event_pulse"):
             base = base["model"]
-        if not base.get("readout") or spec["analysis"]=="follower_solid":
+        if not base.get("readout") or spec["analysis"] in ("follower_solid","follower_stream"):
             raise ValueError("use a tagged pulse with inertial observations")
         for i,result in _pulses(db,spec,key):
             if result["invalid_since_s"] is not None:
