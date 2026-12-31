@@ -10,7 +10,18 @@ def sweep_group(blades, spec, surfaces):
     return Sweep(group[0], others=group[1:], **spec)
 
 
+_FRACTIONS = np.linspace(0., 1., 4)
+_CUBIC = np.linalg.inv(np.vander(_FRACTIONS, increasing=True))
+
+
 def _cut(cuts, pair):
+    if len(pair) == 4:
+        # Four samples reconstruct the cubic translation exactly. Include
+        # crossings with the same signs at both endpoints.
+        for root in np.polynomial.polynomial.polyroots(_CUBIC @ pair):
+            if root.imag == 0 and 0 < root.real < 1:
+                cuts.add(float(root.real))
+        return
     x, y = pair
     if (x < 0 < y) or (y < 0 < x):
         cuts.add(float(x/(x-y)))
@@ -18,7 +29,7 @@ def _cut(cuts, pair):
 
 def _partition(cuts, origins, d, triangles, bounce=True):
     # A translated plane has a fixed normal. Its specular ray therefore
-    # also has affine endpoint origins and a fixed direction.
+    # also has polynomial origins and a fixed direction.
     depths = []
     for index, (mesh, offsets) in enumerate(triangles):
         for triangle in mesh:
@@ -95,3 +106,60 @@ class Sweep:
                              reflected_blade_J=reflected, nodal_W=average.tolist(),
                              **(dict(secondary_J=secondary) if isinstance(blade, list) else {}),
                              absorbed_J=float(average.sum()*dt))
+
+
+def inertial_sweep(t, dt, xyz, moved, temperature, stage, name, faces, d, calc,
+                   upstream, laws, stacks, blade, surfaces, translation, sweep=None):
+    """Integrate on each visibility interval of a cubic rigid translation."""
+    group = screens(blade) if blade else []
+    meshes = [np.asarray(surfaces[tuple(b["face"])]) for b in group]
+    start = delta = np.zeros((len(group), 3))
+    if sweep is not None:
+        if np.intersect1d(faces, np.concatenate(sweep.ids)).size:
+            raise ValueError("keep translated blades separate from receiver nodes")
+        start = sweep.at(t-dt)
+        delta = sweep.at(t)-start
+    # Work in the base frame for partitioning. The incident origins
+    # translate backwards and each blade has its own affine offset.
+    base = np.array([translation(t-dt+s*dt) for s in _FRACTIONS])
+    triangles = [(moved[faces], np.zeros_like(base))]
+    for mesh, a, b in zip(meshes, start, delta):
+        triangles.append((moved[mesh], a+_FRACTIONS[:, None]*b))
+    cuts = {0., 1.}
+    for point in calc["points_m"]:
+        _partition(cuts, point-upstream*d-base, d, triangles)
+    average = np.zeros(len(xyz))
+    intercepted = absorbed = secondary = reflected = missed = 0.
+    samples = []
+    grid = sorted(cuts)
+    for left, right in zip(grid, grid[1:]):
+        # Two Gauss points integrate cubic barycentric weights for
+        # constant absorption. Nonlinear optical laws need refinement.
+        for sign in (-1, 1):
+            w = (right-left)/2
+            s = left+w*(1+sign/np.sqrt(3))
+            time = t-dt+s*dt
+            shift = translation(time)
+            shifted = moved+shift
+            if sweep is not None:
+                for ids, offset in zip(sweep.ids, start+s*delta):
+                    shifted[ids] += offset
+            q, hits = project(xyz, shifted, temperature, stage, name, faces, d, calc,
+                              upstream, laws, stacks, blade, surfaces, allow_miss=True)
+            average += w*q
+            width = dt*w
+            missed += width*sum(h["reference_W"] for h in hits if h["status"] == "miss")
+            absorbed += width*blade_power(hits)
+            intercepted += width*sum(h["incident_W"] for h in hits if "blade" in h)
+            secondary += width*secondary_power(hits)
+            reflected += width*sum(h.get("secondary", h)["reflected_W"]
+                                   for h in hits if "blade" in h)
+            samples.append(dict(time_s=float(time), weight_s=width,
+                                base_translation_m=shift.tolist(), hits=hits))
+    report = dict(samples=samples, nodal_W=average.tolist(), missed_reference_J=missed,
+                  absorbed_J=float(average.sum()*dt))
+    if blade:
+        report.update(blade_J=absorbed, intercepted_J=intercepted, reflected_blade_J=reflected)
+        if isinstance(blade, list):
+            report["secondary_J"] = secondary
+    return average, report

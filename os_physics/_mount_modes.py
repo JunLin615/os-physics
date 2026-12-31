@@ -178,6 +178,10 @@ def _solve(case, history, surfaces, restraints, stage, count, harmonic, transien
             if coupling.straps:
                 totals["strap_J"] = [fsum(step["strap_J"][j] for step in ledger)
                                      for j in range(len(coupling.straps))]
+            if coupling.crossings:
+                totals["missed_reference_J"] = {
+                    name: fsum(step["projections"][name]["missed_reference_J"] for step in ledger)
+                    for name in coupling.beams}
             if coupling.sweeps:
                 for key in ("intercepted_J", "reflected_blade_J"):
                     totals[key] = {name: fsum(step["projections"][name][key] for step in ledger)
