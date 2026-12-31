@@ -4,5 +4,8 @@
   "material":{"E_Pa":72000000000,"nu":0.17,"rho_kg_m3":2200,"alpha_per_K":5e-7},
   "gravity_m_s2":[0,0,-9.81],"order":2,
   "pad_forces_N":[1,0,0,0,1,0,0,0,1,0,0,0],
+  "stress_optic":{"source":"Synthetic isotropic stress law","coefficient_per_Pa":3.5e-12,
+    "wavelength_m":5.32e-7,"max_difference_Pa":10000000,"subdivisions":3,
+    "xy_m":[[0.008,0.002],[0.003,0.002]]},
   "seat":{"normal_N_m3":1e11,"tangent_N_m3":1e10}
 }

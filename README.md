@@ -1027,3 +1027,25 @@ small-strain result. No separation, friction or refraction.
 3.06025 N。前后通光多边形分别按面积拟合刚体运动，局部残差沿外法向
 投影，前表面 RMS 约 2.47 nm。小应变静力，无折射计算，需另查采样、
 曲面离散和网格误差。
+
+### Stress birefringence / 应力双折射
+
+```sh
+os-physics --run-example lens_clamp --fields stress_optic/probes/0/crossed_fraction
+```
+
+Optional stress_optic propagates x,y Jones amplitudes from back to front
+on straight +z lines through the reference mesh. Each segment lists
+[σxx−σyy, 2σxy] at both ends in Pa. Its norm times coefficient_per_Pa
+gives the signed principal index splitting. Multiply local retarders in
+travel order with positive phase for larger index, dropping common phase.
+real and imag give the transmission matrix. crossed_fraction is the
+intensity through a y analyzer for unit x input. Refine subdivisions
+for rotating axes in quadratic elements. Exclude internal facet traces,
+out-of-aperture points and stresses beyond the supplied range.
+
+按参考网格沿 +z 直线从后向前积分，轴向不折射，限常系数各向同性弹性
+与热膨胀。每段两端应力差与两倍剪应力组成的向量模乘材料系数得主折射率差。
+按传播顺序乘 Jones 矩阵，较大折射率对应正相位，去掉共同相位。
+合成首点 x 入射、y 检偏强度比约 1.762e−9。二次元内主轴可转动，
+用 subdivisions 加密中点积分。沿内面重合、超出口径或有效应力范围均报错。

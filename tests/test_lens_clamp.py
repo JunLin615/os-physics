@@ -43,3 +43,35 @@ class Lens(unittest.TestCase):
                         dict(clear_radius_m=.02), dict(seat_bands=4)):
             with self.assertRaises(ValueError):
                 solve(dict(case, **invalid))
+
+    def test_known_shear_along_ray(self):
+        from os_physics._lens_optic import evaluate
+        for order in (1,2):
+            case = examples.load("lens_clamp")
+            spec = case.pop("stress_optic")
+            case.update(order=order, curvature_per_m=[0,0])
+            result = solve(case)
+            motion = result["fields"]
+            x = np.asarray(result["case"]["nodes_m"])
+            def shear(points):
+                u = np.zeros_like(points)
+                u[:,0] = points[:,1]*1e-4
+                return u.tolist()
+            motion["displacement_m"] = shear(x)
+            if order == 2:
+                motion["mid_displacement_m"] = shear(x[motion["mid_edges"]].mean(axis=1))
+            p = evaluate(result["case"],motion,result["surfaces"],**spec)["probes"][0]
+            phase = np.pi*3.5e-12*72e9/1.17*1e-4*.005/5.32e-7
+            self.assertAlmostEqual(p["crossed_fraction"],np.sin(phase)**2,places=13)
+            self.assertAlmostEqual(sum(s["length_m"] for s in p["segments"]),.005)
+            j = np.array(p["real"])+1j*np.array(p["imag"])
+            np.testing.assert_allclose(j.conj().T @ j,np.eye(2),atol=1e-13)
+
+    def test_probe_limits(self):
+        case = examples.load("lens_clamp")
+        case["order"] = 1
+        for change, reason in [(dict(xy_m=[[.014,.001]]),"outside"),
+                               (dict(xy_m=[[0.,0.]]),"ambiguous"),
+                               (dict(max_difference_Pa=1e-3),"exceeds")]:
+            with self.assertRaisesRegex(ValueError,reason):
+                solve(dict(case,stress_optic=dict(case["stress_optic"],**change)))

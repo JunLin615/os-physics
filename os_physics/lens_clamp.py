@@ -81,7 +81,7 @@ def figure(x, faces, motion):
 
 
 def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material,
-          pad_forces_N, seat, clear_radius_m, seat_bands=1, gravity_m_s2=(0,0,0), order=1, delta_K=0.):
+          pad_forces_N, seat, clear_radius_m, seat_bands=1, gravity_m_s2=(0,0,0), order=1, delta_K=0., stress_optic=None):
     """Apply axial forces on the outer front band over a bonded rear seat."""
     nr, nt, nz = shape
     if type(nr) is not int or nr < 2 or type(nt) is not int or nt < 4:
@@ -106,6 +106,10 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
                 delta_K=np.broadcast_to(delta_K,(len(x),)).tolist(),
                 foundations=[dict(faces=patches["back"]["pads"].reshape(-1,3).tolist(), **seat)])
     motion = solid.solve(**case)
-    return dict(source=source, frame=frame, volume_m3=volume, case=dict(kind="solid",**case),
+    result = dict(source=source, frame=frame, volume_m3=volume, case=dict(kind="solid",**case),
                 fields=motion, clear_radius_m=clear_radius_m,
                 surfaces={key: figure(x, row["clear"], motion) for key,row in patches.items()})
+    if stress_optic is not None:
+        from ._lens_optic import evaluate
+        result["stress_optic"] = evaluate(case, motion, result["surfaces"], **stress_optic)
+    return result
