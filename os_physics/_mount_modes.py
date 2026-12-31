@@ -58,6 +58,9 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
     limiting = friction & ((np.asarray(row["state"]) == "slip") | (margin <= 0))
     ties = case.get("ties", [])
     links = Ties(x, cells, ties, coupled)
+    if links.mass.any():
+        M = M + diags(np.repeat(links.mass, 3))
+        mass += float(links.mass.sum())
     extension = np.asarray(case["steps"][stage].get("shortening_m", [0.]*len(ties))) + np.array([
         t["separation_change_m"]-t.get("expansion_m", 0.) for t in row["structure"].get("ties", [])])
     blocked = dict(touch_samples=np.flatnonzero(gap == 0).tolist(),
@@ -67,6 +70,8 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                   closed=closed.tolist(), sticking=(friction & ~limiting).tolist(),
                   friction_margin_Pa=margin.tolist(), tie_extension_m=extension.tolist(),
                   linearizable=not any(blocked.values()))
+    if links.mass.any():
+        report.update(tie_mass_kg=float(links.mass.sum()), tie_nodal_mass_kg=links.mass.tolist())
     if geometric_stiffness:
         report.update(geometric_stiffness=True,
                       stability=dict(status="blocked" if not report["linearizable"] else "not_requested"))

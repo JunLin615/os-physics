@@ -745,6 +745,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
     if ties:
         from ._axial_ties import Ties
         links = Ties(x, structure["tetrahedra"], ties, thermal is not None)
+        if links.mass.any() and "gravity_m_s2" in structure:
+            base += np.outer(links.mass, structure["gravity_m_s2"]).ravel()
         if links.cores and checkpoint is not None:
             raise ValueError("use field_store for a tie core restart")
     K, bonds = _bonded_stiffness(K, x, structure, joints, thermal)
