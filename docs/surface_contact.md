@@ -3955,3 +3955,29 @@ reaction 为固定约束施力，foundation 为地基力，drag 为分布阻尼�
 预测切换，只能查看试算场。间隙和连接用振幅检查，摩擦用最小压力和
 复剪力范数给出充分界。四个直角相位任一达到极限报 switch，界不充分又
 未见越限报 unresolved。零频也检查反向，单向静增量下偏保守。未解切换后状态。
+
+### Local absorption feedback / 局部温度对吸收的反馈
+
+```sh
+os-physics --run-example workflow/absorbing_scan --fields steps/mount/fields/case/metadata/beams/scan/absorbed_J,steps/mount/fields/case/metadata/retrace/maximum_l1_W
+```
+
+Optionally set retrace.absorption by beam name. Supply source, strictly
+increasing temperature_K and nonnegative relative_absorption with one
+value per knot. The piecewise linear multiplier applies to the original
+absorbed watts of each ray at its own end-stage interpolated temperature.
+Use the same relative law for every wavelength, polarization and stage
+of a given beam. Split beams for distinct laws. Requires audited incident
+ray powers. No extrapolation or absorption above incident power.
+outgoing_W combines both exits for each target iterate. The initial
+Photonics audit remains unchanged. reference_W and reference_J retain
+the original schedule, absorbed_W and absorbed_J report applied loads.
+The convergence tolerance covers the combined power and position update.
+
+在 retrace.absorption 按束名给来源、严格递增的开尔文温度和非负
+相对吸收倍率。依各光线步末交点温度分段线性插值，乘原始吸收功率。
+同束各波长、偏振和阶段共用倍率，不同规律请分束。不允许外推、
+缺入射光线功率或超过入射功率。outgoing_W 为目标迭代反射与透射
+之和，原光学记录不改。reference_J 为原热账，absorbed_J 为实际
+施加值。合成例 300 K 起每升温 1 K 增加原吸收量的 2%，八轮后
+三步约 0.40753、0.83472、0 J。该曲线无材料标定依据。

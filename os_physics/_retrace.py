@@ -6,7 +6,7 @@ from .ray_monitor import _hit
 
 
 def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, max_iterations=20,
-          relaxation=1.):
+          relaxation=1., absorption=None):
     beams = case["metadata"].get("beams", {})
     if not beams or not isinstance(directions, dict) or set(directions) != set(beams):
         raise ValueError("give one direction per registered beam")
@@ -14,6 +14,11 @@ def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, ma
             for x in (upstream_m, tolerance_W, relaxation)) or relaxation > 1 or
             type(max_iterations) is not int or max_iterations < 1):
         raise ValueError("use positive upstream_m, tolerance_W and iterations, relaxation in (0,1]")
+    laws = {} if absorption is None else absorption
+    if not isinstance(laws, dict) or laws.keys()-beams.keys():
+        raise ValueError("name registered beams for absorption")
+    for law in laws.values():
+        _validate(**law)
     xyz = np.asarray(case["structure"]["nodes_m"])
     steps = case["steps"]
     baseline = np.asarray(background, float)
@@ -42,7 +47,8 @@ def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, ma
         result = model(case)
         rows = []
         for i, name, faces, d, calc, applied in inputs:
-            moved = np.asarray(result["history"][i]["structure"]["deformed_m"])
+            state = result["history"][i]
+            moved = np.asarray(state["structure"]["deformed_m"])
             target = np.zeros(len(xyz))
             hits = []
             for j, (point, watts) in enumerate(zip(calc["points_m"], calc["power_W"])):
@@ -52,12 +58,49 @@ def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, ma
                 del hit["uv_m"]
                 hits.append(hit)
                 w = np.maximum(hit["weights"], 0.)
-                target[faces[hit["triangle"]]] += watts*w/w.sum()
+                nodes = faces[hit["triangle"]]
+                w /= w.sum()
+                temperature = float(w @ np.asarray(state["temperature_K"])[nodes])
+                hit.update(temperature_K=temperature, reference_W=watts)
+                if name in laws:
+                    law = laws[name]
+                    rays = calc["optical"]["beam_input"].get("rays")
+                    if not rays:
+                        raise ValueError("absorption requires audited incident rays")
+                    grid = law["temperature_K"]
+                    if not grid[0] <= temperature <= grid[-1]:
+                        raise ValueError(f"{name} ray {j} outside absorption temperature range")
+                    incident = rays[j]["power_W"]
+                    watts = float(watts*np.interp(temperature, grid, law["relative_absorption"]))
+                    if not np.isfinite(watts) or watts > incident:
+                        raise ValueError("absorption exceeds incident power")
+                    hit.update(incident_W=incident, outgoing_W=incident-watts)
+                hit["target_W"] = watts
+                target[nodes] += watts*w
             residual = float(np.abs(target-applied).sum())
             rows.append(dict(beam=name, stage=i, hits=hits, applied_W=applied.tolist(),
                              target_W=target.tolist(), residual_W=residual))
             applied += relaxation*(target-applied)
         residuals.append(max(row["residual_W"] for row in rows))
         if residuals[-1] <= tolerance_W:
+            for name in laws:
+                beam = beams[name]
+                values = [0.]*len(steps)
+                for row in rows:
+                    if row["beam"] == name:
+                        values[row["stage"]] = sum(row["applied_W"])
+                beam["reference_W"] = beam["absorbed_W"]
+                beam["absorbed_W"] = values
+                if "absorbed_J" in beam:
+                    beam["reference_J"] = beam["absorbed_J"]
+                    beam["absorbed_J"] = (np.diff(case["thermal"]["times_s"])*values).tolist()
             return result, dict(iterations=iteration+1, maximum_l1_W=residuals, projections=rows)
     raise RuntimeError(f"retrace unresolved after {max_iterations} iterations, residual {residuals[-1]} W")
+
+
+def _validate(source, temperature_K, relative_absorption):
+    grid, ratios = np.asarray(temperature_K, float), np.asarray(relative_absorption, float)
+    if (not isinstance(source, str) or not source.strip() or grid.ndim != 1 or grid.size < 2
+            or grid.shape != ratios.shape or not np.isfinite([grid, ratios]).all()
+            or np.any(grid <= 0) or np.any(np.diff(grid) <= 0) or np.any(ratios < 0)):
+        raise ValueError("give absorption source, increasing kelvin and nonnegative ratios")
