@@ -131,6 +131,8 @@ def _edit(case):
     del result["lineage"]
     result["restart"] = dict(reference=row.get("retreat",case["edits"][0])["rebuilt"],fields=row["fields"],
                              previous=dict(time_s=row["time_s"],totals=row["totals"]))
+    if "gauges" in row:
+        result["restart"]["previous"]["gauges"] = row["gauges"]
     if "surfaces" in row:
         from .partition_surfaces import attach
         result["restart"]["reference"] = attach(result["restart"]["reference"],row["surfaces"])

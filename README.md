@@ -3363,6 +3363,32 @@ before drawing conclusions from these coarse meshes.
 细网格再减半时间步得 11.416 nrad。接杆依次 0.300、0.002、0.003 nrad，
 首分量变号。示例 6 µrad 判定未变，网格差不能作为误差界。
 
+### Track surviving gauge fragments / 跟踪测区分裂与消失
+
+In partition_history set `gauges={"pair":["bar",["A","B"]]}` to measure
+the surviving part of initial exterior face group pair. Each edit clips
+previous fragments in material coordinates against like-oriented coplanar
+faces of the same body and material. Replaced cells, erosion and burial
+permanently remove coverage. Per-material before, retained and lost areas
+refer to that edit. Each retained triangle carries the initial face index
+root and previous fragment index parent (initial face on the first edit).
+Means integrate P1 fields over the surviving area only. A lost gauge has
+null means. Fragment count may grow across remeshes. Use surfaces for
+loads, supports and probes following newly exposed material.
+
+For automatic wear transfer, when a connected patch lacks a common
+outward direction, split the charts by shared child ancestry. Each old
+face and all its descendants stay on one chart. Each chart still needs
+a single-valued projection. Overlap and history loss are reported per
+the selected projection. See tests/test_partition_gauges.py for a closed
+shell and a two-material gauge.
+
+分材改形中 gauges 以初始面名、实体和材料登记测区。逐步裁剪同材同向
+共面残片，按材料列出本步前、保留和丢失面积。替换、切除或掩埋后不再
+恢复。均值按保留面积积分，消失后为空。连续换网可能增加残片数。载荷、
+约束和随新露面移动的探头仍用 surfaces。共边退移面无公共外向轴时按
+共享子面的关系拆区，各区仍需投影单值，按投影核查覆盖与历史损失。
+
 ### Drive a seated instrument from a stage / 台体驱动已就位的仪器
 
 ```python

@@ -1,0 +1,87 @@
+"""Surviving fragments of physical surface gauges in material coordinates."""
+import numpy as np
+
+from .field_store import _box_index
+from .overlap import _clip, _shape
+from .partition_surfaces import _exterior, accepts
+
+
+def _seed(reference,old,name,pair):
+    rows = reference["faces"].get(name)
+    if not rows or len({tuple(sorted(t)) for t in rows})!=len(rows):
+        raise ValueError(f"select distinct initial gauge facets on {name}")
+    for i,row in enumerate(rows):
+        key = tuple(sorted(row))
+        if key not in old or not accepts(pair,old[key][1]):
+            raise ValueError(f"wrong gauge material or nonexterior face on {name}")
+        yield dict(face=list(key),root=i,vertices_m=old[key][2])
+
+
+def _area(tri):
+    return float(np.linalg.norm(np.cross(tri[1]-tri[0],tri[2]-tri[0]))/2)
+
+
+def track(reference,rebuilt,fields,gauges,step,previous):
+    """Intersect each retained fragment once with the next exposed skin."""
+    if not isinstance(gauges,dict) or not gauges:
+        raise ValueError("select named initial gauges")
+    old,new = _exterior(reference),_exterior(rebuilt)
+    keys = list(new)
+    xyz = np.stack([new[k][2] for k in keys])
+    candidates = _box_index(xyz.min(axis=1),xyz.max(axis=1))
+    replaced = set(step.get("replace_cells") or [])
+    tables,reports = {},{}
+    for name,pair in gauges.items():
+        source = (_seed(reference,old,name,pair) if previous is None
+                  else previous["gauges"][name]["fragments"])
+        fragments,ledger = [],{}
+        integral = np.zeros(5)
+        for index,piece in enumerate(source):
+            _,label,_,n,_ = old[tuple(piece["face"])]
+            body,material = label
+            tri = np.array(piece["vertices_m"])
+            area = _area(tri)
+            account = ledger.setdefault(material,dict(before_m2=0.,retained_m2=0.,lost_m2=0.))
+            account["before_m2"] += area
+            if label in (step.get("replace") or []):
+                account["lost_m2"] += area
+                continue
+            axis = np.argmax(abs(n))
+            plane = np.delete(tri-tri[0],axis,axis=1)
+            tol = 1e-10*np.max(abs(plane))
+            covered = 0.
+            for j in sorted(candidates(tri.min(axis=0)-tol,tri.max(axis=0)+tol)):
+                face = keys[j]
+                cell,tag,t,m,size = new[face]
+                if tag!=label or cell in replaced or n @ m<1-1e-10:
+                    continue
+                if np.max(abs((tri-t[0]) @ m))>tol:
+                    continue
+                target = np.delete(t-tri[0],axis,axis=1)
+                inverse = np.linalg.inv(target[1:]-target[0])
+                for a,clip in _clip(plane,target):
+                    weight = float(a/abs(n[axis]))
+                    if weight<=1e-12*min(area,size):
+                        continue
+                    shape = _shape(target,inverse,clip)
+                    if (body,material) not in tables:
+                        f = fields[body][material]
+                        values = np.column_stack((f["temperature_K"],f["displacement_m"]))
+                        tables[body,material] = dict(zip(f["nodes"],values,strict=True))
+                    v = shape.mean(axis=0) @ np.array([tables[body,material][k] for k in face])
+                    integral += weight*np.r_[v,m @ v[1:]]
+                    fragments.append(dict(face=list(face),parent=index,root=piece["root"],
+                        vertices_m=(shape @ t).tolist(),material=material,area_m2=weight))
+                    covered += weight
+            if covered>area*(1+1e-8):
+                raise ValueError(f"excess gauge coverage on {name}")
+            account["retained_m2"] += covered
+            account["lost_m2"] += max(area-covered,0.)
+        total = sum((v["retained_m2"] for v in ledger.values()),0.)
+        mean = integral/total if total else None
+        reports[name] = dict(pair=pair,materials=ledger,fragments=fragments,area_m2=total,
+            status="retained" if total else "lost",
+            mean_K=float(mean[0]) if total else None,
+            mean_displacement_m=mean[1:4].tolist() if total else None,
+            mean_normal_m=float(mean[4]) if total else None)
+    return reports

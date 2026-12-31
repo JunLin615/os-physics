@@ -36,6 +36,10 @@ def components(rows):
     return [str(i) for i in connected_components(graph,directed=False)[1]]
 
 
+class _NoAxis(ValueError):
+    pass
+
+
 def direction(before,after):
     """Prefer the original area mean, then seek a common open hemisphere."""
     from scipy.optimize import linprog
@@ -52,13 +56,55 @@ def direction(before,after):
     result = linprog([0.,0.,0.,-1.],A_ub=np.column_stack((-normal,np.ones(n))),
                      b_ub=np.zeros(n),bounds=[(-1.,1.)]*3+[(0.,None)])
     if not result.success or result.x[3]<=0:
-        raise ValueError("no resolved common outward wear direction")
+        raise _NoAxis("no resolved common outward wear direction")
     # Remove any arbitrary LP bound along a common tangent.
     span = np.linalg.lstsq(normal,normal @ result.x[:3],rcond=None)[0]
     axis = span/np.linalg.norm(span)
     if not np.min(normal @ axis)>1e-8:
-        raise ValueError("unresolved grazing wear direction")
+        raise _NoAxis("unresolved grazing wear direction")
     return axis.tolist(),"hemisphere"
+
+
+def _columns(name,tags,groups,normals,children,parents,new):
+    """Keep shared cap ancestry together even when a shell has to open."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    axes,methods = {},{}
+    before,after = {},{}
+    for i,key in enumerate(tags):
+        before.setdefault(key,[]).append(i)
+    for j,key in enumerate(groups):
+        after.setdefault(key,[]).append(j)
+    revised = [new[tuple(sorted(t))][3] for t in children]
+
+    def resolve(key,left,right):
+        axes[key],methods[key] = direction([normals[i] for i in left],
+                                           [revised[j] for j in right])
+
+    for key,left in before.items():
+        right = after[key]
+        try:
+            resolve(key,left,right)
+            continue
+        except _NoAxis:
+            pass
+        # A vertex or edge cap may touch several old faces. Never copy it
+        # across chart seams or assign it to an arbitrary incident face.
+        local = {face:i for i,face in enumerate(left)}
+        edges = [(local[parents[j][0]],local[i]) for j in right for i in parents[j]]
+        graph = coo_matrix((np.ones(len(edges)),np.array(edges).T),shape=(len(left),)*2)
+        labels = connected_components(graph,directed=False)[1]
+        islands,caps = {},{}
+        for i,label in zip(left,labels):
+            tags[i] = f"{key}/{label}"
+            islands.setdefault(tags[i],[]).append(i)
+        for j in right:
+            groups[j] = tags[parents[j][0]]
+            caps.setdefault(groups[j],[]).append(j)
+        for island,faces in islands.items():
+            resolve(island,faces,caps[island])
+    return dict(before=tags,after=groups,axes=axes,patch=name,methods=methods)
 
 
 def follow(reference,rebuilt,surfaces,retreat,old,new):
@@ -106,15 +152,7 @@ def follow(reference,rebuilt,surfaces,retreat,old,new):
         report = dict(pair=pair,triangles=children,area_m2=sum(areas),facet_m2=areas,
                       materials=labels,parent_cells=cells,incident_faces=parents)
         if name in caps:
-            axes,methods = {},{}
-            before,after = {},{}
-            for key,vector in zip(tags,normals):
-                before.setdefault(key,[]).append(vector)
-            for key,tri in zip(groups,children):
-                after.setdefault(key,[]).append(new[tuple(sorted(tri))][3])
-            for key in sorted(before):
-                axes[key],methods[key] = direction(before[key],after[key])
-            report["columns"] = dict(before=tags,after=groups,axes=axes,patch=name,methods=methods)
+            report["columns"] = _columns(name,tags,groups,normals,children,parents,new)
         reports[name] = report
     return reports
 
