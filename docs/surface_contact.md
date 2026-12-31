@@ -5313,3 +5313,43 @@ Assumptions / 假设：constant volumetric heat capacity and resistance,
 prescribed h, dense pressure solve for small networks, no fluid inertia,
 viscous heating or driven recirculation loops / 容积热容及阻力恒定，小型稠密
 求解，不含流体惯性、黏性产热及强制环流。
+
+### Pump curves and recirculation / 泵曲线与闭环
+
+To drive a closed loop, continue from the branches above. Give one pressure
+reference per closed component, omitting temperature. This junction still
+mixes all returning fluid. It supplies no external mass or heat. Pressure
+ports with temperature still act as reservoirs in open circuits.
+
+沿用上节的 branches。每个封闭连通分量只给一个压力参考点，省略温度。
+该点仍按回流焓混合，无外部补液和换热。带温度的定压端仍代表开放储槽。
+
+```python
+branches[0].update(b="left", pump=dict(
+    head_Pa=[300., 800., 0., 300.], curve_Pa_s2_m6=1e16))
+net = hydraulic.solve(dict(left=dict(pressure_Pa=500.)), branches, 2e6, intervals=4)
+print(net["flow_m3_s"][0], net["pump_power_W"][0])
+job = examples.load("analysis/layer_contact")
+job["thermal"]["coolant_streams"] = net["coolant_streams"]
+for row in layer_contact.solve(**job)["result"]["history"]:
+    print(sum(s["heat_out_W"] for s in row["coolant_streams"]), row["imbalance_J"])
+```
+
+Each optional pump has signed pressure rise H = H₀ − K Q |Q| from a to b,
+so R Q = Pa − Pb + H. Supply nonnegative shutoff pressure H₀ (scalar or
+per interval) and constant nonnegative K. At zero H₀ the quadratic loss
+remains. Backflow uses the same signed law, without a check valve.
+The synthetic loop has 2e9 Q + 1e16 Q² = H₀ in forward flow, giving
+100, 200, 0 and 100 µL/s. Hydraulic power H Q equals resistor dissipation
+(20, 80, 0 and 20 µW). Neither term enters the thermal model.
+A damped pressure solve determines flow, then the wall solve closes all
+inlet temperatures simultaneously. Net advected heat cancels over the loop,
+while coolant storage can change. Provide an external heat sink for steady
+heat rejection. Use small networks as cycle closure is dense in stream count.
+
+支路可设泵，正向压升 H = H₀ − K Q |Q|，满足 R Q = Pa − Pb + H。
+给定非负关断压升（常数或逐时段）和非负常系数 K。停驱仍有二次阻力，
+逆流按同式延拓，无止回阀。合成算例总流量依次为 100、200、0、100 µL/s，
+泵水力功率 20、80、0、20 µW 与线阻耗散相等，两者均未计入热源。
+逐段阻尼迭代求压力后，热求解同步消去各入口温度。环内净平流带热为零，
+流体仍可储热。稳态排热需另设外部热沉。环路按流道数稠密求解，限小网。

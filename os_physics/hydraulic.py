@@ -1,4 +1,4 @@
-"""Pressure-driven linear resistors feeding the wall coolant solver."""
+"""Resistors and pumps feeding the wall coolant solver."""
 from copy import deepcopy
 
 import numpy as np
@@ -7,10 +7,36 @@ from scipy.sparse.csgraph import connected_components
 from ._wall_coolant import _schedule
 
 
+def _operating_point(incidence, pressure, k, resistance, head, curve):
+    """Damped Newton on pressure with a monotone signed branch law."""
+    free = incidence[k:]
+    def evaluate(p):
+        drive = incidence.T @ p + head
+        slope = np.sqrt(resistance**2 + 4*curve*abs(drive))
+        q = 2*drive/(resistance+slope)
+        return q, free @ q, slope
+
+    for _ in range(80):
+        q, imbalance, slope = evaluate(pressure)
+        if np.all(abs(imbalance) <= 1e-12*(abs(free) @ abs(q))):
+            return q
+        change = np.linalg.solve((free/slope) @ free.T, imbalance)
+        for power in range(40):
+            trial = pressure.copy()
+            trial[k:] -= change*2.**(-power)
+            if np.linalg.norm(evaluate(trial)[1]) < np.linalg.norm(imbalance):
+                pressure[:] = trial
+                break
+        else:
+            break
+    raise RuntimeError("hydraulic operating point unresolved")
+
+
 def solve(ports, branches, heat_capacity_J_m3K, intervals=None):
     """Return pressure, signed volume flow and implicit wall coolant inputs.
 
-    Each fixed pressure port is a reservoir. Each other node is a
+    A pressure port with temperature is a reservoir. Without temperature
+    it sets only the gauge in an otherwise closed component. Each other node is a
     storage-free mixing junction. A positive flow goes from a to b.
     """
     if intervals is not None and (type(intervals) is not int or intervals <= 0):
@@ -23,7 +49,7 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None):
     fixed = np.empty((len(ports), n))
     temperatures = {}
     for j, (name, port) in enumerate(ports.items()):
-        if set(port) != {"pressure_Pa", "temperature_K"}:
+        if set(port)-{"temperature_K"} != {"pressure_Pa"}:
             raise ValueError("give reservoir pressure_Pa and temperature_K")
         p = port["pressure_Pa"]
         values = p if isinstance(p, list) else [p]*n
@@ -31,13 +57,19 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None):
                 or any(type(v) not in (float, int) or not np.isfinite(v) for v in values)):
             raise ValueError("give finite gauge pressure_Pa constant or per interval")
         fixed[j] = values
-        temperatures[name] = _schedule(port["temperature_K"], intervals, "temperature_K")
+        if "temperature_K" in port:
+            temperatures[name] = _schedule(port["temperature_K"], intervals, "temperature_K")
 
-    resistance = []
+    resistance, heads, curves = [], [], []
     for branch in branches:
-        if (set(branch) != {"a", "b", "resistance_Pa_s_m3", "segments"}
+        if (set(branch)-{"pump"} != {"a", "b", "resistance_Pa_s_m3", "segments"}
                 or branch["a"] == branch["b"] or not branch["segments"]):
             raise ValueError("give distinct a and b, resistance_Pa_s_m3 and wall segments")
+        pump = branch.get("pump", dict(head_Pa=0., curve_Pa_s2_m6=0.))
+        if set(pump) != {"head_Pa", "curve_Pa_s2_m6"}:
+            raise ValueError("give pump head_Pa and curve_Pa_s2_m6")
+        heads.append(_schedule(pump["head_Pa"], intervals, "head_Pa", zero=True))
+        curves.append(_schedule(pump["curve_Pa_s2_m6"], None, "curve_Pa_s2_m6", zero=True)[0])
         nodes[branch["a"]] = nodes[branch["b"]] = None
         resistance.append(_schedule(branch["resistance_Pa_s_m3"], None, "resistance_Pa_s_m3")[0])
     if not all(isinstance(k, str) and k for k in nodes):
@@ -54,14 +86,26 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None):
     refs = {label: j for j, label in enumerate(labels[:k])}
     if set(labels)-refs.keys():
         raise ValueError("connect each hydraulic component to a pressure port")
+    for i, name in enumerate(ports):
+        if name not in temperatures and np.count_nonzero(labels[:k] == labels[i]) != 1:
+            raise ValueError("use a single gauge port in a closed component")
     datum = fixed[[refs[label] for label in labels]]
     relative = fixed-datum[:k]
+    heads = np.asarray(heads)
+    curves = np.asarray(curves)
+    resistance = np.asarray(resistance)
     try:
-        free = np.linalg.solve(laplace[k:, k:], -laplace[k:, :k] @ relative)
+        free = np.linalg.solve(laplace[k:, k:], -laplace[k:, :k] @ relative
+                               - (incidence[k:]/resistance) @ heads)
     except np.linalg.LinAlgError as exc:
         raise ValueError("connect each hydraulic component to a pressure port") from exc
     pressure = np.vstack((relative, free))
-    flow = (incidence.T @ pressure)/np.asarray(resistance)[:, None]
+    flow = (incidence.T @ pressure + heads)/resistance[:, None]
+    if curves.any():
+        for j in range(n):
+            flow[:, j] = _operating_point(incidence, pressure[:, j], k, resistance,
+                                          heads[:, j], curves)
+    pump_rise = heads - curves[:, None]*flow*abs(flow)
 
     def pack(values):
         return values if intervals is not None else values[0]
@@ -70,13 +114,16 @@ def solve(ports, branches, heat_capacity_J_m3K, intervals=None):
     for branch, q in zip(branches, flow):
         a, b = branch["a"], branch["b"]
         # Internal mixing replaces the fallback temperature for nonzero flow.
-        inlet = [temperatures.get(b if v < 0 else a, next(iter(temperatures.values())))[j]
+        inlet = [temperatures.get(b if v < 0 else a, next(iter(temperatures.values()), [300.]*n))[j]
                  for j, v in enumerate(q)]
         streams.append(dict(segments=deepcopy(branch["segments"]),
-                            junctions=[None if name in ports else name for name in (a, b)],
+                            junctions=[None if name in temperatures else name for name in (a, b)],
                             inlet_K=pack(inlet), reverse=pack((q < 0).tolist()),
                             capacity_rate_W_K=pack((cv*abs(q)).tolist())))
     return dict(pressure_Pa={name: pack(p.tolist()) for name, p in zip(nodes, pressure+datum)},
                 flow_m3_s=[pack(q.tolist()) for q in flow],
-                net_supply_m3_s={name: pack(q.tolist()) for name, q in zip(ports, incidence[:k] @ flow)},
+                pump_rise_Pa=[pack(h.tolist()) for h in pump_rise],
+                pump_power_W=[pack(w.tolist()) for w in pump_rise*flow],
+                net_supply_m3_s={name: pack(q.tolist()) for name, q in zip(ports, incidence[:k] @ flow)
+                                 if name in temperatures},
                 coolant_streams=streams)
