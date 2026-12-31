@@ -1,4 +1,4 @@
-"""Reassociate planar STEP roles by their registered outward footprints."""
+"""Reassociate planar and cylindrical STEP roles by their registered outward footprints."""
 import hashlib
 import json
 from pathlib import Path
@@ -8,8 +8,47 @@ import numpy as np
 from . import cad, gmsh
 
 
+def _cylinder(x, triangles, spec, tol):
+    """Map a registered cylindrical wall into unwrapped arc length and height."""
+    ends = np.asarray(spec["axis_m"],float)
+    radius = spec["radius_m"]
+    sign = {"outer":1,"bore":-1}[spec["side"]]
+    if (ends.shape != (2,3) or not np.isfinite(ends).all()
+            or not tol < radius < np.inf):
+        raise ValueError("supply cylinder axis endpoints, radius and side")
+    axis = ends[1]-ends[0]
+    height = np.linalg.norm(axis)
+    if height <= 2*tol:
+        raise ValueError("unresolved cylinder height")
+    axis /= height
+    points = x[triangles]-ends[0]
+    z = points @ axis
+    radial = points-z[:,:,None]*axis
+    error = np.max(np.abs(np.linalg.norm(radial,axis=2)-radius))
+    if error > tol or z.min() < -tol or z.max() > height+tol:
+        raise ValueError("vertices off the specified wall")
+    # Signed angles from each triangle's first vertex, independent of the seam.
+    u = radial[:,:1]
+    arc = radius*np.arctan2(np.cross(u,radial) @ axis, (u*radial).sum(axis=2))
+    if np.any(np.ptp(arc,axis=1) >= np.pi*radius):
+        raise ValueError("refine triangles spanning half a revolution")
+    area = sign*(arc[:,1]*(z[:,2]-z[:,0])-arc[:,2]*(z[:,1]-z[:,0]))/2
+    if np.any(area <= 0):
+        raise ValueError("wrong side or folded wall")
+    # A full wall can only have free edges at its two ends. Check after
+    # combining the CAD faces, allowing internal axial and azimuthal seams.
+    edges = np.asarray(triangles)[:,[[0,1],[1,2],[2,0]]].reshape(-1,2)
+    unique,counts = np.unique(np.sort(edges,axis=1),axis=0,return_counts=True)
+    rims = (x[unique[counts == 1]]-ends[0]) @ axis
+    complete_rims = (np.all((np.abs(rims) <= tol).all(axis=1) |
+                            (np.abs(rims-height) <= tol).all(axis=1))
+                     and not np.any(counts > 2))
+    return dict(rims_only=bool(complete_rims),chart_m2=float(area.sum()),target_m2=float(2*np.pi*radius*height),
+                radial_error_m=float(error))
+
+
 def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_groups=None, solid=None,
-           size_mm=None, placement=None, expected=None, tolerance_m=1e-10, coverage_tolerance=1e-10):
+           size_mm=None, placement=None, expected=None, cylinders=None, tolerance_m=1e-10, coverage_tolerance=1e-10):
     """Return new selectors only after verifying every role in a prepared STEP mesh.
 
     The target inherits the reference placement unless overridden. Apply row axes
@@ -58,6 +97,9 @@ def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_
         expected = reference["mesh"].get("expected")
     if expected and set(expected)-set(roles):
         raise ValueError("expected should check named groups only")
+    cylinders = {} if cylinders is None else cylinders
+    if set(cylinders)-set(roles):
+        raise ValueError("give cylinders for known groups")
     users = {}
     for name, shift in shifts.items():
         axes = np.asarray(rotations.get(name, np.eye(3)), float)
@@ -65,21 +107,41 @@ def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_
         row = report["roles"][name] = dict(translation_m=shift.tolist(), rotation_axes=axes.tolist(),
                                           within=False,
                                           candidates={}, selected=[], reference=old["patches"][name])
-        if any(audit["faces"][k]["type"] != "Plane"
+        wall = cylinders.get(name)
+        kind = "Cylinder" if wall is not None else "Plane"
+        if any(audit["faces"][k]["type"] != kind
                for k, label in audit["labels"].items() if label == name):
-            row["reason"] = "requires planar reference faces"
+            row["reason"] = f"requires {kind} reference faces"
             continue
         source = dict(old, nodes_m=registered)
 
         def patch(keys):
             return {name: [tri for key in keys for tri in new["faces"]["face"+key]]}
 
+        if wall is not None:
+            row["cylinder"] = wall
+            try:
+                original = _cylinder(registered,old["faces"][name],wall,tolerance_m)
+            except ValueError as error:
+                row["reason"] = str(error)
+                continue
+            row["original_wall"] = original
+            if (not original["rims_only"] or
+                    abs(original["chart_m2"]/original["target_m2"]-1) > coverage_tolerance):
+                row["reason"] = "incomplete reference cylinder"
+                continue
+
         def compare(keys):
+            if wall is not None:
+                area = _cylinder(np.asarray(new["nodes_m"]),patch(keys)[name],wall,tolerance_m)
+                ratio = area["chart_m2"]/area["target_m2"]
+                return dict(**area,common_m2=area["chart_m2"],
+                            within=area["rims_only"] and abs(ratio-1) <= coverage_tolerance)
             return gmsh.compare_patch(source, dict(new, faces=patch(keys)), name,
                                       tolerance_m=tolerance_m, coverage_tolerance=coverage_tolerance)
 
         for key, spec in faces.items():
-            if spec["type"] != "Plane":
+            if spec["type"] != kind:
                 continue
             try:
                 match = compare([key])
@@ -178,7 +240,7 @@ def batch(step, review, *, approved_sha256):
                     for key in mesh[section]:
                         output["case"][section].pop(key)
             rows[name] = dict(output=output)
-        except (ValueError, RuntimeError, np.linalg.LinAlgError) as error:
+        except (ValueError, KeyError, TypeError, RuntimeError, np.linalg.LinAlgError) as error:
             rows[name] = dict(error=str(error), kind=type(error).__name__)
     shared = {"mesh":packet["mesh"]} if "mesh" in packet else {}
     return dict(approved_sha256=digest, cases=rows, **shared,

@@ -473,3 +473,27 @@ Each job still assembles and solves independently.
 审核前设 shared_mesh=True，公共网格、标签、CAD 审核记录与全部工况共同校验。
 批算结果只存一份公共几何，载荷、约束与场分开。成功行用 expand 恢复独立
 结果副本。各工况仍独立组装求解。合成 4 mm 方块 1、2 W 得 302.5、305 K。
+
+### Rebind a complete cylindrical wall / 重关联整圈圆柱壁
+
+For a role named wall pass the following to rebind or review.
+
+```python
+cylinders = dict(wall=dict(axis_m=[[0,0,0],[0,0,.006]], radius_m=.002, side="outer"))
+```
+
+Specify endpoints in the final assembly frame, side outer or bore. Both
+registered meshes must have Cylinder faces, vertices on the requested
+radius within tolerance_m, consistent winding and full unwrapped area
+within coverage_tolerance. Only end rims may be free after combining
+pieces. Inspect original_wall and coverage. Separate CAD faces in the
+same role share total power by facet area and use one pressure law.
+The chart area verifies selection. The solver still uses flat triangles.
+Exclude partial walls, openings, overlapping solids and independently
+loaded sectors merged into one face.
+
+按最终装配坐标给轴端点、半径和外壁 outer 或孔壁 bore。旧新网格都须为
+圆柱面，核对顶点半径、方向、展开面积和整圈端缘。可多片合为同一角色，
+按三角面积分摊总功率，共用压力定律。展开面积只作覆盖审核，求解仍按弦面。
+不支持局部壁、开孔、重叠实体或独立受载扇区合面。test_cylinder 核对
+24π mm² 展开面积，1 W 下按弦面面积 A 复核 300 + 1/(1000 A) K。
