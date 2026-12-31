@@ -1049,3 +1049,27 @@ out-of-aperture points and stresses beyond the supplied range.
 按传播顺序乘 Jones 矩阵，较大折射率对应正相位，去掉共同相位。
 合成首点 x 入射、y 检偏强度比约 1.762e−9。二次元内主轴可转动，
 用 subdivisions 加密中点积分。沿内面重合、超出口径或有效应力范围均报错。
+
+### Continue to phase confirmation / 续算至同相位确认
+
+```python
+from os_physics import bench, posts
+job = posts.periodic()
+job.update(cycles=3, max_extra_cycles=4)
+print(bench.solve(**job)["continuation"])
+```
+
+With a phase_check and a positive max_extra_cycles, keep the nominal
+deadline flags, then append complete periods until the **current** pair
+run qualifies or the budget ends. The synthetic example adds two cycles
+and stops at 3001 s. Retain the seating, contact history and bolt core
+state in memory. Thermal and mechanical solves resume only at the next
+step. Exposure summaries are recomputed. Static cooling extensions and
+any pulse trigger follow separately. For paired deadline comparisons
+use nominal_deadline, since final path lengths can differ.
+
+设置 phase_check 和额外周期上限，保留原期限结果，再从已接受状态逐轮
+续算。合成例原三轮未达标，追加两轮，3001 秒确认。判断当前连续配对，
+预算用尽仍未确认则返回 unresolved。内存保留就位、接触和芯温状态，
+只推进新步，重算曝光汇总。静态冷却展期与脉冲判据另计。配对比较时
+末轮可能不同，原期限风险用 continuation/nominal_deadline。

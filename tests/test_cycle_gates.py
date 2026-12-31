@@ -42,3 +42,31 @@ class Phase(unittest.TestCase):
     def test_invalid(self):
         with self.assertRaisesRegex(ValueError, "period"):
             self.replay(windows_s=[[200, 610]])
+
+    def test_advance_only_remaining_cycles(self):
+        from unittest.mock import patch
+        from os_physics import surface_contact
+        advance = surface_contact._advance
+        windows = []
+
+        def observe(**kwargs):
+            out = advance(**kwargs)
+            if "times_s" in out:
+                windows.append((kwargs.get("start",0),len(out["history"])))
+            return out
+
+        with patch.object(surface_contact,"_advance",side_effect=observe):
+            r = bench.solve(**dict(self.job,cycles=3,max_extra_cycles=4))
+        self.assertEqual(windows,[(0,55),(55,18),(73,18)])
+        control = r.pop("continuation")
+        self.assertEqual(control["status"],"confirmed")
+        self.assertEqual(control["nominal_deadline"]["deadline_failed"],1)
+        self.assertEqual(control["added_cycles"],2)
+        self.assertEqual(r,self.r)
+
+    def test_unresolved_budget(self):
+        r = bench.solve(**dict(self.job,cycles=3,max_extra_cycles=1))
+        self.assertEqual(r["continuation"]["status"],"unresolved")
+        self.assertEqual(r["continuation"]["end_s"],2401)
+        with self.assertRaisesRegex(ValueError,"max_extra_cycles"):
+            bench.solve(**dict(self.job,phase_check=None,max_extra_cycles=1))
