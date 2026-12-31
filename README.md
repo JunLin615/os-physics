@@ -2041,3 +2041,31 @@ The synthetic periodic plane uses 1 Ω impedance. Two normal waves of
 for measured fields. Inspect reconstruction and omitted bins separately.
 周期平面例取合成阻抗 1 Ω，正反两波为 2 和 1 V/m，有符号功率为
 +125 和 −31.25 fW。实际场需用介质阻抗，另查重建误差与遗漏频点。
+
+### Pause within a design sample / 在批算样本内暂停
+
+Save the thermal_loop study above as loop.json (the object passed to
+study.frontier with base, analysis, designs, scenarios and metrics).
+Use a fresh path and a single writer.
+
+```sh
+python -m os_physics.frontier_store start batch.db loop.json --source synthetic --revision demo --interval-budget 2
+python -m os_physics.frontier_store resume batch.db --revision demo --interval-budget 4
+python -m os_physics.frontier_store resume batch.db --revision demo
+```
+
+Use interval_budget in advance or resume to checkpoint thermal_loop
+on the combined clock. Count new intervals across samples per invocation.
+Time limits are checked between intervals too. Resume finishes a pending
+sample from its verified prefix even if the interval option is omitted.
+Supply it again for subsequent samples. Steps stay in the study file until
+the summary and any captures commit together. Only committed samples count
+for review or reuse. Finish the pending sample before refine. Full sample
+history must fit in memory. No mid-iteration restart.
+
+把上文 thermal_loop 批算参数保存到 loop.json。单写者用新区间预算按两钟
+并集逐步提交，跨样本累计，本次调用有效。上例两方案各四步，先停在
+首案 0.75 s，再停在次案 0.75 s。恢复核对原库断点，含惯性流量与累计
+热账。省略区间预算仍接续当前项，以后各项按整项运行。摘要与指定场
+同时提交时清除该项断点。复核与复用仅含已完成项，自适应加点前先完成
+当前项。整项仍需内存，不保存迭代内部状态。
