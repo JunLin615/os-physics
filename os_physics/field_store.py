@@ -212,7 +212,48 @@ def _box_index(lo, hi):
     return query
 
 
-def transfer_cells(source, target, *, location, coverage_rtol=1e-8, nodal=False):
+def _positive_projection(mass, rhs, nodes, moments):
+    """Minimize P1 squared error with componentwise conservation on a small mesh."""
+    from scipy.optimize import linprog, minimize
+
+    xyz = np.asarray(nodes, float)
+    tests = np.ones((1, len(xyz)))
+    if moments:
+        tests = np.vstack((tests, ((xyz-xyz.mean(axis=0))/np.ptp(xyz, axis=0)).T))
+    volume = mass.sum()
+    operator = mass/volume
+    constraints = tests @ operator
+    solution = np.zeros_like(rhs)
+    for j, load in enumerate(rhs.T):
+        total = load.sum()
+        if total == 0:
+            continue
+        if total < 0:
+            raise ValueError("negative integrated source")
+        target = load/total
+        goal = tests @ target
+        start = linprog(np.zeros(len(xyz)), A_eq=constraints, b_eq=goal, bounds=(0, None))
+        if start.status == 2:
+            raise ValueError("infeasible nonnegative conservation on target mesh")
+        if not start.success:
+            raise RuntimeError("unresolved nonnegative feasibility")
+
+        def objective(x):
+            y = operator @ x
+            return (.5*y-target) @ x, y-target
+
+        fit = minimize(objective, start.x, jac=True, method="SLSQP",
+                       constraints=dict(type="eq", fun=lambda x: constraints @ x-goal,
+                                        jac=lambda x: constraints),
+                       bounds=[(0, None)]*len(xyz), options=dict(ftol=1e-13, maxiter=500))
+        if (not fit.success or not np.isfinite(fit.x).all() or min(fit.x) < 0
+                or max(abs(constraints @ fit.x-goal)) > 1e-9):
+            raise RuntimeError("unresolved nonnegative projection: "+fit.message)
+        solution[:, j] = fit.x*(total/volume)
+    return solution
+
+
+def transfer_cells(source, target, *, location, coverage_rtol=1e-8, nodal=False, nonnegative=None):
     """Integrate source P0/P1 fields over arbitrary straight target tetrahedra."""
     from .voxel import _integrate
     from ._remap import _cells
@@ -233,6 +274,9 @@ def transfer_cells(source, target, *, location, coverage_rtol=1e-8, nodal=False)
     if (values.dtype.kind not in "iuf" or not values.size or len(values.shape) < 1
             or len(values) != count or not np.isfinite(values).all()):
         raise ValueError("one finite scalar or array per source entity")
+    if nonnegative is not None and (not nodal or nonnegative not in ("total", "moments")
+                                    or np.any(values < 0)):
+        raise ValueError("use nonnegative sources and total or moments with nodal projection")
     data = values.astype(float).reshape(count, -1)
     means = data if location == "cells" else data[src].mean(axis=1)
     lo, hi = left.min(axis=1), left.max(axis=1)
@@ -296,7 +340,14 @@ def transfer_cells(source, target, *, location, coverage_rtol=1e-8, nodal=False)
         rows, cols = np.broadcast_arrays(dst[:, :, None], dst[:, None, :])
         mass = coo_matrix((blocks.ravel(), (rows.ravel(), cols.ravel())),
                           shape=(len(rhs), len(rhs))).tocsc()
-        solution = splu(mass).solve(rhs)
+        if nonnegative is None:
+            solution = splu(mass).solve(rhs)
+        else:
+            nodes = np.asarray(target["nodes_m"], float)
+            solution = _positive_projection(mass, rhs, nodes, nonnegative == "moments")
+            details.update(nonnegative=nonnegative,
+                           overlap_first_moment=list(map(restore, nodes.T @ rhs)),
+                           projected_first_moment=list(map(restore, nodes.T @ (mass @ solution))))
         averages = list(map(restore, solution))
         details.update(nodal_integrals=list(map(restore, rhs)),
                        projected_integral=restore((mass @ solution).sum(axis=0)))
@@ -617,6 +668,7 @@ def main():
     select.add_argument("--create", type=Path, help="JSON case, optional analysis and write options")
     select.add_argument("--field")
     select.add_argument("--compare", type=Path)
+    parser.add_argument("--nonnegative", choices=("total", "moments"))
     select.add_argument("--transfer-nodes", type=Path, help="target mesh JSON for P1 projection")
     select.add_argument("--transfer-cells", type=Path, help="target mesh JSON for a source field JSON")
     select.add_argument("--compare-json", type=Path, help="compare two complete JSON files")
@@ -632,6 +684,8 @@ def main():
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--count", type=int, default=1)
     args = parser.parse_args()
+    if args.nonnegative and not args.transfer_nodes:
+        parser.error("--nonnegative requires --transfer-nodes")
     if args.blocks:
         info = catalog(args.directory)
         for i, rows in blocks(args.directory, args.blocks, start=args.start, stop=args.stop,
@@ -642,7 +696,8 @@ def main():
     if args.transfer_cells or args.transfer_nodes:
         source = project.loads(args.directory.read_text(encoding="utf8"))
         target = project.loads((args.transfer_cells or args.transfer_nodes).read_text(encoding="utf8"))
-        output = transfer_cells(source, target, location=source["location"], nodal=bool(args.transfer_nodes))
+        output = transfer_cells(source, target, location=source["location"], nodal=bool(args.transfer_nodes),
+                                nonnegative=args.nonnegative)
     elif args.compare_json:
         output = compare_json(project.loads(args.directory.read_text(encoding="utf8")),
                               project.loads(args.compare_json.read_text(encoding="utf8")),

@@ -512,3 +512,21 @@ at jumps. Use the loads directly for heat input. No positivity limiter.
 安装后运行 `node benchmarks/cell_transfer.mjs`，交叉剖分例源强 1、4 W/m³，
 按两子体解析形心独立核对五点载荷及投影回积分，总功率 5/12 W，
 投影最小值 −0.625 W/m³。热源可直接使用 nodal_integrals。
+
+### Nonnegative P1 projection / 非负节点投影
+
+Use `--transfer-nodes target.json --nonnegative total` or pass
+`nodal=True, nonnegative="total"` to field_store.transfer_cells. The
+overlap integral of each nonnegative component is preserved. Compare
+overlap_first_moment and projected_first_moment in field units times m⁴
+along xyz. Use `moments` to require all three as well. Feasibility is
+tested with linear programming before a constrained least-squares solve
+(SLSQP, dense workspace for small meshes). An infeasible centroid raises
+ValueError. Numerical failure raises RuntimeError. No automatic fallback.
+nodal_integrals always reports the consistent input loads.
+
+合成异向切分见 tests/test_transfer_cells.py。源强 1、4 W/m³ 的普通节点解最低
+−0.625 W/m³，total 模式非负且保留 5/12 W，无法同时保持三轴一阶矩。
+改为 1、3 W/m³ 后 moments 模式得到约 [0,4.5,2.5,2,0.25] W/m³，
+总功率 1/3 W，一阶矩 [5/48,1/12,1/12] W·m。逐分量约束，限非负输入与
+小网格。先验可行性与数值未决分别报错，不自动放松。原一致节点载荷另列。
