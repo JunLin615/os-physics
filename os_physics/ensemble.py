@@ -98,8 +98,9 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
     detect = selection is not None and "detection" in selection
     if detect:
         from ._sensor_selection import detection
+        baseline = values[:, len(parameters):]
         output["selection"]["detection"] = detection(
-            selection, readings, values[:, len(parameters):], probabilities, posterior)
+            selection, readings, baseline, probabilities, posterior, baseline)
     if comparison is not None:
         other = solve(source=source, model=comparison["model"], parameters=parameters,
                       readings=readings, samples=samples, analysis=analysis)
@@ -110,7 +111,7 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
         paired = dict(samples=other["samples"], effects=effects)
         if detect:
             paired["detection"] = detection(
-                selection, readings, other_values[:, len(parameters):], probabilities, posterior)
+                selection, readings, other_values[:, len(parameters):], probabilities, posterior, baseline)
         for path, criterion in comparison["criteria"].items():
             if path not in readings or set(criterion) != {"target", "limit", "tie"}:
                 raise ValueError("select a reading and specify target, limit and tie")
@@ -125,11 +126,14 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
                                                  target, limit, tie, readings[path])
             if detect:
                 for label, study, data in (("a", output["selection"], values), ("b", paired, other_values)):
-                    probability = np.exp(study["detection"]["log_probability"])
-                    passed = probability * (np.abs(data[:, j]-target) <= limit)
+                    report = study["detection"]
+                    within = np.abs(data[:, j]-target) <= limit
+                    passed = np.exp(report["log_probability"]) * within
                     key = "detected_within_"+label
                     metrics[key] = float(probabilities @ passed)
                     if posterior is not None:
+                        if "conditional_log_probability" in report:
+                            passed = np.exp(report["conditional_log_probability"]) * within
                         metrics["conditional"][key] = float(weights @ passed)
             effects.append(dict(path=path, **metrics))
         output["comparison"] = paired

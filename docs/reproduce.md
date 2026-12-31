@@ -2407,3 +2407,33 @@ conditional_success 仅用原方案观测更新装配权重。每次曝光重新
 按每条判据计算探测并合格的联合概率，conditional 采用更新权重。
 连续读数选点排名不变。比较器与几何命中分开，完全失光时可仅选择电荷等
 仍有数值的量，缺角不能作零处理。
+
+### Retaining calibration across exposures / 跨曝光沿用标定
+
+```python
+from os_physics import examples
+from os_physics.project import run
+job = examples.load("workflow/sensor_detection")
+job["steps"][0]["case"]["selection"]["persistent"] = ["zero"]
+result = run(job, "workflow")["steps"]["choose"]["fields"]
+for name in ("selection", "comparison"):
+    print(result[name]["detection"])
+```
+
+Use persistent only with observed and detection. It lists calibration
+sources common to the completed observation of A and a new exposure
+on A or B. Individual gains still use the appropriate design and draw.
+Readout errors and unlisted sources renew independently between exposures.
+With this option conditional_success and the conditional joint yields
+also account for learned calibration. See conditional_log_probability per
+draw. When past events are censored the joint and past probabilities use
+the same quadrature nodes in the ratio. Inspect conditional_log_change
+for sensitivity when integrating multiple events.
+
+persistent 列出从原方案观测到下次曝光（原方案或备选）保持不变的
+标定误差源，增益仍按各自预测计算。其余来源及读出噪声重新独立抽取。
+须同时指定 observed 和 detection。此时更新后的触发和联合合格概率
+也利用已获得的标定信息。已删失事件与新事件联合积分，用同组积分点
+计算条件概率比。合成例沿用零点后，原位条件触发概率从 7.9366% 变为
+约 7.5043%。逐工况见 conditional_log_probability，积分两档差异
+见 conditional_log_change。
