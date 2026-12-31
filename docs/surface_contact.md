@@ -5936,3 +5936,54 @@ doubling absorbed power from 0.2 W over 2 s, to 0.6 J.
 能量账只累计接受步，采样峰含起点和接受步末节点，连续峰仍未知。
 独立解析对照为 2 秒内温度由 300 K 线性升至 310 K，吸收功率由
 0.2 W 线性加倍，累计 0.6 J。
+
+### Base rocking and face accelerometers / 基座摆动与面加速度计
+
+```python
+from os_physics import examples, project
+j = examples.load("analysis/mount_harmonic")
+j["vibration"]["harmonic"] = dict(drive_Hz=[1000], mass_per_s=500,
+    base_rotation=dict(origin_m=[0,0,0], alpha_rad_s2=[0,0,100]),
+    accelerometers=dict(sensor=["hot","joint"]))
+v = project.run(j, "import_contact")["vibration"]
+print(v["harmonic"]["responses"][0]["accelerometers"])
+
+j = examples.load("analysis/mount_supports")
+p = j["vibration"]["transient"]
+p.update(base_rotation=dict(origin_m=[0,0,0],
+    alpha_rad_s2=[[0,0,1e8*t] for t in p["times_s"]]),
+    accelerometers=dict(foot=["cold","mount"]))
+p["heat"]["damping_fraction"] = .8
+v = project.run(j, "import_contact")["vibration"]
+print(v["transient"][4]["accelerometers"], v["pulse_heat"]["damping_J"])
+```
+
+In either drive, base_m_s2 translates origin_m in the assembly frame.
+Add angular acceleration crossed with each undeformed lever arm before
+applying the complete mass matrix, including tie mass. Harmonic inputs
+use peak xyz phasors with optional alpha_imag_rad_s2 at positive frequencies.
+Transient angular acceleration interpolates linearly on times_s, including
+at inserted support and event times. Independent support motions are
+relative to this common moving base. Keep relative modes, displacement,
+damping and observations in that frame. Accelerometers average the common
+base and absolute accelerations separately over reference triangles.
+The synthetic 1 kHz joint y response is 1.029741 − 0.000063i m/s² for
+1 m/s² base y there. At 7 µs the other example adds −100000 m/s² to
+14 m/s² on the restrained axis. No proof of convergence or measured data.
+
+Small rocking perturbations only. Ignore spin, centrifugal and Coriolis
+terms, changes in gravity direction and products with deformation.
+DC represents an instantaneous acceleration limit. Transient inertial
+beam tracking requires pure translation. See test_mount_rotation.py
+for independent degree-two modal force quadrature and the scalar
+Newmark step response on the same mesh.
+
+两种驱动均按装配轴给转动中心位置和该处平动加速度，角加速度叉乘
+各参考力臂，完整质量矩阵含拉杆附加质量。谐响应可在正频率给角加速度
+虚部，瞬态在原时间点间线性插值，适用支点和事件插入时刻。独立支点运动、
+位移、阻尼与观测均相对共同基座。按参考面面积分别平均基座和绝对加速度。
+合成例首个接头 y 向基座加速度为 1 m/s²，1 kHz 绝对响应实部约 1.029741。
+另一例 7 µs 时冷侧支点 y 向为 14 − 100000 m/s²，全程质量阻尼回热
+约 0.997176 µJ。限小摆动，忽略持续自转、离心、科氏项、重力方向变化及
+形变乘积，零频只取瞬时加速度极限。瞬态惯性系光线追踪只支持平移。
+同网格用独立二次求积核对模态力和单模态离散阶跃解，未证网格收敛或实测。

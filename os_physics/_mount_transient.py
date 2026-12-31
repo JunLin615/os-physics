@@ -10,6 +10,7 @@ from scipy.sparse.linalg import spsolve
 from . import _sparse
 from .import_contact import _step, _weights
 from ._mount_events import locate
+from ._mount_drive import BaseDrive
 from .surface_contact import _array, _law
 
 
@@ -164,7 +165,8 @@ class PulseCheckpoint:
 
 def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, params, links, extension,
               row, coupling, update, *, times_s, mass_per_s, loads=None, base_m_s2=None, tolerance_N=1e-8,
-              max_iterations=30, supports=(), event_step_s=None, dashpots=(), checkpoint=None):
+              max_iterations=30, supports=(), event_step_s=None, dashpots=(), checkpoint=None,
+              base_rotation=None, accelerometers=None):
     if event_step_s is not None and (type(event_step_s) not in (int, float)
                                      or not 0 < event_step_s < np.inf):
         raise ValueError("use a finite positive event_step_s")
@@ -186,6 +188,10 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
     if not isinstance(loads, list) or len(loads) != n or not all(isinstance(v, list) for v in loads):
         raise ValueError("give one list of face loads per transient time")
     base = np.zeros((n, 3)) if base_m_s2 is None else _array(base_m_s2, (n, 3), "base_m_s2")
+
+    motion = BaseDrive(x, surfaces, base_rotation, accelerometers, times=times)
+    if base_rotation is not None and coupling is not None and coupling.inertial is not None:
+        raise ValueError("inertial beam tracing supports translation only")
 
     if not isinstance(dashpots, (list, tuple)):
         raise ValueError("give a list of dashpots")
@@ -245,7 +251,8 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
             earlier = np.asarray(_step(x, {}, surfaces, loads=loads[j-1])["loads_N"])
             applied = applied + weight*(earlier-applied)
             common = common + weight*(base[j-1]-common)
-        drive = applied.ravel()-M @ np.tile(common, len(x))
+        common = motion.field(common, t)
+        drive = applied.ravel()-M @ common.ravel()
         prescribed = np.zeros_like(u)
         for dofs, clock, values in records:
             vector = np.array([np.interp(t, clock, axis) for axis in values.T])
@@ -372,10 +379,11 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
             drag -= devices.resistance(v)
             loss = devices.loss(.5*(start[1]+v), dt) if i else np.zeros_like(devices.c)
             heat.update(devices.fields(v, loss))
+        absolute = a.reshape(-1, 3)+common
         sample = dict(
             time_s=float(t), **heat, iterations=iteration, max_free_residual_N=error,
             relative_m=u.reshape(-1, 3).tolist(), relative_velocity_m_s=v.reshape(-1, 3).tolist(),
-            absolute_accel_m_s2=(a.reshape(-1, 3)+common).tolist(),
+            absolute_accel_m_s2=absolute.tolist(), **motion.readings(common, absolute),
             loads_N=applied.tolist(), reaction_N=residual.reshape(-1, 3).tolist(),
             foundation_N=foundation.reshape(-1, 3).tolist(),
             drag_N=drag.reshape(-1, 3).tolist(),
