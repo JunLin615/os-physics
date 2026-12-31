@@ -2,6 +2,7 @@
 from collections import deque
 
 import numpy as np
+from numpy.polynomial import chebyshev as cheb
 
 from ._pulse_area import _pieces, TRIANGLE_RULE
 from .surface_contact import _interfaces
@@ -55,14 +56,21 @@ def probe(path, normal, offset, window, resolution, topology=()):
     start, control, end = path
     patch = dict(faces=[[0,1,2]], other=[[3,4,5]])
 
-    def regime(u):
+    def gaps(u):
         x = (1-u)**2*start + 2*u*(1-u)*control + u**2*end
-        compressed, open_point = False, False
+        values = []
         for _, _, _, n, _, left, right in _pieces(x, [patch], [normal]):
             gap = TRIANGLE_RULE @ (left @ x[:3] - right @ x[3:]) @ n + offset
-            compressed |= bool(np.min(gap) < 0)
-            open_point |= bool(np.max(gap) >= 0)
-        return 0 if not compressed else (1 if open_point else 2)
+            values.extend(gap)
+        return np.asarray(values)
+
+    cache = {}
+
+    def regime(u):
+        if u not in cache:
+            cache[u] = gaps(u)
+        values = cache[u]
+        return 0 if not np.any(values < 0) else (1 if np.any(values >= 0) else 2)
 
     def loaded(u):
         return regime(u) > 0
@@ -72,6 +80,34 @@ def probe(path, normal, offset, window, resolution, topology=()):
     if topology:
         cuts = [lo,*topology,hi]
         samples = sorted(set(samples+list(topology)+[(a+b)/2 for a,b in zip(cuts,cuts[1:])]))
+    # The all-vertex bound can stay mixed even where all quadrature
+    # points are compressed. Look for local extrema of each point gap
+    # on each fixed-topology arc. Only real clipped evaluations count
+    # as witnesses. The polynomial is never used to exclude a switch.
+    predictors = []
+    nodes = cheb.chebpts1(9)
+    cuts = [lo, *topology, hi]
+    for a,b in zip(cuts, cuts[1:]):
+        if b-a <= resolution:
+            continue
+        envelope = _bound(_arc(path,a,b), normal, offset)
+        if envelope is not None and (envelope[0] >= 0 or envelope[1] < 0):
+            continue
+        grid = (a+(nodes+1)*(.5*(b-a))).tolist()
+        for u in grid:
+            regime(u)
+        traces = [cache[u] for u in grid]
+        if len({len(row) for row in traces}) != 1 or not traces[0].size:
+            continue
+        for coeff in cheb.chebfit(nodes, traces, 8).T:
+            scale = max(abs(coeff))
+            if scale == 0:
+                continue
+            derivative = cheb.chebder(cheb.chebtrim(coeff/scale, 1e-12))
+            for z in cheb.chebroots(derivative):
+                if abs(z.imag) < 1e-10 and -1 < z.real < 1:
+                    predictors.append(float(a+(z.real+1)*(.5*(b-a))))
+    samples = sorted(set(samples).union(cache, predictors))
     phases = {u: regime(u) for u in samples}
     states = {u: value>0 for u,value in phases.items()}
     todo = deque(zip(samples, samples[1:]))
