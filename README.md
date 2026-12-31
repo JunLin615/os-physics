@@ -1287,3 +1287,19 @@ produce slip. No guarantee of local energy conservation.
 守恒只指施加行程及重求平衡前，不保证局部能量，投影超出摩擦锥可致滑移。
 tests/test_travel_path.py 的 40 mm 方座连续两次右移 10 mm，第二次保留
 800 mm²，剪力 −16 N，新增滑功 0.16 J。
+
+### Turning edge events / 转动边缘时刻
+
+With yaw_rad and travel_substeps set, add yaw_scans=32 to the crossing
+example to bracket vertex crossings of the other layer's outer and hole
+edges on each input interval. Both layers may translate and rotate.
+The scan finds changes of sign in the partner frame, then refines the
+time before subdividing. Increase scans for rapid turns or brief contact.
+A tangency or a pair of crossings in one scan cell can be missed.
+Slip still uses chords and mechanical opening is sampled.
+
+旋转行程和子步同时启用时，另设 yaw_scans 给每个输入区间的扫描份数。
+双向检查顶点在对方随动坐标系内穿越外边与孔边的时刻，细化变号根后再分步。
+相切及同格两次穿越可能漏检，快转须检查扫描密度。滑移仍为弦长，受力开闭
+另查子步。test_rotating_clock 核对同心 32 mm 方片在 40 mm 方座上转过
+90° 时的两个解析边缘时刻。

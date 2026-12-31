@@ -313,14 +313,49 @@ def _departures(case, previous, names, footprints, travel, report):
             sample_shift_m=shifts.tolist(), fraction=fractions.tolist(), spins=spins)
 
 
-def _path(job, names, travels, times, subdivisions, turning=False):
+def _turn_cuts(specs, start, end, angles, finish, scans):
+    """Bracket vertex/edge crossings in the other body's co-rotating frame."""
+    from scipy.optimize import brentq
+
+    grid = np.linspace(0.,1.,scans+1)
+    centers = np.array([_center(s) for s in specs])
+    for k in range(len(specs)-1):
+        for a,b in ((k,k+1),(k+1,k)):
+            offset = centers[a]-centers[b]+start[a]-start[b]
+            speed = (end[a]-start[a])-(end[b]-start[b])
+            def local(t):
+                alpha,beta = angles[[a,b]]+t*(finish-angles)[[a,b]]
+                return ((offset+t*speed) @ _spin(-beta)
+                        + vertices @ _spin(alpha-beta) + centers[b])
+
+            for _,low,high in _rectangles(specs[a]):
+                vertices = np.array([low,high,[low[0],high[1]],[high[0],low[1]]])-centers[a]
+                points = np.array([local(t) for t in grid])
+                for _,lo,hi in _rectangles(specs[b]):
+                    for edge in (lo,hi):
+                        gap = points-edge
+                        # Include exact grid zeros when approached from off the line.
+                        mask = (np.sign(gap[:-1]) != np.sign(gap[1:]))
+                        for j,v,axis in zip(*np.where(mask)):
+                            root = brentq(lambda t:local(t)[v,axis]-edge[axis],
+                                          grid[j],grid[j+1],xtol=1e-15)
+                            other = 1-axis
+                            if lo[other] <= local(root)[v,other] <= hi[other]:
+                                yield root
+
+
+def _path(job, names, travels, times, subdivisions, yaw=None, scans=None):
     """Split relative affine motion at all changes of rectangle edge order."""
     if subdivisions is not None and (type(subdivisions) is not int or subdivisions < 2):
         raise ValueError("travel_substeps must be an integer >= 2")
     edges = {}
-    for name in (names if subdivisions and not turning else []):
+    specs = []
+    for name in (names if subdivisions else []):
         spec = dict(size_m=job["size_m"], origin_m=[0., 0.], holes=job.get("holes") or [])
         spec.update((job.get("footprints") or {}).get(name, {}))
+        specs.append(spec)
+        if yaw is not None:
+            continue
         edges[name] = np.array([p for _, lo, hi in _rectangles(spec) for p in (lo, hi)])
     for i, travel in enumerate(travels):
         if not isinstance(travel, dict) or set(travel)-set(names):
@@ -332,6 +367,9 @@ def _path(job, names, travels, times, subdivisions, turning=False):
         splits = 1
         if i and subdivisions:
             splits = subdivisions
+            if scans:
+                angles = np.array([[row.get(n,0.) for n in names] for row in yaw[i-1:i+1]])
+                cuts.extend(_turn_cuts(specs,start,end,*angles,scans))
             for k, (a, b) in enumerate(zip(names, names[1:]) if edges else []):
                 gap = (edges[a][:, None]+start[k])-(edges[b]+start[k+1])
                 speed = (end[k+1]-start[k+1])-(end[k]-start[k])
@@ -372,7 +410,7 @@ def _local_work(step, jump, previous):
 
 def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_friction=False,
           initial_charts=None, project_shear=False, trace_entry=False, trace_normal=False,
-          trace_exit=False, yaw_rad=None, **job):
+          trace_exit=False, yaw_rad=None, yaw_scans=None, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
     if type(carry_friction) is not bool or (carry_friction and travel_m is None):
         raise ValueError("carry_friction requires travel_m and a boolean")
@@ -390,6 +428,9 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
         raise ValueError("allow_detach requires travel_m and a boolean")
     if travel_substeps is not None and travel_m is None:
         raise ValueError("travel_substeps requires travel_m")
+    if yaw_scans is not None and (type(yaw_scans) is not int or yaw_scans<2
+                                  or yaw_rad is None or travel_substeps is None):
+        raise ValueError("yaw_scans requires integer >=2, yaw_rad and travel_substeps")
     if yaw_rad is not None:
         if travel_m is None:
             raise ValueError("yaw_rad requires travel_m")
@@ -416,7 +457,7 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
                     or any(type(v) not in (int, float) or not np.isfinite(v) for v in row.values())):
                 raise ValueError("give finite yaw_rad keyed by layer")
     for i, fraction, travel, time in _path(job, names, travel_m, times, travel_substeps,
-                                           yaw_rad is not None):
+                                           yaw_rad, yaw_scans):
         if not isinstance(travel, dict) or (set(base) | set(travel))-set(names):
             raise ValueError("key footprints and travel_m by layer name")
         footprints = {}
