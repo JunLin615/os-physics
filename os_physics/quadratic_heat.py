@@ -1,6 +1,6 @@
 """Direct P2 conduction and matched-face thermal contact on affine tetrahedra."""
 from collections import Counter
-from itertools import chain, combinations
+from itertools import chain, combinations, pairwise
 from math import factorial, prod
 
 import numpy as np
@@ -124,7 +124,7 @@ def _operators(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K
 
 def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
           fluxes=(), baths=(), contacts=(), generation_W_m3=0.,
-          times_s=None, initial_K=None, capacity_J_m3K=None):
+          times_s=None, initial_K=None, capacity_J_m3K=None, *, restart_delta=None, live=False):
     """Yield each accepted field and its energy balance."""
     K, M, rhs, links, dofs, edges, mass, mixed, weights, input_W = _operators(
         nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
@@ -139,13 +139,20 @@ def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
             raise ValueError("each connected component needs a bath")
         times = [None, None]
     else:
-        times = np.asarray(times_s, float)
-        if (times.ndim != 1 or len(times) < 2 or not np.isfinite(times).all()
-                or min(np.diff(times)) <= 0 or M is None
+        times = times_s if live else np.asarray(times_s, float)
+        if not live and (times.ndim != 1 or len(times) < 2):
+            raise ValueError("give at least two times")
+        if (M is None
                 or initial_K is None or not 0 < initial_K < np.inf):
             raise ValueError("increasing times, material capacities and uniform positive initial_K required")
         d = np.full(size, initial_K-reference_K, dtype=float)
-    for start, end in zip(times, times[1:]):
+        if restart_delta is not None:
+            d = np.asarray(restart_delta, float)
+            if d.shape != (size,) or not np.isfinite(d).all() or min(d)+reference_K <= 0:
+                raise ValueError("invalid restart temperatures")
+    for start, end in pairwise(times):
+        if times_s is not None and not (np.isfinite(start) and np.isfinite(end) and start < end):
+            raise ValueError("increasing times required")
         stored = 0.
         if end is None:
             d = spsolve(K, rhs)
@@ -232,3 +239,62 @@ def stream(directory, *, frame, source, revision, block_rows=65536, **case):
             yield "imbalance", j, [dt*row["imbalance_W"]]
 
     return write_blocks(directory, fields, chunks(), frame=frame, source=source, revision=revision)
+
+
+def journal(directory, *, frame, source, revision, times_s, resume=False, **case):
+    """Publish one P2 field per interval. Replay the clock prefix on resume."""
+    import json
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from . import field_store as store
+
+    if not all(isinstance(s,str) and s.strip() for s in (frame, source, revision)):
+        raise ValueError("name frame, source and revision")
+    if {"restart_delta", "live"} & case.keys():
+        raise ValueError("restart state comes from the journal")
+    clock = map(float, times_s)
+    origin = next(clock, None)
+    if origin is None or not np.isfinite(origin):
+        raise ValueError("give a finite start time")
+    spec = dict(format="os-physics/p2-heat-1", frame=frame, source=source,
+                revision=revision, start_s=origin, case=case)
+    spec = json.loads(json.dumps(spec, allow_nan=False, default=lambda x: x.tolist()))
+    root = Path(directory)
+    record = root/"case.json"
+    if resume:
+        if json.loads(record.read_text(encoding="utf8")) != spec:
+            raise ValueError("heat model or provenance changed")
+    else:
+        root.mkdir()
+        store._json(record, spec)
+    key = store._digest(record)
+    previous = origin
+    count = 0
+    last = None
+    for last in sorted(root.glob("step-*")):
+        if last.name != f"step-{count:09d}":
+            raise ValueError("missing heat step")
+        row = store._read_step(last, key)
+        if row["start_s"] != previous or row["time_s"] != next(clock, None):
+            raise ValueError("heat clock prefix changed")
+        previous = row["time_s"]
+        count += 1
+    delta = None if last is None else store.array(last, "delta")
+    fields = {name:dict(path=name, unit="K", dtype="float64")
+              for name in ("delta", "temperature", "cell_mean")}
+    for row, d, dofs, edges, mass, _, watts in _steps(
+            **case, times_s=chain([previous], clock), restart_delta=delta, live=True):
+        target = root/f"step-{count:09d}"
+        ref = case["reference_K"]
+        row.update(start_s=previous, input_W=watts, peak_K=float(ref+d.max()))
+        with TemporaryDirectory(dir=root) as work:
+            stage = Path(work)/"stage"
+            data = dict(delta=d, temperature=ref+d, cell_mean=ref+d[dofs] @ mass.sum(axis=1))
+            store.write(stage, data, fields, frame=frame, source=source, revision=revision)
+            store._json(stage/"row.json", row)
+            store._json(stage/"checks.json", dict(case=key, step=target.name,
+                        files={p.name:store._digest(p) for p in stage.iterdir()}))
+            stage.rename(target)
+        previous = row["time_s"]
+        count += 1
+    return dict(completed=count, time_s=previous)

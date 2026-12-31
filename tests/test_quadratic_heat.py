@@ -66,3 +66,32 @@ class QuadraticHeat(unittest.TestCase):
                 self.assertAlmostEqual(read("peak")[j], max(temp))
                 np.testing.assert_allclose(read("cell_mean").reshape(2,-1)[j],
                                            300+np.array(expected["moments"]["cell_mean_K"]))
+
+    def test_journal(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store
+        case = dict(self.model, initial_K=300, capacity_J_m3K=[1,2])
+        kw = dict(case, frame="bench", source="pair", revision="local")
+
+        def interrupted():
+            yield 0
+            yield 1
+            raise RuntimeError("stop")
+
+        with TemporaryDirectory() as root:
+            path = root+"/heat"
+            with self.assertRaisesRegex(RuntimeError, "stop"):
+                quadratic_heat.journal(path, times_s=interrupted(), **kw)
+            with self.assertRaisesRegex(ValueError, "prefix"):
+                quadratic_heat.journal(path, times_s=[0,2], resume=True, **kw)
+            result = quadratic_heat.journal(path, times_s=iter([0,1,3]), resume=True, **kw)
+            self.assertEqual(result, dict(completed=2, time_s=3))
+            expected = quadratic_heat.solve(**case, times_s=[0,1,3])
+            np.testing.assert_array_equal(field_store.array(path+"/step-000000001","temperature"),
+                expected["temperature_K"]+expected["mid_temperature_K"])
+            with self.assertRaisesRegex(ValueError, "changed"):
+                quadratic_heat.journal(path, times_s=[0,1,3], resume=True, **dict(kw,initial_K=310))
+            with open(path+"/step-000000000/row.json","a") as f:
+                f.write(" ")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                quadratic_heat.journal(path, times_s=[0,1,3,4], resume=True, **kw)
