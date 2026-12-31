@@ -738,3 +738,34 @@ Scalar near-normal power ignores longitudinal fields.
 OS Optics 将两分量推进 5 µm，原方窗内按同网格归一参考模投影峰值复电场，
 近法向标量功率忽略纵分量。补零 2、4、8 倍时均匀 x 模接收分别为
 2.738、2.794、2.679 µW，尚未收敛。纯合成，无接收端反传。
+
+## Coherent return ports / 多端口相干接收
+
+Run `os-physics --analysis return_ports studies/return_ports.json --fields truncated_W,reflected/unmapped_yx,available_W,unrouted_W,mode_rejected_W,combined`.
+One separated input drives the transient. Split its first hot reflection
+in return coordinates x,−y,−z. Supply one complex 2×2 Jones matrix per
+port, constant or [y,x,2,2] on that grid. Encode each scalar as a real,
+imaginary pair. At every pixel the summed J†J must be ≤ I (allowing
+1e−12 roundoff). Each port emits a finite request and projects onto
+one local mode, as in coherent_return. Optional mixer.order lists each
+port once. Rows of mixer.matrix act on the ordered complex amplitudes
+in √W. Use a passive matrix and a common phase reference.
+
+The synthetic 400 Ω example splits 0.4 mW equally then recombines into
+bright and dark channels. Power differences can have signed roundoff.
+This near-normal estimate excludes unilluminated return cells and does
+not replace the signed incident flux or heating budget. Do not sum the
+input, port and mixed readings. The offline solver omits propagation
+between splitting and detection. For independent distances run
+`python benchmarks/hot_return.py` with both optional engines installed.
+It sends the same two split fields through 5 and 5.25 µm before mode
+projection and coherent addition. Check padding sensitivity (#2619).
+
+同一入射场只求一次热响应，对热态入口首反射按返回坐标逐像素分光。
+各口给常数或逐像素二阶 Jones 矩阵和本地模式，复数用实虚对，
+各口合计不得放大任意偏振。每口保留有限面请求及投影。可按 order
+逐一列出端口，以无源矩阵对同相位基准的复振幅再合束。合成例将
+0.4 mW 等分后再成明暗两路。功率差保留舍入符号，分别检查未路由、
+模式拒收、合束损耗、未覆盖及截断。近法向估算与有符号通量、光热账
+分开核对，勿累加不同级读数。离线不另传播，跨仓脚本另算 5 和
+5.25 µm 两路后再相干合束，补零误差仍待核查。仅真实软件联调，无实测。
