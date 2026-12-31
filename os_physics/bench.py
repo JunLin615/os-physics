@@ -243,13 +243,15 @@ def stream_cycles(directory, assembly, cycles, *, revision, source, seating_step
 
     def periods():
         nonlocal shift
-        for period in range(through):
+        if state:
+            # Continue the exact sequence of additions from the accepted
+            # end time, even if later steps outlived a checkpoint write.
+            clock[-1] = log.read(trusted-1)["time_s"]
+        for period in range(completed,through):
             shift = period*width
             if period:
                 base = clock[-1]
                 clock[seating_steps:] = [base]+[base+t for t in offsets]
-            if period < completed:
-                continue
             start = log.count-shift
             if start < end:
                 prior = log.read(log.count-1) if log.count else None
