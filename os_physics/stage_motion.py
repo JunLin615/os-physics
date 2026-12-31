@@ -92,7 +92,7 @@ def _cuts(path, rails):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -368,6 +368,52 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             motors[key] = len(motors), constant, resistance, alpha, idle
         servos[key] = i, jac, kp, kd, limit, trim, bias
 
+    sampled = "controller" in motion
+    if sampled:
+        clock = motion["controller"]
+        _spec(clock, {"period_s", "delay_steps"}, set(), "controller")
+        period = float(_numbers(clock["period_s"], (), "period_s"))
+        delay = clock["delay_steps"]
+        if not servos or period <= 0 or type(delay) is not int or delay < 0:
+            raise ValueError("controller needs servos, positive period_s and integer delay_steps >= 0")
+        epoch = float(t[0])
+        tick = 0
+        commands = np.zeros((delay+1, len(servos)))
+
+    def request_force(spec, y):
+        _, jac, kp, kd, _, trim, bias = spec
+        offset = bias*temperature_change(y) if bias else 0.
+        error = trim - jac @ y[:size] - offset
+        return kp*error - kd*(jac @ y[size:2*size]), offset, error
+
+    def latch():
+        nonlocal tick
+        commands[:-1] = commands[1:]
+        commands[-1] = [request_force(spec, state)[0] for spec in servos.values()]
+        tick += 1
+
+    def intervals(path):
+        cuts = dict(_cuts(path, [] if feedback else rails))
+        if not sampled:
+            return sorted(cuts.items()), set()
+        start, end = path.x
+        ticks = set()
+        index = tick
+        previous = start
+        while True:
+            time = epoch + index*period
+            if time <= previous:
+                raise ValueError("controller period_s unresolved or restart clock mismatch")
+            if time > end + 4*np.spacing(abs(end)):
+                break
+            if abs(time-end) <= 4*np.spacing(abs(end)):
+                time = end
+            ticks.add(time)
+            cuts.setdefault(time, [])
+            index += 1
+            previous = time
+        return sorted(cuts.items()), ticks
+
     def temperature_change(y):
         if baths:
             return y[storage]/capacity
@@ -380,7 +426,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     pad_order=[list(key) for key in keys],
                     time_s=float(t[j]), travel_m=travel[j].tolist(), velocity_m_s=speed[j].tolist())
 
-        for option in ("brake", "brakes", "walls", "thermal", "servos", "deflected_overlap"):
+        for option in ("brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller"):
             if option in motion:
                 result[option] = deepcopy(motion[option])
         return result
@@ -445,16 +491,17 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         # feedback before solving for constrained reactions.
         control = {}
         for a, (key, (i, jac, kp, kd, limit, trim, bias)) in enumerate(servos.items()):
-            offset = bias*temperature_change(state) if bias else 0.
+            instantaneous, offset, error = request_force(servos[key], state)
             displacement, velocity = jac @ q, jac @ dq
-            error = trim-displacement-offset
-            request = kp*error-kd*velocity
+            request = commands[0, a] if sampled else instantaneous
             applied = max(-limit, min(request, limit))
             net += jac*applied
             control[key] = dict(position_m=float(x[i]+displacement), error_m=float(error),
                                 encoder_bias_m=float(offset), force_N=float(applied),
                                 saturated=bool(abs(request) > limit), power_W=float(applied*velocity),
                                 work_J=float(state[servo_start+a]))
+            if sampled:
+                control[key].update(held_request_N=float(request), instantaneous_request_N=float(instantaneous))
             if key in motors:
                 index, constant, resistance, alpha, idle = motors[key]
                 current = applied/constant
@@ -515,7 +562,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
     if "restart" in motion:
         saved = motion["restart"]
-        _spec(saved, {"boundary", "state"}, set(), "motion restart")
+        _spec(saved, {"boundary", "state"} | ({"controller"} if sampled else set()), set(), "motion restart")
         if "initial" in motion or saved["boundary"] != boundary(0):
             raise ValueError("motion restart mismatch or conflicting initial state")
         state = _numbers(saved["state"], state.shape, "motion restart state")
@@ -542,6 +589,19 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 break
         else:
             raise ValueError("deflected_overlap seating unresolved, supply motion.initial")
+
+    if sampled:
+        if "restart" in motion:
+            history = saved["controller"]
+            _spec(history, {"epoch_s", "tick", "commands_N"}, set(), "controller restart")
+            epoch = float(_numbers(history["epoch_s"], (), "epoch_s"))
+            tick = history["tick"]
+            if (type(tick) is not int or tick < 1 or epoch+(tick-1)*period > t[0]+4*np.spacing(abs(t[0]))
+                    or epoch+tick*period <= t[0]):
+                raise ValueError("controller restart clock mismatch")
+            commands = _numbers(history["commands_N"], commands.shape, "controller commands_N")
+        else:
+            latch()
 
     rail_events = []
 
@@ -674,7 +734,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
 
         channels = np.flatnonzero(unilateral)
         left = t[j]
-        for right, edges in _cuts(path, [] if feedback else rails):
+        cuts, ticks = intervals(path)
+        for right, edges in cuts:
             region = path((left+right)/2)
             mode = None
             if labels:
@@ -833,13 +894,35 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     events.append(dict(time_s=float(right), stage=names[i], pad=key,
                                        event=kind, inward_speed_m_s=float(speed_in),
                                        signed_gap_m=float(separation[a]) if unilateral[a] else None))
+            if right in ticks:
+                # Force jumps can release a stationary constraint without
+                # a continuous root in either adjacent ODE segment.
+                args = path(right), path(right, 1), state
+                before = evaluate(*args)[-1] if labels else {}
+                latch()
+                if labels:
+                    after = evaluate(*args)[-1]
+                    for h, key in enumerate(labels):
+                        if before[key]["sticking"] and not after[key]["sticking"]:
+                            entry = dict(time_s=float(right), stage=names[indices[h]], event="breakaway")
+                            if h in groups:
+                                for a in groups[h]:
+                                    if crossing(a)(right, state) < 0 and patch(*args)[2][a] > 0:
+                                        events.append(dict(entry, pad=keys[a][1]))
+                            else:
+                                if not single:
+                                    entry["brake"] = key
+                                events.append(entry)
             left = right
         samples.append(sample(j+1))
     def balance(r):
         return r["mechanical_J"] + r["loss_J"] - r["effective_work_J"] - r["guide_work_J"] - r.get("servo_work_J", 0.)
 
+    restart = dict(boundary=boundary(-1), state=state.tolist())
+    if sampled:
+        restart["controller"] = dict(epoch_s=epoch, tick=tick, commands_N=commands.tolist())
     audit = dict(rail_events=sorted(rail_events, key=lambda r: r["time_s"])) if rails else {}
     return dict(frame=frame, order=names, motion=dict(samples=samples, steps=steps, **audit,
                 events=sorted(events, key=lambda r: r["time_s"]),
                 imbalance_J=balance(samples[-1])-balance(samples[0]),
-                restart=dict(boundary=boundary(-1), state=state.tolist())))
+                restart=restart))

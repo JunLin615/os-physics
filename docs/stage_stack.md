@@ -713,3 +713,26 @@ another 10 MN/m pad with 40% overlap gives 1 µm displacement and
 `rail_events` 报告实际投影进出，步长要能分辨过边。初始不动点
 未收敛可给出有依据的 motion.initial。合成对照中 14 N 加载，主导轨和
 附加垫各 10 MN/m，附加垫搭接 40%，位移 1 µm，附加垫承担 4 N。
+
+### Sampled control / 采样与时延
+
+Add `job["motion"]["controller"] = dict(period_s=0.0002, delay_steps=2)`
+to run all servos on a common clock independent of the travel knots.
+Without this option feedback remains continuous. At the initial time
+and every positive period, sample the PD request including thermal
+encoder bias. After a nonnegative integer delay in periods, hold that
+request until the next update. Earlier requests are zero. At a tick the
+sample shows the new held_request_N before clipping, force_N after clipping,
+and instantaneous_request_N from the current state. Servo work and motor
+heating use the applied force. Restart preserves the clock and pending
+commands in sorted servo order. In test_delayed_brake_and_restart a
+synthetic 6 N request crosses the 3 N brake limit at 0.4 ms, including
+after a restart at 0.25 ms. Fractional delays and clock jitter are omitted.
+
+上述 controller 为所有伺服指定独立于轨迹节点的共用时钟。默认连续
+反馈。初时及其后每个正周期采集含编码器温漂的 PD 请求，延迟非负
+整数个周期后零阶保持，启动前请求按零处理。采样时刻输出刚更新的
+限幅前请求 held_request_N、实际力 force_N 和按当前状态计算的
+instantaneous_request_N。伺服功与电机发热采用实际力。重启保留
+时钟和按伺服名排序的命令队列。合成算例 6 N 指令在 0.4 ms 超过
+3 N 锁止限值，0.25 ms 重启也一致。未模拟分数周期延迟或时钟抖动。
