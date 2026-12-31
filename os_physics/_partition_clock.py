@@ -72,6 +72,9 @@ def _face_gaps(samples):
 def resolve(run,args,options,duration,count):
     """Replay accepted prefixes from the edit checkpoint to isolate openings."""
     tol = options.pop("opening_time_s")
+    close = options.pop("resolve_closing",False)
+    if type(close) is not bool:
+        raise ValueError("resolve_closing must be boolean")
     scan = options.pop("opening_scan",1)
     if type(scan) is not int or scan<1:
         raise ValueError("opening_scan requires a positive subdivision count")
@@ -89,15 +92,15 @@ def resolve(run,args,options,duration,count):
         raise ValueError("opening scan below time resolution")
     roots = {}
 
-    def trial(end,sites):
+    def trial(end,directions):
         # Hold left-side conductance until the opening while allowing the
         # mechanical return map to destroy the spring on the open side.
-        for item in run(*args,**options,_cuts={**cuts,end:sites}):
+        for item in run(*args,**options,_cuts={**cuts,end:directions}):
             if item[3]["elapsed_s"]==end:
                 gap = gaps_at(item[3]["contact"]["samples"])
-                if not sites<=gap.keys():
+                if not directions.keys()<=gap.keys():
                     raise ValueError("target changed inside opening bracket")
-                return max(gap[k] for k in sites),gap
+                return max(d*gap[k] for k,d in directions.items()),gap
         raise ValueError("unresolved opening trial time")
 
     while True:
@@ -109,38 +112,48 @@ def resolve(run,args,options,duration,count):
                 previous = gaps_at(record["initial"]["samples"])
             right = record["elapsed_s"]
             current = gaps_at(record["contact"]["samples"])
-            sites = {k for k in previous.keys() & current.keys() if previous[k]<0<=current[k]}
+            directions = {}
+            for k in previous.keys() & current.keys():
+                if previous[k]<0<=current[k]:
+                    directions[k] = 1
+                elif close and previous[k]>0>=current[k]:
+                    directions[k] = -1
             if right in roots:
-                if sites!=cuts[right]:
-                    raise ValueError("inconsistent opening after heat replay")
-                if gaps_at is _face_gaps:
-                    distances = [abs(s["gap_m"]) for s in record["contact"]["samples"]
-                                 if "gap_m" in s and (s["source"],s["face"]) in sites]
-                    if max(distances)>gap_tol:
-                        raise ValueError("split lift-off needs a common face root within opening_gap_m")
-                    roots[right]["max_gap_m"] = max(distances)
-                record["opening_root"] = roots[right]
-            elif sites:
+                if directions!=cuts[right]:
+                    raise ValueError("inconsistent contact event after heat replay")
+                for name,root in roots[right].items():
+                    if gaps_at is _face_gaps:
+                        sites = {tuple(k) for k in root["sites"]}
+                        distances = [abs(s["gap_m"]) for s in record["contact"]["samples"]
+                                     if "gap_m" in s and (s["source"],s["face"]) in sites]
+                        if max(distances)>gap_tol:
+                            raise ValueError("split transition needs a common face root within opening_gap_m")
+                        root["max_gap_m"] = max(distances)
+                    record[name] = root
+            elif directions:
                 lo,hi = left,right
-                positive,gaps = trial(hi,sites)
+                positive,gaps = trial(hi,directions)
                 if positive<0:
-                    raise ValueError("opening not bracketed with left conductance")
-                negative = max(previous[k] for k in sites)
+                    raise ValueError("contact transition not bracketed with prior conductance")
+                negative = max(d*previous[k] for k,d in directions.items())
                 while hi-lo>tol:
                     f = -negative/(positive-negative)
                     # Safeguard the secant against one-sided stagnation.
                     t = lo+(hi-lo)*min(.95,max(.05,f))
                     if not lo<t<hi:
                         raise ValueError("opening tolerance below time resolution")
-                    value,field = trial(t,sites)
+                    value,field = trial(t,directions)
                     if value>=0:
                         hi,positive,gaps = t,value,field
                     else:
                         lo,negative = t,value
-                crossed = {k for k in sites if gaps[k]>=0}
-                cuts[hi] = crossed
-                roots[hi] = dict(bracket_s=[lo,hi],sites=[list(k) for k in sorted(crossed)],
-                                  end_gap_m=[gaps[k] for k in sorted(crossed)])
+                cuts[hi] = {k:d for k,d in directions.items() if d*gaps[k]>=0}
+                roots[hi] = {}
+                for sign,name in ((1,"opening_root"),(-1,"closing_root")):
+                    sites = sorted(k for k,d in cuts[hi].items() if d==sign)
+                    if sites:
+                        roots[hi][name] = dict(bracket_s=[lo,hi],sites=[list(k) for k in sites],
+                                               end_gap_m=[gaps[k] for k in sites])
                 break
             accepted.append(item)
             left,previous = right,current

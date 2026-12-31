@@ -103,7 +103,8 @@ def _tangents(samples, parts, skins, search, n):
                 tangent_rows.append((np.array(weights[-1])[:, None]*direction(axis)).ravel())
                 tangent_k.append(s["area_m2"]*law["friction"]["kt_Pa_m"])
         k.append(s["area_m2"]*law["kn_Pa_m"] if s["gap_m"]<=0 else 0.)
-        h.append(s["area_m2"]*(law["h_W_m2K"]+law.get("slope_W_KN", 0.)*s["pressure_Pa"]))
+        conductance = law["h_W_m2K"]+law.get("slope_W_KN", 0.)*s["pressure_Pa"]
+        h.append(0. if s.get("insulate_until_closed") else s["area_m2"]*conductance)
     if not nodes:
         return sparse.csr_matrix((3*n, 3*n)), sparse.csr_matrix((n, n))
     ids = (3*np.array(nodes)[:, :, None]+np.arange(3)).reshape(-1, 18)

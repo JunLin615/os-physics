@@ -117,10 +117,12 @@ def _step(skins, search, previous, *, friction=None, split=False, replay=None, o
                     pressure = law["kn_Pa_m"]*max(-gap,0.)
                     force = pressure*area*right["n"][j]
                     difference = v @ right["t"][right["rows"][j]] - w @ left["t"][left["rows"][i]]
-                    if (*key,target,j) in conducting or (source,i) in conducting:
-                        sample["conduct_until_open"] = True
+                    hold = conducting.get((*key,target,j),conducting.get((source,i))) if conducting else None
+                    if hold:
+                        sample["conduct_until_open" if hold>0 else "insulate_until_closed"] = True
+                    active_heat = gap<=0 if hold is None else hold>0
                     heat = float(difference*area*(law["h_W_m2K"]+law.get("slope_W_KN",0.)*pressure)
-                                 if gap <= 0 or sample.get("conduct_until_open") else 0.)
+                                 if active_heat else 0.)
                     _scatter(left,i,w,force,heat)
                     _scatter(right,j,v,-force,-heat)
                     sample.update(candidates=count,target_face=j,target_shape=v.tolist(),gap_m=gap,

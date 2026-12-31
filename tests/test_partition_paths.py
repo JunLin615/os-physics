@@ -74,3 +74,35 @@ class Paths(unittest.TestCase):
         self.assertAlmostEqual(root["central"]["time_s"],-.001/(3*.003**2),4)
         for item in root["opening_roots"]:
             self.assertLessEqual(item["bracket_s"][1]-item["bracket_s"][0],1e-11)
+
+    def test_reclosure(self):
+        def shifted(delta):
+            j = crossing()
+            f = j["edits"][1]["advance"]["follower"]
+            f["resolve_closing"] = True
+            f["translations_m"][-1]["other"][2] += delta
+            return j
+        interval = project.run(shifted(0.),"partition_history")["history"][1]["interval"]
+        root,final = interval["contact_steps"][-2:]
+        self.assertAlmostEqual(root["elapsed_s"],8/9,10)
+        self.assertEqual(root["closing_root"]["sites"],[["bar",0]])
+        for s in root["contact"]["samples"]:
+            self.assertTrue(s["insulate_until_closed"])
+            self.assertEqual(s["heat_W"],0.)
+        self.assertGreater(final["contact"]["bodies"]["other"]["heat_W"],0.)
+        self.assertAlmostEqual(interval["imbalance_J"],0.,10)
+        h = 1e-7
+        r = partition_response.solve(nominal=shifted(0.),plus=shifted(h),minus=shifted(-h),
+                                     step=h,method="paths")["steps"][-2]
+        self.assertAlmostEqual(r["central"]["time_s"],-.002/(3*.003**2),4)
+
+    def test_fixed_closure(self):
+        j = case()
+        f = j["edits"][1]["advance"]["follower"]
+        f.update(release_heat=True,opening_time_s=1e-10,resolve_closing=True,
+                 start_m=dict(bar=[0.,0.,0.]))
+        interval = project.run(j,"partition_history")["history"][1]["interval"]
+        first = interval["contact_steps"][0]
+        self.assertAlmostEqual(first["elapsed_s"],.5*.01/.011,9)
+        self.assertEqual(len(first["closing_root"]["sites"]),3)
+        self.assertEqual(first["contact"]["bodies"]["seat"]["heat_W"],0.)
