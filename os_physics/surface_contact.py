@@ -679,9 +679,20 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         deposit = G.maximum(0).T @ diags(share) - G.minimum(0).T @ diags(1-share)
         external = (1-share)*np.array([p.get("other") is None for p in patches])[index]
 
+    fixed = set(structure["fixed"])
     for step_id, step in enumerate(steps):
-        if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W"}:
-            raise ValueError("step allows loads_N, support_m, rotation_rad and extra_power_W")
+        if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W", "prescribed_m"}:
+            raise ValueError("step allows loads_N, support_m, rotation_rad, prescribed_m and extra_power_W")
+        if "prescribed_m" in step and (rail is not None or checkpoint is not None):
+            raise ValueError("prescribed_m incompatible with rail or checkpoint")
+        u[list(fixed)] = 0.
+        seen = set()
+        for dof, value in step.get("prescribed_m", ()):
+            if (type(dof) is not int or dof not in fixed or dof in seen
+                    or type(value) not in (int, float) or not np.isfinite(value)):
+                raise ValueError("prescribed_m requires unique fixed DOFs and finite metres")
+            u[dof] = value
+            seen.add(dof)
         if "extra_power_W" in step and thermal is None:
             raise ValueError("extra_power_W requires thermal")
         extra = _array(step.get("extra_power_W", np.zeros(len(x))), (len(x),), "extra_power_W")
@@ -834,9 +845,12 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         elastic = area*np.sum(shear**2, axis=1)/(2*params[1])
         increments = np.bincount(index, weights=work)
         cumulative += increments
+        relative_m = (B @ u).reshape(-1, 3)-motion
         for i, total in enumerate(totals):
+            select = index == i
+            total["mean_relative_m"] = np.average(relative_m[select], axis=0,
+                                                   weights=area[select]).tolist()
             if str(i) in reports:
-                select = index == i
                 total["transfer"] = _transfer(x, G[select], nodal[select], reports[str(i)])
             total.update(shear_elastic_J=float(elastic[index == i].sum()),
                          slip_work_J=float(increments[i]), cumulative_slip_work_J=float(cumulative[i]))

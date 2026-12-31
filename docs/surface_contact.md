@@ -3844,3 +3844,13 @@ modal truncation and time integration residuals. Neither is an error bound.
 固定步减自适应去、回程分别 +1.728、−2.456 mK。自适应 P1 再减最高
 32 阶余弦读数分别 +7.372、−64.418 mK。后项仍含模态截断及时间积分
 残差，均非误差界。
+
+### Moving restraints · 移动约束
+
+Each step accepts optional `prescribed_m` pairs [fixed DOF, absolute
+metres], unique per step, zero if omitted. Incompatible with rail and
+checkpoint. For named restraints, area-averaged relative displacement
+and reactions see [staged clamping](mesh.md#staged-clamping--分步夹紧).
+
+每步 prescribed_m 可列出 [已固定自由度, 绝对位移米]，每项仅一次，省略即归零。
+不可与 rail 或 checkpoint 联用。具名支承、平均位移差和反力见上述分步夹紧。
