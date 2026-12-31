@@ -309,3 +309,68 @@ mirror_feedback。输入按 y、x、xyz、实虚部排列，正 z 方向的单�
 算法逐像素绝对差之和。仅正行功率与归一化琼斯态进入追迹，须有正行
 照明。反行功率独立列账，不与下游反射相加。没有像素间干涉或一般角谱
 恢复，需独立确认反向共轴假设。
+
+## Finite aperture exchange / 有限孔径联算
+
+In a read-only OS Photonics checkout (tested at
+33a92b21a18306c5a9f610c6d7b97b477fe9a5d1), run this Python snippet
+with bytecode writing disabled. Save the result outside either checkout.
+The source is a synthetic circularly polarized square aperture.
+
+在只读 OS Photonics 检出目录运行下段 Python，禁用字节码写入，
+结果另存到仓外。源为合成圆偏振方孔。
+
+```python
+from os_photonics.finite_aperture import solve
+import json
+packet = solve(source="synthetic circular",
+    plane=dict(ex=[[[1,0]]], ey=[[[0,1]]], field_unit_v_m=1e7,
+               wavelength_nm=500, dx_nm=1000, dy_nm=1000),
+    origin_nm=[0,0], target_origin_nm=[-500,-500], shape=[2,2],
+    dx_nm=1000, dy_nm=1000, gap_nm=100000, subcells=10)
+with open("/tmp/ap97.json", "w") as f:
+    json.dump(packet, f)
+```
+
+In the **joint transient** setup above, with the original steady example
+mirror, align parallel axes by adding a translation to the Photonics
+output coordinates. The origin is the first sample center.
+
+按上面**镜片和镜体联合瞬态**设置，使用稳态示例的原始镜体。
+两坐标轴平行，在 Photonics 输出坐标上加平移，原点指首个采样中心。
+
+```python
+import json
+with open("/tmp/ap97.json") as f:
+    packet = json.load(f)
+spot = instrument.aperture_spot(case, packet, translation_m=[.002,.001,-.0011], frame="cell")
+row, = instrument.mirror_transient(
+    spot["lens"], launches=spot["launches"], mirror=mirror, triangles=[[0,1,2]],
+    reference_K=300., network=dict(links=[[0,4,.01]], initial_K=[300.]*n,
+    capacity_J_K=[.02]*n, path_energy=True), times_s=[0,1], tolerance_W=1e-10)["steps"]
+print(spot["launch_W"], row["absorbed_J"], spot["longitudinal_E2_fraction"])
+```
+
+For each pixel check signed normal flux against the exported phasors,
+assign the real Poynting direction and project E perpendicular to it
+for the Jones state. The discarded squared norm fraction peaks at
+1.58e−11 here. Backflow or grazing flux prevents a forward launch.
+Midpoint quadrature yields 0.424356 mW and the mirror absorbs 147.959 µJ
+in one second. Vary both source subcells and observation pitch. This
+local ray approximation discards spatial interference between pixels,
+and the projection fraction alone cannot establish accuracy.
+
+逐像素由复场复核有符号法向通量，取实坡印廷矢量方向，将电场投影至
+垂直面求琼斯态。本例舍弃模方占比最大 1.58e−11。回流或掠射无法作为
+正行射线。中点积分 0.424356 mW，镜体一秒吸收 147.959 µJ。须分别
+改变源细分及观测间距。局部射线近似丢弃像素间干涉，不能仅凭投影
+损失判断精度。
+
+Holding the 2 µm square window fixed, change shape to [8,8], both
+observation pitches to 250 nm and target_origin_nm to [−875,−875].
+Input becomes 0.424257 mW at subcells=10 and 0.424253 mW at 20.
+These changes are numerical comparisons without a measurement.
+
+固定 2 µm 方窗，改用 8×8 点、双轴 250 nm 间距、首中心 [−875,−875] nm。
+源每轴细分 10 与 20 时入射功率分别为 0.424257 和 0.424253 mW。
+这是数值对照，未用实测。
