@@ -1130,3 +1130,37 @@ Run benchmarks/principal_return.py with the optional engines for a
 synthetic circular input, independent 14-round series and two padding
 sweeps. 第二组次轴加 0.05，补零 2/4/8 的透射分别为
 112.228、114.244、114.609 µW。保留 #2619，跨仓接口一致不能证明收敛。
+
+### Eccentric film seams / 偏心膜跨边弯矩
+
+```python
+b["membrane"] = dict(thickness_m=1e-7,stress_Pa=[1e8,0,0],
+    elastic=dict(source="synthetic",E_Pa=70e9,nu=.23),
+    offset_m=-5e-8,slope_penalty=100)
+j["coupling"][0]["strain_plane"] = "film"
+print(hot_etalon.solve(**j)["steps"][0]["backing"]["membrane"])
+```
+
+Continue the preceding example. An elastic film reports centroid strain
+[xx, yy, engineering xy] and total plane stresses [xx, yy, xy] in Pa
+at lower and higher z, including prescribed stress. Use face_yx for the
+chosen triangle at an edge. Set strain_plane on each layer that should
+sample the film centre for index, principal splitting and thickness.
+Default sampling remains on the backing. Offsets use the signed distance
+from backing to film centre. With no offset input only membrane strain acts.
+
+For P2 with explicit offset, slope_penalty adds symmetric interior penalty
+terms. Couple the sum of outward normal slopes to the average normal
+bending moment including prestress. Use two Gauss points per interior edge.
+Multiply the dimensionless penalty by the larger adjacent value of
+E h (offset² + h²/12) / ((1−ν²) altitude). Check conditioning, mesh and
+penalty sensitivity. Too small a value can lose coercivity, too large a
+value can lock the trace. Boundary edges remain free. The reported elastic
+energy includes numerical seam terms. No exact slope continuity or fracture.
+
+接上例。上下按 z 从低到高，面内正应力与剪应力含规定应力。按层选择
+膜中心应变或默认背板表面，影响折射率、主轴及厚度。跨边取两侧外法向
+斜率和、平均法向弯矩及对称项，两点高斯积分，边界自由。无量纲罚因子
+需核稳定性、病态与锁死，弹能包含跨边数值项。test_film_seams 去掉外腔和
+主轴分裂后取 10、100、1000，斜率跳变 RMS 为 34.11、20.47、4.31 µrad。
+有限罚因子仍有跳变，未模拟脱层。另用折线位移与常预应力虚功核对跨边项。
