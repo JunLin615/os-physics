@@ -446,3 +446,68 @@ Flow is prescribed without a hydraulic pressure solve.
 流体物性表及逐支路 feeds。用 inventory_kg 给出液体存量时对应热容
 capacity_J_K 置零。initial_K 和 extra_power_W 向量须包含全部附加节点，
 从 auxiliary_offset 起编号，无结构自由度。给定流量，未联立水力压差。
+
+## Pressure-driven jacket / 压差驱动夹套
+
+Continue with the cooling jacket example. Replace the prescribed stream
+with a temperature-dependent circuit. Switch off the pump after one
+second. During coast-down the last interval raises the downstream pressure.
+
+沿用夹套算例，将指定流量改为温变流阻管路。一秒后停泵，惯性续流，
+最后一段升高下游压力。
+
+```python
+law = dict(temperature_K=[280.,320.],
+           segment_resistance_Pa_s_m3=[[7e9,3e9],[6e9,4e9]])
+branch = dict(a="a", b="b", nodes=[n,n+1], law=law, inertance_Pa_s2_m3=1e9,
+              pump=dict(head_Pa=[50.,0.,0.], curve_Pa_s2_m6=0., drive_efficiency=.8),
+              heat_to_segments=dict(pump=[1.,0.], resistance=[.5,.5]))
+cooling = dict(ports=dict(a=dict(pressure_Pa=0., temperature_K=299.),
+                          b=dict(pressure_Pa=[0.,0.,100.], temperature_K=298.)),
+               branches=[branch], heat_capacity_J_m3K=4e6, source="synthetic", tolerance_K=1e-10)
+out = instrument.mirror_transient(
+    case, mirror=mirror, triangles=[[0,1,2]], reference_K=300., launches=[launch],
+    network=dict(links=[[0,n,.01],[4,n+1,.03]], initial_K=[300.]*(n+2),
+                 capacity_J_K=[.02]*(n+2)), cooling=cooling,
+    auxiliary_nodes=2, times_s=[0.,1.,3.,4.], launch_scale=[1.,0.,0.], tolerance_W=1e-10)
+for step in out["steps"]:
+    jacket = step["cooling"]
+    print(jacket["network"]["flow_m3_s"], step["thermal"]["temperature_K"][-2:],
+          jacket["deposited_J"], step["thermal"]["intervals"][0]["imbalance_J"])
+```
+
+The signed synthetic flows are 4.599, 0.225 and −9.134 µL/s. Use
+hydraulic.solve ports, pumps and optional initial_flow_m3_s. Give each
+branch distinct auxiliary nodes ordered a to b. Give resistance_Pa_s_m3
+or sum linearly interpolated segment resistances at end temperatures.
+No extrapolation. Pressure, reservoir temperature, branch resistance,
+pump head, efficiency and idle loss may be scalars or interval lists.
+Mix incoming flows at storage-free junctions. Use thermal links for wall
+and axial conduction. Specify liquid storage in capacity_J_K. Constant
+volumetric heat capacity, fixed geometry and single-phase liquid only.
+Omit network.coolant_streams.
+
+Each optical trial repeats the hydraulic and thermal solve from the last
+accepted state until the largest jacket temperature correction meets
+tolerance_K. Adjust cooling.relaxation and max_iterations (defaults 1
+and 50). Check residuals_K and junction_residual_W (incoming minus outgoing
+enthalpy rates) separately from thermal imbalance. network contains one
+interval of hydraulic diagnostics, streams gives actual advection order
+and mixed inlets. Only heat_to_segments fractions of pump losses and
+resistive dissipation enter deposited_J, already included in thermal input.
+No automatic conversion of hydraulic work or numerical inertia loss to heat.
+Call lens_cooling.solve independently with one interval and scalar commands.
+
+合成流量依次为 4.599、0.225、−9.134 µL/s。沿用 hydraulic.solve 端口、
+泵和可选初流量。各支路按 a 到 b 排列独占附加节点。直接给支路流阻，
+或将各段按步末温度线性插值得到的流阻相加，禁止外推。压强、供温、
+支路流阻、泵压升指令、效率与待机损耗均可逐段给定。无存量接头按
+来流混合。壁面与轴向导热用 links，液体存热计入 capacity_J_K。
+限固定几何、单相定体积热容液体，不并用给定流量流股。
+
+每次光热试算都从已接受温度和流量重算，直到夹套最大温差满足 tolerance_K。
+可调松弛系数和迭代上限，默认 1 和 50。另查温差历程和各接头进减出焓流残差。
+network 保留单步水力诊断，streams 给实际输运顺序和混合入口。
+仅 heat_to_segments 指定份额的泵损和流阻耗散计入 deposited_J，
+已含于热输入。水力功和惯性离散损失不自动转热。可用标量指令单独调用
+lens_cooling.solve。双材料镜体的独立四容积递推核对见 tests/test_lens_cooling.py。

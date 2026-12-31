@@ -1049,11 +1049,12 @@ def _coolant_schedule(stream, count):
 
 def mirror_transient(lens, *, mirror, triangles, network, reference_K, launches,
                      times_s, tolerance_W, launch_scale=None, extra_power_W=None,
-                     max_iterations=30, relaxation=1., auxiliary_nodes=0):
+                     max_iterations=30, relaxation=1., auxiliary_nodes=0, cooling=None):
     """Advance a joint mirror-then-lens network with implicit optical feedback.
 
     Append auxiliary thermal nodes after the lens. Coolant rates and inlets
-    accept scalar or interval values. Give initial_K and capacity_J_K. Each
+    accept scalar or interval values. Alternatively supply a pressure-driven
+    cooling circuit (lens_cooling.solve). Give initial_K and capacity_J_K. Each
     interval accepts a common multiplier for all launch powers and a separate
     nodal background load. Each trial starts from the last accepted state.
     """
@@ -1090,6 +1091,8 @@ def mirror_transient(lens, *, mirror, triangles, network, reference_K, launches,
            for a in launches):
         raise ValueError("give nonnegative finite launch power_W")
     previous = network["initial_K"]
+    from . import lens_cooling
+    previous_flow = None
     streams = [_coolant_schedule(s, count) for s in network.get("coolant_streams", ())]
     steps = []
     for i, duration in enumerate(np.diff(times)):
@@ -1098,8 +1101,11 @@ def mirror_transient(lens, *, mirror, triangles, network, reference_K, launches,
         if extra_power_W is not None:
             trial["extra_power_W"] = [loads[i].tolist()]
         active = [dict(a, power_W=a["power_W"]*float(scales[i])) for a in launches]
+        circuit = None if cooling is None else lens_cooling.interval(cooling, i, count, previous_flow)
         row = _mirror_step(lens, mirror, triangles, trial, reference_K, active,
-                           tolerance_W, max_iterations, relaxation, size=n, lens_end=end)
+                           tolerance_W, max_iterations, relaxation, size=n, lens_end=end, cooling=circuit)
+        if circuit is not None:
+            previous_flow = [q[0] for q in row["cooling"]["network"]["flow_m3_s"]]
         previous = row["thermal"]["temperature_K"]
         row.update(time_s=float(times[i+1]), applied_J=float(duration*sum(row["power_W"])),
                    absorbed_J=float(duration*sum(row["retraced_W"])),
@@ -1112,7 +1118,7 @@ def mirror_transient(lens, *, mirror, triangles, network, reference_K, launches,
 
 
 def _mirror_step(lens, mirror, triangles, network, reference_K, launches,
-                 tolerance_W, max_iterations, relaxation, size=None, lens_end=None):
+                 tolerance_W, max_iterations, relaxation, size=None, lens_end=None, cooling=None):
     from collections import Counter
     from itertools import combinations
     from . import thermal
@@ -1144,7 +1150,11 @@ def _mirror_step(lens, mirror, triangles, network, reference_K, launches,
     power = np.zeros(len(x) if size is None else size)
     history = []
     for _ in range(max_iterations):
-        heat = thermal.solve(power_W=power.tolist(), **network)
+        if cooling is None:
+            heat = thermal.solve(power_W=power.tolist(), **network)
+        else:
+            from . import lens_cooling
+            heat, jacket = lens_cooling.solve(network, power.tolist(), lens_end, **cooling)
         delta = np.asarray(heat["temperature_K"])-reference_K
         motion = model(dict(mirror, delta_K=delta[:len(x)].tolist()))
         displaced = x+motion["displacement_m"]
@@ -1166,9 +1176,12 @@ def _mirror_step(lens, mirror, triangles, network, reference_K, launches,
         history.append(dict(applied_W=float(power.sum()), absorbed_W=float(target.sum()),
                             mismatch_W=error, peak_K=max(heat["temperature_K"]),
                             upstream_W=sum(b["upstream"]["power_W"] for b in budgets)))
+        if cooling is not None:
+            history[-1]["cooling_iterations"] = len(jacket["residuals_K"])
         if error <= tolerance_W:
             return dict(history=history, power_W=power.tolist(), retraced_W=target.tolist(),
                         thermal=heat, solid=motion, refraction=ref, budgets=budgets,
+                        **({} if cooling is None else {"cooling": jacket}),
                         **({} if size is None else {"lens": glass}))
         power += (target-power)*relaxation
     raise ValueError(f"mirror feedback unresolved after {max_iterations} iterations, mismatch {error} W")
