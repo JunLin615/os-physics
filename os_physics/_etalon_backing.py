@@ -1,4 +1,4 @@
-"""Thermoelastic trace and periodic, scalar external feedback for hot_etalon."""
+"""Thermoelastic trace and scalar external feedback for hot_etalon."""
 from collections import Counter
 from itertools import combinations
 
@@ -7,7 +7,7 @@ import numpy as np
 from . import solid
 
 
-def trace(optics, structure, triangles, thermal_nodes, translation_m):
+def trace(optics, structure, triangles, thermal_nodes, translation_m, membrane=None):
     """Map pixel centres to a planar exterior of the undeformed backing once."""
     packet = optics["packet"]
     plane = packet["plane"]
@@ -45,10 +45,18 @@ def trace(optics, structure, triangles, thermal_nodes, translation_m):
     if missing:
         raise ValueError(f"unmapped backing pixels yx {missing}")
 
+    if len(set(tuple(sorted(face)) for face in faces))!=len(faces):
+        raise ValueError("duplicate backing face")
+
     def evaluate(delta):
         if ids.max()>=len(delta):
             raise ValueError("unknown backing temperature node")
-        result = solid.solve(**structure,delta_K=delta[ids].tolist())
+        model = structure
+        if membrane is not None:
+            model,ledger = _membrane(structure,x,faces,delta[ids],**membrane)
+        result = solid.solve(**model,delta_K=delta[ids].tolist())
+        if membrane is not None:
+            result["membrane"] = ledger
         u = np.asarray(result["displacement_m"])[:,2]
         edges = {tuple(edge):d[2] for edge,d in zip(result.get("mid_edges",[]),
                                                     result.get("mid_displacement_m",[]))}
@@ -66,33 +74,121 @@ def trace(optics, structure, triangles, thermal_nodes, translation_m):
                          mapped=nx*ny,unmapped_yx=[],rear_z_m=z)
 
 
-def circulate(e, reflection, plane, weight, *, distance_m, amplitude, tolerance, max_rounds):
-    """Lossless entrance coupler [-r,t;t,r], periodic propagation in lab xy axes."""
+def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(0.,0.,0.)):
+    """Negative virtual work of a prescribed thin film on a planar P1/P2 trace."""
+    thickness = np.broadcast_to(np.asarray(thickness_m,float),(len(faces),))
+    stress,slope = (np.broadcast_to(np.asarray(a,float),(len(faces),3)) for a in
+                    (stress_Pa,slope_Pa_K))
+    if (not np.isfinite(thickness).all() or np.any(thickness<=0) or
+            not np.isfinite(stress).all() or not np.isfinite(slope).all()):
+        raise ValueError("give finite membrane data with positive thickness")
+    quadratic = structure.get("order",1)==2
+    loads = np.zeros_like(x,dtype=float)
+    mid = {}
+    for face,h,s,k in zip(faces,thickness,stress,slope):
+        spans = x[face[1:],:2]-x[face[0],:2]
+        area = abs(np.linalg.det(spans))/2
+        grad = np.array([[-1,-1],[1,0],[0,1]]) @ np.linalg.inv(spans).T
+        # Exact for affine stress times affine basis derivatives.
+        for w in np.eye(3)*.5+1/6:
+            xx,yy,xy = s+k*(w @ temperature[face])
+            force = -h*area/3 * grad @ np.array([[xx,xy],[xy,yy]])
+            loads[face,:2] += (4*w[:,None]-1)*force if quadratic else force
+            if quadratic:
+                for a,b in combinations(range(3),2):
+                    pair = tuple(sorted((int(face[a]),int(face[b]))))
+                    mid.setdefault(pair,np.zeros(3))[:2] += 4*(w[a]*force[b]+w[b]*force[a])
+    total = loads.sum(axis=0)
+    moment = np.cross(x,loads).sum(axis=0)
+    for (a,b),value in mid.items():
+        total += value
+        moment += np.cross((x[a]+x[b])/2,value)
+    extra = [[list(pair),f.tolist()] for pair,f in mid.items()]
+    existing = structure.get("loads_N")
+    if existing is not None and np.shape(existing)!=loads.shape:
+        raise ValueError("one xyz force per backing vertex")
+    model = dict(structure,loads_N=(loads if existing is None else loads+existing).tolist(),
+                 midpoint_loads_N=list(structure.get("midpoint_loads_N",()))+extra)
+    return model,dict(force_N=total.tolist(),moment_Nm=moment.tolist(),
+                      loads_N=loads.tolist(),midpoint_loads_N=extra)
+
+
+def _finite_leg(plane,distance_m,shape,*,padding,stack_mask=None,entrance_mask=None):
+    """Band-limited angular spectrum, zero extension and a finite receiving stop."""
+    if type(padding)!=int or padding<2:
+        raise ValueError("finite propagation needs integer padding >= 2")
+    ny,nx = shape
+    sy,sx = ny*padding,nx*padding
+    wavelength = plane["wavelength_nm"]*1e-9/plane["n"]
+    dx,dy = (plane[k]*1e-9 for k in ("dx_nm","dy_nm"))
+    fx,fy = np.meshgrid(np.fft.fftfreq(sx,dx),np.fft.fftfreq(sy,dy))
+    q = 1-(wavelength*fx)**2-(wavelength*fy)**2
+    band = ((q>0) & (abs(wavelength*fx)<=1/np.hypot(1,2*distance_m/(sx*dx)))
+            & (abs(wavelength*fy)<=1/np.hypot(1,2*distance_m/(sy*dy))))
+    transfer = np.zeros_like(q,dtype=complex)
+    transfer[band] = np.exp(2j*np.pi*distance_m/wavelength*np.sqrt(q[band]))
+    masks = [np.ones(shape) if m is None else np.asarray(m,float)
+             for m in (stack_mask,entrance_mask)]
+    if any(m.shape!=shape or not np.isfinite(m).all() or np.any((m<0)|(m>1)) for m in masks):
+        raise ValueError("use real amplitude masks in [0,1] on the input grid")
+
+    def propagate(field,reverse=False,loss=None):
+        # Identical offsets at both ends allow padding entirely on the high side.
+        full = np.fft.ifft2(np.fft.fft2(field,s=(sy,sx),axes=(-2,-1))*transfer)
+        cropped = full[...,:ny,:nx]
+        result = cropped*masks[int(reverse)]
+        if loss is not None:
+            def power(a):
+                return float(np.sum(abs(a)**2))
+            whole,window = power(full),power(cropped)
+            loss.update(filtered=power(field)-whole,outside=whole-window,stop=window-power(result))
+        return result
+    return propagate,int(band.sum())
+
+
+def circulate(e, reflection, plane, weight, *, distance_m, amplitude, tolerance, max_rounds, finite=None):
+    """Lossless entrance coupler [-r,t;t,r], propagation in lab xy axes."""
     if (type(max_rounds) is not int or max_rounds<1 or
             not 0<distance_m<np.inf or not -1<amplitude<1 or not 0<tolerance<1):
         raise ValueError("check cavity spacing, amplitude, tolerance and round limit")
-    ny,nx = reflection.shape
-    wavelength = plane["wavelength_nm"]/plane["n"]
-    fx,fy = np.meshgrid(np.fft.fftfreq(nx,plane["dx_nm"]),np.fft.fftfreq(ny,plane["dy_nm"]))
-    radial = wavelength*np.hypot(fx,fy)
-    if np.any(radial>=1):
-        raise ValueError("external cavity needs propagating periodic bins")
-    phase = np.exp(2j*np.pi*(distance_m*1e9/wavelength)*np.sqrt(1-radial**2))
+    ledger = {}
+    if finite is None:
+        ny,nx = reflection.shape
+        wavelength = plane["wavelength_nm"]/plane["n"]
+        fx,fy = np.meshgrid(np.fft.fftfreq(nx,plane["dx_nm"]),np.fft.fftfreq(ny,plane["dy_nm"]))
+        radial = wavelength*np.hypot(fx,fy)
+        if np.any(radial>=1):
+            raise ValueError("external cavity needs propagating periodic bins")
+        phase = np.exp(2j*np.pi*(distance_m*1e9/wavelength)*np.sqrt(1-radial**2))
 
-    def propagate(field):
-        return np.fft.ifft2(np.fft.fft2(field)*phase)
+        def propagate(field,reverse=False):
+            return np.fft.ifft2(np.fft.fft2(field)*phase)
+    else:
+        propagate,bins = _finite_leg(plane,distance_m,reflection.shape,**finite)
+        ledger.update(propagating_bins=bins,padding=finite["padding"])
 
     t = np.sqrt(1-amplitude**2)
     launched = t*propagate(e)
     current = launched
     scale = np.linalg.norm(launched)
     for n in range(1,max_rounds+1):
-        back = propagate(reflection*current)
+        back = propagate(reflection*current,reverse=True)
         updated = launched+amplitude*propagate(back)
         mismatch = np.linalg.norm(updated-current)/scale if scale else 0.
         if mismatch<=tolerance:
             escaped = t*back-amplitude*e
-            return current,dict(rounds=n,relative_residual=float(mismatch),
+            if finite is not None:
+                # Account once on the converged coherent fields, never sum iterates.
+                removed = 0.
+                for name,field,reverse in (("forward",t*e+amplitude*back,False),
+                                            ("return",reflection*current,True)):
+                    loss = {}
+                    propagate(field,reverse,loss)
+                    for k,v in loss.items():
+                        ledger[name+"_"+k+"_W"] = weight*v
+                        removed += weight*v
+                ledger["removed_W"] = removed
+            return current,dict(**ledger,rounds=n,relative_residual=float(mismatch),
                                 incident_W=float(weight*np.sum(abs(e)**2)),
                                 reflected_W=float(weight*np.sum(abs(escaped)**2)),
                                 reflected_xy_V_m=np.stack((escaped.real,escaped.imag),axis=-1).tolist())

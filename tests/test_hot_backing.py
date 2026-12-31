@@ -67,3 +67,48 @@ class Backing(unittest.TestCase):
             report = history_compare.compare(a,a,gates=[[[0,.015],[.015,.025]]])
             self.assertAlmostEqual(report["left_integral"][0],direct["absorbed_J"])
             self.assertEqual(report["gates"][0]["right"]["value"],[0.])
+
+    def test_finite(self):
+        job = example()
+        cavity = job["spatial"]["cavity"]
+        cavity["finite"] = dict(padding=3,stack_mask=[[1,.5]],entrance_mask=[[.2,1]])
+        row = hot_etalon.solve(**job)["steps"][0]
+        ledger = row["cavity"]
+        self.assertGreater(ledger["removed_W"],0)
+        self.assertLess(abs(ledger["imbalance_W"]),1e-14)
+        # Independent dense Fourier sums and a direct 2x2 feedback solve.
+        f = np.array([0,1,2,-3,-2,-1])/6
+        g = np.array([0,1,-1])/3
+        phase = np.exp(4j*np.pi*np.sqrt(1-.25*(f**2+g[:,None]**2)))
+        P = np.array([[np.mean(phase*np.exp(2j*np.pi*f*(i-j))) for j in range(2)]
+                      for i in range(2)])
+        F,B = np.diag([1,.5])@P,np.diag([.2,1])@P
+        R = np.diag([complex(*v) for v in row["reflection"][0]])
+        incident = np.ones(2)
+        signal = np.linalg.solve(np.eye(2)-.6*F@B@R,.8*F@incident)
+        escaped = .8*B@R@signal-.6*incident
+        self.assertAlmostEqual(row["incident_W"],.005*np.linalg.norm(signal)**2,places=14)
+        self.assertAlmostEqual(ledger["reflected_W"],.005*np.linalg.norm(escaped)**2,places=14)
+        cavity["finite"]["stack_mask"] = [[0,0]]
+        blocked = hot_etalon.solve(**job)["steps"][0]
+        self.assertEqual(blocked["absorbed_W"],0)
+        self.assertAlmostEqual(blocked["cavity"]["removed_W"],.0064,places=14)
+
+    def test_membrane(self):
+        for order in (1,2):
+            job = example()
+            plate = job["spatial"]["backing"]
+            plate["structure"]["order"] = order
+            plate["membrane"] = dict(thickness_m=1e-8,stress_Pa=[1e8,2e8,-3e7],
+                                     slope_Pa_K=[1e6,0,0])
+            row = hot_etalon.solve(**job)["steps"][0]
+            film = row["backing"]["membrane"]
+            np.testing.assert_allclose(film["force_N"],0,atol=1e-20)
+            np.testing.assert_allclose(film["moment_Nm"],0,atol=1e-26)
+            x = np.array(plate["structure"]["nodes_m"])
+            work = x.T @ np.array(film["loads_N"])
+            for pair,load in film["midpoint_loads_N"]:
+                work += np.outer(x[pair].mean(axis=0),load)
+            xx = 1+.01*(row["trial_K"][0]-300)
+            np.testing.assert_allclose(work[:2,:2],-4e-12*np.array([[xx,-.3],[-.3,2]]),
+                                       atol=1e-25,rtol=1e-12)
