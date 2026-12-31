@@ -29,6 +29,11 @@ def solve(*, model, segments, max_step_s, tolerance_s, max_substeps,
                               "mechanical_residual_J")}
         if "sweep_fraction" in command:
             ledger["slip_J"] = math.fsum(p["result"]["steps"][0]["slip_J"] for p in pieces)
+        if command.get("sweep_curve") == "closure":
+            audits = [p["result"]["steps"][0]["stops"]["closure_audit"] for p in pieces]
+            ledger["any_loaded_s"] = [math.fsum(a["any_loaded_s"][i] for a in audits)
+                                      for i in range(2)]
+            ledger["unresolved_pair_s"] = math.fsum(a["unresolved_pair_s"] for a in audits)
         rows.append(dict(time_s=end,events=events,event_count=len(events),pieces=pieces,
                          subdivisions=count,**ledger))
     return dict(frame=model["structure"]["frame"],steps=rows,restart=restart)

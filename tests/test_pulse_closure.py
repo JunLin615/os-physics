@@ -31,6 +31,13 @@ class Closure(unittest.TestCase):
         job["segments"][0]["sweep_curve"] = "closure"
         row = event_pulse.solve(**job)["steps"][0]
         self.assertEqual(row["event_count"],2)
+        lower, upper = row["any_loaded_s"]
+        self.assertLessEqual(lower,upper)
+        self.assertLessEqual(upper,row["time_s"]+1e-15)
+        for piece in row["pieces"]:
+            audit = piece["result"]["steps"][0]["stops"]["closure_audit"]
+            for key in ("compressed_windows_s","uncertain_windows_s"):
+                self.assertTrue(all(0 <= a <= b <= piece["dt_s"] for a,b in audit[key]))
         first = row["pieces"][0]
         self.assertEqual(first["remaining"]["sweep_curve"],"closure")
         trial = first["result"]["steps"][0]["stops"]["sweep_trials"][0]
