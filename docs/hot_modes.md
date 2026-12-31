@@ -1,0 +1,67 @@
+# Temperature-dependent vibration / 温变振动
+
+Run from a non-editable installation. 使用非编辑安装版。
+
+```python
+from importlib.resources import files
+import json
+from os_physics import hot_modes
+
+job = json.loads(files("os_physics.study_inputs").joinpath("hot_modes.json").read_text())
+print(hot_modes.solve(**job)["states"][-1]["frequency_Hz"])
+del job["harmonic"]
+job.update(times_s=[0,.01,.03], transient=dict(initial_m_s=[1,0]))
+print(hot_modes.solve(**job)["steps"])
+```
+
+Give one position and unit axis per scalar displacement in the shared frame.
+Use a constant symmetric positive definite mass matrix. Each trace row B
+takes the dot product with the relative displacement vector to give an
+extension in metres. Use independent rows for elastic material directions,
+supports and links between bodies. Each contributes BᵀkB and BᵀcB to the
+full matrices. Give constants or nonnegative piecewise linear K/values
+tables at thermal node node (zero based). Unrestrained modes and extrapolation
+stop the run. Modes are undamped and recomputed at every saved state.
+Their order follows frequency, with arbitrary signs and bases at multiplicity.
+
+在公共坐标系内每个平移自由度给位置与单位轴，质量矩阵恒定、对称正定。
+每个单元的 trace 与相对位移向量点乘得伸长量，可分别表示材料方向、支座或
+跨体连接。刚度、阻尼取常数或在 node 指定的零基温度点按 K/values 非负表
+线性插值。拒绝外推与未约束模态。每步重算无阻尼模态，按频率排列，
+符号与重根基底可变。
+
+Give projected loads_N and pivot acceleration base_m_s2, angular_rad_s2
+in frame axes. Base motion follows translation plus small rotation about
+pivot_m. For a positive harmonic frequency give vectors and optional
+_imag suffixes for imaginary parts, with exp(iωt) convention. Solve the
+full complex system including off-diagonal damping. The response at each
+slow time approximates independent steady cycles. For transient drives
+give arrays of vectors on times_s. All drives default to zero. Absolute
+motion integrates linear base acceleration from zero velocity and shift.
+initial_m and initial_m_s are relative. Implicit midpoint uses left-state
+operators and endpoint-averaged forcing. Compare change in energy_J with
+drive_J plus stiffness_work_J minus summed loss_J. The change in stored
+elastic energy at fixed displacement is external parameter work.
+
+loads_N 按各自由度给力，base_m_s2 为支点平动加速度，angular_rad_s2 为
+绕 pivot_m 的小角加速度。谐波给正频率、实部向量及可选 _imag 虚部，
+按 exp(iωt) 求含非对角阻尼的完整复响应。慢时钟各点独立稳态。瞬态输入
+按时刻给向量，默认零激励。基座初速与初位移零，线性插值加速度积分得
+惯性系位移。初始位移及速度相对基座。隐式中点用左端系数及端点平均激励。
+机械能变化为激励功加定变形下刚度变化的外部功，减去各阻尼损失。
+
+Use a lumped thermal network with constant boundaries and optional
+extra_power_W per interval. Cycle average or midpoint viscous losses feed
+backward Euler heat flow at each step, defaulting to the element's node.
+Optional heat_fractions by node may total less than one. Inspect external_loss_J.
+Check both time scales. No thermal expansion, contact switching, centrifugal
+terms or continuum discretization. The synthetic two-mass example starts
+at 5.03292 and 7.11763 Hz with 0.234717 W loss, reaching 5.00451 and
+7.08910 Hz at 2 s. In test_hot_modes thermostatted common free decay at 50 ms misses
+50 nm accuracy with 100 steps (58.45 nm error), passing at 200 steps.
+
+集总热网边界恒定，可按段加 extra_power_W。周期平均或中点阻尼功率送入
+后向欧拉热步，默认全给单元测温节点。可按节点指定 heat_fractions，余量
+外排。需复核两种时间尺度。无热膨胀、开闭切换、离心项或连续体离散。
+合成双质量例初始损耗 0.234717 W，首频两秒内由 5.03292 降至 5.00451 Hz。
+恒温同向自由衰减 50 ms 用 100 步误差 58.45 nm，200 步才满足 50 nm。
