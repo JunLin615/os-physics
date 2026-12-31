@@ -5,11 +5,12 @@ import numpy as np
 
 
 class Tanks:
-    def __init__(self, tanks, junction, pipes, transport, jacket):
+    def __init__(self, tanks, junction, pipes, transport, jacket, initial_mean=None):
         if (not pipes or len(tanks) != len(junction) or any(junction) or not tanks
                 or transport is None or len(transport) != len(pipes)
                 or jacket is None or any(s is None for s in transport)):
             raise ValueError("give one tank per zero-compliance junction and transport on every pipe")
+        self.mean = initial_mean
         self.pipes = pipes
         self.nodes = jacket["nodes"]
         self.volume = np.array([t["liquid_m3"] for t in tanks], float)
@@ -49,6 +50,9 @@ class Tanks:
     def prepare(self, streams, dt, jacket):
         if len(streams) != len(self.pipes):
             raise ValueError("give one tank stream per pipe")
+        if self.mean is not None:
+            from ._coolant_mean import advance
+            self.mean, self.audit, streams = advance(self, streams, dt, self.mean)
         self.routes = []
         self.withdrawn = np.zeros_like(self.volume)
         feeds = []
@@ -70,6 +74,9 @@ class Tanks:
             self.losses.append(loss*dt)
         if np.any(self.withdrawn >= self.volume):
             raise ValueError("reduce jacket step to avoid emptying a tank before mixing")
+        if self.mean is not None:
+            for nodes, heat in zip(self.nodes, self.audit["drag_heat_J"]):
+                np.add.at(power, nodes, heat/(dt*len(nodes)))
         jacket.mean_power = power
         return feeds
 
@@ -101,7 +108,7 @@ class Tanks:
         self.volume, self.mass, self.pressure = new_volume, mass, pressure
         self.temp = energy/(self.heat*self.volume)
         self.check_gas()
-        return dict(liquid_m3=new_volume.tolist(), liquid_K=self.temp.tolist(),
+        result = dict(liquid_m3=new_volume.tolist(), liquid_K=self.temp.tolist(),
                     suspended_kg=mass.tolist(), gas_Pa=pressure.tolist(),
                     compliance_m3_Pa=self.compliance().tolist(), separated_kg=separated.tolist(),
                     compression_J=work.tolist(), hydraulic_J=drive, pump_loss_J=self.losses,
@@ -109,3 +116,10 @@ class Tanks:
                     work_error_J=fsum(drive)-fsum(work), liquid_change_J=stored,
                     heat_error_J=stored-fsum(map(fsum, heat)),
                     liquid_error_kg=self.rho*fsum(change), junction_gas_error_kg=gas_error)
+        if self.mean is not None:
+            result["mean"] = self.audit
+            pump = fsum(self.audit["pump_work_J"])
+            result["shaft_J"] = pump + fsum(self.losses)
+            result["mean_error_J"] = (pump - fsum(work) - fsum(self.audit["kinetic_change_J"])
+                                      - fsum(self.audit["drag_heat_J"]))
+        return result
