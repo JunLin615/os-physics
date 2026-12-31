@@ -81,8 +81,26 @@ def stratify(tank,new,d,flux,dt,cv):
         high = ((tank["liquid_m3"]-lower)*high-flux)/upper
     mean = (low*lower+high*upper)/new
     delta = (high-low)*exp(-dt*tank.get("mix_W_K",0.)*(1/lower+1/upper)/cv)
+    if tank.get("convective_adjustment",False):
+        # Positive thermal expansion: a hotter bottom layer is buoyantly unstable.
+        tank["overturn_J"] = max(0.,-delta)*cv*lower*upper/new
+        delta = max(0.,delta)
     tank.update(liquid_m3=new,temperature_K=mean,lower_K=mean-delta*upper/new,
                 upper_K=mean+delta*lower/new)
+
+
+def _check_layers(tanks):
+    for a in tanks:
+        if any(k in a for k in ("lower_m3","lower_K","upper_K","mix_W_K","convective_adjustment")):
+            if type(a.get("convective_adjustment",False))!=bool:
+                raise ValueError("convective_adjustment must be boolean")
+            vol = a["liquid_m3"]
+            lo = a["lower_m3"]
+            line_cycle._positive(lo,a["lower_K"],a["upper_K"])
+            mean = (a["lower_K"]*lo+a["upper_K"]*(vol-lo))/vol
+            if (not lo<min(a["expose_m3"],vol) or not 0<=a.get("mix_W_K",0.)<np.inf
+                    or not isclose(mean,a["temperature_K"],rel_tol=1e-12)):
+                raise ValueError("check lower volume, layer mixing and mean tank temperature")
 
 
 def _branch(line,end,checkpoint):
@@ -100,15 +118,7 @@ def _branch(line,end,checkpoint):
     if not stops or not isclose(stops[-1],end,rel_tol=1e-15):
         raise ValueError("all circuits must finish at the final solid time")
     stops[-1] = end
-    for a in case["reservoirs"]:
-        if any(k in a for k in ("lower_m3","lower_K","upper_K","mix_W_K")):
-            vol = a["liquid_m3"]
-            lo = a["lower_m3"]
-            line_cycle._positive(lo,a["lower_K"],a["upper_K"])
-            mean = (a["lower_K"]*lo+a["upper_K"]*(vol-lo))/vol
-            if (not lo<min(a["expose_m3"],vol) or not 0<=a.get("mix_W_K",0.)<np.inf
-                    or not isclose(mean,a["temperature_K"],rel_tol=1e-12)):
-                raise ValueError("check lower volume, layer mixing and mean tank temperature")
+    _check_layers(case["reservoirs"])
     options = dict(stops=stops,slope=slope,reference=ref)
     return options,line_cycle._strokes(**args.arguments,parallel=options,checkpoint=checkpoint)
 
@@ -128,7 +138,7 @@ def stream(directory, case, *, source, revision, resume=False, budget=None):
     return _run(**case,journal=journal,budget=budget)
 
 
-def _run(*,lines,solid,times_s,max_step_s=None,journal=None,budget=None):
+def _run(*,lines,solid,times_s,max_step_s=None,journal=None,budget=None,manifold=None):
     if (not lines or len(times_s)<2 or len(solid["power_W"])!=len(times_s)-1
             or times_s[0]!=0 or not np.all(np.isfinite(times_s)) or min(np.diff(times_s))<=0):
         raise ValueError("give increasing solid times from zero and one power vector per interval")
@@ -136,6 +146,16 @@ def _run(*,lines,solid,times_s,max_step_s=None,journal=None,budget=None):
     if max_step_s is None:
         max_step_s = end
     line_cycle._positive(max_step_s)
+    loads = np.asarray(times_s)
+
+    capacity = np.concatenate([a["wall_capacity_J_K"] for a in lines])
+    cuts = np.cumsum([len(a["wall_K"]) for a in lines])[:-1]
+    nodes = [s["node"] for a in lines for s in a["segments"]]
+    if nodes!=list(range(len(capacity))):
+        raise ValueError("preserve compiled circuit and liner order")
+    if manifold is not None:
+        from ._manifold_cycle import run
+        return run(lines,solid,loads,max_step_s,capacity,cuts,journal,budget,**manifold)
     t = 0.
     state = dict(temperature_K=solid["initial_K"])
     saved = [None]*len(lines)
@@ -143,15 +163,9 @@ def _run(*,lines,solid,times_s,max_step_s=None,journal=None,budget=None):
         last = journal.read(journal.count-1)
         t,state,saved = last["time_s"],last["solid"],last["restart"]
     options,tasks = zip(*[_branch(a,end,b) for a,b in zip(lines,saved)])
-    loads = np.asarray(times_s)
     stops = np.unique([*times_s,*[s for o in options for s in o["stops"]]])
-    capacity = np.concatenate([a["wall_capacity_J_K"] for a in lines])
-    cuts = np.cumsum([len(a["wall_K"]) for a in lines])[:-1]
     wall = np.concatenate([b["wall_K"] if b else a["wall_K"] for a,b in zip(lines,saved)])
     previous = [b["tanks"] if b else a["reservoirs"] for a,b in zip(lines,saved)]
-    nodes = [s["node"] for a in lines for s in a["segments"]]
-    if nodes!=list(range(len(capacity))):
-        raise ValueError("preserve compiled circuit and liner order")
     rows = []
     while end-t>8*np.spacing(t) and (budget is None or len(rows)<budget):
         k = int(loads.searchsorted(t+8*np.spacing(t),side="right"))-1
