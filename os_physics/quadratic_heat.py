@@ -1,4 +1,4 @@
-"""Direct P2 conduction and matched-face thermal contact on affine tetrahedra."""
+"""Direct P2 conduction and planar or matched-face thermal contact on affine tetrahedra."""
 from collections import Counter
 from itertools import chain, combinations, pairwise
 from math import factorial, prod
@@ -25,6 +25,49 @@ def _moments(n, *, triple=False):
     mixed = np.array([[sum(a*mean(i+(k,)) for a, i in p)
                        for k in range(n)] for p in basis])
     return mass, mixed
+
+
+def _common(patch, expand, surface, spec):
+    """Restrict both P2 traces to each clipped triangle in its own P2 basis."""
+    from . import overlap
+    if set(spec)-{"overlap_m2", "tolerance_m"} != {"faces", "other", "h_W_m2K", "nonmatching"}:
+        raise ValueError("nonmatching needs faces, other and h_W_m2K")
+    a, ia = patch(spec["faces"])
+    b, ib = patch(spec["other"])
+    if np.intersect1d(ia, ib).size:
+        raise ValueError("use separate nodes for nonmatching contacts")
+    expected = spec.get("overlap_m2")
+    report = overlap.solve("mesh", a, b, tolerance_m=spec.get("tolerance_m", 1e-10),
+                           samples=True, require_full=expected is None)
+    if expected is not None and (type(expected) not in (float, int) or not 0 < expected < np.inf
+                                 or abs(report["area_m2"]-expected) > 1e-9*expected):
+        raise ValueError(f"check overlap_m2, resolved {report['area_m2']} m²")
+    samples = report["samples"]
+    h = spec["h_W_m2K"]
+    if not samples or not 0 < h < np.inf:
+        raise ValueError("positive overlap and conductance required")
+    inverse = np.linalg.inv(overlap.TRIANGLE_RULE)
+    i, j = np.triu_indices(3, 1)
+
+    def trace(key, faces):
+        corner = inverse @ np.array([r[key+"_shape"] for r in samples])
+        bary = np.concatenate((corner, .5*(corner[:, i]+corner[:, j])), axis=1)
+        shape = np.concatenate((bary*(2*bary-1), 4*bary[:, :, i]*bary[:, :, j]), axis=2)
+        return expand(faces)[[r[key+"_face"] for r in samples]], shape
+
+    left, first = trace("a", ia)
+    right, second = trace("b", ib)
+    indices = np.hstack((left, right))
+    jump = np.concatenate((first, -second), axis=2)
+    g = 3*h*np.array([r["weight_m2"] for r in samples])
+    blocks = (jump.transpose(0, 2, 1) @ surface @ jump)*g[:, None, None]
+    flow_weights = g[:, None]*jump[:, 3:].mean(axis=1)
+    summary = dict(area_m2=report["area_m2"], plane_error_m=report["plane_error_m"],
+                   uncovered_a_m2=report["a"]["uncovered_m2"],
+                   uncovered_b_m2=report["b"]["uncovered_m2"],
+                   covered_fraction_a=report["a"]["covered_fraction"],
+                   covered_fraction_b=report["b"]["covered_fraction"])
+    return indices, blocks, summary, flow_weights
 
 
 def _operators(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
@@ -94,8 +137,17 @@ def _operators(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K
         np.add.at(rhs, f, area[:, None]*weights*spec["inward_W_m2"])
     input_W = float(rhs.sum())
     links = []
+    read_patch = None
     for joined, specs in ((False, baths), (True, contacts)):
         for spec in specs:
+            if joined and spec.get("nonmatching") is True:
+                if read_patch is None:
+                    from .assembly import _patch_reader
+                    read_patch = _patch_reader(x, cells)
+                pair, blocks, summary, flow_weights = _common(read_patch, expand, surface, spec)
+                K += assemble(pair, blocks)
+                links.append((pair, summary, flow_weights))
+                continue
             if set(spec) != {"faces", "h_W_m2K", "other" if joined else "bath_K"}:
                 raise ValueError("give faces, h_W_m2K and bath_K or matched other")
             f, area = patch(spec["faces"])
@@ -299,8 +351,16 @@ def _steps(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K,
             stored += float((A @ (d-previous)).sum())
         if not np.isfinite(d).all() or min(d)+reference_K <= 0:
             raise ValueError("unresolved or nonpositive nodal temperature")
-        flow = [float(g @ ((d[f]-(d[b] if isinstance(b, np.ndarray) else b)) @ weights))
-                for f, b, g in links]
+        flow = []
+        coverage = {}
+        for i, (f, b, g) in enumerate(links):
+            if isinstance(b, dict):
+                coverage[str(i-bath_count)] = b
+                flow.append(float((g*d[f]).sum()))
+            else:
+                flow.append(float(g @ ((d[f]-(d[b] if isinstance(b, np.ndarray) else b)) @ weights)))
+        if coverage:
+            diagnostics["contact_coverage"] = coverage
         row = dict(**diagnostics, time_s=end, bath_W=flow[:bath_count], contact_W=flow[bath_count:],
                             storage_W=stored, imbalance_W=input_W-stored-sum(flow[:bath_count]))
         if schedule is not None:
