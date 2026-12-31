@@ -1,0 +1,177 @@
+{
+  "case": {
+    "kind": "thermal",
+    "grid": {
+      "frame": "bench",
+      "origin_m": [
+        -0.0005,
+        -0.0005,
+        0
+      ],
+      "shape": [
+        2,
+        1,
+        1
+      ],
+      "spacing_m": [
+        0.001,
+        0.001,
+        0.001
+      ],
+      "k_W_mK": 25,
+      "faces": {
+        "z-": {
+          "emissivity": 0.8,
+          "surroundings_K": 300
+        },
+        "z+": {
+          "temperature_K": 300
+        }
+      },
+      "capacity_J_m3K": 2000000.0
+    },
+    "times_s": [
+      0,
+      0.01,
+      0.03,
+      0.04
+    ],
+    "initial_K": [
+      300,
+      300
+    ],
+    "path_energy": true
+  },
+  "face": "z-",
+  "calculations": {
+    "right": {
+      "input": {
+        "task": "beam",
+        "source": "Synthetic, lossless exits and two absorbed points",
+        "rays": [
+          {
+            "point_m": [
+              0,
+              0,
+              0
+            ],
+            "power_W": 0.25
+          },
+          {
+            "point_m": [
+              0.001,
+              0,
+              0
+            ],
+            "power_W": 0.75
+          }
+        ]
+      },
+      "result": {
+        "bands": {
+          "green": {
+            "incident_W": 1,
+            "reflected_W": 0.2,
+            "transmitted_W": 0.4,
+            "absorbed_W": 0.4,
+            "uncovered_W": 0
+          }
+        },
+        "balance_error_W": 0,
+        "centroid_m": [
+          0.00075,
+          0,
+          0
+        ],
+        "heat": {
+          "frame": "bench",
+          "points_m": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0.001,
+              0,
+              0
+            ]
+          ],
+          "power_W": [
+            0.1,
+            0.3
+          ],
+          "total_W": 0.4,
+          "source": "synthetic points"
+        }
+      }
+    },
+    "left": {
+      "input": {
+        "task": "beam",
+        "source": "Synthetic, lossless exits and two absorbed points",
+        "rays": [
+          {
+            "point_m": [
+              0,
+              0,
+              0
+            ],
+            "power_W": 0.75
+          },
+          {
+            "point_m": [
+              0.001,
+              0,
+              0
+            ],
+            "power_W": 0.25
+          }
+        ]
+      },
+      "result": {
+        "bands": {
+          "green": {
+            "incident_W": 1,
+            "reflected_W": 0.2,
+            "transmitted_W": 0.4,
+            "absorbed_W": 0.4,
+            "uncovered_W": 0
+          }
+        },
+        "balance_error_W": 0,
+        "centroid_m": [
+          0.00025,
+          0,
+          0
+        ],
+        "heat": {
+          "frame": "bench",
+          "points_m": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0.001,
+              0,
+              0
+            ]
+          ],
+          "power_W": [
+            0.3,
+            0.1
+          ],
+          "total_W": 0.4,
+          "source": "synthetic points"
+        }
+      }
+    }
+  },
+  "schedule": [
+    "right",
+    "left",
+    null
+  ]
+}

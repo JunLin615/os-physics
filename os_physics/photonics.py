@@ -119,10 +119,10 @@ def beam_face(*, case, calculation, face, tolerance_W=1e-10, tolerance_m=1e-9):
     if case.get("kind") != "thermal" or face not in ("x-", "x+", "y-", "y+", "z-", "z+"):
         raise ValueError("choose a Cartesian thermal grid face")
     grid = case["grid"]
-    faces = grid["faces"]
-    bc = faces[face]
-    if "absorption" in bc or "emissivity" not in bc or "surroundings_K" not in bc:
-        raise ValueError("choose a radiating face without existing absorption")
+    faces = grid.get("faces") or {}
+    bc = faces.get(face, {})
+    if "absorption" in bc or "temperature_K" in bc or "flux_W_m2" in bc:
+        raise ValueError("choose a free or cooled face without existing absorption")
     heat, audit = _checked_beam(calculation, tolerance_W, tolerance_m)
     if heat["frame"] != grid.get("frame", "local"):
         raise ValueError("register the beam in the grid frame first")
@@ -279,3 +279,72 @@ def beam_events(case, calculation, *, offsets_s, equivalent_s, duration_s,
         absorbed_J=incident_heat, balance_error_J=error))
     return dict(kind="thermal_pulses", initial_rise_K=initial_rise_K,
                 capacity_J_K=capacity_J_K, segments=[segment], metadata=metadata)
+
+
+def beam_series(*, case, calculations, schedule, face=None, tolerance_W=1e-10, tolerance_m=1e-9):
+    """Apply checked beam results on successive intervals of a grid or assembly."""
+    from . import solve
+
+    times = np.asarray(case["times_s"], float)
+    if (times.ndim != 1 or len(times) < 2 or not np.isfinite(times).all()
+            or times[0] != 0 or np.any(np.diff(times) <= 0)):
+        raise ValueError("times_s must increase from zero")
+    if (not isinstance(calculations, dict) or not calculations
+            or any(not isinstance(k, str) or not k.strip() or "/" in k for k in calculations)
+            or not isinstance(schedule, list) or len(schedule) != len(times)-1
+            or any(k is not None and k not in calculations for k in schedule)):
+        raise ValueError("schedule needs one calculation name or null per interval")
+    if case["kind"] == "thermal" and face is not None:
+        maps = {k: beam_face(case=case, calculation=v, face=face,
+                             tolerance_W=tolerance_W, tolerance_m=tolerance_m)
+                for k, v in calculations.items()}
+        optical = {k: v["optical"] for k, v in maps.items()}
+        mappings = {k: v["mapping"] for k, v in maps.items()}
+        grids = {k: v["case"]["grid"] for k, v in maps.items()}
+        grid = next(iter(grids.values()))
+        absorption = grid["faces"][face]["absorption"]
+        dark = np.zeros_like(absorption["flux_W_m2"]).tolist()
+        absorption["flux_W_m2"] = [
+            dark if k is None else grids[k]["faces"][face]["absorption"]["flux_W_m2"]
+            for k in schedule]
+        absorption["total_W"] = [0. if k is None else mappings[k]["mapped_W"] for k in schedule]
+        fields = solve(dict(case, grid=grid))
+    elif case["kind"] == "assembly" and face is None:
+        if case.get("absorption") is not None or case.get("power_scale") is not None:
+            raise ValueError("reserve assembly triangles for the beam and omit primary power")
+        structure = dict(case["structure"])
+        if structure.pop("kind", "solid") != "solid":
+            raise ValueError("use a solid structure")
+        provenance = structure.pop("metadata", None)
+        sources = dict(case.get("additional_sources") or {})
+        optical = {}
+        for name, calc in calculations.items():
+            source = "beam_"+name
+            if source in sources:
+                raise ValueError(f"existing source {source}")
+            heat, optical[name] = _checked_beam(calc, tolerance_W, tolerance_m)
+            if heat["frame"] != structure["frame"]:
+                raise ValueError("register the beam in the structure frame first")
+            sources[source] = dict(triangles=case["triangles"],
+                                   absorption=dict(heat, source=heat.get("source", name)),
+                                   power_scale=[int(k == name) for k in schedule])
+        fields = solve(dict(case, structure=structure, absorption=None, triangles=[],
+                            additional_sources=sources, tolerance_m=case.get("tolerance_m", tolerance_m)))
+        if provenance is not None:
+            fields["structure_metadata"] = provenance
+        mappings = {k: fields["additional_projections"]["beam_"+k] for k in calculations}
+    else:
+        raise ValueError("choose thermal with face or assembly with triangles")
+    energy = []
+    for dt, key in zip(np.diff(times), schedule):
+        if key is None:
+            energy.append(0.)
+            continue
+        watts = mappings[key]["mapped_W"]
+        if abs(watts-calculations[key]["result"]["heat"]["total_W"]) > tolerance_W:
+            raise ValueError(f"check mapped power for {key}")
+        energy.append(float(dt*watts))
+    history = np.asarray(fields["history_K"])
+    return dict(fields=fields, optical=optical, mappings=mappings, schedule=schedule,
+                absorbed_J=energy, total_absorbed_J=math.fsum(energy),
+                rise_K=(history-history[0]).tolist())

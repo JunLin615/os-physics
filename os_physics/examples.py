@@ -6,6 +6,7 @@ from .project import loads, run
 
 _ANALYSES = {
     "beam_face": "beam_face",
+    "beam_series": "beam_series",
     "base_pulse": "base_history", "nodal_history": "base_history", "base_sweep": "base_sweep",
     "angle_shared": "angle_stability", "angle_stability": "angle_stability",
     "calibration": "calibrate", "correlation": "correlate", "quality": "quality",
@@ -38,6 +39,7 @@ def _entries():
     yield "workflow/assembly", studies/"assembly_workflow.json", "workflow", None
     yield "workflow/coupon", studies/"import_solid.json", "workflow", None
     yield "workflow/beam", studies/"beam_face.json", "workflow", None
+    yield "workflow/scan", studies/"scan.json", "workflow", None
 
 
 def catalog():

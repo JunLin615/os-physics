@@ -1,0 +1,315 @@
+{
+  "source": "Synthetic scan, independent grid and coupon receivers",
+  "inputs": {
+    "grid": {
+      "case": {
+        "kind": "thermal",
+        "grid": {
+          "frame": "bench",
+          "origin_m": [
+            -0.0005,
+            -0.0005,
+            0
+          ],
+          "shape": [
+            2,
+            1,
+            1
+          ],
+          "spacing_m": [
+            0.001,
+            0.001,
+            0.001
+          ],
+          "k_W_mK": 25,
+          "faces": {
+            "z-": {
+              "emissivity": 0.8,
+              "surroundings_K": 300
+            },
+            "z+": {
+              "temperature_K": 300
+            }
+          },
+          "capacity_J_m3K": 2000000.0
+        },
+        "times_s": [
+          0,
+          0.01,
+          0.03,
+          0.04
+        ],
+        "initial_K": [
+          300,
+          300
+        ],
+        "path_energy": true
+      },
+      "face": "z-",
+      "calculations": {
+        "right": {
+          "input": {
+            "task": "beam",
+            "source": "Synthetic, lossless exits and two absorbed points",
+            "rays": [
+              {
+                "point_m": [
+                  0,
+                  0,
+                  0
+                ],
+                "power_W": 0.25
+              },
+              {
+                "point_m": [
+                  0.001,
+                  0,
+                  0
+                ],
+                "power_W": 0.75
+              }
+            ]
+          },
+          "result": {
+            "bands": {
+              "green": {
+                "incident_W": 1,
+                "reflected_W": 0.2,
+                "transmitted_W": 0.4,
+                "absorbed_W": 0.4,
+                "uncovered_W": 0
+              }
+            },
+            "balance_error_W": 0,
+            "centroid_m": [
+              0.00075,
+              0,
+              0
+            ],
+            "heat": {
+              "frame": "bench",
+              "points_m": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0.001,
+                  0,
+                  0
+                ]
+              ],
+              "power_W": [
+                0.1,
+                0.3
+              ],
+              "total_W": 0.4,
+              "source": "synthetic points"
+            }
+          }
+        },
+        "left": {
+          "input": {
+            "task": "beam",
+            "source": "Synthetic, lossless exits and two absorbed points",
+            "rays": [
+              {
+                "point_m": [
+                  0,
+                  0,
+                  0
+                ],
+                "power_W": 0.75
+              },
+              {
+                "point_m": [
+                  0.001,
+                  0,
+                  0
+                ],
+                "power_W": 0.25
+              }
+            ]
+          },
+          "result": {
+            "bands": {
+              "green": {
+                "incident_W": 1,
+                "reflected_W": 0.2,
+                "transmitted_W": 0.4,
+                "absorbed_W": 0.4,
+                "uncovered_W": 0
+              }
+            },
+            "balance_error_W": 0,
+            "centroid_m": [
+              0.00025,
+              0,
+              0
+            ],
+            "heat": {
+              "frame": "bench",
+              "points_m": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0.001,
+                  0,
+                  0
+                ]
+              ],
+              "power_W": [
+                0.3,
+                0.1
+              ],
+              "total_W": 0.4,
+              "source": "synthetic points"
+            }
+          }
+        }
+      },
+      "schedule": [
+        "right",
+        "left",
+        null
+      ]
+    },
+    "part": {
+      "mesh": {
+        "text": "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n3\n2 1 \"clamp\"\n2 2 \"loaded face\"\n3 1 \"glass\"\n$EndPhysicalNames\n$Nodes\n4\n10 0 0 0\n30 10 0 0\n20 0 10 0\n50 0 0 10\n$EndNodes\n$Elements\n3\n8 2 2 1 1 10 30 20\n9 2 2 2 2 30 20 50\n12 4 2 1 3 10 30 20 50\n$EndElements\n",
+        "frame": "bench",
+        "length_m": 0.001
+      },
+      "source": "Synthetic registered glass coupon, millimetre source mesh",
+      "materials": {
+        "glass": {
+          "E_Pa": 70000000000.0,
+          "nu": 0.25,
+          "rho_kg_m3": 2500,
+          "alpha_per_K": 8e-06
+        }
+      },
+      "fixed_axes": {
+        "loaded face": [
+          0,
+          1,
+          2
+        ]
+      },
+      "free_modes": 3
+    }
+  },
+  "steps": [
+    {
+      "name": "grid",
+      "case": "inputs/grid",
+      "analysis": "beam_series"
+    },
+    {
+      "name": "mesh",
+      "case": "inputs/part",
+      "analysis": "import_solid"
+    },
+    {
+      "name": "coupon",
+      "analysis": "beam_series",
+      "case": {
+        "case": {
+          "kind": "assembly",
+          "structure": null,
+          "triangles": null,
+          "conductivity_W_mK": [
+            1.5
+          ],
+          "capacity_J_m3K": [
+            2000000.0
+          ],
+          "fixed_K": {
+            "3": 300
+          },
+          "reference_K": 300,
+          "observe": null,
+          "initial_K": [
+            300,
+            300,
+            300,
+            300
+          ],
+          "times_s": null,
+          "snapshot_indices": [
+            0,
+            1,
+            2,
+            3
+          ]
+        },
+        "calculations": null,
+        "schedule": null
+      },
+      "bind": {
+        "calculations": "inputs/grid/calculations",
+        "schedule": "inputs/grid/schedule",
+        "case/times_s": "inputs/grid/case/times_s",
+        "case/structure": "steps/mesh/fields/case",
+        "case/triangles": "steps/mesh/fields/faces/clamp",
+        "case/observe": "steps/mesh/fields/node_sets/clamp"
+      }
+    },
+    {
+      "name": "surface",
+      "case": {
+        "kind": "transfer",
+        "operation": "surface",
+        "frame": "bench",
+        "source": "Scan after dark interval",
+        "mesh_frame": null,
+        "nodes_m": null,
+        "triangles": null,
+        "temperature_K": null,
+        "displacement_m": null,
+        "points_m": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0.01,
+            0,
+            0
+          ],
+          [
+            0,
+            0.01,
+            0
+          ],
+          [
+            0.001,
+            0,
+            0
+          ],
+          [
+            0.01,
+            0.01,
+            0
+          ]
+        ],
+        "tetrahedra": null,
+        "cell_stress_Pa": null
+      },
+      "bind": {
+        "mesh_frame": "steps/coupon/case/case/structure/frame",
+        "nodes_m": "steps/coupon/case/case/structure/nodes_m",
+        "triangles": "steps/coupon/case/case/triangles",
+        "temperature_K": "steps/coupon/fields/fields/temperature_K",
+        "displacement_m": "steps/coupon/fields/fields/structure/displacement_m",
+        "tetrahedra": "steps/coupon/case/case/structure/tetrahedra",
+        "cell_stress_Pa": "steps/coupon/fields/fields/structure/stress_Pa"
+      }
+    }
+  ]
+}

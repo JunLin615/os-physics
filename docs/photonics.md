@@ -1579,7 +1579,7 @@ print(solve(fields["case"])["temperature_K"])
 [Photonics dbddfad](https://github.com/JunLin615/os-photonics/tree/dbddfada8c0d31569f14a1f400ef1fc3970abbda)
 with Node 24.22.3 and studies/beam.json gave 0.3848402492 W and cell
 temperatures 302.7022 and 304.9930 K. This is a synthetic coupling check.
-Use one optical calculation in the grid frame on a radiating face without
+Use one optical calculation in the grid frame on a free or cooled face without
 existing absorption. In transient runs this single map repeats. The assembly
 beam checks above apply. The plane gap must be within tolerance_m. Tangential
 positions must lie inside the closed rectangle. Internal edges belong to
@@ -1589,7 +1589,48 @@ input, power weighted, null for zero power). Pixel averaging cannot recover
 subcell peaks. For extended rectangular pixels see [thermal](thermal.md).
 
 离线例为合成数据，分别沉积 0.1 和 0.3 W。可替换 calculation 为上方光学
-程序输出。仅用于同坐标系、尚未给吸收图的辐射面。稳态或全时段固定热源。
+程序输出。仅用于同坐标系、尚未给吸收图的无散热面或对流、辐射冷却面。稳态或全时段固定热源。
 核对功率、离面距离和覆盖范围。内边界归坐标增大侧，外缘纳入末格。
 按 axes 顺序给从零开始的面片索引。同格累加，报告按功率加权的格心
 相对光点的重心偏移。格内平均无法给出亚格温度峰值。
+
+### Time-dependent scans / 多时段扫描
+
+```sh
+os-physics --run-example analysis/beam_series --fields absorbed_J,rise_K,mappings
+os-physics --example workflow/scan > scan.json
+os-physics --workflow scan.json scan.json --fields steps/coupon/fields/fields/snapshots/1/structure/displacement_m,steps/surface/fields/pose
+```
+
+Use `os_physics.photonics.beam_series` with a transient case. Supply a
+dictionary of named beam calculation objects and one name per time interval
+in schedule. Repeat names to hold an exposure or use null for darkness.
+Each map is constant within its interval. On a grid select face. On an
+assembly set triangles and leave primary absorption and power_scale unset.
+An import_solid case can serve as structure with loads intact. Use
+snapshot_indices to save mechanical fields. Named sources prefixed beam_
+are added to existing heat sources. The assembly's own tolerance_m, if
+present, controls mesh projection. Each distinct beam stores a scale
+vector spanning all intervals, so reuse names for long dwells.
+
+The synthetic workflow applies the same light separately to two receivers
+with different geometry and cooling. Do not add their energies. Inspect
+absorbed_J for beam energy alone, fields/intervals for the full heat ledger
+and rise_K for changes since time zero. The coupon fixes the sloped face,
+holds node 3 at 300 K and samples the illuminated base after cooling.
+Recheck node numbering and observation points after remeshing. The surface
+step separates rigid pose and residuals and reports missed point 4.
+No optical feedback or interpolation between mechanical snapshots.
+
+合成例以名称逐时段选取独立光学计算，重复名称可保持光照，null 为关光。
+网格用 face，装配用 triangles，主热源留空，额外热源保留，beam_ 前缀用于
+扫描。可直接绑定 import_solid 的 case，保留载荷。两接收体独立比较，能量
+不可相加。absorbed_J 只计光束，fields/intervals 含其他热源，rise_K 相对
+初温。试件斜面固定，节点 3 恒温 300 K，换网后复核编号和测点。
+snapshot_indices 选择力学快照。冷却后输出受光面位姿与残差，漏点序号 4。
+单向传递，区间内光源恒定，无快照间插值。可用以下脚本独立核对合成例。
+
+With OS Photonics checked out next to this repository, run
+`python -m benchmarks.scan_check` from the Physics root for an independent
+three-node heat balance and constrained expansion check. The sibling
+checkout is needed only for this check.
