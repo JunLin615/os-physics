@@ -348,3 +348,52 @@ def beam_series(*, case, calculations, schedule, face=None, tolerance_W=1e-10, t
     return dict(fields=fields, optical=optical, mappings=mappings, schedule=schedule,
                 absorbed_J=energy, total_absorbed_J=math.fsum(energy),
                 rise_K=(history-history[0]).tolist())
+
+
+def stack_requests(case):
+    """Export one native Photonics beam per converged local film hit."""
+    from copy import deepcopy
+    tracking = case["metadata"]["retrace"]
+    frame = case["structure"]["frame"]
+    stacks = tracking["settings"].get("stacks", {})
+    jobs = []
+    for row in tracking["projections"]:
+        name = row["beam"]
+        if name not in stacks:
+            continue
+        spec = stacks[name]
+        for index, hit in enumerate(row["hits"]):
+            stack = hit["stack"]
+            ray = dict(wavelength_nm=spec["wavelength_nm"], angle_deg=stack["angle_deg"],
+                       power_W=stack["incident_W"], polarization="s", band="local",
+                       point_m=[0., 0., 0.])
+            # A point request uses a translated bench parallel to assembly axes.
+            key = f"{frame}/{name}/{row['stage']}/{index}"
+            request = dict(task="beam", summary=True, source=f"{spec['source']} ({key})",
+                           stack=dict(incident_n=spec["ambient_n"], substrate_n=spec["substrate_n"],
+                                      layers=stack["layers"]), rays=[ray])
+            jobs.append(dict(frame=frame, origin_m=hit["point_m"], beam=name, stage=row["stage"],
+                             ray=index, temperature_K=hit["temperature_K"], request=request,
+                             expected_W={k: stack[k+"_W"] for k in ("reflected", "transmitted", "absorbed")}))
+    if not jobs:
+        raise ValueError("no local stack hits in this case")
+    return deepcopy(jobs)
+
+
+def check_stacks(case, calculations, *, tolerance_W=1e-10, tolerance_m=1e-10):
+    """Compare returned single-ray native calculations with the local stack solution."""
+    jobs = stack_requests(case)
+    if len(calculations) != len(jobs):
+        raise ValueError("supply one ordered calculation per stack hit")
+    errors = []
+    for job, calc in zip(jobs, calculations):
+        if calc["input"] != job["request"]:
+            raise ValueError("returned stack input differs from the request")
+        heat, audit = _checked_beam(calc, tolerance_W, tolerance_m)
+        if heat["frame"] != "bench":
+            raise ValueError("return heat in the translated bench frame")
+        band = calc["result"]["bands"]["local"]
+        job["audit"] = audit
+        job["difference_W"] = {k: band[k+"_W"]-v for k, v in job["expected_W"].items()}
+        errors.extend(abs(v) for v in job["difference_W"].values())
+    return dict(hits=jobs, max_error_W=max(errors), within=max(errors) <= tolerance_W)
