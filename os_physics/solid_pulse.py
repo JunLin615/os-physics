@@ -17,6 +17,18 @@ from .frame import _array, _indices
 from .hot_modes import _complex, _law
 
 
+def shear_basis(normals):
+    """Two tangent rows per unit normal, in fixed paired sample order."""
+    n = np.asarray(normals, float)
+    if (n.ndim != 2 or n.shape[1] != 3
+            or not np.allclose(np.linalg.norm(n,axis=1),1.,rtol=1e-12,atol=0)):
+        raise ValueError("give a table of unit normals")
+    axis = np.eye(3)[np.argmin(abs(n),axis=1)]
+    t = axis-(axis*n).sum(axis=1)[:,None]*n
+    t /= np.linalg.norm(t,axis=1)[:,None]
+    return np.stack((t,np.cross(n,t)),axis=1)
+
+
 def _digest(obj):
     return hashlib.sha256(
         json.dumps(obj, sort_keys=True, allow_nan=False, default=lambda a: a.tolist()).encode()
@@ -412,7 +424,10 @@ def solve(
             raise ValueError("restart requires matching model, intact state and no initial")
     else:
         state = {} if initial is None else initial
-        if set(state) - {"relative_m", "velocity_m_s", "base_velocity_m_rad_s", "temperature_K"}:
+        allowed = {"relative_m", "velocity_m_s", "base_velocity_m_rad_s", "temperature_K"}
+        if faces and not contact.search:
+            allowed.add("shear_tangent_Pa")
+        if set(state) - allowed:
             raise ValueError("give relative initial position and velocity")
     time = state.get("time_s", 0.0)
     T0 = _array(thermal["initial_K"], (n,), "initial_K")
@@ -426,6 +441,7 @@ def solve(
     if "base_velocity_m_rad_s" in state:
         twist = _array(state["base_velocity_m_rad_s"], (6,), "base_velocity_m_rad_s")
         speed = (twist[:3]+np.cross(twist[3:], r)).ravel()
+    initial_return = None
     if faces:
         if active:
             contact.axial = Axial(contact, supports, T0, reference)
@@ -442,6 +458,10 @@ def solve(
                     raise ValueError("unexpected shear outside area")
             else:
                 contact.q = contact.trial(u, np.zeros_like(u), contact.q)[1]
+        elif restart is None and "shear_tangent_Pa" in state:
+            tau = _array(state["shear_tangent_Pa"], (len(contact.area),2), "shear_tangent_Pa")
+            trial = np.einsum("ijk,ij->ik", shear_basis(contact.normal),tau)
+            _,contact.q,_,initial_return,_,_ = contact.trial(u,u,trial)
         else:
             contact.q = (_array(state["shear_Pa"], contact.q0.shape, "shear_Pa")
                      if restart is not None else contact.trial(u, np.zeros_like(u), contact.q0)[1])
@@ -500,6 +520,9 @@ def solve(
         demand = M @ v + dt*(force + R - K @ u)/2
         if faces:
             result["entry_stops"] = contact.report(u, contact.q)
+            if initial_return is not None:
+                result["entry_stops"]["initial_return"] = initial_return.tolist()
+                initial_return = None
             if area_search:
                 geometry = dict(result["entry_stops"]["geometry"])
                 geometry.pop("entered_m2")
