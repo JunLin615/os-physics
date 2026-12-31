@@ -5436,3 +5436,41 @@ local peaks, moments or force after re-equilibration.
 压力分别为 20、30、30 Pa，法向合力仍为 25 N。新步仅继承锚点和累计功，
 按间隙重求法向力。检查最远搬移距离、相对装配原点的力矩与重平衡后合力。
 分配依赖顺序，不保证局部峰值、力矩或重平衡后合力不变。
+
+### Face projection with moment balance / 面交投影与力矩守恒
+
+```sh
+os-physics --run-example analysis/remesh_contact --fields fields/rebuilt/result/contact_transfer/pairs
+```
+
+Use `transfer="projection"` with the same continuation restrictions as
+transport. The installed synthetic case bisects edge 2–4 of the hot pad
+and its incident tetrahedron, joint and foot triangles. Four bodies,
+three frictional pairs and a separate tie core continue from the last
+cooled state through a second heating and unloading cycle. The new
+clock starts at zero. Inspect transfer by body and compare the mapped
+pair loads with history[0].resultants **after** re-equilibration.
+
+For each planar pair reconstruct a separate affine field on every
+three-point integration triangle, intersect old and new triangles, then
+integrate products with the new basis by a degree-two rule. The local
+L² projection preserves constant and linear test integrals, hence force
+and moment about the frame origin. Inspect source_skipped_m2 and
+target_nearest_m2 for roundoff slivers (at most 64 machine epsilons of
+pair area each). Source slivers are omitted and target slivers use nearest
+samples. Coverage and integrated moments are checked. Projected tractions
+are signed diagnostics. Near an opening they can show tension_Pa and
+shear_excess_Pa above the compressive Coulomb bound. Only the projected
+anchors and accumulated slip work carry contact history into equilibrium,
+which enforces contact again and may change both force and moment.
+
+用 projection 沿用 transport 的续算限制。合成四体台架将热垫 2–4 边及其
+相邻四面体、接缝与底面三角形二分。三对摩擦接触、独立芯温从冷却末态续算，
+新钟归零。按体检查热账，另比较投影与重平衡后首步的合力及力矩。
+
+按每组三积分点重建独立仿射场，在新旧面交片上用二次精确规则积分，
+局部 L² 投影保留零阶与一阶矩。每片面积不超过该对总面积乘以 64 倍机器
+精度时，忽略原片、新片按最近样点填充，另报面积并核对覆盖与积分矩。
+开离附近可能出现拉应力或超库仑限的切应力，查看 tension_Pa 和
+shear_excess_Pa。投影牵引仅用于诊断。重平衡继承摩擦锚点和累计滑功，
+重新施加接触律，合力和力矩可变。

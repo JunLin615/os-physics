@@ -155,7 +155,7 @@ def transfer(cases, meshes, mode, result, solve_fields, tolerance):
                 bearings[body].append((face, cap/2))
     values = thermal["initial_K"]
     source = None
-    if mode in ("continue", "transport"):
+    if mode in ("continue", "transport", "projection"):
         if old["pairs"] != new["pairs"]:
             raise ValueError("retain ordered pair laws for contact continuation")
         source = import_contact.solve(**old)
@@ -169,9 +169,11 @@ def transfer(cases, meshes, mode, result, solve_fields, tolerance):
                                     patch_index=data["patch_index"], normal=data["normal"],
                                     anchor_m=last["anchor_m"],
                                     cumulative_J=[p["cumulative_slip_work_J"] for p in last["resultants"]])
-        if mode == "transport":
+        if mode in ("transport", "projection"):
             new["contact_state"].update(weight_m2=data["weight_m2"], pressure_Pa=last["pressure_Pa"],
                                         shear_Pa=last["shear_Pa"])
+        if mode == "projection":
+            new["contact_state"]["projection_mu"] = [pair["mu"] for pair in old["pairs"]]
         for state in last.get("tie_cores", []):
             new["ties"][state["tie"]]["core_initial_K"] = state["core_K"]
         result["previous_end_s"] = last["time_s"]
@@ -237,27 +239,33 @@ def _transport(state, labels, points, anchors, directions, positions, index, nor
         target = area[new]
         if not np.isclose(source.sum(), target.sum(), atol=0, rtol=1e-10):
             raise ValueError("traction transport requires equal pair area")
-        remaining = source*(target.sum()/source.sum())
-        maximum = 0.
-        for j in new:
-            need = area[j]
-            distance = np.linalg.norm(points[old]-positions[j], axis=1)
-            for k in np.argsort(distance, kind="stable"):
-                if remaining[k] <= 0:
-                    continue
-                take = min(remaining[k], need)
-                mapped[j] += take*fields[old[k]]
-                maximum = max(maximum, distance[k])
-                remaining[k] -= take
-                need -= take
-                if need <= 0:
-                    break
-            if need > 1e-9*area[j]:
-                raise ValueError("unfilled contact quadrature area")
-            mapped[j] /= area[j]-need
+        if "projection_mu" in state:
+            from ._face_projection import project
+            mapped[new], report = project(points[old], source, positions[new], target,
+                                          normal, fields[old], state["projection_mu"][i])
+        else:
+            remaining = source*(target.sum()/source.sum())
+            maximum = 0.
+            for j in new:
+                need = area[j]
+                distance = np.linalg.norm(points[old]-positions[j], axis=1)
+                for k in np.argsort(distance, kind="stable"):
+                    if remaining[k] <= 0:
+                        continue
+                    take = min(remaining[k], need)
+                    mapped[j] += take*fields[old[k]]
+                    maximum = max(maximum, distance[k])
+                    remaining[k] -= take
+                    need -= take
+                    if need <= 0:
+                        break
+                if need > 1e-9*area[j]:
+                    raise ValueError("unfilled contact quadrature area")
+                mapped[j] /= area[j]-need
+            report = dict(max_distance_m=float(maximum))
         before = source[:, None]*(pressure[old, None]*directions[old]+shear[old])
         after = target[:, None]*(mapped[new, 3:4]*normals[new]+mapped[new, 4:])
-        pairs.append(dict(max_distance_m=float(maximum), before_N=before.sum(axis=0).tolist(),
+        pairs.append(dict(**report, before_N=before.sum(axis=0).tolist(),
                           after_N=after.sum(axis=0).tolist(),
                           before_Nm=np.cross(points[old], before).sum(axis=0).tolist(),
                           after_Nm=np.cross(positions[new], after).sum(axis=0).tolist()))
