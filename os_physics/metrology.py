@@ -27,6 +27,44 @@ def _seconds(stream):
     return times
 
 
+def _clock_checks(stream):
+    """Signed time errors at independent reference pulses, never used for sync."""
+    pulses = stream.get("check_sync",[])
+    if not pulses:
+        return []
+    ticks,expected = zip(*pulses)
+    if set(ticks).intersection(t for t,_ in stream["sync"]):
+        raise ValueError("check pulses must be separate from synchronization ticks")
+    measured = _seconds(dict(sync=stream["sync"],ticks=ticks))
+    if not all(map(isfinite,expected)):
+        raise ValueError("give finite check pulse seconds")
+    return [dict(tick=t,error_s=x-y) for t,x,y in zip(ticks,measured,expected)]
+
+
+def calibrate(reference_K, check_K):
+    """Fit kelvin on counts with equal weights and score separate standards."""
+    references = np.asarray(reference_K,float)
+    checks = np.asarray(check_K,float)
+    for data,minimum in ((references,2),(checks,1)):
+        if (data.ndim != 2 or data.shape[1] != 2 or len(data)<minimum
+                or not np.isfinite(data).all() or np.any(data[:,1] <= 0)):
+            raise ValueError("give calibration and check pairs [count, positive kelvin]")
+    x,y = references.T
+    centered = x-x.mean()
+    scale = centered @ centered
+    if not scale:
+        raise ValueError("give distinct calibration counts")
+    gain = float(centered @ (y-y.mean()) / scale)
+    offset = float(y.mean()-gain*x.mean())
+    if not gain or not isfinite(gain) or not isfinite(offset):
+        raise ValueError("unresolved temperature calibration")
+    def score(data):
+        errors = data[:,0]*gain+offset-data[:,1]
+        return dict(errors_K=errors.tolist(),rmse_K=float(np.sqrt(np.mean(errors**2))))
+    return dict(K_per_unit=gain, offset_K=offset, fit=score(references), check=score(checks),
+                range_counts=[float(min(x)),float(max(x))])
+
+
 def _xyz(value, shape):
     data = np.asarray(value, float)
     if data.shape != shape or not np.isfinite(data).all():
@@ -73,8 +111,20 @@ def register(run, direction):
                   _register(s, fixed, check, zero, direction, scale))
         rows.append(dict(tick=t, time_s=t, **result))
     sensors = {}
+    checks = {}
+    fits = {}
     for key, raw in run["temperatures"].items():
-        gain, offset = raw["K_per_unit"], raw["offset_K"]
+        checks[key] = _clock_checks(raw)
+        if "reference_K" in raw or "check_K" in raw:
+            if {"K_per_unit","offset_K"} & raw.keys() or not {"reference_K","check_K"} <= raw.keys():
+                raise ValueError("provide calibration and checks instead of coefficients")
+            fit = fits[key] = calibrate(raw["reference_K"],raw["check_K"])
+            lo,hi = fit["range_counts"]
+            fit["outside_ticks"] = [t for t,x in zip(raw["ticks"],raw["values"])
+                                    if x is not None and not lo <= x <= hi]
+            gain, offset = fit["K_per_unit"],fit["offset_K"]
+        else:
+            gain, offset = raw["K_per_unit"], raw["offset_K"]
         if not isfinite(gain) or not gain or not isfinite(offset):
             raise ValueError("invalid thermometer calibration")
         values = [None if v is None else gain*v+offset for v in raw["values"]]
@@ -83,7 +133,8 @@ def register(run, direction):
         sensors[key] = dict(times_s=_seconds(raw), values_K=values, datum_K=raw["datum_K"])
     return dict(specimen=run["specimen"], source=run["source"], calibration=calibration,
                 temperatures=sensors, motion_m=[[r["time_s"],r["observed_m"]] for r in rows],
-                registration=rows)
+                registration=rows, thermometer_fits=fits,
+                clock_checks=dict(tracker=_clock_checks(tracker),temperatures=checks))
 
 
 def raw_motion(runs, *, direction, **study):

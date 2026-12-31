@@ -1795,3 +1795,20 @@ does not move surfaces, change pressure or consume additional heat.
 松弛热。test_full_reentry 中 1200 mm² 重入，重置、半衰与保留分别得
 0、−12、−24 N。再次滑动仅新增功回热。两侧按各自能量磨损系数累计节点
 磨损体积，系数需独立标定，当前不回改几何和压力。
+
+### Check clocks and fit sensor gains / 核对时钟与温度标定
+
+In analysis/raw_motion, replace one thermometer's K_per_unit and offset_K
+with `"reference_K":[[0,300],[1,300.5],[2,301]],"check_K":[[3,301.7]]`.
+Fit an affine law by ordinary least squares on the first set only.
+Inspect converted/a/thermometer_fits/wall for predicted minus reference
+errors and outside_ticks. Extrapolated observations stay in the study.
+On a thermometer or tracker provide check_sync pairs [tick, seconds]
+at separate ticks inside the sync span. Read clock_checks for interpolated
+minus reference seconds. Checks do not adjust clocks or remove samples.
+Use independent standards and record their origin in calibration.
+
+合成例用前三点等权拟合，留出检查点偏差 −0.2 K，计数时刻 120 超出拟合
+范围，仍参与回归。温度计可加 check_sync=[[105,0.51]]，跟踪仪可加
+check_sync=[[11,0.49]]，两路插值减基准分别为 −10、+10 ms。检查脉冲
+不得复用同步时刻，不自动纠偏。须另行核实标定记录来源与独立性。
