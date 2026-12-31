@@ -1618,3 +1618,37 @@ Retained mass still describes base participation only.
 在 `direct/support_reactions` 和各稠密模态结果内按扫频顺序读取节点力、
 合力和力矩的实部与虚部。稀疏求解的 `observe` 独立选择运动输出。
 保留质量仍仅描述基座参与。
+
+### Stress through a harmonic cycle / 谐响应周期内的应力
+
+```python
+from os_physics import examples
+from os_physics.project import run
+case = examples.load("analysis/base_sweep")
+case.update(drive_Hz=[2.,10.,20.], base_m_s2=[0,0,0], stress_cells=[0],
+            nodal_loads=dict(nodes=[3], forces_N=[[1,0,0]], forces_imag_N=[[0,-1,0]]))
+print(run(case, "base_sweep")["direct"]["cell_stress"]["cycle_peak_Pa"])
+```
+
+Select `stress_cells` as for histories in either sweep. Each `direct` or
+truncated solution returns `cell_stress` with `stress_real_Pa` and
+`stress_imag_Pa` by frequency, cell and component. `cycle_peak_Pa`
+gives the maximum elastic von Mises stress over one steady cycle at
+each separate frequency, or the static value at DC. Weight normal
+differences by 1/√2 and shears by √3. The largest singular value of
+the two columns (weighted real, negative weighted imaginary) maximizes
+the norm over all cosine and sine pairs, preserving relative phases.
+This rotating 1 N synthetic drive gives 10.82, 226.54 and 3.52 Pa.
+`sampled_peak_Pa` and `sampled_peak_Hz` select the largest **sampled**
+response per cell, first in input order on ties. Refine the frequency
+grid around resonances. The calculation excludes static offsets and
+simultaneous excitation at multiple frequencies.
+
+两个扫频入口均可按时程方法指定 `stress_cells`。直接解和各截断解均在
+`cell_stress` 内按频率、单元、分量输出应力相量实虚部。
+`cycle_peak_Pa` 为各独立单频稳态周期内的最大弹性等效应力，零频则给静态值。
+正应力差乘 1/√2，剪应力乘 √3，以加权实部和负虚部作两列，最大奇异值即
+所有余弦和正弦组合中的最大范数，保留各分量相位关系。合成 1 N 旋转激励得到
+10.82、226.54 和 3.52 Pa。`sampled_peak_Pa` 和 `sampled_peak_Hz` 仅在
+输入频点中逐单元选最大值，平手取输入顺序首项。共振附近需要加密扫频。
+不含静态偏置或多个频率同时激励。
