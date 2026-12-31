@@ -2320,15 +2320,15 @@ still describes the original experiment before observations.
 os-physics --run-example workflow/sensor_censor --fields steps/choose/fields/selection/conditioning,steps/choose/fields/comparison/effects
 ```
 
-Use one event such as `"leak":{"above":1.5e-8}` or
+Use one or more events such as `"leak":{"above":1.5e-8}` or
 `"current":{"below":0.001}` in selection.observed, in channel units.
 Provide numeric predictions in every draw, even for a lost spot. Use
 missed energy or integrated charge when the angle is unavailable.
 The event describes a noisy scalar threshold report. Include it only
-when the detection mechanism supports that model. Other channels may
-be exact reports or absent. The squared Mahalanobis distance uses only
+when the detection mechanism supports that model. Each channel can instead
+report a numeric value or be absent. The squared Mahalanobis distance uses only
 numeric reports. Given those reports and shared calibration, censored.log_probability
-is the log Gaussian tail per draw, included once in the posterior.
+is the log joint Gaussian probability per draw, included once in the posterior.
 Prior channel rankings still assume uncensored analog acquisition.
 
 A synthetic 1 mW core and 10 nW satellite illuminate passive planes.
@@ -2341,11 +2341,30 @@ risk falls from 75% to 1.84% after this report. Moving the satellite
 time is unresolved between snapshots. These are synthetic conditional
 risks, sensitive to edge position and time sampling.
 
-在 selection.observed 可给一个 above 或 below 事件，单位同通道。
+在 selection.observed 可给多个通道各一个 above 或 below 事件，单位同通道。
 所有工况都要提供数值预测，失光时可选漏光能量或电荷，勿把缺失角填零。
-马氏距离仅计数值报告。给定这些报告并考虑共用标定后，各工况阈值事件
+马氏距离仅计数值报告。给定这些报告并考虑共用标定后，各工况阈值联合事件
 对数概率见 censored.log_probability。先验排名仍假设能读出连续值。
 合成双光点在 1 至 3 秒曝光，按采样间线性插值积功率和电流矩。独立漏光计
 噪声标准差 2 nJ，报告超过 15 nJ。首轴曝光角超过 4 微弧度的概率从
 75% 降至 1.84%，将弱光点向内移 200 nm 后四案均未超限。未解析步内
 越边时刻，结果受边缘定位和采样影响，无实测依据。
+
+
+For example, add `"hot":{"below":300.755},"cold":{"above":300.1}`
+to the observed leak event. Each threshold uses its own channel units.
+Multiple events appear under `censored.events`. Conditional independence
+gives a sum of log tails. Otherwise we integrate successive truncated
+Gaussian innovations, with the rarest marginal first. Two events use
+64 and 128 Gauss–Legendre nodes, three or more use 4096 and 16384
+scrambled Sobol points (seed 76). Inspect `censored.log_change`, the absolute
+difference of the two log estimates per draw. It is a sensitivity diagnostic,
+not a bound. Rare events and near singular correlations may need a separate
+convergence study.
+
+例如在漏光事件旁加入 `"hot":{"below":300.755},"cold":{"above":300.1}`。
+多事件见 censored.events。条件独立时直接相加对数尾概率。相关时从边际
+概率最小的事件开始，逐项积分截断高斯变量。双事件用 64 和 128 点
+Gauss–Legendre，更多事件用固定扰动种子 76 的 4096 和 16384 点 Sobol。
+censored.log_change 是两档对数概率的绝对差，只反映采样敏感性。罕见事件和
+接近奇异的相关性需单独核对收敛。
