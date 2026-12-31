@@ -43,3 +43,40 @@ still fail coverage (#2763). See tests/test_partition_columns.py.
   even with identical geometry. 同名整区替换时，旧料全扣、新料全补，测点
   换代并切断表面继承。局部换料须先划为独立材料区。不能在同一步使用
   retreat。不同材料仍按各自区域处理。
+
+## Independent load clocks / 异步力与热源
+
+```python
+changes = [{"time_s": .125, "cell_power_W": [2,0,0]},
+           {"time_s": .25, "loads_N": forces},
+           {"time_s": .5, "cell_power_W": [0,3,0]},
+           {"time_s": .875, "loads_N": zeros, "cell_power_W": [0,0,0]}]
+f["load_changes"] = changes
+f["expected"] = partition_contact.registration(
+    rebuilt, fixed=advance["fixed"], skins=f["skins"],
+    loads_N=advance.get("loads_N"), cell_power_W=advance.get("cell_power_W"),
+    identities=f.get("identities"), history_axes=f.get("history_axes"),
+    load_changes=changes)
+```
+
+Times are strictly increasing seconds inside one advance, relative to
+its start. Each change replaces the complete array of the specified
+channel for the **following** interval. Other channels hold. Initial
+values are the advance inputs (default zero). Forces use material axes.
+Registration checks the union of active cells and nodes. Combine
+simultaneous changes in one row. Times must match exactly to share a knot.
+The original substeps still specify the uniform motion samples. Interior
+changes interpolate translations linearly and rotations along the shortest
+arc. Specify start poses or continue a carried state for first-step motion.
+Subdivide half turns before interpolation. Changes do not remap contacts.
+Use contact_steps.elapsed_s and dt_s for the actual clock. The interval
+reports the actual substep count, integrated input_J and dynamic work
+including support_J if supports are defined. New steps also change time
+discretization error. Refine the motion history independently.
+
+一秒示例见 tests/test_partition_clock.py。按段内相对时刻升序给出整组
+新力或功率，同时变化合写一行，未给通道保持。初始值取 advance。
+力用材料坐标，原等步运动序列插入事件，平移线性插值，旋转走短弧。
+需显式给初态或沿用前段，半圈转动先拆分。注册核对全段作用位置并集。
+切换时延续接触和黏弹记忆，按实际步长计算热源、滑热、耗散与支承功。
+仍需独立加密运动时间网格。
