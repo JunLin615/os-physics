@@ -65,12 +65,15 @@ def _assemble(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(
         k = thermal["conductivity_W_mK"]
         static = {"conductivity_W_mK", "reference_K"}
         transient = {"times_s", "initial_K", "capacity_J_m3K"}
-        fields = set(thermal) - {"conductivity_law", "capacity_law"}
+        fields = set(thermal) - {"conductivity_law", "capacity_law", "coolant_streams"}
         if set(k) != set(materials) or fields not in (static, static | transient):
             raise ValueError("give thermal reference_K and conductivity_W_mK per material")
         case["thermal"] = dict(conductivity_W_mK=[k[name] for name in materials],
                                fixed_K=temperatures, reference_K=thermal["reference_K"],
                                nodal_power_W=[0.]*len(nodes))
+        if "coolant_streams" in thermal:
+            from ._wall_coolant import resolve
+            case["thermal"]["coolant_streams"] = resolve(thermal["coolant_streams"], surfaces)
         for law, slope in (("conductivity_law", "slope_W_mK2"), ("capacity_law", "slope_J_m3K2")):
             if law in thermal:
                 specs = thermal[law]

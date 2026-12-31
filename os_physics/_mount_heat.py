@@ -37,6 +37,8 @@ class PulseHeat:
         self.area, self.params, self.baths, self.G = area, params, baths, G
         self.initial = np.asarray(row["temperature_K"])
         self.previous = self.initial
+        self.fluid = row.get("coolant_streams")
+        self.interval = stage
         self.core_initial = {s["tie"]: s["core_K"] for s in row.get("tie_cores", [])}
         self.tie_mass = links.mass
         links.commit(row.get("tie_cores", []))
@@ -188,7 +190,8 @@ class PulseHeat:
             increments.append(watts)
         all_k = np.r_[conductance, [k for _, k in self.straps]]
         target, fields = self.balance(self.G, self.baths, all_k,
-                                      source, self.previous, dt, displacement=self.preload+displacement.ravel())
+                                      source, self.previous, dt, interval=self.interval, fluid=self.fluid,
+                                      displacement=self.preload+displacement.ravel())
         fields.update(**details, heater_increment_W=increments, friction_J=float(work.sum()), friction_nodal_J=deposit.tolist(),
                       slip_m=slip.tolist(), conductance_W_K=conductance.tolist())
         if self.straps:

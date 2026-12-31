@@ -5,7 +5,7 @@ import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix, diags, eye, kron
 from scipy.sparse.linalg import splu
 
-from . import _capacity, _conductivity, _radiation, _sparse, assembly, solid
+from . import _capacity, _conductivity, _radiation, _sparse, _wall_coolant, assembly, solid
 
 
 def _array(values, shape, name):
@@ -295,51 +295,6 @@ def _front_exchange(patches, index, area, signed, params):
     return _sparse.matrix(ids, np.asarray(blocks), len(index)), np.asarray(blocks)
 
 
-def _coolant(x, cells, streams, H, supply):
-    """Eliminate ordered, fully mixed, zero-storage coolant cells."""
-    exterior = assembly._patch_reader(x, cells)
-    records = []
-    for stream in streams:
-        if set(stream) != {"capacity_rate_W_K", "inlet_K", "segments"} or not stream["segments"]:
-            raise ValueError("give coolant capacity_rate_W_K, inlet_K and ordered segments")
-        rate, inlet = stream["capacity_rate_W_K"], stream["inlet_K"]
-        if any(type(v) not in (float, int) or not 0 < v < np.inf for v in (rate, inlet)):
-            raise ValueError("positive finite coolant capacity rate and inlet temperature required")
-        segments = []
-        # Each outlet equals offset + trace @ T. Carry this affine map downstream.
-        offset = inlet
-        trace = csr_matrix((1, len(x)))
-        for segment in stream["segments"]:
-            h = segment.get("h_W_m2K")
-            if (set(segment) != {"faces", "h_W_m2K"} or type(h) not in (int, float)
-                    or not 0 < h < np.inf):
-                raise ValueError("give coolant faces and positive finite h_W_m2K")
-            R, w, _, area = assembly._bath(x, exterior, 1, segment["faces"], h, inlet)
-            denom = rate+w.sum()
-            offset *= rate/denom
-            trace = (rate*trace + csr_matrix(w))/denom
-            H = H + R - csr_matrix(w).T @ trace
-            supply = supply + w*offset
-            segments.append((w, area))
-        records.append((rate, inlet, segments))
-    return H, supply, records
-
-
-def _stream_balance(temp, rate, inlet, segments):
-    rows = []
-    upstream = inlet
-    for w, area in segments:
-        ua = w.sum()
-        wall = float(w @ temp/ua)
-        rise = ua/(rate+ua)*(wall-upstream)
-        outlet = float(upstream+rise)
-        rows.append(dict(area_m2=area, wall_K=wall, inlet_K=upstream, outlet_K=outlet,
-                         heat_out_W=float(rate*rise)))
-        upstream = outlet
-    return dict(inlet_K=inlet, outlet_K=upstream, segments=rows,
-                heat_out_W=sum(row["heat_out_W"] for row in rows))
-
-
 def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_K,
              times_s=None, initial_K=None, capacity_J_m3K=None, *, links=None, baths=(), bonds=(),
              conductivity_law=None, capacity_law=None, cavities=(), coolant_streams=()):
@@ -407,7 +362,7 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             H = H+R
     supply_W = sum((R @ np.full(len(x), t) for R, t in reservoirs), 0.)
     if coolant_streams:
-        H, supply_W, streams = _coolant(x, cells, coolant_streams, H, supply_W)
+        streams = _wall_coolant.prepare(x, cells, coolant_streams, None if times_s is None else len(times_s)-1)
     baseline = _array(nodal_power_W, T.shape, "nodal_power_W")
 
     initial = np.full(len(x), reference_K, float)
@@ -423,7 +378,11 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             cap = capacity.at(initial)
 
     def balance(G, baths, conductance, extra, previous, dt, earlier=None, exchange=None,
-                *, displacement=None, interval=0):
+                *, displacement=None, interval=0, fluid=None):
+        base, load = H, supply_W
+        if coolant_streams:
+            base, load, channels = _wall_coolant.eliminate(
+                streams, interval if dt is not None else 0, dt, fluid, H, supply_W)
         closed = fixed_walls.copy()
         geometry = {}
         if moving:
@@ -438,7 +397,7 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             wall.at(interval)
         q = baseline + extra
         prior_flow = 0. if earlier is None else earlier*(G @ previous-baths)
-        A = H + G.T @ (diags(conductance) if exchange is None else exchange) @ G
+        A = base + G.T @ (diags(conductance) if exchange is None else exchange) @ G
         has_core = links is not None and links.cores
         core_supply = 0.
         if has_core and dt is not None:
@@ -452,12 +411,12 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         if dt is None and law:
             law.initialize(temp, free)
         if free.any() and (law or capacity or closed):
-            applied = q + supply_W + core_supply + G.T @ (supply-prior_flow)
+            applied = q + load + core_supply + G.T @ (supply-prior_flow)
             iterations = _radiation.advance([], A, temp, free, applied, 0, storage,
                                              law=law, capacity=capacity, dt=dt, cavities=closed)
         elif free.any():
             direct = _sparse.factor(A[free][:, free] + diags(storage[free]), "check thermal paths to baths or fixed_K")
-            temp[free] += direct((q + supply_W + core_supply + G.T @ (supply-prior_flow) - A @ temp)[free])
+            temp[free] += direct((q + load + core_supply + G.T @ (supply-prior_flow) - A @ temp)[free])
         if not np.isfinite(temp).all() or np.any(temp <= 0):
             raise ValueError("check mesh, heat sources and temperature range")
         jump = G @ temp - baths
@@ -466,7 +425,7 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             capacity.check(temp)
             storage = capacity.at((temp+previous)/2)/dt
         rate = storage*(temp-previous)
-        sink = q + supply_W - H @ temp - G.T @ flow - rate
+        sink = q + load - base @ temp - G.T @ flow - rate
         core_rate = 0.
         if has_core:
             states = links.core_state(temp, dt)
@@ -489,7 +448,8 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
             losses = [float((R @ (temp-t)).sum()) for R, t in reservoirs]
             rejection += sum(losses)
         if coolant_streams:
-            reports = [_stream_balance(temp, *stream) for stream in streams]
+            reports = [_wall_coolant.balance(temp, *stream) for stream in channels]
+            core_rate += sum(report["storage_W"] for report in reports)
             rejection += sum(report["heat_out_W"] for report in reports)
         net = rejection + rate.sum() + core_rate - q.sum()
         energy = {} if dt is None else dict(input_J=float(dt*q.sum()), rejected_J=float(dt*rejection),
@@ -936,6 +896,9 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             contact_state, structure["frame"], positions, index, normals, area)
     if checkpoint is not None:
         from .contact_history import _checkpoint
+        if thermal and any("capacity_J_K" in seg for stream in thermal.get("coolant_streams", [])
+                           for seg in stream["segments"]):
+            raise ValueError("use field_store for a coolant storage restart")
         if (len(patches) != 1 or patches[0].get("interior_level") is None
                 or slip_rule != "endpoint" or rail is not None or pair_limit_m is not None
                 or (thermal is not None and not timing)):
@@ -975,6 +938,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                                 for r in restart["resultants"]])
             if clip_normal:
                 first_corner = np.asarray(restart["pair_corner_first_exceeded"])
+    fluid = restart.get("coolant_streams") if restart else None
     for step_id in range(start, len(steps) if stop is None else stop):
         step = steps[step_id]
         if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W", "prescribed_m", "shortening_m", "windows"}:
@@ -1152,19 +1116,19 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 exchange, blocks = _front_exchange(patches, index, area, -params[0]*law[5], params)
                 conductance = np.asarray(exchange.sum(axis=1)).ravel()
                 target, heat = balance(G, baths, conductance, source, previous, dt, exchange=exchange,
-                                       displacement=u, interval=step_id)
+                                       displacement=u, interval=step_id, fluid=fluid)
                 heat.update(exchange_blocks_W_K=blocks.tolist(),
                             exchange_nodal_W=(G.T @ heat["heat_out_W"]).tolist())
             elif affine_heat:
                 earlier, later = _rail_weights(area, params, law[0], ramp)
                 target, heat = balance(G, baths, later, source, previous, dt, earlier,
-                                       displacement=u, interval=step_id)
+                                       displacement=u, interval=step_id, fluid=fluid)
                 heat.update(endpoint_conductance_W_K=conductance.tolist(),
                             earlier_W_K=earlier.tolist(), later_W_K=later.tolist())
                 conductance = earlier+later
             else:
                 target, heat = balance(G, baths, conductance, source, previous, dt,
-                                       displacement=u, interval=step_id)
+                                       displacement=u, interval=step_id, fluid=fluid)
             if friction_heat_to_faces is not None:
                 heat.update(friction_nodal_W=friction.tolist(), friction_external_W=float(external @ work/dt))
             if "windows" in step:
@@ -1174,6 +1138,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             if mismatch <= tolerance_K:
                 if timing:
                     temperature = target
+                    fluid = heat.get("coolant_streams")
                     heat["time_s"] = float(times[step_id+1])
                 heat.update(conductance_W_K=conductance.tolist(), mismatch_K=trace)
                 break

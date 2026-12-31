@@ -195,6 +195,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 sample["dashpot_loss_J"] = np.zeros_like(devices.c).tolist()
             if coupling is not None:
                 coupling.previous = np.asarray(sample["temperature_K"])
+                coupling.fluid = sample["heat"].get("coolant_streams")
                 links.commit(sample.pop("heat").get("tie_cores", []))
                 sample["_thermal_correction"] = np.asarray(sample["_thermal_correction"])
             samples.append(sample)
@@ -369,6 +370,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
             anchors = updated
             if coupling is not None:
                 coupling.previous = target
+                coupling.fluid = ledger.get("coolant_streams")
                 links.commit(ledger.get("tie_cores", []))
         samples.append(sample)
         previous, taut = state, tension > 0
