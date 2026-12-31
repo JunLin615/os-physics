@@ -285,7 +285,7 @@ DOP853 advances each interval with relative tolerance 1e-8 and absolute
 tolerance 1e-13 in SI. Choose max_step_s small enough to resolve contact
 and rail transitions. Events report signed gap crossings with nonzero overlap
 and normal speed. Multiple crossings within a step can be missed. Check
-step sensitivity. No rigid impulse law, sidewall impact, servo or distributed sticking.
+step sensitivity. No rigid impulse law, automatic end stops, servo or distributed sticking.
 The synthetic XY input gives first separation at 0.528 ms, renewed contact
 at 2.590 ms at 2.904 mm/s closing speed, and total loss 4.367 µJ by 6 ms.
 
@@ -305,7 +305,7 @@ imbalance_J 为段内机械能变化加阻尼损耗减两项功，不计名义�
 
 DOP853 各段相对容差 1e-8，SI 绝对容差 1e-13。用 max_step_s 解析碰撞
 和搭接变化，核对步长敏感性。事件记录搭接非零且有法向速度的间隙过零，
-单步多次穿越可能遗漏。未计刚性冲量、侧壁碰撞、伺服或分布式静摩擦。
+单步多次穿越可能遗漏。未计刚性冲量、自动行程限位、伺服或分布式静摩擦。
 合成 XY 算例 0.528 ms 首次开离，2.590 ms 以 2.904 mm/s 闭合，
 6 ms 累计耗散 4.367 µJ。
 
@@ -316,7 +316,7 @@ guide work rates from inside each segment. For either pad carrier, nonzero
 speed crossings of the outer limits report edge_exit or edge_entry.
 An incoming unilateral pad with negative signed_gap_m gives edge_impact.
 The z spring and compression dashpot build reaction from zero with growing
-overlap. inward_speed_m_s is positive into the rail. A finite sidewall,
+overlap. inward_speed_m_s is positive into the rail. Automatic sidewalls,
 rigid impulse and perturbation feedback to nominal travel are excluded.
 The synthetic excursion in test_edge_excursion moves 100 u(1−u) µm over
 one millisecond (u from 0 to 1). Both carriers lose support at 0.25 ms and
@@ -325,7 +325,7 @@ reengage under compression at 0.75 ms despite identical endpoint travel.
 行程按三次插值的搭接转折点分段，各段在端点取段内一侧的导向功率。
 无论垫随哪一级运动，以非零速度越界记 edge_exit，进入记 edge_entry。
 若进入时单向垫 signed_gap_m 为负则记 edge_impact，法向弹簧和压缩阻尼
-随搭接面积从零开始加载。inward_speed_m_s 向内为正。未建侧壁和刚性冲量，
+随搭接面积从零开始加载。inward_speed_m_s 向内为正。无自动侧壁和刚性冲量，
 扰动不改变名义搭接。合成 test_edge_excursion 在 1 ms 内按
 100 u(1−u) µm 运动，u 从 0 到 1。行程端点相同，仍能分辨两种垫在
 0.25 ms 失支、0.75 ms 受压再接触。
@@ -393,3 +393,31 @@ reaches 2.5 N at 0.5 ms.
 loss_J 已计入总耗散，guide_work_J 含按名义行程克服反力的功。合成
 test_brake_release 中 10 MN/m 弹簧组在锁止时随 t² m 行程加载（t 用秒），
 0.5 ms 达到 2.5 N。
+
+### End stops and heating / 限位与回热
+
+~~~python
+job = examples.load("stage_motion")
+job["motion"]["walls"] = dict(left=dict(stage="X", point_m=[0, 0, .015],
+    sign=-1, gap_m=6e-6, stiffness_N_m=1e7, damping_Ns_m=2000))
+job["motion"]["thermal"] = dict(capacity_J_K=.01, initial_K=300.)
+out = solve(job)["motion"]
+print(out["events"], out["samples"][-1]["temperature_K"])
+~~~
+
+Each named stop acts between a stage and parent along its axis at home
+point_m. Set sign ±1 toward the stop. Travel plus projected relative
+deflection in that direction closes gap_m independently of rail overlap.
+A linear spring acts under compression, with damping only on approach while
+compressed. Static initialization includes stops. force_N is signed along
+the stage axis on the child. Check wall_impact and wall_exit against step
+size. Optional thermal folds all accumulated pad, brake and stop losses into
+one insulated constant heat capacity. It assumes uniform temperature and
+no change to forces. Restart retains cumulative heat.
+
+按名称为任一级设置与父级间的轴向限位，作用点为零位 point_m，sign
+取 ±1 指向限位。行程加该方向相对挠度消耗 gap_m，独立于导轨搭接。
+压缩时弹簧加载，只在受压接近时产生阻尼。初始就位计入限位。force_N
+沿子级轴正向计正。核对 wall_impact 和 wall_exit 的步长敏感性。
+可选 thermal 按整机绝热均温、定热容计算全部垫、制动和限位累计耗散
+引起的温升，续算保留热量，温度不改变受力。

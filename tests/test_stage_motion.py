@@ -202,3 +202,27 @@ class StageMotion(unittest.TestCase):
         job["motion"]["brake"]["static_N"] *= 2
         with self.assertRaisesRegex(ValueError, "restart mismatch"):
             solve(job)
+
+    def test_wall_heat(self):
+        job = self.brake_job()
+        m = job["motion"]
+        m.pop("brake")
+        wall = dict(stage="X", point_m=[0, 0, .015], sign=-1, gap_m=0.,
+                    stiffness_N_m=1e7, damping_Ns_m=2000.)
+        m.update(walls=dict(left=wall), thermal=dict(capacity_J_K=.01, initial_K=300.),
+                 initial=dict(pose_m_rad=[[0, 0, -5e-7, 0, 0, 0]],
+                              velocity_m_rad_s=[[-.1, 0, 0, 0, 0, 0]]),
+                 velocity_m_s=[[0]]*3)
+        job.update(travel_m=[[0]]*3)
+        out = solve(job)["motion"]
+        # Damped oscillator compresses until peak, then unloads without damping.
+        w = np.sqrt(2e7)
+        wd = np.sqrt(w*w-1e6)
+        peak = np.arctan(wd/1000)/wd
+        lost = .005*(1-np.exp(-2000*peak))
+        self.assertEqual([e["event"] for e in out["events"]], ["wall_exit"])
+        self.assertAlmostEqual(out["events"][0]["time_s"], peak+np.pi/(2*w), places=9)
+        row = out["samples"][-1]
+        self.assertAlmostEqual(row["walls"]["left"]["loss_J"], lost, places=9)
+        self.assertAlmostEqual(row["temperature_K"], 300+lost/.01, places=7)
+        self.assertLess(abs(out["imbalance_J"]), 1e-9)

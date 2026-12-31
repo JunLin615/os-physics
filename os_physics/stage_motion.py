@@ -84,7 +84,7 @@ def _cuts(path, rails):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial", "brake", "walls", "thermal"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -147,13 +147,42 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 return np.sign(velocity)
             return -np.sign(demand) if abs(demand) > limit else 0.
 
+    walls = {}
+    if not isinstance(motion.get("walls", {}), dict):
+        raise ValueError("provide named walls")
+    for key, wall in sorted(motion.get("walls", {}).items()):
+        _spec(wall, {"stage", "point_m", "sign", "gap_m", "stiffness_N_m", "damping_Ns_m"},
+              set(), "wall")
+        if wall["stage"] not in names or "axis" not in stages[names.index(wall["stage"])]:
+            raise ValueError("wall needs a named stage with a travel axis")
+        i = names.index(wall["stage"])
+        sign, clearance, spring, damping = (float(_numbers(wall[f], (), f)) for f in
+                                           ("sign", "gap_m", "stiffness_N_m", "damping_Ns_m"))
+        if abs(sign) != 1 or clearance < 0 or spring <= 0 or damping < 0:
+            raise ValueError("wall needs sign ±1, positive stiffness and nonnegative gap and damping")
+        point = _numbers(wall["point_m"], (3,), "point_m")
+        centres = np.array([stage["centre_m"] for stage in stages])
+        jac = sign*axes[i] @ _point(centres, i, point)
+        if i:
+            jac -= sign*axes[i] @ _point(centres, i-1, point)
+        walls[key] = i, sign, jac, clearance, spring, damping
+
+    if "thermal" in motion:
+        th = motion["thermal"]
+        _spec(th, {"capacity_J_K", "initial_K"}, set(), "thermal")
+        capacity = float(_numbers(th["capacity_J_K"], (), "capacity_J_K"))
+        initial = float(_numbers(th["initial_K"], (), "initial_K"))
+        if min(capacity, initial) <= 0:
+            raise ValueError("thermal requires positive capacity and absolute temperature")
+
     def boundary(j):
         result = dict(frame=frame, stages=deepcopy(stages), gravity_m_s2=gravity.tolist(),
                     pad_order=[list(key) for key in keys],
                     time_s=float(t[j]), travel_m=travel[j].tolist(), velocity_m_s=speed[j].tolist())
 
-        if braking:
-            result["brake"] = deepcopy(brake)
+        for option in ("brake", "walls", "thermal"):
+            if option in motion:
+                result[option] = deepcopy(motion[option])
         return result
 
     def evaluate(x, v, state, region=None, mode=None):
@@ -185,6 +214,18 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             drive -= drag @ nominal
             friction[a] = (slip, drag, heat)
         net = F - beam @ q + B.reshape(-1, size).T @ force.ravel()
+        contacts = {}
+        potential = area @ energy
+        for index, (key, (i, sign, jac, clearance, spring, damping)) in enumerate(walls.items()):
+            depth = sign*x[i] + jac @ q - clearance
+            closing = sign*v[i] + jac @ dq
+            viscous = damping*max(0., closing) if depth > 0 else 0.
+            load = spring*max(0., depth) + viscous
+            net -= load*jac
+            drive += load*sign*v[i]
+            potential += .5*spring*max(0., depth)**2
+            contacts[key] = dict(signed_gap_m=float(-depth), force_N=float(-sign*load),
+                                 loss_W=float(viscous*closing), loss_J=float(state[wall_start+index]))
         info = None
         if braking:
             # Nominal inertial acceleration cancels dV/dt in material slip.
@@ -198,13 +239,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             info = dict(force_N=float(reaction), hold_required_N=float(demand),
                         sticking=not mode, slip_m_s=float(velocity),
                         loss_W=float(-reaction*velocity if mode else 0.), loss_J=float(state[-3]))
-        return net, force, loss, drive, area @ energy, separation, relative, area, mid, friction, info
+        return net, force, loss, drive, potential, separation, relative, area, mid, friction, contacts, info
 
     # Extra coordinates accumulate per-pad heat, effective forcing work and
     # geometric work due to sweeping the guide and changing overlap.
     heat_end = 2*size + len(pads)
     heat_index = {a: heat_end+b for b, a in enumerate(sliding)}
-    state = np.zeros(heat_end+len(sliding)+2+int(braking))
+    wall_start = heat_end+len(sliding)
+    state = np.zeros(wall_start+len(walls)+2+int(braking))
     if "restart" in motion:
         saved = motion["restart"]
         _spec(saved, {"boundary", "state"}, set(), "motion restart")
@@ -221,11 +263,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         stiffness = beam + np.einsum("aji,aj,ajk->ik", B, k*area[:, None], B)
         active = {keys[a]: (B[a, 2], k[a, 2]*area[a], gap[a])
                   for a in np.flatnonzero(unilateral & (area > 0))}
+        for key, (i, sign, jac, clearance, spring, _) in walls.items():
+            active[key] = (-jac, spring, clearance-sign*travel[0, i])
+            stiffness += spring*np.outer(jac, jac)
         state[:size] = _seat(stiffness, F, active)[2]
 
     def sample(j):
         q, dq = state[:size], state[size:2*size]
-        _, force, loss, _, energy, sep, rate, area, mid, friction, info = evaluate(travel[j], speed[j], state)
+        _, force, loss, _, energy, sep, rate, area, mid, friction, contacts, info = evaluate(travel[j], speed[j], state)
         offsets = np.vstack((np.zeros(3), np.cumsum(axes*travel[j,:,None], axis=0)))
         position = locations(offsets, mid)
         reactions = {name: {} for name in names}
@@ -255,6 +300,11 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         if braking:
             row["brake"] = info
             row["loss_J"] += info["loss_J"]
+        if walls:
+            row["walls"] = contacts
+            row["loss_J"] += sum(w["loss_J"] for w in contacts.values())
+        if "thermal" in motion:
+            row["temperature_K"] = initial + row["loss_J"]/capacity
         if sight is not None:
             a, b = sight
             chord = p[b]-p[a]
@@ -270,7 +320,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
         path = CubicHermiteSpline(t[interval], travel[interval], speed[interval])
 
         def rhs(time, y):
-            net, _, loss, work, *_, friction, info = evaluate(path(time), path(time, 1), y, region, mode)
+            net, _, loss, work, *_, friction, contacts, info = evaluate(path(time), path(time, 1), y, region, mode)
             acceleration = np.zeros((n, 6))
             acceleration[:, :3] = np.cumsum(path(time, 2)[:, None]*axes, axis=0)
             inertia = M @ acceleration.ravel()
@@ -278,6 +328,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             dq = y[size:2*size]
             net -= inertia
             heat = [values[2] for values in friction.values()]
+            heat.extend(w["loss_W"] for w in contacts.values())
             if braking:
                 heat.append(info["loss_W"])
             return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))
@@ -286,6 +337,12 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             def event(time, y):
                 B = geometry(path(time), path(time, 1))[0]
                 return B[a, 2] @ y[:size] + gap[a]
+            return event
+
+        def wall_crossing(wall):
+            i, sign, jac, clearance, *_ = wall
+            def event(time, y):
+                return clearance - sign*path(time)[i] - jac @ y[:size]
             return event
 
         channels = np.flatnonzero(unilateral)
@@ -298,6 +355,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 mode = regime(info["slip_m_s"], info["hold_required_N"])
             while left < right:
                 roots = [crossing(a) for a in channels]
+                roots.extend(wall_crossing(wall) for wall in walls.values())
                 if braking:
                     def switch(time, y):
                         if mode:
@@ -315,11 +373,18 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 for a, times, states in zip(channels, result.t_events, result.y_events):
                     i, key = keys[a]
                     for time, y in zip(times, states):
-                        *_, relative, area, mid, _, _ = evaluate(path(time), path(time, 1), y, region)
+                        *_, relative, area, mid, _, _, _ = evaluate(path(time), path(time, 1), y, region)
                         rate = relative[a, 2]
                         if area[a] and rate and time > left:
                             events.append(dict(time_s=float(time), stage=names[i], pad=key,
                                                event="impact" if rate < 0 else "lift_off",
+                                               gap_rate_m_s=float(rate)))
+                for h, (key, (i, sign, jac, *_)) in enumerate(walls.items(), len(channels)):
+                    for time, y in zip(result.t_events[h], result.y_events[h]):
+                        rate = -sign*path(time, 1)[i] - jac @ y[size:2*size]
+                        if rate and time > left:
+                            events.append(dict(time_s=float(time), stage=names[i], wall=key,
+                                               event="wall_impact" if rate < 0 else "wall_exit",
                                                gap_rate_m_s=float(rate)))
                 state = result.y[:, -1]
                 if not result.status:
