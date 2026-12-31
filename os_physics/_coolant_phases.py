@@ -8,14 +8,21 @@ from ._coolant_exchange import Exchange, _positive
 
 
 class Phases:
-    def __init__(self, tanks, jacket, *, tank_class_K, pipe_class_K, relaxation_s_inv):
+    def __init__(self, tanks, jacket, *, tank_class_K, pipe_class_K, relaxation_s_inv,
+                 tank_displacement=False):
         self.t = tanks
         self.capacity = jacket["capacity_J_K"]
         self.cp = tanks.R*tanks.gamma/(tanks.gamma-1)
         self.exponent = (tanks.gamma-1)/tanks.gamma
         self.rate = relaxation_s_inv
         self.temp = _positive(tank_class_K, tanks.mass.shape)
+        if type(tank_displacement) is not bool:
+            raise ValueError("tank_displacement must be boolean")
+        self.displace = tank_displacement
         self.check()
+        if self.displace:
+            for i, wall in tanks.walls.items():
+                wall.cv *= self.fraction[i]
         if len(pipe_class_K) != len(tanks.pipes):
             raise ValueError("give class temperatures for every pipe")
         self.line = []
@@ -35,6 +42,12 @@ class Phases:
         t = self.t
         if not np.all((t.mass*self.temp).sum(axis=1)*t.R < t.volume*t.pressure):
             raise ValueError("hot suspended gas exhausts tank volume")
+
+        if self.displace:
+            free = t.capacity-t.volume
+            self.fraction = 1-(t.mass*self.temp).sum(axis=1)*t.R/(free*t.pressure)
+            if not np.all(self.fraction > 0):
+                raise ValueError("suspended gas exhausts sealed cushion, reduce step or charge")
 
     def reference(self, i, temp):
         m = self.mass[i]
@@ -75,6 +88,7 @@ class Phases:
         energy = retained.copy()
         gains = [[r["exchange"]["outlet_J"][2]-r["exchange"]["inlet_J"][2]] for r in records]
         state = budget["tanks"] = t.collect(records, gains)
+        scale = (t.pressure/pressure)**self.exponent
         work = []
         separated = []
         changes = []
@@ -84,25 +98,19 @@ class Phases:
             # Incoming gas goes from old tank pressure to old line pressure.
             # Outgoing gas enters the receiver at its new pressure.
             entry = self.cp*self.temp[a]*r["inlet_kg"]
+            if self.displace:
+                # All tank gas first passed through the mean adiabatic stroke.
+                entry *= scale[a]
             leave = np.asarray(x["outlet_J"][:2])
             delivered = leave*(t.pressure[b]/p)**self.exponent
             energy[b] += delivered
             work.extend([sum(x["inlet_J"][:2]-entry), sum(delivered-leave)])
-            old_line = self.cp*self.mass[i]*self.line[i]
-            self.mass[i] = np.asarray(r["mixture"]["cell_kg"])
-            scale = (np.mean(t.pressure[t.pipes[i]["ends"]])/p)**self.exponent
-            self.line[i] = np.asarray(x["class_K"])*scale
-            final = self.cp*self.mass[i]*self.line[i]
-            work.append(np.sum(final*(1-1/scale)))
-            changes.extend((final-old_line).flat)
-            separated.extend(np.asarray(x["separated_J"]).flat)
-            r["final_class_K"] = self.line[i].tolist()
             x["pressure_Pa"] = p
 
         # Compress only the retained suspension. All withdrawals used old states.
-        scale = (t.pressure/pressure)**self.exponent
         correction = retained*(scale-1)[:, None]
-        work.extend(correction.flat)
+        if not self.displace:
+            work.extend(correction.flat)
         energy += correction
         liquid_before = t.temp.copy()
         for i, m in enumerate(t.mass):
@@ -116,12 +124,47 @@ class Phases:
             _, end = pair.report(m[None])
             t.temp[i] = end["liquid_K"][0]
             self.temp[i] = end["class_K"][0]
-        self.check()
+        if self.displace:
+            # At fixed total gas volume the internal energy increment is
+            # incoming minus outgoing enthalpy plus heat. Evaluate transfers
+            # at the post-stroke pressure, before equilibrium readjustment.
+            free = t.capacity-t.volume
+            adiabatic = t.pressure
+            delta = (self.cp*t.mass*self.temp-old*scale[:, None]).sum(axis=1)
+            heat = np.array([w["to_cushion_J"] if w else 0.
+                             for w in state.get("walls", [None]*len(free))])
+            t.pressure = adiabatic+(t.gamma-1)*(delta+heat)/free
+            if not np.all(np.isfinite(t.pressure) & (t.pressure > 0)):
+                raise ValueError("unresolved gas pressure, reduce jacket step")
+            self.temp *= ((t.pressure/adiabatic)**self.exponent)[:, None]
+            self.check()
+            for i, wall in t.walls.items():
+                state["walls"][i]["cushion_K"] = (
+                    t.pressure[i]*free[i]*self.fraction[i]/((t.gamma-1)*wall.cv))
+            state.update(gas_Pa=t.pressure.tolist(), compliance_m3_Pa=t.compliance().tolist(),
+                         suspended_m3=(free*(1-self.fraction)).tolist(),
+                         cushion_m3=(free*self.fraction).tolist(),
+                         adiabatic_Pa=adiabatic.tolist())
+            changes.extend(free*(t.pressure-adiabatic)/(t.gamma-1)-heat)
+        else:
+            self.check()
+            changes.extend((self.cp*t.mass*self.temp-old).flat)
+        for i, r in enumerate(records):
+            x = r["exchange"]
+            p = x["pressure_Pa"]
+            old_line = self.cp*self.mass[i]*self.line[i]
+            self.mass[i] = np.asarray(r["mixture"]["cell_kg"])
+            line_scale = (np.mean(t.pressure[t.pipes[i]["ends"]])/p)**self.exponent
+            self.line[i] = np.asarray(x["class_K"])*line_scale
+            final = self.cp*self.mass[i]*self.line[i]
+            work.append(np.sum(final*(1-1/line_scale)))
+            changes.extend((final-old_line).flat)
+            separated.extend(np.asarray(x["separated_J"]).flat)
+            r["final_class_K"] = self.line[i].tolist()
         tank_heat = t.heat*t.volume*(t.temp-liquid_before)
         state.update(liquid_K=t.temp.tolist(), class_K=self.temp.tolist(),
                      liquid_change_J=state["liquid_change_J"]+fsum(tank_heat),
                      heat_to_liquid_J=tank_heat.tolist())
-        changes.extend((self.cp*t.mass*self.temp-old).flat)
         # Wall operator has its own initial_K and stored_J. Add transport
         # storage to get the complete carrier + wall step.
         advected = fsum(float(c)*(b-a) for c,a,b in zip(

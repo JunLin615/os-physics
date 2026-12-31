@@ -65,6 +65,7 @@ class Carrier:
         initial_speed = self.u.copy()
         cushion = tanks.capacity-tanks.volume
         p0 = tanks.pressure
+        feedback = tanks.phases is not None and tanks.phases.displace
         held = {}
         hits = []
         clock = 0.
@@ -209,9 +210,16 @@ class Carrier:
                              hits=hits, position_m=self.x.tolist(), speed_m_s=self.u.tolist())
                 # Pressure drives the entire integrated trajectory. Apply the
                 # thermal pressure correction only once that trajectory ends.
-                if tanks.walls:
+                if tanks.walls and not feedback:
                     audit["wall_step_s"] = duration if right == duration else 0.
                 yield dt, (q, audit, [dict(flow_m3_s=v, pump_loss_W=w/dt)
                                       for v, w in zip(mean, increments[5])])
                 initial_speed = self.u.copy()
                 hits = []
+                if feedback:
+                    # Restart from the actual hydrothermal state at each
+                    # reversal or stop. Only volume is relative to p0.
+                    state[3] = 0.
+                    cushion = tanks.capacity-tanks.volume
+                    p0 = tanks.pressure
+                    break

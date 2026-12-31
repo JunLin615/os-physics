@@ -121,9 +121,15 @@ class Tanks:
         self.temp = energy/(self.heat*self.volume)
         walls = [None]*len(self.volume)
         for i, wall in self.walls.items():
-            self.temp[i], pressure[i], walls[i] = wall.advance(
+            split = self.phases is not None and self.phases.displace
+            volume = self.capacity[i]-self.volume[i]
+            if split:
+                volume *= self.phases.fraction[i]
+            self.temp[i], heated, walls[i] = wall.advance(
                 self.wall_step, self.temp[i], self.heat*self.volume[i],
-                pressure[i], self.capacity[i]-self.volume[i])
+                pressure[i], volume)
+            if not split:
+                pressure[i] = heated
         if self.phases is None:
             self.check_gas()
         result = dict(liquid_m3=new_volume.tolist(), liquid_K=self.temp.tolist(),
