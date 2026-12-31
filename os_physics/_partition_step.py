@@ -94,16 +94,24 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         projection = options.pop("projection_windows",False)
         if type(projection) is not bool:
             raise ValueError("projection_windows must be boolean")
+        if "projection_step_s" in options and not projection:
+            raise ValueError("projection_step_s requires projection_windows")
         if projection:
             from ._partition_projection import audit
             extra["projection_windows"] = audit(args,options,duration,substeps)
-        if "opening_time_s" in options:
+        if "projection_step_s" in options:
+            from ._partition_projection import schedule
+            windows = schedule(extra["projection_windows"],options,duration,substeps,
+                               options.pop("projection_step_s"))
+            run = _run(*args,**options,_cuts=dict.fromkeys(windows,()),_windows=windows)
+        elif "opening_time_s" in options:
             from ._partition_clock import resolve
             run = resolve(_run,args,options,duration,substeps)
         else:
             run = _run(*args,**options)
         extra["contact_steps"] = []
-    scheduled = follower and (follower.get("load_changes") or "opening_time_s" in follower)
+    scheduled = follower and (follower.get("load_changes") or "opening_time_s" in follower
+                              or "projection_step_s" in follower)
     supplied = duration*F
     total = float(duration*power.sum())
     if scheduled:

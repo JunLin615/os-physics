@@ -96,7 +96,14 @@ def apply(skins, search, samples, state, dt):
         if "table" in law:
             from ._partition_friction import local
             law = local(s,skins,law)
+        # The first pressed interval also sweeps a finite sliding distance.
+        entering = "entry_shape" in s and not (old and old["active"] and old["target"]==b)
+        if entering:
+            old = dict(target=b,face=s["target_face"],shape=s["entry_shape"],
+                       active=True,elastic_m=[0.,0.])
         memory, force, energy = _return(s, right, law, old, end)
+        if entering:
+            s["transport"] = "entry"
         anchors.append([key, memory])
         s["force_N"] = (s["force_N"] + force).tolist()
         work += energy
@@ -122,7 +129,7 @@ def apply(skins, search, samples, state, dt):
         # The penetration lever arm g*n leaves g*n x force. A normal force
         # couple from target shape gradients supplies g*force x n.
         uv = force @ right["dual"][j]
-        correction = s["gap_m"]*np.r_[-uv.sum(), uv]
+        correction = s.get("lever_gap_m",s["gap_m"])*np.r_[-uv.sum(), uv]
         right["forces"][right["rows"][j]] += correction[:, None]*right["n"][j]
     result = dict(anchors=anchors, cumulative_slip_J=state["cumulative_slip_J"] + work)
     if tracking:

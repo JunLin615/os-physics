@@ -161,3 +161,76 @@ def audit(args, options, duration, count):
     spans = [s for row in histories for s in row["spans"]]
     return dict(histories=histories, unresolved=any(s["unresolved"] for s in spans),
                 normal_impulse_Ns=fsum(s["normal_impulse_Ns"] for s in spans))
+
+
+def schedule(report, options, duration, count, tolerance):
+    """Align every site with common solve times, preserving motion and load knots."""
+    from bisect import bisect_left
+    from ._partition_clock import events
+
+    if (type(tolerance) not in (int,float) or not 0<=tolerance<np.inf
+            or "opening_time_s" in options or options.get("_sweep") is not None
+            or options.get("joint") is not None or any(
+                p.get("friction",{}).get("reentry_rate_per_s") is not None
+                for p in options["pairs"])):
+        raise ValueError("projection_step_s requires finite nonnegative merge tolerance, "
+                         "no opening scan, joint, sweep or reentry decay")
+    if report["unresolved"]:
+        raise ValueError("unresolved projection spans, inspect projection_windows without projection_step_s")
+    mandatory = sorted({i*(duration/count) for i in range(count)} | {duration} |
+                       {t for t,_ in events(options.get("load_changes") or [],duration)})
+    ticks = set(mandatory)
+    snapped = {}
+    last = None
+    for t in sorted({e["time_s"] for h in report["histories"] for e in h["events"]}):
+        if t in ticks:
+            last = t
+        else:
+            i = bisect_left(mandatory,t)
+            near = min(mandatory[i-1:i+1],key=lambda x: abs(x-t))
+            if abs(near-t)<=tolerance:
+                snapped[t] = near
+            elif last is not None and t-last<=tolerance:
+                snapped[t] = last
+            else:
+                ticks.add(t)
+                last = t
+    ticks = sorted(ticks)
+    report["merged_s"] = [[t,v] for t,v in snapped.items()]
+    report["collapsed_spans"] = 0
+    steps = {t:{} for t in ticks[1:]}
+    for h in report["histories"]:
+        key = tuple(h["site"])
+        for span in h["spans"]:
+            a,b = (snapped.get(t,t) for t in span["interval_s"])
+            if a==b:
+                report["collapsed_spans"] += 1
+                continue
+            if b<a:
+                raise ValueError("projection merge reverses interval, reduce projection_step_s")
+            for i in range(bisect_left(ticks,a)+1,bisect_left(ticks,b)+1):
+                partner = span["partner"]
+                gaps = [None,None]
+                if partner:
+                    g,h1 = span["gap_m"]
+                    gaps = [((b-t)*g+(t-a)*h1)/(b-a) for t in ticks[i-1:i+1]]
+                steps[ticks[i]][key] = dict(partner=partner,gap_m=gaps,state=span["state"])
+    return steps
+
+
+def project(site, skins, previous, window):
+    """Use the same interior winner at both limits, even on a shared edge."""
+    if window["partner"] is None:
+        return None, None
+    a,i,q = site
+    b,j = window["partner"]
+    left,right = skins[a],skins[b]
+    def shape(x,y):
+        d = TRIANGLE_RULE[q] @ x[left["rows"][i]] - y[right["rows"][j,0]]
+        uv = d @ right["dual"][j]
+        v = np.maximum(0.,np.r_[1-uv.sum(),uv])
+        return v/v.sum()
+    start = shape(previous,previous)
+    end = shape(left["x"],right["x"])
+    gap = sum(window["gap_m"])/2
+    return ((gap,b,j,gap,end),1), start.tolist()
