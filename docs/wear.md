@@ -153,11 +153,11 @@ first moments on retained overlap before equilibrium. material_work_J starts
 at zero here. Cumulative seat work retains the old total.
 
 Optional travel_m gives one absolute xy offset map per interval **relative
-to the saved placement**. Unlisted layers return to that placement. Hold yaw
+to the saved placement**. Unlisted layers return to that placement. By default hold yaw
 fixed. reentry_rate_per_s reuses sampled history starting at the supplied
 stage only. Refine the input clock to resolve crossings. Endpoint friction,
 fixed recession throughout, constant heat capacities, fixture temperatures
-only for baths, no cavities or coolant streams. This subdivision leaves
+only for baths, no cavities or coolant streams. The default subdivision leaves
 original edges intact and does not establish mesh convergence.
 
 给定时磨损步，需含新版本保存的 wear_bindings。时钟从零起，逐步重给
@@ -166,8 +166,46 @@ original edges intact and does not establish mesh convergence.
 载荷，自定面权重须更新。恢复定温后与投影热量的差值含舍入误差，见
 metadata.restart_adjustment_J。逐座查重平衡前保留区剪力合力与一阶矩。
 材料功只累计续算增量，座账延续旧累计功。可给相对存档位置的逐步绝对
-平移，未列层回存档位置，保持原转角。重入回查始于存档步。端点模型须
+平移，未列层回存档位置，默认保持原转角。重入回查始于存档步。端点模型须
 自行细化时钟，续算内不再退移，限常热容和夹具定温，不接腔体或冷却流。
-原边未细分，不能据此认定网格收敛。上例为合成弹性导向，移开后上座
+默认原边未细分，不能据此认定网格收敛。上例为合成弹性导向，移开后上座
 法向力为零，压回约 69.47 N。test_wear_path 另核对双侧不同剖分的
 −32 N 剪力、反向滑功以及离场再入后从 −24 N 衰减到 −12 N。
+
+### Turn after edge refinement / 分边后转动
+
+```python
+out = layer_contact.worn_path(stage, times_s=[0.,1.,2.], stages=steps[2:],
+    refine_edges=True, yaw_rad=[{"cap":.02},{}], reentry_rate_per_s=.5)
+print(out["summary"][-1]["friction_history"][1])
+```
+
+Use the preceding example. With refine_edges, bisect every original seat
+edge in a common order in all incident tetrahedra and named boundary faces.
+Each triangle on the seat becomes four. This conforming nested refinement
+retains the P1 recession surface. It does not remove old element boundaries.
+Angles are positive about +z through each translated footprint center,
+relative to the saved orientation at every step. Omitted names return to
+their saved angle. The summary reports absolute yaw_rad. Use assembly axes
+for prescribed motion and loads. The upper material carries the sample,
+the lower axes transport shear. Resolve rotations with small input steps.
+A single chord misses intermediate sliding and crossings.
+
+With reentry_rate_per_s, friction_history evaluates reentry_initial_J and
+reentry_stored_J on the same returning samples before equilibrium. Integrate
+squared shear divided by twice tangential stiffness per area, before and
+after exponential decay. The difference is reentry_relaxation_J, excluded
+from sliding heat and wear. This estimate covers returning points only.
+It does not measure all energy still away or projection losses. The
+synthetic half-shear return in test_wear_path retains 0.6 µJ of 2.4 µJ.
+
+沿用上例。refine_edges 按统一顺序二分全部原接触边，同步切分相邻四面体
+与命名边界，每个座面三角形变成四片，保留一次退移曲面和原单元边界。
+各步转角相对存档姿态，绕平移后各层中心的 +z 轴，未列层恢复存档角。
+摘要为绝对角。规定位移与力按装配轴，材料点随上体，剪力随下体转动。
+端点弦长不能解析中途穿越和滑动，须细化时钟。合成 40 mm 同心方片
+相对转 45°，交叠面积为边长平方乘 (2√2−2)，按退移后 41.2 kPa 核对法向力。
+
+设重入速率后，在相同返回样点按剪应力模平方除以两倍单位面积切向刚度积分。
+重平衡前分别报告衰减前后储能和松弛损失，不计入滑功回热或磨损。
+半衰剪力例由 2.4 µJ 降到 0.6 µJ。仅覆盖已重入样点，未计仍在场外的能量和投影损失。

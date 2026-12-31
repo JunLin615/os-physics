@@ -7,20 +7,50 @@ import numpy as np
 from . import import_contact, layer_contact
 
 
-def _split(case, bindings, old_u):
-    """Insert one centroid on each seat triangle without cutting shared edges."""
+def _bisect(simplex, midpoints):
+    """Use identical edge order in each incident cell and boundary triangle."""
+    pieces = [simplex]
+    for edge in combinations(sorted(simplex), 2):
+        if edge not in midpoints:
+            continue
+        a, b = edge
+        children = []
+        for part in pieces:
+            if a in part and b in part:
+                children.extend([midpoints[edge] if k == i else k for k in part] for i in edge)
+            else:
+                children.append(part)
+        pieces = children
+    return pieces
+
+
+def _split(case, bindings, old_u, refine_edges):
+    """Refine the two traces and all incident cells conformingly."""
     mesh, heat, meta = case["structure"], case["thermal"], case["metadata"]
     faces = {tuple(key): triangles for key, triangles in bindings["faces"]}
     ranges = meta.pop("layer_nodes")
     layers = {k:list(range(*ranges[k])) for k in sorted(ranges,key=ranges.get)}
     meta["layer_node_ids"] = layers
     names = list(layers)
-    children = {}
+    children, midpoints = {}, {}
     displacement = list(old_u)
     for patch, lower, upper in zip(case["patches"], names[:-1], names[1:], strict=True):
         for side, key in (("faces",(upper,"z-")), ("other",(lower,"z+"))):
             triangles = []
             for tri in faces[key]:
+                if refine_edges:
+                    for edge in combinations(sorted(tri), 2):
+                        if edge in midpoints:
+                            continue
+                        node = len(mesh["nodes_m"])
+                        midpoints[edge] = node
+                        layers[key[0]].append(node)
+                        mesh["nodes_m"].append(np.mean([mesh["nodes_m"][i] for i in edge],axis=0).tolist())
+                        displacement.append(np.mean([old_u[i] for i in edge],axis=0).tolist())
+                        heat["initial_K"].append(sum(heat["initial_K"][i] for i in edge)/2)
+                        heat["nodal_power_W"].append(0.)
+                    triangles.extend(_bisect(tri, midpoints))
+                    continue
                 node = len(mesh["nodes_m"])
                 xyz = np.array([mesh["nodes_m"][i] for i in tri])
                 # Preserve a constant z exactly at the separating plane.
@@ -35,8 +65,17 @@ def _split(case, bindings, old_u):
                 triangles.extend(tri[:i]+[node]+tri[i+1:] for i in range(3))
             faces[key] = patch[side] = triangles
 
+    if refine_edges:
+        for key, triangles in faces.items():
+            if key[1] not in ("z-", "z+"):
+                faces[key] = [piece for tri in triangles for piece in _bisect(tri, midpoints)]
     cells, materials = [], []
     for tet, material in zip(mesh["tetrahedra"], mesh["material_ids"], strict=True):
+        if refine_edges:
+            split = _bisect(tet, midpoints)
+            cells.extend(split)
+            materials.extend([material]*len(split))
+            continue
         # A layer tetrahedron has at most one horizontal boundary face.
         for tri in combinations(tet,3):
             node = children.pop(tuple(sorted(tri)), None)
@@ -74,7 +113,7 @@ def _split(case, bindings, old_u):
     return faces, restraints, displacement
 
 
-def resume(stage, times, stages, travel, rate, tolerance):
+def resume(stage, times, stages, travel, rate, tolerance, yaw, refine_edges):
     bindings = stage.get("wear_bindings")
     if bindings is None:
         raise ValueError("rerun with wear_m3_J to record named wear bindings")
@@ -84,6 +123,10 @@ def resume(stage, times, stages, travel, rate, tolerance):
         raise ValueError("give increasing times_s from zero with one interval per stage")
     if rate is not None and (type(rate) not in (int,float) or not 0 <= rate < np.inf):
         raise ValueError("give nonnegative finite reentry_rate_per_s")
+    if type(refine_edges) is not bool:
+        raise ValueError("give boolean refine_edges")
+    if yaw is not None and len(yaw) != len(stages):
+        raise ValueError("give one yaw_rad map per stage")
     if travel is None:
         travel = [{} for _ in stages]
     if len(travel) != len(stages):
@@ -96,13 +139,18 @@ def resume(stage, times, stages, travel, rate, tolerance):
     previous = deepcopy(stage["result"])
     row = previous["history"][0]
     faces, restraints, row["structure"]["displacement_m"] = _split(
-        template, bindings, row["structure"]["displacement_m"])
+        template, bindings, row["structure"]["displacement_m"], refine_edges)
     layers = template["metadata"]["layer_node_ids"]
     names = list(layers)
-    history = [dict(result=previous, summary=[dict(time_s=0., travel_m={})])]
+    saved = {n:bindings["footprints"][n].get("yaw",0.) for n in names}
+    history = [dict(result=previous, summary=[dict(time_s=0., travel_m={}, yaw_rad=saved)])]
     for i,(loads, shifts) in enumerate(zip(stages,travel)):
         if not isinstance(shifts,dict) or set(shifts)-set(names):
             raise ValueError("key travel_m by layer name")
+        angles = {} if yaw is None else yaw[i]
+        if (not isinstance(angles, dict) or set(angles)-set(names)
+                or any(type(a) not in (float,int) or not np.isfinite(a) for a in angles.values())):
+            raise ValueError("give finite yaw_rad keyed by layer")
         case = deepcopy(template)
         xyz = np.asarray(case["structure"]["nodes_m"])
         footprints = deepcopy(bindings["footprints"])
@@ -113,6 +161,11 @@ def resume(stage, times, stages, travel, rate, tolerance):
             xyz[ids,:2] += delta
             spec = footprints[name]
             spec["origin_m"] = (delta+spec["origin_m"]).tolist()
+            angle = angles.get(name,0.)
+            spec["yaw"] = saved[name]+angle
+            if angle:
+                center = layer_contact._center(spec)
+                xyz[ids,:2] = center + (xyz[ids,:2]-center) @ layer_contact._spin(angle)
         case["structure"]["nodes_m"] = xyz.tolist()
         case["steps"] = [import_contact._step(xyz, restraints, faces, **loads)]
         case["thermal"]["times_s"] = [0.,float(clock[i+1]-clock[i])]
@@ -125,10 +178,12 @@ def resume(stage, times, stages, travel, rate, tolerance):
         time = float(clock[i+1])
         memory = None if rate is None else (history,rate,time)
         report, jump = layer_contact._carry(case,names,shifts,history[-1],None,True,
-                                            None,False,None,memory)
+                                            None,False,footprints if yaw is not None else None,memory)
         step = layer_contact._solve(case)
         layer_contact._local_work(step,jump,history[-1] if i else None)
         step["summary"][0].update(time_s=time, travel_m=shifts, overlap_m2=overlaps,
                                    friction_history=report)
+        if yaw is not None:
+            step["summary"][0]["yaw_rad"] = {n:footprints[n]["yaw"] for n in names}
         history.append(step)
     return dict(stages=history[1:],summary=[s["summary"][0] for s in history[1:]])

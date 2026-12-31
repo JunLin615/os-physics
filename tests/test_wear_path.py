@@ -60,4 +60,38 @@ class WearPath(unittest.TestCase):
         self.assertEqual(b["overlap_m2"][1],0.)
         self.assertAlmostEqual(c["friction_history"][1]["reentered_m2"],.0012)
         self.assertAlmostEqual(c["seats"][1]["force_N"][0],-12.)
+        audit = c["friction_history"][1]
+        before = .0012 * 20000**2 / (2*1e11)
+        self.assertAlmostEqual(audit["reentry_initial_J"],before,places=13)
+        self.assertAlmostEqual(audit["reentry_stored_J"],before/4,places=13)
+        self.assertAlmostEqual(audit["reentry_relaxation_J"],before*3/4,places=13)
         self.assertAlmostEqual(c["seats"][1]["slip_work_J"],0.,places=12)
+
+    def test_edge_refinement_turn(self):
+        # Common rigid quarter turn transports both shear and prescribed motion.
+        stage = start(0.)
+        rotated = move(0.)
+        for m in rotated["moves"]:
+            m["translation_m"][1] = 1e-5
+        turn = {k:float(np.pi/2) for k in ("cap","base","pad")}
+        a,b = layer_contact.worn_path(stage, times_s=[0,1,2], refine_edges=True,
+            yaw_rad=[turn,{}], stages=[rotated,move(1e-5)])["stages"]
+        for step, expected in ((a,[0,-32]),(b,[-32,0])):
+            case = step["case"]
+            self.assertEqual(len(case["patches"][1]["faces"]),16)
+            self.assertAlmostEqual(case["metadata"]["restart_adjustment_J"],0.,places=10)
+            seat = step["summary"][0]["seats"][1]
+            np.testing.assert_allclose(seat["force_N"][:2],expected,atol=1e-8)
+            self.assertAlmostEqual(seat["slip_work_J"],0.,places=12)
+
+    def test_independent_turn(self):
+        stage = start()
+        step, = layer_contact.worn_path(stage, times_s=[0,.5], refine_edges=True,
+            yaw_rad=[{"cap":float(np.pi/4)}], stages=[move(1e-5)])["stages"]
+        summary, = step["summary"]
+        area = .04**2 * (2*np.sqrt(2)-2)
+        self.assertAlmostEqual(summary["overlap_m2"][1],area,places=12)
+        self.assertAlmostEqual(summary["seats"][1]["force_N"][2],area*41200,places=7)
+        row, = step["result"]["history"]
+        self.assertGreater(row["resultants"][1]["slip_work_J"],0.)
+        self.assertAlmostEqual(row["stored_J"],row["resultants"][1]["slip_work_J"],places=9)
