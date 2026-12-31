@@ -93,7 +93,8 @@ def _interfaces(x, cells, patches, coupled, frame, partitions=None):
             # Unit h returns the geometric weights. Use the same jump for
             # displacement and temperature, and its transpose for loads.
             jump, weights, summary = assembly._interfaces(
-                x, cells, frame, [dict(a=faces, b=other, h_W_m2K=1., overlap_m2=overlap_m2)])[0]
+                x, cells, frame, [dict(a=faces, b=other, h_W_m2K=1., overlap_m2=overlap_m2)],
+                allow_empty=True)[0]
             first = np.unique(faces)
             positions = jump[:, first] @ x[first]
             overlap_reports[str(index)] = summary
@@ -133,6 +134,9 @@ def _interfaces(x, cells, patches, coupled, frame, partitions=None):
 
     for i, data in enumerate(patches):
         patch(i, **data)
+    if not points:
+        return (np.empty(0, int), np.empty(0), np.empty((0, 3)), np.empty((9, 0)),
+                np.empty(0), csr_matrix((0, len(x))), np.empty((0, 3)), overlap_reports)
     index, positions, area, normals, params, baths = map(np.array, zip(*points))
     G = coo_matrix((coefficients, (rows, columns)), shape=(len(points), len(x))).tocsr()
     return index, area, normals, params.T, baths, G, positions, overlap_reports
@@ -830,6 +834,9 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
     index, area, normals, params, baths, G, positions, reports = _interfaces(
         x, structure["tetrahedra"], patches, thermal is not None, structure["frame"], partitions)
+    if any(p.get("overlap_m2") == 0 for p in patches) and (
+            pair_limit_m is not None or clip_heat or clip_normal or slip_rule != "endpoint"):
+        raise ValueError("zero overlap requires endpoint contact without clipping or pair audit")
     if np.any(params[7]) and (clip_heat or rail is not None):
         raise ValueError("gap_film requires endpoint heat with fixed pairs")
     B = kron(G, eye(3), format="csr")
@@ -1167,13 +1174,13 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             fields["joints"] = _bonded_fields(bonds, u, heat["temperature_K"])
         totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening, normal_weights)
         elastic = area*np.sum(shear**2, axis=1)/(2*params[1])
-        increments = np.bincount(index, weights=work)
+        increments = np.bincount(index, weights=work, minlength=len(patches))
         cumulative += increments
         relative_m = (B @ u).reshape(-1, 3)-motion
         for i, total in enumerate(totals):
             select = index == i
             total["mean_relative_m"] = np.average(relative_m[select], axis=0,
-                                                   weights=area[select]).tolist()
+                                                   weights=area[select]).tolist() if select.any() else None
             if str(i) in reports:
                 total["transfer"] = _transfer(x, G[select], nodal[select], reports[str(i)])
             total.update(shear_elastic_J=float(elastic[index == i].sum()),

@@ -1172,3 +1172,27 @@ give the shares deposited on upper faces. The rest goes to lower faces.
 10 微米，再提至 8 微米，最后保持横移压回。下侧垫面另设弹性导向。
 上界面向下热流从滑动步 0.6785 W 降至开离步 0.03755 W，再贴合时
 1.3797 W。限小位移、固定材料配对、准静态力学和端点摩擦功。
+
+### Move clear of the entire seat / 整面移出与复位
+
+```python
+from os_physics import examples, layer_contact
+job = examples.load("analysis/layer_contact")
+job.pop("friction_heat_to_faces")
+for law in job["interfaces"]:
+    law["mu"] = 0.
+job.update(holes=[], shape=[2,2], allow_detach=True,
+           travel_m=[{}, {"cap":[.05,0]}, {"pad":[.05,0]}, {}])
+print([s["overlap_m2"] for s in layer_contact.solve(**job)["summary"]])
+```
+
+Set allow_detach to accept zero overlap during prescribed absolute xy travel.
+Keep independent mechanical restraint and transient storage or a heat sink
+on each free body. With zero overlap, even background conduction vanishes,
+mean_relative_m is null and the seat keeps its index. Thermal state follows
+material nodes. The endpoint model excludes heating during the move.
+
+指定各层相对原位的绝对平移，未列层回原位。合成例第二步上座完全移出，
+第三步两座均无交叠，末步各恢复 1600 mm²。无交叠时背景热导、力及热流
+均为零，保留座号，平均相对位移为空。各体独立约束并保留储热或散热路径。
+温度随材料节点延续，端点模型不解析移动途中发热。

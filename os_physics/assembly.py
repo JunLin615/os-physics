@@ -187,7 +187,7 @@ def _thermometer(x, cells, mesh_frame, faces, frame, nodes_m, triangles,
                 centroid_m=(weights @ x[indices]).tolist(), plane_error_m=report["plane_error_m"])
 
 
-def _interfaces(x, cells, frame, interfaces, patch=None):
+def _interfaces(x, cells, frame, interfaces, patch=None, *, allow_empty=False):
     """Build sparse temperature jump operators at common-face quadrature points."""
     from scipy.sparse import coo_matrix
     from . import overlap
@@ -205,7 +205,7 @@ def _interfaces(x, cells, frame, interfaces, patch=None):
         report = overlap.solve(frame, left, right, tolerance_m=tolerance_m, samples=True,
                                require_full=overlap_m2 is None)
         if overlap_m2 is not None and (type(overlap_m2) not in (int,float)
-                or not 0 < overlap_m2 < np.inf
+                or not (0 < overlap_m2 < np.inf or (allow_empty and overlap_m2 == 0))
                 or abs(report["area_m2"]-overlap_m2) > 1e-9*overlap_m2):
             raise ValueError(f"check overlap_m2, resolved {report['area_m2']} m²")
         graded = gradient_W_m3K is not None
@@ -242,7 +242,7 @@ def _interfaces(x, cells, frame, interfaces, patch=None):
                 conductance.extend([h_W_m2K*sample["weight_m2"]]*3)
             columns.extend([nodes]*len(jump))
             values.extend(jump)
-        if not conductance:
+        if not conductance and not (allow_empty and overlap_m2 == 0):
             raise ValueError("empty thermal interface")
         rows = np.repeat(np.arange(len(values)), 6)
         B = coo_matrix((np.ravel(values), (rows, np.ravel(columns))),

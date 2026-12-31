@@ -154,3 +154,21 @@ class LayerContact(unittest.TestCase):
         job["interfaces"][0]["mu"] = .1
         with self.assertRaisesRegex(ValueError, "frictionless"):
             layer_contact.solve(**job)
+
+    def test_full_detachment_and_return(self):
+        job = examples.load("analysis/layer_contact")
+        job.pop("friction_heat_to_faces")
+        for seat in job["interfaces"]:
+            seat["mu"] = 0.
+        job.update(holes=[], shape=[2,2], allow_detach=True,
+                   travel_m=[{}, {"cap":[.05,0]}, {"pad":[.05,0]}, {}])
+        out = layer_contact.solve(**job)
+        rows = out["summary"]
+        self.assertEqual(rows[1]["overlap_m2"], [.0016, 0.])
+        self.assertEqual(rows[2]["heat_down_W"], [0., 0.])
+        self.assertEqual(rows[2]["conductance_W_K"], [0., 0.])
+        self.assertEqual(rows[2]["seats"][1]["force_N"], [0.,0.,0.])
+        self.assertIsNone(rows[2]["seats"][0]["mean_relative_m"])
+        self.assertGreater(rows[3]["seats"][1]["closed_m2"], 0.)
+        for step in out["stages"]:
+            self.assertAlmostEqual(step["result"]["history"][0]["imbalance_J"], 0.)

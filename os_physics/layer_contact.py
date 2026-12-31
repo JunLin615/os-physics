@@ -97,17 +97,19 @@ def _rectangles(block):
         yield -1, origin+size*lo, origin+size*hi
 
 
-def _common(a, b):
+def _common(a, b, allow_empty=False):
     # Inclusion-exclusion is exact for nonintersecting holes within each layer.
     area = sum(sa*sb*np.prod(np.maximum(0., np.minimum(ha, hb)-np.maximum(la, lb)))
                for sa, la, ha in _rectangles(a) for sb, lb, hb in _rectangles(b))
-    if area <= 0:
+    if area <= 0 and not allow_empty:
         raise ValueError("travel requires positive overlap at every seat")
-    return float(area)
+    return max(0., float(area))
 
 
-def solve(*, travel_m=None, **job):
+def solve(*, travel_m=None, allow_detach=False, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
+    if type(allow_detach) is not bool or (allow_detach and travel_m is None):
+        raise ValueError("allow_detach requires travel_m and a boolean")
     if travel_m is None:
         return _solve(build(**job))
     if job.get("friction_heat_to_faces") is not None or any(law["mu"] for law in job["interfaces"]):
@@ -135,7 +137,7 @@ def solve(*, travel_m=None, **job):
         case = build(**dict(job, footprints=footprints, stages=[job["stages"][i]]))
         for patch, a, b in zip(case["patches"], names, names[1:]):
             if patch.get("overlap_m2") is None:
-                patch["overlap_m2"] = _common(footprints[a], footprints[b])
+                patch["overlap_m2"] = _common(footprints[a], footprints[b], allow_detach)
         if times is not None:
             if case["thermal"].get("coolant_streams"):
                 from ._wall_coolant import interval_streams
@@ -156,14 +158,15 @@ def solve(*, travel_m=None, **job):
 
 def _solve(case):
     result = run(case)
-    index = result["patch_index"]
+    index = np.asarray(result["patch_index"], int)
+    count = len(case["patches"])
     summary = []
     for row in result["history"]:
         t = np.asarray(row["temperature_K"])
         layers = {key: dict(min_K=float(t[a:b].min()), peak_K=float(t[a:b].max()))
                   for key, (a, b) in case["metadata"]["layer_nodes"].items()}
-        heat = np.bincount(index, weights=row["heat_out_W"])
-        conductance = np.bincount(index, weights=row["conductance_W_K"])
+        heat = np.bincount(index, minlength=count, weights=row["heat_out_W"])
+        conductance = np.bincount(index, minlength=count, weights=row["conductance_W_K"])
         summary.append(dict(layers=layers, heat_down_W=heat.tolist(),
                             conductance_W_K=conductance.tolist(),
                             seats=row["resultants"]))
