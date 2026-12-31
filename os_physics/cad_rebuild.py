@@ -68,7 +68,7 @@ def _cylinder(x, triangles, spec, tol):
                 radial_error_m=float(error))
 
 
-def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_groups=None, solid=None,
+def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_groups=None, solid=None, identity=None,
            size_mm=None, placement=None, expected=None, cylinders=None, partitions=None, conformal=False, tolerance_m=1e-10, coverage_tolerance=1e-10):
     """Return new selectors only after verifying every role in a prepared STEP mesh.
 
@@ -126,6 +126,26 @@ def rebind(reference, step, *, translation_m=None, rotation_axes=None, proposed_
                   coverage_tolerance=coverage_tolerance, roles={}, within=False, geometry=None)
     if partitions:
         report["partitions"] = partitions
+    if "identity" in audit or identity is not None:
+        if partitions:
+            raise ValueError("persistent IDs require one group per original role")
+        try:
+            before = cad._identity(audit.get("identity"), roles, audit["step_sha256"])
+            after = cad._identity(identity, proposed_groups, catalog["step_sha256"])
+            if before["instance_id"] != after["instance_id"]:
+                raise ValueError("changed external instance ID")
+            names = {uid:k for k,uid in after["role_ids"].items()}
+            if set(names) != set(before["role_ids"].values()):
+                raise ValueError("changed external role IDs")
+        except ValueError as error:
+            report["identity_error"] = str(error)
+            return report
+        # Keep solver inputs in the original namespace. The external names
+        # identify proposed selectors only, never evidence of geometry.
+        links = {k:names[uid] for k,uid in before["role_ids"].items()}
+        proposed_groups = {k:proposed_groups[new_name] for k,new_name in links.items()}
+        report["identity"] = dict(reference=before, rebuilt=after, external_names=links)
+        options["identity"] = dict(after, role_ids=before["role_ids"])
     proposed = None
     if proposed_groups is not None:
         try:

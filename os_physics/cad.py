@@ -80,9 +80,23 @@ def _imprint(kernel, solid, labels, groups, region, placement, patches):
     return volumes[0], {t:name for (_,t),name in split.items()}, names
 
 
+def _identity(identity, groups, digest):
+    """Validate an external instance and role manifest against this STEP revision."""
+    if (not isinstance(identity,dict) or set(identity) != {"step_sha256","instance_id","role_ids"}
+            or identity["step_sha256"] != digest):
+        raise ValueError("supply identity for the selected STEP revision")
+    roles = identity["role_ids"]
+    if (not groups or not isinstance(roles,dict) or set(roles) != set(groups)
+            or any(not isinstance(v,str) or not v.strip()
+                   for v in (identity["instance_id"], *roles, *roles.values()))
+            or len(set(roles.values())) != len(roles)):
+        raise ValueError("give a stable instance ID and a unique persistent ID for each group")
+    return dict(identity, role_ids=dict(roles))
+
+
 def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
             tolerance_mm=1e-5, tolerance_mm2=1e-5, expected=None, region="body",
-            selected_only=False, solid=None, imprint=None):
+            selected_only=False, solid=None, imprint=None, identity=None):
     """Inspect STEP solids, or select one by signature and mesh its bound faces."""
     import gmsh as kernel
 
@@ -102,6 +116,10 @@ def prepare(step, *, groups=None, size_mm=None, frame="part", placement=None,
             if not solids or any(d != 3 for d, _ in solids):
                 raise ValueError("export closed STEP solids")
             audit = dict(step_sha256=hashlib.sha256(data).hexdigest(), gmsh=kernel.__version__)
+            if identity is not None:
+                if imprint:
+                    raise ValueError("persistent IDs require distinct roles without imprint")
+                audit["identity"] = _identity(identity, groups, audit["step_sha256"])
             catalog = []
             tree = {}
             for i, entity in enumerate(solids):
@@ -508,8 +526,14 @@ def _instances(frame, instances, materials):
         mesh.pop("frame")
         bodies[name] = dict(mesh=mesh, fixed_axes=fixed_axes, **constraints)
 
+    persistent = set()
     for name, spec in instances.items():
         place(name, **spec)
+        if "identity" in audits[name]:
+            uid = audits[name]["identity"]["instance_id"]
+            if uid in persistent:
+                raise ValueError("use distinct persistent instance IDs in an assembly")
+            persistent.add(uid)
     return bodies, audits
 
 

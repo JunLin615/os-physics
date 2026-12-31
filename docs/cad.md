@@ -628,3 +628,47 @@ Synthetic checks / 合成核对（Gmsh 5，tests/test_cad_rebuild.py）
 * test_conformal_single 单体右区受压 10 kPa，反力 0.12 N，
   关于装配原点的反力矩 (0.24,−0.30,0) mN m。
 * test_conformal_contact 对侧绕 x 轴转半圈，两区独立预压，均完全覆盖。
+
+### Persistent load and constraint targets / 持久识别载荷与约束目标
+
+Keep a manifest from each external export alongside the STEP. For example,
+suppose a 4 mm cube becomes 6 mm tall. The exporter renames both groups.
+The original job still uses clamp and port, including in loads and probes.
+
+```python
+from os_physics import cad, cad_rebuild
+before = dict(instance_id="mount-7", step_sha256=old_digest,
+              role_ids={"clamp":"F1", "port":"F2"})
+reference = cad.prepare(old_step, groups=old_groups, size_mm=3, identity=before)
+after = dict(instance_id="mount-7", step_sha256=new_digest,
+             role_ids={"fixed":"F1", "hot":"F2"})
+packet = cad_rebuild.review(reference, new_step, {"load":job}, identity=after,
+    proposed_groups={"fixed":bottom_faces, "hot":top_faces},
+    translation_m={"port":[0,0,.002]})
+print(packet["audit"], packet["sha256"])
+```
+
+Use externally recorded file SHA256 values and unique, stable string IDs
+for the instance and its roles. Each group takes a list of signatures from
+the corresponding STEP catalog. Supply solid selection for multi-solid files.
+The ID join translates the new selectors to the original solver namespace.
+The proposed faces must independently agree with the geometric coverage
+test. Inspect identity.external_names, roles and the resolved case before
+approval. Successful geometry carries the manifest under the original
+names into the next prepare. In review_assembly pass the new manifest and
+proposed_groups in each registration. Distinct instances need separate IDs.
+
+The importer cannot authenticate IDs or infer edit history from STEP.
+Check the exporter and assignments independently. One role may select
+multiple faces. Combining several roles into one via partitions or imprint
+needs separate review without this mode. The manifest identifies targets,
+leaving the actual load values and time histories for case review.
+
+每次导出时另存文件摘要、实例与面组持久 ID。用原名定义求解输入和配准，
+按新名提供新文件各面的特征列表。先按 ID 关联，再独立检查几何覆盖。
+成功后 geometry 保留原角色名和新文件标识，可再交给 prepare。装配用各体
+registration，实例 ID 不可重复。身份或几何不符则不签发可执行摘要。
+限一一对应角色，同角色可含多面。多角色合并及重印另行审核。
+需自行核查外部标识来源，不能从 STEP 自动识别编辑历史或证明标识真实。
+载荷数值与历程仍须审核。合成 test_persistent_roles 中顶面 1 W 与 10 kPa
+在改名增高后得峰温 303.75 K、支反力 0.16 N。同名互换 ID 会被拒绝。
