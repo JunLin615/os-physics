@@ -138,3 +138,52 @@ exchange disabled the same prescribed slide gives 6 N times 4 µm = 24 µJ.
 样点热流仅计导热，各体热流已含本步分得的滑功除以时长，热余差扣除总生热。
 未计松弛热及完整机械能平衡。收敛后才提交锚点和累计功。合成弹性例滑功
 13.764 微焦，滑块分得 4.129 微焦。全约束且关闭导热的独立对照为 24 微焦。
+
+## Traverse several seats during one command / 一条指令内跨越接座
+
+```python
+from os_physics import examples, follower_solid
+job = examples.load("analysis/follower_slip")
+job.update(track_motion=True, steps=[job["steps"][0], job["steps"][-1]])
+for b in job["bodies"].values():
+    b["fixed_axes"] = {"z-":[0,1,2], "z+":[0,1,2]}
+job["steps"][1].update(scans=4, event_s=.001)
+r = follower_solid.solve(**job)
+print(r["restart"]["cumulative_slip_J"])
+print(sum(p["travel"]["dt_s"]*p["contact"]["closed_m2"] for p in r["history"][1:]))
+```
+
+Save job as JSON for `os-physics --analysis follower_solid job.json`.
+Turn on track_motion from the first ordinary seating step. On selected
+later steps supply scans and event_s. Interpolate translations linearly
+and rotations along the shortest arc from the previous command. Specify
+extra waypoints for longer turns. Omitted body poses return to identity.
+All other loads and thermal restraints take their final values throughout
+the command. Every trial solves the coupled problem from the last accepted
+state. Bisect a scan interval on changes of target body, target facet
+or gap closure at any source quadrature site. Commit fields, sliding work
+and anchors only on acceptance. max_trials per command defaults to 1000.
+
+History contains all accepted steps, including subdivisions. Sum stored_J
+and slip_work_J over those rows. Each travel entry includes step duration,
+end fraction, cumulative trials this command and events. Before and after
+give target, facet and closure. At a body change, departing closed sites
+count toward left_m2 at the old area, arriving ones toward entered_m2 at
+the new area. This samples contact on the source mesh. Refine facets and
+scans. A round trip within one scan can be missed. event_s limits accepted
+switching step duration. It cannot certify continuous contact time or
+pressure. Very short steps can lose thermal residual accuracy.
+
+从首条普通就位指令开启 track_motion，后续按需指定扫描等分数和事件步时限。
+绝对位置从上条末态直线插值，转动走最短弧，长转角请加途经点。省略位姿
+回到原位，其余载荷与热边界全程按目标值。任一源积分点换体、换面或开闭
+则二分，每次从已接受状态重新耦合求解，试算不提交摩擦锚点与滑功。
+每条默认最多试算 1000 次。history 按接受子步展开，储热与滑功逐行累加。
+travel 给子步时长、终点比例、本指令累计试算次数以及事件的前后目标体、
+面号和闭合状态。换体时旧闭合面积计离场，新闭合面积计入场。限源面求积
+点采样，须查网格、扫描密度与步长。步内往返可能漏判，二分宽度不能保证
+连续接触精度，极小步可能损失热残差精度。
+
+Synthetic rigid test / 合成全约束对照。20 mm 滑移 1 s，接触面积时间
+积分 50 mm² s，每侧进出交接面积各 100 mm²。累计滑功 59.8108125 mJ，
+低于连续滑移参照 59.928 mJ，按末端接触状态计算会漏掉边界小段。
