@@ -226,3 +226,48 @@ class Curved(unittest.TestCase):
         self.assertEqual(curved_contact.solve(**model)["history"][1]["contact_W"], 0.)
         with self.assertRaisesRegex(RuntimeError, "unresolved"):
             curved_contact.solve(**model, max_iterations=1)
+
+    def split(self):
+        model = self.case()
+        nodes = model["nodes_m"][[0, 1, 2, 3, 4, 5, 6, 11, 12, 13]]
+        other = [[8, 7, 5], [6, 8, 5]]
+        first, second = model["faces"]
+        extra = dict(faces=[second], other=other[1:], cylinder=model["cylinder"],
+                     kn_Pa_m=2e6, slope_W_m2K_Pa=.4)
+        return dict(model, nodes_m=nodes, material_ids=[0]*4,
+                    tetrahedra=model["tetrahedra"][:2]+[[9, *f] for f in other],
+                    faces=[first], other=other[:1], additional_contacts=[extra],
+                    fixed=list(range(3*(10+18))),
+                    baths=[dict(faces=[[4, 0, 1]], h_W_m2K=2., bath_K=[310., 290.])],
+                    steps=[dict(preload_Pa=[1., 2.]),
+                           dict(preload_Pa=1., gap_m=[0., 1e-5])])
+
+    def test_partition_and_bath(self):
+        from os_physics import curved_contact
+        model = self.split()
+        out = curved_contact.solve(**model)
+        np.testing.assert_allclose(out["bath_conductance_W_K"], [2.])
+        a, b = out["history"]
+        for step in (a, b):
+            self.assertAlmostEqual(step["storage_W"], -step["bath_W"][0])
+            self.assertAlmostEqual(step["imbalance_W"], 0.)
+            for key in ("contact_W", "conductance_W_K", "pressed_m2"):
+                self.assertAlmostEqual(step[key], sum(c[key] for c in step["contacts"]))
+        self.assertGreater(a["storage_W"], 0.)
+        self.assertLess(b["storage_W"], 0.)
+        self.assertAlmostEqual(a["conductance_W_K"], .9)
+        self.assertAlmostEqual(b["conductance_W_K"], .1)
+        self.assertEqual(b["contacts"][1]["contact_W"], 0.)
+        model["baths"][0]["faces"] = model["faces"]
+        with self.assertRaisesRegex(ValueError, "used once"):
+            curved_contact.solve(**model)
+
+    def test_curved_bath(self):
+        from os_physics import curved_contact
+        model = self.split()
+        model["baths"][0]["faces"] = [[4, 2, 0]]
+        def area(order):
+            out = curved_contact.solve(**model, volume_order=order)
+            return out["bath_conductance_W_K"][0]/2
+        self.assertGreater(area(5), np.sin(1.)*2)
+        self.assertAlmostEqual(area(5), area(9), places=7)

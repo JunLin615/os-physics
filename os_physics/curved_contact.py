@@ -1,8 +1,8 @@
-"""Small-strain P2 solids with frictionless contact on a developed cylinder."""
+"""Small-strain P2 solids with frictionless contact on developed cylinders."""
 from itertools import combinations, pairwise
 
 import numpy as np
-from scipy.sparse import coo_matrix, diags
+from scipy.sparse import coo_matrix, diags, vstack
 from scipy.sparse.linalg import spsolve
 
 from . import _sparse, assembly, overlap, quadratic_heat, solid, surface_contact
@@ -65,16 +65,7 @@ def _bulk(x, cells, materials, ids, order):
             np.array(sources), np.array(volumes))
 
 
-def _contact(nodes, cells, faces, other, cylinder, level, tolerance_m, overlap_m2):
-    read = assembly._patch_reader(nodes, cells)
-    a, left = read(faces)
-    b, right = read(other)
-    if np.intersect1d(left, right).size:
-        raise ValueError("give two separate surfaces")
-    report, _ = quadratic_heat._cylinder(a, b, cylinder, tolerance_m, overlap_m2 is None)
-    if overlap_m2 is not None and not (0 < overlap_m2 < np.inf and
-            abs(report["area_m2"]-overlap_m2) <= 1e-9*overlap_m2):
-        raise ValueError("check developed overlap_m2")
+def _geometry(nodes, cells):
     edges = sorted({tuple(sorted(e)) for cell in cells for e in combinations(cell, 2)})
     lookup = {e: i for i, e in enumerate(edges, len(nodes))}
 
@@ -83,12 +74,29 @@ def _contact(nodes, cells, faces, other, cylinder, level, tolerance_m, overlap_m
                          for row in rows])
 
     x = np.vstack((nodes, nodes[np.array(edges)].mean(axis=1)))
+    return x, edges, expand
+
+
+def _contact(nodes, read, x, expand, edge_nodes, projected, level, tolerance_m, *,
+             faces, other, cylinder, overlap_m2=None):
+    a, left = read(faces)
+    b, right = read(other)
+    if np.intersect1d(left, right).size:
+        raise ValueError("give two separate surfaces")
+    report, _ = quadratic_heat._cylinder(a, b, cylinder, tolerance_m, overlap_m2 is None)
+    if overlap_m2 is not None and not (0 < overlap_m2 < np.inf and
+            abs(report["area_m2"]-overlap_m2) <= 1e-9*overlap_m2):
+        raise ValueError("check developed overlap_m2")
     origin, axis, radial = (np.array(cylinder[k]) for k in ("origin_m", "axis", "radial"))
     mids = np.unique(expand(np.vstack((left, right)))[:, 3:])
-    offset = x[mids]-origin
+    offset = nodes[edge_nodes[mids-len(nodes)]].mean(axis=1)-origin
     along = np.outer(offset @ axis, axis)
     r = offset-along
-    x[mids] = origin+along+cylinder["radius_m"]*r/np.linalg.norm(r, axis=1)[:, None]
+    points = origin+along+cylinder["radius_m"]*r/np.linalg.norm(r, axis=1)[:, None]
+    if np.any(projected[mids] & (np.linalg.norm(points-x[mids], axis=1) > tolerance_m)):
+        raise ValueError("incompatible cylinders on shared edge")
+    x[mids] = points
+    projected[mids] = True
     rows = report["samples"]
     rule = surface_contact._interior(level)
     pull = rule @ np.linalg.inv(overlap.TRIANGLE_RULE)
@@ -120,8 +128,38 @@ def _contact(nodes, cells, faces, other, cylinder, level, tolerance_m, overlap_m
                          (np.repeat(row.ravel(), 3),
                           (3*indices[..., None]+np.arange(3)).ravel())),
                         shape=(len(i), 3*len(x))).tocsr()
-    return (x, edges, expand(cells), jump, normal, normals, areas,
-            separation)
+    return jump, normal, normals, areas, separation
+
+
+def _bath(read, x, expand, count, order, *, faces, h_W_m2K, bath_K):
+    """Integrate a Robin condition with the curved surface metric."""
+    _, triangles = read(faces)
+    indices = expand(triangles)
+    temp = np.broadcast_to(np.asarray(bath_K, float), (count,))
+    if not (0 < h_W_m2K < np.inf and np.isfinite(temp).all() and min(temp) > 0):
+        raise ValueError("give positive bath temperature and conductance")
+    q, w = np.polynomial.legendre.leggauss(order)
+    u, v = np.array(np.meshgrid((q+1)/2, (q+1)/2)).reshape(2, -1)
+    weights = np.outer(w, w).ravel()*(1-u)/4
+    bary = np.column_stack(((1-u)*(1-v), u, (1-u)*v))
+    basis = _basis(bary)
+    grad = _gradient(np.column_stack((bary, np.zeros(len(u)))))[:, [0,1,2,4,5,7], :2]
+    blocks = []
+    for ids in indices:
+        jac = (x[ids]-x[ids[0]]).T @ grad
+        da = weights*np.linalg.norm(np.cross(jac[:, :, 0], jac[:, :, 1]), axis=1)
+        blocks.append(basis.T @ (basis*(da*h_W_m2K)[:, None]))
+    operator = _sparse.matrix(indices, blocks, len(x))
+    return operator, np.asarray(operator.sum(axis=1)).ravel(), temp
+
+
+def _report(area, pressure, normals, separation, h, delta):
+    return dict(area_m2=float(area.sum()),
+                force_on_a_N=(-(area*pressure) @ normals).tolist(),
+                contact_couple_N_m=(-(area*pressure) @ np.cross(separation, normals)).tolist(),
+                pressure_integral_N=float(area @ pressure),
+                pressed_m2=float(area[pressure > 0].sum()), conductance_W_K=float(h.sum()),
+                contact_W=float(h @ delta))
 
 
 def _balance(K, free, load, G, area, kn, bias, tolerance, iterations):
@@ -145,8 +183,8 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
           cylinder, times_s, reference_K, initial_K, kn_Pa_m, slope_W_m2K_Pa,
           *, steps=None, background_W_m2K=0., interior_level=0, volume_order=5,
           tolerance_m=1e-10, overlap_m2=None, tolerance_N=1e-8, tolerance_K=1e-7,
-          relaxation=1., max_iterations=50):
-    """Solve two curved elastic bodies and heat jointly at each interval end."""
+          relaxation=1., max_iterations=50, additional_contacts=(), baths=()):
+    """Solve curved elastic bodies and heat jointly at each interval end."""
     nodes, cells, ids = np.asarray(nodes_m, float), np.asarray(tetrahedra), np.asarray(material_ids)
     clock = np.array(times_s, float)
     if (nodes.ndim != 2 or nodes.shape[1] != 3 or not np.isfinite(nodes).all()
@@ -166,35 +204,70 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
         steps = [{} for _ in clock[1:]]
     if len(steps) != len(clock)-1:
         raise ValueError("give one step per interval")
-    x, edges, elements, J, G, normals, area, separation = _contact(
-        nodes, cells, faces, other, cylinder, interior_level, tolerance_m, overlap_m2)
+    x, edges, expand = _geometry(nodes, cells)
+    edge_nodes = np.asarray(edges)
+    elements = expand(cells)
+    projected = np.zeros(len(x), bool)
+    read = assembly._patch_reader(nodes, cells)
+    specs = [dict(faces=faces, other=other, cylinder=cylinder, overlap_m2=overlap_m2,
+                  kn_Pa_m=kn_Pa_m, slope_W_m2K_Pa=slope_W_m2K_Pa,
+                  background_W_m2K=background_W_m2K), *additional_contacts]
+    patches, laws, ranges = [], [], []
+    offset = 0
+    for spec in specs:
+        geometry = dict(spec)
+        law = (geometry.pop("kn_Pa_m"), geometry.pop("slope_W_m2K_Pa"),
+               geometry.pop("background_W_m2K", 0.))
+        if not (0 < law[0] < np.inf and all(0 <= v < np.inf for v in law[1:])):
+            raise ValueError("check contact stiffness and conductance")
+        patch = _contact(nodes, read, x, expand, edge_nodes, projected, interior_level, tolerance_m, **geometry)
+        patches.append(patch)
+        count = len(patch[3])
+        ranges.append(slice(offset, offset+count))
+        laws.append(np.broadcast_to(law, (count, 3)))
+        offset += count
+    jumps, gradients, ns, areas, offsets = zip(*patches)
+    J, G = vstack(jumps), vstack(gradients)
+    normals, area, separation = map(np.concatenate, (ns, areas, offsets))
+    kn, slope, background = np.vstack(laws).T
+    sinks = []
     fixed = np.asarray(fixed)
     if (fixed.ndim != 1 or fixed.dtype.kind not in "iu" or not len(fixed)
             or min(fixed) < 0 or max(fixed) >= 3*len(x)):
         raise ValueError("give restrained xyz degrees of freedom")
     free = np.setdiff1d(np.arange(3*len(x)), fixed)
     K, dofs, expansion, H, M, sources, volumes = _bulk(x, elements, materials, ids, volume_order)
+    for bath in baths:
+        operator, weights, temp = _bath(read, x, expand, len(steps), volume_order, **bath)
+        H += operator
+        sinks.append((weights, temp-reference_K))
     old = np.full(len(x), initial_K-reference_K, float)
     history = []
-    for step, (start, end) in zip(steps, pairwise(clock)):
+    for index, (step, (start, end)) in enumerate(zip(steps, pairwise(clock))):
         if set(step)-{"generation_W_m3", "loads_N", "gap_m", "preload_Pa"}:
             raise ValueError("unknown curved contact step input")
-        bias = step.get("preload_Pa", 0.)-kn_Pa_m*step.get("gap_m", 0.)
+        def samples(name):
+            values = np.broadcast_to(np.asarray(step.get(name, 0.), float), (len(specs),))
+            return np.repeat(values, [len(a) for a in areas])
+
+        bias = samples("preload_Pa")-kn*samples("gap_m")
         loads = np.asarray(step.get("loads_N", np.zeros_like(x)), float)
         q = np.broadcast_to(step.get("generation_W_m3", 0.), volumes.shape)
         if (loads.shape != x.shape or not np.isfinite(loads).all()
-                or not np.isfinite(q).all() or not np.isfinite(bias)):
+                or not np.isfinite(q).all() or not np.isfinite(bias).all()):
             raise ValueError("check finite heat, preload, gap and P2 loads")
         power = np.zeros(len(x))
         np.add.at(power, elements, q[:, None]*sources)
+        for weights, temp in sinks:
+            power += weights*temp[index]
         guess = old.copy()
         A = M/(end-start)
         for iteration in range(1, max_iterations+1):
             force = loads.ravel().copy()
             np.add.at(force, dofs, np.einsum("ijk,ik->ij", expansion, guess[elements]))
-            u, reaction, signed, pressure = _balance(K, free, force, G, area, kn_Pa_m,
+            u, reaction, signed, pressure = _balance(K, free, force, G, area, kn,
                                                       bias, tolerance_N, max_iterations)
-            h = area*(background_W_m2K+slope_W_m2K_Pa*pressure)
+            h = area*(background+slope*pressure)
             d = spsolve(H+A+J.T @ diags(h) @ J, power+A @ old)
             if not np.isfinite(d).all() or min(d)+reference_K <= 0:
                 raise RuntimeError("unresolved or nonpositive nodal temperature")
@@ -205,17 +278,19 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
         else:
             raise RuntimeError(f"curved feedback unresolved at {end} s")
         stored = A @ (d-old)
+        losses = [float(weights @ (d-temp[index])) for weights, temp in sinks]
+        fields = area, pressure, normals, separation, h, J @ d
+        reports = [_report(*(v[r] for v in fields)) for r in ranges]
         history.append(dict(time_s=end, temperature_K=(d+reference_K).tolist(),
                             mechanical_delta_K=guess.tolist(), displacement_m=u.reshape(-1, 3).tolist(),
                             reaction_N=reaction.reshape(-1, 3).tolist(), signed_Pa=signed.tolist(),
-                            force_on_a_N=(-(area*pressure) @ normals).tolist(),
-                            contact_couple_N_m=(-(area*pressure) @ np.cross(separation, normals)).tolist(),
-                            pressure_integral_N=float(area @ pressure),
-                            pressed_m2=float(area[pressure > 0].sum()), conductance_W_K=float(h.sum()),
-                            contact_W=float(h @ (J @ d)), storage_W=float(stored.sum()),
-                            input_W=float(q @ volumes), imbalance_W=float(q @ volumes-stored.sum()),
+                            **_report(*fields), contacts=reports, bath_W=losses,
+                            storage_W=float(stored.sum()), input_W=float(q @ volumes),
+                            imbalance_W=float(q @ volumes-sum(losses)-stored.sum()),
                             coupling_iterations=iteration, mismatch_K=error))
         old = d
     return dict(frame=frame, nodes_m=x.tolist(), mid_edges=np.array(edges).tolist(),
+                contact_samples=[r.stop-r.start for r in ranges],
+                bath_conductance_W_K=[float(w.sum()) for w, _ in sinks],
                 cell_volume_m3=volumes.tolist(), history=history, area_m2=float(area.sum()),
                 trace_mismatch_m=float(np.linalg.norm(separation, axis=1).max()), weight_m2=area.tolist(), normal=normals.tolist())
