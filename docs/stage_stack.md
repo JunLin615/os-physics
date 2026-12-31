@@ -1094,3 +1094,43 @@ modes 依模态和台体列质量归一振型，damping_per_s 为完整模态阻
 取 exp(iωt) 实部，输出相对扰动、测点运动和周期平均输入及阻尼功率。
 修改 spectrum 不影响重启状态。末样点一阶 503.844 Hz，切向功 −43.809 nJ。
 独立质量块、梁弯曲和双惯量扭转参照见 tests/test_stage_spectrum.py。
+
+### Shared hot track and base rotation / 热轨共用柔度与转动基座
+
+To couple the flexures and shoe on one clamped substrate, add
+`coupled_mu` to elastic. For example, modify the previous Python job
+before writing it.
+
+```python
+p["elastic"]["coupled_mu"] = .1
+j["motion"]["spectrum"]["drives"][0].update(
+    angular_rad_s2=[0.,0.,1.],pivot_m=[-.1,0.,0.])
+```
+
+The reciprocal Q1 compliance now has normal, shear and cross blocks.
+The moving pressure weights, cell temperature and all three free surface
+displacements enter a relaxed force iteration. Each cell limits the local
+flexure force norm to coupled_mu times its compressive load. Inspect
+capped, loaded_xy_m, residual_N (maximum component) and backing_J
+(substrate strain energy from the applied forces only). This is a
+memoryless capped spring acting on carriage error. Its signed work
+remains a port exchange. There is no plastic slip state or extra heat.
+Keep separate brake friction only for a distinct mechanism. For local
+spectra freeze the force vector of each capped spring. The uncapped
+cells retain the coupled elastic tangent.
+
+Each harmonic drive accepts a real world angular acceleration about
+pivot_m (origin by default), in addition to translation there. At each
+travel position the imposed acceleration includes the angular cross
+product with the current lever arm. Read absolute_real_m_s2_rad_s2
+and its imaginary counterpart for six components per carriage and
+absolute_real_m_s2, absolute_imag_m_s2 on probes. Small rotations only.
+See test_stage_coupled for a 10 K series preload and an offset rotating
+base transfer check.
+
+在 elastic 加 coupled_mu 后，法剪共用同一固支 Q1 网格，计入交叉柔度
+和三向热胀。逐格按法向压力限幅，检查 capped、切向位移、最大分量残差和
+载荷单独引起的背衬应变能。限幅弹簧仅按台体误差即时计算，功仍单列，
+无塑性滑移记忆，不额外产热。制动摩擦仅用于另一独立机构。频谱冻结
+已限幅的剪力向量。基座可绕世界系 pivot_m 施加实角加速度，按当前行程
+计入力臂。查看各台体绝对六轴加速度和探头绝对加速度复幅，限小转角。

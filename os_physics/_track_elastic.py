@@ -11,7 +11,7 @@ from .stage_stack import _numbers, _spec
 
 class TrackElastic:
     def __init__(self, spec, shape, h):
-        _spec(spec, {"E_Pa", "nu", "alpha_per_K", "normal_N", "shoe_N_m"}, {"approach_m", "tangential_N_m"},
+        _spec(spec, {"E_Pa", "nu", "alpha_per_K", "normal_N", "shoe_N_m"}, {"approach_m", "tangential_N_m", "coupled_mu"},
               "track elastic")
         E, nu, alpha, self.load, self.spring = _numbers(
             [spec[k] for k in ("E_Pa","nu","alpha_per_K","normal_N","shoe_N_m")],
@@ -25,6 +25,11 @@ class TrackElastic:
             self.tangential = _numbers(spec["tangential_N_m"], (2,), "tangential_N_m")
             if self.approach is None or min(self.tangential) < 0:
                 raise ValueError("tangential_N_m needs approach_m and nonnegative flexure rates")
+        self.mu = None
+        if "coupled_mu" in spec:
+            self.mu = float(_numbers(spec["coupled_mu"], (), "coupled_mu"))
+            if self.mu < 0 or self.tangential is None:
+                raise ValueError("coupled_mu needs tangential_N_m and a nonnegative cap")
         D = solid._constitutive(E, nu, None)
         self.shape = shape[:2]
         self.area = h[0]*h[1]
@@ -70,10 +75,19 @@ class TrackElastic:
             S = coo_matrix((np.full(points.size,.25), (np.repeat(np.arange(len(points)),4),
                             points.ravel())), shape=(len(points),n)).tocsr()
             self.lateral = np.empty((2*count,2*count))
+            if self.mu is not None:
+                cross = np.empty((2*count,count))
+                lateral_heat = np.empty((2*count,len(cells)))
             for j in range(2*count):
                 u = np.zeros(n)
                 u[free] = inverse(S[j:j+1].toarray().ravel()[free])
                 self.lateral[j] = S @ u
+                if self.mu is not None:
+                    cross[j] = H @ u
+                    lateral_heat[j] = u[dof] @ r
+            if self.mu is not None:
+                self.xyz = np.block([[self.compliance,cross.T],[cross,self.lateral]])
+                self.warp = np.vstack((self.thermal,lateral_heat))
 
     @staticmethod
     def condensed(stiffness, compliance, jacobian):
@@ -127,3 +141,47 @@ class TrackElastic:
                 break
             active = update
         raise ValueError("track pressure unresolved, check load, compliance and mesh")
+
+    def coupled(self, rise, footprint, approach, shear):
+        """Common Q1 substrate. Radial cap on the deformation-error spring."""
+        n = len(footprint)
+        rates = np.r_[self.spring*footprint,(footprint[:,None]*self.tangential).ravel()]
+        free = self.warp @ rise.ravel()
+        target = np.r_[approach,shear]-free
+        # Relax the displacement/traction fixed point on stiff shoes.
+        bound = np.max(rates*np.abs(self.xyz).sum(axis=1))
+        relax = 1/(1+bound)
+        forces = np.zeros(3*n)
+        for iteration in range(500):
+            trial = rates*(target-self.xyz @ forces)
+            normal = np.maximum(trial[:n],0.)
+            lateral = trial[n:].reshape(n,2)
+            length = np.linalg.norm(lateral,axis=1)
+            cap = self.mu*normal
+            limited = length>cap
+            lateral[limited] *= (cap[limited]/length[limited])[:,None]
+            updated = np.r_[normal,lateral.ravel()]
+            error = np.linalg.norm(updated-forces,np.inf)
+            if error <= 1e-11*max(self.load,np.linalg.norm(updated,np.inf)):
+                forces = updated
+                break
+            forces += relax*(updated-forces)
+        else:
+            raise ValueError("unresolved coupled track, check shoe rates and contact mesh")
+        normal = forces[:n]
+        loaded = free+self.xyz @ forces
+        def grid(v):
+            return v.reshape(self.shape).tolist()
+        active = normal>0
+        # Freeze the capped drag, including direction, in the spectrum.
+        rates[:n] *= active
+        rates[n:] *= np.repeat(active & ~limited & (self.mu > 0),2)
+        result = dict(free_warp_m=grid(free[:n]), loaded_z_m=grid(loaded[:n]),
+                      approach_m=grid(approach),pressure_Pa=grid(normal/self.area),
+                      normal_N=float(normal.sum()),residual_N=float(error),
+                      margin_m=float(np.max(target[:n][footprint>0])),
+                      capped=grid(active & limited), iterations=iteration+1,
+                      loaded_xy_m=loaded[n:].reshape(*self.shape,2).tolist(),
+                      backing_J=float(.5*forces @ self.xyz @ forces))
+        weights = normal/normal.sum() if normal.any() else footprint
+        return (weights.reshape(self.shape),result), forces[n:], rates

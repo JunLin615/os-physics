@@ -1088,7 +1088,7 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 K += track.tangent(data)
             held = [h for h,key in enumerate(labels) if info[key]["sticking"]]
             rows = constraints(travel[j],speed[j],B,D)[0][held] if held else None
-            row["spectrum"] = solve(motion["spectrum"], M,K,C,rows,operators)
+            row["spectrum"] = solve(motion["spectrum"], M,K,C,rows,operators,centres+offsets[1:])
             row["spectrum"]["held"] = [labels[h] for h in held]
         if brake_groups:
             row["pad_brakes"] = {}
