@@ -11,7 +11,7 @@ from ._remap import _cells
 
 
 def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
-            material,fixed,source,substeps=1,cell_power_W=None,loads_N=None):
+            material,fixed,source,substeps=1,cell_power_W=None,loads_N=None,follower=None):
     """Independent thermal traces and a common displacement at bonded nodes."""
     if (type(substeps)!=int or substeps<1 or not isinstance(source,str) or not source.strip()
             or not 0<duration<np.inf):
@@ -78,22 +78,36 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
     if faces:
         L += _sparse.matrix(ids,blocks,n)
     dt = duration/substeps
-    step = _sparse.factor(diags(C)+dt*L,"check thermal conditioning")
+    contact_energy = np.zeros(n)
+    extra = {}
+    if follower is None:
+        step = _sparse.factor(diags(C)+dt*L,"check thermal conditioning")
+    else:
+        from .partition_contact import _run
+        run = _run(mesh,trace,lookup,C,L,F,temperature,datum,material,fixed,loads_N,
+                   cell_power_W,dt,substeps,**follower)
+        extra["contact_steps"] = []
     old = temperature.copy()
     exchange = np.zeros(n)
     for _ in range(substeps):
-        temperature = step(C*temperature+dt*F)
+        if follower is None:
+            temperature = step(C*temperature+dt*F)
+        else:
+            temperature,energy,mechanics,record = next(run)
+            contact_energy += energy
+            extra["contact_steps"].append(record)
         if not np.isfinite(temperature).all() or min(temperature)<=0:
             raise ValueError("invalid updated temperature")
         for face,local,block in zip(faces,ids,blocks):
             energy = dt*(block @ temperature[local])
             exchange[local] += energy
             face["left_to_right_J"] += float(energy[:3].sum())
-    names = sorted(set(mesh["cell_regions"]))
-    mechanics = solid.solve(nodes_m=mesh["nodes_m"],tetrahedra=mesh["tetrahedra"],
-        frame=mesh["frame"],fixed=fixed,loads_N=loads_N,materials=[material[m] for m in names],
-        material_ids=[names.index(m) for _,m in labels],
-        cell_mean_K=(temperature[trace].mean(axis=1)-datum).tolist())
+    if follower is None:
+        names = sorted(set(mesh["cell_regions"]))
+        mechanics = solid.solve(nodes_m=mesh["nodes_m"],tetrahedra=mesh["tetrahedra"],
+            frame=mesh["frame"],fixed=fixed,loads_N=loads_N,materials=[material[m] for m in names],
+            material_ids=[names.index(m) for _,m in labels],
+            cell_mean_K=(temperature[trace].mean(axis=1)-datum).tolist())
     u = np.asarray(mechanics["displacement_m"])
     result,budgets = {},{}
     stored = C*(temperature-old)
@@ -104,6 +118,12 @@ def advance(mesh,fields,capacity,datum,duration,*,conductivity_W_mK,interfaces,
         change,load,out = (float(a[sl].sum()) for a in (stored,duration*F,exchange))
         budgets.setdefault(body,{})[name] = dict(stored_J=change,input_J=load,net_out_J=out,
                                                   imbalance_J=change-load+out)
+        if follower is not None:
+            value = float(contact_energy[sl].sum())
+            budgets[body][name]["contact_J"] = value
+            budgets[body][name]["imbalance_J"] -= value
+    if follower is not None:
+        extra["contact_J"] = float(contact_energy.sum())
     return dict(fields=result,materials=budgets,interfaces=faces,structure=mechanics,
                 duration_s=duration,substeps=substeps,source=source,input_J=float(duration*power.sum()),
-                imbalance_J=float(stored.sum()-duration*power.sum()))
+                imbalance_J=float(stored.sum()-duration*power.sum()-contact_energy.sum()),**extra)
