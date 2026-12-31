@@ -84,3 +84,35 @@ class Shares(unittest.TestCase):
         np.testing.assert_allclose(np.bincount(g["target"], g["area_m2"]),
                                    [.5-2*extra,extra,extra])
         np.testing.assert_allclose(face["source_shear_Pa"][:3], [[0.,4.]]*3,atol=1e-12)
+
+    def test_open_partner(self):
+        for mode in ("area", "swept"):
+            job = nested(mode, (.25, .5))
+            p = job["preload"]
+            p["displacement_m"][12:16] = [[-1.75,0.,-.02]]*4
+            p["effective_gap_m"][3:6] = [.01]*3
+            p["pressure_Pa"][3:6] = [0.]*3
+            result = solid_pulse.solve(**job)
+            row = result["steps"][0]
+            face = row["stops"]
+            g = face["geometry"]
+            np.testing.assert_allclose(np.bincount(g["target"], g["area_m2"]),
+                                       [7/16,0.,1/16])
+            self.assertAlmostEqual(sum(face["force_N"]),60.)
+            self.assertAlmostEqual(sum(face["conductance_W_K"]),30.)
+            self.assertAlmostEqual(face["source_coverage"][0],1.)
+            self.assertLess(abs(row["mechanical_residual_J"]),1e-13)
+            self.assertLess(abs(row["thermal_residual_J"]),1e-12)
+
+    def test_compression_front(self):
+        from os_physics._pulse_area import _eligible
+        # One partner loaded everywhere, the other only for x > 1/2.
+        depths = [np.ones(3), np.array([-.5,.5,-.5])]
+        def shares():
+            for k in range(2):
+                yield sum(abs(np.linalg.det(cell[[0,i-1,i]]))/copies
+                          for cell,copies in _eligible(np.eye(3),(0,1),depths,k)
+                          for i in range(2,len(cell)))
+        np.testing.assert_allclose(list(shares()),[7/8,1/8])
+        depths[0] *= -1
+        np.testing.assert_allclose(list(shares()),[3/8,5/8])
