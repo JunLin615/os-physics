@@ -43,3 +43,50 @@ def by_source(records, predict, initial, *, unit):
             predicted=values.tolist(),mean_signed=error.mean(axis=0).tolist(),
             rmse=np.sqrt(np.mean(error**2,axis=0)).tolist())
     return dict(unit=unit,folds=folds)
+
+
+def asynchronous(predictions, meters):
+    """Score irregular point or exposure readings against piecewise linear fields."""
+    reports = {}
+    if not meters:
+        raise ValueError("provide measurements")
+    for name, meter in meters.items():
+        source = predictions[meter["channel"]]
+        unit = meter["unit"]
+        if not unit or unit != source["unit"]:
+            raise ValueError(f"{name}: unit mismatch")
+        x = np.asarray(source["times_s"],float)
+        y = np.asarray(source["values"],float)
+        if (x.ndim != 1 or x.size < 2 or x.shape != y.shape or
+                not np.isfinite([x,y]).all() or np.any(np.diff(x) <= 0)):
+            raise ValueError(f"{name}: invalid prediction history")
+        offset = meter.get("offset_s",0.)
+        if not np.isfinite(offset):
+            raise ValueError("give finite model minus meter time")
+        rows, errors = [], []
+        for a,b,value in meter["readings"]:
+            start, end = a+offset, b+offset
+            if (not np.isfinite([start,end]).all() or end < start or
+                    value is not None and not np.isfinite(value)):
+                raise ValueError(f"{name}: invalid reading")
+            row = dict(window_s=[start,end],observed=value)
+            rows.append(row)
+            if start < x[0] or end > x[-1]:
+                row.update(status="outside")
+                continue
+            if start == end:
+                estimate = float(np.interp(start,x,y))
+            else:
+                knots = np.r_[start,x[np.searchsorted(x,start,"right"):np.searchsorted(x,end)],end]
+                values = np.interp(knots,x,y)
+                estimate = float(np.dot(np.diff(knots), (values[:-1]+values[1:])*.5)/(end-start))
+            row.update(predicted=estimate)
+            if value is None:
+                row.update(status="missing")
+                continue
+            errors.append(estimate-value)
+            row.update(status="paired", error=errors[-1])
+        reports[name] = dict(unit=unit,channel=meter["channel"],rows=rows,paired=len(errors),
+                             mean_signed=float(np.mean(errors)) if errors else None,
+                             rmse=float(np.sqrt(np.mean(np.square(errors)))) if errors else None)
+    return reports
