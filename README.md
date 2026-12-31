@@ -1303,3 +1303,29 @@ Slip still uses chords and mechanical opening is sampled.
 相切及同格两次穿越可能漏检，快转须检查扫描密度。滑移仍为弦长，受力开闭
 另查子步。test_rotating_clock 核对同心 32 mm 方片在 40 mm 方座上转过
 90° 时的两个解析边缘时刻。
+
+### Compare designs over several load cases / 多工况方案筛选
+
+```sh
+os-physics --run-example analysis/bracket_frontier --fields frontier,designs/3mm/cases/heavy
+os-physics --example analysis/bracket_frontier > trade.json
+os-physics --analysis frontier trade.json --fields designs/4mm/worst
+```
+
+Call study.frontier or project.run(job,"frontier"). Use named designs and
+scenarios with disjoint edits to existing paths. Each pair solves a fresh
+copy of base, optionally with a named analysis. Metric paths begin with
+inputs/ or fields/. Declare unit labels in the solver's units. Bounds
+min and max are inclusive in every scenario. A min goal compares maxima,
+a max goal compares minima. Each objective retains its own worst scenario
+(first tie). Only complete feasible rows enter the Pareto comparison.
+Identical objectives retain both designs. Solver errors and nulls mark
+incomplete rows. A known violation still counts even with missing cases.
+No probability weights, tolerance bands or automatic unit conversions.
+
+合成支架分别承受 5 N、1 W 与 10 N、2 W 两组工况。按示例臂部单元
+等效应力上限 3 MPa，3 mm 方案重载约 3.986 MPa，超限。4、5、6 mm
+方案均保留，最坏峰温依次约 317.24、315.37、314.14 K。厚度与温度
+各取最坏工况后同时最小化。仅粗网格离散比较，限值须自定。设计和工况
+修改路径不可重叠。逐工况列出超限、缺测和错误，缺结果者不进入前沿。
+单位置于原求解器量纲，未换算。完整场可按对应两组修改另行复算。

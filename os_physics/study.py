@@ -59,6 +59,85 @@ def compare(base, variants, metrics, *, analysis=None):
     return output
 
 
+def frontier(base, designs, scenarios, metrics, *, analysis=None):
+    """Compare feasible designs on worst-case objectives across named scenarios."""
+    from .project import run
+
+    if not designs or not scenarios or not metrics or analysis=="frontier":
+        raise ValueError("provide designs, scenarios, metrics and a non-frontier solver")
+    directions = {}
+    for key,spec in metrics.items():
+        if (set(spec)-{"path","unit","goal","min","max"} or not spec.get("path")
+                or not spec.get("unit") or not {"min","max","goal"} & spec.keys()):
+            raise ValueError("each metric needs path, unit and bounds or goal")
+        if "goal" in spec:
+            if spec["goal"] not in ("min","max"):
+                raise ValueError("choose min or max goal")
+            directions[key] = 1 if spec["goal"]=="min" else -1
+        for bound in ("min","max"):
+            if bound in spec and (type(spec[bound]) not in (int,float) or not math.isfinite(spec[bound])):
+                raise ValueError("give finite metric bounds")
+        if spec.get("min",-math.inf)>spec.get("max",math.inf):
+            raise ValueError("inverted metric bounds")
+    if not directions:
+        raise ValueError("give at least one objective")
+    reports = {}
+    for design,edits in designs.items():
+        cases = {}
+        incomplete = failed = False
+        for name,loads in scenarios.items():
+            case = deepcopy(base)
+            paths = [*edits,*loads]
+            for i,path in enumerate(paths):
+                if any((path+"/").startswith(p+"/") or (p+"/").startswith(path+"/")
+                       for p in paths[:i]):
+                    raise ValueError(f"overlapping edits for {design}/{name}: {path}")
+                if any(p.isdecimal() and p!=str(int(p)) for p in path.split("/")):
+                    raise ValueError("use canonical decimal path indices")
+                head,sep,tail = path.rpartition("/")
+                parent = read(case,head) if sep else case
+                parent[_key(parent,tail)] = deepcopy((edits if i<len(edits) else loads)[path])
+            try:
+                result = run(case,analysis)
+            except (ValueError,RuntimeError,ArithmeticError) as exc:
+                cases[name] = dict(error=str(exc),error_type=type(exc).__name__)
+                incomplete = True
+                continue
+            values,violations,missing = {},[],[]
+            for key,spec in metrics.items():
+                v = read(dict(inputs=case,fields=result),spec["path"])
+                values[key] = v
+                if v is None:
+                    missing.append(key)
+                elif type(v) not in (int,float) or not math.isfinite(v):
+                    raise ValueError(f"{key} needs a scalar or null")
+                elif not spec.get("min",-math.inf)<=v<=spec.get("max",math.inf):
+                    violations.append(key)
+            cases[name] = dict(values=values,violations=violations,missing=missing)
+            incomplete |= bool(missing)
+            failed |= bool(violations)
+        status = "violated" if failed else "unresolved" if incomplete else "feasible"
+        row = reports[design] = dict(status=status,incomplete=incomplete,cases=cases)
+        if not incomplete:
+            row["worst"] = {}
+            for key,sign in directions.items():
+                worst = max(cases,key=lambda name:sign*cases[name]["values"][key])
+                row["worst"][key] = dict(scenario=worst,value=cases[worst]["values"][key])
+    feasible = {name:row for name,row in reports.items() if row["status"]=="feasible"}
+    front = []
+    for name,row in feasible.items():
+        better = []
+        for other,alt in feasible.items():
+            gaps = [sign*(alt["worst"][key]["value"]-row["worst"][key]["value"])
+                    for key,sign in directions.items()]
+            if max(gaps)<=0 and min(gaps)<0:
+                better.append(other)
+        row["dominated_by"] = better
+        if not better:
+            front.append(name)
+    return dict(metrics=metrics,designs=reports,frontier=front)
+
+
 def main():
     import argparse
     from pathlib import Path

@@ -76,7 +76,7 @@ def _environment():
 
 
 def _methods():
-    from .study import compare
+    from .study import compare, frontier
     from .workflow import solve as workflow
     from . import solid_gauges
     from . import angle_stability
@@ -89,7 +89,7 @@ def _methods():
     from . import area_response, exposure_sampling, patch_motion, probe_coverage, probe_resets, tank_scale
     from . import (base_response, calibrate, calorimetry, correlate, electrothermal, ensemble,
                    exchanger, identify, import_contact, modal_design, quality, sliding_study, window_survey)
-    return {"stop_patch": stop_patch.solve, "stop_bath": stop_bath.solve, "variants": compare, "sparse_history": base_response.sparse_history, "sparse_sweep": base_response.sparse_sweep,
+    return {"stop_patch": stop_patch.solve, "stop_bath": stop_bath.solve, "variants": compare, "frontier": frontier, "sparse_history": base_response.sparse_history, "sparse_sweep": base_response.sparse_sweep,
                "stop_starts": stop_starts.compare,
                "probe_intervals": probe_coverage.intervals, "tank_scale": tank_scale.solve,
                "probe_resets": probe_resets.solve,
