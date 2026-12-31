@@ -130,6 +130,15 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                         kind="tie", index=index,
                         before="taut" if left["tie_tension_N"][index] > 0 else "slack",
                         after="taut" if right["tie_tension_N"][index] > 0 else "slack"))
+            for event in report["events"]:
+                if event["kind"] == "radial":
+                    j = event["interval"]
+                    on = event["transition"] == "engage"
+                    transitions.append(dict(interval=j, kind="radial", index=event["index"],
+                                            bracket_s=[rows[j]["time_s"], rows[j+1]["time_s"]],
+                                            before="clear" if on else "engaged",
+                                            after="engaged" if on else "clear"))
+            transitions.sort(key=lambda item: item["interval"])
             report["reintegration"] = dict(event_step_s=pulse["event_step_s"],
                                            transitions=transitions, accepted_steps=len(rows)-1)
         from math import fsum
