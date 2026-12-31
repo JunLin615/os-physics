@@ -392,6 +392,38 @@ class ReverseStack(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "passive"):
             instrument.filmports("sheet", s, p, **opts)
 
+    def test_grid_reverse_momentum_temperature_and_phase_wrap(self):
+        from math import asin, degrees
+        import json
+
+        def packets(x, t):
+            amp = .4+.1*x+.05*t
+            z = [-amp, .02*(2*t-1)]
+            return [dict(input=dict(task="filmports", wavelength_nm=532, polarization=pol,
+                                    angle_deg=degrees(asin((.8+.2*x)/1.1)), incident_n=1.1, substrate_n=1.5),
+                         result=dict(basis="tangential-"+pol,
+                                     rear_angle_deg=degrees(asin((.8+.2*x)/1.5)),
+                                     kx_over_k0=.8+.2*x, reference_planes_nm=[0, 10+t],
+                                     S=[[[0,0], z], [z, [.1,0]]])) for pol in ("s", "p")]
+
+        rows = [[packets(x, t) for x in (0, 1)] for t in (0, 1)]
+        opts = dict(source="synthetic", temperature_K=[290, 310])
+        scene = instrument.filmports_grid("sheet", rows, **opts)
+        self.scene.update(json.loads(json.dumps(scene)))
+        self.beam["jones_xyz"] = [[[0,0],[1,0],[0,0]]]
+        result = self.run_scene()
+        hit = result["hops"][0]["hits"][0]
+        mean = sum(a*a+.02**2 for a in (.4, .5, .45, .55))/4
+        self.assertAlmostEqual(result["detected_W"], 2*mean)
+        self.assertAlmostEqual(hit["absorbed_W"], 2*(.99-mean))
+        self.assertAlmostEqual(hit["transmitted_jones_xyz"][1][0], -1.)
+        self.assertEqual(hit["unit_probes"]["s"]["reference_planes_nm"], [0., 10.5])
+        self.beam["directions"] = [[0,0,1]]
+        with self.assertRaisesRegex(ValueError, "momentum"):
+            self.run_scene()
+        with self.assertRaisesRegex(ValueError, "increasing front"):
+            instrument.filmports_grid("sheet", [rows[0], rows[1][::-1]], **opts)
+
     def test_dont_reuse_front(self):
         self.beam["incident_n"] = 1.
         with self.assertRaisesRegex(ValueError, "incoming medium"):

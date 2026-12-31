@@ -66,6 +66,8 @@ def coat(face, index, hit, direction, watts, law):
             raise ValueError("give passive transmittance at each temperature")
         tau = float(np.interp(temp, knots, transmission))
         hit.update(absorbed_W=watts*alpha, reflected_W=watts*max(0., 1-alpha-tau), transmitted_W=watts*tau)
+    elif law["model"] == "port_grid":
+        _port_grid(hit, law, temp, angle, knots, watts)
     elif law["model"] == "photonics":
         request = _film_request(law, temp, angle, face["frame"], hit["point_m"], watts)
         calculation = _calculate(request)
@@ -89,3 +91,41 @@ def coat(face, index, hit, direction, watts, law):
             raise ValueError("no forward propagating transmission for these indices")
         hit.update(transmitted_direction=(tangent-np.sqrt(remainder)*normal).tolist(),
                    transmitted_n=substrate)
+
+
+def _port_grid(hit, law, temperature, angle, knots, watts):
+    # Same transverse momentum on both sides, even for unequal indices.
+    axis = np.asarray(law["kx_over_k0"], float)
+    q = law["incident_n"]*np.sin(np.deg2rad(angle))
+    if (axis.ndim != 1 or len(axis) < 2 or not np.isfinite(axis).all()
+            or np.any(np.diff(axis) <= 0) or not axis[0]-1e-12 <= q <= axis[-1]+1e-12):
+        raise ValueError("incidence outside filmports momentum grid")
+
+    def bracket(x, y):
+        i = min(len(x)-2, max(0, int(np.searchsorted(x, y))-1))
+        f = np.clip((y-x[i])/(x[i+1]-x[i]), 0., 1.)
+        return i, np.array([1-f, f])
+
+    i, a = bracket(knots, temperature)
+    j, b = bracket(axis, q)
+    values = np.asarray(law["channels"][law["polarization"]], float)
+    if values.shape != (len(knots), len(axis), 4):
+        raise ValueError("provide reflection and transmission pairs at each grid point")
+    raw = values[i:i+2, j:j+2].reshape(4, 4)
+    amplitudes = raw[:, ::2]+1j*raw[:, 1::2]
+    powers = abs(amplitudes)**2
+    if not np.isfinite(powers).all() or np.any(powers.sum(axis=1) > 1+2e-10):
+        raise ValueError("require passive filmports grid")
+    weights = np.outer(a, b).ravel()
+    fractions = weights @ powers
+    fractions /= max(1., fractions.sum())
+    # Preserve power through phase wraps. Do not turn phase cancellation into heat.
+    z = weights @ amplitudes
+    if np.any((fractions > 0) & (abs(z) <= 1e-12*np.sqrt(fractions))):
+        raise ValueError("unresolved coating phase, refine the filmports grid")
+    planes = np.asarray(law["reference_planes_nm"], float)
+    hit.update(reflected_W=float(watts*fractions[0]), transmitted_W=float(watts*fractions[1]),
+               absorbed_W=float(watts*(1-fractions.sum())), kx_over_k0=float(q),
+               wavelength_nm=law["wavelength_nm"], reference_planes_nm=(a @ planes[i:i+2]).tolist(),
+               grid_cell=[i, j], grid_weights=weights.tolist(),
+               r_phase_rad=float(np.angle(z[0])), t_phase_rad=float(np.angle(z[1])))

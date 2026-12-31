@@ -389,3 +389,55 @@ def filmports(observation, s, p, *, source, temperature_K, angle_tolerance_deg=1
                                   reference_planes_nm=s["result"]["reference_planes_nm"])}
 
     return dict(coatings=law(0, left, right, angle), back_coatings=law(1, right, left, rear))
+
+
+def filmports_grid(observation, packets, *, source, temperature_K):
+    """Build JSON scene laws from rows of increasing-angle (s,p) pairs, one row per K knot."""
+    temperatures = np.asarray(temperature_K, float)
+    if (temperatures.ndim != 1 or len(temperatures) < 2 or len(packets) != len(temperatures)
+            or not np.isfinite(temperatures).all() or np.any(np.diff(temperatures) <= 0)):
+        raise ValueError("provide one filmports row per increasing temperature_K knot")
+    interval = temperatures[[0, -1]]
+    grid = []
+    planes = []
+    momenta = None
+    for row in packets:
+        if len(row) < 2:
+            raise ValueError("provide at least two angles")
+        angles, values = [], []
+        stack = None
+        for s, p in row:
+            pair = filmports(observation, s, p, source=source, temperature_K=interval)
+            request = dict(s["input"])
+            for key in ("angle_deg", "incident"):
+                request.pop(key, None)
+            front = pair["coatings"][observation]
+            identity = [front[k] for k in ("incident_n", "substrate_n", "wavelength_nm")]
+            if not grid and not angles:
+                common = identity
+            if identity != common:
+                raise ValueError("keep wavelength and exterior indices fixed across the grid")
+            refs = front["reference_planes_nm"]
+            if stack is None:
+                stack = request
+                planes.append(refs)
+            if stack != request or refs != planes[-1]:
+                raise ValueError("use one stack and reference planes per temperature")
+            angles.append(front["port_angle_deg"])
+            values.append([packet["result"]["S"] for packet in (s, p)])
+        if np.any(np.diff(angles) <= 0):
+            raise ValueError("use increasing front angles")
+        axis = (common[0]*np.sin(np.deg2rad(angles))).tolist()
+        if momenta is not None and axis != momenta:
+            raise ValueError("repeat the same angles at each temperature")
+        momenta = axis
+        grid.append(values)
+    for j, side in enumerate(("coatings", "back_coatings")):
+        law = pair[side][observation]
+        for key in ("channels", "port_angle_deg", "angle_tolerance_deg"):
+            del law[key]
+        law.update(model="port_grid", temperature_K=temperatures.tolist(),
+                   reference_planes_nm=planes, kx_over_k0=momenta,
+                   channels={pol: [[cell[i][j][j]+cell[i][1-j][j] for cell in row]
+                                   for row in grid] for i, pol in enumerate(("s", "p"))})
+    return pair
