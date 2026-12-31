@@ -1,4 +1,4 @@
-"""Small-strain P2 solids with frictional contact on developed cylinders."""
+"""Small-strain P2 solids with frictional contact on cylinders and height graphs."""
 from itertools import combinations, pairwise
 
 import numpy as np
@@ -48,7 +48,7 @@ def _bulk(x, cells, materials, ids, order):
         jac = coords.T @ grad
         det = np.linalg.det(jac)
         if min(det) <= 0 or min(np.linalg.det(coords.T @ check)) <= 0:
-            raise ValueError("inverted curved tetrahedron, refine angular mesh")
+            raise ValueError("inverted curved tetrahedron, refine mesh")
         dv = weights*det
         volumes.append(dv.sum())
         physical = grad @ np.linalg.inv(jac)
@@ -77,27 +77,82 @@ def _geometry(nodes, cells):
     return x, edges, expand
 
 
+def _graph(a, b, axis, full):
+    """Clip in an orthonormal plane perpendicular to the height axis."""
+    if axis.shape != (3,) or not np.isfinite(axis).all() or abs(axis @ axis-1) > 1e-12:
+        raise ValueError("give a unit graph_axis")
+    u = np.cross(axis, np.eye(3)[np.argmin(abs(axis))])
+    u /= np.linalg.norm(u)
+    v = np.cross(axis, u)
+    origin = a["nodes_m"][0]
+
+    def plane(mesh):
+        r = mesh["nodes_m"]-origin
+        return dict(nodes_m=np.column_stack((r @ u, r @ v, np.zeros(len(r)))),
+                    triangles=mesh["triangles"])
+
+    return overlap.solve("graph", plane(a), plane(b), samples=True, require_full=full)
+
+
+def _check_heights(x, expand, left, right, rows, tolerance_m):
+    # Bound the entire quadratic mismatch on each clipped triangle by
+    # the convex hull of its Bernstein controls. Interior samples alone
+    # can all vanish for a nonzero quadratic.
+    i, j = np.triu_indices(3, 1)
+    check = np.vstack((np.eye(3), .5*(np.eye(3)[i]+np.eye(3)[j])))
+    pull = check @ np.linalg.inv(overlap.TRIANGLE_RULE)
+    origin = x[left[0, 0]]
+
+    def points(key, triangles):
+        ids = expand(triangles)[[s[key+"_face"] for s in rows]]
+        bary = pull @ np.asarray([s[key+"_shape"] for s in rows])
+        return _basis(bary.reshape(-1, 3)).reshape(-1, 6, 6) @ (x[ids]-origin)
+
+    controls = points("a", left)-points("b", right)
+    controls[:, 3:] = 2*controls[:, 3:]-.5*(controls[:, i]+controls[:, j])
+    if np.max(np.linalg.norm(controls, axis=2)) > tolerance_m:
+        raise ValueError("graph trace mismatch bound exceeds tolerance_m")
+
+
 def _contact(nodes, read, x, expand, edge_nodes, projected, level, tolerance_m, *,
-             faces, other, cylinder, overlap_m2=None):
+             faces, other, cylinder=None, graph_axis=None, overlap_m2=None):
     a, left = read(faces)
     b, right = read(other)
     if np.intersect1d(left, right).size:
         raise ValueError("give two separate surfaces")
-    report, _ = quadratic_heat._cylinder(a, b, cylinder, tolerance_m, overlap_m2 is None)
+    if (graph_axis is None) == (cylinder is None):
+        raise ValueError("choose exactly one of cylinder and graph_axis")
+    if graph_axis is None:
+        report, _ = quadratic_heat._cylinder(a, b, cylinder, tolerance_m, overlap_m2 is None)
+    else:
+        axis = np.asarray(graph_axis, float)
+        report = _graph(a, b, axis, overlap_m2 is None)
     if overlap_m2 is not None and not (0 < overlap_m2 < np.inf and
             abs(report["area_m2"]-overlap_m2) <= 1e-9*overlap_m2):
-        raise ValueError("check developed overlap_m2")
-    origin, axis, radial = (np.array(cylinder[k]) for k in ("origin_m", "axis", "radial"))
-    mids = np.unique(expand(np.vstack((left, right)))[:, 3:])
-    offset = nodes[edge_nodes[mids-len(nodes)]].mean(axis=1)-origin
-    along = np.outer(offset @ axis, axis)
-    r = offset-along
-    points = origin+along+cylinder["radius_m"]*r/np.linalg.norm(r, axis=1)[:, None]
-    if np.any(projected[mids] & (np.linalg.norm(points-x[mids], axis=1) > tolerance_m)):
-        raise ValueError("incompatible cylinders on shared edge")
-    x[mids] = points
-    projected[mids] = True
+        raise ValueError("check chart overlap_m2")
     rows = report["samples"]
+    mids = np.unique(expand(np.vstack((left, right)))[:, 3:])
+    middle = nodes[edge_nodes[mids-len(nodes)]].mean(axis=1)
+    if graph_axis is not None:
+        # In-plane control points must preserve the affine chart even
+        # when the caller allows a large normal mismatch between sides.
+        offset = x[mids]-middle
+        scale = np.maximum(np.linalg.norm(x[mids], axis=1),
+                           np.linalg.norm(nodes[edge_nodes[mids-len(nodes)]], axis=2).max(axis=1))
+        limit = np.minimum(tolerance_m, 1e-12*scale)
+        if np.any(np.linalg.norm(np.cross(offset, axis), axis=1) > limit):
+            raise ValueError("graph edge midpoint must move only along graph_axis")
+        _check_heights(x, expand, left, right, rows, tolerance_m)
+    else:
+        origin, axis, radial = (np.array(cylinder[k]) for k in ("origin_m", "axis", "radial"))
+        offset = middle-origin
+        along = np.outer(offset @ axis, axis)
+        r = offset-along
+        points = origin+along+cylinder["radius_m"]*r/np.linalg.norm(r, axis=1)[:, None]
+        if np.any(projected[mids] & (np.linalg.norm(points-x[mids], axis=1) > tolerance_m)):
+            raise ValueError("curved edge conflicts with cylinder")
+        x[mids] = points
+    projected[mids] = True
     rule = surface_contact._interior(level)
     pull = rule @ np.linalg.inv(overlap.TRIANGLE_RULE)
     areas = np.repeat([3*s["weight_m2"]/len(rule) for s in rows], len(rule))
@@ -109,16 +164,24 @@ def _contact(nodes, read, x, expand, edge_nodes, projected, level, tolerance_m, 
 
     face, bary, i, first = trace("a", left)
     _, _, j, second = trace("b", right)
-    # Compute radial directions from lifted chart angles, independent of
-    # the two polynomial approximations to the same ideal interface.
-    p = nodes[face]-origin
-    tangent = np.cross(axis, radial)
-    angles = np.arctan2(p @ tangent, p @ radial)
-    angles -= 2*np.pi*np.rint((angles-angles[:, :1])/(2*np.pi))
-    theta = (angles*bary).sum(axis=1)
-    normals = np.outer(np.cos(theta), radial)+np.outer(np.sin(theta), tangent)
-    sign = np.sign(np.sum(np.cross(p[:, 1]-p[:, 0], p[:, 2]-p[:, 0])*normals, axis=1))
-    normals *= sign[:, None]
+    if graph_axis is not None:
+        grad = _gradient(np.column_stack((bary, np.zeros(len(bary)))))[:, [0,1,2,4,5,7], :2]
+        jac = (x[i]-x[i[:, :1]]).transpose(0, 2, 1) @ grad
+        cross = np.cross(jac[:, :, 0], jac[:, :, 1])
+        metric = np.linalg.norm(cross, axis=1)
+        normals = cross/metric[:, None]
+        areas *= metric/abs(cross @ axis)
+    else:
+        # Compute radial directions from lifted chart angles, independent of
+        # the two polynomial approximations to the same ideal interface.
+        p = nodes[face]-origin
+        tangent = np.cross(axis, radial)
+        angles = np.arctan2(p @ tangent, p @ radial)
+        angles -= 2*np.pi*np.rint((angles-angles[:, :1])/(2*np.pi))
+        theta = (angles*bary).sum(axis=1)
+        normals = np.outer(np.cos(theta), radial)+np.outer(np.sin(theta), tangent)
+        sign = np.sign(np.sum(np.cross(p[:, 1]-p[:, 0], p[:, 2]-p[:, 0])*normals, axis=1))
+        normals *= sign[:, None]
     separation = (np.einsum("ij,ijk->ik", first, x[i])-np.einsum("ij,ijk->ik", second, x[j]))
     indices, values = np.hstack((i, j)), np.hstack((first, -second))
     row = np.broadcast_to(np.arange(len(i))[:, None], indices.shape)
@@ -259,7 +322,7 @@ def _balance(K, free, prescribed, load, G, area, kn, bias, tolerance, iterations
 
 def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, other,
           cylinder, times_s, reference_K, initial_K, kn_Pa_m, slope_W_m2K_Pa,
-          *, steps=None, background_W_m2K=0., interior_level=0, volume_order=5,
+          *, graph_axis=None, steps=None, background_W_m2K=0., interior_level=0, volume_order=5,
           tolerance_m=1e-10, overlap_m2=None, tolerance_N=1e-8, tolerance_K=1e-7,
           relaxation=1., max_iterations=50, additional_contacts=(), baths=(),
           common_point=False, mu=0., kt_Pa_m=0., heat_fraction_a=.5, curved_edges=(),
@@ -291,8 +354,20 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
     edge_nodes = np.asarray(edges)
     elements = expand(cells)
     projected = np.zeros(len(x), bool)
+    lookup = {e: i for i, e in enumerate(edges, len(nodes))}
+    for entry in curved_edges:
+        edge = np.asarray(entry["edge"])
+        point = np.asarray(entry["point_m"], float)
+        if (edge.shape != (2,) or edge.dtype.kind not in "iu" or point.shape != (3,)
+                or not np.isfinite(point).all() or set(entry) != {"edge", "point_m"}):
+            raise ValueError("give an edge vertex pair and finite point_m")
+        i = lookup.pop(tuple(sorted(edge)), None)
+        if i is None:
+            raise ValueError("give each existing curved edge once")
+        x[i] = point
+        projected[i] = True
     read = assembly._patch_reader(nodes, cells)
-    specs = [dict(faces=faces, other=other, cylinder=cylinder, overlap_m2=overlap_m2,
+    specs = [dict(faces=faces, other=other, cylinder=cylinder, graph_axis=graph_axis, overlap_m2=overlap_m2,
                   kn_Pa_m=kn_Pa_m, slope_W_m2K_Pa=slope_W_m2K_Pa,
                   mu=mu, kt_Pa_m=kt_Pa_m, heat_fraction_a=heat_fraction_a,
                   background_W_m2K=background_W_m2K), *additional_contacts]
@@ -312,24 +387,6 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
         ranges.append(slice(offset, offset+count))
         laws.append(np.broadcast_to(law, (count, len(law))))
         offset += count
-    # Imported P2 nodes are shared by every incident face and element.
-    # Validate contact nodes against the chart before assembling any bulk
-    # or surface terms. Contact traces already use the chart projection.
-    lookup = {e: i for i, e in enumerate(edges, len(nodes))}
-    for entry in curved_edges:
-        edge = np.asarray(entry["edge"])
-        point = np.asarray(entry["point_m"], float)
-        if (edge.shape != (2,) or edge.dtype.kind not in "iu" or point.shape != (3,)
-                or not np.isfinite(point).all() or set(entry) != {"edge", "point_m"}):
-            raise ValueError("give an edge vertex pair and finite point_m")
-        i = lookup.pop(tuple(sorted(edge)), None)
-        if i is None:
-            raise ValueError("give each existing curved edge once")
-        if projected[i]:
-            if np.linalg.norm(x[i]-point) > tolerance_m:
-                raise ValueError("curved edge conflicts with cylinder")
-        else:
-            x[i] = point
     jumps, ns, areas, offsets, left, right, first = zip(*patches)
     J = vstack(jumps)
     normals, area, mismatch = map(np.concatenate, (ns, areas, offsets))

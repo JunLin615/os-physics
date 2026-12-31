@@ -275,14 +275,13 @@ curved_contact.solve. Give the absolute midside node in the model frame,
 once per edge in either orientation. All incident cells and baths share
 it. Omitted noncontact edges are straight. Supplied contact nodes must
 agree with the projected cylindrical midpoint within tolerance_m, and
-the projection takes precedence there. This does not generalize contact
-to arbitrary surfaces. In test_imported_edges a synthetic 0.15 m radial
+the projection takes precedence there. For height graphs see below. In test_imported_edges a synthetic 0.15 m radial
 bow removes 0.05 m² from a 1 m² planar triangle, reducing bath
 conductance from 2 to 1.9 W/K as predicted by the quadratic edge integral.
 
 curved_edges 按无向顶点对逐条给出模型坐标系内的边中节点绝对位置，
 邻接单元及热浴共用，未指定的非接触边保持直线。接触边须在 tolerance_m
-内符合圆柱投影，采用投影值。接触仍限圆柱。合成平面三角形一边径向弯入
+内符合圆柱投影，采用投影值。高度图接触见下文。合成平面三角形一边径向弯入
 0.15 m，面积由 1 减为 0.95 m²，热浴热导由 2 降至 1.9 W/K，符合解析积分。
 
 ## Contact spring work / 接触弹簧做功
@@ -339,3 +338,46 @@ time_s 积分。opening_samples 和 closing_samples 是 signed_Pa 的零基下�
 Synthetic test_switch_refinement / 合成测试。A −2 → +2 → −2 kPa ramp
 at 1, 2, 3 s brackets closure and opening at 1.5 and 2.5 s within
 31.25 ms. 重放显式子步核对温度、剪力与回热，拒绝步不重复计入。
+
+## Nonmatching height graphs / 非匹配高度图接触
+
+```python
+from runpy import run_path
+from os_physics import curved_contact
+job = run_path("tests/test_graph_contact.py")["saddle"]()
+r = curved_contact.solve(**job)
+print(r["area_m2"], r["history"][0]["force_on_a_N"], r["history"][0]["contact_W"])
+```
+
+Set cylinder=None and graph_axis to a unit vector in the assembly frame.
+An additional contact can supply its own graph_axis and omit cylinder.
+Supply absolute curved_edges points on both sides. Contact midside nodes
+can depart from the chord midpoint only along graph_axis. Omitted points
+keep the midpoint. Each outward triangulation must project without folds
+or duplicate coverage onto the plane normal to that axis. For partial
+coverage give overlap_m2 in the projected plane. A quadratic Bernstein
+control bound on the mismatch over every clipped triangle must fit
+tolerance_m. This conservative check can reject a close fit. Use gap_m
+for a clearance command. Pairing stays fixed during the solve.
+
+A-side P2 tangents give the outward normal and surface area correction
+for both sides. Increase interior_level for curved area and heat flux.
+In the synthetic example, two opposite diagonals cover the unit square
+at z = 0.1x + 0.2xy in metres. Fully restrained at 2 kPa, the integral
+of pressure times (0.1+0.2y, 0.2x, −1) gives (400, 200, −2000) N.
+A 1 W source heats A for 1 s. Levels 0, 2 and 3 transfer 0.3512503,
+0.3513602 and 0.3513606 W to B. Check B storage by integrating its
+temperature independently. This tests fixed geometry and time step only.
+
+主接触取 cylinder=None，graph_axis 为装配系单位向量，附加接触可以各选
+高度轴并省略 cylinder。两侧用 curved_edges 给绝对边中点，只许沿高度轴
+偏离弦中点，省略则保持弦中点。外向三角面在垂直于高度轴的平面内投影须
+无折叠、无重复覆盖。局部配对的 overlap_m2 指投影面积。逐裁剪三角形用
+二次 Bernstein 控制点估计两侧几何差上界，超过 tolerance_m 则拒绝，
+保守检查可能误拒，指令间隙用 gap_m。求解期间配对不变，法线与两侧积分
+面积取 A 侧二次曲面切向量计算，实际曲面面积由 area_m2 返回。
+
+合成双曲抛物面采用相反对角线，单位方形投影上的全约束合力为
+(400, 200, −2000) N，二级积分面积约 1.02786442 m²。首秒输入 1 W，
+向 B 传热约 0.3513602 W，与独立积分 B 体储热率一致。只核对给定几何
+和时间步，未验证大滑移或几何随动。
