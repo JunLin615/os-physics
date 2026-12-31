@@ -700,3 +700,26 @@ attempts, phases and mount for stop reasons, gaps and complete fields.
 节点温差 0.469 K。每次延长 60 秒并重算路径，至 1081 s 才确认满足
 0.05 K、1 微弧度和至少 40 秒采样保持。missing_s 或漏光中断保持。
 未达标且耗尽 max_extensions 时保留未决。只判断采样值。
+
+### Separate post seats / 分体接杆
+
+```python
+from os_physics import posts, bench
+rows = posts.compare(dict(nominal={}, shift=dict(offset_m=.001,
+    stiffness_N_m3=2e11, conductance_W_m2K=750, shortening_m=6e-6)))
+print([(key, row["phases"]["cool"]["elapsed_s"]) for key, row in rows.items()])
+full = bench.solve(**posts.example(.001))
+```
+
+import_contact joints join named a/b faces by bilateral isotropic springs
+and heat conduction on the common area. Declare overlap_m2 for partial
+coverage. Inspect structure/joints for overlap, force on a, strain energy
+and heat from a to b. No separation or vibration with these bonds.
+Tie capacity_J_K splits equally between bearings, lumped by triangle
+area, without a separate core temperature or added mechanical inertia.
+
+合成四体，两个 20 mm 接杆向 +y 偏心 1 mm 时每座覆盖 90 mm²。
+独立接头在重合面上用双向等刚度弹簧和有限热导，不开离，不接振动。
+拉杆热容 0.4 J/K 各半按面积分配给端面节点，无独立芯温或惯量。
+成组同步更改偏心、刚度、热导和缩短量，热末最大温差由 0.063 增至
+0.098 K，均未达标。两案冷却均从停热后 360 秒起满足采样保持。

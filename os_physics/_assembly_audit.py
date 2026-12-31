@@ -19,7 +19,7 @@ def _bindings(case):
                 elif key != "calculations":
                     yield from walk(item, f"{path}/{key}")
 
-    for key in ("pairs", "baths", "ties", "observations", "beams", "stages", "vibration", "retrace"):
+    for key in ("pairs", "joints", "baths", "ties", "observations", "beams", "stages", "vibration", "retrace"):
         yield from walk(case.get(key), key)
 
 

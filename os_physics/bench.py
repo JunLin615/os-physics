@@ -70,7 +70,7 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
                 face["history"][0]["time_s"] = 0.
         return ray_monitor.solve(near=a, far=b, **detector)["samples"]
 
-    steady = {k: case["thermal"][k] for k in ("conductivity_W_mK", "reference_K")}
+    steady = {k: case["thermal"][k] for k in ("conductivity_W_mK", "reference_K", "conductivity_law") if k in case["thermal"]}
     targets = {}
     for name, stage in (("warm", stages[i]), ("cool", stages[-1])):
         field = import_contact.solve(**dict(case, thermal=steady, stages=[stage]))

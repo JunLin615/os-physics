@@ -5,7 +5,8 @@ from . import gmsh, solve as model
 
 
 def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None,
-          beams=None, vibration=None, retrace=None, gravity_m_s2=None, baths=(), relaxation=None):
+          beams=None, vibration=None, retrace=None, gravity_m_s2=None, baths=(), relaxation=None,
+          joints=()):
     """Build a replayable staged contact case from named boundary groups."""
     if not isinstance(bodies, dict) or len(bodies) < 2 or not materials or not pairs:
         raise ValueError("provide bodies, named materials and contact pairs")
@@ -103,6 +104,12 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
             case["thermal"]["baths"].append(dict(
                 faces=surfaces[tuple(bath["face"])], temperature_K=bath["temperature_K"],
                 conductance_W_m2K=bath["conductance_W_m2K"]))
+    if joints:
+        if vibration is not None or thermal is None:
+            raise ValueError("bonded joints require thermal inputs without vibration")
+        case["joints"] = [dict(j, a=surfaces[tuple(j["a"])], b=surfaces[tuple(j["b"])])
+                          for j in joints]
+        case["metadata"]["joints"] = joints
     if springs:
         case["foundations"] = springs
     if ties:
