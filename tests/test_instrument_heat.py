@@ -536,3 +536,60 @@ class ElectricLoss(unittest.TestCase):
             self.assertAlmostEqual(stage["detected_W"], z+.05, places=6)
             self.assertAlmostEqual(first["transmitted_coherency_xyz"][2][2][0], .6/.65, places=6)
             self.assertAlmostEqual(detector["coherency_xyz"][2][2][0], z/(z+.05), places=6)
+
+
+class BulkRetardance(unittest.TestCase):
+    def setUp(self):
+        self.nodes = [[0,0,0],[1,0,0],[0,1,0],[0,0,1]]
+        self.mesh = dict(reference_nodes_m=self.nodes, nodes_m=self.nodes,
+                         tetrahedra=[[0,1,2,3]], cell_bodies=["glass"], frame="lab")
+
+    def test_rotating_quarter_wave(self):
+        from math import pi, sqrt
+        from os_physics._instrument_bulk import Bulk
+        self.mesh["nodes_m"] = [[0,0,0],[0,1,0],[-1,0,0],[0,0,1]]
+        law = dict(source="synthetic", electric_phase_rad_per_m=[[pi/2,0,0],[0,0,0],[0,0,0]])
+        for mixed in (False, True):
+            field = ([[[.5,0],[.25,0],[0,0]], [[.25,0],[.5,0],[0,0]], [[0,0]]*3] if mixed
+                     else [[sqrt(.5),0],[sqrt(.5),0],[0,0]])
+            bulk = Bulk(dict(glass=law), self.mesh, "lab")
+            watts = bulk.propagate([0,0,0], [0,0,1], 1., 2., 0, "", 1e-10, field)
+            self.assertEqual(watts, 2.)
+            self.assertEqual(bulk.power.sum(), 0.)
+            self.assertAlmostEqual(field[0][1][1] if mixed else field[1][1], -.25 if mixed else sqrt(.5))
+            self.assertIsNone(bulk.segments[0]["heat_centroid_fraction"])
+        law["electric_phase_rad_per_m"][0][1] = 1.
+        with self.assertRaisesRegex(ValueError, "symmetric electric_phase"):
+            Bulk(dict(glass=law), self.mesh, "lab")
+
+    def test_noncommuting_heat_moment(self):
+        from math import e
+        from os_physics._instrument_bulk import Bulk
+        # exp(Gz) acting on y equals exp(-z/2) (iz/2, 1+z/2).
+        # Power density lost is z² exp(-z)/2. Integrate its first moment.
+        law = dict(source="synthetic", electric_phase_rad_per_m=[[0,.5,0],[.5,0,0],[0,0,0]],
+                   electric_loss_per_m=[[2,0,0],[0,0,0],[0,0,0]])
+        for mixed in (False, True):
+            field = ([[[0,0]]*3, [[0,0],[1,0],[0,0]], [[0,0]]*3] if mixed
+                     else [[0,0],[1,0],[0,0]])
+            bulk = Bulk(dict(glass=law), self.mesh, "lab")
+            watts = bulk.propagate([0,0,0], [0,0,1], 1., 1., 0, "", 1e-10, field)
+            self.assertAlmostEqual(watts, 2.5/e, places=13)
+            self.assertAlmostEqual(bulk.power.sum(), 1-2.5/e, places=13)
+            self.assertAlmostEqual(bulk.power[3], 3-8/e, places=13)
+            self.assertAlmostEqual(field[0][0][0] if mixed else field[0][1]**2, .1)
+
+    def test_retardance_workflow(self):
+        from os_physics import workflow
+        job = examples.load("workflow/instrument_tensor")
+        bulk = job["inputs"]["assembly"]["instrument"]["scene"]["bulk"]
+        bulk["hot"] = dict(source="synthetic single wavelength",
+            electric_loss_per_m=[[0,0,0],[0,0,0],[0,0,100]],
+            electric_phase_rad_per_m=[[0,0,0],[0,0,150],[0,150,0]])
+        audit = workflow.solve(**job)["steps"]["mount"]["fields"]["case"]["metadata"]["instrument"]
+        self.assertAlmostEqual(audit["detected_J"]+audit["bulk_absorbed_J"], 1.95, places=6)
+        self.assertAlmostEqual(audit["balance_error_J"], 0.)
+        self.assertLess(audit["bulk_absorbed_J"], .8)
+        for stage in audit["stages"]:
+            self.assertAlmostEqual(sum(stage["bulk_nodal_W"]), stage["bulk_absorbed_W"])
+            self.assertTrue(any("phase_matrix_rad" in s for s in stage["bulk_segments"]))

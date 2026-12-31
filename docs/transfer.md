@@ -831,3 +831,98 @@ with different rotations.
 Jones 或相干矩阵继续进入下一单元或膜系。直线段内无相位延迟，
 不改变材料本征值，避免沿不同转角单元的分界面传播。
 上例合成 3 J 输入，体热约 1.13926 J，探测约 0.81074 J。
+
+### Co-rotating bulk retardance / 随动体双折射相位
+
+Use electric_phase_rad_per_m for a constant real symmetric phase-rate
+matrix in reference xyz at the bundle wavelength. An index perturbation
+Δn gives 2πΔn/λ with vacuum λ in metres. Supply the material source and
+wavelength provenance. Include electric_loss_per_m for simultaneous
+dichroism, otherwise loss is zero. Both matrices rotate with the solid.
+After transverse projection the Jones generator is iP − M/2 for phase
+rate P and power attenuation M. Its exponential acts on a Jones vector
+or on both sides of a coherency matrix with the adjoint on the right.
+The two matrices need no common axes. Another matrix exponential integrates
+local absorption and its first moment for P1 nodal heat. Inspect each
+segment's transverse_axes, phase_matrix_rad, optical_depth_matrix and
+heat_centroid_fraction (null for zero absorption).
+
+Single wavelength, prescribed straight rays, no walk-off, mode splitting,
+temperature dependence of material tensors or interference between routes.
+For standalone traces supply reference_nodes_m as above. The synthetic
+3 J workflow gives 0.732263 J bulk heat and 1.217737 J detected. An
+analytic check in test_noncommuting_heat_moment integrates the loss
+density z² exp(−z)/2 over unit length, giving 1−2.5/e total and 3−8/e
+first moment for Jones and coherency input.
+
+参考坐标中用常实对称矩阵 electric_phase_rad_per_m 给出指定波长的相位率，
+折射率扰动 Δn 对应 2πΔn/λ，真空波长 λ 取米。记录来源和波长，可同时
+指定 electric_loss_per_m，否则无体吸收。两矩阵随材料旋转，投影至横向
+平面后联立求解，主轴可不同。按 exp[(iP−M/2)L] 更新 Jones 向量或相干
+矩阵，相干矩阵右侧乘共轭转置。同步积分热源和一阶矩分配给 P1 节点。
+每段可查横向基、相位矩阵、光深矩阵及热沉积形心比例。仅单波长直线
+传播，无走离、分束、材料张量温变和跨路径干涉。合成 3 J 输入的体热
+0.732263 J，探测 1.217737 J。非共轴解析检验见 test_noncommuting_heat_moment。
+
+```python
+from os_physics import examples, workflow
+job = examples.load("workflow/instrument_tensor")
+bulk = job["inputs"]["assembly"]["instrument"]["scene"]["bulk"]
+bulk["hot"] = dict(source="synthetic single wavelength",
+    electric_loss_per_m=[[0,0,0],[0,0,0],[0,0,100]],
+    electric_phase_rad_per_m=[[0,0,0],[0,0,150],[0,150,0]])
+audit = workflow.solve(**job)["steps"]["mount"]["fields"]["case"]["metadata"]["instrument"]
+print(audit["bulk_absorbed_J"], audit["detected_J"], audit["balance_error_J"])
+```
+
+With Node and [Photonics 692a30e](https://github.com/JunLin615/os-photonics/tree/692a30e17b1b6cd44c374b6344bebb890e0df7b9)
+on PYTHONPATH, compare a 10 mm synthetic half-wave path s → i p before
+the coating to a direct i p launch. Both use the same filmports packets.
+At 532 nm and 30° the 2 W input gives 1.624980 W detected, 0.033201 W
+film heating and 0.341820 W escaped. The largest normalized detector
+field component difference was 3.35e−16 or less. This tests composition
+with one coating solver, without measurements.
+
+用 Node 和上述 Photonics 版本复算 10 mm 合成半波片将 s 转为 i p，再进入
+双层膜，与直接输入 i p 对照。两条路径共用同一膜系双端口包。532 nm、
+30°、2 W 入射，探测 1.624980 W、膜热 0.033201 W、逸出 0.341820 W。
+归一探测复场分量最大差小于 3.35e−16。无实测。
+
+```python
+import numpy as np
+from os_physics import instrument
+from os_photonics import solve
+
+request = dict(task="filmports", wavelength_nm=532, angle_deg=30,
+               incident_n=1., substrate_n=1.5,
+               layers=[dict(n=[2., .01], thickness_nm=80), dict(n=[1.4, 0.], thickness_nm=45)])
+packets = [solve(dict(request, polarization=pol)) for pol in ("s", "p")]
+scene = dict(stops=[], max_hits=2, **instrument.filmports(
+    "sheet", *packets, source="Synthetic two-layer stack", temperature_K=[295, 305]))
+def plane(z):
+    return dict(frame="bench", face=["window", str(z)], nodes=[0, 1, 2],
+                points_m=[[0., 0., z], [.04, 0., z], [0., .04, z]],
+                triangles=[[0, 1, 2]], history=[dict(time_s=1, temperature_K=[300]*3,
+                displacement_m=[[0., 0., 0.]]*3)])
+
+faces = dict(sheet=plane(0.), sensor=plane(-.01))
+path = [dict(observation="sensor", responsivity_A_W=.5)]
+s, p = np.array([0., 1., 0.]), np.array([np.sqrt(.75), 0., .5])
+beam = dict(origins_m=[[.005, .005, .01*np.sqrt(.75)]], directions=[[.5, 0., -np.sqrt(.75)]],
+            power_W=[2.], absorptance=0., jones_xyz=[[[0,0],[1,0],[0,0]]])
+nodes = faces["sheet"]["points_m"] + [[0.,0.,.04]]
+volume = dict(nodes_m=nodes, reference_nodes_m=nodes, tetrahedra=[[0,1,2,3]],
+              cell_bodies=["plate"], frame="bench")
+phase = np.pi/.02 * (np.outer(s,p)+np.outer(p,s))
+law = dict(source="synthetic 532 nm", electric_phase_rad_per_m=phase.tolist())
+rotated = instrument.trace_path(faces, "sheet", 0, beam, path,
+                                scene=dict(scene, bulk=dict(plate=law)), volume=volume)
+beam["jones_xyz"] = [[[0,x] for x in p]]
+direct = instrument.trace_path(faces, "sheet", 0, beam, path, scene=scene)
+for key in ("detected_W", "mirror_absorbed_W", "missed_W"):
+    print(key, rotated[key], direct[key])
+    np.testing.assert_allclose(rotated[key], direct[key], atol=1e-12, rtol=0)
+a,b = [r["hops"][1]["hits"][0]["jones_xyz"] for r in (rotated,direct)]
+print(np.max(np.abs(np.subtract(a,b))))
+np.testing.assert_allclose(a,b,atol=1e-12,rtol=0)
+```
