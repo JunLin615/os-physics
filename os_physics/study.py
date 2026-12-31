@@ -59,9 +59,9 @@ def compare(base, variants, metrics, *, analysis=None):
     return output
 
 
-def frontier(base, designs, scenarios, metrics, *, analysis=None, select=None, meshes=None, ranges=None):
+def frontier(base, designs, scenarios, metrics, *, analysis=None, select=None, meshes=None, ranges=None, groups=None):
     """Compare feasible designs on worst-case objectives across named scenarios."""
-    grid = _Grid(base, designs, scenarios, metrics, analysis, meshes, ranges)
+    grid = _Grid(base, designs, scenarios, metrics, analysis, meshes, ranges, groups)
     if select is not None:
         return grid.solve(grid.index(select))
     return grid.report(grid.evaluate(i) for i in range(grid.size))
@@ -109,11 +109,11 @@ def _edited(base, *groups):
 class _Grid:
     """Mixed-radix indexing avoids constructing the Cartesian product."""
 
-    def __init__(self, base, designs, scenarios, metrics, analysis=None, meshes=None, ranges=None):
+    def __init__(self, base, designs, scenarios, metrics, analysis=None, meshes=None, ranges=None, groups=None):
         self.directions = _validate(designs, scenarios, metrics, analysis)
         self.base, self.designs, self.scenarios = base, designs, scenarios
         self.metrics, self.analysis = metrics, analysis
-        self.expanded = meshes is not None or ranges is not None
+        self.expanded = meshes is not None or ranges is not None or groups is not None
         self.meshes = {"base": {}} if meshes is None else meshes
         self.ranges = {} if ranges is None else dict(sorted(ranges.items()))
         if not self.meshes or any(not isinstance(k,str) or not k
@@ -127,12 +127,28 @@ class _Grid:
                     any(type(x) not in (int,float) or not math.isfinite(x) for x in (low,high))):
                 raise ValueError(f"{path} requires increasing finite bounds and sample count >= 2")
             self.axes.append(range(count))
+        self.groups = {}
+        occupied = set(self.ranges)
+        for name, choices in sorted(({} if groups is None else groups).items()):
+            if not name or not isinstance(choices, dict) or not choices:
+                raise ValueError("provide named groups of jointly varying edits")
+            paths = set()
+            for label, edits in choices.items():
+                if not isinstance(label, str) or not label or not isinstance(edits, dict):
+                    raise ValueError("provide named edit maps in each group")
+                _edited(base, edits)
+                paths.update(edits)
+            if occupied & paths:
+                raise ValueError(f"overlapping edits in group {name}")
+            occupied.update(paths)
+            self.groups[name] = choices
+            self.axes.append(list(choices))
         self.size = math.prod(map(len,self.axes))
         self.width = self.size // len(designs) // len(scenarios)
 
     def index(self, selection):
         if not isinstance(selection,(tuple,list)) or len(selection) != len(self.axes):
-            raise ValueError("select design, scenario and any mesh and range indices")
+            raise ValueError("select design, scenario and any mesh, range indices and group labels")
         i = 0
         for axis, key in zip(self.axes, selection):
             if isinstance(axis,range) and type(key) is not int:
@@ -152,6 +168,9 @@ class _Grid:
         for (path,(low,high,count)), k in zip(self.ranges.items(),keys[3:]):
             t = k/(count-1)
             params[path] = low*(1-t)+high*t
+        labels = keys[3+len(self.ranges):]
+        for choices, label in zip(self.groups.values(), labels, strict=True):
+            params.update(deepcopy(choices[label]))
         return dict(select=keys, parameters=params)
 
     def inputs(self, point):
@@ -223,6 +242,8 @@ class _Grid:
         result = _pareto(reports,self.metrics,self.directions)
         if self.expanded:
             result.update(meshes=self.meshes,ranges=self.ranges)
+            if self.groups:
+                result["groups"] = self.groups
         return result
 
 

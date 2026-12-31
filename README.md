@@ -1456,3 +1456,25 @@ Counts carry no probability model.
 反转须两种符号均已出现，缺测单列。比较包含超限方案，仅完全相等计平手。
 选型另查 screen。合成热网络将热导 3 加至 6 W/K，同时浴温升高 0.5 K。
 功率从 1 到 6 W 时降温收益由 −1/3 变为 +1/2 K，解析式为 P/6 − 0.5。
+
+### Keep measured properties together / 保持同批物性关联
+
+```python
+from os_physics import study, examples
+job = dict(base=examples.load("thermal"), designs={"first":{}}, scenarios={"on":{}},
+           metrics={"T":dict(unit="K",goal="min",path="fields/temperature_K/0")},
+           ranges={"power_W/0":[1,6,6]},
+           groups=dict(lot=dict(cold={"fixed_K/2":300,"links/0/2":3},
+                                hot={"fixed_K/2":310,"links/0/2":6}),
+                       sink=dict(a={"links/1/2":1},b={})))
+print(study.frontier(**job)["designs"]["first"]["worst"])
+```
+
+Each group picks one named set of simultaneous edits. Cross independent
+groups, ranges and meshes. Use disjoint paths. Omitted edits retain the
+base value. Append labels in sorted group name order after range indices
+in select. Journal commands accept the same groups. No probabilities.
+
+合成热网络每批同时改变浴温和热导，再交叉散热端与六个功率点，共 24 项。
+路径互斥，空编辑沿用原值。选择向量在区间序号后按组名排序追加各组选项名。
+最坏 317 K 对应 ["first","on","base",5,"hot","a"]。批算同用，不赋概率。
