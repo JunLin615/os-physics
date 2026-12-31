@@ -193,13 +193,13 @@ def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
 
 
 def sequence(*, reference, fields, capacity_J_m3K, reference_K, edits,
-             points=None, coverage_rtol=1e-8, surfaces=None):
+             points=None, coverage_rtol=1e-8, surfaces=None, gauges=None):
     """Advance named material fields through cuts, optionally ingesting solved states."""
-    return _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points,coverage_rtol,surfaces=surfaces)
+    return _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points,coverage_rtol,surfaces=surfaces,gauges=gauges)
 
 
 def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
-              coverage_rtol=1e-8,previous=None,surfaces=None):
+              coverage_rtol=1e-8,previous=None,surfaces=None,gauges=None):
     from . import partition_surfaces
     from math import fsum
     from .history_compare import material_history, _number
@@ -258,6 +258,9 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
         if "retreat" in step:
             _partition_wear.audit(result,retreat)
             result["retreat"] = retreat
+        if gauges is not None:
+            from ._partition_gauges import track
+            result["gauges"] = track(reference,rebuilt,result["fields"],gauges,step,previous)
         if surfaces is not None:
             from ._partition_facets import measure
             result["surfaces"] = partition_surfaces.trace(reference,rebuilt,surfaces,step,result.get("retreat"))
