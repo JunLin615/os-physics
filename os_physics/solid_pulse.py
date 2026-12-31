@@ -437,7 +437,8 @@ def solve(
     x = _array(structure["nodes_m"], (n, 3), "nodes_m")
     r = x - _array(pivot_m, (3,), "pivot_m")
     reference = _number(thermal["reference_K"], "reference_K", True)
-    if set(thermal) - {"reference_K", "initial_K", "bath_K", "bath_W_K", "partition", "baths"}:
+    if set(thermal) - {"reference_K", "initial_K", "bath_K", "bath_W_K", "partition", "baths",
+                       "fixed_K", "conductivity_law", "capacity_law"}:
         raise ValueError("check thermal inputs")
     partition = None
     if "partition" in thermal:
@@ -451,6 +452,8 @@ def solve(
             raise ValueError("use trace bath_W_K on split thermal grids")
         reservoirs = _reservoirs(structure, x, thermal["baths"])
     nt = n if partition is None else len(partition.order)
+    from ._pulse_heat import Boundary
+    boundary = Boundary(thermal, structure, x, nt)
     bath = _array(thermal.get("bath_K", [reference] * nt), (nt,), "bath_K")
     conductance = _array(thermal.get("bath_W_K", [0.0] * nt), (nt,), "bath_W_K")
     if min(bath) <= 0 or min(conductance) < 0:
@@ -698,7 +701,10 @@ def solve(
             heat, supply = contact.ties.core_operator(dt, csr_matrix(heat/dt), supply/dt)
             if not sparse:
                 heat = heat.toarray()
-        T = _linear(heat, supply)
+            if boundary.fixed.size or boundary.c or boundary.k:
+                # Material corrections and thermostat reactions use joules.
+                heat, supply = heat * dt, supply * dt
+        T, capacity = boundary.step(heat, supply, previous, capacity, dt, result)
         if active and contact.ties.cores:
             cores = contact.ties.core_state(T, dt)
             core_heat = dt*sum(item["storage_W"] for item in cores)
@@ -861,6 +867,7 @@ def solve(
             result["trace_rejected_J"] = (dt*conductance*(T-bath)).tolist()
         stored = float(capacity @ (T - previous)+core_heat)
         rejected = float(dt * conductance @ (T - bath))
+        rejected += sum(result.get("thermostat_out_J", {}).values())
         if reservoirs:
             result["bath_out_J"] = [float(dt * (R @ (T-t)).sum()) for R, t in reservoirs]
             rejected += sum(result["bath_out_J"])

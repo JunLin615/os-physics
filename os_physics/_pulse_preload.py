@@ -18,10 +18,9 @@ def from_mount(mount, stage):
     thermal = case["thermal"]
     if (
         "capacity_J_m3K" not in thermal
-        or thermal.get("fixed_K")
-        or set(thermal) & {"capacity_law", "conductivity_law", "coolant_streams", "cavities"}
+        or set(thermal) & {"coolant_streams", "cavities"}
     ):
-        raise ValueError("use a transient mount without fixed temperatures or auxiliary thermal laws")
+        raise ValueError("use a transient mount without coolant streams or cavities")
     s = deepcopy(case["structure"])
     s.pop("gravity_m_s2", None)
     for i, material in enumerate(s["materials"]):
@@ -50,7 +49,9 @@ def from_mount(mount, stage):
         dict(
             structure=s,
             preload=preload,
-            thermal=dict(reference_K=thermal["reference_K"], initial_K=row["temperature_K"]),
+            thermal=dict(reference_K=thermal["reference_K"], initial_K=row["temperature_K"],
+                         **{k:thermal[k] for k in ("fixed_K","conductivity_law","capacity_law")
+                            if thermal.get(k)}),
         )
     )
 
