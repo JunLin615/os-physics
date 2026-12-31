@@ -611,3 +611,36 @@ phase tolerances.
 另给完整合成留出，交替报告未达标，Brier 0.56557。可改为连续报丢失。
 首达数组从未来第一轮起，状态空间随轮数增长。仅判断电子报告，
 机械同相位容差需单独核对。
+
+### Forecast with changing physical states / 逐周期物理状态
+
+```python
+from os_physics import bench, posts, ensemble, examples
+case = posts.periodic()
+case["phase_check"]["limit_m"] = 1e-9
+rows = bench.solve(**case)["periodic"]["rows"]
+path = [r["physical_pair"] for r in rows[1:]]
+job = examples.load("analysis/signal_controls")
+job["gate_persistence"] = {"trigger": .6}
+print(ensemble.signal_deadline(job, "exposures/0", len(path), 2,
+      future_truth=[path for draw in job["samples"]]))
+```
+
+The optional limit_m checks the largest norm of the nodal displacement
+change in assembly axes over corresponding samples, including rigid motion.
+The four maxima are 737.09, 39.16, 4.875 and 0.606 nm. physical_pair
+uses simulated gates even when readings are withheld. The first cycle
+has no pair. Here only the last pair qualifies. The example assumes the
+same reporting electronics for phase qualification and uses one synthetic
+future path for every draw. Substitute distinct boolean paths in original
+draw order. Historical conditioning retains the original fixed truth.
+Future false positives and negatives accumulate separate enabled counts.
+The probability of two consecutive positive reports is 7.059%, including
+false reports. This is conditional on the assumed paths and calibration.
+
+可选 limit_m 比较各同相位样本中节点位移差的最大范数，含刚体运动。
+四次最大差约 737.09、39.16、4.875、0.606 纳米。首轮无配对，缺测不改变
+模拟物理判据，仅末对通过。此处假设相位合格信号沿用同一报告电路，所有抽样
+共用一条合成未来路径。可按原抽样顺序逐行给布尔序列。历史条件化仍用原固定
+真值，未来分别累计开门时误报和漏报的计数。连续两次肯定报告概率 7.059%，
+包含误报，取决于给定未来路径和校准假设。

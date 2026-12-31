@@ -198,3 +198,15 @@ class SignalState(unittest.TestCase):
         self.assertAlmostEqual(r["by_deadline"], w*.8**2*1.2+(1-w)*.1**2*1.9)
         with self.assertRaisesRegex(ValueError, "holdout"):
             ensemble.signal_deadline(job, key, 3, 2, holdout=["lost"])
+
+    def test_changing_truth(self):
+        job = examples.load("analysis/signal_controls")
+        job["gate_persistence"] = {"trigger": 1.}
+        key = "exposures/0"
+        paths = [[True, False, True] for _ in job["samples"]]
+        r = ensemble.signal_deadline(job, key, 3, 3, future_truth=paths)
+        # With the trigger known on, the first and third use the same
+        # sensitivity, independent of the intervening false positive.
+        self.assertAlmostEqual(r["by_deadline"], 16*17/(20*21)*.1)
+        with self.assertRaisesRegex(ValueError, "future_truth"):
+            ensemble.signal_deadline(job, key, 3, 3, future_truth=[[1,0,1]])

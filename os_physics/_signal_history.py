@@ -106,7 +106,7 @@ def integrate(specs, rows, rounds, calibration, persistence):
     return labels, gates, predictions
 
 
-def first_run(report, job, channel, cycles, consecutive, label):
+def first_run(report, job, channel, cycles, consecutive, label, future_truth=None):
     """Propagate posterior enabled counts until the first qualifying run."""
     from collections import defaultdict
     info = report["signals"]
@@ -119,24 +119,31 @@ def first_run(report, job, channel, cycles, consecutive, label):
     i = keys.index(channel)
     first = np.zeros(cycles)
     unresolved = 0.
-    for prior, sample in zip(info["probabilities"], info["samples"]):
+    for draw, (prior, sample) in enumerate(zip(info["probabilities"], info["samples"])):
         if not prior:
             continue
         states = _group(keys, info["channels"], sample, job["signal_rounds"],
                         calibration, enable, rho, retain=True)
         total = float(np.logaddexp.reduce([w for w, _ in states.values()]))
-        truth = sample[channel]["detected"]
-        name = "false_negative" if truth else "false_positive"
+        initial = sample[channel]["detected"]
         trained = channel in calibration
-        if trained:
-            a, b = calibration[channel][name]["posterior"]
         paths = defaultdict(float)
         for (last, counts), (score, _) in states.items():
-            paths[last, counts[2*i], counts[2*i+1], 0] += prior*math.exp(score-total)
+            # Independent beta counts for false positives and false negatives.
+            stats = [0]*4
+            offset = 2*int(initial)
+            stats[offset:offset+2] = counts[2*i:2*i+2]
+            paths[last, tuple(stats), 0] += prior*math.exp(score-total)
         for t in range(cycles):
+            truth = initial if future_truth is None else future_truth[draw][t]
+            offset = 2*int(truth)
+            name = "false_negative" if truth else "false_positive"
+            if trained:
+                a, b = calibration[channel][name]["posterior"]
             updated = defaultdict(float)
-            for (last, errors, correct, run), mass in paths.items():
+            for (last, stats, run), mass in paths.items():
                 p = rho*last+(1-rho)*enable
+                errors, correct = stats[offset:offset+2]
                 risk = ((a+errors)/(a+b+errors+correct) if trained else spec.get(name, 0.))
                 for on, bad, prob in ((0, False, 1-p), (1, True, p*risk), (1, False, p*(1-risk))):
                     if not prob:
@@ -146,9 +153,10 @@ def first_run(report, job, channel, cycles, consecutive, label):
                     if length == consecutive:
                         first[t] += mass*prob
                     else:
-                        e = errors+int(on and trained and bad)
-                        c = correct+int(on and trained and not bad)
-                        updated[on, e, c, length] += mass*prob
+                        next_stats = list(stats)
+                        if on and trained:
+                            next_stats[offset+int(not bad)] += 1
+                        updated[on, tuple(next_stats), length] += mass*prob
             paths = updated
         unresolved += math.fsum(paths.values())
     return dict(channel=channel, label=label, cycles=cycles, consecutive=consecutive,
