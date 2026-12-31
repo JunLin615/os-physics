@@ -49,7 +49,7 @@ def _phase(samples, history, target, limit_rad, limit_K, dwell_s, missing):
 
 
 def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
-          extension_s, max_extensions, missing_s=()):
+          extension_s, max_extensions, missing_s=(), trigger=None):
     """Hold the final stage through bounded cooling extensions. Replay friction from seating."""
     if (any(type(x) not in (int, float) or not 0 <= x < np.inf
             for x in [switch_s, limit_K, limit_rad, dwell_s, extension_s, *missing_s])
@@ -93,7 +93,22 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
             break
         stages.append(deepcopy(stages[-1]))
         clock.append(clock[-1]+extension_s)
-    return dict(targets=targets, phases=phases, attempts=attempts, extensions=count,
+    extra = {}
+    if trigger is not None:
+        if "stage" in trigger or "transient" not in trigger:
+            raise ValueError("provide a transient trigger without stage")
+        extra["trigger"] = dict(status="withheld")
+        if cool["status"] == "settled":
+            stage = len(history)-1
+            case["vibration"] = dict(trigger, stage=stage)
+            # Replay the accepted schedule so load and face bindings are identical.
+            field = import_contact.solve(**case)
+            pulse = field["vibration"]
+            extra["trigger"] = dict(status="fired", time_s=clock[-1],
+                                    detector=ray_monitor.solve(
+                                        near=pulse["observations"][near],
+                                        far=pulse["observations"][far], **detector))
+    return dict(**extra, targets=targets, phases=phases, attempts=attempts, extensions=count,
                 end_s=clock[-1], mount=field, samples=samples)
 
 

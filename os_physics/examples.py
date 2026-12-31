@@ -7,6 +7,7 @@ from .project import loads, run
 _ANALYSES = {
     "beam_face": "beam_face",
     "remesh": "remesh",
+    "recovery_pulse": "bench",
     "beam_series": "beam_series",
     "mount_variants": "variants",
     "base_pulse": "base_history", "nodal_history": "base_history", "base_sweep": "base_sweep",
@@ -56,6 +57,7 @@ def _entries():
     yield "workflow/pulse_design", studies/"pulse_design.json", "workflow", None
     yield "workflow/pulse_monitor", studies/"pulse_monitor.json", "workflow", None
     yield "workflow/absorbing_scan", studies/"absorption.json", "workflow", None
+    yield "workflow/swept_pulse", studies/"blade_pulse.json", "workflow", None
     yield "workflow/blade_pulse", studies/"blade_pulse.json", "workflow", None
     yield "workflow/spectral_pulse", studies/"spectral_pulse.json", "workflow", None
     yield "workflow/live_pulse", studies/"live_pulse.json", "workflow", None
@@ -198,6 +200,18 @@ def _lookup(name):
                                         far="steps/mount/fields/vibration/observations/reference")
                 job["source"] = "Synthetic thermal preload, mechanical pulse and gated spot readout"
                 data = job
+            if key == "workflow/swept_pulse":
+                data = load("workflow/blade_pulse")
+                data["source"] = "Synthetic moving blade, heat strap and damped warm support"
+                v = data["inputs"]["assembly"]["vibration"]
+                v["geometric_stiffness"] = True
+                pulse = v["transient"]
+                pulse.update(event_step_s=1e-7, update_geometric=True)
+                pulse["heat"].update(
+                    blade_sweeps=dict(scan=dict(times_s=[0, 9e-6, 20e-6],
+                        translation_m=[[0,0,0], [0,.002,0], [0,-.002,0]])),
+                    straps=[dict(from_face=["blade","mount"], to_face=["cold","mount"],
+                                 conductance_W_K=.1)], damping_fraction=.8, opening_substeps=32)
             if key == "workflow/blade_pulse":
                 job = load("workflow/spectral_pulse")
                 assembly = job["inputs"]["assembly"]
