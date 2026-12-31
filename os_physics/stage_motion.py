@@ -511,6 +511,17 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             stiffness += spring*np.outer(jac, jac)
         state[:size] = _seat(stiffness, F, active)[2]
 
+    # An axial projection is independent of lever-arm migration along
+    # that same axis. Audit the deformed overlap without changing loads.
+    axial_rows = {a: axes[i] @ pads[a][3] for a, i, *_ in rails}
+    rail_events = []
+
+    def rail_crossing(a, i, sign, bound, side):
+        def event(time, y):
+            centre = sign*(path(time)[i] + axial_rows[a] @ y[:size])
+            return side*(centre-bound)
+        return event
+
     def sample(j):
         q, dq = state[:size], state[size:2*size]
         _, force, loss, _, energy, sep, rate, area, mid, control, friction, contacts, info = evaluate(travel[j], speed[j], state)
@@ -543,6 +554,13 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                          friction_xy_N=drag.tolist(), friction_W=float(heat),
                          friction_J=float(state[heat_index[a]]))
             reactions[names[i]][key] = r
+        for a, i, sign, lo, hi, half in rails:
+            actual = travel[j, i] + axial_rows[a] @ q
+            centre = sign*actual
+            width = min(half, hi-centre) - max(-half, lo-centre)
+            reactions[names[i]][keys[a][1]]["rail_audit"] = dict(
+                travel_m=float(actual), overlap_m=float(max(0., width)),
+                fraction=float(max(0., width)/(2*half)), signed_margin_m=float(width))
         p = {key: point+offsets[1+names.index(probes[key]["stage"])] for key, point in points.items()}
         d = {key: op @ q for key, op in operators.items()}
         row = dict(time_s=float(t[j]), travel_m=travel[j].tolist(), velocity_m_s=speed[j].tolist(),
@@ -683,6 +701,10 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             while left < right:
                 roots = [crossing(a) for a in channels]
                 roots.extend(wall_crossing(wall) for wall in walls.values())
+                first_edge = len(roots)
+                for a, i, sign, lo, hi, half in rails:
+                    roots.extend([rail_crossing(a, i, sign, lo-half, 1),
+                                  rail_crossing(a, i, sign, hi+half, -1)])
                 first_switch = len(roots)
                 roots.extend(switch_at(h) for h in range(len(labels)))
                 result = solve_ivp(rhs, (left, right), state, method="DOP853", max_step=step,
@@ -706,6 +728,14 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                             events.append(dict(time_s=float(time), stage=names[i], wall=key,
                                                event="wall_impact" if rate < 0 else "wall_exit",
                                                gap_rate_m_s=float(rate)))
+                for r, (a, i, sign, *_) in enumerate(rails):
+                    for side, inward in enumerate((1, -1)):
+                        index = first_edge + 2*r + side
+                        for time, y in zip(result.t_events[index], result.y_events[index]):
+                            rate = inward*sign*(path(time, 1)[i] + axial_rows[a] @ y[size:2*size])
+                            if time > left and rate:
+                                rail_events.append(dict(time_s=float(time), stage=names[i], pad=keys[a][1],
+                                    event="entry" if rate > 0 else "exit", inward_speed_m_s=float(rate)))
                 state = result.y[:, -1]
                 if not result.status:
                     break
@@ -776,7 +806,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     def balance(r):
         return r["mechanical_J"] + r["loss_J"] - r["effective_work_J"] - r["guide_work_J"] - r.get("servo_work_J", 0.)
 
-    return dict(frame=frame, order=names, motion=dict(samples=samples, steps=steps,
+    audit = dict(rail_events=sorted(rail_events, key=lambda r: r["time_s"])) if rails else {}
+    return dict(frame=frame, order=names, motion=dict(samples=samples, steps=steps, **audit,
                 events=sorted(events, key=lambda r: r["time_s"]),
                 imbalance_J=balance(samples[-1])-balance(samples[0]),
                 restart=dict(boundary=boundary(-1), state=state.tolist())))

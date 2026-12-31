@@ -660,3 +660,29 @@ pads. Guide work at 1 m/s after 0.5 ms is 0.3 mJ.
 合成对照总预载 10 N，纵向摩擦 0.6 N 后剩余横向动阻力 0.8 N。质量
 1 kg、横向刚度 10 MN/m、初横速 0.8 mm/s，四垫均在 0.399876 ms
 横向锁止。纵向 1 m/s，0.5 ms 时导向功为 0.3 mJ。
+
+### Deflected overlap audit / 挠度后的搭接核对
+
+With finite rails in motion, inspect each pad's rail_audit and the motion
+rail_events list. Project relative point displacement along the stage axis
+and add it to prescribed travel_m. Rotation about the pad centre can change
+transverse alignment. This axial check ignores skew and lateral clearance.
+signed_margin_m is the overlap length when positive and minus the nearest
+edge separation when negative. overlap_m and fraction are clipped at zero.
+The separate entry and exit times follow the projected motion inside each
+integration interval, including parent-mounted pads. Choose max_step_s to
+resolve crossings. Grazing and paired crossings in one solver step may be
+missed. Loads and the original events retain nominal overlap. If they
+disagree with the audit, reconsider the guide length or operating range
+before using the nominal force prediction.
+
+运动中有有限导轨时，查每垫 rail_audit 及整段 motion.rail_events。
+相对位移沿轴投影加上名义行程得到局部 travel_m，不计偏斜与侧向间隙。
+signed_margin_m 正值为搭接长度，负值为分离距离取负，overlap_m 和
+fraction 下限为零。另列子台和父台随动垫在采样间的进入、退出时刻。
+按过边时间尺度选择 max_step_s，擦边和单积分步多次过边可能漏报。
+受力与原 events 仍用名义搭接；若与核对结果有出入，先复核导轨长度和
+使用行程。合成 test_deflected_rail_excursion 中名义静止，挠度振幅
+0.316 µm 超过 0.2 µm 搭接，核对两次过边与正弦解析解。
+The synthetic check compares two crossings with a sinusoidal 0.316 µm
+excursion at rest over a nominal 0.2 µm overlap.

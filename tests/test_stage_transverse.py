@@ -106,3 +106,34 @@ class Transverse(unittest.TestCase):
         pad["lock"]["cross_sliding"]["mu"] = .11
         with self.assertRaisesRegex(ValueError, "cross_sliding"):
             solve(job)
+
+    def test_deflected_rail_excursion(self):
+        job = self.cone_case(0.)
+        stage = job["stages"][0]
+        for pad in stage["pads"].values():
+            del pad["lock"]
+        # Unloaded witness pads ride opposite bodies, 0.2 µm from run-off.
+        for name, span in [("child", [-.001, -.0004998]), ("parent", [.0004998, .001])]:
+            stage["pads"][name] = dict(point_m=[0, 0, .015], stiffness_N_m=[0]*3, rides=name,
+                                       rail=dict(length_m=.001, span_m=span))
+        job["travel_m"] = [[0]]*3
+        w = np.sqrt(1e7)
+        motion = job["motion"]
+        motion.update(times_s=[0, np.pi/(2*w), np.pi/w], velocity_m_s=[[0]]*3)
+        motion["initial"]["velocity_m_rad_s"][0][0] = .001
+        result = solve(job)["motion"]
+        self.assertFalse(result["events"])
+        for name in ("child", "parent"):
+            pad = result["samples"][1]["pads"]["X"][name]
+            self.assertAlmostEqual(pad["fraction"], .0002)
+            self.assertEqual(pad["rail_audit"]["fraction"], 0.)
+            self.assertAlmostEqual(pad["rail_audit"]["signed_margin_m"], .2e-6-.001/w, places=14)
+            events = [e for e in result["rail_events"] if e["pad"] == name]
+            self.assertEqual([e["event"] for e in events], ["exit", "entry"])
+            first = np.arcsin(.2e-6*w/.001)/w
+            np.testing.assert_allclose([e["time_s"] for e in events], [first, np.pi/w-first])
+        # Remove the sample outside the rails. Both edges must still be found.
+        motion.update(times_s=[0, np.pi/w], velocity_m_s=[[0]]*2)
+        job["travel_m"] = [[0]]*2
+        events = solve(job)["motion"]["rail_events"]
+        self.assertEqual([e["event"] for e in events], ["exit", "exit", "entry", "entry"])
