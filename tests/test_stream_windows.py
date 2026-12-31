@@ -41,3 +41,21 @@ class Streams(unittest.TestCase):
             file.write_text(file.read_text()+" ")
             with self.assertRaises(ValueError):
                 predict(**data)
+
+
+class Crossed(unittest.TestCase):
+    def test_change(self):
+        from test_mount_posterior import level
+        data = job()
+        data["experiments"]["b"]["results"].update(finer=level(5),short=level(7),both=level(12))
+        changes = {k:dict(levels=dict(b=v)) for k,v in
+                   zip(("mesh","time","crossed"),("finer","short","both"))}
+        r = predict(**data,replay=changes)
+        c = r["contrasts"]["mean_rad"]
+        p = r["probabilities"]["ba"]
+        for key,scale in zip(("mesh_at_base","time_at_base","mesh_at_fine_time",
+                             "time_at_fine_mesh","interaction"),(1,3,5,7,4)):
+            self.assertAlmostEqual(c[key][1][0],scale*p)
+        changes["time"] = changes["mesh"]
+        with self.assertRaisesRegex(ValueError,"distinct"):
+            predict(**data,replay=changes)

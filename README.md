@@ -3850,7 +3850,7 @@ force vector. Hold the head over one command interval, then shift
 and append −gain_N_m q − gain_Ns_m v. Put all gain and queue
 directions directly under direction. See tests/test_stage_hybrid.py
 for a two-inertia example compared with independent DOP853 integration.
-No simultaneous contacts, sticking, thermal feedback or saturation.
+For simultaneous rebounds and a single sustained rigid contact see [contact variations](docs/dyn118.md). No thermal feedback or saturation. 持续压紧及同时反弹见链接。
 An event at a command edge or exceeding max_events raises an error.
 
 可选 restitution 指定各法向反弹系数。移动触发面上求碰撞冲量和动能损失
@@ -4309,3 +4309,24 @@ coordinates. Only mode zero propagates in the standard gap solver.
 有限斑另用细网二次温场积分。双圆柱三次相干反射首像元 301.910914 K，
 原插值 301.478666 K。离散模式变换保范数且可逆，间隙仍仅传常数模，
 末阵列 22.0302266 µW。仅合成。保留 #2752 和 #2619。
+
+### Cross time step with mesh / 网格与时间步交叉复算
+
+~~~sh
+python benchmarks/dynamic_mount.py --crossed factorial
+python benchmarks/replay_mount.py factorial/study.json > fac.json
+python -m os_physics.experiment_posterior fac.json > fac.out
+~~~
+
+Use replay.mesh, replay.time and replay.crossed with the same experiments
+and distinct levels for mesh alone, time alone and both. Confirm actual
+mesh and clock identity independently. The example builds four fresh
+archives per design. The legacy level named time refines both, clock
+refines time alone. Compare posterior means, covariance and probabilities.
+Interaction equals both minus the two single changes plus baseline
+when using absolute corner values. Contrasts include reconditioning.
+
+接杆第二窗首轴的粗网缩步变化 −4.42649 prad，细网 −1.54364 prad，
+交互 2.88285 prad。仅合成双设计，层名不同不证明物理抽样配对或收敛。
+另见 [多核历史](docs/geo118.md)、[台体变分](docs/dyn118.md)、
+[夹气和管路](docs/flow118.md)。
