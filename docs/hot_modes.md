@@ -65,3 +65,43 @@ at 5.03292 and 7.11763 Hz with 0.234717 W loss, reaching 5.00451 and
 外排。需复核两种时间尺度。无热膨胀、开闭切换、离心项或连续体离散。
 合成双质量例初始损耗 0.234717 W，首频两秒内由 5.03292 降至 5.00451 Hz。
 恒温同向自由衰减 50 ms 用 100 步误差 58.45 nm，200 步才满足 50 nm。
+
+## Storage stiffness on a tagged assembly / 标记装配体的动态刚度
+
+```python
+from os_physics import examples, import_contact
+j = examples.load("analysis/mount_heating")
+v = j["vibration"]
+v["storage"] = dict(E_Pa={"pad":dict(K=[250,350], values=[1.5e9,.5e9])},
+                    foundation_scale=[dict(K=[250,350], values=[2.,1.]), 1.])
+v["harmonic"]["drive_Hz"] = [5000]
+v["harmonic"]["heat"]["rebalance"] = True
+drive = import_contact.solve(**j)["vibration"]["harmonic"]["responses"][0]
+for step in drive["heat"]["history"]:
+    print(step["response"]["frequency_Hz"][0], step["response"]["storage"])
+```
+
+Storage laws apply to vibration increments about the relaxed preload.
+Keep the static material and spring data for each slow equilibrium. A named
+isotropic E_Pa replaces the dynamic modulus at each P1 cell mean temperature.
+Optional foundation_scale lists positive factors in compiled foundation order
+(body then face insertion order), each at the area mean temperature of the
+whole tagged patch. joint_scale follows the bonded joints list and averages
+both full-face means equally, even on partial overlaps. Inspect compiled
+faces after edits. Use constants or K/values tables as above. With harmonic
+heating require rebalance. Each interval starts with updated modes, damping,
+drive response and cell stresses. Then dissipated power enters the next
+thermal equilibrium. The synthetic example gives 5711.45 and 5710.69 Hz
+at the two interval starts. Check branch status before using heat results.
+Frozen-temperature uninterrupted pulses accept E_Pa and foundation_scale
+alone. No relaxation spectrum, within-pulse storage updates or changing
+Dirichlet constraints.
+
+动态储能模量只作用于松弛预载上的增量，慢平衡沿用原始材料与弹簧。
+按名称给各向同性材料的 E_Pa，逐 P1 单元按平均温度查表。foundation_scale
+按编译后支承顺序（体及其面插入顺序）给正倍率，取整片面积均温。
+joint_scale 按粘结接头列表取两侧整面均温的算术平均，部分重叠也用整面。
+编辑后核实面号。谐振回热须开启重平衡，每个热步起点重算模态、阻尼、
+受迫响应及应力，损耗送入下一热平衡。合成首频两步分别 5711.45 和
+5710.69 Hz，使用前须检查分支状态。连续不中断的冻结温度脉冲只接材料
+及支承倍率。未计松弛谱、脉冲步内模量变化或定值约束切换。

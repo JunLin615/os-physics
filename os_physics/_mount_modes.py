@@ -21,18 +21,29 @@ def _initial_stress(x, cells, stress):
 
 
 def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=None,
-          transient=None, geometric_stiffness=False):
+          transient=None, geometric_stiffness=False, storage=None):
     return _solve(case, result["history"], surfaces, restraints, stage, count, harmonic,
-                  transient, geometric_stiffness)
+                  transient, geometric_stiffness, storage=storage)
 
 
 def _solve(case, history, surfaces, restraints, stage, count, harmonic, transient,
-           geometric_stiffness, capture_hz=None):
+           geometric_stiffness, capture_hz=None, storage=None):
     if type(geometric_stiffness) is not bool:
         raise ValueError("use boolean geometric_stiffness")
     if type(stage) is not int or not 0 <= stage < len(history):
         raise ValueError("choose a zero-based vibration stage in the equilibrium history")
     row = history[stage]
+    relaxed = case
+    if storage is not None:
+        from ._mount_storage import resolve
+        if transient is not None and storage.get("joint_scale") is not None:
+            raise ValueError("joint_scale requires modes or harmonic drive")
+        if transient is not None and any(k in transient for k in ("heat", "stop_s", "resume")):
+            raise ValueError("use frozen thermal state and uninterrupted transient with storage")
+        heat = (harmonic or {}).get("heat")
+        if heat is not None and not heat.get("rebalance"):
+            raise ValueError("storage requires harmonic heat rebalance")
+        case, storage_state = resolve(relaxed, row, **storage)
     s = case["structure"]
     x = np.asarray(s["nodes_m"])
     cells = s["tetrahedra"]
@@ -80,6 +91,8 @@ def _solve(case, history, surfaces, restraints, stage, count, harmonic, transien
                   closed=closed.tolist(), sticking=(friction & ~limiting).tolist(),
                   friction_margin_Pa=margin.tolist(), tie_extension_m=extension.tolist(),
                   linearizable=not any(blocked.values()))
+    if storage is not None:
+        report["storage"] = storage_state
     if links.mass.any():
         report.update(tie_mass_kg=float(links.mass.sum()), tie_nodal_mass_kg=links.mass.tolist())
     if geometric_stiffness:
@@ -289,9 +302,17 @@ def _solve(case, history, surfaces, restraints, stage, count, harmonic, transien
                                  thermal=heat is not None, **options)
             rate = coefficient(drag, None if temperature is None else np.mean(temperature))
             inputs = excitation if frequency is None else dict(excitation, drive_Hz=[frequency])
-            return _response(x, surfaces, restraints, M, K, free, springs, modes, w2,
-                             assess, devices=devices, mass_per_s=float(rate),
-                             capture=frequency is not None, **inputs)
+            result = _response(x, surfaces, restraints, M, K, free, springs, modes, w2,
+                               assess, devices=devices, mass_per_s=float(rate),
+                               capture=frequency is not None, **inputs)
+            if storage is not None and frequency is not None:
+                result[0].update(storage=storage_state, frequency_Hz=report["frequency_Hz"])
+            if stress_cells is not None and (frequency is None or (heat or {}).get("rebalance")):
+                from ._base_stress import mount_stress
+                responses = result["responses"] if frequency is None else [result[0]]
+                mount_stress(dict(s, materials=materials), stress_cells,
+                             row["structure"]["stress_Pa"], responses)
+            return result
 
         # A slow envelope may request just one updated drive. Do not start
         # another envelope or repeat the original transient in that case.
@@ -299,27 +320,16 @@ def _solve(case, history, surfaces, restraints, stage, count, harmonic, transien
             return run(row["temperature_K"], capture_hz)
 
         def refresh(equilibrium, hz):
-            return _solve(case, history[:stage]+[equilibrium], surfaces, restraints,
-                          stage, count, harmonic, None, geometric_stiffness, hz)
+            return _solve(relaxed, history[:stage]+[equilibrium], surfaces, restraints,
+                          stage, count, harmonic, None, geometric_stiffness, hz, storage)
 
         report["harmonic"] = run(row.get("temperature_K"))
         if heat is not None:
             for sample in report["harmonic"]["responses"]:
                 hz = sample["drive_Hz"]
-                sample["heat"] = advance(case, stage, row, x, index, area, params, baths, G,
+                sample["heat"] = advance(relaxed, stage, row, x, index, area, params, baths, G,
                                          surfaces, bonds, lambda temp: run(temp, hz),
                                          lambda state: refresh(state, hz), **heat)
-        if stress_cells is not None:
-            from ._base_stress import mount_stress
-            mount_stress(dict(s, materials=materials), stress_cells, row["structure"]["stress_Pa"],
-                         report["harmonic"]["responses"])
-            for drive in report["harmonic"]["responses"]:
-                preload = row["structure"]["stress_Pa"]
-                for step in drive.get("heat", {}).get("history", []):
-                    if "equilibrium" in step:
-                        mount_stress(dict(s, materials=materials), stress_cells, preload,
-                                     [step["response"]])
-                        preload = step["equilibrium"]["structure"]["stress_Pa"]
     return report
 
 
