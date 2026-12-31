@@ -1,0 +1,77 @@
+"""Discover, copy and run packaged model, analysis and workflow inputs."""
+from pathlib import Path
+
+from .project import loads, run
+
+
+_ANALYSES = {
+    "base_pulse": "base_history", "nodal_history": "base_history", "base_sweep": "base_sweep",
+    "angle_shared": "angle_stability", "angle_stability": "angle_stability",
+    "calibration": "calibrate", "correlation": "correlate", "quality": "quality",
+    "support_noise": "identify", "import_solid": "import_solid", "stop_variants": "variants",
+    "calorimetry": "calorimetry", "exchanger": "exchanger", "area_history": "area_history",
+    "patch_array": "patch_array", "patch_motion": "patch_motion", "patch_strain": "patch_strain",
+    "paired_exposure": "paired_exposure", "coherent_exposure": "coherent_exposure",
+    "temperature_duration": "temperature_duration", "thermal_slopes": "thermal_slopes",
+    "thermal_zones": "thermal_slopes", "probe_events": "probe_events", "probe_resets": "probe_resets",
+}
+
+
+def _directory(name, source):
+    package = Path(__file__).resolve().parent
+    if (package/name).is_dir():
+        return package/name
+    # Editable installs and direct checkouts use the original input files.
+    if (package.parent/"pyproject.toml").is_file() and (package.parent/source).is_dir():
+        return package.parent/source
+    raise ValueError("example data unavailable, reinstall OS Physics with its package data")
+
+
+def _entries():
+    for path in sorted(_directory("samples", "examples").glob("*.json")):
+        yield path.stem, path, "model", None
+    studies = _directory("study_inputs", "studies")
+    for name, analysis in _ANALYSES.items():
+        yield "analysis/"+name, studies/(name+".json"), "analysis", analysis
+    yield "workflow/assembly", studies/"assembly_workflow.json", "workflow", None
+    yield "workflow/coupon", studies/"import_solid.json", "workflow", None
+
+
+def catalog():
+    """Map example IDs to the corresponding model, analysis or workflow."""
+    result = {}
+    for name, path, mode, analysis in _entries():
+        row = dict(mode=mode)
+        if mode == "model":
+            row["kind"] = loads(path.read_text(encoding="utf8"))["kind"]
+        if analysis:
+            row["analysis"] = analysis
+        result[name] = row
+    return result
+
+
+def _lookup(name):
+    for key, path, mode, analysis in _entries():
+        if key == name:
+            data = loads(path.read_text(encoding="utf8"))
+            if key == "workflow/coupon":
+                data = dict(source=data["source"], inputs=dict(part=data), steps=[
+                    dict(name="mesh", analysis="import_solid", case="inputs/part"),
+                    dict(name="static", case="steps/mesh/fields/case"),
+                    dict(name="vibration", case="steps/mesh/fields/unloaded")])
+            return data, mode, analysis
+    raise ValueError(f"unknown example {name!r}, see --list-examples")
+
+
+def load(name):
+    """Return an independent editable JSON input."""
+    return _lookup(name)[0]
+
+
+def solve(name):
+    """Run the example through the same installed entry point as an external input."""
+    case, mode, analysis = _lookup(name)
+    if mode == "workflow":
+        from .workflow import solve as workflow
+        return workflow(**case)
+    return run(case, analysis)

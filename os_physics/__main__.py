@@ -11,12 +11,28 @@ def main():
     parser.add_argument("cases", nargs="*", help="JSON paths or - for stdin")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--list-analyses", action="store_true", help="show named analysis inputs")
+    mode.add_argument("--list-examples", action="store_true", help="list bundled example inputs")
+    mode.add_argument("--example", help="print an editable JSON input by example ID")
+    mode.add_argument("--run-example", help="solve a bundled example by ID")
     mode.add_argument("--workflow", action="store_true", help="run ordered models linked by JSON paths")
     mode.add_argument("--analysis", help="run this analysis for each JSON input")
     mode.add_argument("--list", action="store_true", help="show model inputs")
     parser.add_argument("--fields", help="comma-separated output paths, e.g. history/0/pointing_rad")
     mode.add_argument("--beam", help="Photonics beam result path or - for stdin, replaces assembly absorption")
     args = parser.parse_args()
+    bundled = args.list_examples or args.example is not None or args.run_example is not None
+    if bundled and args.cases:
+        parser.error("bundled examples take no input files")
+    if args.list_examples or args.example is not None:
+        if args.fields:
+            parser.error("use --run-example with --fields")
+        from . import examples
+        try:
+            data = examples.catalog() if args.list_examples else examples.load(args.example)
+            print(json.dumps(data, allow_nan=False))
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        return
     if args.beam and (len(args.cases) != 1 or args.beam == args.cases[0] == "-"):
         parser.error("--beam needs one separate assembly input")
     if args.list or args.list_analyses:
@@ -25,17 +41,22 @@ def main():
     failed = False
     for path in args.cases or ["-"]:
         try:
-            raw = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf8")
-            case = loads(raw)
-            if args.beam:
-                from .photonics import with_beam
-                beam = sys.stdin.read() if args.beam == "-" else Path(args.beam).read_text(encoding="utf8")
-                case = with_beam(case, loads(beam))
-            if args.workflow:
-                from .workflow import solve
-                result = solve(**case)
+            if args.run_example is not None:
+                from . import examples
+                path = args.run_example
+                result = examples.solve(path)
             else:
-                result = run(case, args.analysis)
+                raw = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf8")
+                case = loads(raw)
+                if args.beam:
+                    from .photonics import with_beam
+                    beam = sys.stdin.read() if args.beam == "-" else Path(args.beam).read_text(encoding="utf8")
+                    case = with_beam(case, loads(beam))
+                if args.workflow:
+                    from .workflow import solve
+                    result = solve(**case)
+                else:
+                    result = run(case, args.analysis)
             if args.fields:
                 from .study import read
                 result = {k: read(result, k) for k in args.fields.split(",")}

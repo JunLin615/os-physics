@@ -12,4 +12,12 @@ dependencies = ["numpy>=1.24", "scipy>=1.10", "mpmath>=1.3"]
 os-physics = "os_physics.__main__:main"
 
 [tool.setuptools]
-packages = ["os_physics"]
+packages = ["os_physics", "os_physics.samples", "os_physics.study_inputs"]
+
+[tool.setuptools.package-dir]
+"os_physics.samples" = "examples"
+"os_physics.study_inputs" = "studies"
+
+[tool.setuptools.package-data]
+"os_physics.samples" = ["*.json"]
+"os_physics.study_inputs" = ["*.json"]
