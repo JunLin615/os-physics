@@ -344,7 +344,104 @@ def _turn_cuts(specs, start, end, angles, finish, scans):
                                 yield root
 
 
-def _path(job, names, travels, times, subdivisions, yaw=None, scans=None):
+def _contains(point, rectangles):
+    _, low, high = rectangles[0]
+    return (np.all(low <= point) and np.all(point <= high)
+            and not any(np.all(lo < point) and np.all(point < hi)
+                        for _, lo, hi in rectangles[1:]))
+
+
+def _visits(local, rectangles, scans):
+    """Open spans of positive duration, including motion along the rim."""
+    from scipy.optimize import brentq
+
+    grid = np.linspace(0., 1., (scans or 1)+1)
+    points = np.array([local(t) for t in grid])
+    roots = {0., 1.}
+    for _, lo, hi in rectangles:
+        for edge in (lo, hi):
+            signs = np.sign(points-edge)
+            for j, axis in zip(*np.where(signs[:-1] != signs[1:])):
+                roots.add(float(brentq(lambda t: local(t)[axis]-edge[axis],
+                                      grid[j], grid[j+1], xtol=1e-15)))
+    cuts = sorted(roots)
+    for start, end in zip(cuts, cuts[1:]):
+        if _contains(local((start+end)*.5), rectangles):
+            yield start, end
+
+
+def residence(layer, sites_m):
+    """Track upper material sites over lower solids along the prescribed path.
+
+    Key xy sites by upper layer in unplaced assembly coordinates. Ignores
+    elastic displacement, normal separation and thermal expansion.
+    """
+    names = [item["name"] for item in layer["layers"]]
+    travel = layer["travel_m"]
+    times = layer["thermal"]["times_s"]
+    yaw = layer.get("yaw_rad")
+    scans = layer.get("yaw_scans") if yaw is not None else None
+    if (not travel or len(times) != len(travel)+1 or times[0] != 0
+            or not np.isfinite(times).all() or np.any(np.diff(times)<=0)):
+        raise ValueError("give increasing times_s from zero and travel_m per interval")
+    if yaw is not None and (len(yaw) != len(travel) or type(scans) is not int or scans < 2):
+        raise ValueError("give yaw_rad per interval and yaw_scans >= 2")
+    if not isinstance(sites_m, dict) or not sites_m or set(sites_m)-set(names[1:]):
+        raise ValueError("key sites_m by upper layer")
+    if any(not isinstance(row, dict) or set(row)-set(names) for row in (*travel, *(yaw or []))):
+        raise ValueError("key motion by layer")
+    specs = {}
+    for name in names:
+        spec = dict(size_m=layer["size_m"], origin_m=[0.,0.], holes=layer.get("holes") or [])
+        spec.update((layer.get("footprints") or {}).get(name, {}))
+        specs[name] = spec
+    reports = {}
+    for upper, sites in sites_m.items():
+        lower = names[names.index(upper)-1]
+        low, high = specs[lower], specs[upper]
+        rectangles = list(_rectangles(low))
+        c0, c1 = _center(low), _center(high)
+        offsets = np.asarray([[row.get(n,[0.,0.]) for n in (lower, upper)] for row in travel], float)
+        angles = np.zeros((len(travel), 2))
+        if yaw is not None:
+            angles = np.asarray([[row.get(n, 0.) for n in (lower, upper)] for row in yaw], float)
+        if (offsets.shape != (len(travel),2,2) or not np.isfinite(offsets).all()
+                or angles.shape != (len(travel),2) or not np.isfinite(angles).all()):
+            raise ValueError("give finite xy translations and yaw angles")
+        relative = c1-c0 + (offsets[:,1]-offsets[:,0])
+        xy = np.asarray(sites, float)
+        if (xy.ndim != 2 or xy.shape[1] != 2 or not len(xy) or not np.isfinite(xy).all()
+                or any(not _contains(p, list(_rectangles(high))) for p in xy)):
+            raise ValueError("give finite xy sites on the upper solid")
+        reports[upper] = []
+        for point in xy:
+            spans = []
+            for i, (start, end) in enumerate(zip(times, times[1:])):
+                old = max(i-1, 0)
+                def local(f):
+                    if yaw is None:
+                        shift = offsets[old]+f*(offsets[i]-offsets[old])
+                        return point+(shift[1]-shift[0])
+                    offset = relative[old]+f*(relative[i]-relative[old])
+                    a,b = angles[old]+f*(angles[i]-angles[old])
+                    return c0 + offset @ _spin(-a) + (point-c1) @ _spin(b-a)
+
+                for left, right in _visits(local, rectangles, scans):
+                    t0 = start if left == 0 else start+left*(end-start)
+                    t1 = end if right == 1 else start+right*(end-start)
+                    if spans and spans[-1][1] == t0:
+                        spans[-1][1] = t1
+                    else:
+                        spans.append([t0, t1])
+            lengths = [b-a for a,b in spans]
+            reports[upper].append(dict(site_m=point.tolist(), lower=lower, intervals_s=spans,
+                                       reentries=max(0, len(spans)-1), total_s=sum(lengths),
+                                       longest_s=max(lengths, default=0.),
+                                       current_s=lengths[-1] if spans and spans[-1][1]==times[-1] else 0.))
+    return reports
+
+
+def _path(job, names, travels, times, subdivisions, yaw=None, scans=None, history=None):
     """Split relative affine motion at all changes of rectangle edge order."""
     if subdivisions is not None and (type(subdivisions) is not int or subdivisions < 2):
         raise ValueError("travel_substeps must be an integer >= 2")
@@ -367,6 +464,11 @@ def _path(job, names, travels, times, subdivisions, yaw=None, scans=None):
         splits = 1
         if i and subdivisions:
             splits = subdivisions
+            if history:
+                cuts.extend((t-times[i])/(times[i+1]-times[i])
+                            for rows in history.values() for row in rows
+                            for interval in row["intervals_s"] for t in interval
+                            if times[i] < t < times[i+1])
             if scans:
                 angles = np.array([[row.get(n,0.) for n in names] for row in yaw[i-1:i+1]])
                 cuts.extend(_turn_cuts(specs,start,end,*angles,scans))
@@ -394,14 +496,14 @@ def _path(job, names, travels, times, subdivisions, yaw=None, scans=None):
         start = end
 
 
-def _coolant_path(job, travel, subdivisions, yaw, scans, clock):
+def _coolant_path(job, travel, subdivisions, yaw, scans, clock, history=None):
     """Insert pump switches without changing any existing geometric cuts."""
     names = [layer["name"] for layer in job["layers"]]
     times = job["thermal"]["times_s"]
     if len(times) != len(travel)+1 or len(travel) != len(job["stages"]):
         raise ValueError("give one travel_m map and one thermal interval per stage")
     previous = 0.
-    for i, f, pose, t in _path(job, names, travel, times, subdivisions, yaw, scans):
+    for i, f, pose, t in _path(job, names, travel, times, subdivisions, yaw, scans, history):
         for switch in clock[np.searchsorted(clock, previous, "right"):np.searchsorted(clock, t)]:
             fraction = float((switch-times[i])/(times[i+1]-times[i]))
             location = pose
@@ -430,7 +532,8 @@ def _local_work(step, jump, previous):
 
 def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_friction=False,
           initial_charts=None, project_shear=False, trace_entry=False, trace_normal=False,
-          trace_exit=False, yaw_rad=None, yaw_scans=None, coolant_times_s=None, **job):
+          trace_exit=False, yaw_rad=None, yaw_scans=None, coolant_times_s=None,
+          residence_sites_m=None, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
     if type(carry_friction) is not bool or (carry_friction and travel_m is None):
         raise ValueError("carry_friction requires travel_m and a boolean")
@@ -456,6 +559,12 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             raise ValueError("yaw_rad requires travel_m")
         if len(yaw_rad) != len(travel_m):
             raise ValueError("give one yaw_rad map per stage")
+    history = None
+    if residence_sites_m is not None:
+        if travel_substeps is None or "times_s" not in job["thermal"]:
+            raise ValueError("residence_sites_m needs timed travel_substeps")
+        history = residence(dict(job, travel_m=travel_m, yaw_rad=yaw_rad, yaw_scans=yaw_scans),
+                            residence_sites_m)
     if coolant_times_s is not None:
         if travel_m is None or not job["thermal"].get("coolant_streams"):
             raise ValueError("coolant_times_s needs travel_m and coolant streams")
@@ -484,9 +593,9 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
             if (not isinstance(row, dict) or set(row)-set(names)
                     or any(type(v) not in (int, float) or not np.isfinite(v) for v in row.values())):
                 raise ValueError("give finite yaw_rad keyed by layer")
-    path = _path(job, names, travel_m, times, travel_substeps, yaw_rad, yaw_scans)
+    path = _path(job, names, travel_m, times, travel_substeps, yaw_rad, yaw_scans, history)
     if coolant_times_s is not None:
-        path = _coolant_path(job, travel_m, travel_substeps, yaw_rad, yaw_scans, clock)
+        path = _coolant_path(job, travel_m, travel_substeps, yaw_rad, yaw_scans, clock, history)
     for i, fraction, travel, time in path:
         if not isinstance(travel, dict) or (set(base) | set(travel))-set(names):
             raise ValueError("key footprints and travel_m by layer name")
@@ -556,7 +665,10 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
         if yaw_rad is not None:
             step["summary"][0]["yaw_rad"] = {n: footprints[n]["yaw"] for n in names}
         results.append(step)
-    return dict(stages=results, summary=[step["summary"][0] for step in results])
+    result = dict(stages=results, summary=[step["summary"][0] for step in results])
+    if history:
+        result["residence"] = history
+    return result
 
 
 def _solve(case):

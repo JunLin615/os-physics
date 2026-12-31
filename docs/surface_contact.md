@@ -5864,3 +5864,29 @@ pass their `coolant_times_s` directly to `layer_contact.solve`.
 泵指令可在热步内换向，流体惯性仍按每个合并子步后向欧拉，须自行检查
 时间收敛。省略 flow_times_s 时沿用阶段末反馈。合成 test_pump_clock
 在静止和移动两种条件下以压差、惯性递推、分段蓄热和壁面热账核验。
+
+### Material visits across holes / 穿孔重入和连续驻留
+
+For a timed moving stack, give upper-layer xy points in metres in the
+assembly frame before applying any travel or yaw. For example, on a solid
+cap use `sites = {"cap": [[.025, .02]]}`. Read
+`layer_contact.residence(job, sites)["cap"][0]` for the first site's
+positive-duration coverage intervals over the adjacent lower solid.
+The first pose is held. Subsequent translations and unwrapped yaw
+interpolate linearly. Hole rims belong to the solid. A zero-duration touch
+does not count as a visit. Use `residence_sites_m=sites` with timed
+`travel_substeps` in solve to insert entry and exit cuts into the
+mechanical and thermal path. Read the same report under `residence`.
+Hydraulic feedback with flow_times_s includes those cuts as well.
+
+点按移动和转动前的装配坐标给出。intervals_s 保留每段进入到退出时间，
+reentries 统计首次覆盖后的再次进入次数，total_s、longest_s、current_s
+分别为总驻留、最长连续驻留和末态连续驻留。双孔往返合成试验 9 s 内
+重入四次，总驻留 7 s，最长 2 s，末态 0.5 s。转动时须给 yaw_scans，
+同一格内双根仍可漏检，应加密复核。几何覆盖忽略弹性变形和法向分离，
+不能当作受压时长。只切指定点事件，摩擦功仍需检查空间和时间离散。
+
+With yaw, set yaw_scans and check refinement for multiple crossings within
+a scan cell. Coverage ignores elastic displacement and normal separation.
+Only selected sites trigger extra cuts. Check friction work under spatial
+and temporal refinement.
