@@ -2240,3 +2240,53 @@ do not establish physical accuracy.
 环境。fields_equal 为各自相对 A 的全字段一致数，cumulative_equal
 为截至该环境的共同一致数。有差异退出 1，无额外容差。跨环境一致性
 不能证明物理准确性。
+
+## Choose sensors under shared calibration errors / 共用标定下选测点
+
+```sh
+os-physics --run-example workflow/sensor_selection --fields steps/choose/fields/selection
+os-physics --example workflow/sensor_selection > sensor-study.json
+os-physics --workflow sensor-study.json --fields steps/choose/fields/samples
+```
+
+The ensemble analysis accepts an optional analysis name (including workflow)
+for its model and comparison model. Omit contact_events in this mode.
+Optional selection.target and each channels entry's path point to scalar
+readings. Set count to the number of channels to install. Every subset of
+that size is tried using the same physical samples, without further solves.
+Allow for combinatorial cost. Missing readings stop the study.
+
+Each channel adds independent zero-mean noise with positive sigma in
+reading units. Optional calibration entries add
+`(offset + gain * (reading - pivot)) * z`, with dimensionless gain and
+offset and pivot in reading units. Each name denotes one standardized
+zero-mean error z shared across channels. Distinct names, noise and
+physical draws are mutually independent. Use parameter draws instead
+for errors affecting the forward solve. Avoid counting an error twice.
+
+Estimate the true target as mean plus the sum over selected channels of
+`weight * (observed - center)`, matching weights to channels in order.
+Ranked RMS is minimized by weighted linear least squares with calibration
+and noise penalties. Physical residual, independent noise and each
+calibration RMS combine in quadrature in target units. These are expected
+errors under the input distribution, without holdout or mesh allowance.
+
+The synthetic four-draw scan varies support stiffness and contact heat
+conductance. For predicting the first axis at 3 s the prior spread is
+176.65 nrad. The earlier angle with either bearing thermometer gives
+about 78.56 nrad RMS versus 158.89 nrad for both thermometers. The tiny
+difference between sides gives little evidence to favor one in hardware.
+
+ensemble 可用 analysis 指定工作流或其他非 ensemble 分析，比较模型也用
+同一入口，此时省略 contact_events。selection.target 和 channels 各 path
+均引用标量 readings。复用各工况枚举 count 个通道的全部组合，注意组合
+数量，漏读时停止。每通道独立零均噪声标准差 sigma 为正。calibration
+同名共用一个零均单位方差误差 z，附加量见上式，gain 无量纲，offset、
+pivot、sigma 同读数单位。异名误差、独立噪声与物理样本相互独立。
+影响正向解的参数用联合抽样，勿重复计入。
+
+按 channels 顺序用 weights 乘观测减 centers 的差，求和加 mean 预测目标。
+加权最小二乘同时计入物理残差、独立噪声、各标定源，分项均方根平方
+相加再开方为总 rms，均用目标单位。合成例四种地基刚度与接触热导组合，
+3 秒首轴先验标准差约 176.65 nrad，较早角度加任一连接耳测温约 78.56 nrad，
+双测温约 158.89 nrad。未计网格误差或留出实测，两侧微小差异不足以选边。

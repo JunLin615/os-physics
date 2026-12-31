@@ -4,7 +4,6 @@ import math
 
 import numpy as np
 
-from . import solve as run_model
 from .study import read, _key
 
 
@@ -25,8 +24,12 @@ def _number(value):
     return value
 
 
-def solve(*, source, model, parameters, readings, samples, contact_events=None, comparison=None):
+def solve(*, source, model, parameters, readings, samples, contact_events=None, comparison=None,
+          analysis=None, selection=None):
     """Evaluate complete, weighted joint samples. Preserve all cross moments."""
+    from .project import run
+    if analysis == "ensemble" or (analysis is not None and contact_events is not None):
+        raise ValueError("use a non-ensemble analysis without model contact_events")
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the source of probabilities and input values")
     columns = _columns(parameters, "parameter") + _columns(readings, "reading")
@@ -61,13 +64,13 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
                 _number(parent[key])
                 parent[key] = _number(sample["values"][path])
                 row.append(parent[key])
-            result = run_model(case)
+            result = run(case, analysis)
             row.extend(_number(read(result, path)) for path in readings)
             rows.append(row)
             if contact_events is not None:
                 events.append(_event_stats.extract(result, contact_events))
             # The random shutter law is conditionally zero-mean at each draw.
-            if case["kind"] in ("support_drive", "shutter") and "linear_covariance_rad2" in result:
+            if analysis is None and case["kind"] in ("support_drive", "shutter") and "linear_covariance_rad2" in result:
                 motion.append(result["linear_covariance_rad2"])
         except (KeyError, IndexError, TypeError, ArithmeticError, ValueError, RuntimeError) as exc:
             raise ValueError(f"sample {i}: {exc}") from exc
@@ -81,9 +84,12 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
     output = dict(source=source, columns=columns, samples=rows, probabilities=probabilities.tolist(),
                   mean=(reference+shift).tolist(), std=np.sqrt(covariance.diagonal()).tolist(),
                   covariance=covariance.tolist())
+    if selection is not None:
+        from ._sensor_selection import select
+        output["selection"] = select(selection, readings, values[:, len(parameters):], probabilities)
     if comparison is not None:
         other = solve(source=source, model=comparison["model"], parameters=parameters,
-                      readings=readings, samples=samples)
+                      readings=readings, samples=samples, analysis=analysis)
         if set(comparison) != {"model","criteria"} or not comparison["criteria"]:
             raise ValueError("provide comparison model and nonempty criteria")
         effects = []
