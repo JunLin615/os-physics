@@ -1,0 +1,235 @@
+"""Quasistatic, thermally expanding P1 bodies with current-surface contact."""
+import hashlib
+import json
+
+import numpy as np
+from scipy import sparse
+
+from . import _sparse, follower_contact, gmsh, solid
+from .overlap import TRIANGLE_RULE, _array
+
+
+def _positive(value, name):
+    if not 0 < value < np.inf:
+        raise ValueError(f"need positive finite {name}")
+    return value
+
+
+def _body(data, start, *, skin, fixed_axes, material, reference_K, initial_K,
+          conductivity_W_mK, capacity_J_m3K):
+    x = np.asarray(data["nodes_m"])
+    n = len(x)
+    cells = np.asarray(data["tetrahedra"])
+    fixed = set()
+    for group, axes in fixed_axes.items():
+        for axis in axes:
+            if type(axis) is not int or axis not in range(3):
+                raise ValueError("use axes 0,1,2")
+            fixed.update(3*i+axis for i in data["node_sets"][group])
+    _, K, _, free, records, _ = solid._assemble(
+        x, cells, [material], [0]*len(cells), list(fixed), data["frame"])
+    if free.size:
+        _sparse.factor(K[free][:, free], "restrain each body even when open")
+    # Exact constant-gradient stiffness and thermal strain load by mean T.
+    vol = np.array([r[-1] for r in records])
+    B = np.array([r[1] for r in records])
+    D = records[0][2]
+    expansion = material.get("alpha_per_K", 0.) * np.array([1, 1, 1, 0, 0, 0])
+    grad = np.stack([B[:, j, j::3] for j in range(3)], axis=2)
+    L = _sparse.matrix(cells, _positive(conductivity_W_mK, "k") *
+                       vol[:, None, None]*(grad @ grad.transpose(0, 2, 1)), n)
+    C = np.zeros(n)
+    np.add.at(C, cells, vol[:, None]*_positive(capacity_J_m3K, "capacity")/4)
+    f = vol[:, None]*(B.transpose(0, 2, 1) @ (D @ expansion))/4
+    dofs = np.array([r[0] for r in records])
+    H = sparse.coo_matrix((np.repeat(f.ravel(), 4),
+                           (np.repeat(dofs.ravel(), 4), np.tile(cells, (1, 12)).ravel())),
+                          shape=(3*n, n)).tocsr()
+    T = np.broadcast_to(initial_K, (n,)).astype(float)
+    triangles = np.array([tri for group in skin for tri in data["faces"][group]])
+    return dict(x=x, cells=cells, B=B, D=D, dofs=dofs, expansion=expansion,
+                ref=_positive(reference_K, "reference_K"), start=start, T=T,
+                ids=slice(start, start+n), triangles=triangles, data=data,
+                K=K, L=L, H=H, C=C, free=free+3*start)
+
+
+def _loads(body, force, power, fixed, *, translation_m=(0, 0, 0),
+           forces_N=None, heaters_W=None, fixed_K=None, loads_N=None, nodal_power_W=None):
+    x = body["x"]
+    if loads_N is not None:
+        force[:] = _array(loads_N, x.shape, "loads_N")
+    if nodal_power_W is not None:
+        power[:] = _array(nodal_power_W, power.shape, "nodal_power_W")
+    for dest, totals in [(force, forces_N), (power, heaters_W)]:
+        for group, value in (totals or {}).items():
+            tri = np.array(body["data"]["faces"][group])
+            a, b, c = x[tri].transpose(1, 0, 2)
+            w = np.linalg.norm(np.cross(b-a, c-a), axis=1)
+            weights = np.repeat(w/(3*w.sum()), 3)
+            total = _array(value, dest.shape[1:], "group total")
+            np.add.at(dest, tri.ravel(), np.multiply.outer(weights, total))
+    for group, value in (fixed_K or {}).items():
+        for i in body["data"]["node_sets"][group]:
+            if fixed.setdefault(i+body["start"], _positive(value, "fixed_K")) != value:
+                raise ValueError("conflicting fixed_K")
+    return x + _array(translation_m, (3,), "translation_m")
+
+
+def _tangents(samples, parts, skins, search, n):
+    # Freeze partner, normal, area and barycentric coordinates for ONE correction.
+    nodes, weights, directions, k, h = [], [], [], [], []
+    for s in samples:
+        if s.get("gap_m", np.inf) > 0:
+            continue
+        a, b = s["source"], s["target"]
+        j = s["target_face"]
+        law = search[a][b]
+        nodes.append(np.r_[skins[a]["rows"][s["face"]]+parts[a]["start"],
+                           skins[b]["rows"][j]+parts[b]["start"]])
+        weights.append(np.r_[TRIANGLE_RULE[s["quadrature"]], -np.array(s["target_shape"])])
+        directions.append(skins[b]["n"][j])
+        k.append(s["area_m2"]*law["kn_Pa_m"])
+        h.append(s["area_m2"]*(law["h_W_m2K"]+law.get("slope_W_KN", 0.)*s["pressure_Pa"]))
+    if not nodes:
+        return sparse.csr_matrix((3*n, 3*n)), sparse.csr_matrix((n, n))
+    ids = (3*np.array(nodes)[:, :, None]+np.arange(3)).reshape(-1, 18)
+    J = (np.array(weights)[:, :, None]*np.array(directions)[:, None, :]).reshape(-1, 18)
+    def normal(indices, rows, coeff, size):
+        rows = sparse.csr_matrix((np.ravel(rows), np.ravel(indices),
+                                  np.arange(len(rows)+1)*len(rows[0])), shape=(len(rows), size))
+        return rows.T @ sparse.diags(coeff) @ rows
+    return normal(ids, J, k, 3*n), normal(nodes, weights, h, n)
+
+
+def _correction(A, residual, free):
+    result = np.zeros_like(residual)
+    if free.size:
+        result[free] = _sparse.factor(A[free][:, free], "singular follower correction")(residual[free])
+    return result
+
+
+def _report(p, U, T, previous, placed, F, P, reaction, bath, contact, dt):
+    i = p["ids"]
+    d = U[i].ravel()[p["dofs"]]
+    strain = np.einsum("ijk,ik->ij", p["B"], d)
+    delta = T[i][p["cells"]].mean(axis=1)-p["ref"]
+    stress = (strain-delta[:, None]*p["expansion"]) @ p["D"].T
+    storage = float(p["C"] @ (T[i]-previous[i]))
+    heat = float(P[i].sum()+bath[i].sum()+contact["heat_W"])
+    loads = F[i]+reaction[i]+contact["loads_N"]
+    return dict(displacement_m=U[i].tolist(), current_m=(placed[i]+U[i]).tolist(),
+                temperature_K=T[i].tolist(), stress_Pa=stress.tolist(),
+                reaction_N=reaction[i].tolist(), thermostat_W=bath[i].tolist(),
+                force_balance_N=loads.sum(axis=0).tolist(),
+                reference_moment_balance_Nm=np.cross(placed[i], loads).sum(axis=0).tolist(),
+                stored_J=storage, heater_J=float(P[i].sum()*dt),
+                thermostat_J=float(bath[i].sum()*dt), contact_J=contact["heat_W"]*dt,
+                balance_J=storage-heat*dt)
+
+
+def _advance(parts, search, state, operators, *, dt_s, loads=None,
+             tolerance_N=1e-7, tolerance_W=1e-9, max_iterations=40, relaxation=1.):
+    dt = _positive(dt_s, "dt_s")
+    _positive(tolerance_N, "tolerance_N")
+    _positive(tolerance_W, "tolerance_W")
+    if not 0 < relaxation <= 1 or type(max_iterations) is not int or max_iterations < 1:
+        raise ValueError("give relaxation in (0,1] and positive iteration count")
+    loads = {} if loads is None else loads
+    if set(loads)-parts.keys():
+        raise ValueError("unknown loaded body")
+    K, L, C, H, ref, free = operators
+    n = len(C)
+    U = _array(state["displacement_m"], (n, 3), "restart displacement").copy()
+    previous = _array(state["temperature_K"], (n,), "restart temperature")
+    if np.any(previous <= 0) or np.any(np.delete(U.ravel(), free)):
+        raise ValueError("invalid temperature or restrained displacement")
+    partners = {(a, i, q): (b, j) for a, i, q, b, j in state["partners"]}
+    F, P, fixed = np.zeros_like(U), np.zeros(n), {}
+    placed = np.vstack([_loads(p, F[p["ids"]], P[p["ids"]], fixed, **loads.get(a, {}))
+                        for a, p in parts.items()])
+    T = previous.copy()
+    for i, value in fixed.items():
+        T[i] = value
+    thermal = np.setdiff1d(np.arange(n), list(fixed))
+    A = L + sparse.diags(C/dt)
+    for iteration in range(1, max_iterations+1):
+        skins = {}
+        for a, p in parts.items():
+            i = p["ids"]
+            x = placed[i]+U[i]
+            cells = x[p["cells"]]
+            if np.any(np.linalg.det(cells[:, 1:]-cells[:, :1]) <= 0):
+                raise ValueError(f"inverted or collapsed cell in {a}")
+            skins[a] = follower_contact._skin(p["triangles"], x, T[i])
+        contact, _ = follower_contact._step(skins, search, {k:v[0] for k,v in partners.items()})
+        R = K @ U.ravel() - H @ (T-ref) - (F+np.vstack([s["forces"] for s in skins.values()])).ravel()
+        Q = C*(T-previous)/dt + L @ T - P - np.concatenate([s["power"] for s in skins.values()])
+        err = float(np.max(abs(R[free]), initial=0.))
+        flux = float(np.max(abs(Q[thermal]), initial=0.))
+        if err <= tolerance_N and flux <= tolerance_W:
+            break
+        if iteration < max_iterations:
+            J, G = _tangents(contact["samples"], parts, skins, search, n)
+            dT = _correction(A+G, -Q, thermal)
+            dU = _correction(K+J, H @ dT-R, free)
+            U += relaxation*dU.reshape(-1, 3)
+            T += relaxation*dT
+    else:
+        raise ValueError(f"unresolved follower equilibrium after {iteration} searches, {err} N, {flux} W")
+    Q[thermal] = R[free] = 0.
+    rows = {a:_report(p, U, T, previous, placed, F, P, R.reshape(-1, 3), Q,
+                      contact["bodies"][a], dt) for a,p in parts.items()}
+    active = []
+    for s in contact["samples"]:
+        key = s["source"], s["face"], s["quadrature"]
+        partner = s["target"], s.get("target_face")
+        s["changed_partner"] = key in partners and partners[key] != partner
+        active.append([*key, *partner])
+    end = state["time_s"]+dt
+    if not 0 <= state["time_s"] < end < np.inf:
+        raise ValueError("time step lost or invalid restart clock")
+    return (dict(time_s=end, bodies=rows, contact=contact, iterations=iteration,
+                 residual_N=err, residual_W=flux),
+            dict(time_s=end, displacement_m=U.tolist(), temperature_K=T.tolist(), partners=active))
+
+
+def solve(*, geometry, bodies, pairs, steps, restart=None, controls=None):
+    """Use cad_shared.prepare output or a frame and a mapping of named MSH body records."""
+    frame = geometry["frame"]
+    if (not steps or not pairs or set(geometry["bodies"]) != set(bodies)
+            or any(not isinstance(a, str) or not a.strip() for a in bodies)):
+        raise ValueError("give all bodies, search pairs and at least one step")
+    if set(controls or {})-{"max_iterations","tolerance_N","tolerance_W","relaxation"}:
+        raise ValueError("unknown iteration control")
+    if any(set(s)-{"dt_s", "loads"} for s in steps):
+        raise ValueError("give dt_s and optional loads per step")
+    search = follower_contact._search(bodies, pairs)
+    parts, n = {}, 0
+    for a in sorted(bodies):
+        data = gmsh.read(**geometry["bodies"][a]["mesh"])
+        if data["frame"] != frame:
+            raise ValueError("inconsistent assembly frame")
+        if not bodies[a]["skin"] or set(bodies[a]["skin"])-data["faces"].keys():
+            raise ValueError(f"missing or unknown skin on {a}")
+        for patch in bodies[a]["skin"]:
+            if "patches" in geometry and a not in geometry["patches"][patch]["bodies"]:
+                raise ValueError("skin owner mismatch")
+        p = parts[a] = _body(data, n, **bodies[a])
+        n += len(p["x"])
+    digest = hashlib.sha256(json.dumps([geometry, bodies, pairs, controls], sort_keys=True,
+                                        allow_nan=False).encode()).hexdigest()
+    if restart is None:
+        restart = dict(time_s=0., temperature_K=np.concatenate([p["T"] for p in parts.values()]),
+                       displacement_m=np.zeros((n, 3)), partners=[])
+    elif restart["model"] != digest:
+        raise ValueError("restart model mismatch")
+    K, L, H = [sparse.block_diag([p[key] for p in parts.values()], format="csr")
+               for key in ("K", "L", "H")]
+    operators = (K, L, np.concatenate([p["C"] for p in parts.values()]), H,
+                 np.concatenate([np.full(len(p["x"]), p["ref"]) for p in parts.values()]),
+                 np.concatenate([p["free"] for p in parts.values()]))
+    history = []
+    for step in steps:
+        row, restart = _advance(parts, search, restart, operators, **step, **(controls or {}))
+        history.append(row)
+    return dict(frame=frame, history=history, restart=dict(model=digest, **restart))
