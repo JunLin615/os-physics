@@ -46,6 +46,7 @@ def _entries():
     studies = _directory("study_inputs", "studies")
     for name, analysis in _ANALYSES.items():
         yield "analysis/"+name, studies/(name+".json"), "analysis", analysis
+    yield "workflow/instrument_path", studies/"instrument_heat.json", "workflow", None
     yield "workflow/instrument", studies/"instrument.json", "workflow", None
     yield "workflow/assembly", studies/"assembly_workflow.json", "workflow", None
     yield "workflow/assembly_audit", studies/"assembly_audit.json", "workflow", None
@@ -272,6 +273,27 @@ def _lookup(name):
                     stage.pop("heaters")
                 job["source"] = "Synthetic beam on two clamped pads"
                 data = job
+            if key == "workflow/instrument_path":
+                from copy import deepcopy
+                for name, template, origin in (("relay", "cold", [-.01, .01, 0]),
+                                               ("sensor", "hot", [0, .011, 0])):
+                    body = data["bodies"][name] = deepcopy(data["bodies"][template])
+                    placement = body["mesh"].setdefault("placement", dict(
+                        local_frame="pad", axes=[[1, 0, 0], [0, 1, 0], [0, 0, 1]]))
+                    placement["origin_m"] = origin
+                    data["thermal"]["initial_K"][name] = 300
+                    data["observations"][name] = dict(face=[name, "mount"], datum=["hot", "mount"])
+                job = data["instrument"]
+                job["source"] = "Synthetic two-mirror path and absorbing detector"
+                job["path"] = [dict(observation="relay", absorptance=.2),
+                               dict(observation="sensor", responsivity_A_W=.5)]
+                for light in job["schedule"][:2]:
+                    light.update(origins_m=[[-.005, y, .006] for y in (.001, .004, .012, -.0015)],
+                                 directions=[[1/(1+y*y)**.5, y/(1+y*y)**.5, 0]
+                                             for y in (.5, .5, .5, .4)],
+                                 power_W=[.8, .2, .5, .4])
+                data = dict(source=job["source"], inputs=dict(assembly=data), steps=[
+                    dict(name="mount", analysis="import_contact", case="inputs/assembly")])
             if key == "workflow/instrument":
                 job = load("workflow/contact_monitor")
                 job["steps"].append(data)

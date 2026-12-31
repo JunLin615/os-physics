@@ -437,3 +437,45 @@ origins_m、单位方向 directions、各束入射 power_W 及统一吸收率 ab
 0.75 W、吸收 0.25 W，总储热 4.75 J 含电热 4 J。1、3、10 秒面均温依次为
 304.108、306.685、303.783 K。合成计算与独立数值核对，体网格另给，
 无自动 CAD 体剖分或实测。
+
+### Sequential mirrors and detector / 顺序反射与探测器
+
+```sh
+os-physics --run-example workflow/instrument_path --fields steps/mount/fields/case/metadata/instrument
+```
+
+Append instrument.path after the registered first mirror. Each subsequent
+mirror needs a named observation and opaque absorptance. End with one
+observation and nonnegative responsivity_A_W. Only the first face uses
+the Mech pick. Later faces use named FE surfaces. The prescribed order
+assumes clear space between separated surfaces. Missing any face ends
+that ray. This does not search the assembly for unintended obstructions.
+
+Call instrument.trace_path(observations, observation, index, bundle, path)
+for a single snapshot. Original bundle ray indices persist through hops.
+Reflection is internal. Incident watts equal missed, mirror absorbed and
+detected watts summed together. The black detector converts all received
+power to heat with ideal, non-loading current readout. centroid_m is the
+power centroid in world coordinates or null without signal power.
+Coupling sums heat on shared nodes. applied_nodal_W follows global node
+order with path enabled. Energies and charge use interval-end values
+held over each thermal step. Compare traced absorption against applied_J
+within the accumulated iteration tolerance.
+
+In this synthetic example four rays lose 0.5, 0.15 and 0.24 W at the
+three apertures combined. Of 1.9 W incident, the two mirrors absorb
+0.53 W and the detector receives 0.48 W. In 3 s the detector records
+0.72 C and the assembly stores 3.03 J optical plus 4 J electrical.
+Setting instrument.backend to optics with the Optics revision above
+gave a maximum distance of 7.14e−18 m across 12 hit comparisons with
+the standalone solver. Both share the same heat mapping. No measurements.
+
+在已配准的首镜之后用 instrument.path 依次给出 observation 和吸收率
+absorptance，末项改用 observation 和响应度 responsivity_A_W。后续面
+直接取有限元命名面。假设各面分离，按顺序传播，漏光即终止，不搜索
+其他遮挡物。各跳保留原光线编号。反射属内部传递，探测器全吸收并回热，
+理想读出无功耗。centroid_m 为世界系功率质心，无光时为空。各面回热
+在共节点累加，applied_nodal_W 按全局节点排列。能量和电荷按热步末值
+乘时长。合成算例入射 1.9 W，三处漏光共 0.89 W，双镜吸收 0.53 W，
+探测器接收 0.48 W。3 秒电荷 0.72 C，光热与电热共储存 7.03 J。
+原生 Optics 与本地追迹独立核对交点，两者共用热映射，无实测。

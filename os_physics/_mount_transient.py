@@ -1,11 +1,55 @@
 """Nonlinear average acceleration increments from a tagged equilibrium."""
 import numpy as np
+from scipy.sparse import csr_matrix, diags
 from scipy.sparse.linalg import spsolve
 
 from . import _sparse
-from .import_contact import _step
+from .import_contact import _step, _weights
 from ._mount_events import locate
 from .surface_contact import _array, _law
+
+
+class _Dashpots:
+    """Directional viscous elements between two mean face velocities."""
+    def __init__(self, specs, x, surfaces, thermal):
+        coefficients, traces, deposits = [], [], []
+        for spec in specs:
+            required = {"a", "b", "axis", "damping_N_s_m"}
+            if not isinstance(spec, dict) or set(spec)-{"heat_fractions"} != required:
+                raise ValueError("give dashpot a, b, axis, damping_N_s_m and optional heat_fractions")
+            c = spec["damping_N_s_m"]
+            axis = _array(spec["axis"], (3,), "dashpot axis")
+            if (type(c) not in (float, int) or not 0 < c < np.inf
+                    or abs(np.linalg.norm(axis)-1) > 1e-10):
+                raise ValueError("use positive damping_N_s_m and a unit dashpot axis")
+            split = _array(spec.get("heat_fractions", [0, 0]), (2,), "dashpot heat_fractions")
+            if np.any(split < 0) or split.sum() > 1 or (np.any(split) and not thermal):
+                raise ValueError("dashpot heat_fractions need pulse heat and shares summing to at most one")
+            weights = np.zeros((2, len(x)))
+            for w, key in zip(weights, ("a", "b")):
+                face = tuple(spec[key])
+                if face not in surfaces:
+                    raise ValueError("select named dashpot faces")
+                ids, values = _weights(x, surfaces[face])
+                np.add.at(w, ids, values)
+            difference = weights[0]-weights[1]
+            if not np.any(difference):
+                raise ValueError("use distinct dashpot faces")
+            coefficients.append(c)
+            traces.append(np.outer(difference, axis).ravel())
+            deposits.append(split @ weights)
+        self.c = np.asarray(coefficients, float)
+        self.trace = csr_matrix(traces)
+        self.deposit = csr_matrix(deposits).T
+        self.matrix = (self.trace.T @ diags(self.c) @ self.trace).tocsr()
+
+    def loss(self, mean_velocity, dt):
+        return dt*self.c*(self.trace @ mean_velocity)**2
+
+    def fields(self, velocity, loss):
+        speeds = self.trace @ velocity
+        return dict(dashpot_speed_m_s=speeds.tolist(), dashpot_force_on_a_N=(-self.c*speeds).tolist(),
+                    dashpot_loss_J=loss.tolist())
 
 
 def _drives(times, restraints, supports):
@@ -32,7 +76,7 @@ def _drives(times, restraints, supports):
 
 def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, params, links, extension,
               row, coupling, update, *, times_s, mass_per_s, loads=None, base_m_s2=None, tolerance_N=1e-8,
-              max_iterations=30, supports=(), event_step_s=None):
+              max_iterations=30, supports=(), event_step_s=None, dashpots=()):
     if event_step_s is not None and (type(event_step_s) not in (int, float)
                                      or not 0 < event_step_s < np.inf):
         raise ValueError("use a finite positive event_step_s")
@@ -50,6 +94,9 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
         raise ValueError("give one list of face loads per transient time")
     base = np.zeros((n, 3)) if base_m_s2 is None else _array(base_m_s2, (n, 3), "base_m_s2")
 
+    if not isinstance(dashpots, (list, tuple)):
+        raise ValueError("give a list of dashpots")
+    devices = _Dashpots(dashpots, x, surfaces, coupling is not None) if dashpots else None
     reference = np.asarray(row["structure"]["displacement_m"]).ravel()
     anchors = np.asarray(row["anchor_m"])
     initial = np.asarray(row["force_N"]).ravel()
@@ -116,6 +163,8 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                 nodal = (area[:, None]*(law[0][:, None]*normal+law[1])).ravel()
                 r = (M @ (accel+mass_per_s*velocity) + K @ q + offset - drive - thermal_force
                      - B.T @ (nodal-initial) + links.B.T @ (links.force(q)-tension0))
+                if devices:
+                    r += devices.matrix @ velocity
                 return np.max(abs(r[free])), r, law, nodal, accel, velocity
 
             failure = f"transient contact unresolved at index {i}, refine times_s"
@@ -139,6 +188,8 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                         raise RuntimeError(failure)
                     D = _sparse.matrix(ids, area[:, None, None]*law[2], B.shape[0])
                     J = K + (4/dt**2+2*mass_per_s/dt)*M + B.T @ D @ B
+                    if devices:
+                        J += (2/dt)*devices.matrix
                     if len(extension):
                         J += links.tangent(u)
                     change = spsolve(J[free][:, free], -residual[free])
@@ -154,7 +205,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
                     break
                 iterations.append(iteration)
                 target, ledger = coupling.update(
-                    t, dt, law, anchors, u, temperature, samples[-1], .5*(start[1]+v), mass_per_s)
+                    t, dt, law, anchors, u, temperature, samples[-1], .5*(start[1]+v), mass_per_s, devices)
                 trace.append(float(np.max(abs(target-temperature))))
                 if trace[-1] <= coupling.tolerance:
                     heat.update(temperature_K=ledger.pop("temperature_K"),
@@ -171,13 +222,18 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
         residual[free] = 0.
         tension = links.force(u)
         foundation = -(springs @ u) if springs is not None else np.zeros_like(u)
+        drag = -mass_per_s*(M @ v)
+        if devices:
+            drag -= devices.matrix @ v
+            loss = devices.loss(.5*(start[1]+v), dt) if i else np.zeros_like(devices.c)
+            heat.update(devices.fields(v, loss))
         sample = dict(
             time_s=float(t), **heat, iterations=iteration, max_free_residual_N=error,
             relative_m=u.reshape(-1, 3).tolist(), relative_velocity_m_s=v.reshape(-1, 3).tolist(),
             absolute_accel_m_s2=(a.reshape(-1, 3)+common).tolist(),
             loads_N=applied.tolist(), reaction_N=residual.reshape(-1, 3).tolist(),
             foundation_N=foundation.reshape(-1, 3).tolist(),
-            drag_N=(-mass_per_s*(M @ v)).reshape(-1, 3).tolist(),
+            drag_N=drag.reshape(-1, 3).tolist(),
             pressure_Pa=pressure.tolist(), shear_Pa=shear.tolist(), state=state.tolist(),
             contact_force_N=force.reshape(-1, 3).tolist(), effective_gap_m=gap.tolist(),
             tie_extension_m=(links.B @ u+links.shortening).tolist(),

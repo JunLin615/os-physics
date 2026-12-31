@@ -49,3 +49,42 @@ class InstrumentHeat(unittest.TestCase):
         self.assertEqual(record["return_heat"]["nodal_power_W"], [0.]*4)
         with self.assertRaisesRegex(ValueError, "unit rays"):
             instrument.trace(self.obs, 0, **dict(beam, directions=[[2., 0., 0.]]))
+
+
+class InstrumentPath(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.fields = examples.solve("workflow/instrument_path")["steps"]["mount"]["fields"]
+        cls.audit = cls.fields["case"]["metadata"]["instrument"]
+        cls.job = examples.load("workflow/instrument_path")["inputs"]["assembly"]["instrument"]
+
+    def test_mirror_leak_and_charge(self):
+        # The 0.8 W ray alone survives both reflections to the sensor.
+        # Other rays miss before any, after one, and after two reflections.
+        for dt, stage in zip([1, 2], self.audit["stages"], strict=True):
+            self.assertEqual([r["missed"] for r in stage["hops"]], [[2], [1], [3]])
+            self.assertAlmostEqual(stage["mirror_absorbed_W"], 1.4*.25+1.2*.75*.2)
+            self.assertAlmostEqual(stage["missed_W"], .5+.2*.75+.4*.75*.8)
+            self.assertAlmostEqual(stage["detected_W"], .8*.75*.8)
+            self.assertAlmostEqual(stage["charge_C"], dt*.24)
+            self.assertAlmostEqual(stage["balance_error_W"], 0)
+            self.assertAlmostEqual(stage["centroid_m"][1], .0135, delta=1e-6)
+            self.assertAlmostEqual(sum(stage["applied_nodal_W"]), 1.01)
+        self.assertAlmostEqual(self.audit["applied_J"], 3.03)
+        self.assertAlmostEqual(self.audit["charge_C"], .72)
+        self.assertAlmostEqual(self.audit["detected_J"], 1.44)
+        self.assertAlmostEqual(self.audit["balance_error_J"], 0.)
+        self.assertAlmostEqual(sum(r["stored_J"] for r in self.fields["result"]["history"]), 7.03)
+        self.assertLessEqual(self.audit["residuals_W"][-1], self.job["tolerance_W"])
+
+    def test_no_reflection_and_invalid_path(self):
+        bundle = dict(self.job["schedule"][0], absorptance=1)
+        args = (self.fields["observations"], "optic", 0, bundle)
+        dark = instrument.trace_path(*args, self.job["path"])
+        self.assertEqual(len(dark["hops"]), 1)
+        self.assertEqual(dark["current_A"], 0.)
+        self.assertIsNone(dark["centroid_m"])
+        self.assertAlmostEqual(dark["balance_error_W"], 0.)
+        for path in [[], self.job["path"][:1], [dict(observation="optic", responsivity_A_W=1)]]:
+            with self.assertRaises(ValueError):
+                instrument.trace_path(*args, path)
