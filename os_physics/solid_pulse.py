@@ -759,6 +759,9 @@ def to_event(*, segment, tolerance_s, **case):
         raise ValueError("supply stops for event search")
     segment = dict(segment)
     fraction = None
+    curved = "sweep_curve" in segment
+    if curved and (segment.pop("sweep_curve") != "quadratic" or "sweep_fraction" not in segment):
+        raise ValueError("use quadratic sweep_curve with sweep_fraction")
     if "sweep_fraction" in segment:
         from ._pulse_area import chord_candidates
         fraction = _number(segment.pop("sweep_fraction"), "sweep_fraction", True)
@@ -775,8 +778,13 @@ def to_event(*, segment, tolerance_s, **case):
                  else case.get("initial") or {})
         ref = np.asarray(case["structure"]["nodes_m"]) + case["preload"]["displacement_m"]
         start = ref + state.get("relative_m",0.) + row["projection_m"]
-        candidates, limit = chord_candidates(case["preload"]["patches"], start,
-                                              ref+row["relative_m"], fraction)
+        end = ref+row["relative_m"]
+        if curved:
+            from ._pulse_area import curve_candidates
+            candidates, limit = curve_candidates(case["preload"]["patches"], start, end,
+                                                  right*np.asarray(row["velocity_m_s"]), fraction, tolerance/right)
+        else:
+            candidates, limit = chord_candidates(case["preload"]["patches"], start, end, fraction)
         trials.append(dict(dt_s=right,candidates=candidates))
         if limit >= 1:
             break
@@ -787,6 +795,8 @@ def to_event(*, segment, tolerance_s, **case):
         remaining = segment["dt_s"]-right
         if fraction is not None:
             segment["sweep_fraction"] = fraction
+            if curved:
+                segment["sweep_curve"] = "quadratic"
             result["steps"][0]["stops"]["sweep_trials"] = trials
         return dict(result=result, remaining=dict(segment, dt_s=remaining) if remaining else None,
                     bracket_s=bracket, **(dict(advanced_s=right) if fraction is not None else {}))

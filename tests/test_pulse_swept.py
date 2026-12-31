@@ -110,3 +110,56 @@ class SweepTravel(unittest.TestCase):
                 event_pulse.solve(**fast_pass(fraction))
         with self.assertRaisesRegex(ValueError,"max_substeps"):
             event_pulse.solve(**dict(fast_pass(),max_substeps=1))
+
+
+def turning(speed=25., fraction=1.):
+    job = fast_pass(fraction)
+    # Unit tetra, consistent mass on the first three nodes contributes
+    # 2 kg per row for common x velocity. Reverse in 40 ms.
+    job["initial"]["velocity_m_s"] = [[speed,0.,0.]]*3+[[0.]*3]*5
+    job["segments"][0].update(sweep_curve="quadratic", loads_N=[[-100*speed,0,0]]*3+[[0.]*3]*5)
+    return job
+
+
+def corner():
+    job = fast_pass(1.)
+    # Cross a narrow tip of the translational overlap hexagon.
+    xyz = np.asarray(job["model"]["structure"]["nodes_m"],float)
+    xyz[:,:2] = xyz[:,:2] @ np.array([[1.,-1.],[1.,1.]])/np.sqrt(2)
+    job["model"]["structure"]["nodes_m"] = xyz.tolist()
+    offset = [-.10,1.99/np.sqrt(2),0.]
+    job["model"]["preload"]["displacement_m"] = [offset]*4+[[0.]*3]*4
+    job["initial"]["velocity_m_s"] = [[8.,0.,0.]]*3+[[0.]*3]*5
+    job["segments"][0].update(sweep_curve="quadratic")
+    return job
+
+
+class CurvedTravel(unittest.TestCase):
+    def test_turn_and_corner(self):
+        from os_physics import event_pulse
+        for job, centre, half in [(turning(), .02, .02*np.sqrt(.2)),
+                                  (corner(), .1/8., .01/np.sqrt(2)/8.)]:
+            row = event_pulse.solve(**job)["steps"][0]
+            self.assertEqual(row["event_count"],2)
+            for event, exact in zip(row["events"], (centre-half,centre+half)):
+                self.assertLess(abs(event["bracket_s"][1]-exact),1e-6)
+            self.assertLess(abs(row["mechanical_residual_J"]),1e-10)
+            self.assertGreater(row["slip_J"],0.)
+            for p in row["pieces"][:-1]:
+                self.assertEqual(p["remaining"]["sweep_curve"],"quadratic")
+            del job["segments"][0]["sweep_curve"]
+            self.assertEqual(event_pulse.solve(**job)["steps"][0]["event_count"],0)
+
+    def test_exact_tangent_and_separation(self):
+        from os_physics._pulse_area import _positive_windows
+        self.assertEqual(_positive_windows(-1.,1.,-1.),[(.5,.5)])
+        self.assertEqual(_positive_windows(1.,-1.,1.),[(0.,1.)])
+        self.assertEqual(_positive_windows(-1.,0.,1.),[(.5,1.)])
+        np.testing.assert_allclose(_positive_windows(3.,-5.,3.),[(0.,.25),(.75,1.)])
+
+    def test_invalid_control(self):
+        from os_physics import event_pulse
+        job = turning()
+        del job["segments"][0]["sweep_fraction"]
+        with self.assertRaisesRegex(ValueError,"sweep_fraction"):
+            event_pulse.solve(**job)
