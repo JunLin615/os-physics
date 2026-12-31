@@ -84,7 +84,7 @@ def _methods():
     from . import gmsh, import_loads, panel_partition, panel_jump
     from .polynomial_exposure import temperature_duration
     from . import thermal_slopes
-    from . import remesh, bench, contact_chart
+    from . import remesh, bench, contact_chart, layer_contact
     from . import stop_bath, stop_patch, stop_starts
     from . import area_response, exposure_sampling, patch_motion, probe_coverage, probe_resets, tank_scale
     from . import (base_response, calibrate, calorimetry, correlate, electrothermal, ensemble,
@@ -113,6 +113,7 @@ def _methods():
                "import_solid": gmsh.import_solid,
                "remesh": remesh.solve,
                "contact_chart": contact_chart.solve,
+               "layer_contact": layer_contact.solve,
                "bench": bench.solve,
                "beam_face": beam_face,
                "beam_series": beam_series,

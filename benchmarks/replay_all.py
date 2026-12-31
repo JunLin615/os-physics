@@ -53,6 +53,7 @@ def fixtures(generate):
         bench=(study("recovery_pulse"), "end_s", "s"),
         remesh=(study("remesh"), "observations/spot/change_m/2", "m"),
         contact_chart=(study("contact_chart"), "ledger/common_new/enthalpy_J", "J"),
+        layer_contact=(study("layer_contact"), "summary/0/heat_down_W/1", "W"),
         beam_face=(study("beam_face"), "mapping/mapped_W", "W"),
         beam_series=(study("beam_series"), "total_absorbed_J", "J"),
         workflow=(study("assembly_workflow"), "steps/surface/fields/temperature_K/3", "K"),

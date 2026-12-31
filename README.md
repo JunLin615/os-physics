@@ -1149,3 +1149,26 @@ component 端口或 parts 锚点按 holes 顺序从零指定 hole_index，face
 在 wall 增加 stop，normal 为 [1,0,0]、stiffness_N_m3 为 1e12、
 gap_m 为 1e-8 时脱开，反向拉力下承压约 0.752 N。热源独立于开离，
 层间仍完全粘结。
+
+### Sliding thermal pad / 可滑移实体导热垫
+
+`os-physics --run-example analysis/layer_contact --fields summary`
+
+Use layer_contact.build(**job) on an exported analysis to edit the resolved
+surface_contact case. Define layers and holes as for component. Supply
+one interface law per adjacent pair from bottom to top. Each top layer
+acts on its lower neighbor across the remaining area. Use [layer, face]
+for fixtures, heaters, loads and fixed-face moves. Restrain rigid motion
+even when detached. Temperatures start by layer, conductivity and volumetric
+capacity by material. heat_down_W is positive toward
+the base. The two contact resistances are additional to pad conduction.
+The pressure term disappears at separation. For transient friction heat
+give the shares deposited on upper faces. The rest goes to lower faces.
+
+合成开孔板采用独立实体层，界面按从下到上排序。每面热导为背景乘面积
+加压力斜率乘法向载荷，另计垫体热阻。夹持、加热、载荷和规定平移按
+[层名, 面名]，脱离后仍需约束刚体运动。按层给初温，按材料给导热率与
+体积热容。摩擦热份额给上层，其余给下层。上盖压下 3 微米，横移
+10 微米，再提至 8 微米，最后保持横移压回。下侧垫面另设弹性导向。
+上界面向下热流从滑动步 0.6785 W 降至开离步 0.03755 W，再贴合时
+1.3797 W。限小位移、固定材料配对、准静态力学和端点摩擦功。

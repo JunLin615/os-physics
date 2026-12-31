@@ -1,0 +1,83 @@
+"""Resolve a perforated component stack into separate solids and frictional seats."""
+import numpy as np
+
+from . import component, import_contact, mesh, parts, solve as run
+
+
+def build(*, frame, source, size_m, shape, layers, materials, interfaces, fixtures, thermal,
+          stages, holes=None, friction_heat_to_faces=None, gravity_m_s2=None):
+    stack = component.build(frame, source, size_m, shape, layers, materials, {}, holes=holes)
+    if not isinstance(source, str) or not source.strip() or len(interfaces) != len(layers)-1 or not interfaces:
+        raise ValueError("give source and one law per adjacent layer pair")
+    points, cells, ids = [], [], []
+    faces, ranges = {}, {}
+    for name, block in stack["parts"].items():
+        grid = mesh.solve(block["shape"], block["size_m"], frame, block["origin_m"])
+        parts._perforate(grid, block.get("holes", []))
+        offset = len(points)
+        points.extend(grid["nodes_m"])
+        ranges[name] = [offset, len(points)]
+        cells.extend((offset+np.asarray(grid["tetrahedra"])).tolist())
+        ids.extend([list(materials).index(block["material"])]*len(grid["tetrahedra"]))
+        for side, triangles in grid["faces"].items():
+            faces[name, side] = (offset+np.asarray(triangles)).tolist()
+    fixed, restraints, baths, springs = [], {}, {}, []
+    for fixture in fixtures:
+        key = tuple(fixture["face"])
+        if key not in faces or set(fixture)-{"face", "fixed_axes", "fixed_K", "stiffness_N_m3"}:
+            raise ValueError("give layer face and fixed axes, temperature or guide stiffness")
+        nodes = np.unique(faces[key]).tolist()
+        if "fixed_axes" in fixture:
+            axes = fixture["fixed_axes"]
+            if key in restraints or any(type(k) is not int or k not in range(3) for k in axes):
+                raise ValueError("give fixed axes 0,1,2 once per face")
+            restraints[key] = [3*i+k for i in nodes for k in axes]
+            fixed.extend(restraints[key])
+        if "fixed_K" in fixture:
+            for i in nodes:
+                if baths.setdefault(str(i), fixture["fixed_K"]) != fixture["fixed_K"]:
+                    raise ValueError("conflicting fixture temperature")
+        if "stiffness_N_m3" in fixture:
+            springs.append(dict(faces=faces[key], stiffness_N_m3=fixture["stiffness_N_m3"]))
+    structure = dict(frame=frame, nodes_m=points, tetrahedra=cells, material_ids=ids,
+                     materials=list(materials.values()), fixed=sorted(set(fixed)))
+    if gravity_m_s2 is not None:
+        structure["gravity_m_s2"] = gravity_m_s2
+    patches = [dict(faces=faces[top, "z-"], other=faces[base, "z+"], nonmatching=True, **law)
+               for (base, _, top, _), law in zip(stack["bonds"], interfaces)]
+    if "fixed_K" in thermal:
+        raise ValueError("set fixed_K on fixtures")
+    heat = dict(thermal, fixed_K=baths)
+    heat.setdefault("nodal_power_W", [0.]*len(points))
+    for key in ("conductivity_W_mK", "capacity_J_m3K"):
+        if key in thermal:
+            if set(thermal[key]) != set(materials):
+                raise ValueError(f"give {key} by material")
+            heat[key] = [thermal[key][m] for m in materials]
+    if "initial_K" in thermal:
+        initial = thermal["initial_K"]
+        if set(initial) != set(ranges):
+            raise ValueError("give initial_K by layer")
+        heat["initial_K"] = [initial[name] for name, (a, b) in ranges.items() for _ in range(b-a)]
+    steps = [import_contact._step(np.asarray(points), restraints, faces, **row) for row in stages]
+    return dict(kind="surface_contact", structure=structure, patches=patches, thermal=heat,
+                steps=steps, foundations=springs, friction_heat_to_faces=friction_heat_to_faces,
+                metadata=dict(source=source, layer_nodes=ranges, material_names=list(materials)))
+
+
+def solve(**job):
+    """Return the editable resolved case, full history and layer/seat quantities."""
+    case = build(**job)
+    result = run(case)
+    index = result["patch_index"]
+    summary = []
+    for row in result["history"]:
+        t = np.asarray(row["temperature_K"])
+        layers = {key: dict(min_K=float(t[a:b].min()), peak_K=float(t[a:b].max()))
+                  for key, (a, b) in case["metadata"]["layer_nodes"].items()}
+        heat = np.bincount(index, weights=row["heat_out_W"])
+        conductance = np.bincount(index, weights=row["conductance_W_K"])
+        summary.append(dict(layers=layers, heat_down_W=heat.tolist(),
+                            conductance_W_K=conductance.tolist(),
+                            seats=row["resultants"]))
+    return dict(case=case, result=result, summary=summary)
