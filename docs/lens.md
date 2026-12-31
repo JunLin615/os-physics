@@ -521,6 +521,17 @@ material pairing throughout the solve.
 步间配对固定。test_independent_barrel 以玻璃 12 片、背筒 24 片核对
 多边形环面积、逐步热账与透射路径。
 
+With radial_bands set, add `sector_splits=2` for two barrel divisions
+per glass sector, or give a positive integer per sector starting at +x
+toward +y. These divide straight polygon edges and keep every corner,
+so refining the seat preserves the common footprint. Use remesh_from
+below to carry state across different counts.
+
+指定径向圈数后，加 sector_splits=2 可将每扇区背筒周向二分。
+也可从 +x 朝 +y 逐区给正整数。沿弦细分，保留多边形角点和接触面积。
+test_barrel_sectors 用 [3,1,1,1,1,2] 在接缝两侧局部加密，玻璃 12 片、
+背筒 18 片，换网格后核对分体显热、热账和透射。
+
 ### Remesh between P2 steps / 步间重网格
 
 Use `r = quadratic_remesh.transfer(old["case"], old["contact"], new["case"])`
