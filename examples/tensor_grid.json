@@ -1,0 +1,23 @@
+{
+  "kind": "tensor_grid",
+  "metadata": {"source": "Synthetic bonded rotated spreader and pad"},
+  "grid": {"frame": "bench", "shape": [2, 1, 1], "size_m": [0.02, 0.01, 0.01]},
+  "regions": {
+    "pad": {
+      "bricks": [0], "conductivity_W_mK": 5,
+      "elastic": {"E_Pa": 2000000000, "nu": 0.3, "alpha_per_K": 0.00003}
+    },
+    "spreader": {
+      "bricks": [1],
+      "conductivity_W_mK": {
+        "axes": [[1,0,0],[0,1,0],[0,0,1]], "rotvec_rad": [0,0,0.7853981633974483],
+        "principal_W_mK": [8,2,4]
+      },
+      "elastic": {"E_Pa": 70000000000, "nu": 0.25, "alpha_per_K": 0.00001}
+    }
+  },
+  "clamp": "x-", "observe": "x+", "reference_K": 300,
+  "fixed_K": {"x-": 300},
+  "fluxes": {"x+": {"source": "Synthetic heating", "inward_W_m2": 500}},
+  "flux_jump_count": 2
+}
