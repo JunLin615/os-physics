@@ -4824,7 +4824,7 @@ and thermal solutions still reside in memory. Use tile_budget separately.
 With follow_pose, directional_masks.front and .back use the same receiving
 chart and clearance convention as masks. Supply projected stops for each
 incident path. Omitted sides are clear. Both loads feed a common thermal
-mesh before evaluating the two reflected phases. Use thermal_rounds zero.
+mesh before evaluating the two reflected phases. Use station.thermal_rounds to bisect the union of visible faces on both paths, even for a currently dark return.
 There is no extra outgoing stop, edge diffraction or backside depth trace.
 
 同一接收坐标下分别指定两路入射遮挡，默认缺省侧全通。两路共同回热，
@@ -4841,3 +4841,12 @@ For a standalone edited solid run
 For a bonded joint with independent temperatures and a pulsed volume source
 run `os-physics --run-example mesh_joint --fields response/steps/0/interfaces`.
 分区温度、界面热阻、两侧应力与基座响应见 [mesh_joint](docs/mesh_project.md#bonded-joints-with-thermal-resistance--有热阻的粘结面)。
+
+In the directional example above, set `s["station"]["thermal_rounds"] = 1`
+before saving. Keep thermal contacts and sampled background flux off the
+refined grid. Both mappings use identical parent cells. Check front_absorbed_W
+and back_absorbed_W against the combined heat increment via thermal_mapping_error_W
+and back_mapping_error_W (both signed, combined-load checks).
+首片加密一次以两路可见面的并集选边，暗路也参与选区。合成网格从 228 增至
+232 个热单元，14 轮后两向吸收 1.826122 和 0.004860 mW。两次合载映射
+误差均约 6.6e−17 W。加密暂不支持接触热阻与采样式背景通量。

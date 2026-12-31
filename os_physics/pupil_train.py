@@ -24,7 +24,7 @@ def _deposit(observation, mesh, hits, watts):
 
 def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
             origin_m, u, v, ray_clearance_m, absorptance, finite=False, thermal_rounds=0,
-            opaque_instances=(), blockers_m=(), coherent_cells=False, retain_modes=False, shared=None, visit=0):
+            opaque_instances=(), blockers_m=(), coherent_cells=False, retain_modes=False, shared=None, visit=0, _opposite=None):
     from os_render.scene import compile_scene
     from os_render.spatial import prepare, query
 
@@ -81,6 +81,12 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
             # Launch on the same plane as the depth clipping operation.
             hits = trace([p+axis*((origin_m-p)@axis) for p in points])
             cold = pupil_heat.coherent(record,plane,probes,hits,[u,v],incident.shape)
+        if thermal_rounds and _opposite is not None:
+            # Mark the geometric union, including beams that are currently dark.
+            opposite = list(_opposite)+blockers[len(blockers_m):]
+            _,other_lit,_ = pupil_heat.deposit(mesh["nodes_m"],faces,origin_m,[u,v],pitch,
+                np.ones_like(incident),ray_clearance_m,opposite)
+            lit = np.maximum(lit, other_lit)
         grid_mesh,fields,parents,skin = pupil_heat.refine(mesh,thermal,faces,
             set(np.flatnonzero(lit)),thermal_rounds)
         fine_probes = []
