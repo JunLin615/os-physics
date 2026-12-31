@@ -3636,3 +3636,19 @@ instantaneous reading. Refine the original clocks to detect narrow peaks.
 按情景给 archive_factors_rad，自动选层、抽样和设计，使用与窗均值相同
 的参考零位。缺段、跳变、弱信号或零位缺失时拒绝连续判定。
 不含惯性脉冲库。合成双窗漏峰复算见 tests/test_archive_monitor.py。
+
+### Bound closed shutters and thermal iterations together / 双预算相机续算
+
+For port_history streaming, combine `--pixels page.jsonl --budget 100 --window-budget 1`
+and resume with a new pixel file and `--previous page.json` (redirect stdout to
+a distinct JSON file per page). In Python give pixel_sink, budget and
+window_budget. Both limits are positive and adjustable between calls. An
+accepted step spanning many shutters stores its wave and both cached source
+rates until consumed. Count the step and its absorbed energy only on its
+first page. A camera-only page can use zero iterations. Stop on top-level
+complete. Keep the original schedule in memory and commit pixels only
+after a successful page.
+
+按闭窗数与热迭代数同时分页，任一用尽即暂停。同一热步跨页保存场和两臂
+光源速率，接受步与吸收能量只计首次。续算须另用新像素文件，整页成功后
+再采纳。只读相机尾段可耗零次热迭代，按顶层 complete 判断结束。
