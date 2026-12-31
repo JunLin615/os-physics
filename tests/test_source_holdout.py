@@ -116,3 +116,25 @@ class Holdout(unittest.TestCase):
         tracker["ticks"][-1] += 1
         with self.assertRaisesRegex(ValueError,"bracketed"):
             metrology.register(raw,[1,0,0])
+
+    def test_reference_pulses_and_temperature_standards(self):
+        from os_physics import examples, metrology
+        job = examples.load("analysis/raw_motion")
+        run = job["runs"]["a"]
+        wall = run["temperatures"]["wall"]
+        del wall["K_per_unit"],wall["offset_K"]
+        wall.update(reference_K=[[0,300],[1,300.5],[2,301]],check_K=[[3,301.7]],
+                    check_sync=[[105,.51]])
+        run["tracker"]["check_sync"] = [[11,.49]]
+        result = metrology.raw_motion(**job)
+        a = result["converted"]["a"]
+        self.assertAlmostEqual(a["clock_checks"]["tracker"][0]["error_s"],.01)
+        self.assertAlmostEqual(a["clock_checks"]["temperatures"]["wall"][0]["error_s"],-.01)
+        fit = a["thermometer_fits"]["wall"]
+        self.assertEqual(fit["outside_ticks"],[120])
+        self.assertAlmostEqual(fit["check"]["errors_K"][0],-.2)
+        self.assertEqual(fit["fit"]["rmse_K"],0.)
+        self.assertAlmostEqual(result["rmse_m"]*1e6,np.sqrt(1.75))
+        wall["check_sync"] = [[100,0]]
+        with self.assertRaisesRegex(ValueError,"separate"):
+            metrology.raw_motion(**job)
