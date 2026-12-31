@@ -4837,3 +4837,7 @@ There is no extra outgoing stop, edge diffraction or backside depth trace.
 For a standalone edited solid run
 `os-physics --run-example mesh_pulse --fields gauges`.
 改形后的热预紧模态和脉冲见 [mesh project](docs/mesh_project.md)。
+
+For a bonded joint with independent temperatures and a pulsed volume source
+run `os-physics --run-example mesh_joint --fields response/steps/0/interfaces`.
+分区温度、界面热阻、两侧应力与基座响应见 [mesh_joint](docs/mesh_project.md#bonded-joints-with-thermal-resistance--有热阻的粘结面)。

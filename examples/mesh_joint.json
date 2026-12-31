@@ -1,0 +1,304 @@
+{
+  "kind": "mesh_pulse",
+  "history": {
+    "source": "synthetic insulated bar",
+    "frame": "bench",
+    "layers": [
+      {
+        "time_s": 0,
+        "layer": {
+          "mesh": {
+            "nodes_m": [
+              [
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.01,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.01,
+                0.0
+              ],
+              [
+                0.01,
+                0.01,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.01
+              ],
+              [
+                0.01,
+                0.0,
+                0.01
+              ],
+              [
+                0.0,
+                0.01,
+                0.01
+              ],
+              [
+                0.01,
+                0.01,
+                0.01
+              ],
+              [
+                0.02,
+                0.0,
+                0.0
+              ],
+              [
+                0.02,
+                0.01,
+                0.0
+              ],
+              [
+                0.02,
+                0.0,
+                0.01
+              ],
+              [
+                0.02,
+                0.01,
+                0.01
+              ]
+            ],
+            "tetrahedra": [
+              [
+                0,
+                2,
+                6,
+                7
+              ],
+              [
+                0,
+                6,
+                4,
+                7
+              ],
+              [
+                0,
+                4,
+                5,
+                7
+              ],
+              [
+                0,
+                5,
+                1,
+                7
+              ],
+              [
+                0,
+                1,
+                3,
+                7
+              ],
+              [
+                0,
+                3,
+                2,
+                7
+              ],
+              [
+                1,
+                3,
+                7,
+                11
+              ],
+              [
+                1,
+                7,
+                5,
+                11
+              ],
+              [
+                1,
+                5,
+                10,
+                11
+              ],
+              [
+                1,
+                10,
+                8,
+                11
+              ],
+              [
+                1,
+                8,
+                9,
+                11
+              ],
+              [
+                1,
+                9,
+                3,
+                11
+              ]
+            ],
+            "cell_regions": [
+              "plate",
+              "plate",
+              "plate",
+              "plate",
+              "plate",
+              "plate",
+              "cap",
+              "cap",
+              "cap",
+              "cap",
+              "cap",
+              "cap"
+            ],
+            "faces": {
+              "left": [
+                [
+                  6,
+                  2,
+                  0
+                ],
+                [
+                  4,
+                  6,
+                  0
+                ]
+              ],
+              "right": [
+                [
+                  8,
+                  9,
+                  11
+                ],
+                [
+                  8,
+                  11,
+                  10
+                ]
+              ]
+            },
+            "frame": "bench"
+          },
+          "regions": {
+            "plate": "body",
+            "cap": "tip"
+          },
+          "selections": {
+            "left": "mount",
+            "right": "heater"
+          }
+        },
+        "expected_regions": {
+          "body": {
+            "centroid_m": [
+              0.005,
+              0.005,
+              0.005
+            ],
+            "volume_m3": 1e-06
+          },
+          "tip": {
+            "centroid_m": [
+              0.015,
+              0.005,
+              0.005
+            ],
+            "volume_m3": 1e-06
+          }
+        },
+        "retained_m3": {
+          "body": 1e-06,
+          "tip": 1e-06
+        }
+      }
+    ],
+    "assignments": {
+      "body": "alloy",
+      "tip": "alloy"
+    },
+    "materials": {
+      "alloy": {
+        "E_Pa": 1000000000.0,
+        "nu": 0,
+        "alpha_per_K": 1e-05,
+        "rho_kg_m3": 2700
+      }
+    },
+    "capacity_J_m3K": {
+      "alloy": 1000000.0
+    },
+    "conductivity_W_mK": {
+      "alloy": 10
+    },
+    "reference_K": 300,
+    "fixed_axes": {
+      "mount": [
+        0,
+        1,
+        2
+      ]
+    },
+    "power_W": {},
+    "initial_K": {
+      "body": 310,
+      "tip": 300
+    },
+    "force_N": {
+      "heater": [
+        -2,
+        0,
+        0
+      ]
+    },
+    "baths": {},
+    "interfaces": [
+      {
+        "sides": [
+          [
+            "body",
+            "alloy"
+          ],
+          [
+            "tip",
+            "alloy"
+          ]
+        ],
+        "W_m2K": 1000
+      }
+    ]
+  },
+  "segments": [
+    {
+      "dt_s": 1e-06
+    },
+    {
+      "dt_s": 1e-06,
+      "base_m_s2": [
+        0,
+        1,
+        0
+      ],
+      "power_W": {
+        "tip": 2
+      }
+    }
+  ],
+  "gauges": {
+    "end": {
+      "selection": "heater",
+      "field": "relative_m",
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    }
+  }
+}

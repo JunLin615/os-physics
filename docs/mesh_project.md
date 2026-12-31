@@ -215,13 +215,46 @@ geometric_stiffness adds the frozen P1 initial-stress tangent acting on
 increments about equilibrium. Disable it for a linear comparison. Modes
 refer to segment entry. Gauge values are P1 area averages at segment ends
 including the equilibrium offset for relative_m. Replay pulse with
-solid_pulse. Final temperature must be single-valued per node. No contact
+solid_pulse. For multiple traces see below. No contact
 switches, transferred momentum, evolving stress tangent or buckling analysis.
 
 按区给初温标量或按全局节点编号升序给数组。首层保留原值，后续投影
 可能抹平梯度。热浴按外表面集总，正值表示散热。各层相对首层分别声明
 支承、载荷、热浴、测区平移量，局部面标签可拆并，物理覆盖必须相同。
 末层重算热弹平衡，速度置零，持续功率和载荷，分段力为增量。默认加入
-冻结初应力几何刚度，模态取段首，测区取段末。末层不支持分离温度迹、
+冻结初应力几何刚度，模态取段首，测区取段末。末层分离温度迹见下节，不支持
 接触切换、动量继承或屈曲分析。合成杆首阶 8730.34 Hz，前段热浴
 带走 0.07316 J，脉冲后两次端面读数约 −94.99 和 −91.92 nm。
+
+## Bonded joints with thermal resistance / 有热阻的粘结面
+
+~~~sh
+os-physics --run-example mesh_joint --fields response/thermal_order,response/steps/0/interfaces
+os-physics --example mesh_joint > joint.json
+os-physics joint.json --fields response/steps/1/thermal_residual_J,gauges
+~~~
+
+Use mesh_pulse with one interfaces entry per adjacent pair of physical
+regions, even with the same material. Give sides as two [region, material]
+pairs and W_m2K as conductance per area (zero insulates). The final layer
+can override history.interfaces. Add power_W by region in each segment
+on top of history.power_W. Mechanics uses entry temperatures and updates
+stress and acceleration after the implicit heat step. Check step refinement.
+
+The generated solid_pulse thermal.partition carries cell_bodies, cell_regions
+and interfaces. Thermal arrays follow thermal_order, grouped by first cell
+of each pair, then ascending global node. Each joint triangle reports endpoint
+temperatures in nodes order, stresses in cells order, signed heat from the
+first side to the second, and mean relative displacement and absolute
+acceleration shared by both sides. Sum trace_stored_J and trace_rejected_J
+by side against heat input, deposited_J and interface exchange.
+Use conforming bonded meshes only. Split temperatures exclude links,
+preload contact, stops and optical readout. Restart preserves the trace order.
+
+各相邻物理区即使同材也逐对指定热导，零表示绝热。末层可覆盖界面表。
+分段区域功率在原功率上叠加。段首温度驱动力学，隐式热步后更新应力与加速度。
+温度按体和材料首次出现顺序、组内节点升序排列。逐三角形给出两侧节点温度、
+相邻单元应力、由前侧流向后侧的热量及共同的平均相对位移、绝对加速度。
+合成双立方体首微秒由热侧流出约 1 µJ。串联解析检查含两个热浴、两块实体
+及一个界面，各 10 K/W，温差 50 K 时热流 1 W。限共形粘结，分离温度迹
+不支持连接件、预紧接触开合、止挡或光学读出。
