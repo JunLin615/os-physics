@@ -150,9 +150,9 @@ with or without convection. A static map for a 2 × 3 × 1 grid with
 ```
 
 * Supply **already absorbed**, finite, nonnegative cell-face averages
-  in W/m². Every patch must match the thermal grid. Use its frame and
+  in W/m². Without `edges_m`, every patch must match the thermal grid. Use its frame and
   origin, spacing and extent. The map carries the frame name and shape
-  through its data. Check physical registration upstream. No resampling,
+  through its data. Check physical registration upstream. In this mode no resampling,
   reflection correction or power renormalization is applied.
 * The first letter of `axes` indexes rows and the second columns.
   Both increase along the named Cartesian axes from their minimum
@@ -173,7 +173,7 @@ with or without convection. A static map for a 2 × 3 × 1 grid with
 
 在上述辐射边界中加入 absorption，可同时给对流。上例为 2 × 3 × 1
 网格、10 mm × 10 mm 面片的固定热流图。传入已吸收的非负有限面平均
-热流密度，单位 W/m²。坐标系名称须与网格相同。各面片必须一一对应，
+热流密度，单位 W/m²。坐标系名称须与网格相同。未给 edges_m 时各面片必须一一对应，
 上游核对原点、间距和覆盖范围。此处不重采样、不再扣反射或重调总量。
 
 axes 第一字母为行、第二字母为列，均从最小坐标沿正向递增，负面也不翻转。
@@ -186,6 +186,33 @@ x± 取 yz 或 zy，y± 取 xz 或 zx，z± 取 xy 或 yx。保留长度为一�
 每段的 paths.absorbed_J 按结果面片的 nodes 次序排列，已计入总输入。
 对流与辐射仍独立向外计量。瞬态示例的热斑移至对角后关断，三段分别
 沉积 0.24、0.24、0 J。
+
+### Nonmatching rectangular pixels / 非匹配矩形像素
+
+```sh
+os-physics --run-example thermal-raster --fields surface_exchange/z+/absorption,surface_exchange/z+/absorbed_W
+```
+
+Supply `absorption.edges_m` keyed by the two axis names. Use strictly
+increasing pixel boundaries in the grid frame, including the outer edges.
+For each supplied map the solver integrates piecewise constant irradiance
+over rectangular intersections. Regions without pixels receive zero.
+The example has one row and two columns on six thermal patches, depositing
+0.17 W. No point, rotated or curved inputs are implied.
+
+An overhanging raster fails unless you explicitly set `allow_spill: true`.
+Completely disjoint maps always fail. Check `covered_area_m2` and the
+power ledger. `mapping_residual_W` equals `integrated_W` on the face
+plus `outside_W` minus the full pixel integral `source_W`. No rescaling.
+If supplied, `max_abs_error_W` checks both full and deposited power
+against `total_W`, even when spill is enabled.
+
+在 absorption.edges_m 按轴名给出同坐标系的严格递增像素边界，包含两端。
+各时段共用边界，按矩形交叠面积积分，未照处为零。例中一行两列覆盖六个
+面片，总沉积 0.17 W。仅适用于轴对齐矩形常值像素。越界默认报错，显式
+允许 allow_spill 后单列面外功率，完全错开仍拒绝。检查覆盖面积及映射残差
+（面内加面外减源图功率）。不重新归一化。若给功率容差，源图和面内两项
+均与上游声明比较。
 
 ## Contact and heater pulses · 接触与脉冲加热
 
