@@ -222,7 +222,7 @@ def _seat(K, F, stops):
     raise ValueError("guide contact branches cycled, equilibrium unresolved")
 
 
-def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, acceleration):
+def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, acceleration, *, moving=False):
     n = len(stages)
     travel = _numbers(travel, (n,), "travel_m")
     offsets = [np.zeros(3)]
@@ -235,6 +235,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
     splits = {}
     stops = {}
     beams = {}
+    beam_K = np.zeros_like(M)
     effective = []
     carried = np.zeros(3)
     for i, stage in enumerate(stages):
@@ -291,6 +292,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
             if not i or "axis" in stage or stage["pads"] != {}:
                 raise ValueError("beam segment needs preceding stage, empty pads and no travel axis")
             stiffness, beams[names[i]] = _beam(stage["beam"], centres, i, offsets[i])
+            beam_K += stiffness
             K += stiffness
             continue
         if not isinstance(stage["pads"], dict) or not stage["pads"]:
@@ -313,7 +315,9 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
                 patch = _engagement(pad["rail"], travel[i], rides)
                 contacts[i,name] = patch
                 fraction = patch["fraction"]
-                if fraction:
+                if moving:
+                    fraction = 1.  # Unscaled reference pad, overlap evolves during motion.
+                elif fraction:
                     point += patch["shift_m"]*np.asarray(stage["axis"])
             J = _point(centres, i, point)
             if i:
@@ -366,6 +370,8 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
                                               (chord @ chord)).tolist())
         return result
 
+    if moving:
+        return M, beam_K, F, pads, stops, points, operators
     if stops:
         K, F, u, iterations = _seat(K, F, stops)
     else:
@@ -406,7 +412,7 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
 
 
 def solve(*, frame, stages, travel_m, gravity_m_s2, probes, sight=None, harmonic=(), history=None,
-          acceleration_m_s2=None):
+          acceleration_m_s2=None, motion=None):
     """Compare settled positions, ordered from the grounded guide to the payload."""
     if not isinstance(stages, list) or not stages or not isinstance(probes, dict):
         raise ValueError("provide ordered stages and named probes")
@@ -414,6 +420,14 @@ def solve(*, frame, stages, travel_m, gravity_m_s2, probes, sight=None, harmonic
         raise ValueError("travel_m needs one or more rows")
     gravity = _numbers(gravity_m_s2, (3,), "gravity_m_s2")
     shape = len(travel_m), len(stages)
+    if motion is not None:
+        from .stage_motion import advance
+        if acceleration_m_s2 is not None or harmonic or history is not None:
+            raise ValueError("motion computes its own acceleration and excludes harmonic and history")
+        reference = _position(stages, np.zeros(len(stages)), gravity, probes, sight,
+                              (), None, frame, np.zeros(len(stages)), moving=True)
+        return advance(_name(frame), stages, gravity, probes, sight, reference,
+                       _numbers(travel_m, shape, "travel_m"), motion)
     acceleration = (np.zeros(shape) if acceleration_m_s2 is None else
                     _numbers(acceleration_m_s2, shape, "acceleration_m_s2"))
     if acceleration.any() and (history is not None or harmonic):

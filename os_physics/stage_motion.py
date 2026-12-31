@@ -1,0 +1,210 @@
+"""Time-dependent guide kinematics and compliant impacts in a translating stack."""
+from copy import deepcopy
+
+import numpy as np
+from scipy.integrate import solve_ivp
+from scipy.interpolate import CubicHermiteSpline
+
+from .stage_stack import _numbers, _point, _seat, _spec
+
+
+def _geometry(stages, axes, pads):
+    """Build affine Jacobians for nominal rail motion and overlap-centre motion."""
+    n = len(stages)
+    origin = np.zeros((n, 3))
+    index = np.array([i for i, *_ in pads])
+    home = np.array([p for _, _, p, *_ in pads])
+    J = np.array([j for _, _, _, j, *_ in pads])
+    slope, shift = np.zeros_like(J), np.zeros_like(J)
+    rails = []
+    for a, (i, key, *_) in enumerate(pads):
+        pad = stages[i]["pads"][key]
+        child = pad.get("rides", "child") == "child"
+        # Child-riding pads sweep across the parent. Fixed pads traverse
+        # the child in reverse. Midpoint changes affect both lever arms.
+        local = _point(origin, i, axes[i]) - _point(origin, i, origin[i])
+        parent = np.zeros_like(local)
+        if i:
+            parent = _point(origin, i-1, axes[i]) - _point(origin, i-1, origin[i])
+        slope[a] = -parent if child else -local
+        shift[a] = local - parent
+        if "rail" in pad:
+            rail = pad["rail"]
+            rails.append((a, i, 1 if child else -1, *rail["span_m"], rail["length_m"]/2))
+    riding = np.array([i + (stages[i]["pads"][key].get("rides", "child") == "child")
+                       for i, key, *_ in pads])
+
+    def evaluate(x, v):
+        fraction, rate = np.ones(len(pads)), np.zeros(len(pads))
+        mid, speed = np.zeros(len(pads)), np.zeros(len(pads))
+        for a, i, sign, lo, hi, half in rails:
+            left, right = lo-sign*x[i], hi-sign*x[i]
+            width = min(half, right) - max(-half, left)
+            fraction[a] = max(0., width)/(2*half)
+            if width <= 0:
+                mid[a] = half if left >= half else -half
+            if width > 0:
+                dl = -sign*v[i] if left > -half else 0.
+                dr = -sign*v[i] if right < half else 0.
+                mid[a] = max(-half, left) + width/2
+                speed[a] = (dl+dr)/2
+                rate[a] = (dr-dl)/(2*half)
+        B = J + slope*x[index,None,None] + shift*mid[:,None,None]
+        D = slope*v[index,None,None] + shift*speed[:,None,None]
+        return B, D, fraction, rate, mid
+
+    def locations(offsets, mid):
+        return home + offsets[riding] + mid[:,None]*axes[index]
+
+    return evaluate, locations
+
+
+def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"restart", "initial"}, "motion")
+    count, n = travel.shape
+    t = _numbers(motion["times_s"], (count,), "times_s")
+    speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
+    step = float(_numbers(motion["max_step_s"], (), "max_step_s"))
+    if count < 2 or np.any(np.diff(t) <= 0) or step <= 0:
+        raise ValueError("motion requires increasing times_s and positive max_step_s")
+    for i, stage in enumerate(stages):
+        if "axis" not in stage and (travel[:, i].any() or speed[:, i].any()):
+            raise ValueError("motion requires an axis for each moving stage")
+    if sight is not None and (not isinstance(sight, list) or len(sight) != 2
+                              or any(key not in probes for key in sight)):
+        raise ValueError("sight needs two named probes")
+    names = [s["name"] for s in stages]
+    axes = np.array([s.get("axis", [0]*3) for s in stages], float)
+    M, beam, F, pads, stops, points, operators = reference
+    pads.sort(key=lambda row: row[:2])  # Stable heat coordinates after JSON key sorting.
+    size = len(M)
+    inverse = np.linalg.inv(M)
+    geometry, locations = _geometry(stages, axes, pads)
+    k = np.array([row[4] for row in pads])
+    c = np.array([row[5] for row in pads])
+    keys = [(i, key) for i, key, *_ in pads]
+    unilateral = np.array([key in stops for key in keys])
+    gap = np.array([stops[key][2] if key in stops else 0. for key in keys])
+
+    def boundary(j):
+        return dict(frame=frame, stages=deepcopy(stages), gravity_m_s2=gravity.tolist(),
+                    pad_order=[list(key) for key in keys],
+                    time_s=float(t[j]), travel_m=travel[j].tolist(), velocity_m_s=speed[j].tolist())
+
+    def evaluate(x, v, state):
+        q, dq = state[:size], state[size:2*size]
+        B, D, area, rate, mid = geometry(x, v)
+        deformation = B @ q
+        separation = deformation[:, 2]+gap
+        deformation[unilateral, 2] = np.minimum(0., separation[unilateral])
+        sweep = D @ q
+        relative = B @ dq + sweep
+        # Independent tangential guides. On unilateral normals the dashpot
+        # resists only compression, so it cannot exert tensile traction.
+        damp = c*relative
+        damp[unilateral, 2] = np.where(separation[unilateral] < 0,
+                                      np.minimum(damp[unilateral, 2], 0.), 0.)
+        force = -area[:, None]*(k*deformation + damp)
+        loss = area*np.sum(damp*relative, axis=1)
+        energy = .5*np.sum(k*deformation**2, axis=1)
+        drive = rate @ energy - np.sum(force*sweep)
+        return B, force, loss, drive, area @ energy, separation, relative, area, mid
+
+    # Extra coordinates accumulate per-pad heat, effective forcing work and
+    # geometric work due to sweeping the guide and changing overlap.
+    state = np.zeros(2*size+len(pads)+2)
+    if "restart" in motion:
+        saved = motion["restart"]
+        _spec(saved, {"boundary", "state"}, set(), "motion restart")
+        if "initial" in motion or saved["boundary"] != boundary(0):
+            raise ValueError("motion restart mismatch or conflicting initial state")
+        state = _numbers(saved["state"], state.shape, "motion restart state")
+    elif "initial" in motion:
+        init = motion["initial"]
+        fields = ["pose_m_rad", "velocity_m_rad_s"]
+        _spec(init, set(fields), set(), "initial")
+        state[:2*size] = np.stack([_numbers(init[f], (n, 6), f) for f in fields]).ravel()
+    else:
+        B, _, area, *_ = geometry(travel[0], speed[0])
+        stiffness = beam + np.einsum("aji,aj,ajk->ik", B, k*area[:, None], B)
+        active = {keys[a]: (B[a, 2], k[a, 2]*area[a], gap[a])
+                  for a in np.flatnonzero(unilateral & (area > 0))}
+        state[:size] = _seat(stiffness, F, active)[2]
+
+    def sample(j):
+        q, dq = state[:size], state[size:2*size]
+        _, force, loss, _, energy, sep, rate, area, mid = evaluate(travel[j], speed[j], state)
+        offsets = np.vstack((np.zeros(3), np.cumsum(axes*travel[j,:,None], axis=0)))
+        position = locations(offsets, mid)
+        reactions = {name: {} for name in names}
+        for a, (i, key) in enumerate(keys):
+            r = dict(point_m=position[a].tolist() if area[a] else None,
+                     fraction=float(area[a]), force_on_child_N=force[a].tolist(),
+                     loss_W=float(loss[a]), loss_J=float(state[2*size+a]))
+            if unilateral[a]:
+                r.update(closed=bool(area[a] and sep[a] < 0),
+                         signed_gap_m=float(sep[a]) if area[a] else None,
+                         gap_rate_m_s=float(rate[a, 2]) if area[a] else None)
+            reactions[names[i]][key] = r
+        p = {key: point+offsets[1+names.index(probes[key]["stage"])] for key, point in points.items()}
+        d = {key: op @ q for key, op in operators.items()}
+        row = dict(time_s=float(t[j]), travel_m=travel[j].tolist(), velocity_m_s=speed[j].tolist(),
+                   pose_m_rad=q.reshape(n, 6).tolist(), velocity_m_rad_s=dq.reshape(n, 6).tolist(),
+                   pads=reactions, points_m={key: val.tolist() for key, val in p.items()},
+                   displacement_m={key: val.tolist() for key, val in d.items()},
+                   mechanical_J=float(.5*(dq @ M @ dq + q @ beam @ q)+energy),
+                   loss_J=float(np.sum(state[2*size:-2])), effective_work_J=float(state[-2]),
+                   guide_work_J=float(state[-1]))
+        if sight is not None:
+            a, b = sight
+            chord = p[b]-p[a]
+            if not np.linalg.norm(chord):
+                raise ValueError("coincident sight probes at requested travel")
+            row["sight_rotation_rad"] = (np.cross(chord, d[b]-d[a])/(chord @ chord)).tolist()
+        return row
+
+    samples, events = [sample(0)], []
+    steps = 0
+    for j in range(count-1):
+        interval = slice(j, j+2)
+        path = CubicHermiteSpline(t[interval], travel[interval], speed[interval])
+
+        def rhs(time, y):
+            B, force, loss, work, *_ = evaluate(path(time), path(time, 1), y)
+            acceleration = np.zeros((n, 6))
+            acceleration[:, :3] = np.cumsum(path(time, 2)[:, None]*axes, axis=0)
+            external = F - M @ acceleration.ravel()
+            dq = y[size:2*size]
+            net = external - beam @ y[:size] + B.reshape(-1, size).T @ force.ravel()
+            return np.concatenate((dq, inverse @ net, loss, [external @ dq, work]))
+
+        def crossing(a):
+            def event(time, y):
+                B = geometry(path(time), path(time, 1))[0]
+                return B[a, 2] @ y[:size] + gap[a]
+            return event
+
+        channels = np.flatnonzero(unilateral)
+        result = solve_ivp(rhs, (t[j], t[j+1]), state, method="DOP853", max_step=step,
+                           rtol=1e-8, atol=1e-13, events=[crossing(a) for a in channels])
+        if not result.success:
+            raise ValueError(f"motion integration failed at {result.t[-1]} s: {result.message}")
+        steps += len(result.t)-1
+        for a, times, states in zip(channels, result.t_events, result.y_events):
+            i, key = keys[a]
+            for time, y in zip(times, states):
+                *_, relative, area, mid = evaluate(path(time), path(time, 1), y)
+                rate = relative[a, 2]
+                if area[a] and rate and time > t[j]:
+                    events.append(dict(time_s=float(time), stage=names[i], pad=key,
+                                       event="impact" if rate < 0 else "lift_off",
+                                       gap_rate_m_s=float(rate)))
+        state = result.y[:, -1]
+        samples.append(sample(j+1))
+    def balance(r):
+        return r["mechanical_J"] + r["loss_J"] - r["effective_work_J"] - r["guide_work_J"]
+
+    return dict(frame=frame, order=names, motion=dict(samples=samples, steps=steps,
+                events=sorted(events, key=lambda r: r["time_s"]),
+                imbalance_J=balance(samples[-1])-balance(samples[0]),
+                restart=dict(boundary=boundary(-1), state=state.tolist())))
