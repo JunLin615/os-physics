@@ -63,7 +63,7 @@ def _patches(mesh, skins, lookup, cells, x):
 
 def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, *, skins, pairs, expected, translations_m=None,
-         relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
+         split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
          max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     actual = registration(mesh, fixed=fixed, skins=skins, loads_N=loads_N,
                           cell_power_W=cell_power_W)
@@ -72,6 +72,8 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     if (not pairs or not 0 < relaxation <= 1 or type(max_iterations) != int or max_iterations < 1
             or not 0 < tolerance_N < np.inf or not 0 < tolerance_W < np.inf):
         raise ValueError("give contact pairs and valid iteration controls")
+    if carry and split:
+        raise ValueError("split quadrature has no material sample history")
     if type(carry) is not bool:
         raise ValueError("use boolean carry")
     if carry and skin_history is not None:
@@ -164,7 +166,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                 for name, surface in surfaces.items():
                     surface["material"] = labels[name]
             trial = {}
-            contact, _ = follower_contact._step(surfaces, search, {}, friction=(state,dt,trial))
+            contact, _ = follower_contact._step(surfaces, search, {}, friction=(state,dt,trial),split=split)
             power = sum(s["power"] for s in surfaces.values())
             force = P.T @ sum(s["forces"] for s in surfaces.values()).ravel()
             R = K @ U.ravel()-H @ (T-datum)-rhs-force

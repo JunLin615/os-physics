@@ -50,3 +50,27 @@ equilibrium. No friction, history law, impact dynamics or thermal storage.
 源面分别受压 100、200 kPa，合力 (10,0,5) N，净入热 −0.25 W。
 侧面开离、底面换成更热的嵌件后净入热 +0.10 W。各帧由调用者指定，
 耦合使用须自行更新变形和温度、核对平衡。未含摩擦、历史本构、冲击与储热。
+
+### Split the contact envelope / 分割接触包络
+
+For frictionless minimum_gap pairs use split=true in follower_contact or
+advance.follower in partition_history. The current source triangle is
+subdivided in barycentric coordinates at projected target footprints,
+search limits, winning signed-gap intersections and opening lines. A
+six-point positive rule integrates each triangle of the resulting polygons,
+including cubic products of linear pressure, temperature and test functions.
+Read source_shape and area_m2 per sample. Variable quadrature IDs are local
+to one configuration and changed_body is null. In coupled solves these
+coordinates are frozen for a correction and recomputed on the next iterate.
+No friction, area_fraction or carry with this option. Check sensitivity to
+floating-point ties and slivers. Many competing facets can be expensive.
+See tests/test_follower_envelope.py for analytic slice integrals at a crossing
+and a small footprint missed by the original three sites.
+
+无摩擦且全用 minimum_gap 时，在 follower_contact 或分材历史的
+advance.follower 设 split=true。按目标投影边界、搜索范围、最小有符号
+间隙交线及开闭线分片，三角化后六点正权积分至三次项。样点查看
+source_shape 和 area_m2，编号只在本次构形内有效，changed_body 为空。
+联立求解单次修正冻结样点，下次重建。不支持摩擦、固定面积份额或切簧
+延续。注意浮点近等间隙、薄片与多面竞争的计算量。测试以分段解析积分
+核对交叉斜面及原三点漏掉的小覆盖区。
