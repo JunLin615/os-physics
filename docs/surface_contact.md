@@ -5386,3 +5386,34 @@ branch. Omit links for the original advection and storage model.
 换向时无需重排。存在正热导时，支路内稠密隐式联立，两端轴向绝热，
 跨节点仅靠流动传热。逐段报告净导出功率 axial_out_W，壁面供热等于
 储热率、净平流带热与净导出功率之和。支路内导热总和为零。省略时沿用原模型。
+
+### Heat exchange between branches / 跨支路换热
+
+Continue with the two branches from the axial example. Connect the hot
+cap fluid to the return path through a massless exchanger. This link
+transfers heat without moving mass, including when the pump stops.
+
+接上例，用无热容的换热器连接 cap 流段与回路流段。仅传热，无质量交换，
+停泵时仍起作用。
+
+```python
+a.update(exchange=[dict(segment=1, to=[1, 0], W_K=.4)])
+net = hydraulic.solve(dict(left=dict(pressure_Pa=500.)), [a, b], 2e6, intervals=4)
+job["thermal"]["coolant_streams"] = net["coolant_streams"]
+for row in layer_contact.solve(**job)["result"]["history"]:
+    print([[s["exchange_out_W"] for s in t["segments"]]
+           for t in row["coolant_streams"]], row["imbalance_J"])
+```
+
+On a branch or wall stream, specify each pair once. Use zero-based input
+indices for the local segment and target [stream, segment], unchanged
+on reversal. A positive constant G in W/K adds G(Tᵢ − Tⱼ) to the outgoing
+power of i and its opposite to j. Add exchange_out_W to the cell balance
+above. It sums to zero over the whole network. All fluid temperatures
+are eliminated together, dense in total segment count. Use small networks
+and avoid double counting conduction already resolved in solid walls.
+
+支路或流道上每对仅给一次。按输入顺序从零编号，给本段及目标 [流道, 段]，
+换向不改编号。正恒定热导 G（W/K）使本段向外传热 G(Tᵢ − Tⱼ)，对端相反。
+上节逐段热账另加 exchange_out_W，全网合计为零。所有流段同步稠密消元，
+适用于小网。避免与已显式建模的固壁重复传热。
