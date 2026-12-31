@@ -8,7 +8,9 @@ from .import_contact import _step
 
 class PulseHeat:
     def __init__(self, case, stage, row, x, links, index, area, params, baths, G, surfaces, *,
-                 friction_heat_to_faces, heaters=(), retrace=False, tolerance_K=1e-9, max_coupling=20):
+                 friction_heat_to_faces, heaters=(), retrace=False,
+                 blade_sweeps=None, straps=(), opening_substeps=None, damping_fraction=None,
+                 tolerance_K=1e-9, max_coupling=20):
         if "times_s" not in case.get("thermal", {}):
             raise ValueError("pulse heat needs transient thermal preload")
         if (type(tolerance_K) not in (float, int) or not 0 < tolerance_K < np.inf
@@ -58,11 +60,45 @@ class PulseHeat:
                 self.extra = self.extra - np.asarray(projection["applied_W"])
             if not self.beams:
                 raise ValueError("pulse retrace requires a retraced illuminated equilibrium stage")
+        from ._blade_sweep import Sweep
+        self.sweeps = {}
+        for name, spec in (blade_sweeps or {}).items():
+            if name not in self.beams or name not in (self.settings.get("blades") or {}):
+                raise ValueError("blade_sweeps require an active retraced blade")
+            face = self.settings["blades"][name]["face"]
+            self.sweeps[name] = Sweep(surfaces[tuple(face)], **spec)
+
+        # Massless straps between area-weighted face means. The same trace
+        # scatters equal and opposite power, leaving external input unchanged.
+        self.straps = []
+        for strap in straps:
+            k = strap["conductance_W_K"]
+            if set(strap) != {"from_face", "to_face", "conductance_W_K"} or (
+                    type(k) not in (int, float) or not 0 < k < np.inf):
+                raise ValueError("give two strap faces and positive conductance_W_K")
+            weights = [np.asarray(_step(x, {}, surfaces, heaters=[
+                dict(face=strap[key], power_W=1.)])["extra_power_W"])
+                for key in ("from_face", "to_face")]
+            self.straps.append((weights[0]-weights[1], k))
+        if self.straps:
+            from scipy.sparse import vstack, csr_matrix
+            self.G = vstack([G, csr_matrix([w for w, _ in self.straps])], format="csr")
+            self.baths = np.r_[baths, np.zeros(len(self.straps))]
         s = case["structure"]
         materials = [dict(m) for m in s["materials"]]
         laws = [solid._expansion(m) for m in materials]
         structure = dict(s, materials=materials, alpha_laws=laws)
         records = solid._assemble(**structure)[4]
+        if opening_substeps is not None and (type(opening_substeps) is not int or opening_substeps < 1):
+            raise ValueError("use a positive integer opening_substeps")
+        if damping_fraction is not None and (type(damping_fraction) not in (float, int)
+                                             or not 0 <= damping_fraction <= 1):
+            raise ValueError("use damping_fraction in [0,1]")
+        self.opening = opening_substeps
+        self.damping = damping_fraction
+        self.cells = np.asarray(s["tetrahedra"])
+        self.mass = np.asarray([r[4]*materials[i]["rho_kg_m3"]
+                                for r, i in zip(records, s["material_ids"], strict=True)])
         self.expansion = surface_contact._expansion(structure, records, x.size)
         self.elastic = np.stack([r[2] for r in records])
         self.balance = surface_contact._thermal(structure, x, links=links, **case["thermal"])[0]
@@ -70,7 +106,10 @@ class PulseHeat:
     def grid(self, times):
         if any(clock[-1] > times[-1] for clock, _, _ in self.heaters):
             raise ValueError("heater times_s extend beyond the mechanical pulse")
-        return np.unique(np.concatenate([times]+[clock for clock, _, _ in self.heaters]))
+        clocks = [s.times for s in self.sweeps.values()]
+        if any(clock[-1] != times[-1] for clock in clocks):
+            raise ValueError("end blade times_s at the final pulse time")
+        return np.unique(np.concatenate([times]+clocks+[clock for clock, _, _ in self.heaters]))
 
     def mechanics(self, temperature, links):
         delta = temperature-self.initial
@@ -79,13 +118,23 @@ class PulseHeat:
         correction = np.einsum("ijk,ik->ij", self.elastic, strain)
         return force, correction
 
-    def update(self, t, dt, law, anchors, displacement, temperature):
+    def update(self, t, dt, law, anchors, displacement, temperature, previous, velocity, drag):
         pressure, shear, _, state, updated, _ = law
         slip = np.where(state == "slip", np.linalg.norm(updated-anchors, axis=1), 0.)
         work = self.area*np.linalg.norm(shear, axis=1)*slip
+        details = {}
+        if self.opening is not None:
+            mask, stroke, energy = _opening_path(previous, law, anchors, self.area,
+                                                  self.params, self.opening)
+            slip[mask], work[mask] = stroke, energy
+            details["opening_J"] = float(energy.sum())
         deposit = self.deposit @ work
         conductance = self.area*(self.params[5]+self.params[6]*pressure)
         source = self.extra+deposit/dt
+        if self.damping is not None:
+            heating = _drag_distribution(velocity, self.cells, self.mass, dt*drag*self.damping)
+            source += heating/dt
+            details.update(damping_J=float(heating.sum()), damping_nodal_J=heating.tolist())
         projections = {}
         if self.beams:
             from ._retrace import blade_power, project
@@ -93,6 +142,14 @@ class PulseHeat:
             settings = self.settings
             for name, (faces, calc) in self.beams.items():
                 blade = (settings.get("blades") or {}).get(name)
+                if name in self.sweeps:
+                    power, projections[name] = self.sweeps[name].integrate(
+                        t, dt, self.xyz, moved, temperature, self.stage, name, faces,
+                        np.asarray(settings["directions"][name]), calc, settings["upstream_m"],
+                        settings.get("absorption") or {}, settings.get("stacks") or {},
+                        blade, self.surfaces)
+                    source += power
+                    continue
                 power, hits = project(self.xyz, moved, temperature, self.stage, name,
                                       faces, np.asarray(settings["directions"][name]), calc,
                                       settings["upstream_m"], settings.get("absorption") or {},
@@ -109,10 +166,50 @@ class PulseHeat:
             watts = float(power[j]) if 0 <= j < len(power) else 0.
             source += watts*unit
             increments.append(watts)
-        target, fields = self.balance(self.G, self.baths, conductance,
+        all_k = np.r_[conductance, [k for _, k in self.straps]]
+        target, fields = self.balance(self.G, self.baths, all_k,
                                       source, self.previous, dt)
-        fields.update(heater_increment_W=increments, friction_J=float(work.sum()), friction_nodal_J=deposit.tolist(),
+        fields.update(**details, heater_increment_W=increments, friction_J=float(work.sum()), friction_nodal_J=deposit.tolist(),
                       slip_m=slip.tolist(), conductance_W_K=conductance.tolist())
+        if self.straps:
+            flow = fields["heat_out_W"]
+            fields["strap_J"] = [dt*w for w in flow[len(conductance):]]
+            del flow[len(conductance):]
         if projections:
             fields["projections"] = projections
         return target, fields
+
+
+def _opening_path(previous, law, anchors, area, params, subdivisions):
+    """Subcycle the shrinking Coulomb disc up to separation only."""
+    old_gap = np.asarray(previous["effective_gap_m"])
+    gap = law[-1]
+    mask = (old_gap < 0) & (gap >= 0)
+    kt, mu = params[1:3, mask]
+    limit = mu*np.asarray(previous["pressure_Pa"])[mask]
+    shear = np.asarray(previous["shear_Pa"])[mask]
+    # On the open branch the returned anchor is the final tangential
+    # position. Reconstruct the starting one from elastic shear.
+    start = anchors[mask]-shear/kt[:, None]
+    fraction = old_gap[mask]/(old_gap[mask]-gap[mask])
+    increment = (law[4][mask]-start)*(fraction/subdivisions)[:, None]
+    slip = np.zeros_like(limit)
+    work = np.zeros_like(limit)
+    for j in range(subdivisions):
+        trial = shear-kt[:, None]*increment
+        size = np.linalg.norm(trial, axis=1)
+        radius = limit*(1-(j+1)/subdivisions)
+        ds = np.maximum(size-radius, 0.)/kt
+        slip += ds
+        work += ds*(radius+.5*limit/subdivisions)
+        shear = trial*np.minimum(1., radius/np.where(size > 0, size, 1.))[:, None]
+    return mask, slip, work*area[mask]
+
+
+def _drag_distribution(velocity, cells, mass, factor):
+    """Exact P1 integral of N_i rho |v|² via cubic barycentric moments."""
+    v = velocity.reshape(-1, 3)[cells]
+    squares = np.sum(v*v, axis=2)
+    weighted = np.sum((v+v.sum(axis=1, keepdims=True))**2, axis=2)
+    values = (weighted+squares+squares.sum(axis=1, keepdims=True))*mass[:, None]/120
+    return np.bincount(cells.ravel(), weights=values.ravel()*factor, minlength=velocity.size//3)

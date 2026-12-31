@@ -5,7 +5,7 @@ import numpy as np
 from scipy.sparse import coo_matrix, diags, eye, kron
 from scipy.sparse.linalg import splu
 
-from . import _sparse, assembly, solid
+from . import _capacity, _conductivity, _radiation, _sparse, assembly, solid
 
 
 def _array(values, shape, name):
@@ -274,16 +274,27 @@ def _front_exchange(patches, index, area, signed, params):
 
 
 def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_K,
-             times_s=None, initial_K=None, capacity_J_m3K=None, *, links=None, baths=()):
-    k = _array(conductivity_W_mK, (len(structure["materials"]),), "conductivity_W_mK")
-    if np.any(k <= 0) or reference_K <= 0 or "delta_K" in structure:
+             times_s=None, initial_K=None, capacity_J_m3K=None, *, links=None, baths=(), bonds=(),
+             conductivity_law=None, capacity_law=None):
+    k = _conductivity.field(conductivity_W_mK, len(structure["materials"]))
+    _conductivity.positive(k)
+    if not 0 < reference_K < np.inf or "delta_K" in structure:
         raise ValueError("need positive k, reference_K and no prescribed delta_K")
-    if times_s is None and (initial_K is not None or capacity_J_m3K is not None):
+    if times_s is None and (initial_K is not None or capacity_J_m3K is not None or capacity_law is not None):
         raise ValueError("provide times_s with heat capacity and initial temperature")
-    H, _, cap = assembly._conduction(x, np.asarray(structure["tetrahedra"]), structure["material_ids"],
-                                     k, times_s, capacity_J_m3K)
+    cells, ids = np.asarray(structure["tetrahedra"]), structure["material_ids"]
+    law = None if conductivity_law is None else _conductivity.Law(cells, ids, k, **conductivity_law)
+    H, operators, cap = assembly._conduction(x, cells, ids, k, times_s, capacity_J_m3K, law=law)
+    capacity = None if capacity_law is None else _capacity.Law(
+        x, cells, ids, capacity_J_m3K, **capacity_law)
     if links is not None and links.thermal:
         H = H+links.conduction(len(x))
+    if links is not None and times_s is not None:
+        cap += links.capacity
+        if capacity:
+            capacity.extra = links.capacity
+    for jump, area, _, h, _ in bonds:
+        H = H + jump.T @ diags(area*h) @ jump
     T, free = assembly._boundary(len(x), fixed_K)
     # Integrate the Robin law with the consistent P1 surface mass.
     reservoirs = []
@@ -315,6 +326,12 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         if np.any(initial <= 0) or np.any(initial[~free] != T[~free]) or np.any(cap <= 0):
             raise ValueError("check positive capacities, initial_K and fixed_K agreement")
 
+        if law:
+            law.check(initial)
+        if capacity:
+            capacity.check(initial)
+            cap = capacity.at(initial)
+
     def balance(G, baths, conductance, extra, previous, dt, earlier=None, exchange=None):
         q = baseline + extra
         prior_flow = 0. if earlier is None else earlier*(G @ previous-baths)
@@ -322,15 +339,29 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         supply = conductance*baths if exchange is None else exchange @ baths
         storage = cap if dt is None else cap/dt
         temp = T.copy() if dt is None else previous.copy()
-        if free.any():
+        iterations = 0
+        if dt is None and law:
+            temp[free] = reference_K
+            law.initialize(temp, free)
+        if free.any() and (law or capacity):
+            applied = q + supply_W + G.T @ (supply-prior_flow)
+            iterations = _radiation.advance([], A, temp, free, applied, 0, storage,
+                                             law=law, capacity=capacity, dt=dt)
+        elif free.any():
             direct = _sparse.factor(A[free][:, free] + diags(storage[free]), "check thermal paths to baths or fixed_K")
             temp[free] += direct((q + supply_W + G.T @ (supply-prior_flow) - A @ temp)[free])
         if not np.isfinite(temp).all() or np.any(temp <= 0):
             raise ValueError("check mesh, heat sources and temperature range")
         jump = G @ temp - baths
         flow = (conductance*jump if exchange is None else exchange @ jump) + prior_flow
+        if capacity:
+            capacity.check(temp)
+            storage = capacity.at((temp+previous)/2)/dt
         rate = storage*(temp-previous)
         sink = q + supply_W - H @ temp - G.T @ flow - rate
+        if law:
+            law.check(temp)
+            sink -= law.correction(temp, False) @ temp
         rejection = flow[baths > 0].sum() + sink[~free].sum()
         if reservoirs:
             losses = [float((R @ (temp-t)).sum()) for R, t in reservoirs]
@@ -338,6 +369,13 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         net = rejection + rate.sum() - q.sum()
         energy = {} if dt is None else dict(input_J=float(dt*q.sum()), rejected_J=float(dt*rejection),
                                             stored_J=float(dt*rate.sum()), imbalance_J=float(-dt*net))
+        if law or capacity:
+            energy["thermal_newton_iterations"] = iterations
+        if law or k.ndim > 1:
+            flux = np.einsum("ijk,ik->ij", operators, temp[cells])
+            if law:
+                flux += law.flux_change(temp)
+            energy["cell_flux_W_m2"] = flux.tolist()
         if reservoirs:
             energy["bath_out_W"] = losses
         return temp, dict(input_W=float(q.sum()), temperature_K=temp.tolist(), heat_out_W=flow.tolist(),
@@ -611,7 +649,16 @@ def _substeps(previous, relative, anchors, normals, params, area, count):
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
           report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
-          slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=()):
+          slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=(), joints=()):
+    """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
+    return _advance(**locals())
+
+
+def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
+          tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
+          report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
+          slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=(),
+          *, start=0, stop=None, restart=None, accept=None):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if type(clip_normal) is not bool or (clip_normal and (rail is not None or slip_rule == "chord")):
         raise ValueError("clip_normal requires fixed material pairs without chord or rail")
@@ -643,6 +690,19 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
     if ties:
         from ._axial_ties import Ties
         links = Ties(x, structure["tetrahedra"], ties, thermal is not None)
+    bonds = []
+    for joint in joints:
+        k, h = joint["stiffness_N_m3"], joint["conductance_W_m2K"]
+        if (thermal is None or set(joint)-{"a", "b", "overlap_m2", "stiffness_N_m3", "conductance_W_m2K"}
+                or any(type(q) not in (float, int) or not 0 < q < np.inf for q in (k, h))):
+            raise ValueError("use thermal joints with positive stiffness and conductance")
+        interface = dict(a=joint["a"], b=joint["b"], h_W_m2K=1.,
+                         overlap_m2=joint.get("overlap_m2"))
+        jump, weights, info = assembly._interfaces(
+            x, structure["tetrahedra"], structure["frame"], [interface])[0]
+        area_weights = np.asarray(weights)
+        bonds.append((jump, area_weights, k, h, info))
+        K = K + kron(jump.T @ diags(area_weights*k) @ jump, eye(3), format="csr")
     if len(free):
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
     index, area, normals, params, baths, G, positions, reports = _interfaces(
@@ -674,7 +734,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
     history = []
     timing = {}
     if thermal is not None:
-        balance, temperature, cap = _thermal(structure, x, links=links if ties else None, **thermal)
+        balance, temperature, cap = _thermal(structure, x, bonds=bonds, links=links if ties else None, **thermal)
         if thermal.get("times_s") is not None:
             times = _array(thermal["times_s"], (len(steps)+1,), "times_s")
             if times[0] != 0 or np.any(np.diff(times) <= 0):
@@ -716,7 +776,26 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         external = (1-share)*np.array([p.get("other") is None for p in patches])[index]
 
     fixed = set(structure["fixed"])
-    for step_id, step in enumerate(steps):
+    if restart is not None:
+        # Fixed material pairs. Continue at the original absolute step and
+        # clock so path-dependent slip and thermal increments stay intact.
+        u = np.asarray(restart["structure"]["displacement_m"]).ravel()
+        anchors = np.asarray(restart["anchor_m"])
+        pressure = np.asarray(restart["pressure_Pa"])
+        shear = np.asarray(restart["shear_Pa"])
+        opening = np.asarray(restart["effective_gap_m"])
+        cumulative = np.array([r["cumulative_slip_work_J"] for r in restart["resultants"]])
+        temperature = np.asarray(restart["temperature_K"])
+        if slip_substeps > 1:
+            last_relative = np.asarray(restart["relative_m"])
+        if pair_limit_m is not None:
+            first = np.asarray(restart["pair_first_exceeded"])
+            at_risk = np.array([r["pair_audit"]["cumulative_flagged_slip_work_J"]
+                                for r in restart["resultants"]])
+            if clip_normal:
+                first_corner = np.asarray(restart["pair_corner_first_exceeded"])
+    for step_id in range(start, len(steps) if stop is None else stop):
+        step = steps[step_id]
         if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W", "prescribed_m", "shortening_m"}:
             raise ValueError("step allows loads_N, support_m, rotation_rad, prescribed_m, shortening_m and extra_power_W")
         if ties:
@@ -896,6 +975,15 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             fields["foundation_energy_J"] = float(.5*u @ (springs @ u))
         if ties:
             fields["ties"] = links.report(u, heat.get("temperature_K"))
+        if bonds:
+            fields["joints"] = []
+            for jump, weights, k, h, info in bonds:
+                delta = jump @ u.reshape(-1, 3)
+                flux = h*weights @ (jump @ heat["temperature_K"])
+                fields["joints"].append(dict(
+                    overlap=info, heat_a_to_b_W=float(flux),
+                    force_on_a_N=(-k*weights @ delta).tolist(),
+                    energy_J=float(.5*k*weights @ (delta**2).sum(axis=1))))
         totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening, normal_weights)
         elastic = area*np.sum(shear**2, axis=1)/(2*params[1])
         increments = np.bincount(index, weights=work)
@@ -962,6 +1050,11 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                                normal_elastic_J=float(-.5*(normal_weights @ opening)))
         if report_fill:
             history[-1]["newton_fill"] = fill
+        if accept is not None:
+            accepted = history.pop()
+            if slip_substeps > 1:
+                accepted["relative_m"] = last_relative.tolist()
+            accept(step_id, accepted)
     if checkpoint is not None:
         saved.update(local_anchor_m=(anchors @ np.asarray(saved["axes"]).T).tolist(),
                      displacement_m=u.reshape(-1, 3).tolist(),

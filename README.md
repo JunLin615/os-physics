@@ -681,3 +681,45 @@ criteria.phases 按采样起止时刻与参考时刻分段。预热参考停热�
 冷热两段分别均需 20、80 秒，底脚热导从 2000 降至 250 W/(m² K)
 后变为 200、120 秒，此时接杆方案光学面末温仍高 0.46 K。另对比地基
 刚度减半、拉杆多缩短 1 微米及横向重力。限粗剖分和采样，不含紧固件热容或实测。
+
+### Separate equilibrium targets / 独立平衡目标
+
+Run `python -m os_physics.bench --emit > study.json`, edit the synthetic
+inputs, then `python -m os_physics.bench - < study.json > result.json`.
+In Python use `bench.solve(**bench.example())` from os_physics. Warm and
+cool targets solve the switch and last loads separately without storage,
+each from zero friction history. These static branches need not match a
+path-dependent asymptote. Set missing_s for unavailable readings. Both
+the largest nodal temperature error and the two-axis reading norm must
+stay within the chosen limits through the sampled tail for dwell_s.
+Each extension repeats the last load and replays from seating. Inspect
+attempts, phases and mount for stop reasons, gaps and complete fields.
+
+独立求解加热末载荷与冷却末载荷的稳态，均从零摩擦历史起算，有滞回时
+未必是瞬态极限。默认合成低热导接杆在 601 s 角差仅 0.28 微弧度，但最大
+节点温差 0.469 K。每次延长 60 秒并重算路径，至 1081 s 才确认满足
+0.05 K、1 微弧度和至少 40 秒采样保持。missing_s 或漏光中断保持。
+未达标且耗尽 max_extensions 时保留未决。只判断采样值。
+
+### Separate post seats / 分体接杆
+
+```python
+from os_physics import posts, bench
+rows = posts.compare(dict(nominal={}, shift=dict(offset_m=.001,
+    stiffness_N_m3=2e11, conductance_W_m2K=750, shortening_m=6e-6)))
+print([(key, row["phases"]["cool"]["elapsed_s"]) for key, row in rows.items()])
+full = bench.solve(**posts.example(.001))
+```
+
+import_contact joints join named a/b faces by bilateral isotropic springs
+and heat conduction on the common area. Declare overlap_m2 for partial
+coverage. Inspect structure/joints for overlap, force on a, strain energy
+and heat from a to b. No separation or vibration with these bonds.
+Tie capacity_J_K splits equally between bearings, lumped by triangle
+area, without a separate core temperature or added mechanical inertia.
+
+合成四体，两个 20 mm 接杆向 +y 偏心 1 mm 时每座覆盖 90 mm²。
+独立接头在重合面上用双向等刚度弹簧和有限热导，不开离，不接振动。
+拉杆热容 0.4 J/K 各半按面积分配给端面节点，无独立芯温或惯量。
+成组同步更改偏心、刚度、热导和缩短量，热末最大温差由 0.063 增至
+0.098 K，均未达标。两案冷却均从停热后 360 秒起满足采样保持。

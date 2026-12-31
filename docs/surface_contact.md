@@ -4254,7 +4254,7 @@ reintegration.transitions gives endpoint changes and mechanical time
 brackets. events still estimates interpolated crossings. The synthetic
 case takes 51 accepted steps and deposits about 17.24 nJ of friction heat.
 The width controls detected changes only. Short slip excursions may remain
-hidden. Friction work still uses endpoint shear, so the final segment into
+hidden. By default friction work uses endpoint shear, so the final segment into
 opening contributes zero. Refine both times_s and event_step_s to check.
 
 给正 event_step_s，遇黏着、滑动、开离之间的状态改变、连接松紧切换或
@@ -4262,7 +4262,7 @@ opening contributes zero. Refine both times_s and event_step_s to check.
 仅接受步更新摩擦锚点和温场。观测与导出按新序号取样。
 reintegration.transitions 给出步端变化及机械钟区间，events 仍为插值。
 合成例接受 51 步，摩擦生热约 17.24 nJ。步宽只限制已发现的切换，
-步内短暂滑动仍可能漏检。摩擦功仍用末端剪力，进入开离的最后子步为零，
+步内短暂滑动仍可能漏检。摩擦功默认用末端剪力，进入开离的最后子步为零，
 需同时细化 times_s 和 event_step_s 检查。
 
 ### Solid initial stress / 实体初应力
@@ -4277,10 +4277,10 @@ print(v["stability"], v.get("frequency_Hz"))
 ```
 
 This option adds V grad(Ni)ᵀ σ grad(Nj) times the identity to each solid
-node pair in the incremental modal, harmonic and pulse operators. Freeze
+node pair in the incremental modal, harmonic and pulse operators. By default freeze
 the selected stage's P1 stress (Pa, tension positive) on reference volumes.
 Contact normals, tie directions and foundation axes remain fixed. No
-follower load, tie rotation stiffness, updated stress tangent or postbuckling.
+follower load, tie rotation stiffness or postbuckling.
 The synthetic lowest frequency changes from 5501.97 to 5500.60 Hz.
 
 With count, inspect stability.status on the initial branch. A nonsmooth
@@ -4293,12 +4293,108 @@ a smooth branch reports not_requested. Transients run independently,
 so stable does not certify later states or accuracy of the model.
 
 实体各节点对在模态、谐响应和脉冲增量算子中加入上述几何刚度。
-采用所选预紧步的 P1 初应力（Pa，拉正），参考体积，脉冲内冻结。
+采用所选预紧步的 P1 初应力（Pa，拉正），参考体积，脉冲内默认冻结。
 接触法向、拉杆方向与地基轴固定，未含随动力、拉杆转向刚度、
-应力切线更新与屈曲后响应。合成首频由 5501.97 降至 5500.60 Hz。
+屈曲后响应。合成首频由 5501.97 降至 5500.60 Hz。
 
 给 count 后查看初始分支 stability.status。非光滑处分支为 blocked。
 最小质量归一特征值低于负分辨尺度报 unstable，在正负尺度内报
 unresolved，两者不返回模态和谐响应。尺度为自由度数乘机器精度和
 谱半径，仅作数值提示。最弱方向按节点排列。未给 count 时光滑分支
 为 not_requested。瞬态独立计算，stable 不保证后续状态或模型精度。
+
+### Pulse dissipation and evolving stress / 脉冲耗散与应力更新
+
+```python
+from os_physics import examples
+from os_physics.project import run
+job = examples.load("analysis/mount_modes")
+v = job["vibration"]
+v["geometric_stiffness"] = True
+v["transient"].update(event_step_s=1e-7, update_geometric=True, heat=dict(
+    friction_heat_to_faces=[.3], opening_substeps=32, damping_fraction=.8))
+print(run(job, "import_contact")["vibration"]["pulse_heat"])
+```
+
+For a closed-to-open step, interpolate gap and tangential position linearly
+up to separation. Use opening_substeps radial returns with midpoint Coulomb
+limit times plastic travel. opening_J is included in friction_J. Other
+steps keep endpoint work. Check subdivisions and step size for reversals.
+damping_fraction in [0,1] deposits that share of mass drag work at mean
+relative velocity. Integrate the P1 shape times squared velocity on each
+tetrahedron. Use zero for purely external damping. update_geometric uses
+the last accepted thermoelastic stress for the next increment, preserving
+force at tangent changes. Initial modal stability and reference mesh stay
+fixed. This is a lagged small-motion model.
+
+从闭合到开离的步内，线性插值间隙和切向位置至分离，按 opening_substeps
+等分，逐段径向回归，用中点库仑上限乘塑性滑移量求功。opening_J 已计入
+friction_J。其余步仍按末端算功。反向滑移需检查分段与时步。按步平均
+相对速度求质量阻尼功，将 damping_fraction 比例作为热源，逐四面体积分
+形函数乘速度平方。阻尼若全在外部耗散则取零。update_geometric 用上个
+接受步的热弹应力更新下步几何刚度，切换时保持恢复力连续。初始模态判断
+及参考网格不变，限小运动滞后更新。合成例 51 步，摩擦热约 19.15 nJ
+（含开离 1.91 nJ），阻尼转热约 2.469 µJ。
+
+## Swept blade and thermal straps / 挡片扫边与导热带
+
+```python
+from os_physics import examples, workflow
+flow = examples.load("workflow/blade_pulse")
+pulse = flow["inputs"]["assembly"]["vibration"]["transient"]
+pulse["heat"].update(
+    blade_sweeps=dict(scan=dict(times_s=[0,9e-6,20e-6],
+        translation_m=[[0,0,0],[0,.002,0],[0,-.002,0]])),
+    straps=[dict(from_face=["blade","mount"], to_face=["cold","mount"],
+                 conductance_W_K=.1)])
+print(workflow.solve(**flow)["steps"]["mount"]["fields"]["vibration"]["pulse_heat"])
+```
+
+Motion knots join the pulse clock. Add the prescribed assembly-frame
+translation only to the optical screen, independently per beam. This
+represents actuator motion without inertia. Hold elastic motion and
+temperature at the implicit endpoint. In each interval split linear
+translation at projected edge crossings and sample each segment midpoint.
+See projections.scan.segments for times and hits, nodal_W for mean power.
+Keep the blade ahead of and separate from the receiver. Use smaller
+steps to resolve elastic motion or changing thermal response. Optional
+massless straps engage at pulse onset between area means of named faces.
+Positive strap_J leaves from_face. Internal transfer cancels in input_J.
+
+挡片动作时刻并入脉冲钟。按束指定装配坐标系下光学挡片的平移，忽略执行器
+惯性。弹性位移和温度取隐式步末值，平移按时间线性插值，过三角形投影边时
+切段，段中点追迹，输出各段时刻和交点以及步平均节点功率。挡片应保持在
+接收面上游且不相交。需另行细化时步分辨弹性运动和温度变化。导热带从脉冲
+开始接通，按两面的面积平均温差换热，无自身热容。strap_J 为从起面流出的
+净热量，不计入外部输入。上述合成脉冲挡片吸收约 11.701 µJ，热带转移约
+28.413 µJ（含预热储能）。两端均漏过、步内遮挡 40% 的解析对照见
+tests/test_swept_heat.py。
+
+## Anisotropic pads / 各向异性垫块
+
+For partial or mismatched interfaces use `surface_contact` or
+`analysis/import_contact`. Each thermal.conductivity_W_mK entry can be
+a scalar, a symmetric positive definite matrix in the assembly frame or
+principal values with right-handed row axes and optional active rotvec_rad.
+Mesh placement does not rotate these entries. For affine material data
+supply conductivity_law or transient capacity_law as in assembly
+(reference_K, range_K, slope_W_mK2 or slope_J_m3K2 arrays per material).
+The import analysis takes the same fields grouped by material name.
+Newton solves heat at each contact iteration with the pressure held fixed.
+Read thermal_newton_iterations for the last pass, capacity_J_K at time
+zero and cell_flux_W_m2 at tetrahedron centroids for tensor or variable k.
+
+局部错位、非匹配、可开合的柔性接头使用上述两个入口。张量和主轴均按装配坐标，
+不会随网格摆放旋转。导热率及体热容可用温度一次函数，每种材料指定参考温度、
+有效范围与斜率。接触迭代中按当前压力解热方程。节点热容为初始值，体热容取
+步内温度中点积分，热流为单元中心值。以下为合成示例，保持小位移固定配对。
+
+```python
+from os_physics import examples
+from os_physics.project import run
+job = examples.load("analysis/import_contact")
+job["thermal"]["conductivity_W_mK"]["pad"] = dict(
+    axes=[[0,1,0],[-1,0,0],[0,0,1]], principal_W_mK=[5,20,8])
+for row in run(job, "import_contact")["result"]["history"]:
+    print(sum(row["heat_out_W"]), row["cell_flux_W_m2"][0])
+```

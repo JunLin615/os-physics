@@ -78,9 +78,21 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
             from ._mount_heat import PulseHeat
             coupling = PulseHeat(case, stage, row, x, links, index, area, params,
                                  baths, G, surfaces, **pulse.pop("heat"))
+        refresh = pulse.pop("update_geometric", False)
+        if type(refresh) is not bool or (refresh and not geometric_stiffness):
+            raise ValueError("boolean update_geometric requires geometric_stiffness")
+        update = None
+        if refresh:
+            from ._base_stress import CellStress
+            stress = CellStress(dict(s, materials=materials), list(range(len(cells))))
+            report["update_geometric"] = True
+
+            def update(u, sample):
+                increment, _ = stress._fields(u)
+                return K + _initial_stress(x, cells, increment-sample.get("_thermal_correction", 0.))
         report["thermal_feedback"] = coupling is not None
         report["transient"] = integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal,
-                                         params, links, extension, row, coupling, **pulse)
+                                         params, links, extension, row, coupling, update, **pulse)
         recover(s, materials, row["structure"], report["transient"])
         report.update(equilibrium_time_s=row.get("time_s"), geometric_stiffness=geometric_stiffness)
         report["events"] = locate(report["transient"], B, normal, links)
@@ -113,6 +125,16 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
                 fsum(step["heater_increment_W"][j]*(b["time_s"]-a["time_s"])
                      for step, a, b in zip(ledger, rows, rows[1:]))
                 for j in range(len(coupling.heaters))]
+            for key in ("opening_J", "damping_J"):
+                if key in ledger[0]:
+                    totals[key] = fsum(step[key] for step in ledger)
+            if coupling.straps:
+                totals["strap_J"] = [fsum(step["strap_J"][j] for step in ledger)
+                                     for j in range(len(coupling.straps))]
+            if coupling.sweeps:
+                for key in ("intercepted_J", "reflected_blade_J"):
+                    totals[key] = {name: fsum(step["projections"][name][key] for step in ledger)
+                                   for name in coupling.sweeps}
             if coupling.beams:
                 totals["absorbed_J"] = {name: fsum(step["projections"][name]["absorbed_J"]
                                                      for step in ledger) for name in coupling.beams}

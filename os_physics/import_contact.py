@@ -5,7 +5,8 @@ from . import gmsh, solve as model
 
 
 def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), observations=None,
-          beams=None, vibration=None, retrace=None, gravity_m_s2=None, baths=(), relaxation=None, instrument=None):
+          beams=None, vibration=None, retrace=None, gravity_m_s2=None, baths=(), relaxation=None,
+          joints=(), instrument=None):
     """Build a replayable staged contact case from named boundary groups."""
     if not isinstance(bodies, dict) or len(bodies) < 2 or not materials or not pairs:
         raise ValueError("provide bodies, named materials and contact pairs")
@@ -62,11 +63,19 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
         k = thermal["conductivity_W_mK"]
         static = {"conductivity_W_mK", "reference_K"}
         transient = {"times_s", "initial_K", "capacity_J_m3K"}
-        if set(k) != set(materials) or set(thermal) not in (static, static | transient):
+        fields = set(thermal) - {"conductivity_law", "capacity_law"}
+        if set(k) != set(materials) or fields not in (static, static | transient):
             raise ValueError("give thermal reference_K and conductivity_W_mK per material")
         case["thermal"] = dict(conductivity_W_mK=[k[name] for name in materials],
                                fixed_K=temperatures, reference_K=thermal["reference_K"],
                                nodal_power_W=[0.]*len(nodes))
+        for law, slope in (("conductivity_law", "slope_W_mK2"), ("capacity_law", "slope_J_m3K2")):
+            if law in thermal:
+                specs = thermal[law]
+                keys = (slope, "reference_K", "range_K")
+                if set(specs) != set(materials) or any(set(s) != set(keys) for s in specs.values()):
+                    raise ValueError(f"give {law} per material with {keys}")
+                case["thermal"][law] = {key: [specs[name][key] for name in materials] for key in keys}
         if "times_s" in thermal:
             initial = thermal["initial_K"]
             cap = thermal["capacity_J_m3K"]
@@ -95,6 +104,12 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(), o
             case["thermal"]["baths"].append(dict(
                 faces=surfaces[tuple(bath["face"])], temperature_K=bath["temperature_K"],
                 conductance_W_m2K=bath["conductance_W_m2K"]))
+    if joints:
+        if vibration is not None or thermal is None:
+            raise ValueError("bonded joints require thermal inputs without vibration")
+        case["joints"] = [dict(j, a=surfaces[tuple(j["a"])], b=surfaces[tuple(j["b"])])
+                          for j in joints]
+        case["metadata"]["joints"] = joints
     if springs:
         case["foundations"] = springs
     if ties:

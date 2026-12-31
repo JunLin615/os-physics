@@ -32,9 +32,10 @@ class Ties:
         self.k = []
         self.axis = []
         self.thermal = {}
+        self.capacity = np.zeros(len(x))
         rows, cols, values = [], [], []
         for i, tie in enumerate(ties):
-            if set(tie)-{"alpha_per_K", "conductance_W_K"} != {"a", "b", "stiffness_N_m"}:
+            if set(tie)-{"alpha_per_K", "conductance_W_K", "capacity_J_K"} != {"a", "b", "stiffness_N_m"}:
                 raise ValueError("tie requires a, b and stiffness_N_m")
             k = tie["stiffness_N_m"]
             if type(k) not in (int,float) or not 0 < k < np.inf:
@@ -52,6 +53,12 @@ class Ties:
                     raise ValueError("tie thermal properties require thermal, finite alpha_per_K "
                                      "and nonnegative conductance_W_K")
                 self.thermal[i] = (left[:2], right[:2], alpha*length, g)
+            if "capacity_J_K" in tie:
+                cap = tie["capacity_J_K"]
+                if not coupled or type(cap) not in (int, float) or not 0 < cap < np.inf:
+                    raise ValueError("use positive finite thermal tie capacity_J_K")
+                for ids, w, _ in (left, right):
+                    np.add.at(self.capacity, ids, .5*cap*w)
             axis = delta/length
             self.centers.append([left[2].tolist(), right[2].tolist()])
             self.axis.append(axis)
