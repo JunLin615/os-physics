@@ -38,11 +38,41 @@ usable exit direction. Facet normals follow vertex order and either sign
 gives the same Snell construction. Facet indices address vertices followed
 by mid_edges. Quadratic motion uses four planar subfaces per triangle.
 Both states trace the same launches with physical displacements counted once.
-Cost scales with exterior facets times rays. No Fresnel throughput, GRIN
+Cost scales with exterior facets times rays. No GRIN
 or internal reflections. The stress_optic probes remain independent.
 
 在同一坐标系从镜片下方沿正 z 分量发射，逐条保留参考和变形结果。光线必须
 先后穿过背面和前面通光区，外环或侧壁遮挡，棱边法向不唯一时报告状态。
 只用 transmitted 的出射方向。顶点后依次编号边中点，二阶位移用四片平面
 近似每个三角形，法向正负按节点顺序。采用均匀折射率，热场通过变形影响路径。
-不计菲涅耳通量、梯度折射和内反射，独立应力光学探针仍沿参考轴向直线。
+不计梯度折射和内反射，独立应力光学探针仍沿参考轴向直线。
+
+## Polarization along the internal ray / 折射路径偏振
+
+`os-physics --run-example lens_path --fields refraction/displaced/0`
+
+Every transmitted row gives a complex 3×3 transmission matrix (real,
+imag) in frame xyz. Multiply a transverse incident vector. Its squared
+norm ratio gives power transmission through two bare lossless interfaces,
+including rotation of the incidence plane. No common phase. The
+unpolarized_fraction averages two orthogonal incident polarizations.
+
+Optional refraction.path_optic on linear tetrahedra adds stress retardance
+to the displaced result. Clip the internal ray against displaced cells.
+Project cell stress onto the two transverse_basis columns. Multiply
+retarders in travel order, with signed splitting coefficient_per_Pa times
+principal stress difference, positive phase for higher index. Supply
+vacuum wavelength_m and a validity limit max_difference_Pa. An internal
+facet trace with ambiguous stress raises an error. Integrate scalar
+index + dn_per_K × delta_K separately for optical_path_m. Small
+perturbations only. Both interfaces and ray geometry keep nominal indices.
+Per ray, clipping scans all tetrahedra.
+
+透射行用装配 xyz 下的实虚部矩阵作用于横向入射矢量，模方比为双裸面
+单程透过率，去掉共同相位，非偏振取两个正交输入平均。一次四面体
+可加 path_optic，在变形网格沿折射段裁剪，按 transverse_basis 两列
+投影应力。沿程依次乘延迟矩阵，主应力差乘系数给折射率差，高折射率
+取正相位。指定真空波长及应力差上限。内面应力不唯一时报错。温变
+折射率单独积分标量光程，界面和路径仍用标称折射率，限小扰动。
+合成首束穿过六个单元，几何长度 4.348787 mm，光程 6.523353 mm，
+非偏振透过率约 92.16%。其余两束遮挡和未相交，不输出透射矩阵。
