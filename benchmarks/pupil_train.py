@@ -24,9 +24,18 @@ def example(subcells=8):
                 origin_nm=[-500,-500],first=stations[0],following=[dict(station=stations[1],gap=gap)])
 
 
-def check():
-    result = pupil_train.solve(**example())
-    a,b = [s["audit"] for s in result["stations"]]
+def returns(rounds=2):
+    job = example()
+    job["first"].update(finite=True,thermal_rounds=rounds)
+    job["following"][0]["station"]["finite"] = True
+    job["following"].append(dict(station=job["first"],gap=job["following"][0]["gap"]))
+    job["feedback"] = dict(iterations=10,tolerance_W=1e-10)
+    return job
+
+
+def check(job=None):
+    result = pupil_train.solve(**(job or example()))
+    a,b,*tail = [s["audit"] for s in result["stations"]]
     np.testing.assert_allclose(a["absorbed_W"],.02*4e-12*1e14/376.730313,rtol=1e-13)
     for r in result["stations"]:
         audit = r["audit"]
@@ -38,8 +47,12 @@ def check():
         origin_nm=result["origin_nm"],target_origin_nm=[-700,-700],shape=[8,8],
         dx_nm=200,dy_nm=200,gap_nm=100000,subcells=10)
     capture = port_cameras.solve(**job)
-    return dict(a=a,b=b,transmitted_W=capture["cameras"]["transmitted"]["response"]["totals"]["power_on_pixels_W"])
+    if tail:
+        assert result["feedback"]["converged"]
+        np.testing.assert_allclose(a["thermal_increment_W"],a["absorbed_W"]+tail[0]["absorbed_W"])
+    return dict(a=a,b=b,returns=tail,feedback=result.get("feedback"),transmitted_W=capture["cameras"]["transmitted"]["response"]["totals"]["power_on_pixels_W"])
 
 
 if __name__=="__main__":
-    print(json.dumps(example() if "--job" in sys.argv else check(),allow_nan=False))
+    job = returns() if "--returns" in sys.argv else example()
+    print(json.dumps(job if "--job" in sys.argv else check(job),allow_nan=False))

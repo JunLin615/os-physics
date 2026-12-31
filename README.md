@@ -3903,3 +3903,38 @@ opposite endpoints when either side has gaps.
 缺段界，保留两端有效的内部断段。例中其余时间均达标时，超限时长
 为 0 至 1 秒，最长连续达标为 1 至 3 秒。mesh、time 分别给同情景的
 独立加密轨迹，沿用条件抽样。仍须核对跨步漏峰及 #2806 末位偏差。
+
+### Resolve finite footprints and returns / 有限光斑与多返热反馈
+
+With Shapely ≥2.1 and the four optional engines, run
+`python benchmarks/pupil_train.py --returns`. Add `--job` to export the
+pupil_train CLI input. Set finite per station. Each projected rectangular
+cell has uniform incident flux and absorptance. Clip against front-facing
+triangles along −u×v, keeping the nearest region by affine depth.
+opaque_instances lists extra two-sided blocking instance IDs from the
+same Mech packet. Inspect coverage and unreturned_W for shadow and spill.
+Sample centres must still hit the selected surface for residual phase.
+Scale reflected field amplitude by the square root of the visible power
+fraction. This cell approximation omits subcell phase and edge diffraction.
+
+Set thermal_rounds to bisect long edges of illuminated parent facets and
+their descendants through every incident tetrahedron. No thermal contacts
+during refinement. Keep structural nodes fixed. Integrate each visible
+polygon with a degree-two triangle rule. quadratic_heat fluxes may specify
+one face and samples_W rows [barycentric triple, watts] (four numbers).
+Check the returned thermal mesh, parent_cells and volume-averaged temperature
+increments used for P1 elasticity. Compare multiple rounds and pitches.
+
+For returns, repeat identical station inputs for that instance. Supply
+feedback.iterations and tolerance_W. Each optical pass uses the other
+visits' previous absorption and its own new load. Check converged and
+successive total absolute changes of cell watts. A finite prescribed path
+adds heat incoherently between visits. It excludes resonance and automatic
+path search. Count each visit's absorbed_W once.
+
+合成双圆柱按指定路径反射三次，首片局部热网二轮二分，结构网不变。
+首片初次及回程吸收 21.23535、0.437691 mW，次片吸收 3.04869 mW。
+三次热网输入误差均小于 7e−17 W，末阵列收集 22.03023 µW。
+面片交叠按深度逐区裁剪，遮挡与溢出单列，热源按二次形函数分配。
+回程以各次吸收总绝对变化判停。相位仍取中心，温度回读仍按原顶点线性插值。
+非实测，不保证局部收敛或光场截断误差。保留 #2619 和 #2752。

@@ -1,4 +1,4 @@
-"""One-way unfolded propagation with absorbed heat returned to each solid."""
+"""Unfolded propagation with absorbed heat returned to each solid."""
 import argparse
 import json
 from pathlib import Path
@@ -23,7 +23,8 @@ def _deposit(observation, mesh, hits, watts):
 
 
 def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
-            origin_m, u, v, ray_clearance_m, absorptance):
+            origin_m, u, v, ray_clearance_m, absorptance, finite=False, thermal_rounds=0,
+            opaque_instances=(), shared=None, visit=0):
     from os_render.scene import compile_scene
     from os_render.spatial import prepare, query
 
@@ -50,25 +51,58 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
     fraction = np.broadcast_to(np.asarray(absorptance,float),incident.shape)
     if not np.all((0<=fraction)&(fraction<=1)):
         raise ValueError("give a passive absorptance per projected sample")
-    loads,power = _deposit(base["selection"]["observation"],mesh,hits,incident*fraction)
-    model["thermal"] = dict(thermal,fluxes=[*thermal.get("fluxes",[]),*loads])
+    obs = base["selection"]["observation"]
+    absorbed = incident*fraction
+    coverage = np.ones_like(incident)
+    fields = thermal
+    if finite:
+        from . import pupil_heat
+        faces = np.asarray(obs["nodes"])[obs["triangles"]]
+        blockers = []
+        for name in opaque_instances:
+            item, = [obj for obj in packet["instances"] if obj["id"]==name]
+            blockers.extend(np.asarray(item["vertices_mm"])[item["triangles"]]/1000)
+        args = (origin_m,[u,v],pitch,absorbed,ray_clearance_m,blockers)
+        _,_,areas = pupil_heat.deposit(mesh["nodes_m"],faces,*args)
+        # Mark by area even on a dark pass, keeping all feedback meshes identical.
+        _,lit,_ = pupil_heat.deposit(mesh["nodes_m"],faces,origin_m,[u,v],pitch,
+                                    np.ones_like(incident),ray_clearance_m,blockers)
+        grid_mesh,fields,parents,skin = pupil_heat.refine(mesh,thermal,faces,
+            set(np.flatnonzero(lit)),thermal_rounds)
+        loads,children,coverage = pupil_heat.deposit(grid_mesh["nodes_m"],[f for _,f in skin],*args)
+        if np.max(abs(coverage-areas))>1e-8 or np.max(coverage)>1+1e-8:
+            raise ValueError("unresolved projected coverage")
+        power = np.bincount([i for i,_ in skin],children,minlength=len(faces))
+        model["thermal_split"] = grid_mesh,parents
+    else:
+        if thermal_rounds or opaque_instances:
+            raise ValueError("finite cells required for bisection or obstruction")
+        loads,power = _deposit(obs,mesh,hits,absorbed)
+    applied = loads
+    if shared is not None:
+        old,new = shared
+        new[visit] = (loads,absorbed*coverage)
+        applied = [load for i,(part,_) in old.items() if i!=visit for load in part]+loads
+    model["thermal"] = dict(fields,fluxes=[*fields.get("fluxes",[]),*applied])
     result = instrument.heated_facets(packet,pick,**model)
     hot = export.render_registered(packet,source=source,magnification=0,**result["selection"])
     screen = export.residual_aperture(hot,grid,**registration)
     outgoing = screen["plane"]
     for key in ("ex","ey"):
-        outgoing[key] = (np.asarray(outgoing[key])*np.sqrt(1-fraction)[...,None]).tolist()
+        outgoing[key] = (np.asarray(outgoing[key])*np.sqrt((1-fraction)*coverage)[...,None]).tolist()
     extra = result["thermal"]["input_W"]-base["thermal"]["input_W"]
-    audit = dict(samples=len(hits),sample_area_m2=float(pitch.prod()),
+    other = sum(float(a.sum()) for i,(_,a) in shared[0].items() if i!=visit) if shared else 0.
+    audit = dict(coverage=coverage.tolist(),unreturned_W=float((incident*(1-coverage)).sum()),
+                 other_visits_W=other,samples=len(hits),sample_area_m2=float(pitch.prod()),
                  incident_W=float(incident.sum()),absorbed_W=float(power.sum()),
-                 thermal_increment_W=extra,thermal_mapping_error_W=float(extra-power.sum()),
-                 triangle_W=power.tolist(),reflected_W=float((incident*(1-fraction)).sum()),
-                 mapping_error_W=float(power.sum()-(incident*fraction).sum()),
+                 thermal_increment_W=extra,thermal_mapping_error_W=float(extra-power.sum()-other),
+                 triangle_W=power.tolist(),reflected_W=float((incident*(1-fraction)*coverage).sum()),
+                 mapping_error_W=float(power.sum()-(absorbed*coverage).sum()),
                  cold_phase_rad=cold["phase_rad"],cold_temperature_K=cold["temperature_K"])
     return dict(solution=result,screen=screen,audit=audit)
 
 
-def solve(*, packet, source, plane, origin_nm, first, following):
+def _pass(*, packet, source, plane, origin_nm, first, following, shared):
     """Reflect calibrated full cells, propagating tangential fields between stations."""
     from os_photonics.finite_aperture import solve as propagate
 
@@ -92,17 +126,47 @@ def solve(*, packet, source, plane, origin_nm, first, following):
         if flux.ndim!=2 or not np.all((flux>=0)&np.isfinite(flux)):
             raise ValueError("require forward finite flux at every pupil sample")
         instance = station["pick"]["instance"]
-        if instance in seen:
+        if instance in seen and shared is None:
             raise ValueError("use thermally independent instances")
         seen.add(instance)
         incident = flux*(plane["dx_nm"]*plane["dy_nm"]*1e-18)
-        point = _screen(packet,source,plane,incident,**station)
+        point = _screen(packet,source,plane,incident,**station,visit=len(stations),
+                        shared=None if shared is None else shared[instance])
         if wave is not None:
             point.update(propagation=wave)
             point["audit"]["gap_difference_W"] = float(stations[-1]["audit"]["reflected_W"]-incident.sum())
         stations.append(point)
         plane = point["screen"]["plane"]
     return dict(source=source,stations=stations,plane=plane,origin_nm=origin_nm)
+
+
+def solve(*, packet, source, plane, origin_nm, first, following, feedback=None):
+    """Iterate steady heating across a finite prescribed sequence of reflections."""
+    job = dict(packet=packet,source=source,plane=plane,origin_nm=origin_nm,
+               first=first,following=following)
+    if feedback is None:
+        return _pass(**job,shared=None)
+    limit,tol = feedback["iterations"],feedback["tolerance_W"]
+    if type(limit)!=int or limit<2 or not 0<tol<np.inf:
+        raise ValueError("supply at least two iterations and positive finite watt tolerance")
+    models = {}
+    for station in [first,*[r["station"] for r in following]]:
+        key = station["pick"]["instance"]
+        if models.setdefault(key,station)!=station:
+            raise ValueError("repeat identical station data on each return")
+    previous = {k:{} for k in models}
+    errors = []
+    for _ in range(limit):
+        shared = {k:(previous[k],{}) for k in models}
+        result = _pass(**job,shared=shared)
+        if errors or any(previous.values()):
+            errors.append(sum(float(abs(a-old[i][1]).sum())
+                              for old,new in shared.values() for i,(_,a) in new.items()))
+            if errors[-1]<=tol:
+                break
+        previous = {k:new for k,(_,new) in shared.items()}
+    result["feedback"] = dict(converged=errors[-1]<=tol,changes_W=errors)
+    return result
 
 
 if __name__=="__main__":

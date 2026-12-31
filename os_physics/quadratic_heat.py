@@ -288,6 +288,17 @@ def _operators(nodes_m, tetrahedra, material_ids, conductivity_W_mK, reference_K
     power = np.broadcast_to(generation_W_m3, vol.shape)*vol
     np.add.at(rhs, dofs, power[:, None]*mass.sum(axis=1))
     for spec in fluxes:
+        if set(spec)=={"faces","samples_W"}:
+            f,_ = patch(spec["faces"])
+            rows = np.asarray(spec["samples_W"],float)
+            if (len(f)!=1 or rows.ndim!=2 or rows.shape[1]!=4 or not len(rows)
+                    or not np.isfinite(rows).all() or np.any(rows[:,:3]<-1e-10)
+                    or np.any(abs(rows[:,:3].sum(axis=1)-1)>1e-10)):
+                raise ValueError("one face and barycentric sample triples with watts required")
+            w = rows[:,:3]
+            shapes = np.column_stack([w*(2*w-1),*(4*w[:,i]*w[:,j] for i,j in combinations(range(3),2))])
+            rhs[f[0]] += rows[:,3]@shapes
+            continue
         if set(spec) != {"faces", "inward_W_m2"}:
             raise ValueError("flux needs faces and inward_W_m2")
         f, area = patch(spec["faces"])

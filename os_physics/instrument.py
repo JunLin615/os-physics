@@ -47,7 +47,7 @@ def facets(packet, pick, frame):
                                 face=face,triangles=ids.tolist(),merged=len(x)-len(keep)))
 
 
-def heated_facets(packet, pick, *, mesh, thermal, mechanical, tolerance_m=1e-10):
+def heated_facets(packet, pick, *, mesh, thermal, mechanical, tolerance_m=1e-10, thermal_split=None):
     """Solve a shared P2 thermal / P1 elastic mesh and verify the complete CAD skin."""
     from collections import Counter
     from itertools import combinations
@@ -63,7 +63,17 @@ def heated_facets(packet, pick, *, mesh, thermal, mechanical, tolerance_m=1e-10)
     if (np.any(dist[:,0]>tolerance_m) or np.any(dist[:,1]<=tolerance_m)
             or len(set(ids))!=len(ids)):
         raise ValueError("require a unique solid node per welded CAD vertex")
-    heat = quadratic_heat.solve(**mesh,**thermal)
+    if thermal_split is None:
+        heat = quadratic_heat.solve(**mesh,**thermal)
+        means = heat["moments"]["cell_mean_K"]
+    else:
+        fine,parents = thermal_split
+        heat = quadratic_heat.solve(**fine,**thermal)
+        xyz = np.asarray(fine["nodes_m"])[fine["tetrahedra"]]
+        volume = abs(np.linalg.det(xyz[:,1:]-xyz[:,:1]))/6
+        means = (np.bincount(parents,volume*heat["moments"]["cell_mean_K"])
+                 /np.bincount(parents,volume)).tolist()
+        heat.update(mesh=fine,parent_cells=parents,structural_mean_K=means)
     faces = ids[obs["triangles"]]
     boundary = Counter(tuple(sorted(f)) for c in mesh["tetrahedra"] for f in combinations(c,3))
     if any(boundary[tuple(sorted(f))]!=1 for f in faces):
@@ -77,7 +87,7 @@ def heated_facets(packet, pick, *, mesh, thermal, mechanical, tolerance_m=1e-10)
                 a,b,c = x[face]
                 if np.cross(b-a,c-a)@(x[node]-a)>=0:
                     raise ValueError("CAD normal points into solid")
-    field = solid.solve(**mesh,**mechanical,cell_mean_K=heat["moments"]["cell_mean_K"])
+    field = solid.solve(**mesh,**mechanical,cell_mean_K=means)
     u = np.asarray(field["displacement_m"])[ids]
     obs.update(nodes=ids.tolist(),points_m=x[ids].tolist())
     obs["history"] = [dict(time_s=heat["history"][-1]["time_s"],
