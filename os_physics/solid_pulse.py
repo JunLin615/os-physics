@@ -413,16 +413,18 @@ def solve(
     faces = active or stops == "preload_faces"
     if active:
         from ._pulse_active import Axial, Search
-        if (set(stops)-{"preload_faces", "supports", "search"}
+        if (set(stops)-{"preload_faces", "supports", "search", "layers"}
+                or ("layers" in stops and (not area_search or stops["layers"] not in ("share", "front")))
                 or stops.get("preload_faces") is not True or (not area_search and type(stops.get("search", False)) is not bool)):
-            raise ValueError("select preload_faces with optional supports and search")
+            raise ValueError("select preload_faces with optional supports and search, layers share/front for area or swept")
     if faces:
         contact = _pulse_faces.Faces(preload, structure, x)
         if active:
             supports = _Stops(stops.get("supports", []), n)
             if area_search:
                 from ._pulse_area import Area, Swept
-                contact.search = (Swept if swept else Area)(contact, preload["patches"], x)
+                contact.search = (Swept if swept else Area)(
+                    contact, preload["patches"], x, stops.get("layers") == "front")
             elif stops.get("search"):
                 contact.search = Search(contact, preload["patches"], x)
         # Keep ties, foundation and bonds. Exclude the entire frozen interface.
@@ -691,6 +693,12 @@ def solve(
                             if branches(old,result["entry_stops"]["pressure_Pa"]) != branches(
                                     new, contact.depth(u)):
                                 detail["changed"].append(-2)
+                            # A transition from partial sharing to distinct
+                            # visible regions can preserve both pair sets.
+                            def shares(g):
+                                return set(zip(g["patch"],g["source"],g["target"],g["multiplicity"]))
+                            if pairs(old) == pairs(new) and shares(old) != shares(new):
+                                detail["changed"].append(-3)
                             if transient or (pairs(old) & pairs(new))-pairs(detail["interval_geometry"]):
                                 switch_face = np.array([-1])
                         if detail["entered_pairs"] or detail["departed_pairs"]:
@@ -847,8 +855,8 @@ def to_event(*, segment, tolerance_s, **case):
     fraction = None
     curved = "sweep_curve" in segment
     curve = segment.pop("sweep_curve", None)
-    if curved and (curve not in ("quadratic", "bisector", "closure") or "sweep_fraction" not in segment):
-        raise ValueError("use quadratic, bisector or closure sweep_curve with sweep_fraction")
+    if curved and (curve not in ("quadratic", "bisector", "closure", "partners") or "sweep_fraction" not in segment):
+        raise ValueError("use quadratic, bisector, closure or partners sweep_curve with sweep_fraction")
     if "sweep_fraction" in segment:
         from ._pulse_area import chord_candidates
         fraction = _number(segment.pop("sweep_fraction"), "sweep_fraction", True)
@@ -871,6 +879,11 @@ def to_event(*, segment, tolerance_s, **case):
             candidates, limit = curve_candidates(case["preload"]["patches"], start, end,
                                                   right*np.asarray(row["velocity_m_s"]), fraction, tolerance/right,
                                                   moving=curve != "quadratic")
+            if curve == "partners":
+                from ._stage_windows import audit
+                windows, witness = audit(case, [row], tolerance, 16)
+                if witness is not None:
+                    limit = min(limit,(witness-state.get("time_s",0.))/right)
             if curve == "closure":
                 from ._pulse_closure import normals, restrict
                 patches = case["preload"]["patches"]
@@ -881,6 +894,8 @@ def to_event(*, segment, tolerance_s, **case):
         else:
             candidates, limit = chord_candidates(case["preload"]["patches"], start, end, fraction)
         trials.append(dict(dt_s=right,candidates=candidates))
+        if curve == "partners":
+            trials[-1].update(partner_windows=windows, witness_s=witness)
         if limit >= 1:
             break
         if len(trials) >= 32:

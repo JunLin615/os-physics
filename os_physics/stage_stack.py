@@ -166,8 +166,9 @@ def _engagement(spec, travel, rides):
 
 
 def _beam(spec, centres, i, offset):
-    """Euler-Bernoulli link with isotropic bending and rigid end attachments."""
-    _spec(spec, {"root_m", "tip_m", "EA_N", "EI_Nm2", "GJ_Nm2"}, set(), "beam")
+    """Uniform beam with static shape functions and rigid end attachments."""
+    _spec(spec, {"root_m", "tip_m", "EA_N", "EI_Nm2", "GJ_Nm2"},
+          {"shear_N", "line_mass_kg_m", "rotary_kg_m"}, "beam")
     a, b = [_numbers(spec[key], (3,), key)+offset for key in ("root_m", "tip_m")]
     length = np.linalg.norm(b-a)
     ea, ei, gj = [_numbers(spec[key], (), key) for key in ("EA_N", "EI_Nm2", "GJ_Nm2")]
@@ -186,17 +187,45 @@ def _beam(spec, centres, i, offset):
         block = slice(6*j+3, 6*j+6)
         D[:, block] += cross/2
         R[:, block] = sign*np.eye(3)
-    force = (ea/length*axial + 12*ei/length**3*bending) @ D
+    flex = 1.
+    if "shear_N" in spec:
+        shear = float(_numbers(spec["shear_N"], (), "shear_N"))
+        if shear <= 0:
+            raise ValueError("use positive effective shear_N")
+        flex = 1./(1.+12*ei/(shear*length**2))
+    force = (ea/length*axial + flex*12*ei/length**3*bending) @ D
     moment = (gj*axial + ei*bending) @ R/length
     matrix = D.T @ force + R.T @ moment
 
+    consistent = np.zeros_like(matrix)
+    line = float(_numbers(spec.get("line_mass_kg_m", 0.), (), "line_mass_kg_m"))
+    rotary = float(_numbers(spec.get("rotary_kg_m", 0.), (), "rotary_kg_m"))
+    if line < 0 or rotary < 0 or (rotary and not line):
+        raise ValueError("use nonnegative beam inertia with positive line mass for rotary inertia")
+    if line:
+        # Interpolate the section motion with constant shear force.
+        # Integrate kinetic energy exactly through degree six. rotary
+        # denotes either transverse mass moment per length (polar = 2x).
+        root = _point(centres, i-1, a)
+        tip = _point(centres, i, b)
+        rotation = np.zeros_like(R)
+        rotation[:, 6*i-3:6*i] = np.eye(3)
+        nodes, weights = np.polynomial.legendre.leggauss(4)
+        for t,w in zip((nodes+1)/2, weights*length/2):
+            bow = t*(1-t)
+            U = ((1-t)*root + t*tip + bow*(cross @ R)/2
+                 + flex*bow*(2*t-1)*(bending @ D))
+            W = rotation + t*R + (6*flex*bow/length**2)*(cross @ D)
+            consistent += w*(line*(U.T @ U) + rotary*(W.T @ (bending+2*axial) @ W))
+
     def read(u):
         return dict(root_m=a.tolist(), tip_m=b.tolist(), relative_rotation_rad=(R @ u).tolist(),
+                    **(dict(distributed_mass_kg=float(line*length)) if line else {}),
                     force_on_tip_N=(-force @ u).tolist(),
                     moment_on_tip_Nm=((cross @ force/2-moment) @ u).tolist(),
                     strain_energy_J=float(.5*u @ matrix @ u))
 
-    return matrix, read
+    return matrix, read, consistent
 
 
 def _seat(K, F, stops):
@@ -291,7 +320,11 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
         if "beam" in stage:
             if not i or "axis" in stage or stage["pads"] != {}:
                 raise ValueError("beam segment needs preceding stage, empty pads and no travel axis")
-            stiffness, beams[names[i]] = _beam(stage["beam"], centres, i, offsets[i])
+            stiffness, beams[names[i]], distributed = _beam(stage["beam"], centres, i, offsets[i])
+            M += distributed
+            # Both ends have the same nominal acceleration. A uniform
+            # translation gives the consistent gravity load, including couples.
+            F += distributed @ np.tile(np.r_[effective[i], np.zeros(3)], n)
             beam_K += stiffness
             K += stiffness
             continue

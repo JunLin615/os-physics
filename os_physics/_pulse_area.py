@@ -103,8 +103,30 @@ def _eligible(cell, owners, depths, target):
             yield polygon, len(active or owners)
 
 
-def _shared(x, patches, normals, law):
-    """Equal shares on the actual overlap in each source material chart."""
+def _front(cell, owners, depths, target):
+    """Clip to the upper envelope of affine signed compression.
+
+    The most protruding layer wins even if all gaps are open. Planes
+    coincident over the entire source chart retain symmetric shares.
+    """
+    count = 1
+    for other in owners:
+        if other == target:
+            continue
+        difference = depths[target]-depths[other]
+        scale = np.max(abs(difference))
+        if not scale:
+            count += 1
+            continue
+        cell, _ = _partition(cell, (difference/scale)[:, None])
+        if cell is None:
+            return
+    yield cell, count
+
+
+def _shared(x, patches, normals, law, front=False):
+    """Layer selection in each source material chart."""
+    select = _front if front else _eligible
     for _, group in groupby(_pieces(x, patches, normals, masks=True), key=lambda p: p[:2]):
         pieces = list(group)
         partners = {p[2]: p[-1] for p in pieces}
@@ -139,7 +161,7 @@ def _shared(x, patches, normals, law):
                 cells = updated
             local = {key: L @ d for key, d in depths.items()}
             tiles = (tile for polygon, owners in cells
-                     for tile in _eligible(polygon, owners, local, k))
+                     for tile in select(polygon, owners, local, k))
             for cell, count in tiles:
                 for t in range(2, len(cell)):
                     H = cell[[0,t-1,t]]
@@ -151,8 +173,9 @@ def _shared(x, patches, normals, law):
 class Area(Search):
     """Renew both traces after each accepted step. No extension beyond old coverage."""
 
-    def __init__(self, faces, patches, x):
+    def __init__(self, faces, patches, x, front=False):
         super().__init__(faces, patches, x)
+        self.front = front
         self.reference += .5*(faces.area/faces.params[1]) @ (faces.q0**2).sum(axis=1)
         self.law, self.normals = [], []
         for i, patch in enumerate(patches):
@@ -171,7 +194,7 @@ class Area(Search):
         if not np.allclose(predicted, faces.gap, atol=1e-12, rtol=1e-10):
             raise ValueError("area search needs geometric gaps without extra wear offsets")
         self.previous = {}
-        for i, j, k, n, area, L, R, count in _shared(x, patches, self.normals, self.law):
+        for i, j, k, n, area, L, R, count in _shared(x, patches, self.normals, self.law, self.front):
             self.previous.setdefault((i,j), []).append((L[:,1:],count))
         faces.q = faces.q0
         self.old_positions = faces.pos
@@ -218,7 +241,7 @@ class Area(Search):
         material = []
         added = 0.
         multiplicity = []
-        for i, j, k, n, area, L, R, copies in _shared(current, self.patches, self.normals, self.law):
+        for i, j, k, n, area, L, R, copies in _shared(current, self.patches, self.normals, self.law, self.front):
             multiplicity.extend([copies]*3)
             patch = self.patches[i]
             left, right = patch["faces"][j], patch["other"][k]
@@ -313,8 +336,8 @@ def _project(triangle, normal, pieces):
 class Swept(Area):
     """Transfer a discontinuous P1 traction on the common material domain."""
 
-    def __init__(self, faces, patches, x):
-        super().__init__(faces, patches, x)
+    def __init__(self, faces, patches, x, front=False):
+        super().__init__(faces, patches, x, front)
         self.tiles = None
 
     def map(self, faces, u):
