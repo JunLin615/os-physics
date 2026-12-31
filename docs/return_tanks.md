@@ -927,3 +927,53 @@ subtract_jackets="shell" 下按未压缩、x 最快的格号分段，每个可�
 排除上端点零宽碎片。合成 L 弯热容 6、4、6 J/K，壁面 7、4、7 cm²。按实际流向
 列段，other_net_J 为储热扣平流和壁热后的其他热源、热链及余差。仍须给拓扑、
 阻力和膜系数，按压差分流混温，不求局部流速或由壳反算阻力。
+
+### Purge and refill a segmented line / 分段管排气与复灌
+
+Use the ordered segments from the bend above. With tests on PYTHONPATH,
+run outside the checkout after installation.
+
+```python
+import json
+from test_line_cycle import case
+from os_physics import line_cycle
+job = case()
+with open("line.json","x") as f:
+    json.dump(job,f)
+for row in line_cycle.solve(**job)["steps"]:
+    print(row["time_s"], row["mode"], row["mechanical_residual_J"])
+```
+
+Run `python -m os_physics.line_cycle line.json`. Each command holds absolute
+head_Pa at line elevation, inlet feed_K and two wet flags for duration_s.
+For a dry end give ambient_Pa. Split at prescribed port changes. The two
+resistance_Pa_s_m3 entries are lumped end losses independent of fill.
+Positive port volumes enter the line. With two immersed ends, purge=false
+and a pocket, integrate adiabatic pV^gamma and the two pressure-driven
+strokes, including independent integrated resistance power. Loss of a
+submerged liquid seal stops this model. Purge or an uncovered port opens
+a dedicated gas passage to ambient_Pa and ambient_K. vent_energy_in_J
+is the net energy required for this ideal reset and gas exchange.
+A float closes the passage when full. Through-flow then uses the sum
+of resistances until a dry inlet takes in air. No tank feedback, gas
+entrainment, gravity along the line, inertia or dissipation heating.
+
+Order stations by branch position. Segment volume and wall area come
+from the clipped shell. Supply separate wall capacities and initial
+temperatures. Liquid plugs translate before implicit heat exchange,
+assuming uniform wall area per station volume and insulated dry walls.
+Refine command times for thermal splitting and to track intermediate
+temperatures. The synthetic bend expels its gas at 1.661945 s, reverses,
+empties at 5 s and fills again at 8 s. Expansion and refill gas work
+are −0.4 and +0.4 J. These are prescribed-boundary checks. Time errors
+in chamber-coupled lines (#2684, #2698) still apply there.
+
+按支路顺序传闭壳切格所得分段，另给各壁热容和初温。每段指令给管高处绝对
+压头、入口温度和两口浸没标志，露口压头等于环境压，按外给露口时刻切步。
+体积以流入为正，两端集中阻力不随充液率变化。双浸没未排气时夹气绝热，
+独立积分阻耗，水封失效时报错。排气或露口时专用通气道接环境温压，
+vent_energy_in_J 含瞬时均压调温和换气净能量。满管浮阀关闭，按总阻力
+双向流动，露口吸气后退液。先平移液塞再按段末湿壁隐式换热，段内单位
+体积壁面积恒定，干壁绝热，需加密时间核对。合成 L 弯在 1.661945 秒排尽气体，
+换向后第 5 秒排空，第 8 秒复满，气功 −0.4、+0.4 J。不回算箱压和液位，
+忽略气泡、沿程重力、惯性和耗散回热，原密闭箱联算偏差保留。
