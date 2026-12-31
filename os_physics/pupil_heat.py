@@ -27,7 +27,7 @@ def _samples(region, inverse, watts):
             yield [*row.tolist(),float(piece.area*watts/3)]
 
 
-def deposit(points, faces, origin, axes, pitch, absorbed, clearance, blockers=()):
+def deposit(points, faces, origin, axes, pitch, absorbed, clearance, blockers=(), *, probes=None):
     """Coordinates in metres. Project into cell units before polygon operations."""
     from shapely.geometry import Polygon, box
     from shapely import get_parts
@@ -69,6 +69,8 @@ def deposit(points, faces, origin, axes, pitch, absorbed, clearance, blockers=()
                 if part.area:
                     coverage[y,x] += part.area
                     power[i] += part.area*absorbed[y,x]
+                    if probes is not None:
+                        probes.extend((y,x,i,row) for row in _samples(part,inv,1.))
                     if absorbed[y,x]:
                         samples.setdefault(i,[]).extend(_samples(part,inv,absorbed[y,x]))
     loads = [dict(faces=[list(map(int,faces[i]))],samples_W=s) for i,s in samples.items()]
@@ -113,3 +115,55 @@ def refine(mesh,thermal,faces,marked,rounds):
     grid = dict(nodes_m=np.array(nodes).tolist(),tetrahedra=[c for _,c in cells],
                 material_ids=np.asarray(mesh["material_ids"])[parents].tolist())
     return grid,fields,parents,skin
+
+def coherent(record,plane,probes,hits,axes,shape):
+    """Project reflected field onto the constant mode over each entire incident cell."""
+    from .export import render_hit
+    wavelength = plane["wavelength_nm"]*1e-9
+    if plane.get("n",1)!=1 or not 0<wavelength<np.inf:
+        raise ValueError("use a positive vacuum wavelength")
+    normal = np.cross(*axes)
+    amplitude = np.zeros(shape,complex)
+    temperature = np.zeros(shape)
+    area = np.zeros(shape)
+    largest = 0.
+    facets = set()
+    seams = 0
+    for (y,x,i,row),hit in zip(probes,hits,strict=True):
+        triangles = record["scene"]["objects"][0]["triangles"]
+        xyz = np.array(record["fields"][hit["id"]]["points_m"],float)
+        a,b,c = xyz[triangles[i]]
+        if hit["triangle"]!=i:
+            # Native CAD seam vertices may differ from welded mesh points.
+            # Require the same 3D point on a common edge, using the integration
+            # facet's normal for its one-sided phase.
+            other = xyz[triangles[hit["triangle"]]]
+            if (min(row[:3])>1e-10 or min(hit["weights"])>1e-10 or
+                    (np.linalg.norm(xyz[triangles[i]][:,None]-other,axis=2).min(axis=1)<1e-14).sum()<2):
+                raise ValueError("Render and projected footprint disagree on visible triangle")
+            seams += 1
+        direction = np.cross(b-a,c-a)
+        direction /= np.linalg.norm(direction)
+        sample = render_hit(record,hit)
+        error = np.linalg.norm((row[:3]@np.array([a,b,c])-sample["reference_m"]))
+        if error>1e-10 or direction@normal<=0:
+            raise ValueError("check quadrature ray registration and orientation")
+        largest = max(largest,float(error))
+        height = (direction@sample["residual_m"])*(direction@normal)
+        amplitude[y,x] += row[3]*np.exp(-4j*np.pi*height/wavelength)
+        temperature[y,x] += row[3]*sample["temperature_K"]
+        area[y,x] += row[3]
+        facets.add(i)
+    outgoing = dict(plane)
+    for key in ("ex","ey"):
+        parts = np.asarray(plane[key],float)
+        if parts.shape!=(*shape,2) or not np.isfinite(parts).all():
+            raise ValueError("supply finite real and imaginary components")
+        wave = (parts[...,0]+1j*parts[...,1])*amplitude
+        outgoing[key] = np.stack([wave.real,wave.imag],axis=-1).tolist()
+    return dict(plane=outgoing,identity=record["identity"],frame=record["frame"],
+                source=record["source"],time_s=record["time_s"],triangle_count=len(facets),
+                quadrature_count=len(probes),seam_hits=seams,max_grid_error_m=largest,
+                phase_rad=np.where(abs(amplitude)>0,np.angle(amplitude),None).tolist(),
+                temperature_K=np.where(area>0,temperature/np.where(area>0,area,1),None).tolist(),
+                mode_fraction=(abs(amplitude)**2).tolist())

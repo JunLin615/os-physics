@@ -24,7 +24,7 @@ def _deposit(observation, mesh, hits, watts):
 
 def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
             origin_m, u, v, ray_clearance_m, absorptance, finite=False, thermal_rounds=0,
-            opaque_instances=(), shared=None, visit=0):
+            opaque_instances=(), coherent_cells=False, shared=None, visit=0):
     from os_render.scene import compile_scene
     from os_render.spatial import prepare, query
 
@@ -37,17 +37,23 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
     index,_ = prepare(None,meshes,{},lambda:None)
     axis = np.cross(u,v)
     pitch = np.array([plane["dx_nm"],plane["dy_nm"]])*1e-9
-    rays = []
-    for j,i in np.ndindex(incident.shape):
-        point = origin_m+np.array([i,j])*pitch@np.asarray([u,v])
-        rays.append(dict(origin=(1000*(point+ray_clearance_m*axis)).tolist(),direction=(-axis).tolist()))
-    found = query(meshes,index,rays,1,lambda:None)
-    hits = [r["hits"][0] for r in found if r["hits"]]
-    if len(hits)!=incident.size:
-        raise ValueError(f"pupil coverage {len(hits)}/{incident.size} sample centres")
-    grid = np.asarray(hits,dtype=object).reshape(incident.shape).tolist()
-    registration = dict(plane=plane,origin_m=origin_m,u=u,v=v,projected=True)
-    cold = export.residual_aperture(record,grid,**registration)
+    def trace(points):
+        rays = [dict(origin=(1000*(point+ray_clearance_m*axis)).tolist(),direction=(-axis).tolist())
+                for point in points]
+        found = query(meshes,index,rays,1,lambda:None) if rays else []
+        hits = [r["hits"][0] for r in found if r["hits"]]
+        if len(hits)!=len(rays):
+            raise ValueError(f"pupil coverage {len(hits)}/{len(rays)} samples")
+        return hits
+
+    if coherent_cells and not finite:
+        raise ValueError("coherent cells require finite footprints")
+    if not coherent_cells:
+        hits = trace([origin_m+np.array([i,j])*pitch@np.asarray([u,v])
+                      for j,i in np.ndindex(incident.shape)])
+        grid = np.asarray(hits,dtype=object).reshape(incident.shape).tolist()
+        registration = dict(plane=plane,origin_m=origin_m,u=u,v=v,projected=True)
+        cold = export.residual_aperture(record,grid,**registration)
     fraction = np.broadcast_to(np.asarray(absorptance,float),incident.shape)
     if not np.all((0<=fraction)&(fraction<=1)):
         raise ValueError("give a passive absorptance per projected sample")
@@ -63,10 +69,16 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
             item, = [obj for obj in packet["instances"] if obj["id"]==name]
             blockers.extend(np.asarray(item["vertices_mm"])[item["triangles"]]/1000)
         args = (origin_m,[u,v],pitch,absorbed,ray_clearance_m,blockers)
-        _,_,areas = pupil_heat.deposit(mesh["nodes_m"],faces,*args)
+        probes = [] if coherent_cells else None
         # Mark by area even on a dark pass, keeping all feedback meshes identical.
-        _,lit,_ = pupil_heat.deposit(mesh["nodes_m"],faces,origin_m,[u,v],pitch,
-                                    np.ones_like(incident),ray_clearance_m,blockers)
+        _,lit,areas = pupil_heat.deposit(mesh["nodes_m"],faces,origin_m,[u,v],pitch,
+                                    np.ones_like(incident),ray_clearance_m,blockers,probes=probes)
+        if coherent_cells:
+            triangles = np.asarray(mesh["nodes_m"])[faces]
+            points = [row[:3]@triangles[i] for _,_,i,row in probes]
+            # Launch on the same plane as the depth clipping operation.
+            hits = trace([p+axis*((origin_m-p)@axis) for p in points])
+            cold = pupil_heat.coherent(record,plane,probes,hits,[u,v],incident.shape)
         grid_mesh,fields,parents,skin = pupil_heat.refine(mesh,thermal,faces,
             set(np.flatnonzero(lit)),thermal_rounds)
         loads,children,coverage = pupil_heat.deposit(grid_mesh["nodes_m"],[f for _,f in skin],*args)
@@ -86,10 +98,14 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
     model["thermal"] = dict(fields,fluxes=[*fields.get("fluxes",[]),*applied])
     result = instrument.heated_facets(packet,pick,**model)
     hot = export.render_registered(packet,source=source,magnification=0,**result["selection"])
-    screen = export.residual_aperture(hot,grid,**registration)
+    if coherent_cells:
+        screen = pupil_heat.coherent(hot,plane,probes,hits,[u,v],incident.shape)
+    else:
+        screen = export.residual_aperture(hot,grid,**registration)
     outgoing = screen["plane"]
+    scale = 1-fraction if coherent_cells else (1-fraction)*coverage
     for key in ("ex","ey"):
-        outgoing[key] = (np.asarray(outgoing[key])*np.sqrt((1-fraction)*coverage)[...,None]).tolist()
+        outgoing[key] = (np.asarray(outgoing[key])*np.sqrt(scale)[...,None]).tolist()
     extra = result["thermal"]["input_W"]-base["thermal"]["input_W"]
     other = sum(float(a.sum()) for i,(_,a) in shared[0].items() if i!=visit) if shared else 0.
     audit = dict(coverage=coverage.tolist(),unreturned_W=float((incident*(1-coverage)).sum()),
@@ -99,6 +115,9 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
                  triangle_W=power.tolist(),reflected_W=float((incident*(1-fraction)*coverage).sum()),
                  mapping_error_W=float(power.sum()-(absorbed*coverage).sum()),
                  cold_phase_rad=cold["phase_rad"],cold_temperature_K=cold["temperature_K"])
+    if coherent_cells:
+        audit["resolved_W"] = float((incident*scale*screen["mode_fraction"]).sum())
+        audit["unresolved_W"] = audit["reflected_W"]-audit["resolved_W"]
     return dict(solution=result,screen=screen,audit=audit)
 
 
@@ -134,7 +153,7 @@ def _pass(*, packet, source, plane, origin_nm, first, following, shared):
                         shared=None if shared is None else shared[instance])
         if wave is not None:
             point.update(propagation=wave)
-            point["audit"]["gap_difference_W"] = float(stations[-1]["audit"]["reflected_W"]-incident.sum())
+            point["audit"]["gap_difference_W"] = float(stations[-1]["audit"].get("resolved_W",stations[-1]["audit"]["reflected_W"])-incident.sum())
         stations.append(point)
         plane = point["screen"]["plane"]
     return dict(source=source,stations=stations,plane=plane,origin_nm=origin_nm)

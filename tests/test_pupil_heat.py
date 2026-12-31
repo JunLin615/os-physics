@@ -35,3 +35,20 @@ class Heat(unittest.TestCase):
         np.testing.assert_allclose(coverage,.5)
         self.assertAlmostEqual(result["input_W"],3.)
         np.testing.assert_allclose(result["temperature_K"]+result["mid_temperature_K"],302,atol=1e-11,rtol=0)
+
+    def test_cell_mode(self):
+        # Intensity projected onto the constant cell mode equals coverage squared.
+        from unittest.mock import patch
+        xyz = [[0,0,0],[1,0,0],[0,1,0]]
+        record = dict(fields={"a":dict(points_m=xyz)},identity={},source="synthetic",
+                      time_s=0,frame="bench",scene=dict(objects=[dict(triangles=[[0,1,2]])]))
+        plane = dict(wavelength_nm=500,ex=[[[1.,0],[1.,0]]],ey=[[[0,0],[0,0]]])
+        probes = [(0,0,0,[1,0,0,.25]),(0,0,0,[0,1,0,.25])]
+        hits = [dict(id="a",triangle=0)]*2
+        for h,expected in [(0,.25),(125e-9,0)]:
+            samples = [dict(reference_m=x,residual_m=[0,0,z],temperature_K=300.)
+                       for x,z in zip(xyz,[0,h])]
+            with patch("os_physics.export.render_hit",side_effect=samples):
+                r = pupil_heat.coherent(record,plane,probes,hits,[[1,0,0],[0,1,0]],(1,2))
+            np.testing.assert_allclose(r["mode_fraction"],[[expected,0]],atol=1e-30)
+            self.assertIsNone(r["phase_rad"][0][1])
