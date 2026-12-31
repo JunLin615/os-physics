@@ -167,13 +167,26 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             jac -= sign*axes[i] @ _point(centres, i-1, point)
         walls[key] = i, sign, jac, clearance, spring, damping
 
+    baths = {}
     if "thermal" in motion:
         th = motion["thermal"]
-        _spec(th, {"capacity_J_K", "initial_K"}, set(), "thermal")
+        _spec(th, {"capacity_J_K", "initial_K"}, {"baths"}, "thermal")
         capacity = float(_numbers(th["capacity_J_K"], (), "capacity_J_K"))
         initial = float(_numbers(th["initial_K"], (), "initial_K"))
         if min(capacity, initial) <= 0:
             raise ValueError("thermal requires positive capacity and absolute temperature")
+
+        raw = th.get("baths", {})
+        if not isinstance(raw, dict) or any(not isinstance(k, str) or not k for k in raw):
+            raise ValueError("give named thermal baths")
+        for key in sorted(raw):
+            spec = raw[key]
+            _spec(spec, {"temperature_K", "conductance_W_K"}, set(), "bath")
+            temp = float(_numbers(spec["temperature_K"], (), "temperature_K"))
+            conductance = float(_numbers(spec["conductance_W_K"], (), "conductance_W_K"))
+            if min(temp, conductance) <= 0:
+                raise ValueError("use positive bath temperatures and conductances")
+            baths[key] = (temp, conductance)
 
     def boundary(j):
         result = dict(frame=frame, stages=deepcopy(stages), gravity_m_s2=gravity.tolist(),
@@ -246,7 +259,13 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
     heat_end = 2*size + len(pads)
     heat_index = {a: heat_end+b for b, a in enumerate(sliding)}
     wall_start = heat_end+len(sliding)
-    state = np.zeros(wall_start+len(walls)+2+int(braking))
+    storage = wall_start+len(walls)
+    state = np.zeros(storage+len(baths)+int(bool(baths))+2+int(braking))
+
+    def exchange(y):
+        temperature = initial + y[storage]/capacity
+        return {k: float(g*(temperature-temp)) for k, (temp, g) in baths.items()}
+
     if "restart" in motion:
         saved = motion["restart"]
         _spec(saved, {"boundary", "state"}, set(), "motion restart")
@@ -304,7 +323,12 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             row["walls"] = contacts
             row["loss_J"] += sum(w["loss_J"] for w in contacts.values())
         if "thermal" in motion:
-            row["temperature_K"] = initial + row["loss_J"]/capacity
+            stored = float(state[storage]) if baths else row["loss_J"]
+            row["temperature_K"] = initial + stored/capacity
+            if baths:
+                rejected = {k: float(state[storage+1+i]) for i, k in enumerate(baths)}
+                row.update(bath_out_W=exchange(state), bath_out_J=rejected, stored_J=stored,
+                           thermal_imbalance_J=row["loss_J"]-stored-sum(rejected.values()))
         if sight is not None:
             a, b = sight
             chord = p[b]-p[a]
@@ -329,6 +353,13 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             net -= inertia
             heat = [values[2] for values in friction.values()]
             heat.extend(w["loss_W"] for w in contacts.values())
+            if baths:
+                # Pad loss already includes the friction channels.
+                power = sum(loss) + sum(w["loss_W"] for w in contacts.values())
+                if braking:
+                    power += info["loss_W"]
+                out = list(exchange(y).values())
+                heat.extend([power-sum(out), *out])
             if braking:
                 heat.append(info["loss_W"])
             return np.concatenate((dq, inverse @ net, loss, heat, [external @ dq, work]))

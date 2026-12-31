@@ -421,3 +421,27 @@ no change to forces. Restart retains cumulative heat.
 沿子级轴正向计正。核对 wall_impact 和 wall_exit 的步长敏感性。
 可选 thermal 按整机绝热均温、定热容计算全部垫、制动和限位累计耗散
 引起的温升，续算保留热量，温度不改变受力。
+
+### Cooling during motion / 运动中散热
+
+In the preceding wall example add the following before solving.
+
+```python
+job["motion"]["thermal"]["baths"] = dict(
+    base=dict(temperature_K=300., conductance_W_K=1.))
+```
+
+Named reservoirs exchange heat with the common stage temperature during
+integration. Positive bath_out_W and cumulative bath_out_J leave the stage.
+stored_J measures change from initial_K and thermal_imbalance_J subtracts
+storage and net rejection from all mechanical dissipation. Resume with
+unchanged baths. In test_baths_and_continuation two 5 W/K reservoirs at
+280 and 320 K cool a 0.01 J/K stage from 310 K to 300 + 10 exp(−2) K
+after 2 ms, including a restart. Resolve the shortest thermal time as well
+as contact events. No spatial gradients or mechanical feedback.
+
+在上例求解前增加上述热浴。各恒温热浴在积分中和整台均温交换热量，向外
+为正。stored_J 相对初温，热量残差为机械耗散减去储热和净排热，续算保持
+热浴不变。合成双浴 280、320 K 各 5 W/K，热容 0.01 J/K，初温 310 K，
+中途重启后 2 毫秒温度按解析式为 300 + 10 exp(−2) K。步长须兼顾热时间
+常数和接触事件，不含空间梯度和受力反馈。
