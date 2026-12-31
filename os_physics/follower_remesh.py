@@ -131,8 +131,10 @@ def _mixed(source, old, new, memory, original, revised, before, after, search, t
                        for table in (search,updated)]
     prior, sites = [], {}
     left, right = np.zeros((len(a),3)), np.zeros((len(b),3))
-    area_a = np.repeat(original[source]["area"]/3,3) if a else np.empty(0)
-    area_b = np.repeat(revised[source]["area"]/3,3) if b else np.empty(0)
+    def reference_area(samples, parts):
+        return np.array([parts[source]["area"][s["face"]]*s.get("area_fraction",1.)/3
+                         for s in samples])
+    area_a, area_b = reference_area(a,original),reference_area(b,revised)
     spring = np.zeros(len(a))
     decay = np.ones(len(a))
     for i,s in enumerate(a):
@@ -250,18 +252,22 @@ def _mixed(source, old, new, memory, original, revised, before, after, search, t
                for area,row,w in zip(area_b,rows,weights)])
 
 
-def _wear(source, original, rows, wear, state):
-    values = np.zeros((len(original[source]["tri"])*3 if source in original else 0,2))
-    for i in range(len(values)):
-        values[i] = wear.pop((source,i//3,i%3), [0.,0.])
+def _wear(source, original, rows, wear, state, lanes):
+    count = len(original[source]["tri"])*3 if source in original else 0
+    values = np.zeros((count*len(lanes),2))
+    for lane in range(len(lanes)):
+        for i in range(count):
+            values[lane*count+i] = wear.pop((source,i//3,i%3+3*lane), [0.,0.])
     if not np.isfinite(values).all() or np.any(values < 0):
         raise ValueError("invalid wear history")
     carried = np.zeros((len(rows),2))
     for j,row in enumerate(rows):
+        lane,k = divmod(j,len(rows)//len(lanes))
         for i,area in row.items():
-            carried[j] += values[i]*(3*area/original[source]["area"][i//3])
+            full = original[source]["area"][(i%count)//3]*lanes[lane][0]/3
+            carried[j] += values[i]*(area/full)
         if carried[j].any():
-            state["wear"].append([[source,j//3,j%3],carried[j].tolist()])
+            state["wear"].append([[source,k//3,k%3+3*lane],carried[j].tolist()])
     before, after = values.sum(axis=0), carried.sum(axis=0)
     return {k:dict(slip_J=float(v[0]),wear_m3=float(v[1]))
             for k,v in (("before",before),("retained",after),("removed",before-after))}
@@ -341,11 +347,23 @@ def remesh(*, geometry, rebuilt, bodies, pairs, restart, controls=None, mixed=Fa
                            for v in table.get(source,{}).values())
             if not mixed and not friction and not any(k[0]==source for k in wear):
                 continue
+            options = search.get(source,{})
+            changed = updated.get(source,{})
+            lanes = follower_contact._lanes(options or changed)
+            if any("area_fraction" in law for law in (*options.values(),*changed.values())):
+                if not mixed or (source in keep and options and not changed) or (options and changed and
+                        {k:v.get("area_fraction") for k,v in options.items()} !=
+                        {k:v.get("area_fraction") for k,v in changed.items()}):
+                    raise ValueError("use mixed transfer and retain partner fractions")
             args = source,previous,current,memory,original,revised,old,new,search,state["time_s"]
             if mixed or "wear" in restart:
                 rows = ([{} for _ in range(3*len(revised[source]["tri"]))] if source in revised else [])
                 if source in keep:
                     rows = _overlaps(original[source],revised[source],edit is not None)
+                if len(lanes)>1:
+                    count = 3*len(original[source]["tri"]) if source in original else 0
+                    rows = [{i+lane*count:area*fraction for i,area in row.items()}
+                            for lane,(fraction,_) in enumerate(lanes) for row in rows]
             if mixed:
                 active_rows = rows if source in search else [{} for _ in rows]
                 if source not in updated:
@@ -356,7 +374,7 @@ def remesh(*, geometry, rebuilt, bodies, pairs, restart, controls=None, mixed=Fa
             else:
                 anchors, report = [], {}
             if "wear" in state:
-                report["wear"] = _wear(source,original,rows,wear,state)
+                report["wear"] = _wear(source,original,rows,wear,state,lanes)
             traction[source] = report
             if anchors:
                 state["anchors"].extend(anchors)
@@ -367,7 +385,11 @@ def remesh(*, geometry, rebuilt, bodies, pairs, restart, controls=None, mixed=Fa
     result = dict(job=job, transfer=reports, traction=traction)
     if mixed:
         tracked = sum(v.get("wear",{}).get("before",{}).get("slip_J",0.) for v in traction.values())
-        result["ledger"] = dict(cumulative_slip_J=state.get("cumulative_slip_J",0.),
+        retained = sum(v.get("wear",{}).get("retained",{}).get("slip_J",0.) for v in traction.values())
+        result["ledger"] = dict(located_before_J=tracked, located_after_J=retained,
+            removed_slip_J=tracked-retained,
+            unlocated_after_J=state.get("cumulative_slip_J",0.)-retained,
+            cumulative_slip_J=state.get("cumulative_slip_J",0.),
             unlocated_slip_J=state.get("cumulative_slip_J",0.)-tracked,
             transfer_slip_J=0., friction_J=dict.fromkeys(output,0.))
     return result
