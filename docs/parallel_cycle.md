@@ -100,11 +100,11 @@ Flow divides in proportion to conductance, fixed during one stroke. All open lin
 the same pressure drop. The two headers have no storage. One tank pair supplies the total
 draw and receives the summed outlet enthalpy. With all valves shut, gas walls and filled
 jackets still exchange heat locally. At pickup exposure the result flags pickup_exposed
-and saves the event. This model cannot continue into two-phase manifold flow.
+and saves the event. By default the simulation stops there. See the optional bypass below.
 
 各支按本步冻结的流导分流，开启支路两端压降相同。集管无储量，双箱按总取液量供液，
 按出口总焓回流。全关期间气壁和满液夹套仍分别换热。露口时保存事件，返回 pickup_exposed，
-不续算集管两相流。
+默认到此停止。可选气旁路见下。
 
 Either model accepts convective_adjustment=true on a layered tank. Assuming positive thermal
 expansion, a hotter bottom at stroke end triggers instantaneous energy-conserving mixing.
@@ -124,3 +124,52 @@ Synthetic result over 0.6 s / 合成 0.6 s 结果：
 | Pump work / 泵功 | 1.987886 mJ |
 | Maximum absolute heat and mechanical residuals / 热与机械最大绝对残差 | 3.60e−12 J, 2.14e−14 J |
 | Peak discrepancy between integrated hydraulic loss and independent six-point Gauss integration of header and branch losses per dense interval / 阻耗与逐密集输出区间六点高斯独立积分的最大差 | 6.78e−18 J |
+
+## Continue after pickup exposure / 露口后续算
+
+```sh
+# Installed environment and tests path as above / 沿用前述安装和测试路径
+python -c 'from test_manifold_bypass import *; print(json.dumps(vented()))' > vent.json
+python -m os_physics.parallel_cycle vent.json > result.json
+python -m unittest test_manifold_bypass
+```
+
+Set `manifold.gas_bypass=true` with expose_m3 < immerse_m3 ≤ initial liquid_m3 on both
+tanks. Use only for a vented header with these valves. At exposure the affected pump
+and hydrostatic head disengage. The exposed tank's gas and every jacket void share
+pressure and temperature even when liquid flow is shut off. Each jacket has one
+moving liquid front. An empty seat blocks gas from entering the wet tank. During
+refill only full jackets spill. At immerse_m3 a float closes the spilling branches
+to further return flow until all fronts arrive. The vent then closes and the pump
+can restart. A closed liquid valve may delay restart indefinitely.
+
+双箱均满足露口体积 < 再浸体积 ≤ 初始液量，设 `manifold.gas_bypass=true`。
+仅用于具备下述阀件的回路。露口端停泵并脱开液柱静压。该箱气体与各夹套空隙共温共压，
+即使液阀关闭也保持气路。各支单一液面，排空时止回防止向湿箱鼓泡。回灌时仅满支可溢流，
+到再浸体积时浮阀阻止继续溢流，待全部充满才关闭气旁路并允许重新开泵。液阀持续关闭可阻止复位。
+
+The equivalent piston moves by the wet port draw. Its opposite gas volume includes
+the dry tank headspace and all moving voids. pressure_budget at the dry end measures
+their combined compression. gas_network.stored_J and gas_nR_in_J_K split the changes
+into left tank, right tank and total jacket voids. connected_ends applies during
+the stroke. reservoirs.wet and branch gas_m3 describe its end. A front event lists
+branch_events even if the float or pickup also switches. Use stream as above.
+Flow resistance represents fixed restrictions plus the lagged liquid temperature
+factor. Header resistance acts on total wet side flow. No two-fluid momentum,
+entrainment, gas-line pressure loss or trapped bubbles are modeled.
+
+等效活塞按湿端抽量运动，另一侧气体包含露口箱顶空与各夹套空隙。露口侧 pressure_budget
+计合并压缩功。gas_network 内 stored_J、gas_nR_in_J_K 依次分列左右箱与夹套空隙合计变化。
+connected_ends 作用于本步，reservoirs 的 wet 和支路 gas_m3 为步末值。即使浮阀或泵状态
+同时切换，液面抵达仍记入 branch_events。沿用上文 stream 续算。各支按固定节流件及滞后温阻，
+集管流阻作用于湿侧总流量。未计双流体动量、夹气、气路压降与困气。
+
+In the synthetic layered example, exposure, first fill, float and restart occur at
+9.643, 221.306, 238.279 and 284.745 ms. Pump work over 0.6 s is 8.00738 mJ.
+Peak absolute heat and mechanical residuals are 9.37e−12 and 2.64e−14 J.
+The reversed, insulated test checks the independent law p V^γ = constant on each
+side through empty seats and refill. These balances do not establish time convergence.
+
+合成分层例在 9.643、221.306、238.279、284.745 ms 依次露口、首支充满、浮阀截流、
+再浸复位。0.6 s 泵功 8.00738 mJ，热与机械最大绝对残差 9.37e−12、2.64e−14 J。
+换侧绝热例按两侧独立解析式 p V^γ 恒定核对排空和再充。收支闭合不保证时间收敛。
