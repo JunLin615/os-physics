@@ -77,3 +77,48 @@ class Chips(unittest.TestCase):
         # The two single-face corners follow their own inward facet normals.
         np.testing.assert_allclose(motion[2],[0,0,6e-8],atol=1e-16)
         np.testing.assert_allclose(motion[1]/motion[1,2],[-.1,.1,1],atol=1e-10)
+
+    def test_rim_cut(self):
+        from os_physics import gmsh
+        j = job()
+        spec = j["geometry"]["bodies"]["shoe"]["mesh"]
+        data = gmsh.read(**spec)
+        x = np.array(data["nodes_m"])
+        x[1,2] += .001
+        # Taper one wall, which makes projected areas depth-dependent.
+        x[[5,7],0] -= .002
+        follower_wear._replace_nodes(spec,x)
+        with self.assertRaisesRegex(ValueError,"wall junction"):
+            follower_wear._cut(spec,["z-"],{},"walls",[1e-9]*4+[0]*4)
+        x[1,0] -= .0002
+        follower_wear._replace_nodes(spec,x)
+        volume = [1e-9,2e-9,1e-9,3e-9]+[0]*4
+        cut = follower_wear._cut(spec,["z-"],{},"walls",volume)
+        y = np.array(gmsh.read(**spec)["nodes_m"])
+        def size(nodes):
+            tet = nodes[np.asarray(data["tetrahedra"])]
+            return np.abs(np.linalg.det(tet[:,1:]-tet[:,:1])).sum()/6
+        self.assertGreater(cut["sweep_iterations"],1)
+        self.assertAlmostEqual(size(x)-size(y),sum(volume),19)
+        np.testing.assert_allclose(y[:,1],x[:,1],atol=1e-17)
+        # The bent front corner and rear corner follow their own side edges.
+        for i in (1,3):
+            np.testing.assert_allclose(np.cross(y[i]-x[i],x[i+4]-x[i]),0.,atol=1e-18)
+
+    def test_both_walls(self):
+        from os_physics import gmsh
+        j = job()
+        j["batches"] = j["batches"][:1]
+        j["directions"] = dict(shoe="walls",left="walls")
+        j["coupons"]["pad"]["rail"]["target_removed_m3"] = 1e-6
+        for name,node in (("shoe",1),("left",5)):
+            spec = j["geometry"]["bodies"][name]["mesh"]
+            x = np.array(gmsh.read(**spec)["nodes_m"])
+            x[node,2] += 8e-7
+            follower_wear._replace_nodes(spec,x)
+        batch = follower_wear.solve(**j)["history"][0]
+        for name in ("shoe","left"):
+            row = batch["cuts"][name]
+            self.assertLess(abs(row["removed_m3"]/row["requested_m3"]-1),1e-6)
+            self.assertAlmostEqual(row["swept_m3"],row["requested_m3"],21)
+        self.assertAlmostEqual(batch["ledger"]["chip_error_J"],0.,12)

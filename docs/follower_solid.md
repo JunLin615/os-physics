@@ -756,3 +756,28 @@ See tests/test_partition_relax.py for a constrained hold and one free DOF.
 单元顺序查 constitutive，初储能加扣除热应变和预应变后的应变功等于
 末储能、黏耗和后向欧拉离散损失之和。离散损失不入热。此局部账不含
 惯性离散、基座功、重映射跳变与可逆热弹耦合。
+
+### Constrain wear to side walls / 双侧沿壁退移
+
+In follower_wear set directions to {"shoe":"walls","left":"walls"}
+for wall-constrained wear on both sides of the installed example with
+target_removed_m3 enabled. For each skin vertex the solver projects its
+area vector onto the shared tangent space of all adjacent exterior faces
+outside the cut, retaining each side triangle in its original plane.
+The direction stays fixed during one batch. The solver iterates depths
+using the time-averaged projected nodal area along straight paths, via
+Simpson integration of quadratic area vectors. Read outward and
+sweep_iterations on each cut. Actual volume checks still use intersections.
+A junction of three independent wall normals is rejected, as are folded
+or unresolved sweeps. This option preserves connectivity. It cannot
+retriangulate a warped rim or certify against self-intersection. In
+test_follower_chips the bent tapered example removes 7 µL by independent
+tetrahedron determinants, and two bent contacting skins pass volume_rtol.
+
+启用对面切量后在 follower_wear 的 directions 中给源与目标分别设
+walls。沿非切削外表三角面公共切向空间投影面积向量，按固定方向直线
+退移，同时重建原平面内的侧壁三角形。用辛普森积分沿途二次面积向量，
+迭代深度，nodal_area_m2 为平均投影面积。交体积检查仍保留。三个独立
+侧面法向锁死顶点、折叠或迭代未收敛时拒绝。不改拓扑，不支持翘曲侧壁
+重新剖分，不保证无自交。合成弯面斜壁用四面体行列式独立核得切量
+7 微升，双侧弯面接触通过原体积阈值。

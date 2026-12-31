@@ -31,18 +31,69 @@ def _replace_nodes(spec, x):
     gmsh.read(**spec)
 
 
+def _walls(x,cells,ids,vector):
+    """Keep every incident non-wearing exterior facet in its own plane."""
+    from collections import Counter
+    from itertools import combinations
+
+    counts = Counter(face for cell in cells for face in combinations(sorted(cell),3))
+    patch = set(map(tuple,np.sort(ids,axis=1)))
+    constraints = {i:[] for i in np.unique(ids)}
+    for face,count in counts.items():
+        if count!=1 or face in patch:
+            continue
+        a,b,c = x[list(face)]
+        n = np.cross(b-a,c-a)
+        for i in face:
+            if i in constraints:
+                constraints[i].append(n/np.linalg.norm(n))
+    direction = np.zeros_like(x)
+    for i,rows in constraints.items():
+        v = vector[i]
+        if rows:
+            _,s,V = np.linalg.svd(rows)
+            basis = V[np.count_nonzero(s>1e-12*s[0]):]
+            v = (basis @ v) @ basis
+        if np.linalg.norm(v)<=1e-12*np.linalg.norm(vector[i]):
+            raise ValueError("wall junction has no admissible retreat direction")
+        direction[i] = v/np.linalg.norm(v)
+    return direction
+
+
+def _sweep(x,ids,directions,volume,mass):
+    """Integrate the quadratic moving area vector along linear vertex paths."""
+    for iteration in range(1,31):
+        depth = np.divide(volume,mass,out=np.zeros_like(volume),where=mass>0)
+        motion = depth[:,None]*directions
+        updated = np.zeros_like(mass)
+        for t,w in ((0.,1/6),(.5,4/6),(1.,1/6)):
+            a,b,c = (x-t*motion)[ids].transpose(1,0,2)
+            projected = (directions[ids]*np.cross(b-a,c-a)[:,None]).sum(axis=2)
+            if np.any(projected<=0):
+                raise ValueError("inverted or folded wall-constrained skin")
+            np.add.at(updated,ids,w*projected/6)
+        if np.allclose(updated,mass,rtol=1e-12,atol=0):
+            return depth,updated,iteration
+        mass = updated
+    raise ValueError("unresolved wall-constrained wear volume")
+
+
 def _cut(spec, groups, samples, normal, pending, impacts=()):
     data = gmsh.read(**spec)
     x = np.array(data["nodes_m"])
     ids = np.array([tri for k in groups for tri in data["faces"][k]])
     a,b,c = x[ids].transpose(1,0,2)
     cross = np.cross(b-a,c-a)
-    local = isinstance(normal,str) and normal == "local"
+    walls = isinstance(normal,str) and normal == "walls"
+    local = walls or isinstance(normal,str) and normal == "local"
     if local:
         vector = np.zeros_like(x)
         np.add.at(vector,ids,cross[:,None]/6)
         mass = np.linalg.norm(vector,axis=1)
         directions = np.divide(vector,mass[:,None],out=np.zeros_like(x),where=mass[:,None]>0)
+        if walls:
+            directions = _walls(x,data["tetrahedra"],ids,vector)
+            mass = (directions*vector).sum(axis=1)
         if not np.all((directions[ids]*cross[:,None]).sum(axis=2)>0):
             raise ValueError("ambiguous wear direction at a folded skin")
     else:
@@ -65,13 +116,17 @@ def _cut(spec, groups, samples, normal, pending, impacts=()):
     for row in impacts:
         volume[ids[row["face"]]] += np.array(row["shape"])*row["wear_m3"]
     depth = np.divide(volume,mass,out=np.zeros_like(volume),where=mass>0)
+    extra = {}
+    if walls:
+        depth,mass,steps = _sweep(x,ids,directions,volume,mass)
+        extra.update(outward=directions.tolist(),sweep_iterations=steps)
     moved = x-depth[:,None]*directions
     resolved = not np.array_equal(moved,x)
     if resolved:
         _replace_nodes(spec,moved)
     return dict(resolved=resolved, pending_in_m3=carried, nodal_m3=volume.tolist(),
                 normal=normal, depth_m=depth.tolist(), nodal_area_m2=mass.tolist(),
-                requested_m3=float(volume.sum()), swept_m3=float(mass @ depth))
+                requested_m3=float(volume.sum()), swept_m3=float(mass @ depth),**extra)
 
 
 def solve(*, geometry, bodies, pairs, batches, materials, coupons, reference_K,
