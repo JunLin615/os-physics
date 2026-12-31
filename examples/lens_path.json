@@ -1,0 +1,131 @@
+{
+  "kind": "lens_clamp",
+  "source": "Synthetic heated lens with an axial retaining ring",
+  "frame": "cell",
+  "radius_m": 0.015,
+  "clear_radius_m": 0.01125,
+  "thickness_m": 0.005,
+  "shape": [
+    4,
+    12,
+    2
+  ],
+  "curvature_per_m": [
+    5,
+    -10
+  ],
+  "material": {
+    "E_Pa": 72000000000,
+    "nu": 0.17,
+    "rho_kg_m3": 2200,
+    "alpha_per_K": 5e-07
+  },
+  "gravity_m_s2": [
+    0,
+    0,
+    -9.81
+  ],
+  "order": 1,
+  "pad_forces_N": 0,
+  "pad_stops": [
+    {
+      "sector": 0,
+      "stiffness_N_m3": 200000000000.0,
+      "gap_m": 0
+    },
+    {
+      "sector": 6,
+      "stiffness_N_m3": 200000000000.0,
+      "gap_m": 1e-06
+    }
+  ],
+  "thermal": {
+    "reference_K": 300,
+    "conductivity_W_mK": [
+      1.4
+    ],
+    "sources": {
+      "light": {
+        "patch": "front_clear",
+        "power_W": 0.2,
+        "source": "synthetic absorption"
+      },
+      "heater": {
+        "patch": "front_0",
+        "power_W": 0.03,
+        "source": "synthetic foil"
+      }
+    },
+    "baths": {
+      "back_band": {
+        "bath_K": 300,
+        "h_W_m2K": 500
+      }
+    }
+  },
+  "refraction": {
+    "source": "Synthetic bare glass with thermal and photoelastic perturbations",
+    "index": 1.5,
+    "origins_m": [
+      [
+        0.008,
+        0.002,
+        -0.01
+      ],
+      [
+        0.013,
+        0.001,
+        -0.01
+      ],
+      [
+        0.02,
+        0,
+        -0.01
+      ]
+    ],
+    "directions": [
+      [
+        0.05,
+        0.01,
+        1
+      ],
+      [
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "path_optic": {
+      "wavelength_m": 5.32e-07,
+      "coefficient_per_Pa": 3.5e-12,
+      "max_difference_Pa": 10000000.0,
+      "dn_per_K": 1e-05
+    }
+  },
+  "stress_optic": {
+    "source": "Synthetic isotropic stress law",
+    "coefficient_per_Pa": 3.5e-12,
+    "wavelength_m": 5.32e-07,
+    "max_difference_Pa": 10000000,
+    "subdivisions": 3,
+    "xy_m": [
+      [
+        0.008,
+        0.002
+      ],
+      [
+        0.003,
+        0.002
+      ]
+    ]
+  },
+  "seat": {
+    "normal_N_m3": 100000000000.0,
+    "tangent_N_m3": 10000000000.0
+  }
+}

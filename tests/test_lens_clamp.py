@@ -144,3 +144,42 @@ class Lens(unittest.TestCase):
         self.assertEqual(trace["reference"][3]["status"],"edge_back")
         self.assertNotEqual(trace["reference"][0]["internal_path_m"],
                             trace["displaced"][0]["internal_path_m"])
+
+    def test_oblique_fresnel_and_uniform_retarder(self):
+        from os_physics._lens_trace import evaluate
+        job = examples.load("lens_path")
+        job.pop("thermal")
+        job.pop("stress_optic")
+        job.update(curvature_per_m=[0,0], pad_stops=[], gravity_m_s2=[0,0,0])
+        spec = job.pop("refraction")
+        spec.update(origins_m=[[.002,.001,-.001]], directions=[[.75,0,1]])
+        result = solve(job)
+        case, motion = result["case"], result["fields"]
+        case["delta_K"] = [10.]*len(case["nodes_m"])
+        motion["stress_Pa"] = [[0,1e6,0,0,0,0]]*len(case["tetrahedra"])
+        data = evaluate(case, motion, result["surfaces"], **spec)["displaced"][0]
+        trans = data["transmission"]
+        matrix = np.array(trans["real"])+1j*np.array(trans["imag"])
+        cosine = np.sqrt(1-.4**2)
+        length = .005/cosine
+        self.assertAlmostEqual(data["path"]["optical_path_m"], length*1.5001)
+        rs = (.8-1.5*cosine)/(.8+1.5*cosine)
+        rp = (1.2-cosine)/(1.2+cosine)
+        phase = np.pi*length*3.5e-6/532e-9
+        s, p = np.array([0,1,0]), np.array([.8,0,-.6])
+        np.testing.assert_allclose(matrix @ s, (1-rs**2)*np.exp(1j*phase)*s, atol=1e-12)
+        np.testing.assert_allclose(matrix @ p, (1-rp**2)*np.exp(-1j*phase)*p, atol=1e-12)
+        self.assertAlmostEqual(trans["unpolarized_fraction"], ((1-rs**2)**2+(1-rp**2)**2)/2)
+
+    def test_heated_refracted_path(self):
+        r = examples.solve("lens_path")
+        passed, blocked, missed = r["refraction"]["displaced"]
+        path = passed["path"]
+        self.assertAlmostEqual(sum(s["length_m"] for s in path["segments"]), passed["internal_path_m"])
+        self.assertGreater(path["optical_path_m"], 1.5*passed["internal_path_m"])
+        self.assertNotIn("transmission", blocked)
+        self.assertNotIn("transmission", missed)
+        job = examples.load("lens_heat")
+        job["refraction"]["path_optic"] = examples.load("lens_path")["refraction"]["path_optic"]
+        with self.assertRaisesRegex(ValueError,"linear tetrahedra"):
+            solve(job)

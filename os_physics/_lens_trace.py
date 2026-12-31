@@ -35,7 +35,65 @@ def _bend(direction, normal, ratio):
     return tangent+np.copysign(np.sqrt(square), direction @ normal)*normal
 
 
-def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1.):
+def _basis(direction):
+    axis = np.eye(3)[np.argmin(abs(direction))]
+    first = np.cross(direction, axis)
+    first /= np.linalg.norm(first)
+    return np.column_stack((first, np.cross(direction, first)))
+
+
+def _fresnel(incoming, outgoing, normal, ratio):
+    """Power-normalized 3D transmission, incident to transmitted transverse plane."""
+    s = np.cross(incoming, normal)
+    norm = np.linalg.norm(s)
+    s = s/norm if norm > 1e-12 else _basis(incoming)[:, 0]
+    a = abs(incoming @ normal)
+    b = abs(outgoing @ normal)
+    scale = 2*np.sqrt(ratio*a*b)
+    ts = scale/(ratio*a+b)
+    tp = scale/(a+ratio*b)
+    return (ts*np.outer(s, s) +
+            tp*np.outer(np.cross(outgoing, s), np.cross(incoming, s)))
+
+
+def _path(case, motion, nodes, hits, index, *, wavelength_m, coefficient_per_Pa,
+          max_difference_Pa, dn_per_K=0.):
+    from ._lens_optic import _retarder
+    from .transmission import _ray
+
+    direction = np.asarray(hits[0]["direction"])
+    basis = _basis(direction)
+    frame = np.column_stack((basis, direction))
+    cells = np.asarray(case["tetrahedra"])
+    vertices = ((nodes-hits[0]["point_m"]) @ frame)[cells]
+    inverse = np.linalg.inv((vertices[:, 1:]-vertices[:, :1]).transpose(0, 2, 1))
+    distance = np.linalg.norm(np.subtract(hits[1]["point_m"], hits[0]["point_m"]))
+    segments = _ray(vertices, inverse, cells, np.zeros(2), 0., distance, True)
+    matrix = np.eye(2)
+    optical = 0.
+    records = []
+    temperatures = np.asarray(case["delta_K"])
+    for ids, a, b, fraction, i in segments:
+        length = distance*fraction
+        delta = temperatures[ids]
+        n = index+dn_per_K*(np.stack([a, b]) @ delta)
+        if np.any(n <= 0):
+            raise ValueError("nonpositive local index")
+        optical += length*n.mean()
+        xx, yy, zz, xy, yz, zx = motion["stress_Pa"][i]
+        sigma = np.array([[xx, xy, zx], [xy, yy, yz], [zx, yz, zz]])
+        transverse = basis.T @ sigma @ basis
+        pair = [transverse[0,0]-transverse[1,1], 2*transverse[0,1]]
+        if np.linalg.norm(pair) > max_difference_Pa:
+            raise ValueError("ray exceeds max_difference_Pa")
+        matrix = _retarder(*pair, np.pi*length*coefficient_per_Pa/wavelength_m) @ matrix
+        records.append(dict(cell=int(i), length_m=float(length), index=n.tolist(),
+                            transverse_difference_and_twice_shear_Pa=np.asarray(pair).tolist()))
+    return basis @ matrix @ basis.T, dict(segments=records, optical_path_m=float(optical),
+                                         transverse_basis=basis.tolist())
+
+
+def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, ambient_index=1., path_optic=None):
     origins = np.asarray(origins_m, float)
     rays = np.asarray(directions, float)
     if (not isinstance(source, str) or not source.strip() or not 0 < index < np.inf
@@ -53,6 +111,12 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
     if mids:
         x = np.vstack((x, x[motion["mid_edges"]].mean(axis=1)))
         d = np.vstack((d, motion["mid_displacement_m"]))
+    if path_optic is not None:
+        required = {"wavelength_m", "coefficient_per_Pa", "max_difference_Pa"}
+        if (mids or set(path_optic)-{"dn_per_K"} != required
+                or not all(type(v) in (float, int) and np.isfinite(v) for v in path_optic.values())
+                or min(path_optic["wavelength_m"], path_optic["max_difference_Pa"]) <= 0):
+            raise ValueError("path_optic needs linear tetrahedra and finite optical coefficients")
     faces, labels = [], []
     for face, count in counts.items():
         if count != 1:
@@ -66,12 +130,14 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
         labels.extend([clear.get(face, "opaque")]*(4 if mids else 1))
     epsilon = np.linalg.norm(np.ptp(x,axis=0))*1e-11
 
-    def trace(nodes):
+    def trace(nodes, displaced=False):
         triangles = nodes[np.asarray(faces)]
         if max(origins[:,2]) >= min(nodes[:,2]):
             raise ValueError("launch upstream below the entire lens")
         results = []
         for origin, ray in zip(origins, rays):
+            launch = ray
+            transmission = []
             hits = []
             result = dict(hits=hits, status="transmitted")
             for side, ratio in (("back",ambient_index/index), ("front",index/ambient_index)):
@@ -88,17 +154,26 @@ def evaluate(case, motion, surfaces, *, source, origins_m, directions, index, am
                 if np.max(np.linalg.norm(np.cross(normals, normal), axis=1)) > 1e-9:
                     result["status"] = "edge_"+side
                     break
+                incoming = ray
                 ray = _bend(ray, normal, ratio)
                 if ray is None:
                     result["status"] = "critical_or_reflected_"+side
                     break
+                transmission.append(_fresnel(incoming, ray, normal, ratio))
                 hits[-1]["direction"] = ray.tolist()
             if len(hits) == 2:
                 result["internal_path_m"] = float(np.linalg.norm(
                     np.subtract(hits[1]["point_m"], hits[0]["point_m"])))
+            if result["status"] == "transmitted":
+                interior = np.eye(3)
+                if displaced and path_optic is not None:
+                    interior, result["path"] = _path(case, motion, nodes, hits, index, **path_optic)
+                operator = transmission[1] @ interior @ transmission[0]
+                result["transmission"] = dict(real=operator.real.tolist(), imag=operator.imag.tolist(),
+                    unpolarized_fraction=float(np.linalg.norm(operator @ _basis(launch))**2/2))
             results.append(result)
         return results
 
     return dict(source=source, frame=case["frame"], index=index, ambient_index=ambient_index,
                 origins_m=origins.tolist(), directions=rays.tolist(), facets=len(faces),
-                reference=trace(x), displaced=trace(x+d))
+                reference=trace(x), displaced=trace(x+d, True))
