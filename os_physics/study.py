@@ -186,7 +186,7 @@ class _Grid:
         return dict(design=design,scenario=scenario,inputs=case,analysis=self.analysis,
                     fields=run(case,self.analysis),**(point if self.expanded else {}))
 
-    def evaluate(self, i):
+    def evaluate(self, i, *, capture=None):
         from .project import run
         point = self.point(i)
         case = self.inputs(point)
@@ -195,6 +195,8 @@ class _Grid:
             result = run(case,self.analysis)
         except (KeyError, IndexError, TypeError, ValueError, RuntimeError, ArithmeticError) as exc:
             return dict(row,error=str(exc),error_type=type(exc).__name__)
+        if capture is not None:
+            capture(result)
         return self.summary(point, case, result)
 
     def summary(self, point, case, result):

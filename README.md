@@ -1834,3 +1834,30 @@ d 维至多 1+2d 个参数点。优先加密跨限区，否则从 64 次伪随�
 
 [Public hydraulic rig temperature records and conditional prediction /
 公开液压台架温度记录与条件预测](benchmarks/data/rig/README.md)
+
+### Capture fields during a study / 批算时分块写场
+
+```sh
+os-physics --example analysis/bracket_frontier > input.json
+echo '{"result/fields/temperature_K":32,"result/fields/structure/displacement_m":25}' > capture.json
+python -m os_physics.frontier_store start trade.db input.json --capture capture.json --budget 3 --source synthetic --revision demo
+python -m os_physics.frontier_store resume trade.db --revision demo
+python -m os_physics.frontier_store slice trade.db 3 result/fields/temperature_K --start 30 --limit 4 --fields rows,total
+```
+
+Use a fresh unsharded path. In Python pass the mapping to advance as
+capture. Paths below fields select lists and values give positive chunk
+lengths. Each successful solve commits its summary and requested pages
+together without recomputation or a full JSON cache. Solvers still build
+one result in memory. A solver failure commits an error without pages.
+An invalid selection or interrupted write leaves that sample pending.
+Preserve the ordered inputs on resume. Format frontier-3 requires a
+capture-aware reader. Use slice and recheck directly. Interleave and
+refine also retain pages. Reuse copies summaries only.
+
+新建不分片的库，capture 按 fields 下的列表路径指定每块长度。逐项同时
+提交摘要和所选场块，不重算或保存整份 JSON，单次求解仍需完整结果内存。
+求解失败只存错误，选错字段或写入中断则该项待算。续算沿用原设置和顺序。
+新格式 frontier-3 须用支持 capture 的程序。可直接分页或复核，交错和
+主动加点同样写块，reuse 仅复制摘要。合成支架 3+5 项，索引 3 共 108
+个温度值，可跨块读取第 30 至 33 号。

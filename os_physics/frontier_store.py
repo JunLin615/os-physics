@@ -36,12 +36,14 @@ def _header(db):
     if _digest(raw) != key:
         raise ValueError("study checksum mismatch")
     data = json.loads(raw)
-    if data["format"] not in ("os-physics/frontier-1","os-physics/frontier-2") or not 0 <= count <= data["total"]:
+    if data["format"] not in ("os-physics/frontier-1","os-physics/frontier-2","os-physics/frontier-3") or not 0 <= count <= data["total"]:
         raise ValueError("invalid frontier journal")
+    if (data["format"] == "os-physics/frontier-3") != bool(data.get("capture")):
+        raise ValueError("invalid field capture header")
     return data, key, count
 
 
-def advance(path, *, source, revision, resume=False, budget=None, shard=None, interleave=False, **job):
+def advance(path, *, source, revision, resume=False, budget=None, shard=None, interleave=False, capture=None, **job):
     """Commit at most budget additional evaluations, including failed solves."""
     if not all(isinstance(s,str) and s.strip() for s in (source,revision)):
         raise ValueError("provide source and revision")
@@ -50,6 +52,12 @@ def advance(path, *, source, revision, resume=False, budget=None, shard=None, in
     grid = _Grid(**job)
     start, end = 0, grid.size
     extra = {}
+    if capture is not None:
+        if (shard is not None or not isinstance(capture,dict) or not capture
+                or any(not isinstance(k,str) or not k or type(v) is not int or v<1
+                       for k,v in capture.items())):
+            raise ValueError("use unsharded capture with field paths and positive chunk lengths")
+        extra["capture"] = capture
     if interleave:
         if shard is not None:
             raise ValueError("interleave requires an unsharded target")
@@ -59,7 +67,8 @@ def advance(path, *, source, revision, resume=False, budget=None, shard=None, in
         if type(start) is not int or type(end) is not int or not 0 <= start < end <= grid.size:
             raise ValueError("give a nonempty half-open shard within the study")
         extra["shard"] = [start,end]
-    raw = _dump(dict(format="os-physics/frontier-2" if interleave else "os-physics/frontier-1", source=source, revision=revision,
+    version = 3 if capture else 2 if interleave else 1
+    raw = _dump(dict(format=f"os-physics/frontier-{version}", source=source, revision=revision,
                      job=job, total=end-start, environment=_environment(), **extra))
     key = _digest(raw)
     if not resume:
@@ -89,12 +98,14 @@ def advance(path, *, source, revision, resume=False, budget=None, shard=None, in
         for i in range(count,stop):
             step,slot = next(order)
             j = start+slot
-            row = _dump(dict(index=j, **grid.point(j), result=grid.evaluate(j)))
+            row, pages = _evaluate(grid,j,capture)
             with db:
                 if interleave:
                     db.execute("UPDATE cursor SET step=?", (step+1,))
                     db.execute("INSERT INTO arrival VALUES (?,?)",(i,slot))
                 db.execute("INSERT INTO samples VALUES (?,?,?)",(slot,row,_digest(key+row)))
+                _capture(db,key,row,pages)
+                del pages
                 db.execute("UPDATE study SET completed=?", (i+1,))
         return dict(completed=stop, added=stop-count, total=end-start, **extra)
 
@@ -306,6 +317,9 @@ def partition(path, index, field, *, revision, chunk=256):
     from .study import read
     if type(chunk) is not int or chunk < 1:
         raise ValueError("give a positive chunk length")
+    with _open(path) as db:
+        if field in _header(db)[0].get("capture",{}):
+            raise ValueError("use slice for fields captured at solve time")
     record = recover(path,index,revision=revision,cache=True)
     values = read(record["fields"],field)
     if not isinstance(values,list):
@@ -319,17 +333,47 @@ def partition(path, index, field, *, revision, chunk=256):
         if saved != record["saved"] or data["revision"] != revision:
             raise ValueError("journal changed during partition")
         digest, = db.execute("SELECT digest FROM field_cache WHERE idx=?", (index,)).fetchone()
-        raw = _dump(meta)
-        signature = _digest(key+_dump(saved)+digest+raw)
-        db.execute("CREATE TABLE IF NOT EXISTS field_pages "
-                   "(idx INTEGER, field TEXT, start INTEGER, payload TEXT, digest TEXT,"
-                   "PRIMARY KEY(idx,field,start))")
-        db.execute("INSERT INTO field_pages VALUES (?,?,?,?,?)",(index,field,-1,raw,signature))
-        for start in range(0,len(values),chunk):
-            raw = _dump(values[start:start+chunk])
-            db.execute("INSERT INTO field_pages VALUES (?,?,?,?,?)",
-                       (index,field,start,raw,_digest(signature+str(start)+raw)))
+        _write_pages(db,key+_dump(saved)+digest,meta,values)
     return meta
+
+
+def _evaluate(grid,index,capture):
+    from .study import read
+    pages = []
+    def select(fields):
+        for field,chunk in capture.items():
+            values = read(fields,field)
+            if not isinstance(values,list):
+                raise ValueError(f"capture expects a list at {field}")
+            pages.append((field,chunk,values))
+    result = grid.evaluate(index,capture=select) if capture else grid.evaluate(index)
+    return _dump(dict(index=index,**grid.point(index),result=result)), pages
+
+
+def _capture(db,key,row,pages):
+    if not pages:
+        return
+    from .project import _environment
+    runtime = _environment()
+    index = json.loads(row)["index"]
+    for field,chunk,values in pages:
+        meta = dict(index=index,field=field,total=len(values),chunk=chunk,
+                    field_runtime=runtime,captured=True)
+        _write_pages(db,key+row+"capture",meta,values)
+
+
+def _write_pages(db,prefix,meta,values):
+    index,field,chunk = meta["index"],meta["field"],meta["chunk"]
+    raw = _dump(meta)
+    signature = _digest(prefix+raw)
+    db.execute("CREATE TABLE IF NOT EXISTS field_pages "
+               "(idx INTEGER, field TEXT, start INTEGER, payload TEXT, digest TEXT,"
+               "PRIMARY KEY(idx,field,start))")
+    db.execute("INSERT INTO field_pages VALUES (?,?,?,?,?)",(index,field,-1,raw,signature))
+    for start in range(0,len(values),chunk):
+        raw = _dump(values[start:start+chunk])
+        db.execute("INSERT INTO field_pages VALUES (?,?,?,?,?)",
+                   (index,field,start,raw,_digest(signature+str(start)+raw)))
 
 
 def slice_field(path, index, field, *, start=0, limit=100):
@@ -340,6 +384,8 @@ def slice_field(path, index, field, *, start=0, limit=100):
     with _open(path) as db:
         data,key,_ = _header(db)
         saved = next(_rows(db,key,index,index+1))
+        if "error" in saved["result"] and field in data.get("capture",{}):
+            raise ValueError("no captured field for failed solve")
         def entry(offset):
             row = db.execute("SELECT payload,digest FROM field_pages "
                              "WHERE idx=? AND field=? AND start=?",(index,field,offset)).fetchone()
@@ -347,8 +393,12 @@ def slice_field(path, index, field, *, start=0, limit=100):
                 raise ValueError("missing field partition or chunk")
             return row
         raw,signature = entry(-1)
-        digest = db.execute("SELECT digest FROM field_cache WHERE idx=?", (index,)).fetchone()
-        if not digest or _digest(key+_dump(saved)+digest[0]+raw) != signature:
+        if field in data.get("capture",{}):
+            token = "capture"
+        else:
+            digest = db.execute("SELECT digest FROM field_cache WHERE idx=?", (index,)).fetchone()
+            token = digest[0] if digest else None
+        if not token or _digest(key+_dump(saved)+token+raw) != signature:
             raise ValueError("partition checksum mismatch")
         meta = json.loads(raw)
         if meta["index"] != index or meta["field"] != field or start > meta["total"]:
@@ -636,10 +686,12 @@ def refine(path, *, revision, budget, strategy="corners"):
                 i = grid.index(choice)
                 if db.execute("SELECT 1 FROM samples WHERE idx=?",(i,)).fetchone():
                     continue
-                raw = _dump(dict(index=i,**grid.point(i),result=grid.evaluate(i)))
+                raw, pages = _evaluate(grid,i,data.get("capture"))
                 with db:
                     db.execute("INSERT INTO samples VALUES (?,?,?)",(i,raw,_digest(key+raw)))
                     db.execute("INSERT INTO arrival VALUES (?,?)",(count,i))
+                    _capture(db,key,raw,pages)
+                    del pages
                     db.execute("UPDATE study SET completed=?", (count+1,))
                 count += 1
                 proposals[-1]["added"] += 1
@@ -653,7 +705,7 @@ def resume(path, *, revision, budget=None):
     with _open(path) as db:
         data,_,_ = _header(db)
     return advance(path,source=data["source"],revision=revision,
-                   resume=True,budget=budget,shard=data.get("shard"),interleave=data.get("interleave",False),**data["job"])
+                   resume=True,budget=budget,capture=data.get("capture"),shard=data.get("shard"),interleave=data.get("interleave",False),**data["job"])
 
 
 def paired(path, reference):
@@ -715,6 +767,7 @@ def main():
         command.add_argument("path",help="local SQLite study")
         if action == "start":
             command.add_argument("--interleave",action="store_true")
+            command.add_argument("--capture",help="JSON file mapping field paths to chunk lengths")
             command.add_argument("--shard",nargs=2,type=int,metavar=("START","END"))
             command.add_argument("input",help="frontier JSON or - for stdin")
             command.add_argument("--source",required=True)
@@ -759,6 +812,8 @@ def main():
     fields = options.pop("fields",None)
     try:
         if action == "start":
+            if options.get("capture"):
+                options["capture"] = load(options["capture"])
             job = load(options.pop("input"))
             if not isinstance(job,dict) or set(job)-{"base","designs","scenarios","metrics",
                                                     "analysis","meshes","ranges","groups"}:
