@@ -1,0 +1,14 @@
+{
+  "kind":"ray_monitor", "source":"Synthetic fixed ray through two triangular sensors",
+  "frame":"bench", "origin_m":[-0.1,0,0], "direction":[1,0,0],
+  "axes":[[0,1,0],[0,0,1]], "baseline_m":0.1,
+  "nodes_m":[[0,-0.01,-0.01],[0,0.01,-0.01],[0,0,0.01],
+             [0.1,-0.01,-0.01],[0.1,0.01,-0.01],[0.1,0,0.01]],
+  "near":[[0,1,2]], "far":[[3,4,5]],
+  "snapshots":[
+    {"index":0,"time_s":0,"structure":{"frame":"bench","displacement_m":[
+      [0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]}},
+    {"index":1,"time_s":1,"structure":{"frame":"bench","displacement_m":[
+      [0,0,0],[0,0,0],[0,0,0],[0,0.00001,-0.00002],[0,0.00001,-0.00002],[0,0.00001,-0.00002]]}}
+  ]
+}

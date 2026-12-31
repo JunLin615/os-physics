@@ -1,0 +1,61 @@
+import unittest
+
+import numpy as np
+
+from os_physics import examples, solve
+
+
+class RayMonitor(unittest.TestCase):
+    def setUp(self):
+        self.case = examples.load("ray_monitor")
+        self.state = self.case["snapshots"][1]["structure"]
+
+    def last(self):
+        return solve(self.case)["samples"][1]
+
+    def test_translations(self):
+        np.testing.assert_allclose(self.last()["reading_rad"], np.arctan([-1e-4,2e-4]))
+        self.state["displacement_m"] = [[.02,.001,.002]]*6
+        np.testing.assert_allclose(self.last()["reading_rad"], 0, atol=1e-15)
+
+    def test_rotation(self):
+        # In material coordinates the ray makes exactly the inverse rotation.
+        a = .03
+        c,s = np.cos(a),np.sin(a)
+        x = np.array(self.case["nodes_m"])
+        self.state["displacement_m"] = (x @ [[c,s,0],[-s,c,0],[0,0,1]]-x).tolist()
+        np.testing.assert_allclose(self.last()["reading_rad"], [-a,0], atol=1e-15)
+
+    def test_miss(self):
+        self.state["displacement_m"][3:] = [[0,.02,0]]*3
+        row = self.last()
+        self.assertIsNone(row["reading_rad"])
+        self.assertEqual(row["far"]["status"], "miss")
+        self.assertEqual(row["near"]["status"], "hit")
+
+    def test_vibration(self):
+        steps = examples.solve("workflow/vibration_monitor")["steps"]
+        result = steps["detector"]["fields"]
+        self.assertTrue(result["base_relative"])
+        row = result["samples"][8]
+        self.assertAlmostEqual(row["reading_rad"][1], 8.0041086e-7, places=13)
+        self.assertEqual(row["time_s"], .016)
+        job = steps["detector"]["case"]
+        job["base_response"]["observe"] = [1,0,2,3,4]
+        with self.assertRaisesRegex(ValueError, "mesh order"):
+            solve(job)
+
+    def test_scan(self):
+        steps = examples.solve("workflow/scan_monitor")["steps"]
+        row = steps["detector"]["fields"]["samples"][-1]
+        # Moving origin node by -d on each axis leaves the opposite face fixed.
+        d = -steps["coupon"]["fields"]["fields"]["structure"]["displacement_m"][0][0]
+        np.testing.assert_allclose(row["reading_rad"], -np.arctan(d/(.01+2*d)), rtol=1e-8)
+
+    def test_checks(self):
+        for key, value in [("frame","other"),("mid_edges",[[0,1]])]:
+            with self.assertRaisesRegex(ValueError, "linear"):
+                self.state[key] = value
+                self.last()
+            self.state.pop(key)
+            self.state["frame"] = "bench"

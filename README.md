@@ -26,6 +26,7 @@ os-physics --list-examples
 os-physics --run-example thermal --fields temperature_K
 os-physics --run-example analysis/nodal_history --fields cell_stress/sampled_peak_Pa
 os-physics --run-example workflow/coupon --fields steps/vibration/fields/frequency_Hz
+os-physics --run-example workflow/scan_monitor --fields steps/detector/fields/samples/3/reading_rad
 os-physics --run-example workflow/assembly --fields steps/surface/fields/uncovered_indices
 os-physics --example workflow/assembly > my-assembly.json
 os-physics --workflow my-assembly.json --fields steps/half/fields/balance_W

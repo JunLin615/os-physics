@@ -1,0 +1,107 @@
+"""Fixed-ray readout of two passive, triangulated detector footprints."""
+import numpy as np
+
+from .transfer import _xyz
+
+
+def _faces(indices, count):
+    faces = np.asarray(indices)
+    if (faces.ndim != 2 or faces.shape[1] != 3 or not len(faces)
+            or faces.dtype.kind not in "iu" or faces.min() < 0 or faces.max() >= count):
+        raise ValueError("use nonempty zero-based detector triangles")
+    return faces
+
+
+def _hit(nodes, reference, faces, origin, direction, axes):
+    a, b, c = nodes[faces].transpose(1, 0, 2)
+    u, v = b-a, c-a
+    normal = np.cross(u, v)
+    area = np.linalg.norm(normal, axis=1)
+    if np.any(area <= 1e-12*np.linalg.norm(u, axis=1)*np.linalg.norm(v, axis=1)):
+        raise ValueError("degenerate detector triangle")
+    dot = normal @ direction
+    ids = np.flatnonzero(abs(dot) > 1e-12*area)
+    if not len(ids):
+        return dict(status="parallel")
+    # Columns are triangle edges and the negative unit ray direction.
+    matrices = np.stack([u[ids], v[ids], -np.broadcast_to(direction, u[ids].shape)], axis=2)
+    s, t, distance = np.linalg.solve(matrices, (origin-a[ids])[..., None])[..., 0].T
+    weights = np.column_stack([1-s-t, s, t])
+    valid = (distance >= 0) & np.all(weights >= -1e-12, axis=1)
+    if not valid.any():
+        return dict(status="miss")
+    candidates = np.flatnonzero(valid)
+    chosen = candidates[np.argmin(distance[candidates])]
+    face = ids[chosen]
+    material = weights[chosen] @ reference[faces[face]]
+    return dict(status="hit", triangle=int(face), candidates=ids[candidates].tolist(),
+                weights=weights[chosen].tolist(), distance_m=float(distance[chosen]),
+                point_m=(origin+distance[chosen]*direction).tolist(),
+                material_point_m=material.tolist(), uv_m=(axes @ material).tolist())
+
+
+def solve(*, frame, source, origin_m, direction, axes, baseline_m, nodes_m,
+          near, far, snapshots=None, base_response=None):
+    """Project calibrated material coordinates onto two common readout axes."""
+    if not all(isinstance(s, str) and s.strip() for s in (frame, source)):
+        raise ValueError("name the frame and source")
+    if type(baseline_m) not in (int, float) or not np.isfinite(baseline_m) or baseline_m <= 0:
+        raise ValueError("provide a positive calibrated baseline_m")
+    origin, ray = _xyz([origin_m, direction], "origin and direction")
+    axes = _xyz(axes, "axes")
+    if len(axes) != 2 or not np.allclose(np.vstack([axes, ray]) @ np.vstack([axes, ray]).T,
+                                         np.eye(3), atol=1e-10, rtol=0):
+        raise ValueError("axes and direction must be orthonormal")
+    reference = _xyz(nodes_m, "nodes_m")
+    patches = [_faces(f, len(reference)) for f in (near, far)]
+
+    def measure(nodes):
+        left, right = [_hit(nodes, reference, f, origin, ray, axes) for f in patches]
+        ok = left["status"] == right["status"] == "hit"
+        if ok and left["distance_m"] >= right["distance_m"]:
+            raise ValueError("place the far patch downstream of the near patch")
+        return dict(near=left, far=right, detected=ok)
+
+    zero = measure(reference)
+    if not zero["detected"]:
+        raise ValueError("the reference ray must reach both detectors")
+    if base_response is not None:
+        if snapshots is not None or base_response["frame"] != frame:
+            raise ValueError("use one displacement source in the detector frame")
+        if "observe" in base_response and base_response["observe"] != list(range(len(reference))):
+            raise ValueError("use all nodes in mesh order for a base-relative reading")
+        times = base_response["times_s"]
+        history = base_response["relative_m"]
+        if len(history) != len(times):
+            raise ValueError("align times_s with relative_m")
+        snapshots = [dict(index=i, time_s=t, structure=dict(frame=frame, displacement_m=d))
+                     for i, (t, d) in enumerate(zip(times, history))]
+    if not snapshots:
+        raise ValueError("provide mechanical snapshots")
+    rows = []
+    seen = set()
+    for snap in snapshots:
+        fields = snap["structure"]
+        i, time = snap["index"], snap["time_s"]
+        if (type(i) is not int or i < 0 or i in seen or type(time) not in (int, float)
+                or not np.isfinite(time)):
+            raise ValueError("give distinct snapshot indices and finite times")
+        seen.add(i)
+        if fields["frame"] != frame or "mid_edges" in fields:
+            raise ValueError("use linear detector triangles and snapshots in the same frame")
+        d = _xyz(fields["displacement_m"], "displacement_m")
+        if d.shape != reference.shape:
+            raise ValueError("match snapshot and mesh node counts")
+        row = measure(reference+d)
+        for key in ("near", "far"):
+            hit = row[key]
+            if hit["status"] == "hit":
+                hit["shift_m"] = (np.array(hit["uv_m"])-zero[key]["uv_m"]).tolist()
+        angles = None
+        if row["detected"]:
+            delta = np.array(row["far"]["shift_m"])-row["near"]["shift_m"]
+            angles = np.arctan2(delta, baseline_m).tolist()
+        rows.append(dict(index=i, time_s=time, reading_rad=angles, **row))
+    return dict(frame=frame, source=source, base_relative=base_response is not None,
+                baseline_m=baseline_m, axes=axes.tolist(),
+                direction=ray.tolist(), origin_m=origin.tolist(), reference=zero, samples=rows)

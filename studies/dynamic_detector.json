@@ -1,0 +1,13 @@
+{
+  "name":"detector",
+  "case":{
+    "kind":"ray_monitor", "source":"Synthetic passive sensing faces on the vibrating test piece",
+    "frame":"bench", "origin_m":[0.2,0.2,-1], "direction":[0,0,1],
+    "axes":[[1,0,0],[0,1,0]], "baseline_m":0.6,
+    "near":[[0,1,2]], "far":[[1,2,3]], "nodes_m":null, "base_response":null
+  },
+  "bind":{
+    "nodes_m":"inputs/drive/structure/nodes_m",
+    "base_response":"steps/motion/fields"
+  }
+}
