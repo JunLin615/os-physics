@@ -184,7 +184,7 @@ def integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal, par
 
     union, records = _drives(times, restraints, supports)
     if coupling is not None:
-        union = coupling.grid(union)
+        union = coupling.grid(union, times, base)
     if checkpoint is not None:
         union = checkpoint.grid(union)
         if checkpoint.state:
