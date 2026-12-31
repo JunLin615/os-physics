@@ -128,3 +128,35 @@ class TravelPath(unittest.TestCase):
                 delta = (a[1]-b[1])[0]
                 delta[2] += a[0][0]-b[0][0]
                 np.testing.assert_allclose(-delta/2e-6, evaluate(x)[2][0] @ e, atol=1e-9)
+
+    def test_departure_heat(self):
+        job = crossing()
+        job.update(trace_entry=True, trace_exit=True, travel_substeps=None,
+                   travel_m=[{}, {"cap":[.08,0], "pad":[.02,0], "base":[.02,0]}])
+        out = layer_contact.solve(**job)
+        step = out["stages"][-1]
+        row = step["result"]["history"][0]
+        expected = .0016*2e4*(.02-2e4/1e11)
+        self.assertEqual(out["summary"][-1]["overlap_m2"][1], 0.)
+        self.assertAlmostEqual(row["resultants"][1]["exit_work_J"], expected)
+        self.assertAlmostEqual(row["resultants"][1]["cumulative_slip_work_J"], expected)
+        self.assertAlmostEqual(row["imbalance_J"], 0.)
+        self.assertAlmostEqual(4*sum(row["friction_nodal_W"]), expected)
+        for values in step["material_work_J"].values():
+            self.assertAlmostEqual(sum(values), expected)
+        from os_physics import solve
+        self.assertEqual(solve(step["case"]), step["result"])
+
+    def test_depart_partial_and_empty_seat(self):
+        job = crossing()
+        job.update(trace_entry=True, trace_exit=True, travel_substeps=None,
+                   travel_m=[{"base":[-.08,0], "cap":[.02,0]},
+                             {"base":[-.08,0], "cap":[.02,-.08]}])
+        job["friction_heat_to_faces"] = [0., .25]
+        step = layer_contact.solve(**job)["stages"][-1]
+        row = step["result"]["history"][0]
+        expected = .0008*2e4*(.02-2e4/1e11)
+        self.assertAlmostEqual(row["resultants"][1]["exit_work_J"], expected)
+        start, end = step["case"]["metadata"]["layer_nodes"]["cap"]
+        self.assertAlmostEqual(4*sum(row["friction_nodal_W"][start:end]), .25*expected)
+        self.assertAlmostEqual(4*sum(row["friction_nodal_W"]), expected)

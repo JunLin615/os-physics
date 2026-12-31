@@ -521,6 +521,17 @@ material pairing throughout the solve.
 步间配对固定。test_independent_barrel 以玻璃 12 片、背筒 24 片核对
 多边形环面积、逐步热账与透射路径。
 
+With radial_bands set, add `sector_splits=2` for two barrel divisions
+per glass sector, or give a positive integer per sector starting at +x
+toward +y. These divide straight polygon edges and keep every corner,
+so refining the seat preserves the common footprint. Use remesh_from
+below to carry state across different counts.
+
+指定径向圈数后，加 sector_splits=2 可将每扇区背筒周向二分。
+也可从 +x 朝 +y 逐区给正整数。沿弦细分，保留多边形角点和接触面积。
+test_barrel_sectors 用 [3,1,1,1,1,2] 在接缝两侧局部加密，玻璃 12 片、
+背筒 18 片，换网格后核对分体显热、热账和透射。
+
 ### Remesh between P2 steps / 步间重网格
 
 Use `r = quadratic_remesh.transfer(old["case"], old["contact"], new["case"])`
@@ -539,3 +550,49 @@ meshes only. No local energy or peak preservation guarantee.
 时间从零计。保持各实体域、独立材料编号和有序平面接触定律。二阶插值后
 按体均匀校正显热，检查校正温度及热量。等面积搬移摩擦锚点并保留累计功，
 再平衡前检查力矩变化。限小网格，不保证局部能量或峰温。未自动重跑光路。
+
+### Retrace a rebuilt seat / 换网格后重追迹
+
+For the planar P2 seat above, use the previous lens result directly.
+Set both orders to 2 and enable refraction.quadratic. Supply absolute
+support positions on the next local clock. A cold solve of the next
+mesh is unnecessary.
+
+```python
+old = solve(job)
+job["seat"]["barrel"]["radial_bands"] = 2
+job["thermal"]["times_s"] = [0, 1]
+job["seat"]["moves_m"] = [[8e-6, 0, 1e-6]]
+continued = solve(dict(job, remesh_from=old))
+print(continued["remesh"]["materials"])
+for row in continued["optical_history"]:
+    print(row["elapsed_s"], row["refraction"]["displaced"][0])
+```
+
+The transfer above replaces initial temperatures and supplies friction
+history before the first new solve. Keep the same material domains and
+patch laws. Inspect each new time_s (local) and elapsed_s (cumulative).
+Use continued as the next remesh_from. The returned case alone replays
+contact on its local clock.
+
+双二阶平背镜座可直接传上次镜片结果。保持各实体域及接触定律，给定
+下一段局部时钟、绝对支座位置和光学参数。先搬移温度与摩擦历史，再求解
+新段各步的接触、面形和已请求的应力光学与折射。无需先冷启动新网格。
+检查 remesh.materials 的分体显热与温度修正。光学历史保留本段 time_s
+及跨段累计 elapsed_s。传入完整续算结果可继续换网格。
+
+### Switch P2 heat loads / 二阶热分段变载
+
+Pass `times_s=[0,1,3,4], loads=[{}, {"generation_W_m3":2}, {"baths":[] }]`
+to transient quadratic_heat.solve, stream or journal. Each interval replaces
+the named lists (fluxes, baths, contacts) or volume generation on the original
+case, without carrying overrides forward. Storage stays on the same mesh.
+Top-level input_W is the final rate. Use history for interval rates and
+stream for interval joules. Replay both clock and load iterators from the
+start on journal resume. Accepted steps survive a later invalid load.
+
+每段按原始工况替换指定项，空表可撤掉换热，下一段未指定则恢复原值。
+网格及热容固定。顶层输入功率取末段，逐段功率看 history，能量看 stream。
+断点重启从头重放时钟和载荷，已发布段逐项核对，后续输入错误保留前面成果。
+合成双棱柱先输入 1 W 一秒，再断开接触施加 4 W/m² 两秒，最后换冷浴，
+三段外加热量为 1、4、0 J。见 tests/test_quadratic_heat.py。

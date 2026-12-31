@@ -72,7 +72,7 @@ def evaluate(case, patches, *, sources, baths, order=1, **options):
 
 
 def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fraction,
-              barrel=None, sleeve=None, flange=None):
+              barrel=None, sleeve=None, flange=None, *, remesh_from=None):
     """P1 or P2 lens in a separate elastic guide, moving rear seat and bath."""
     from . import solve
 
@@ -135,7 +135,16 @@ def supported(case, patches, thermal, rim, guide, contact, moves_m, friction_fra
         heat["fluxes"] = fluxes
         params["relaxation"] = 1.
     resolved = dict(kind="surface_contact", **params, metadata=dict(sources=sources))
-    return resolved, solve(resolved)
+    ledger = None
+    if remesh_from is not None:
+        from .quadratic_remesh import transfer
+        ledger = transfer(remesh_from["case"], remesh_from["contact"], resolved)
+        resolved = ledger.pop("case")
+        # Previous steps run on local clocks. Keep the resolved contact case
+        # replayable on its own while reporting elapsed time across rebuilds.
+        offset = remesh_from.get("remesh", {}).get("offset_s", 0.)
+        ledger["offset_s"] = offset + ledger["previous_end_s"]
+    return resolved, solve(resolved), ledger
 
 
 def _sleeve(params, rim, *, contact, moves_m, friction_fraction, rotation_rad=None, shell=None):
@@ -191,12 +200,15 @@ def _flange(x, ids, rim, shell):
 
 
 def _extrude(params, index, *, height_m, layers, material, conductivity_W_mK,
-             capacity_J_m3K, initial_K, conductance_W_m2K, extension=None, radial_bands=None):
+             capacity_J_m3K, initial_K, conductance_W_m2K, extension=None, radial_bands=None,
+             sector_splits=None):
     """Extrude the rear band in -z or the rim radially outward, pairing interface nodes."""
     if (type(layers) is not int or layers < 1 or not 0 < height_m < np.inf
             or not 0 < initial_K < np.inf):
         raise ValueError("give positive support height_m, integer layers and initial_K")
     patch = params["patches"][index]
+    if sector_splits is not None and radial_bands is None:
+        raise ValueError("sector_splits requires radial_bands")
     if "interior_level" in patch and radial_bands is None:
         raise ValueError("omit interior_level for a deformable support with paired nodes")
     solid = params["structure"]
@@ -217,6 +229,21 @@ def _extrude(params, index, *, height_m, layers, material, conductivity_W_mK,
             ring = points[np.isclose(radii, radius, rtol=1e-13, atol=0.)]
             rings.append(ring[np.argsort(np.arctan2(ring[:,1], ring[:,0]))])
         nt = len(rings[0])
+        if sector_splits is not None:
+            splits = sector_splits
+            if type(splits) is int:
+                splits = [splits]*nt
+            if (not isinstance(splits, list) or len(splits) != nt
+                    or any(type(k) is not int or k < 1 for k in splits)):
+                raise ValueError("sector_splits needs positive counts per glass sector")
+            # Start at +x. Subdivide chords so the domains and contact area
+            # survive a rebuild, including across the final sector seam.
+            rings = np.asarray(rings)
+            rings = np.roll(rings, -np.argmax(rings[0,:,0]), axis=1)
+            start = np.repeat(np.arange(nt), splits)
+            t = np.concatenate([np.arange(k)/k for k in splits])[:,None]
+            rings = rings[:,start]+t*(rings[:,(start+1)%nt]-rings[:,start])
+            nt = len(start)
         points = np.linspace(*rings, radial_bands+1).reshape(-1,3)
         a = np.arange(nt*radial_bands)
         b = a+1-nt*((a+1)%nt == 0)

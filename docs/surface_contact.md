@@ -5732,3 +5732,30 @@ intervals 按 transient.times_s 分段并裁到返回时段。能量仅累加接
 节点峰温含两端，取首次采样最大值，装配节点序号从零起。峰温与能量
 要分别检查收敛。合成例接受 16 步，沉积 12.88208 µJ，10 µs 时峰温
 323.479129 K，末态最高 323.478837 K。
+
+### Work up to departure / 移动层退出功
+
+With `layer_contact.solve`, add `trace_exit=True` to `trace_entry=True`
+and `carry_friction=True`. Use `allow_detach=True` for zero final overlap.
+The solver follows each previous upper quadrature point along the relative
+xy translation until its first lower boundary or hole. At that fraction
+it evaluates a radial return with affine elastic motion at the old pair,
+including normal closure or earlier release. There is no endpoint force
+from the lost segment. The old pair receives the work on both material
+maps and splits the heat during thermal iteration. Per-seat `exit_work_J`
+is included in incremental and cumulative totals when departures occur.
+Sample arrays remain in final order. Add `history[0]["departure"]["slip_work_J"]`
+to final sample work for the interval, using `previous_indices` into the
+previous sample array. The two quadratures approximate different portions
+of the path. Refine the surface mesh for partial exits and travel_substeps
+for renewed contact, changing pressure and the lower heat footprint.
+
+在移动层求解中同时开启 carry_friction、trace_entry、trace_exit，完全离开时
+允许 allow_detach。按两层相对平移，正向追踪上一步上层积分点至首次越界或入孔。
+在旧配对上按线性弹性位移路径算到退出，含法向闭合或提前释放。退出段无末态力，
+功记入两侧材料场并按指定比例参与热迭代。发生退出时，每座 exit_work_J
+已计入步功和累计功。末态样点数组不变，另见 departure 的 previous_indices
+和 slip_work_J。部分退出需加密面网格，反复穿孔、压力变化及下层受热位置
+需加密 travel_substeps。合成 test_departure_heat 对照 20 kPa × 1600 mm² ×
+(20 mm − 0.2 µm) = 0.6399936 J，test_depart_partial_and_empty_seat 验算
+起始半搭接、相邻座为空、沿负 y 离开及 1∶3 分热。

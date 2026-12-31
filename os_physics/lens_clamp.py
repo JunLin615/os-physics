@@ -85,7 +85,7 @@ def figure(x, faces, motion):
 
 def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material,
           pad_forces_N, seat, clear_radius_m, seat_bands=1, gravity_m_s2=(0,0,0), order=1, delta_K=None,
-          stress_optic=None, thermal=None, pad_stops=(), refraction=None):
+          stress_optic=None, thermal=None, pad_stops=(), refraction=None, remesh_from=None):
     """Apply axial forces on the outer front band over a bonded or unilateral rear seat."""
     nr, nt, nz = shape
     if type(nr) is not int or nr < 2 or type(nt) is not int or nt < 4:
@@ -98,6 +98,10 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
     if forces.shape != (nt,) or not np.isfinite(forces).all() or min(forces) < 0:
         raise ValueError("provide nonnegative clamp force per sector")
     separate = "contact" in seat
+    if remesh_from is not None and (
+            not separate or order != 2 or not isinstance(remesh_from, dict)
+            or not {"case", "contact"} <= remesh_from.keys()):
+        raise ValueError("remesh_from requires a previous lens contact result and a heated P2 seat")
     if separate:
         if order not in (1,2) or thermal is None or delta_K is not None or pad_stops:
             raise ValueError("rear contact needs a heated lens without front stops or delta_K")
@@ -127,7 +131,7 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
         case["stops"] = stops
     if separate:
         from ._lens_heat import supported
-        resolved, contact = supported(case, patches, thermal, rim, **seat)
+        resolved, contact, ledger = supported(case, patches, thermal, rim, remesh_from=remesh_from, **seat)
         last = contact["history"][-1]
         motion = last["structure"]
         temperature = last["temperature_K"][:len(x)]
@@ -204,5 +208,9 @@ def solve(frame, source, radius_m, thickness_m, shape, curvature_per_m, material
             snapshots.append(report)
         snapshots.append(dict(time_s=last["time_s"], **{
             key: result[key] for key in ("surfaces","stress_optic","refraction") if key in result}))
+        if ledger is not None:
+            result["remesh"] = ledger
+            for snapshot in snapshots:
+                snapshot["elapsed_s"] = ledger["offset_s"]+snapshot["time_s"]
         result["optical_history"] = snapshots
     return result
