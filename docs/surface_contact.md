@@ -3920,3 +3920,38 @@ upstream_m 处出发。每轮从原始初态重算热接触全历程，按步末
 原映射保留在 beams，实际载荷、目标及收敛见 retrace。输出 case
 只复算末轮载荷，改参数请重跑原分析或流程。不含遮挡、吸收率变化
 及步内运动，可能依赖初态。快速运动应缩短步长。
+
+### Forced response at preload / 预紧下的受迫响应
+
+```sh
+os-physics --run-example analysis/mount_modes --fields vibration/harmonic/responses/1/branch,vibration/harmonic/responses/2/contact_switch_samples
+```
+
+Optional vibration.harmonic takes drive_Hz, relative mass damping mass_per_s,
+real face loads in the stage loads syntax and common base_m_s2 (optional
+base_imag_m_s2). The solve uses **all** free modes independent of the number
+of returned shapes. Read real and imaginary increments with exp(+iωt).
+At zero frequency use a constant acceleration in the moving frame.
+Add increments to the selected static fields once. reaction is the fixed
+constraint force on the structure, foundation the spring force, drag the
+distributed damping force. Their sum plus applied loads balances absolute
+inertia. Node order matches case.structure.nodes_m.
+
+Inspect branch first. In this synthetic example 5000 Hz is within the
+linear branch, while 5502 Hz would switch contact. The latter is a trial
+solution only. Scalar gap and tie checks use sinusoid amplitudes. Friction
+uses a sufficient lower bound from the complex shear norm and minimum
+pressure. A witnessed limit at 0, 90, 180 or 270 degrees gives switch,
+a nonpositive bound without a witness gives unresolved. At DC this also
+tests reversal, so within is conservative for a single steady increment.
+No post-switch solution is computed.
+
+vibration.harmonic 支持频率列表 drive_Hz、相对速度质量阻尼 mass_per_s，
+与静载格式相同的实部面力 loads 和共同基座加速度 base_m_s2（虚部可选
+base_imag_m_s2）。全自由模态求解，不受输出振型数影响。按 exp(+iωt)
+读实虚部，零频表示随动系恒加速度。增量与选定静态场只叠加一次。
+reaction 为固定约束施力，foundation 为地基力，drag 为分布阻尼力，
+三者加外力平衡绝对惯性。先看 branch。合成例 5000 Hz 在分支内，5502 Hz
+预测切换，只能查看试算场。间隙和连接用振幅检查，摩擦用最小压力和
+复剪力范数给出充分界。四个直角相位任一达到极限报 switch，界不充分又
+未见越限报 unresolved。零频也检查反向，单向静增量下偏保守。未解切换后状态。

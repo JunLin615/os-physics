@@ -71,10 +71,6 @@ def _lookup(name):
     for key, path, mode, analysis in _entries():
         if key == name:
             data = loads(path.read_text(encoding="utf8"))
-            if key == "analysis/mount_modes":
-                assembly = load("analysis/tie_pulse")
-                assembly["materials"]["pad"].update(rho_kg_m3=2700, alpha_per_K=2e-5)
-                data = dict(assembly, vibration=data)
             if key == "workflow/scan_design":
                 design = load("workflow/contact_scan")
                 design["steps"][1]["case"]["criteria"] = dict(limit_rad=2.5e-6)

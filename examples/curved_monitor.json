@@ -1,0 +1,15 @@
+{
+  "kind":"ray_monitor", "source":"Synthetic quadratic displacement on a passive target",
+  "frame":"bench", "origin_m":[-0.1,0,0], "direction":[1,0,0],
+  "axes":[[0,1,0],[0,0,1]], "baseline_m":0.1,
+  "nodes_m":[[0,-0.01,-0.01],[0,0.01,-0.01],[0,0,0.01],
+             [0.1,-0.01,-0.01],[0.1,0.01,-0.01],[0.1,0,0.01]],
+  "near":[[0,1,2]], "far":[[3,4,5]],
+  "snapshots":[
+    {"index":0,"time_s":1,"structure":{"frame":"bench",
+      "displacement_m":[[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]],
+      "mid_edges":[[0,1],[2,1],[2,0],[4,3],[4,5],[5,3]],
+      "mid_displacement_m":[[0,0,0],[0,0,0],[0,0,0],[0,0,0],
+                            [0.0002,0.0001,0],[0.0002,0.0001,0]]}}
+  ]
+}
