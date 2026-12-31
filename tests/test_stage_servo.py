@@ -114,3 +114,44 @@ class StageServo(unittest.TestCase):
         last = result["samples"][-1]
         self.assertAlmostEqual(last["temperature_K"],
                                300+1000*(last["motor_loss_J"]+last["loss_J"]))
+
+    def test_deflected_seating(self):
+        job = carriage()
+        stage = job["stages"][0]
+        del job["motion"]["servos"]
+        job["motion"]["deflected_overlap"] = True
+        stage["loads"] = [dict(point_m=stage["centre_m"], force_N=[14., 0, 0])]
+        stage["pads"]["edge"] = dict(point_m=stage["centre_m"], stiffness_N_m=[1e7, 0, 0],
+                                      rail=dict(length_m=1e-5, span_m=[-2e-5, 0]))
+        # x = 1 µm solves 14 N = 10 MN/m x (1 + 0.5 - x / 10 µm).
+        result = solve(job)["motion"]
+        for row in result["samples"]:
+            edge = row["pads"]["X"]["edge"]
+            self.assertAlmostEqual(row["pose_m_rad"][0][0], 1e-6, places=14)
+            self.assertAlmostEqual(edge["fraction"], .4, places=9)
+            self.assertAlmostEqual(edge["force_on_child_N"][0], -4., places=8)
+            self.assertAlmostEqual(edge["point_m"][0], -3e-6, places=14)
+        job["motion"].update(times_s=[.001, .00125, .002], restart=json.loads(json.dumps(result["restart"])))
+        self.assertEqual(solve(job)["motion"]["samples"][0], result["samples"][-1])
+        del job["motion"]["deflected_overlap"]
+        with self.assertRaisesRegex(ValueError, "restart mismatch"):
+            solve(job)
+
+    def test_deflected_unloading(self):
+        job = carriage()
+        stage = job["stages"][0]
+        for name, span in [("parent", [0., 1e-4]), ("child", [-1e-4, 0.])]:
+            stage["pads"][name] = dict(point_m=stage["centre_m"], rides=name,
+                                       stiffness_N_m=[1e6, 0, 0], damping_Ns_m=[200, 0, 0],
+                                       rail=dict(length_m=1e-6, span_m=span))
+        job["motion"].update(deflected_overlap=True, initial=dict(
+            pose_m_rad=[[.25e-6, 0, 0, 0, 0, 0]], velocity_m_rad_s=[[.003, 0, 0, 0, 0, 0]]))
+        result = solve(job)["motion"]
+        first, middle, _ = result["samples"]
+        for name in ("parent", "child"):
+            pad = first["pads"]["X"][name]
+            self.assertAlmostEqual(pad["force_on_child_N"][0], -.25*(.25+.6))
+            self.assertAlmostEqual(pad["loss_W"], .25*200*.003**2)
+            self.assertEqual(middle["pads"]["X"][name]["force_on_child_N"], [0.]*3)
+        self.assertEqual([e["event"] for e in result["rail_events"]], ["exit", "exit", "entry", "entry"])
+        self.assertLess(abs(result["imbalance_J"]), 1e-11)
