@@ -21,7 +21,7 @@ contact = dict(nonmatching=True, faces=inside_faces, other=outside_faces,
 
 Use orthogonal unit vectors for the axis and zero-angle radial direction.
 Contact vertices must lie on the cylinder within `tolerance_m` (default
-1e−10 m). Split at the seam opposite the radial direction. Each triangle
+1e−10 m). Faces can cross the angular seam and either patch can wrap around the full circumference. Each triangle
 must span less than half a turn. Intersect triangles in arc length and
 axial distance, using the same barycentric coordinates for the P2 traces.
 Partial coverage requires the expected `overlap_m2` on this developed
@@ -30,7 +30,7 @@ geometric convergence separately. The solver assumes contact registration
 and does not solve for mechanical pressure or gaps.
 
 轴向与零角径向采用正交单位向量，接触顶点须落在圆柱面容差
-`tolerance_m`（默认 1e−10 m）内。在零角反向处切分，单片角宽小于半周。
+`tolerance_m`（默认 1e−10 m）内。允许跨接缝、整圈及两侧错位分片，单片角宽小于半周。
 按弧长和轴向距离展开相交，以展开后三角形重心坐标计算二阶温度。
 部分覆盖需给出预期展开面积 `overlap_m2`。体单元仍采用仿射几何与弦面
 体积，需另查几何收敛。接触配准与压力由调用方给定，不解机械压力和间隙。
@@ -55,3 +55,9 @@ and h z⁴ analytically and check transient transfer against stored heat.
 合成两面对六面，角宽 1 rad，高 1 m，压力随高度线性变化。面积 2 m²，
 受压 1 m²，热导 4 W/K。以解析积分核对二次温差与四次乘积，以接收体
 储热核对瞬态传热。
+
+The full-ring test offsets seven outer panels from four inner panels. Rotating
+the chart leaves the transfer unchanged. The scalar compression integral
+is π N over 2π m² of active area on a 2 m radius cylinder.
+整圈合成测试采用四块内板与错开七块外板。旋转展开基准不改变传热，
+半径 2 m 时受压面积 2π m²，压力标量积分 π N。

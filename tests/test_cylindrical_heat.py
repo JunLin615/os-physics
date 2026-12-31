@@ -5,22 +5,28 @@ import numpy as np
 from os_physics import quadratic_heat as heat
 
 
-def sector():
+def sector(ring=False):
+    counts, width, offset = ((4, 7), 2*np.pi, .21) if ring else ((1, 3), 1., 0.)
     # R=2 m, one radian by one metre. Two faces against six.
     nodes, cells, patches = [], [], []
-    for count, apex in ((1, 0.), (3, 3.)):
+    for count, apex in zip(counts, (0., 3.)):
         start = len(nodes)
-        for theta in np.linspace(-.5, .5, count+1):
+        for theta in np.linspace(-width/2, width/2, count+1)+(offset if apex else 0.):
             nodes.extend([[2*np.cos(theta), 2*np.sin(theta), z] for z in (0., 1.)])
         tip = len(nodes)
-        nodes.append([apex, 0., .5])
         faces = []
         for j in range(start, tip-2, 2):
+            if not ring:
+                if j == start:
+                    nodes.append([apex, 0., .5])
+            else:
+                angle = np.arctan2(*np.add(nodes[j], nodes[j+2])[1::-1])
+                nodes.append([apex*np.cos(angle), apex*np.sin(angle), .5])
             for face in ([j, j+2, j+3], [j, j+3, j+1]):
                 if apex:
                     face.reverse()
                 faces.append(face)
-                cells.append([tip, *face])
+                cells.append([len(nodes)-1, *face])
         patches.append(faces)
     xyz = np.array(nodes)
     pressure = dict(signed_Pa=(2*xyz[:, 2]-1).tolist(), slope_W_m2K_Pa=4., background_W_m2K=1.)
@@ -70,12 +76,29 @@ class Cylinder(unittest.TestCase):
         volumes = np.linalg.det(cells[:, 1:]-cells[:, :1])/6
         self.assertAlmostEqual(5*volumes @ result["moments"]["cell_mean_K"][2:], hot["contact_W"][0])
 
+    def test_full_ring(self):
+        model = sector(ring=True)
+        model.update(initial_K=300., capacity_J_m3K=[5.], times_s=[0., 1.],
+                     generation_W_m3=[3.]*8+[0.]*14)
+        def solve(angle):
+            model["contacts"][0]["cylinder"]["radial"] = [np.cos(angle), np.sin(angle), 0.]
+            row = heat.solve(**model)["history"][0]
+            coverage = row["contact_coverage"]["0"]
+            for key, value in (("area_m2", 4*np.pi), ("pressed_m2", 2*np.pi),
+                               ("pressure_integral_N", np.pi), ("conductance_W_K", 8*np.pi)):
+                self.assertAlmostEqual(coverage[key], value)
+            for side in ("a", "b"):
+                np.testing.assert_allclose(coverage["covered_fraction_"+side], 1.)
+            return row["contact_W"][0]
+        self.assertAlmostEqual(solve(0.), solve(.77), places=11)
+
     def test_bad_chart(self):
         model = sector()
         spec = model["contacts"][0]
         spec["cylinder"]["radial"] = [-1., 0., 0.]
-        with self.assertRaisesRegex(ValueError, "seam"):
-            heat.solve(**model)
+        row = heat.solve(**model, initial_K=300., times_s=[0., 1.],
+                         capacity_J_m3K=[5.])["history"][0]
+        self.assertAlmostEqual(row["contact_coverage"]["0"]["area_m2"], 2.)
         spec["cylinder"]["radius_m"] = 2.01
         with self.assertRaisesRegex(ValueError, "tolerance"):
             heat.solve(**model)
