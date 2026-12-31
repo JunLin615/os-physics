@@ -63,3 +63,40 @@ class SealedLoop(unittest.TestCase):
             lens_cooling.stream_loop(root+"/job",self.job,budget=1,**args)
             end = lens_cooling.stream_loop(root+"/job",self.job,resume=True,**args)
             self.assertEqual(end["temperature_K"],lens_cooling.thermal_loop(**self.job)["temperature_K"])
+
+    def test_float_valves(self):
+        case = json.loads((Path(__file__).parents[1]/"studies/level_network.json").read_text())
+        r = lens_cooling.thermal_loop(**case)
+        json.dumps(r, allow_nan=False)
+        rows = [p for step in r["steps"] for p in step["cooling"]["valve_steps"]]
+        self.assertEqual(len(rows), 4)
+        level = .1
+        old = [0., 0.]
+        for i, p in enumerate(rows):
+            dt = p["end_s"]-p["start_s"]
+            tank = p["cooling"]["sealed"]
+            q = tank["flow_m3_s"]
+            level += dt*sum(q)/.01
+            self.assertAlmostEqual(level, tank["level_m"])
+            if i in (0, 3):
+                self.assertEqual(q[0], 0.)
+            else:
+                # Static pressure differs by rho g z, piezometric head is identical.
+                self.assertAlmostEqual(1020., tank["static_Pa"]["bottom"]-tank["static_Pa"]["high"])
+                self.assertAlmostEqual(0., 1e8*(q[0]-q[1])+1e7*(q[0]-q[1]-old[0]+old[1])/dt)
+            if i in (0, 2):
+                self.assertAlmostEqual(level, .103 if not i else .102)
+            self.assertGreater(sum(q)*(1 if i < 2 else -1), 0.)
+            old = q
+            feed = 302 if sum(q) > 0 else p["thermal"]["temperature_K"][1]
+            storage = p["thermal"]["intervals"][0]["stored_J"] + sum(
+                tank[key+"_stored_J"] for key in ("gas","liquid","wall"))
+            self.assertAlmostEqual(storage, dt*(10+feed*4e6*sum(q))
+                                   +tank["gas_work_in_J"]+tank["external_J"], places=7)
+        self.assertAlmostEqual(r["totals"]["input_J"], 20.)
+        with TemporaryDirectory() as root:
+            args = dict(revision="test",source="synthetic",frame="bench")
+            lens_cooling.stream_loop(root+"/job",case,budget=1,**args)
+            end = lens_cooling.stream_loop(root+"/job",case,resume=True,**args)
+            self.assertEqual(end["temperature_K"],r["temperature_K"])
+            self.assertEqual(end["totals"],r["totals"])

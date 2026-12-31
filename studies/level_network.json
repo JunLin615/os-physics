@@ -1,0 +1,111 @@
+{
+  "frame": "bench",
+  "auxiliary_offset": 1,
+  "network": {
+    "times_s": [
+      0,
+      1,
+      2
+    ],
+    "initial_K": [
+      305,
+      300,
+      300,
+      300
+    ],
+    "capacity_J_K": [
+      100,
+      40,
+      40,
+      40
+    ],
+    "power_W": [
+      10,
+      0,
+      0,
+      0
+    ],
+    "links": [
+      [
+        0,
+        2,
+        10
+      ],
+      [
+        0,
+        3,
+        20
+      ]
+    ]
+  },
+  "cooling": {
+    "source": "synthetic",
+    "sealed": {
+      "area_m2": 0.01,
+      "roof_m": 0.2,
+      "level_m": 0.1,
+      "density_kg_m3": 1000,
+      "gravity_m_s2": 10,
+      "liquid_K": 300,
+      "gas_K": 300,
+      "gas_Pa": 100000,
+      "gamma": 1.4,
+      "wall_K": 301,
+      "wall_J_K": 100,
+      "gas_liquid_W_K": 0.1,
+      "gas_wall_W_K": 0.2,
+      "liquid_wall_W_K": 1.0,
+      "bath_W_K": 2.0,
+      "bath_K": 295.0,
+      "wall_power_W": [
+        10,
+        0
+      ],
+      "ports_m": {
+        "high": 0.102,
+        "bottom": 0
+      },
+      "reopen_m": 0.001
+    },
+    "heat_capacity_J_m3K": 4000000.0,
+    "tolerance_K": 1e-10,
+    "ports": {
+      "source": {
+        "temperature_K": 302,
+        "pressure_Pa": [
+          120000,
+          90000
+        ]
+      }
+    },
+    "branches": [
+      {
+        "a": "source",
+        "b": "tee",
+        "nodes": [
+          1
+        ],
+        "resistance_Pa_s_m3": 50000000.0,
+        "inertance_Pa_s2_m3": 10000000.0
+      },
+      {
+        "a": "tee",
+        "b": "high",
+        "nodes": [
+          2
+        ],
+        "resistance_Pa_s_m3": 100000000.0,
+        "inertance_Pa_s2_m3": 10000000.0
+      },
+      {
+        "a": "bottom",
+        "b": "tee",
+        "nodes": [
+          3
+        ],
+        "resistance_Pa_s_m3": 100000000.0,
+        "inertance_Pa_s2_m3": 10000000.0
+      }
+    ]
+  }
+}

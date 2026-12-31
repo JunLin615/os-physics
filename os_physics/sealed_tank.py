@@ -134,13 +134,26 @@ def _march(times_s, *, coupled=None, area_m2, roof_m, level_m, density_kg_m3, ca
             raise ValueError("sealed liquid temperature unresolved")
 
         upper = max(gas_Pa+hydro*volume, max(driving, default=0.))
+        lower = 0.
+        if coupled and coupled.local:
+            # Avoid unnecessary extremes in the hydraulic and material trials.
+            radius = upper*.05
+            while True:
+                lower = max(0., upper-radius)
+                if lower == 0 or trial(lower) <= 0:
+                    break
+                radius *= 2
         while trial(upper) < 0:
-            upper *= 2
+            if coupled and coupled.local:
+                upper += radius
+                radius *= 2
+            else:
+                upper *= 2
             if not np.isfinite(upper):
                 raise ValueError("unable to bracket sealed tank pressure")
-        if trial(0.) > 0:
+        if trial(lower) > 0:
             raise ValueError("liquid depleted or state invalid, refine the step")
-        bottom = brentq(trial, 0., upper)
+        bottom = brentq(trial, lower, upper)
         previous, volume, temp, row, fields = trial(bottom, True)
         if abs(row["pressure_error_Pa"]) > 1e-9*bottom:
             raise ValueError("sealed pressure unresolved or liquid depleted, refine the step")
@@ -165,31 +178,35 @@ def example():
 def _network_step(advance, trial, power, offset, circuit, tank, previous, time_s):
     """One sealed bottom manifold. Retry every branch from the same accepted state."""
     spec = dict(tank)
-    name = spec.pop("port")
+    heights = spec.pop("ports_m") if "ports_m" in spec else {spec.pop("port"): 0.}
     ports = circuit["ports"]
     branches = circuit["branches"]
-    if name in ports or any("temperature_K" in p and p["pressure_Pa"] <= 0
-                            for p in ports.values()):
-        raise ValueError("use a separate sealed port and positive absolute reservoir pressures")
-    ids = [i for i, b in enumerate(branches) if name in (b["a"], b["b"])]
-    if not ids:
-        raise ValueError("connect at least one branch to the sealed port")
+    if set(heights) & ports.keys() or any("temperature_K" in p and p["pressure_Pa"] <= 0
+                                           for p in ports.values()):
+        raise ValueError("use separate sealed ports and positive absolute reservoir pressures")
+    ends = [(i, b[side], side == "b") for i, b in enumerate(branches)
+            for side in ("a", "b") if b[side] in heights]
+    if set(heights) != {name for _, name, _ in ends}:
+        raise ValueError("connect at least one branch to each sealed port")
     if previous:
         for key in ("level_m", "gas_Pa", "gas_K", "wall_K", "liquid_K"):
             spec[key] = float(previous[key])
 
     def coupled(pressure, supply):
-        boundary = dict(pressure_Pa=float(pressure), temperature_K=float(supply))
-        args = dict(circuit, ports={**ports, name: boundary})
+        # Piezometric pressure p + rho*g*z is constant in a static tank.
+        # Using local static pressures here would drive a spurious siphon.
+        boundary = {name: dict(pressure_Pa=float(pressure), temperature_K=float(supply))
+                    for name in heights}
+        args = dict(circuit, ports={**ports, **boundary})
         heat, fluid = advance(trial, power, offset, **args)
         q, feed = [], []
-        for i in ids:
+        for i, _, at_b in ends:
             branch = branches[i]
-            at_b = branch["b"] == name
             q.append(fluid["network"]["flow_m3_s"][i][0]*(1 if at_b else -1))
             feed.append(heat["temperature_K"][branch["nodes"][-1 if at_b else 0]])
         return np.array(q), np.array(feed), (heat, fluid)
 
+    coupled.local = "ports_m" in tank
     coupled.limit = circuit.get("max_iterations", 50)
     coupled.tolerance = circuit["tolerance_K"]
     coupled.relaxation = circuit.get("relaxation", 1.)
@@ -197,7 +214,83 @@ def _network_step(advance, trial, power, offset, circuit, tank, previous, time_s
     row, (heat, fluid) = _march(trial["times_s"], source=circuit["source"], lines=[],
                                 capacity_J_m3K=cv, coupled=coupled, **spec)
     discharge = -sum(min(0., q) for q in row["flow_m3_s"])
-    row.update(time_s=float(time_s), branch_indices=ids,
+    row.update(time_s=float(time_s), branch_indices=[i for i,_,_ in ends],
+               port_names=[name for _,name,_ in ends],
                supply_error_J=cv*discharge*trial["times_s"][1]*row["supply_error_K"])
     fluid["sealed"] = row
     return heat, fluid
+
+
+def _network_window(advance, trial, power, offset, circuit, tank, previous, time_s):
+    """Split a held command at float-valve closures and reopenings."""
+    tank = dict(tank)
+    heights = tank["ports_m"]
+    band = tank.pop("reopen_m")
+    if ("port" in tank or not isinstance(heights, dict) or not heights
+            or type(band) not in (float, int) or not 0 < band < tank["roof_m"]
+            or any(type(z) not in (float, int) or not 0 <= z < tank["roof_m"]-band
+                   for z in heights.values())):
+        raise ValueError("give ports_m elevations and positive reopen_m below the roof")
+    wet = previous["open_after"] if previous else {
+        name: tank["level_m"] > z for name,z in heights.items()}
+    remaining = trial["times_s"][1]
+    start = float(time_s)-remaining
+    pieces = []
+    while remaining > 0:
+        if len(pieces) >= 64:
+            raise ValueError("too many float events, refine the time step")
+        shut = [i for i,b in enumerate(circuit["branches"])
+                if not all(wet.get(b[side], True) for side in ("a","b"))]
+        args = dict(circuit, _shut=shut)
+
+        def attempt(dt):
+            local = dict(trial, times_s=[0., float(dt)])
+            return _network_step(advance, local, power, offset, args, tank, previous, start+dt)
+
+        heat, fluid = attempt(remaining)
+        finish = fluid["sealed"]["level_m"]
+        initial = (previous or tank)["level_m"]
+        rising = bool(finish > initial)
+        crossings = [z+band if rising else z for name,z in heights.items()
+                     if wet[name] != rising and (finish >= z+band if rising else finish <= z)]
+        dt = remaining
+        after = dict(wet)
+        if crossings:
+            target = (min if rising else max)(crossings)
+
+            def gap(span):
+                if span == 0:
+                    return initial-target
+                return attempt(span)[1]["sealed"]["level_m"]-target
+
+            dt = brentq(gap, 0., remaining, xtol=1e-14*remaining)
+            if dt <= 0 or remaining-dt == remaining:
+                raise ValueError("unresolved float event time")
+            heat, fluid = attempt(dt)
+            for name,z in heights.items():
+                if (z+band if rising else z) == target:
+                    after[name] = rising
+        previous = fluid["sealed"]
+        scale = tank["density_kg_m3"]*tank["gravity_m_s2"]
+        local = {name: previous["gas_Pa"]+scale*max(0., previous["level_m"]-z)
+                 for name,z in heights.items()}
+        previous.update(open_during=wet, open_after=after, isolated_branches=shut,
+                        static_Pa=local,
+                        volume_error_m3=tank["area_m2"]*(previous["level_m"]-initial)
+                                        -dt*sum(previous["flow_m3_s"]))
+        pieces.append(dict(start_s=start, end_s=start+dt, thermal=heat, cooling=fluid))
+        wet = after
+        start += dt
+        remaining -= dt
+        trial = dict(trial, initial_K=heat["temperature_K"])
+        if any(b.get("inertance_Pa_s2_m3") for b in circuit["branches"]):
+            circuit = dict(circuit, initial_flow_m3_s=[q[0] for q in fluid["network"]["flow_m3_s"]])
+    # Keep endpoint fields and expose all local ledgers. Avoid recursive records.
+    return (dict(heat, intervals=[i for p in pieces for i in p["thermal"]["intervals"]],
+                 times_s=[0.] + [p["end_s"]-pieces[0]["start_s"] for p in pieces],
+                 history_K=[pieces[0]["thermal"]["history_K"][0]]
+                           + [p["thermal"]["temperature_K"] for p in pieces],
+                 factorizations=sum(p["thermal"]["factorizations"] for p in pieces),
+                 iterations=[i for p in pieces for i in p["thermal"]["iterations"]],
+                 residual_W=max(p["thermal"]["residual_W"] for p in pieces)),
+            dict(fluid, valve_steps=pieces, deposited_J=sum(p["cooling"]["deposited_J"] for p in pieces)))
