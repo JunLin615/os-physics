@@ -517,7 +517,7 @@ os-physics --run-example workflow/instrument_coating --fields steps/mount/fields
 ```
 
 In a scene, coatings keyed by mirror observation override the corresponding
-scalar absorptance for powered hits. Use outward winding and front incidence.
+scalar absorptance for powered hits. Use outward winding. Supply back_coatings for reverse incidence.
 The table model linearly interpolates opaque absorptance at the hit's P1
 temperature on the deformed triangle, without extrapolation. This synthetic
 example gives 1.43905 C after seven solves. To recalculate a film with
@@ -546,7 +546,7 @@ At the linked Photonics revision this synthetic run took five solves.
 Of 5.7 J incident, 2.714199 J exited through the film and 2.985801 J
 heated the assembly. Charge was 0.970069 C. No measurements.
 
-scene.coatings 按镜面观测名覆盖原标量吸收率，用外向绕序，限正面入射。
+scene.coatings 按镜面观测名覆盖原标量吸收率，用外向绕序，背面入射另给 back_coatings。
 table 在热态交点取 P1 温度，分段线性插值不透明面吸收率，禁止外推。
 合成安装例七轮得到 1.43905 C。上列 Python 需可导入链接版本的
 OS Photonics 和 Node。每次重新追迹按热态三角面计算局部角度，
@@ -591,11 +591,11 @@ environment, ending at 2.68e−10 W.
 Run `os-physics --run-example workflow/instrument_splitter`. A scene
 coating may set `reenter: true` to follow both positive-power branches.
 Table laws accept optional transmittance at every temperature, with
-A + T ≤ 1. Photonics supplies T directly. Rays start in air (index 1).
+A + T ≤ 1. Photonics supplies T directly. Rays start in air (index 1) by default.
 Use matching incident_n (default 1) and real positive substrate_n
 (default incident_n for tables) at each coating. Snell refraction uses
 the deformed normal. Provide all relevant interfaces explicitly, with
-front incidence on coatings. Bulk loss, scattering and interference
+a law for each illuminated side. Bulk loss, scattering and interference
 between branches are omitted. Trace cost can double per hit. The same
 tolerance shift applies to both branches. Follow original ray ID and
 route (R or T at each split) through hops and escaped exits. Per-hit
@@ -605,9 +605,9 @@ transmitted_J count only terminal transmission. In 3 synthetic seconds
 
 运行上述安装例。scene 膜系设 reenter 为真后追踪正功率反射与透射分支。
 表格可逐温度给 transmittance，吸收率与透射率之和至多为一。Photonics
-直接提供透射率。光从空气出发，各膜 incident_n（默认 1）须匹配入射介质，
+直接提供透射率。光默认从空气出发，各膜 incident_n（默认 1）须匹配入射介质，
 substrate_n 为实正数（表格默认同入射）。按变形法线折射。显式列明各界面，
-膜限正面入射。无体损耗、散射和分支间干涉。每跳成本可翻倍，两支均按
+各受光侧单独给膜系。无体损耗、散射和分支间干涉。每跳成本可翻倍，两支均按
 容差前移。按原光线编号与 route 的 R、T 序列查询交点与逃逸 exits。
 交点透射量含继续追迹部分，阶段与积分透射量只计直接退出部分。
 合成 3 秒后端探测器吸收 1.8 J，挡片 0.9 J，分光片 0.3 J。
@@ -649,3 +649,44 @@ gave 2.0295102 J detected, 0.5773055 J blocked and 0.3931843 J absorbed
 in the film after five solves. 复算时从 instrument_splitter 出发，改用
 前文热膜参数并加 reenter=True，各有光段用以上 z 线偏振。五轮联算，
 数据为合成结果，无实测。
+
+### Partially polarized illumination / 部分偏振照明
+
+Run `os-physics --run-example workflow/instrument_mixed`. A scene
+bundle can replace jones_xyz with coherency_xyz. For each ray give a
+world 3×3 electric coherency matrix E[e e†] in [real, imaginary] pairs.
+It must be Hermitian positive semidefinite, transverse and of unit
+trace. Use power_W for total power. Unpolarized light along unit d
+has matrix (I − d dᵀ)/2. The same two channel probes apply to the
+entire mixture. For each outgoing path we transform by the complex
+Jones operator, take the trace for its power fraction and normalize
+the output matrix. Branches still add incoherently. This assumes
+deterministic coatings without depolarization.
+
+上述例子用 coherency_xyz 代替 jones_xyz。每条光线给世界坐标电场相干矩阵
+E[e e†]（3×3 实虚部对），须为横向、厄米半正定、迹一，总功率另给。
+沿单位向量 d 的非偏振光取 (I − d dᵀ)/2。混合态共用两次正交探测，
+每个分支经复 Jones 算子变换，迹给出功率比例，归一后继续传播。无退偏，
+分支间非相干。合成 3 J 入射中 z 线偏振占 75%，其余在入射面内，
+热变形后探测器约 1.95 J，挡片 0.75 J，膜 0.30 J。无实测。
+
+### Reverse incidence / 背面入射
+
+For `instrument.trace_path` or a coupled scene, set bundle incident_n
+to the real positive launch index (one value per bundle). Supply
+scene.back_coatings by observation name, in the same format as
+scene.coatings. The signed dot product of propagation direction and
+deformed outward normal selects the side. Powered coating hits report
+coating_side. The selected law must match the arriving index. Specify
+layers in incidence order and indices in travel order for that side,
+including any reverse table phases. Nothing is inferred from the
+opposite law. Both sides deposit on the same thermal triangle. A
+finite substrate needs separate interface geometry.
+
+单次追迹与联算均可用光束 incident_n 给起始介质实正折射率。
+scene.back_coatings 按观测名给背面数据，格式同正面。按变形外法线
+与传播方向点积选侧，有功率的膜交点记录 coating_side。各侧按各自
+入射顺序给膜层、折射率及表格相位，须匹配来光介质，不从另一侧推断。
+两侧吸收都回到同一热三角面，有限厚度基底须另建界面。
+例如从 1.5 介质向空气出射，背面给 incident_n=1.5、substrate_n=1、
+reenter=true，入射角正弦 0.6 时透射角正弦为 0.9。

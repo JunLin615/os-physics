@@ -282,3 +282,94 @@ class JonesPath(unittest.TestCase):
                 field = [complex(*x) for x in hit["jones_xyz"]]
                 self.assertAlmostEqual(abs(sum(a*b for a, b in zip(s, field)))**2, fraction)
                 self.assertAlmostEqual(abs(sum(a*b for a, b in zip(hit["incident_direction"], field))), 0.)
+
+    def test_mixed_splitter_heat(self):
+        fields = examples.solve("workflow/instrument_mixed")["steps"]["mount"]["fields"]
+        audit = fields["case"]["metadata"]["instrument"]
+        # 75% z polarized, 25% in plane. Allow small rotations of the hot face.
+        self.assertAlmostEqual(audit["detected_J"], 3*(.75*.8+.25*.2), places=6)
+        self.assertAlmostEqual(audit["blocked_J"], 3*(.75*.1+.25*.7), places=6)
+        self.assertAlmostEqual(audit["mirror_absorbed_J"], .3)
+        self.assertAlmostEqual(audit["applied_J"], 3.)
+        self.assertAlmostEqual(audit["balance_error_J"], 0.)
+        for stage in audit["stages"]:
+            first, transmitted, reflected = [hop["hits"][0] for hop in stage["hops"]]
+            for hit, z_power in ((transmitted, .6/.65), (reflected, .075/.25)):
+                c = hit["coherency_xyz"]
+                self.assertAlmostEqual(sum(c[i][i][0] for i in range(3)), 1.)
+                self.assertAlmostEqual(c[2][2][0], z_power, places=6)
+
+    def test_partial_retardance(self):
+        from os_physics._instrument_jones import initial, scatter
+        from math import pi
+        face = dict(frame="bench", points_m=[[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                    triangles=[[0, 1, 2]], history=[dict(temperature_K=[310]*3,
+                    displacement_m=[[0, 0, 0]]*3)])
+        law = dict(model="table", source="synthetic", temperature_K=[290, 320],
+                   absorptance=[0., 0.], transmittance=[1., 1.], reenter=True,
+                   channels=dict(s={}, p=dict(t_phase_rad=pi/2)))
+        # Equal mixture of unpolarized and 45-degree linear light.
+        c = [[[.5, 0], [.25, 0], [0, 0]], [[.25, 0], [.5, 0], [0, 0]], [[0, 0]]*3]
+        d = [0., 0., -1.]
+        fields = initial(dict(coherency_xyz=[c], directions=[d]))
+        hit = dict(triangle=0, point_m=[.5, .25, 0], coherency_xyz=fields[0],
+                   reflected_direction=[0., 0., 1.])
+        scatter(face, 0, hit, d, 2., law)
+        out = hit["transmitted_coherency_xyz"]
+        self.assertAlmostEqual(out[0][1][0], 0.)
+        self.assertAlmostEqual(out[0][1][1], .25)
+        self.assertAlmostEqual(out[1][0][1], -.25)
+        for i, j, value in [(0, 1, .4), (0, 0, .6), (0, 1, .8), (2, 2, .1)]:
+            bad = deepcopy(c)
+            bad[i][j] = [value, 0]
+            if value == .8:
+                bad[j][i] = [value, 0]
+            with self.assertRaisesRegex(ValueError, "coherency_xyz"):
+                initial(dict(coherency_xyz=[bad], directions=[d]))
+
+
+class ReverseStack(unittest.TestCase):
+    def setUp(self):
+        def plane(z):
+            return dict(frame="bench", face=["window", str(z)], nodes=[0, 1, 2],
+                        points_m=[[0., 0., z], [2., 0., z], [0., 2., z]],
+                        triangles=[[0, 1, 2]], history=[dict(time_s=1, temperature_K=[300]*3,
+                        displacement_m=[[0., 0., 0.]]*3)])
+        self.faces = dict(sheet=plane(0.), sensor=plane(.5))
+        self.path = [dict(observation="sensor", responsivity_A_W=.5)]
+        self.beam = dict(origins_m=[[.1, .2, -.5]], directions=[[.6, 0., .8]], power_W=[2.],
+                         absorptance=0., incident_n=1.5)
+        front = dict(model="table", source="synthetic", temperature_K=[290, 310],
+                     absorptance=[.2, .2], transmittance=[.65, .65], reenter=True, substrate_n=1.5)
+        back = dict(front, incident_n=1.5, substrate_n=1., absorptance=[.1, .1])
+        self.scene = dict(stops=[], max_hits=2, coatings=dict(sheet=front),
+                          back_coatings=dict(sheet=back))
+
+    def run_scene(self):
+        return instrument.trace_path(self.faces, "sheet", 0, self.beam, self.path, scene=self.scene)
+
+    def test_exit_from_glass(self):
+        from math import sqrt
+        # Glass to air, sin(theta_out) = 0.9. Reflection stays in glass.
+        for polarized in (False, True):
+            if polarized:
+                self.beam["jones_xyz"] = [[[0, 0], [1, 0], [0, 0]]]
+                self.scene["back_coatings"]["sheet"]["channels"] = dict(
+                    s=dict(transmittance=[.7, .7]), p={})
+            stage = self.run_scene()
+            sheet, sensor = stage["hops"]
+            self.assertEqual(sheet["hits"][0]["coating_side"], "back")
+            self.assertAlmostEqual(sheet["return_heat"]["mapped_W"], .2)
+            self.assertAlmostEqual(stage["detected_W"], 1.4 if polarized else 1.3)
+            self.assertAlmostEqual(sensor["hits"][0]["point_m"][0], .475+.45/sqrt(.19))
+            self.assertEqual(sensor["hits"][0]["incident_n"], 1.)
+            self.assertEqual(stage["exits"][0]["incident_n"], 1.5)
+            self.assertAlmostEqual(stage["balance_error_W"], 0.)
+
+    def test_dont_reuse_front(self):
+        self.beam["incident_n"] = 1.
+        with self.assertRaisesRegex(ValueError, "incoming medium"):
+            self.run_scene()
+        self.scene.pop("back_coatings")
+        with self.assertRaisesRegex(ValueError, "back_coatings"):
+            self.run_scene()

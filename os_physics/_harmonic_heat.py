@@ -1,0 +1,133 @@
+"""Slow thermal envelopes for independent frozen-branch harmonic drives."""
+import numpy as np
+from scipy.sparse import csr_matrix, diags, vstack
+
+from . import surface_contact
+from ._axial_ties import Ties
+from ._mount_heat import PulseHeat, _drag_distribution
+from ._mount_transient import _Dashpots
+from .import_contact import _weights
+
+
+def coefficient(value, temperature):
+    if isinstance(value, dict):
+        if set(value) != {"K", "values"} or temperature is None:
+            raise ValueError("damping tables need K, values and a thermal preload")
+        n = len(value["K"])
+        t = surface_contact._array(value["K"], (n,), "K")
+        y = surface_contact._array(value["values"], (n,), "values")
+        if (n < 2 or np.any(np.diff(t) <= 0) or t[0] <= 0 or np.any(y <= 0)
+                or np.any(temperature < t[0]) or np.any(temperature > t[-1])):
+            raise ValueError("positive damping table must span temperature without extrapolation")
+        return np.interp(temperature, t, y)
+    if type(value) not in (int, float) or not 0 <= value < np.inf:
+        raise ValueError("use finite nonnegative damping or mass_per_s")
+    return value
+
+
+class Losses:
+    def __init__(self, x, surfaces, B, G, area, normal, closed, index, patches,
+                 *, dashpots=(), supports=(), contact=None, temperature=None, thermal=False):
+        self.groups = {}
+        traces, rates, deposits = [], [], []
+
+        def add(key, trace, c, deposit):
+            start = len(rates)
+            traces.append(trace)
+            rates.extend(c)
+            deposits.append(deposit.T)
+            self.groups[key] = slice(start, len(rates))
+
+        def face(name):
+            w = np.zeros(len(x))
+            if tuple(name) not in surfaces:
+                raise ValueError("select a named damping face")
+            ids, weights = _weights(x, surfaces[tuple(name)])
+            np.add.at(w, ids, weights)
+            return w
+
+        if not isinstance(dashpots, (list, tuple)):
+            raise ValueError("give a list of dashpots")
+        if dashpots:
+            specs = []
+            for spec in dashpots:
+                if not isinstance(spec, dict):
+                    raise ValueError("give named dashpot data")
+                c = spec.get("damping_N_s_m")
+                if isinstance(c, dict):
+                    weights = (face(spec["a"])+face(spec["b"]))/2
+                    c = float(coefficient(c, None if temperature is None else weights @ temperature))
+                specs.append(dict(spec, damping_N_s_m=c))
+            d = _Dashpots(specs, x, surfaces, thermal)
+            add("dashpot", d.trace, d.c, d.deposit)
+        for i, spec in enumerate(supports):
+            if set(spec)-{"heat_fraction"} != {"face", "axis", "damping_N_s_m"}:
+                raise ValueError("give support face, axis, damping_N_s_m and optional heat_fraction")
+            w = face(spec["face"])
+            axis = surface_contact._array(spec["axis"], (3,), "support axis")
+            f = spec.get("heat_fraction", 0.)
+            if (abs(np.linalg.norm(axis)-1) > 1e-10 or type(f) not in (int, float)
+                    or not 0 <= f <= 1 or (f and not thermal)):
+                raise ValueError("use unit support axis and heat_fraction in [0,1] with heat")
+            c = coefficient(spec["damping_N_s_m"], None if temperature is None else w @ temperature)
+            add(f"support_{i}", csr_matrix(np.outer(w, axis).reshape(1, -1)), [c],
+                csr_matrix((w*f)[:, None]))
+        if contact is not None:
+            if len(contact) != len(patches):
+                raise ValueError("give contact_N_s_m3 per patch")
+            local = None if temperature is None else abs(G) @ temperature / np.asarray(abs(G).sum(1)).ravel()
+            c = np.zeros(len(area))
+            for i, law in enumerate(contact):
+                mask = index == i
+                c[mask] = coefficient(law, None if local is None else local[mask])
+            projection = csr_matrix((normal.ravel(), (np.repeat(np.arange(len(area)), 3),
+                                    np.arange(normal.size))), shape=(len(area), normal.size))
+            # A rigid opposing wall receives the missing half outside the model.
+            add("contact", projection @ B, c*area*closed, abs(G).T*.5)
+        self.c = np.asarray(rates)
+        self.trace = vstack(traces, format="csr")
+        self.deposit = vstack(deposits, format="csr").T
+        self.matrix = self.trace.T @ diags(self.c) @ self.trace
+
+    def fields(self, velocity, parts, ledger, extra):
+        speeds = self.trace @ velocity
+        losses = .5*self.c*abs(speeds)**2
+        for key, ids in self.groups.items():
+            extra.update(**parts(key+"_speed", "m_s", speeds[ids]),
+                         **parts(key+"_force_on_a", "N", -self.c[ids]*speeds[ids]))
+            extra[key+"_loss_W"] = losses[ids].tolist()
+            ledger[key+"_loss"] = float(losses[ids].sum())
+        return self.deposit @ losses
+
+
+def advance(case, stage, row, x, index, area, params, baths, G, surfaces, bonds, response,
+            *, times_s, mass_fraction=0.):
+    s = case["structure"]
+    links = Ties(x, s["tetrahedra"], case.get("ties", []), True)
+    heat = PulseHeat(case, stage, row, x, links, index, area, params, baths, G, surfaces,
+                     friction_heat_to_faces=[0.]*len(case["patches"]), bonds=bonds,
+                     damping_fraction=mass_fraction)
+    times = surface_contact._array(times_s, (len(times_s),), "times_s")
+    if len(times) < 2 or times[0] != 0 or np.any(np.diff(times) <= 0):
+        raise ValueError("increase heat times_s from zero")
+    conductance = area*(params[5]+params[6]*np.asarray(row["pressure_Pa"]))
+    history = []
+    for t, dt in zip(times[1:], np.diff(times), strict=True):
+        sample, velocity, devices, drag = response(heat.previous)
+        if sample["branch"] != "within":
+            return dict(status=sample["branch"], history=history, blocked=sample)
+        factor = .5*drag*mass_fraction
+        source = sum(_drag_distribution(v, heat.cells, heat.mass, factor)
+                     for v in (velocity.real, velocity.imag))
+        bearing = factor*links.mass*np.sum(abs(velocity.reshape(-1, 3))**2, axis=1)
+        source += bearing
+        mass = float(source.sum())
+        source += devices
+        temp, fields = heat.balance(G, baths, conductance, heat.extra+source, heat.previous,
+                                    dt, displacement=heat.preload)
+        links.commit(fields.get("tie_cores", []))
+        heat.previous = temp
+        history.append(dict(time_s=float(t), response=sample, mass_heat_W=mass,
+                            tie_heat_W=float(bearing.sum()), device_heat_W=float(devices.sum()),
+                            nodal_W=source.tolist(), deposited_J=float(source.sum()*dt), **fields))
+    return dict(status="complete", history=history)

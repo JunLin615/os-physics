@@ -95,3 +95,70 @@ displacement adds to original CAD vertices, preserving the chord offset.
 门槛收至 1 µm 仅四个顶点通过。形心还检查法向，任一缺失不交付
 显示与光学对象。按形心计面积不能证明连续覆盖。位移只加在原始
 CAD 顶点上一次，保留弦差。
+
+## Pulse and export pairing / 脉冲与导出配对
+
+After reviewing the two exports together, record their binding once.
+Keep it in the JSON job across reruns. A changed STEP byte, observation
+content or instance now requires review. This records a human assertion
+of shared origin and cannot establish it from geometry alone. Unbound
+jobs retain the original geometric checks.
+
+人工复核两次导出后将绑定存入 JSON 任务，后续沿用。若 STEP 字节、
+观测内容或实例变化须重新复核。绑定记录来源声明，无法自行证明同源。
+未绑定任务仍执行几何检查。
+
+~~~python
+job = json.loads(Path("docs/sleeve.json").read_text())
+job["binding"] = cad.bind("sleeve.step", packet, instance=None)
+job["transient"] = dict(times_s=[0, .5, 1], initial_K=300, capacity_J_m3K=2.4e6,
+                        power_scale={"seat": [1, 0]}, snapshot_indices=[0, 2])
+cycle = cad.solve("sleeve.step", **job)
+hot = cad.return_face(cycle, "seat", packet, index=1, **selection,
+                      tolerance_m=.00025, max_angle_deg=15)
+print(hot["time_s"], cycle["result"]["intervals"])
+~~~
+
+Use positive volumetric heat capacity, initial kelvin uniform or per
+node and one power factor per interval for each modulated group.
+All times receive quasistatic mechanical solves by default. With a
+snapshot list, index selects the saved row in that order (1 s above).
+Temperatures remain available at all times. No structural inertia.
+The synthetic insulated cylinder in tests/test_cad.py checks 1 J
+stored against the volume and capacity, then zero net heating.
+
+体积热容取正值，初温统一或逐点设置，各调制组按区间给功率倍率。
+默认每个时刻求准静态结构响应，指定快照后按保存顺序从零编号，
+例中第 1 号是 1 秒。温度仍保存全部时刻。不含结构惯性。合成绝热
+圆柱校验体积热容对应的 1 J 储热和后续零净加热。
+
+## Placed solids / 多实体定位
+
+Use Python `cad.assemble(frame="bench", instances=instances, **job)`.
+Supply the same materials, pairs, thermal, stages, observations and
+other options as `import_contact.solve`. Replace bodies with instances.
+Each instance has step (file path), geometry (groups, size_mm, optional
+placement and expected), region (material name distinct from its face
+names), fixed_axes, optional fixed_K, foundations and binding. Reuse a
+file at several poses or mix files. Use a single solid per file.
+Only signature-selected groups enter the contact mesh as named faces.
+Unselected exterior triangles remain on the volume boundary. Inspect
+case.metadata.cad_instances and case.metadata.bodies for both local
+and placed geometry. Check for interference separately. Coincident nodes
+are independent and only explicit pairs link faces. For return_face,
+group is the observation name, index zero is the first completed stage.
+
+Python 多体入口沿用 import_contact.solve 的材料、接触对、热学、
+阶段及观测设置。以 instances 替代 bodies。每个实例给单实体 STEP
+路径 step、含面组及剖分尺寸的 geometry、与面组不重名的材料名
+region、约束 fixed_axes，可选定温、弹性支座及来源绑定。可重复使用
+同一文件，也可混用多份。仅签名匹配的面可按名引用，其余仍为体边界。
+复核本地及定位后坐标，干涉须另查。重合节点不焊接，接触对须显式
+声明。回传时 group 用观测名，编号零代表首个已完成阶段。
+
+See `Step.test_instances` in tests/test_cad.py for a complete synthetic
+job. It stacks two 4 mm cubes from one STEP file with separate materials,
+checks 0.32 J/K combined capacity and 0.1 J retained after a pulse,
+and maps the joint at 0.2 s onto a synthetic observation.
+完整合成例将同一 STEP 的两个 4 mm 立方体赋不同材料并叠装，
+检查总热容 0.32 J/K、脉冲后储热 0.1 J 和 0.2 秒接触面回传。
