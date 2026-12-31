@@ -235,3 +235,42 @@ using cumulative work. Open, mixed and decaying anchors are unsupported.
 可能改变剪力和关于原点的力矩，迁移本身不产生滑热。脱开、混合接触
 及衰减锚点暂不迁移。合成对照换网后切向合力 −6 N，保持不动累计滑功
 仍为 24 µJ。另以 0.1 mrad 扭转核对方形接触上的解析扭矩。
+
+### Partial and mixed contacts / 部分接触与多伴体
+
+Pass mixed=True to follower_remesh.remesh or follower_remesh.solve for
+the alternative below. The strict default above is unchanged.
+
+```python
+from os_physics import examples, follower_remesh
+job = examples.load("analysis/follower_remesh")
+job["before"].append(dict(dt_s=1., loads=dict(shoe=dict(translation_m=[1e-5,0,.01]))))
+r = follower_remesh.solve(**job, mixed=True)
+print(r["mapping"]["traction"]["shoe"], r["mapping"]["ledger"])
+print(r["after"]["history"][0]["contact"]["bodies"]["shoe"]["force_N"])
+```
+
+Split each planar reference triangle into three median regions. On each
+new region average the elastic vector in assembly axes over the entire
+area, assigning zero to missing or incompatible history. Use only the
+new target's springs. Without a target retain the largest overlapping
+partner by area (first name on ties). Keep one spring per site. Dormant
+donors decay through the transfer clock, then resume decay from that clock
+at reentry. Without a rate they reset. For a dormant spring use the largest
+donor's material point to locate the new target tangent frame. Active sites
+use the new projection and friction limit. Inspect carried, discarded and
+fresh pressed areas in reference coordinates. Compare unmapped and pressed
+areas and shear resultants on actual deformed surfaces separately. Spatial
+averaging can reduce energy and change moments even for a single partner.
+No conservation of spring energy or traction is assumed. Remapping adds
+zero sliding work and heat. Subsequent contact rows give incremental
+slip_work_J and each body's friction_J.
+
+沿用原例，另传 mixed=True。合成滑块整面离场，翻网格后重入，剪力为
+−6/e N。参考平面各三角按中线分三区，以交叠面积加权装配轴弹性伸长，
+不匹配部分按零计，不跨伴体搬移。无目标时按最大交叠面积选单一伴体，
+平手按名称取首个。离场锚按速率衰减到换网时刻，重入再续衰减，未指定
+速率则重置。休眠锚用最大贡献区旧目标材料点定位切向基，受压锚用当前
+投影与摩擦限。参考面携带、丢弃与新受压面积单列，另核变形后漏搜面积、
+各伴体受压面积、剪力和力矩。平均可能损失弹性能和改变力矩。换网不增
+滑功和摩擦热，后续逐步核对滑功与各体分热。仍需固定材料域。
