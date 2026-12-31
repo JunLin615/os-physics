@@ -5620,3 +5620,21 @@ residence_fraction 和新进入积分面积 entered_m2。与 project_shear 互�
 步末前退出、压力与弹性变化仍需加密 travel_substeps。合成算例
 `test_travel_path.TravelPath.test_entry_work` 验算 20 kPa × 800 mm² ×
 (10 mm − 0.2 µm) = 0.1599968 J，含两面材料累计量和回热。
+
+Add `trace_normal=True` with `trace_entry` to clip the affine effective
+gap path at separation or closure. The generated ordered single-step
+contact_state stores previous_jump_m and residence_fraction. Retained
+samples recover their donor gap and shear. New or previously open sites
+use the previous displacement on the new pair, relaxing at the later
+of geometric entry and closure. Separation uses the shrinking-disk
+release integral. Closed-to-closed retained samples keep endpoint work.
+Only final overlap samples contribute. Refine travel_substeps for
+earlier exits and changes of direction. Thermal conduction remains
+endpoint based. Friction heat uses interval work.
+
+加 trace_normal 按线性有效间隙截断法向开闭。保留点沿用来源间隙和剪应力，
+新增或原已打开的点用新配对上一步位移，在几何进入和闭合两者较晚处松弛。
+分离用收缩摩擦圆积分。持续闭合点仍按末态算功，仅累计末态搭接样点，
+提前离开和中途转向需加密 travel_substeps。热传导仍取末态，回热按区间功。
+合成 test_partial_normal 在半步分离、次步中点正交再闭合时分别核对
+29.09091 和 28.8 µJ，test_entry_derivative 以差分核对黏滑切线。

@@ -99,3 +99,32 @@ class TravelPath(unittest.TestCase):
                                        [1,1,1])
             np.testing.assert_allclose(layer_contact._residence(xy[:1], [sign*.8]*2, footprint),
                                        [.15/.8])
+
+    def test_partial_normal(self):
+        job = crossing()
+        job.update(trace_entry=True, trace_normal=True, travel_substeps=None,
+                   travel_m=[{}, {}, {}],
+                   stages=[{}, dict(moves=[dict(face=["cap","z-"], translation_m=[4e-6,0,1e-6])]),
+                           dict(moves=[dict(face=["cap","z-"], translation_m=[4e-6,4e-6,0])])])
+        job["thermal"]["times_s"] = [0,1,2,3]
+        out = layer_contact.solve(**job)
+        # Separation: 200 kPa*t = 20 kPa*(1-t). Reclosure starts sliding at once.
+        losses = [.0016*1e4*2e-6*10/11, .0016*1e4*1.8e-6]
+        for work, step in zip(losses, out["stages"][1:]):
+            self.assertAlmostEqual(step["summary"][0]["seats"][1]["slip_work_J"], work, places=12)
+            row = step["result"]["history"][0]
+            self.assertAlmostEqual(sum(row["friction_nodal_W"]), work, places=12)
+        self.assertAlmostEqual(sum(out["stages"][-1]["material_work_J"]["lower"]), sum(losses))
+
+    def test_entry_derivative(self):
+        from os_physics.surface_contact import _travel_law
+        def evaluate(x):
+            return _travel_law(np.array([[0.,0.,1.]]), np.ones(1), x, np.zeros((1,3)),
+                               np.array([[0.,0.,1.]]), np.array([[3.],[2.],[.5],[0.],[0.]]),
+                               np.ones(1), True)[0]
+        for x in (np.array([[.2,.1,-1.]]), np.array([[2.,1.,-1.]])):
+            for e in np.eye(3):
+                a, b = evaluate(x+1e-6*e), evaluate(x-1e-6*e)
+                delta = (a[1]-b[1])[0]
+                delta[2] += a[0][0]-b[0][0]
+                np.testing.assert_allclose(-delta/2e-6, evaluate(x)[2][0] @ e, atol=1e-9)

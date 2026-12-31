@@ -731,6 +731,47 @@ def _release(shear, trial_change, cap, stiffness):
     return scale*integral(1), scale*remaining*cap*integral(2)
 
 
+def _travel_law(old, residence, relative, anchors, normals, params, area, converged):
+    """Clip affine relative motion to geometric entry and normal closure."""
+    kn, kt, mu, gap, preload = params[:5]
+    g0 = gap+(normals*old).sum(axis=1)-preload/kn
+    g1 = gap+(normals*relative).sum(axis=1)-preload/kn
+    closing = (g0 >= 0) & (g1 < 0)
+    root = np.divide(g0, g0-g1, out=np.zeros_like(g0), where=closing)
+    start = np.maximum(1-residence, root)
+    reset = (residence < 1) | (g0 >= 0)
+    delta = relative-old
+    plane = np.eye(3)-normals[:, :, None]*normals[:, None, :]
+    tangent = (plane @ delta[:, :, None])[:, :, 0]
+    entry = old+start[:, None]*delta
+    relaxed = (plane @ entry[:, :, None])[:, :, 0]
+    anchor = np.where(reset[:, None], relaxed, anchors)
+    p, shear, jac, state, updated, opening = _law(relative, anchor, normals, params)
+    # Include motion of the relaxed anchor in the Newton tangent.
+    slope = np.divide(root, g0-g1, out=np.zeros_like(root), where=closing & (root == start))
+    derivative = start[:, None, None]*plane + (
+        slope[:, None]*tangent)[:, :, None]*normals[:, None, :]
+    jac -= jac @ derivative
+    slip = np.where(state == "slip", np.linalg.norm(updated-anchor, axis=1), 0.)
+    work = area*mu*p*slip
+    # A relaxed spring loads collinearly from zero shear. Integrate the
+    # affine Coulomb cap over just the yielding part of the stroke.
+    initial = mu*kn*np.maximum(0., -(g0+start*(g1-g0)))
+    moving = reset & (slip > 0)
+    excess = kt[moving]*slip[moving]
+    work[moving] += (.5*area[moving]*slip[moving]*(initial[moving]-mu[moving]*p[moving])
+                     *excess/(initial[moving]+excess))
+    if converged:
+        for i in np.flatnonzero((g0 < 0) & (g1 >= 0)):
+            duration = g0[i]/(g0[i]-g1[i])-start[i]
+            if duration <= 0:
+                continue
+            s = kt[i]*(anchor[i]-relaxed[i])
+            slip[i], loss = _release(s, -kt[i]*duration*tangent[i], initial[i], kt[i])
+            work[i] = area[i]*loss
+    return (p, shear, jac, state, updated, opening), slip, work
+
+
 def _substeps(previous, relative, anchors, normals, params, area, count):
     """Radial returns along a straight trace with endpoint displacement tangent."""
     nn = normals[:, :, None]*normals[:, None, :]
@@ -919,12 +960,19 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         at_risk = np.zeros(len(patches))
         if clip_normal:
             first_corner = np.full(len(area), -1)
+    travel = None
     cumulative = np.zeros(len(patches))
     if contact_state is not None:
         from ._remap import restore
         if checkpoint is not None or rail is not None or slip_rule != "endpoint" or slip_substeps != 1:
             raise ValueError("use endpoint fixed pairs for contact_state")
         if contact_state.get("ordered") is True:
+            if "previous_jump_m" in contact_state or "residence_fraction" in contact_state:
+                old = _array(contact_state.get("previous_jump_m"), (len(area), 3), "previous_jump_m")
+                residence = _array(contact_state.get("residence_fraction"), (len(area),), "residence_fraction")
+                if len(steps) != 1 or np.any((residence < 0) | (residence > 1)):
+                    raise ValueError("travel needs one step and residence fractions in [0,1]")
+                travel = old, residence
             # Exact quadrature binding also admits seats with no current area.
             if (contact_state["frame"] != structure["frame"]
                     or contact_state["sample_m"] != positions.tolist()
@@ -1068,7 +1116,10 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
 
             def evaluate(v):
                 relative = (B @ v).reshape(-1, 3)-motion
-                if step_id and slip_substeps > 1:
+                if travel is not None:
+                    law, distance, energy = _travel_law(
+                        *travel, relative, anchors, normals, params, area, False)
+                elif step_id and slip_substeps > 1:
                     law, distance, energy = _substeps(
                         last_relative, relative, anchors, normals, params, area, slip_substeps)
                 else:
@@ -1128,7 +1179,10 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             iterations.append(iteration)
             # Measure slip from the last committed state, never from an
             # intermediate coupling iterate. An open anchor reset does no work.
-            if step_id and slip_rule == "chord":
+            if travel is not None:
+                law, slip, work = _travel_law(
+                    *travel, (B @ u).reshape(-1, 3)-motion, anchors, normals, params, area, True)
+            elif step_id and slip_rule == "chord":
                 # Only fixed reactions change. No free row depends on the corrected traction.
                 slip = _chord_slip((pressure, shear), law, anchors, params)
                 work = area*params[2]*law[0]*slip

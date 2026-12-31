@@ -129,7 +129,7 @@ def _residence(points, delta, footprint):
     return residence
 
 
-def _carry(case, names, travel, previous, charts, project_shear, entry):
+def _carry(case, names, travel, previous, charts, project_shear, entry, trace_normal):
     from . import contact_chart, surface_contact
 
     mesh = case["structure"]
@@ -142,7 +142,9 @@ def _carry(case, names, travel, previous, charts, project_shear, entry):
         row = old["history"][0]
         last = previous["summary"][0]["travel_m"]
         # Relax newly covered locations at the previous elastic configuration.
-        anchors[:, :2] = (jump @ np.asarray(row["structure"]["displacement_m"]))[:, :2]
+        old_jump = jump @ np.asarray(row["structure"]["displacement_m"])
+        anchors[:, :2] = old_jump[:, :2]
+        residence = np.ones(len(points))
     else:
         last = {}
     for j, (a, b) in enumerate(zip(names, names[1:])):
@@ -181,11 +183,27 @@ def _carry(case, names, travel, previous, charts, project_shear, entry):
             anchors[ids[keep], :2] -= upper-lower
         else:
             anchors[ids[keep], :2] = values[keep]-(upper-lower)
+        if previous and trace_normal:
+            residence[ids] = fraction
+            old_jump[ids, :2] -= upper-lower
+            anchors[ids[~keep], :2] = old_jump[ids[~keep], :2]
+            # Carry the donor spring extension and effective gap exactly,
+            # even when the destination interpolates another lower facet.
+            donor = source[keep]
+            patch = case["patches"][j]
+            traction = np.asarray(row["shear_Pa"]).reshape(-1, 3)[mask][donor]
+            old_jump[ids[keep]] = anchors[ids[keep]]-traction/patch["kt_Pa_m"]
+            gap = np.asarray(row["effective_gap_m"])[mask][donor]
+            old_jump[ids[keep]] += normals[ids[keep]]*(
+                gap-patch.get("gap_m", 0.)+patch.get("preload_Pa", 0.)/patch["kn_Pa_m"])[:, None]
         work.append(energy)
         report.append(dict(carried_m2=float(weights[ids[keep]].sum()), prior_J=energy, **audit))
     case["contact_state"] = dict(ordered=True, frame=mesh["frame"], sample_m=points.tolist(),
                                  patch_index=labels.tolist(), normal=normals.tolist(),
                                  anchor_m=anchors.tolist(), cumulative_J=work)
+    if previous and trace_normal and len(points):
+        case["contact_state"].update(previous_jump_m=old_jump.tolist(),
+                                     residence_fraction=residence.tolist())
     return report, jump
 
 
@@ -245,7 +263,7 @@ def _local_work(step, jump, previous):
 
 
 def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_friction=False,
-          initial_charts=None, project_shear=False, trace_entry=False, **job):
+          initial_charts=None, project_shear=False, trace_entry=False, trace_normal=False, **job):
     """Return each resolved case and history, with optional absolute layer travel."""
     if type(carry_friction) is not bool or (carry_friction and travel_m is None):
         raise ValueError("carry_friction requires travel_m and a boolean")
@@ -253,6 +271,8 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
         raise ValueError("project_shear requires carry_friction and a boolean")
     if type(trace_entry) is not bool or (trace_entry and (not carry_friction or project_shear)):
         raise ValueError("trace_entry needs carry_friction without project_shear")
+    if type(trace_normal) is not bool or (trace_normal and not trace_entry):
+        raise ValueError("trace_normal requires trace_entry")
     if initial_charts is not None and (not carry_friction or len(initial_charts) != len(job["interfaces"])):
         raise ValueError("provide one initial chart or null per seat with carry_friction")
     if type(allow_detach) is not bool or (allow_detach and travel_m is None):
@@ -312,7 +332,7 @@ def solve(*, travel_m=None, travel_substeps=None, allow_detach=False, carry_fric
         if carry_friction:
             carry, jump = _carry(case, names, travel, results[-1] if i else None,
                                initial_charts or [None]*len(case["patches"]), project_shear,
-                               footprints if trace_entry else None)
+                               footprints if trace_entry else None, trace_normal)
         step = _solve(case)
         if carry_friction:
             _local_work(step, jump, results[-1] if i else None)
