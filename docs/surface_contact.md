@@ -4803,3 +4803,34 @@ correspondence. Resolve small cut cells before repeated use.
 新接触从局部位移归零、开离开始。力矩相对台架原点，法向转动和力臂变化
 可改变合力矩。返回 reference 与 state 可接下一次重映射。需自行配准，
 不含卸载路径、重平衡或实体续算，重复切分前检查细小碎片。
+
+### Pulse damping tables / 脉冲温变阻尼
+
+```python
+from os_physics import examples, import_contact
+job = examples.load("analysis/mount_supports")
+p = job["vibration"]["transient"]
+p.update(mass_per_s=dict(K=[250,350], values=[300,700]),
+         dashpots=[dict(a=["hot","mount"], b=["cold","mount"], axis=[0,1,0],
+                        damping_N_s_m=dict(K=[250,350], values=[10,110]),
+                        heat_fractions=[.2,.5])])
+p["heat"]["damping_fraction"] = .8
+rows = import_contact.solve(**job)["vibration"]["transient"]
+print(rows[-1]["mass_per_s"], rows[-1]["damping_N_s_m"])
+```
+
+Use positive linear tables spanning the preload and trial temperatures.
+Mass drag uses the nodal mean, pair damping the mean of two area means.
+Without pulse heat the coefficients stay at preload values. With heat,
+each thermal iteration updates endpoint coefficients for the mechanical
+solve and heat return. The positive work estimate uses these coefficients
+times squared interval mean speeds integrated over the step. For varying
+damping this differs from work by trapezoidal endpoint forces. Refine
+the pulse clock to assess this approximation. Samples report the rates
+actually used when tables are present.
+
+正值分段线性表须覆盖预紧和迭代温度。质量阻尼取节点均温，双面
+阻尼取两个面积均温的平均值。未开启脉冲热反馈时固定在预紧值。
+开启后每轮热迭代重算段末系数并用于力学和回热。耗散采用段末
+系数乘段均速平方并按步长积分，变系数时与两端力梯形功有差异，
+需加密时间步评估。使用表时各样本给出实际采用的系数。
