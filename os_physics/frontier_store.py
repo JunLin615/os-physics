@@ -1,6 +1,7 @@
 """Transactional, single-writer storage for indexed design studies."""
 from contextlib import closing
 from hashlib import sha256
+from itertools import zip_longest
 import json
 from pathlib import Path
 import sqlite3
@@ -193,13 +194,13 @@ def recover(path, index, *, revision):
                 analysis=grid.analysis,fields=fields)
 
 
-def screen(path, *, metrics=None):
+def screen(path, *, metrics=None, provisional=False):
     """Rank from disk, with optional new limits/goals on archived readings."""
     from .study import _pareto
 
     with _open(path) as db:
         data,key,count = _header(db)
-        if "shard" in data or count != data["total"]:
+        if "shard" in data or (count != data["total"] and not provisional):
             raise ValueError("incomplete study")
         job = data["job"]
         if metrics is None:
@@ -215,12 +216,15 @@ def screen(path, *, metrics=None):
         for design in grid.designs:
             worst, witnesses = {}, {}
             counts = dict(combinations=0,violated=0,mesh_disagreement=0,incomplete=0)
+            remaining = grid.width*len(grid.scenarios)
             for scenario in grid.scenarios:
                 # Synchronized cursors compare the same parameters on every mesh.
-                streams = [_rows(db,key,i,i+width)
+                streams = [_rows(db,key,i,min(count,i+width))
                            for i in range(offset,offset+grid.width,width)]
                 offset += grid.width
-                for group in zip(*streams,strict=True):
+                for peers in zip_longest(*streams):
+                    group = [item for item in peers if item is not None]
+                    remaining -= len(group)
                     bad, unknown = [], []
                     counts["combinations"] += 1
                     for item in group:
@@ -246,7 +250,10 @@ def screen(path, *, metrics=None):
                             bad.append(dict(index=index,violations=violations))
                         if missing:
                             unknown.append(dict(index=index,missing=missing,error=result.get("error")))
-                    if bad:
+                    if bad and len(group) < len(peers):
+                        counts["pending_violations"] = counts.get("pending_violations",0)+1
+                        witnesses.setdefault("pending_violations",bad)
+                    elif bad:
                         kind = "violated" if len(bad)==len(group) else "mesh_disagreement"
                         counts[kind] += 1
                         if kind not in witnesses:
@@ -254,15 +261,36 @@ def screen(path, *, metrics=None):
                     if unknown:
                         counts["incomplete"] += 1
                         witnesses.setdefault("incomplete",unknown)
-            incomplete = counts["incomplete"] > 0
+            incomplete = counts["incomplete"] > 0 or remaining > 0
             split = counts["mesh_disagreement"] > 0
             status = "violated" if counts["violated"] else "unresolved" if incomplete or split else "feasible"
             row = reports[design] = dict(counts=counts,witnesses=witnesses,observed_worst=worst,
                                          status=status,incomplete=incomplete,mesh_disagreement=split)
+            if provisional:
+                row["pending_samples"] = remaining
             if not incomplete:
                 row["worst"] = worst
         result = _pareto(reports,metrics,grid.directions)
-        return dict(result,source=data["source"],revision=data["revision"],total=count)
+        if provisional:
+            # Additional observations can only worsen each observed worst objective.
+            contenders = []
+            for name,row in reports.items():
+                if row["status"] != "unresolved":
+                    continue
+                blocked = row["already_dominated_by"] = []
+                observed = row["observed_worst"]
+                if grid.directions.keys() <= observed.keys():
+                    for other in result["frontier"]:
+                        ref = reports[other]["worst"]
+                        gaps = [sign*(ref[k]["value"]-observed[k]["value"])
+                                for k,sign in grid.directions.items()]
+                        if max(gaps) <= 0 and min(gaps) < 0:
+                            blocked.append(other)
+                if not blocked:
+                    contenders.append(name)
+            result.update(completed=count,possible_challengers=contenders,
+                          provisional_frontier=result.pop("frontier"))
+        return dict(result,source=data["source"],revision=data["revision"],total=data["total"])
 
 
 def resume(path, *, revision, budget=None):
@@ -346,6 +374,7 @@ def main():
             command.add_argument("--start",type=int,default=0)
             command.add_argument("--limit",type=int,default=100)
         if action == "screen":
+            command.add_argument("--provisional",action="store_true")
             command.add_argument("--metrics",help="replacement metrics JSON or - for stdin")
         if action == "recover":
             command.add_argument("index",type=int)

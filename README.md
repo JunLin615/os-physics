@@ -1513,3 +1513,19 @@ link to a new path on a local filesystem. Recover and rank on combined.db.
 分片内计数，记录保留全局序号。输入顺序和环境须一致。全部写完后再归并，
 检查覆盖和记录校验和，无需重算。本地文件系统须支持硬链接，目标须为新路径。
 合并后再恢复全场、筛选或配对。
+
+### Review an unfinished budget / 预算耗尽前复核
+
+Use `python -m os_physics.frontier_store screen bracket.sqlite --provisional`
+before resuming an ordinary journal. Only finished feasible designs enter
+provisional_frontier. possible_challengers retains unresolved designs
+unless a finished frontier member strictly dominates their observed worst
+vector. Future samples cannot improve that vector with prior readings fixed.
+This is a conservative list, including unseen designs and missing results.
+pending_samples counts unrun cases. pending_violations counts groups with
+observed breaches still awaiting mesh peers. No solver runs or automatic cuts.
+
+普通库可在续算前用 screen(provisional=True)。仅已完成可行方案进入暂定前沿。
+在已有结果保持不变时，追加样本只能维持或恶化各最坏目标。若暂定前沿已有
+方案严格支配该向量，则列出支配者。其余未决方案含未算、缺测均保守列为
+可能挑战者。待算样本与已见超限仍待其他网格的组数分列，不自动删减任务。

@@ -189,3 +189,27 @@ class Storage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"checksum"):
             store.merge(self.path,[a])
         self.assertFalse(self.path.exists())
+
+    def test_provisional(self):
+        self.spec.update(meshes=dict(a={},b={}),designs=dict(cool={},hot={"fixed_K/2":310},unknown={}))
+        store.advance(self.path,budget=13,**self.spec)
+        with self.assertRaisesRegex(ValueError,"incomplete"):
+            store.screen(self.path)
+        metrics = dict(T=dict(self.job["metrics"]["T"],max=307))
+        r = store.screen(self.path,metrics=metrics,provisional=True)
+        self.assertNotIn("frontier",r)
+        self.assertEqual(r["provisional_frontier"],["cool"])
+        self.assertEqual(r["possible_challengers"],["unknown"])
+        row = r["designs"]["hot"]
+        self.assertEqual(row["already_dominated_by"],["cool"])
+        self.assertEqual(row["pending_samples"],11)
+        self.assertEqual(row["counts"]["pending_violations"],1)
+        self.assertEqual(row["status"],"unresolved")
+        self.assertFalse(row["mesh_disagreement"])
+        store.resume(self.path,revision="v1",budget=6)
+        r = store.screen(self.path,metrics=metrics,provisional=True)
+        self.assertEqual(r["designs"]["hot"]["status"],"violated")
+        store.resume(self.path,revision="v1")
+        r = store.screen(self.path,metrics=metrics,provisional=True)
+        self.assertEqual(r["provisional_frontier"],store.screen(self.path,metrics=metrics)["frontier"])
+        self.assertEqual(r["possible_challengers"],[])
