@@ -656,6 +656,22 @@ def _proposal(db,key,grid,strategy):
                     return True
         return False
 
+    def disagreements(point):
+        # Compare the same bound at fixed design, scenario and property labels.
+        statuses = {}
+        for peer,values in levels[point].items():
+            for name,spec in grid.metrics.items():
+                value = values.get(name)
+                if value is None:
+                    continue
+                for bound in ("min","max"):
+                    if bound in spec:
+                        bad = value < spec[bound] if bound == "min" else value > spec[bound]
+                        tag = (peer[:2]+peer[3:],name,bound)
+                        statuses.setdefault(tag,set()).add(bad)
+        return {tag for tag,states in statuses.items() if len(states)==2}
+
+    splits = {p:disagreements(p) for p in levels} if strategy == "mesh" else {}
     best = None
     for axis,n in enumerate(sizes):
         lines = {}
@@ -677,13 +693,19 @@ def _proposal(db,key,grid,strategy):
                 if gap < 2:
                     continue
                 k = left[:axis]+(left[axis]+gap//2,)+left[axis+1:]
-                candidate = (2 if crosses(left,right) else 0,Fraction(gap,n-1),
+                if splits and splits[left] != splits[right]:
+                    rank = 4
+                elif splits and splits[left]:
+                    rank = 3
+                else:
+                    rank = 2 if crosses(left,right) else 0
+                candidate = (rank,Fraction(gap,n-1),
                              tuple(-v for v in k),k)
                 if best is None or candidate > best:
                     best = candidate
     if best is None:
         raise ValueError("missing indices in adaptive journal")
-    if strategy == "star" and best[0] != 2:
+    if strategy != "corners" and best[0] < 2:
         # Cover interactions away from the central lines. Always include
         # a reachable unsampled grid point even when the pool is exhausted.
         import random
@@ -695,7 +717,7 @@ def _proposal(db,key,grid,strategy):
                           for p in levels)
             return nearest,tuple(-v for v in candidate)
         return max(pool-levels.keys(),key=separation),"spread"
-    return best[-1],("widest","endpoint","limit_crossing")[best[0]]
+    return best[-1],("widest","endpoint","limit_crossing","mesh_split","mesh_boundary")[best[0]]
 
 
 def refine(path, *, revision, budget, strategy="corners"):
@@ -703,8 +725,8 @@ def refine(path, *, revision, budget, strategy="corners"):
     from itertools import product
     if type(budget) is not int or budget < 1:
         raise ValueError("give a positive sample budget")
-    if strategy not in ("corners", "star"):
-        raise ValueError("choose corners or star strategy")
+    if strategy not in ("corners", "star", "mesh"):
+        raise ValueError("choose corners, star or mesh strategy")
     proposals = []
     with _open(path,True) as db:
         data,key,count = _header(db)
@@ -813,7 +835,7 @@ def main():
         if action in ("start","resume","refine"):
             command.add_argument("--budget",type=int,required=action=="refine")
         if action == "refine":
-            command.add_argument("--strategy", choices=("corners", "star"), default="corners")
+            command.add_argument("--strategy", choices=("corners", "star", "mesh"), default="corners")
         if action == "reuse":
             command.add_argument("--retry",action="store_true")
         if action in ("merge","reuse"):
