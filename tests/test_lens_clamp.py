@@ -257,3 +257,68 @@ class Lens(unittest.TestCase):
         job["order"] = 2
         with self.assertRaisesRegex(ValueError, "heated P1"):
             solve(job)
+
+    def test_quadratic_temperature_and_shear(self):
+        from os_physics._lens_trace import evaluate
+        job = examples.load("lens_gradient")
+        spec = job.pop("refraction")
+        spec.update(quadratic=True, origins_m=[[.002,.001,-.001]], directions=[[0,0,1]])
+        job.pop("thermal")
+        job.pop("stress_optic")
+        job.update(curvature_per_m=[0,0], pad_stops=[], gravity_m_s2=[0,0,0])
+        for order in (1,2):
+            result = solve(dict(job, order=order))
+            case, motion = result["case"], result["fields"]
+            x = np.asarray(case["nodes_m"])
+            L = job["thickness_m"]
+            case["delta_K"] = (30*(x[:,2]/L)**2).tolist()
+
+            def shear(points):
+                u = np.zeros_like(points)
+                u[:,0] = .02*points[:,1]*points[:,2]
+                return u.tolist()
+
+            motion["displacement_m"] = shear(x)
+            if order == 2:
+                motion["mid_displacement_m"] = shear(x[motion["mid_edges"]].mean(axis=1))
+            beam = evaluate(case,motion,result["surfaces"],**spec)["displaced"][0]
+            self.assertAlmostEqual(beam["path"]["optical_path_m"], L*1.5001, places=12)
+            # 2 sigma_xy = 2 mu .02 z. Integrate the linear splitting exactly.
+            phase = np.pi*3.5e-12*72e9/1.17*.02*L**2/2/532e-9
+            matrix = beam["transmission"]
+            self.assertAlmostEqual(matrix["imag"][1][0]/matrix["real"][0][0],
+                                   np.tan(phase), places=10)
+
+    def test_quadratic_normals(self):
+        from os_physics._lens_trace import evaluate
+        job = examples.load("lens_gradient")
+        spec = job.pop("refraction")
+        spec.update(quadratic=True, origins_m=[[.002,.001,-.001]], directions=[[0,0,1]])
+        job.pop("thermal")
+        job.pop("stress_optic")
+        job.update(curvature_per_m=[0,0], pad_stops=[], gravity_m_s2=[0,0,0])
+        result = solve(job)
+        motion = result["fields"]
+        x = np.asarray(result["case"]["nodes_m"])
+        u = np.zeros_like(x)
+        u[:,2] = .01*x[:,0]**2
+        motion["displacement_m"] = u.tolist()
+        beam = evaluate(result["case"],motion,result["surfaces"],**spec)["displaced"][0]
+        self.assertEqual(beam["status"], "transmitted")
+        for i, hit in enumerate(beam["hits"]):
+            a,b,z = hit["point_m"]
+            self.assertAlmostEqual(z, .005*i+.01*a*a, places=13)
+            nx,ny,nz = hit["normal"]
+            self.assertAlmostEqual(nx/nz, -.02*a, places=12)
+
+    def test_quadratic_thermal_seat(self):
+        job = examples.load("lens_seat")
+        job["refraction"]["quadratic"] = True
+        result = solve(job)
+        self.assertEqual(set(result["contact"]["history"][1]["state"]), {"open"})
+        paths = []
+        for row in result["optical_history"]:
+            rays = row["refraction"]["displaced"]
+            self.assertEqual([r["status"] for r in rays], ["transmitted","blocked_back","miss"])
+            paths.append(rays[0]["path"]["optical_path_m"])
+        self.assertEqual(len(set(paths)), 3)

@@ -125,3 +125,40 @@ P1 only, small motions, fixed pairs, no simultaneous front stops.
 2.766、0、2.770 N，开离时仍经间隙导热约 0.08108 W。首条光线三步光程
 6.523204、6.523218、6.523210 mm。逐步重求面形、折射与偏振，顶层取末步。
 仅 P1、小位移、固定配对，不联用前限位。case 单独复算接触。
+
+### Quadratic optical fields / 二阶光学场
+
+```python
+from os_physics import examples, solve
+job = examples.load("lens_seat")
+job["refraction"]["quadratic"] = True
+for sample in solve(job)["optical_history"]:
+    ray = sample["refraction"]["displaced"][0]
+    print(sample["time_s"], ray["path"]["optical_path_m"], ray["transmission"]["unpolarized_fraction"])
+```
+
+With gradient and path_optic, quadratic enables optical reconstruction.
+At each shared edge midpoint, fit a quadratic in xyz to nearby vertex
+temperatures and P1 displacements (24 nearest including ties, doubling
+until full rank). For bonded order 2 solids use solved midpoint motion.
+Inspect path.temperature and path.displacement for provenance. The
+reference mesh remains faceted. Intersect the displaced six-node faces
+and use the ten-node cell mapping to transform index gradients. Recompute
+the transverse stress splitting from displacement derivatives at each
+integration stage for constant isotropic elasticity. Hydrostatic terms
+cancel. Contact, heat balance, surface fits and straight probes are unchanged.
+
+Use smooth fields, small strains and non-grazing incidence. Recovery can
+overshoot at hot spots or contact edges. A single Newton seed per candidate
+face can miss multiple or grazing roots. Check refinement and compare
+against P1. See test_lens_clamp for exact axial quadratic index, linear
+shear stress and parabolic normal checks.
+
+启用 gradient、path_optic 后可选 quadratic。共享边中点用最近 24 个
+顶点（含并列点，不满秩时加倍）二次拟合温度与一次元位移，粘结座二阶固体
+直接采用求解的中点位移。path 中记录来源。保持参考网格分片平面，变形后
+六节点曲面求交，十节点体映射更新折射率梯度和法向，沿途用位移导数重算
+各向同性材料横向应力差并积分偏振。接触和传热仍用一次元，原面形拟合及
+直线探针不变。限光滑场、小应变、非掠入射，热点与接触边缘可能过冲，
+单初值牛顿法可能漏多根及相切点，需细化对比。上述合成三步光程约为
+6.523204、6.523217、6.523209 毫米。
