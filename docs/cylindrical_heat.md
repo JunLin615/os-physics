@@ -98,3 +98,39 @@ leaves half the sector active (1 m²). Compression is sin(0.5) N and
 conductance 4 sin(0.5) W/K for both sampling rules.
 抬离后转动 2 µrad，两种采样均得 1 m² 受压，压力积分约 0.479426 N，
 热导约 1.917702 W/K。
+
+## Thermal expansion feedback / 热变形压力反馈
+
+~~~python
+out = quadratic_heat.feedback(thermal, structure, patch, steps, vertex_indices,
+    frame="bench", slope_W_m2K_Pa=0.1, tolerance_K=1e-7, relaxation=1.)
+~~~
+
+Use a transient quadratic_heat.solve input with one nonmatching contact.
+Omit h_W_m2K and loads. Give a P1 surface_contact structure without
+delta_K, a single frictionless patch and one absolute mechanical step per
+interval. Map each structural vertex to the matching thermal vertex by
+index, preserving the exact coordinates and side A connectivity. Use
+the same stress-free reference_K. Expansion uses vertex temperatures
+only. Mid-edge values participate in conduction and storage.
+
+Each trial solves mechanics anew, transfers signed pressure and solves
+heat from the previous accepted field. Stop on maximum absolute vertex
+temperature mismatch. Reduce relaxation for oscillation. Inspect
+history entries for mechanical_delta_K, mechanical fields, mismatch_K,
+coupling_iterations and both temperature arrays. Pressure source step
+is local to each single-step solve. Fixed geometry, affine cells and
+fixed pairings. Check for multiple equilibria separately.
+
+瞬态温场仅设一个非匹配接触，省去给定热导和分步热载。结构为单个无摩擦
+一次接触区，按结构顶点顺序给热网格下标，坐标和 A 面连接须一致。
+每段给绝对力学输入，按顶点温度相对共同参考温度求热胀，压力回传后从
+上一接受温场重算本段，以映射顶点最大温差判停。边中点参与传热与储热。
+压力来源步号为段内单次求解编号。仍为固定配对和仿射体，未保证解唯一。
+
+test_expanding_support uses 3 W/m³ and 5 J/(m³ K) on a synthetic sector.
+With expansion disabled it heats by 1.2 K in 2 s with zero transfer.
+At 1 µm/(m K), heat flow rises from 0.102125 to 0.337362 W. The test
+also compares integrated pressure with the mechanical reaction.
+合成扇区关闭热胀后两秒升温 1.2 K，接触热流为零。开启热胀后两步传热
+0.102125、0.337362 W，另核对机械反力与传热侧压力积分。

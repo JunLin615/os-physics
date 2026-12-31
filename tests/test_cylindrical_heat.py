@@ -137,3 +137,32 @@ class Cylinder(unittest.TestCase):
         spec["cylinder"]["radius_m"] = 2.01
         with self.assertRaisesRegex(ValueError, "tolerance"):
             heat.solve(**model)
+
+    def test_expanding_support(self):
+        model = dict(sector(),times_s=[0.,1.,2.],initial_K=300.,
+                     capacity_J_m3K=[5.],generation_W_m3=[3.]*2+[0.]*6)
+        spec = model["contacts"][0]
+        spec.pop("h_W_m2K")
+        structure = dict(frame="bench",nodes_m=model["nodes_m"][:5].tolist(),
+                         tetrahedra=model["tetrahedra"][:2],
+                         materials=[dict(E_Pa=1e9,nu=0.,alpha_per_K=1e-6)],
+                         material_ids=[0,0],fixed=[i for i in range(15) if i%3 or i==12])
+        patch = dict(faces=spec["faces"],kn_Pa_m=1e6,kt_Pa_m=1e6,mu=0.)
+        args = dict(thermal=model,structure=structure,patch=patch,steps=[{},{}],
+                    vertex_indices=list(range(5)),frame="bench",slope_W_m2K_Pa=.1)
+        with self.assertRaisesRegex(RuntimeError,"unresolved"):
+            heat.feedback(**args,max_iterations=1)
+        a,b = heat.feedback(**args)["history"]
+        for row in (a,b):
+            self.assertLessEqual(row["mismatch_K"],1e-7)
+            self.assertAlmostEqual(row["imbalance_W"],0.)
+            self.assertGreater(row["contact_W"][0],0.)
+        self.assertGreater(b["contact_W"][0],a["contact_W"][0])
+        for row in (a,b):
+            audit = row["contact_coverage"]["0"]
+            self.assertAlmostEqual(audit["pressure_integral_N"],
+                                   row["mechanical"]["resultants"][0]["clipped_normal_N"][0]*-1)
+        structure["materials"][0]["alpha_per_K"] = 0.
+        cold = heat.feedback(**args)["history"][-1]
+        self.assertEqual(cold["contact_W"],[0.])
+        np.testing.assert_allclose(cold["temperature_K"][:5],301.2)
