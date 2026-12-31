@@ -726,3 +726,42 @@ conditional success probabilities across gate hypotheses.
 75%，灵敏度均值更新到 17/21，下一次检出概率 50.595%。同一门控的各通道
 共用参数，每候选重跑完整任务，按控制转移和历史仪表与报告联合似然加权。
 留出只用于评分。标准差只反映候选间概率差异，未覆盖离散先验之外的模型。
+
+### Predict two designs from the same history / 同一观测比较两种设计
+
+```python
+from copy import deepcopy
+from os_physics import ensemble, examples
+job = examples.load("analysis/signal_controls")
+other = deepcopy(job["model"])
+other["spot"]["power_W"] = [.002,.004,.002]
+job["comparison"] = dict(model=other)
+key = "samples/1"
+r = ensemble.paired_gate_deadline(job, key, 2,
+    history_paths={key:["samples/0",key]}, future_paths=["samples/2",key],
+    holdouts={"alternative":["lost","detected"]}, source="synthetic",
+    train=[[False,True,False]],
+    candidates=[dict(probability=.5, enable_probability=p, persistence=.5)
+                for p in (.25,.75)])
+print(r["future_truth"], r["alternative_truth"])
+print(r["baseline"]["by_deadline"], r["alternative"]["by_deadline"])
+```
+
+Map each changing historical channel to one model result path per round.
+Unlisted channels use their usual detection. List future result paths for
+the forecast channel in observation order, common to both models. Keep
+the same signal value schema, calibration and cadence. The alternative
+shares the baseline meter, gate and label posterior, even when its own
+physical history differs. This compares marginal probabilities, without
+estimating the probability of a paired win. Holdouts only score forecasts.
+The calculation repeats baseline solves for each gate and forecast.
+Use modest ensembles. Model paths can be repeated for a repeated sequence.
+
+用逐轮结果路径替代逐抽样手填真值。未列通道保持原判定，未来路径两设计共用，
+采样间隔、标定和值格式保持一致。只用基准观测更新仪表、门控与报告后验。
+合成例依次选取同一轨迹的采样位置，替代方案光功率加倍。留出仅评分，
+输出为两种边际概率之差，不能解释成配对胜率。每候选每预测重复基准求解，
+适合小规模对照。
+
+The synthetic two-report probabilities are 32.783% and 38.645%.
+合成连续两次检出概率分别为 32.783% 和 38.645%，包含误报。
