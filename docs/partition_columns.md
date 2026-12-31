@@ -164,3 +164,39 @@ report_supports，各支承约束自由度须互斥。力按材料轴给总牛�
 参考面上均布。layer_W 按面面积分给相邻单元作体热源，需核厚度。
 异步变化仅用于随动接触，按通道整体替换，空字典关断。上例在一秒内
 先后输入 1 和 1.5 J。测面仍需另满足光学几何要求。
+
+## Opposing and folded retreat surfaces / 两侧与折面退移
+
+A skin need not be single-valued along one direction. Partition its
+reference faces by stable identities. On the incoming interval give
+a direction **per identity** rather than a single vector per body.
+
+```python
+f["identities"] = {"bar":["lower","upper"]}  # in this mesh's face order
+f["history_axes"] = {"bar":{"lower":[0,0,-1],"upper":[0,0,1]}}
+f["expected"] = partition_contact.registration(
+    mesh, fixed=advance["fixed"], skins=f["skins"],
+    identities=f["identities"], history_axes=f["history_axes"])
+```
+
+Register the previous interval's identities too, using carry on both
+intervals. After a cut, give one identity for every new triangle, even
+on newly exposed materials. Each chart must be outward and single-valued
+in both meshes. Every identity must be present on both sides. A projected
+overlap within one chart is ambiguous and rejected. Different charts may
+coincide in projection. The contact search uses actual positions. Spring,
+wear and slip heat histories use same-chart overlap and matching material.
+The transfer chart reports projected and physical reference areas and
+the identities before and after. A seam is a history boundary. Check
+unmatched areas, removed energy and sensitivity to seams and direction.
+This requires known continuity along each chart axis, the same wear-layer
+conditions as before and an explicit choice of face identities. Use
+indexed registration, independently of surface_loads.
+
+按旧、新网格相应面顺序指定逐片身份，在新段按身份给外向轴。各片组投影
+仍须单值，允许组间重叠。缺失组、反向或组内多值均报错。仅跨同组同材
+继承，缝边不互借。接触使用真实位置，历史按投影面积传递。核对未覆盖量、
+移除能量和方向敏感性。材料连续性与新面分组须独立确认，切削仍需满足
+原内层条件。此用法走显式注册。tests/test_partition_atlas.py 中两侧
+各受压 100 Pa，滑行 5 mm，扣除弹性段后总滑功 0.096 J，合计退移
+96 mL，重新搜索后两侧各保留超过 0.49 m²。

@@ -65,8 +65,15 @@ def registration(mesh, *, fixed, skins, loads_N=None, cell_power_W=None, identit
     if history_axes is not None:
         if not history_axes or history_axes.keys()-skins.keys():
             raise ValueError("name registered skins for history axes")
-        result["history_axes"] = {k:_array(v,(3,),"history axis").tolist()
-                                  for k,v in history_axes.items()}
+        result["history_axes"] = {}
+        for name,axis in history_axes.items():
+            if isinstance(axis,dict):
+                if not axis or set(axis)!=set((identities or {}).get(name,[])):
+                    raise ValueError("give one history axis per registered identity")
+                result["history_axes"][name] = {
+                    key:_array(v,(3,),"history axis").tolist() for key,v in axis.items()}
+            else:
+                result["history_axes"][name] = _array(axis,(3,),"history axis").tolist()
     return result
 
 

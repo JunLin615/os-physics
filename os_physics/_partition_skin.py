@@ -75,14 +75,40 @@ def _chart(skin, axis, origin):
     xyz[:,2] = 0.
     graph = follower_contact._skin(skin["rows"],xyz,skin["t"])
     graph["material"] = skin["material"]
-    candidates = _box_index(graph["lo"],graph["hi"])
+    # Strict 3D box intersections would reject every planar candidate.
+    candidates = _box_index(graph["lo"][:,:2],graph["hi"][:,:2])
     for i,t in enumerate(graph["tri"]):
-        for j in candidates(graph["lo"][i],graph["hi"][i]):
+        for j in candidates(graph["lo"][i,:2],graph["hi"][i,:2]):
             if j>=i:
                 continue
             area = sum(a for a,_ in _clip(t[:,:2],graph["tri"][j,:,:2]))
             if area>1e-8*min(graph["area"][i],graph["area"][j]):
                 raise ValueError("ambiguous history axis, overlapping projected faces")
+    return graph
+
+
+def _atlas(skin, axes, identities, origins):
+    """Flatten independent patches in disjoint planes, keeping face order."""
+    if set(identities)!=set(axes):
+        raise ValueError("missing or new identity across multi-axis retreat")
+    # _skins gives every triangle its own three reference nodes, so seams
+    # can be opened without moving a neighbouring patch.
+    xyz = np.empty_like(skin["x"])
+    for level,key in enumerate(sorted(axes)):
+        index = np.flatnonzero(np.asarray(identities)==key)
+        rows = skin["rows"][index]
+        points = skin["x"][rows].reshape(-1,3)
+        subset = follower_contact._skin(np.arange(len(points)).reshape(-1,3),
+                                        points,np.ones(len(points)))
+        subset["material"] = [skin["material"][i] for i in index]
+        origin = origins.setdefault(key,points[0])
+        graph = _chart(subset,axes[key],origin)
+        # Only x,y enter each overlap. The third coordinate is a chart
+        # index, separated well beyond the coplanarity tolerance.
+        xyz[rows] = graph["tri"]
+        xyz[rows,2] = level
+    graph = follower_contact._skin(skin["rows"],xyz,skin["t"])
+    graph["material"] = skin["material"]
     return graph
 
 
@@ -96,8 +122,15 @@ def carry(old, new, axes=None):
         origin = original[name]["x"][0]
         charts[name] = dict(before_m2=original[name]["area"].tolist(),
                             after_m2=revised[name]["area"].tolist(),axis=axis)
-        for table in (original,revised):
-            table[name] = _chart(table[name],axis,origin)
+        origins = {}
+        for data,table,side in ((old,original,"before"),(new,revised,"after")):
+            if isinstance(axis,dict):
+                labels = data.get("identities",{}).get(name,[])
+                table[name] = _atlas(table[name],axis,labels,origins)
+                charts[name][side+"_identities"] = labels
+                charts[name][side+"_projected_m2"] = table[name]["area"].tolist()
+            else:
+                table[name] = _chart(table[name],axis,origin)
     for body,indices in new.get("renewed_faces",{}).items():
         for i in indices:
             revised[body]["material"][i] = "renewed"
