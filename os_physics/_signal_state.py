@@ -85,11 +85,14 @@ def likelihood(specs, rows, rounds=None, *, gates=None):
     return logp
 
 
-def summarize(specs, rows, prior, paired=None, rounds=None, joint=None):
+def summarize(specs, rows, prior, paired=None, rounds=None, joint=None, *, history=None):
     from scipy.special import logsumexp
     masks = {key: np.asarray([row[key]["detected"] for row in rows]) for key in specs}
     gates = []
-    labels = likelihood(specs, rows, rounds, gates=gates)
+    if history is None:
+        labels = likelihood(specs, rows, rounds, gates=gates)
+    else:
+        labels, gates, predictions = history
     scores = np.log(prior)+labels
     logmass = logsumexp(scores)
     possible = np.isfinite(logmass)
@@ -113,7 +116,7 @@ def summarize(specs, rows, prior, paired=None, rounds=None, joint=None):
     if paired is not None:
         output["paired_samples"] = paired
 
-    def stats(key, data, hits, w):
+    def stats(key, data, hits, w, future=False):
         p = math.fsum(w[hits])
         mean = None
         if p:
@@ -122,21 +125,24 @@ def summarize(specs, rows, prior, paired=None, rounds=None, joint=None):
         fp = specs[key].get("false_positive", 0.)
         fn = specs[key].get("false_negative", 0.)
         enable = specs[key].get("gate", {}).get("enable_probability", 1.)
+        reported = enable*((1-fn)*p+fp*math.fsum(w[~hits]))
+        if future and history is not None:
+            reported = float(w @ predictions[key][np.arange(len(w)), hits.astype(int)])
         return dict(detected_probability=p, mean_given_detection=mean,
-                    reported_probability=enable*((1-fn)*p+fp*math.fsum(w[~hits])))
+                    reported_probability=reported)
 
     for key, spec in specs.items():
         hits = masks[key]
         report = dict(**spec, prior=stats(key, rows, hits, prior))
         output["channels"][key] = report
         if weights is not None:
-            current = stats(key, rows, hits, weights)
+            current = stats(key, rows, hits, weights, True)
             report["posterior"] = current
             if "holdout" in spec:
                 current["brier"] = (current["reported_probability"]-int(spec["holdout"]=="detected"))**2
             if paired is not None:
                 other = np.asarray([row[key]["detected"] for row in paired])
-                report["paired"] = dict(**stats(key, paired, other, weights),
+                report["paired"] = dict(**stats(key, paired, other, weights, True),
                                         recovered_probability=math.fsum(weights[other & ~hits]),
                                         dropped_probability=math.fsum(weights[hits & ~other]))
     return output

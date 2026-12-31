@@ -25,7 +25,8 @@ def _number(value):
 
 
 def solve(*, source, model, parameters, readings, samples, contact_events=None, comparison=None,
-          analysis=None, selection=None, signals=None, signal_rounds=None, label_controls=None):
+          analysis=None, selection=None, signals=None, signal_rounds=None, label_controls=None,
+          gate_persistence=None):
     """Evaluate complete, weighted joint samples. Preserve all cross moments."""
     from .project import run
     if analysis == "ensemble" or (analysis is not None and contact_events is not None):
@@ -93,14 +94,22 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
                   covariance=covariance.tolist())
     if label_controls is not None:
         output["label_calibration"] = fit["calibration"]
-    labels = None
+    labels = history = None
+    if gate_persistence is not None and signal_rounds is None:
+        raise ValueError("gate_persistence requires aligned signal_rounds")
     if signal_rounds is not None:
         from ._signal_state import likelihood
         if (not signals or not isinstance(selection, dict) or not isinstance(signal_rounds, list)
                 or not signal_rounds or not isinstance(selection.get("rounds"), list)
                 or len(signal_rounds) != len(selection["rounds"])):
             raise ValueError("align signal_rounds with selection.rounds and supply signals")
-        labels = likelihood(signals, signal_rows, signal_rounds)
+        if gate_persistence is None:
+            labels = likelihood(signals, signal_rows, signal_rounds)
+        else:
+            from ._signal_history import integrate
+            calibration = fit["calibration"] if label_controls is not None else {}
+            history = integrate(signals, signal_rows, signal_rounds, calibration, gate_persistence)
+            labels = history[0]
     if selection is not None:
         from ._sensor_selection import select
         output["selection"] = select(selection, readings, values[:, len(parameters):], probabilities, labels=labels)
@@ -159,7 +168,8 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
         from ._signal_state import summarize
         paired_rows = other["signals"]["samples"] if comparison is not None else None
         output["signals"] = summarize(signals, signal_rows, probabilities, paired_rows,
-                                      signal_rounds, posterior if labels is not None else None)
+                                      signal_rounds, posterior if labels is not None else None,
+                                      history=history)
     if events:
         output["contact_events"] = _event_stats.summarize(contact_events, events, probabilities)
     if motion:

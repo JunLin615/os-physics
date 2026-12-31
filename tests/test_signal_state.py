@@ -121,3 +121,51 @@ class SignalState(unittest.TestCase):
         spec["train"] = [1,-1]
         with self.assertRaisesRegex(ValueError, "counts"):
             ensemble.calibrate_labels(dict(a={}), controls)
+
+    def test_persistent_trigger_with_beta_rates(self):
+        job = examples.load("analysis/signal_controls")
+        job["gate_persistence"] = {"trigger": .6}
+        r = ensemble.solve(**job)["signals"]
+        # First round off then on, or both on. A lost/detected sequence
+        # on the same channel integrates E[p(1-p)] = a*b/(20*21).
+        def mass(a, b, detected):
+            off = .25*.3*detected
+            on = .75*.9*.2*a*b/(20*21)
+            return off+on, on
+
+        hit, hit_on = mass(4, 16, .8)
+        lost, lost_on = mass(2, 18, .1)
+        self.assertAlmostEqual(r["evidence_probability"], .2*hit+.8*lost)
+        w = r["probabilities"][0]
+        self.assertAlmostEqual(r["gate_enable_posterior"][0]["trigger"],
+                               w*hit_on/hit+(1-w)*lost_on/lost)
+        held = r["channels"]["exposures/0"]["posterior"]
+        p = held["detected_probability"]
+        self.assertAlmostEqual(held["reported_probability"], .9*(.8*p+.1*(1-p)))
+        job["label_controls"]["samples/1"]["false_negative"]["holdout"] = [0, 10]
+        self.assertEqual(ensemble.solve(**job)["signals"], r)
+
+    def test_gate_limits(self):
+        job = examples.load("analysis/signal_gate")
+        independent = ensemble.solve(**job)["signals"]
+        job["gate_persistence"] = {}
+        r = ensemble.solve(**job)["signals"]
+        self.assertAlmostEqual(r["evidence_probability"], independent["evidence_probability"])
+        job["gate_persistence"] = {"trigger": 1.}
+        r = ensemble.solve(**job)["signals"]
+        for row in r["gate_enable_posterior"]:
+            self.assertAlmostEqual(row["trigger"], 1.)
+        job["gate_persistence"] = {"unknown": .5}
+        with self.assertRaisesRegex(ValueError, "persistence"):
+            ensemble.solve(**job)
+
+    def test_repeat_error_forecast(self):
+        from os_physics._signal_history import integrate
+        import math
+        rows = [dict(x=dict(detected=True))]
+        fit = dict(x={k: dict(posterior=[1, 2]) for k in ("false_positive", "false_negative")})
+        score, gates, future = integrate(dict(x={}), rows, [dict(x="lost")]*2, fit, {})
+        self.assertAlmostEqual(score[0], math.log(1/6))
+        self.assertEqual(gates, [])
+        self.assertAlmostEqual(future["x"][0, 1], 2/5)
+        self.assertAlmostEqual(future["x"][0, 0], 1/3)

@@ -555,3 +555,34 @@ Uncertainty in the rate is integrated for the control holdout alone.
 合成训练各 18 次，均匀先验下误报均值 10%、漏报 20%。留出 10 次中
 漏报 8 次，超出 95% 预测区间，Brier 为 0.52。此失败保留，留出不参与
 拟合。仅对照留出按 beta 二项分布积分，后续各轮用固定后验均值。
+
+### Persistent triggers and shared calibration / 持续故障与共享标定
+
+```python
+from os_physics import ensemble, examples
+job = examples.load("analysis/signal_controls")
+job["gate_persistence"] = {"trigger": .6}
+r = ensemble.solve(**job)
+print(r["signals"]["gate_enable_posterior"])
+print(r["signals"]["channels"]["exposures/0"]["posterior"])
+```
+
+With aligned signal and meter rounds, set gate_persistence to a mapping
+(even empty) to integrate each calibrated error probability across rounds.
+Omit this input for the fixed-mean model. Start each named gate at its
+enable probability. Each round thereafter retain its state with probability
+given by the mapping (default zero), otherwise draw afresh. Disabled rounds
+cannot register detections and do not update error counts. Combine paths
+sharing the last gate and enabled error/correct counts per channel within
+each physical draw. State count may grow rapidly with channels and rounds.
+Gate probabilities use all training observations. Posterior and paired
+reports predict the next round on the same electronics. Holdout labels
+stay outside the fit. The physical draw and each channel's truth remain
+fixed across observed rounds. Persistence is supplied independently.
+
+设置 gate_persistence（可为空字典）后，将各通道误报和漏报的标定后验
+跨轮积分。首轮按指定开启率抽样，此后按给定概率保留原开关状态，否则
+重抽。关门不累计误报漏报。按末态及各通道有效计数合并路径，通道和轮数
+增加可能导致状态数快速增长。物理样本及各通道真值跨观测轮不变，后验
+和配对预测沿用同一电子系统到下一轮。留出不参与拟合。合成保持率 60%
+时开启后验 36.19%、100%，下轮留出曝光报告率 68.48%，Brier 0.09932。
