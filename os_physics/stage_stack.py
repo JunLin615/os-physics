@@ -165,6 +165,40 @@ def _engagement(spec, travel, rides):
                 shift_m=float((left+right)/2) if overlap else None)
 
 
+def _beam(spec, centres, i, offset):
+    """Euler-Bernoulli link with isotropic bending and rigid end attachments."""
+    _spec(spec, {"root_m", "tip_m", "EA_N", "EI_Nm2", "GJ_Nm2"}, set(), "beam")
+    a, b = [_numbers(spec[key], (3,), key)+offset for key in ("root_m", "tip_m")]
+    length = np.linalg.norm(b-a)
+    ea, ei, gj = [_numbers(spec[key], (), key) for key in ("EA_N", "EI_Nm2", "GJ_Nm2")]
+    if min(length, ea, ei, gj) <= 0:
+        raise ValueError("beam needs positive length and rigidities")
+    axis = (b-a)/length
+    axial = np.outer(axis, axis)
+    bending = np.eye(3)-axial
+    # Subtract the motion due to the mean end rotation. The two remaining
+    # transverse components are orthogonal in energy to constant curvature.
+    D = _point(centres, i, b) - _point(centres, i-1, a)
+    R = np.zeros_like(D)
+    x, y, z = b-a
+    cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    for j, sign in ((i-1, -1), (i, 1)):
+        block = slice(6*j+3, 6*j+6)
+        D[:, block] += cross/2
+        R[:, block] = sign*np.eye(3)
+    force = (ea/length*axial + 12*ei/length**3*bending) @ D
+    moment = (gj*axial + ei*bending) @ R/length
+    matrix = D.T @ force + R.T @ moment
+
+    def read(u):
+        return dict(root_m=a.tolist(), tip_m=b.tolist(), relative_rotation_rad=(R @ u).tolist(),
+                    force_on_tip_N=(-force @ u).tolist(),
+                    moment_on_tip_Nm=((cross @ force/2-moment) @ u).tolist(),
+                    strain_energy_J=float(.5*u @ matrix @ u))
+
+    return matrix, read
+
+
 def _seat(K, F, stops):
     """Solve and check each encountered branch of the normal spring law."""
     active = frozenset(stops)
@@ -200,11 +234,12 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
     contacts = {}
     splits = {}
     stops = {}
+    beams = {}
     effective = []
     carried = np.zeros(3)
     for i, stage in enumerate(stages):
         _spec(stage, {"name", "centre_m", "mass_kg", "inertia_kg_m2", "pads"},
-              {"axis", "loads", "payloads"}, "stage")
+              {"axis", "loads", "payloads", "beam"}, "stage")
         name = _name(stage["name"])
         if name in names:
             raise ValueError("duplicate stage name")
@@ -252,6 +287,12 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
             _spec(load, {"point_m", "force_N"}, set(), "load")
             point = _numbers(load["point_m"], (3,), "point_m") + offsets[i+1]
             F += _point(centres, i, point).T @ _numbers(load["force_N"], (3,), "force_N")
+        if "beam" in stage:
+            if not i or "axis" in stage or stage["pads"] != {}:
+                raise ValueError("beam segment needs preceding stage, empty pads and no travel axis")
+            stiffness, beams[names[i]] = _beam(stage["beam"], centres, i, offsets[i])
+            K += stiffness
+            continue
         if not isinstance(stage["pads"], dict) or not stage["pads"]:
             raise ValueError("each stage needs named guide pads")
         for name, pad in stage["pads"].items():
@@ -352,6 +393,8 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
                   natural_Hz=(np.sqrt(frequencies)/(2*np.pi)).tolist(),
                   harmonic=[_harmonic(d, M, K, C, pads, readings, names, centres, offsets, splits)
                             for d in harmonic])
+    if beams:
+        result["static"]["beams"] = {name: read(u) for name, read in beams.items()}
     if stops:
         result["contact_iterations"] = iterations
     if acceleration.any():

@@ -215,3 +215,30 @@ pads carry 4.583, 2.219 and 3.198 N. The first mode is then 313.2 Hz.
 合成例 Y 台首垫低 1.5 µm，静止承载 0.125 N。两轴加速度为 −3、
 −4 m/s² 时开离 0.299 µm，其余三垫承载 4.583、2.219、3.198 N，
 此时首频 313.2 Hz。
+
+## Flexible stage segments / 台体柔性段
+
+~~~sh
+os-physics --run-example stage_beam --fields positions/0/static/beams,positions/0/natural_Hz
+~~~
+
+Split a carriage into consecutive rigid segments. For each extension
+set pads to {}, omit axis and use zero relative travel and acceleration.
+Its beam joins root_m on the preceding segment to tip_m on this one,
+both specified at home in world axes. Include mass and inertia on the
+segments. The massless Euler–Bernoulli span uses EA_N in tension,
+equal bending rigidity EI_Nm2 in both planes and GJ_Nm2 in torsion.
+Modes, floor history and harmonic response use the same stiffness.
+Only static results include end loads (on the child, about tip_m).
+No distributed beam inertia, transverse shear compliance or buckling.
+
+把台体拆成相邻刚段。延伸段 pads 为空对象，无 axis，相对行程及加速度
+为零。梁连接父段 root_m 与本段 tip_m，均用零行程世界坐标。
+质量与惯量集中在各段。无质量梁按 EA_N 拉压、双向等 EI_Nm2 弯曲、
+GJ_Nm2 扭转。模态、基座时程和谐响应共用刚度，静态另给作用于子段
+端点的力及力矩。忽略分布惯量、剪切柔度与屈曲。
+
+For 5 N at 100 mm and EI = 50 N m² the synthetic tip drops 33.33 µm
+relative to a rigid continuation and rotates 0.5 mrad relative to Y.
+合成例 100 mm 悬伸段端载 5 N，扣除 Y 台刚体延伸后下垂 33.33 µm，
+相对转角 0.5 mrad。
