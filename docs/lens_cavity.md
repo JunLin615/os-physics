@@ -1026,3 +1026,62 @@ dilation check are in tests/test_hot_backing.py.
 先顶点后边点，暂不与截面或体能量审计合用。每次温度试算用背板表面
 [εxx, εyy, 2εxy] 更新折射率，共边取首片。物性须另给，不含偏心力偶、
 脱层和厚度应变恢复。只读跨仓对照为合成数据，补零敏感性仍见 #2619。
+
+### Principal axes and eccentric films / 偏振主轴与偏心膜
+
+Use the installed analysis/hot_backing case with the following edits.
+The material laws are synthetic and independent of the optical packet.
+
+```python
+from os_physics import examples, hot_etalon
+job = examples.load("analysis/hot_backing")
+back = job["spatial"]["backing"]
+back["structure"]["order"] = 2
+back["membrane"] = dict(thickness_m=1e-7,stress_Pa=[1e8,0,0],offset_m=-5e-8,
+    elastic=dict(source="synthetic",E_Pa=70e9,nu=.23))
+job["coupling"][0]["plane_stress_nu"] = .25
+law = dict(source="synthetic",axis_rad=.3,delta_n=.023,slope_xy=[[.01,0],[0,0]])
+job["spatial"].pop("cavity")
+job["spatial"]["lateral"] = dict(padding=3,tolerance=1e-11,max_rounds=250,
+                                slices=2,principal=[law,None,None])
+r = hot_etalon.solve(**job)
+print(r["final_unit_response"]["layers"][0]["slice_absorbed_W"])
+```
+
+slices divides each physical layer equally. Each slice has its own two
+ports, local complex slab and two half distances. Iterate reflected and
+transmitted fields across slices. Within a slice the local internal
+reflections still have zero lateral travel. Check slice count, sampling,
+padding and aperture. Cropping at more planes changes the boundary model.
+principal gives one entry per layer. Null keeps the scalar model. Rotate
+lab xy onto the first axis at axis_rad from +x and the second at +π/2
+relative to it. Use n and n+delta_n with common extinction. slope_xy gives
+lab lateral metres per nominal axial metre for each axis. Reverse travel
+reverses the Fourier shift. Both axes share reference diffraction. This
+near-normal approximation omits vector interface effects at high angles.
+
+plane_stress_nu treats alpha_z_per_K as isotropic free dilation and uses
+εzz = αΔT − ν(εxx+εyy−2αΔT)/(1−ν), with backing surface strains. It
+excludes intrinsic thickness changes. offset_m locates the film centroid
+along signed z from the P2 surface. The in-plane strain at distance z
+adds −z times the transverse displacement Hessian, including twice the
+mixed derivative in engineering shear. Integrate prescribed stress and
+elastic stiffness through thickness. This is an elementwise bending
+approximation. Slopes can jump at element edges. Check mesh dependence.
+Omitting offset retains membrane-only stiffness.
+
+Run benchmarks/principal_return.py as for layer_spread.py with Photonics
+30e19eec077ee747a78531970cb446e17367dc4f and the same Optics revision.
+Four half steps per pass shift x and y by separate signed pixels.
+The independent 14-return sum gives maximum field difference below
+3e-8 V/m for padding 2, 4 and 8. Transmission varies from 113.038 to
+115.438 µW (#2619). The wide-grid Jones check uses two scalar recursions.
+
+每物理层等分 slices 片，片间往返逐次传播，单片内部反射仍局域。
+主轴自 +x 旋转 axis_rad，第二轴再转直角，实折射率依次为 n 和
+n+delta_n。两轴消光相同，各给实验室 xy 每标称轴向米的横移，反向
+符号相反。共用参考衍射，限近法向。加片会改变截窗，需分别核对。
+plane_stress_nu 以各向同性自由热应变和表面面内应变恢复厚度，未计本征
+厚变。offset_m 为膜中心相对 P2 表面的有符号 z 距离，按单元横向位移
+二阶导数装配偏心力偶和厚度积分刚度，跨边斜率可跳，须验网格。
+上述光学和机械输入均为合成。14 次往返独立级数虽吻合，补零敏感性仍在。

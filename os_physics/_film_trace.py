@@ -23,6 +23,13 @@ def _operator(x,face,w,edges):
     return (3*np.array(nodes)[:,None]+[0,1]).ravel(),B
 
 
+def curvature(grad):
+    """Engineering bending strain per metre of signed offset, P2 transverse displacement."""
+    H = [4*np.outer(g,g) for g in grad]
+    H.extend(4*(np.outer(a,b)+np.outer(b,a)) for a,b in combinations(grad,2))
+    return -np.array([[a[0,0],a[1,1],2*a[0,1]] for a in H]).T
+
+
 def readings(x,mapping,result):
     edges = {tuple(e):i for i,e in enumerate(result.get("mid_edges",[]),len(x))}
     u = np.array(result["displacement_m"]+result.get("mid_displacement_m",[])).ravel()
@@ -31,7 +38,7 @@ def readings(x,mapping,result):
         yield B @ u[ids]
 
 
-def stiffness(x,cells,edges,size,*,triangles,thickness_m,E_Pa,nu,source):
+def stiffness(x,cells,edges,size,*,triangles,thickness_m,E_Pa,nu,source,offset_m=None):
     faces = np.asarray(triangles)
     exterior = Counter(tuple(sorted(f)) for c in cells for f in combinations(c,3))
     if (not isinstance(source,str) or not source.strip() or faces.ndim!=2 or
@@ -44,6 +51,8 @@ def stiffness(x,cells,edges,size,*,triangles,thickness_m,E_Pa,nu,source):
     if not np.isfinite([h,E,v]).all() or min(h)<=0 or min(E)<=0 or min(v)<=-1 or max(v)>=.5:
         raise ValueError("check thickness, Young modulus and Poisson ratio")
     edge_ids = {tuple(e):i for i,e in enumerate(edges or (),len(x))}
+    if offset_m is not None and (not edge_ids or not np.isfinite(float(offset_m))):
+        raise ValueError("eccentric film needs a P2 solid and finite signed offset")
     indices,blocks = [],[]
     for f,t,m,p in zip(faces,h,E,v):
         area = abs(np.linalg.det(x[f[1:],:2]-x[f[0],:2]))/2
@@ -51,6 +60,15 @@ def stiffness(x,cells,edges,size,*,triangles,thickness_m,E_Pa,nu,source):
         block = 0.
         for w in np.eye(3)*.5+1/6:
             ids,B = _operator(x,f,w,edge_ids)
+            if offset_m is not None:
+                spans = x[f[1:],:2]-x[f[0],:2]
+                grad = np.array([[-1,-1],[1,0],[0,1]]) @ np.linalg.inv(spans).T
+                C = curvature(grad)
+                ids = np.r_[ids,ids[::2]+2]
+                B = np.column_stack([B,offset_m*C])
+                # Exact thickness integral about the centroid.
+                C = np.pad(C,((0,0),(12,0)))
+                block += area*t**3/36*(C.T @ D @ C)
             block += area*t/3*(B.T @ D @ B)
         indices.append(ids)
         blocks.append(block)

@@ -76,7 +76,7 @@ def trace(optics, structure, triangles, thermal_nodes, translation_m, membrane=N
                          mapped=nx*ny,unmapped_yx=[],rear_z_m=z)
 
 
-def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(0.,0.,0.),elastic=None):
+def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(0.,0.,0.),elastic=None,offset_m=None):
     """Negative virtual work of a prescribed thin film on a planar P1/P2 trace."""
     thickness = np.broadcast_to(np.asarray(thickness_m,float),(len(faces),))
     stress,slope = (np.broadcast_to(np.asarray(a,float),(len(faces),3)) for a in
@@ -85,6 +85,8 @@ def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(
             not np.isfinite(stress).all() or not np.isfinite(slope).all()):
         raise ValueError("give finite membrane data with positive thickness")
     quadratic = structure.get("order",1)==2
+    if offset_m is not None and (not quadratic or not np.isfinite(float(offset_m))):
+        raise ValueError("eccentric film needs a P2 solid and finite signed offset")
     loads = np.zeros_like(x,dtype=float)
     mid = {}
     for face,h,s,k in zip(faces,thickness,stress,slope):
@@ -100,6 +102,13 @@ def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(
                 for a,b in combinations(range(3),2):
                     pair = tuple(sorted((int(face[a]),int(face[b]))))
                     mid.setdefault(pair,np.zeros(3))[:2] += 4*(w[a]*force[b]+w[b]*force[a])
+        if offset_m is not None:
+            from ._film_trace import curvature
+            stress_mean = s+k*temperature[face].mean()
+            bend = -area*h*offset_m*(curvature(grad).T @ stress_mean)
+            loads[face,2] += bend[:3]
+            for edge,value in zip(combinations(face,2),bend[3:]):
+                mid[tuple(sorted(edge))][2] += value
     total = loads.sum(axis=0)
     moment = np.cross(x,loads).sum(axis=0)
     for (a,b),value in mid.items():
@@ -114,12 +123,12 @@ def _membrane(structure,x,faces,temperature,*,thickness_m,stress_Pa,slope_Pa_K=(
     if elastic is not None:
         if "surface_membrane" in structure or set(elastic)!={"E_Pa","nu","source"}:
             raise ValueError("give one elastic film with E_Pa, nu and source")
-        model["surface_membrane"] = dict(triangles=faces.tolist(),thickness_m=thickness_m,**elastic)
+        model["surface_membrane"] = dict(triangles=faces.tolist(),thickness_m=thickness_m,offset_m=offset_m,**elastic)
     return model,dict(force_N=total.tolist(),moment_Nm=moment.tolist(),
                       loads_N=loads.tolist(),midpoint_loads_N=extra)
 
 
-def _finite_leg(plane,distance_m,shape,*,padding,stack_mask=None,entrance_mask=None):
+def _finite_leg(plane,distance_m,shape,*,padding,stack_mask=None,entrance_mask=None,shift_m=None):
     """Band-limited angular spectrum, zero extension and a finite receiving stop."""
     if type(padding)!=int or padding<2:
         raise ValueError("finite propagation needs integer padding >= 2")
@@ -133,6 +142,8 @@ def _finite_leg(plane,distance_m,shape,*,padding,stack_mask=None,entrance_mask=N
             & (abs(wavelength*fy)<=1/np.hypot(1,2*distance_m/(sy*dy))))
     transfer = np.zeros_like(q,dtype=complex)
     transfer[band] = np.exp(2j*np.pi*distance_m/wavelength*np.sqrt(q[band]))
+    if shift_m is not None:
+        transfer = transfer*np.exp(-2j*np.pi*(fx*shift_m[...,0,None,None]+fy*shift_m[...,1,None,None]))
     masks = [np.ones(shape) if m is None else np.asarray(m,float)
              for m in (stack_mask,entrance_mask)]
     if any(m.shape!=shape or not np.isfinite(m).all() or np.any((m<0)|(m>1)) for m in masks):
