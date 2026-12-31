@@ -1,4 +1,7 @@
 from importlib.util import find_spec
+from pathlib import Path
+import sys
+from unittest.mock import patch
 import unittest
 import numpy as np
 
@@ -41,7 +44,8 @@ class Paths(unittest.TestCase):
     @unittest.skipUnless(all(find_spec("os_"+k) for k in ("mech","render","photonics","optics")),
                          "optional assembly and optics")
     def test_branches(self):
-        from benchmarks.facet_paths import example
+        with patch.object(sys,"path",[str(Path(__file__).resolve().parents[1]/"benchmarks"),*sys.path]):
+            from benchmarks.facet_paths import example
         job = example()
         job["max_hits"] = 2
         r = paths.solve(**job)
@@ -50,3 +54,22 @@ class Paths(unittest.TestCase):
         self.assertAlmostEqual(r["truncated_W"],.0002*.89**2,15)
         for solution in r["solutions"].values():
             self.assertLess(abs(solution["mapping_error_W"]),1e-15)
+
+    @unittest.skipUnless(all(find_spec(k) for k in ("os_mech","os_render","os_photonics","os_optics","shapely")),
+                         "optional pupil engines")
+    def test_return_modes(self):
+        with patch.object(sys,"path",[str(Path(__file__).resolve().parents[1]/"benchmarks"),*sys.path]):
+            from benchmarks.pupil_train import returns
+        from os_physics.pupil_train import solve
+        job = returns()
+        for station in (job["first"],job["following"][0]["station"]):
+            station.update(coherent_cells=True,retain_modes=True)
+        result = solve(**job)
+        self.assertTrue(result["feedback"]["converged"])
+        for stage in result["stations"]:
+            screen = stage["screen"]
+            for row in screen["cell_modes"]:
+                y,x = row["pixel"]
+                np.testing.assert_allclose(row["xy"][0],
+                    [screen["plane"][k][y][x] for k in ("ex","ey")],atol=1e-14)
+                self.assertGreater(screen["visible_mean_P2_K"][y][x],300)
