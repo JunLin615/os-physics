@@ -4772,3 +4772,34 @@ sample carries no preceding interval heat or changes.
 补偿，校验编译工况、阶段、驱动和状态摘要。使用相同求解器与数值环境。
 各段含两端，能量按段相加，拼接去掉重复端点，事件下标按段平移。
 续段首样不重复计入上段末步热账和状态切换。
+
+### Curved material patches / 曲面材料分区
+
+Run `os-physics --run-example analysis/contact_chart --fields ledger`.
+Use `contact_chart.solve(reference, rebuilt, state, added_enthalpy_J_m2)`
+for one independently registered material sheet. Each side gives CCW
+chart_m triangles, matching bench xyz_m vertices and partner IDs (including
+law identity). Overlaps within a chart, discontinuous seams and intersecting
+embeddings are rejected. The two rows of the polar factor of the chart to
+xyz derivative carry anchor and shear components. Positive pressure acts
+along their cross product. All densities use *material chart area*, including
+enthalpy relative to a common datum and accumulated friction work. Supply
+a constant state per old triangle. Keep bulk storage separate.
+
+Common fragments retain state. Changed partners retain sheet enthalpy only.
+Changed and removed histories go to archive. New material requires explicit
+enthalpy by rebuilt triangle. Fresh contacts start open with zero anchor
+in a locally reset displacement convention. Feed the returned reference and
+state to another remap. Ledger moments use bench origin and integrated
+centroids. Rotating normals and changing arms may change the wrench.
+No release path, equilibrium solve, bulk continuation or inferred CAD
+correspondence. Resolve small cut cells before repeated use.
+
+合成算例旧片和新片各 1 平方米，共同区 0.5 平方米，保留焓 7 J、累计耗散
+2.5 J、开离面积 0.125 平方米。移出区另存 9 J 焓，新增区指定 1 J。
+每片给出逆时针材料三角形、同序空间顶点、含接触律的对象标识。
+按材料面积给常值面密度和共同焓基准，与体热容分开。局部锚点和剪应力沿
+映射梯度极分解的两行，正压沿两行叉积。换对象保留片焓，旧历史归档；
+新接触从局部位移归零、开离开始。力矩相对台架原点，法向转动和力臂变化
+可改变合力矩。返回 reference 与 state 可接下一次重映射。需自行配准，
+不含卸载路径、重平衡或实体续算，重复切分前检查细小碎片。

@@ -8,6 +8,7 @@ _ANALYSES = {
     "beam_face": "beam_face",
     "remesh": "remesh",
     "remesh_contact": "remesh",
+    "contact_chart": "contact_chart",
     "recovery_pulse": "bench",
     "thermal_cycles": "bench",
     "lift_off": "bench",
