@@ -43,7 +43,7 @@ def _ledger(stage, pulse, wrench, i, axes):
 
 
 def _entry(stage, mount, previous, i, index, load, a):
-    keys = {"impulse_N_s", "impulse_Ns_Nms"}
+    keys = {"impulse_N_s", "impulse_Ns_Nms", "impact"}
     jump = None
     if keys & load.keys() and a == stage["motion"]["times_s"][index]:
         stage, mount, previous, jump = _stage_jump.apply(stage, mount, previous, i, index, load)
@@ -107,6 +107,10 @@ def coupled(*, stage, name, mount, loads=None, event_s=1e-9,
     if max_exchange_s is not None and not 0 < max_exchange_s < np.inf:
         raise ValueError("positive finite max_exchange_s required")
     motion = stage["motion"]
+    if "entry_heat_J" in motion:
+        raise ValueError("use impact to deposit instantaneous energy")
+    if loads and any("impact" in row for row in loads):
+        stage = _stage_jump.powered(stage)
     if {"restart", "variation", "spectrum", "perturbation", "wrench_N_Nm"} & motion.keys():
         raise ValueError("use a fresh stage without uncoupled sensitivities or wrench")
     times = np.asarray(motion["times_s"], float)

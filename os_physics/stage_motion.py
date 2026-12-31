@@ -170,7 +170,7 @@ def _disk_balance(block, rhs, limits, group, fixed):
 
 
 def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
-    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"power_W", "wrench_N_Nm", "variation", "spectrum", "perturbation", "restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
+    _spec(motion, {"times_s", "velocity_m_s", "max_step_s"}, {"entry_heat_J", "power_W", "wrench_N_Nm", "variation", "spectrum", "perturbation", "restart", "initial", "brake", "brakes", "walls", "thermal", "servos", "deflected_overlap", "controller", "brake_pairs", "pad_brakes"}, "motion")
     count, n = travel.shape
     t = _numbers(motion["times_s"], (count,), "times_s")
     speed = _numbers(motion["velocity_m_s"], travel.shape, "velocity_m_s")
@@ -1036,6 +1036,15 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 break
         else:
             raise ValueError("deflected_overlap seating unresolved, supply motion.initial")
+
+    if "entry_heat_J" in motion:
+        if not powered:
+            raise ValueError("entry_heat_J requires power_W and stage thermal capacity")
+        energy = float(_numbers(motion["entry_heat_J"], (), "entry_heat_J"))
+        state[storage] += energy
+        state[servo_start-1] += energy
+        if initial + state[storage]/capacity <= 0:
+            raise ValueError("nonpositive stage entry temperature")
 
     # Held applied load starts after static seating. Like travel it may change
     # at a restart boundary. Both the dynamics and effective work use F.
