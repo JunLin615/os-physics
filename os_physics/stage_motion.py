@@ -1166,6 +1166,13 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                     for key, track in tracks.items():
                         if track in port_data:
                             row["brake_tracks"][key]["elastic"]["work_J"] = float(state[track.work])
+                    # Plastic heat is generated inside the track port. Its
+                    # mechanical exchange already enters via signed work.
+                    if any(track.plastic for track in tracks.values()):
+                        row["track_plastic_J"] = sum(
+                            row["brake_tracks"][key]["elastic"]["plastic_J"]
+                            for key, track in tracks.items() if track.plastic)
+                        generated += row["track_plastic_J"]
                     if ports:
                         row["normal_work_J"] = float(sum(state[track.work] for track in port_data))
                     if any(track.elastic.tangential is not None for track in port_data):
@@ -1216,6 +1223,8 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
                 track_rates = [track.rates(y[track.section], initial+y[storage]/capacity, info,
                                            data=port_data.get(track))
                                for track in tracks.values()]
+                power += sum(port_data[track][-1]["elastic"]["plastic_W"]
+                             for track in tracks.values() if track.plastic)
                 power -= sum(net for _, net in track_rates)
                 heat.extend([power-sum(out)-sum(local_power), *out])
             heat.extend(item["power_W"] for item in control.values())

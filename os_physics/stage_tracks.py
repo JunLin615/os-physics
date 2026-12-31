@@ -56,7 +56,13 @@ class Track:
         self.factor = spec.get("friction_factor", 1.)
         _law(self.k, self.initial)
         # Signed slip offsets (2), net heat to stage (1), then cell energies.
-        self.width = 3 + int(np.prod(self.shape))
+        self.width = self.energy_end = 3 + int(np.prod(self.shape))
+        self.plastic = self.elastic is not None and self.elastic.plastic
+        if self.plastic:
+            count = int(np.prod(self.shape[:2]))
+            self.anchor = slice(self.width,self.width+2*count)
+            self.heating = slice(self.width+2*count,self.width+3*count)
+            self.width += 3*count
 
     def bind(self, stage, point, directions, centres, travel_axis):
         # Track +z is the direction into the parent. Local xy follows the
@@ -136,7 +142,7 @@ class Track:
         if covered <= 0:
             raise ValueError("unresolved track footprint")
         weights /= covered
-        T = self.initial + state[3:].reshape(self.shape)/self.capacity
+        T = self.initial + state[3:self.energy_end].reshape(self.shape)/self.capacity
         if np.min(T) <= 0:
             raise ValueError("invalid brake track temperature")
         extra = {}
@@ -145,14 +151,46 @@ class Track:
             if shear is None:
                 weights, extra["elastic"] = self.elastic.solve(T-self.initial, weights, approach)
             else:
+                if self.plastic:
+                    shear = shear-state[self.anchor]
                 port, self.shear, self.rates_N_m = self.elastic.coupled(
                     T-self.initial, self.footprint, approach, shear)
                 weights, extra["elastic"] = port
+                if self.plastic:
+                    self._flow(state, shear, extra["elastic"])
         surface = float(np.sum(weights*T[:, :, 0]))
         factor = float(_law(self.factor, surface))
         if factor <= 0:
             raise ValueError("require positive track friction_factor")
         return T, weights, surface, factor, centre, float(covered), extra
+
+    def _flow(self, state, distortion, face):
+        """Associative overstress flow in the two material track axes."""
+        law = self.elastic
+        cap = law.mu*law.area*np.asarray(face["pressure_Pa"]).ravel()
+        load = self.shear.reshape(-1,2)
+        force = np.linalg.norm(load,axis=1)
+        # Per-cell viscosity follows the footprint, just like stiffness.
+        drag = law.eta*self.footprint
+        excess = np.maximum(force-law.yield_ratio*cap,0.)
+        speed = np.divide(excess,drag,out=np.zeros_like(excess),where=drag>0)
+        direction = np.divide(load,force[:,None],out=np.zeros_like(load),where=force[:,None]>0)
+        velocity = direction*speed[:,None]
+        local = force*speed
+        # Primitive of min(k*r, cap) at frozen normal force and footprint.
+        residual = distortion.reshape(-1,2)-np.asarray(face["loaded_xy_m"]).reshape(-1,2)
+        radius = np.linalg.norm(residual,axis=1)
+        stiffness = self.footprint*law.tangential[0]
+        knee = np.divide(cap,stiffness,out=np.zeros_like(cap),where=stiffness>0)
+        elastic = np.minimum(knee,radius)
+        energy = .5*stiffness*elastic**2 + cap*(radius-elastic)
+        shape = self.shape[:2]
+        face.update(plastic_m=state[self.anchor].reshape(*shape,2).tolist(),
+                    plastic_m_s=velocity.reshape(*shape,2).tolist(),
+                    cell_loss_W=local.reshape(shape).tolist(),
+                    cell_loss_J=state[self.heating].reshape(shape).tolist(),
+                    plastic_W=float(local.sum()),plastic_J=float(state[self.heating].sum()),
+                    flexure_J=float(energy.sum()))
 
     def rates(self, state, stage_K, info, report=False, data=None):
         T, weights, surface, factor, centre, covered, extra = self.contact(state) if data is None else data
@@ -167,6 +205,12 @@ class Track:
         flow = self.link*(T[:, :, -1] - stage_K)
         power = np.zeros_like(T)
         power[:, :, 0] += absorbed*weights
+        history = []
+        if self.plastic:
+            face = extra["elastic"]
+            power[:,:,0] += face["cell_loss_W"]
+            history = np.r_[np.ravel(face["plastic_m_s"]),np.ravel(face["cell_loss_W"])]
+            absorbed += face["plastic_W"]
         power[:, :, -1] -= flow
         for i, scale in enumerate(self.g):
             if self.shape[i] == 1:
@@ -180,9 +224,11 @@ class Track:
             rows[1:] -= incoming
         net = float(absorbed - flow.sum())
         if not report:
-            return np.r_[speed, flow.sum(), power.ravel()], net
-        stored = float(state[3:].sum())
+            return np.r_[speed, flow.sum(), power.ravel(), history], net
+        stored = float(state[3:self.energy_end].sum())
         work = self.share*sum(info[key]["loss_J"] for key in self.names)
+        if self.plastic:
+            work += face["plastic_J"]
         return dict(**extra, temperature_K=T.tolist(), centre_m=centre.tolist(), covered=covered,
                     weights=weights.tolist(), contact_K=surface, friction_factor=factor,
                     stored_J=stored, absorbed_W=absorbed, to_stage_W=float(flow.sum()),

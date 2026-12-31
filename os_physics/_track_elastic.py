@@ -11,7 +11,7 @@ from .stage_stack import _numbers, _spec
 
 class TrackElastic:
     def __init__(self, spec, shape, h):
-        _spec(spec, {"E_Pa", "nu", "alpha_per_K", "normal_N", "shoe_N_m"}, {"approach_m", "tangential_N_m", "coupled_mu"},
+        _spec(spec, {"E_Pa", "nu", "alpha_per_K", "normal_N", "shoe_N_m"}, {"approach_m", "tangential_N_m", "coupled_mu", "plastic"},
               "track elastic")
         E, nu, alpha, self.load, self.spring = _numbers(
             [spec[k] for k in ("E_Pa","nu","alpha_per_K","normal_N","shoe_N_m")],
@@ -30,6 +30,17 @@ class TrackElastic:
             self.mu = float(_numbers(spec["coupled_mu"], (), "coupled_mu"))
             if self.mu < 0 or self.tangential is None:
                 raise ValueError("coupled_mu needs tangential_N_m and a nonnegative cap")
+        self.plastic = "plastic" in spec
+        if self.plastic:
+            law = spec["plastic"]
+            _spec(law, {"yield_fraction","viscosity_Ns_m"}, set(), "plastic flexure")
+            self.yield_ratio, self.eta = _numbers(
+                [law["yield_fraction"],law["viscosity_Ns_m"]], (2,), "plastic law")
+            if (self.mu is None or self.mu <= 0 or not 0 <= self.yield_ratio < 1
+                    or self.eta <= 0 or self.tangential[0] != self.tangential[1]
+                    or self.tangential[0] <= 0):
+                raise ValueError("plastic needs positive coupled_mu, equal positive rates, "
+                                 "positive viscosity_Ns_m and 0 <= yield_fraction < 1")
         D = solid._constitutive(E, nu, None)
         self.shape = shape[:2]
         self.area = h[0]*h[1]
