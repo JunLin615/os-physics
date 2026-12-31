@@ -47,7 +47,7 @@ def advance(case, *, budget, checkpoint=None):
 
 
 def _solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
-           max_iterations, relaxation=1., laminate=None, spatial=None, budget=None, state=None):
+           max_iterations, relaxation=1., laminate=None, spatial=None, budget=None, state=None, accepted=None):
     if (not steps or not coupling or len(coupling)!=len(optics["layers"])
             or _finite(reference_K,"reference_K")<=0 or _finite(tolerance_K,"tolerance_K")<=0
             or type(max_iterations) is not int or max_iterations<1
@@ -242,4 +242,6 @@ def _solve(*, optics, network, coupling, reference_K, steps, tolerance_K,
                     for a,m,i in zip(layers,laminate["layers"],ids)]
             row["film"] = film.solve(data,laminate["radius_m"])
         history.append(row)
+        if accepted is not None:
+            accepted(index,row,wave)
     return page(final_unit_response=wave)

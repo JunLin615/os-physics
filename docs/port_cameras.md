@@ -39,3 +39,32 @@ outside the source aperture or additional collection optics are inferred.
 透射阵列约 68.3060、68.2373、68.2252 µW。1 ns 曝光、量子效率
 0.6 和 0.7 均为合成输入。电子数另按光子能量核对。差异保留在
 [#2619](https://github.com/JunLin615/os-physics/issues/2619)，未作实测。
+
+## Count through shutter gaps / 跨热步曝光
+
+```sh
+python benchmarks/port_history.py > history.json
+python -m os_physics.port_history history.json > readout.json
+```
+
+Python port_history.solve accepts the same case and arms plus ordered,
+disjoint windows_s and a full rank calibration_rad_m mapping reflected
+u,v then transmitted u,v to two angles. Include parity and magnification
+in this user calibration. Accepted implicit fields are held over each
+step. Optional arm poses start at time_s zero, holding center_uv_mm and
+optional distance_m up to the next change, with parallel planes.
+Shutters replace exposure_s. Pixel counts follow independent Poisson
+arrivals with exponential collection delay tau_s (zero by default),
+starting empty and running even between gates. Read noise enters once
+per gate. Known mean dark charge is subtracted. Centroid covariance is
+linearized in electrons before ADC. Dark or mean full-well frames
+invalidate drift. shared_reference_rad2 is common to every pair of
+later drift estimates. No inference of absolute pointing or calibration
+accuracy. Refine both motion and thermal steps.
+
+按接受步末场分段保持，两臂可分别平移及变距，局部轴的反射翻转由标定
+矩阵处理。延迟收集模型在关光和快门间隙也推进，时间常数对应带宽
+1/(2πτ)。每窗只读一次，独立散粒、暗电流和读噪声按质心一阶传播，
+不含量化与低计数比值偏差。首窗作零位，后窗共用其协方差。合成例
+特意降低量子效率避免饱和，第二窗关光仍有余响应，第三窗读数约
+(−0.777, 0.378) µrad。须另核标定、步长和 #2619 补零差异。
