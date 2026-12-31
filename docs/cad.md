@@ -531,3 +531,31 @@ reaction moment (−0.16,0.28,0) mN m on two meshes.
 装配轴牵引向量，可另加总功率。按参考网格裁剪并积分一次形函数，
 力矩关于装配原点。组载荷与重叠窗口相加，审核时逐窗查面积、形心、
 边界和力矩。原有分区需手动指定。两种网格反力矩与解析值一致。
+
+### One review for several bodies / 多体共同审核
+
+```python
+# Use the cad.assemble job with these changes per instance.
+for name, item in job["instances"].items():
+    item.pop("geometry")
+    item.update(reference=references[name], registration=registrations[name])
+packet = cad_rebuild.review_assembly(**job)
+# Inspect audits, placed and inputs before recording the approved digest.
+paths = {name:item["step"] for name,item in job["instances"].items()}
+out = cad_rebuild.run_assembly(paths, packet, approved_sha256=approved)
+```
+
+Supply previously prepared references in the same frame. Each registration
+contains rebind keywords including any target placement and solid selection.
+A failed role withholds the whole digest. Preserve JSON key order and inspect
+all load stages, material and contact choices. The digest identifies the ordered
+packet including meshes. It does not certify constraints, resolve contact or
+authenticate the reviewer. At execution every file must match its reviewed
+bytes. The solve uses stored meshes without remeshing. See test_assembly_review
+in tests/test_cad_rebuild.py for a two-body thermal contact example.
+
+各实例用同框旧网格和 rebind 配准参数替代 geometry，按需给新位姿和实体。
+任一角色未通过则全组无摘要。保留 JSON 键序，核对各体面组、网格、物性、
+接触与各步载荷后记录摘要。摘要只标识输入，不证明约束充分或接触成立。
+执行前逐个核对 STEP 字节，使用冻结网格求解。两体例接触面高 4 mm，
+加热 0.1 秒后停热，合计储热 0.1 J。错误配准、换件或改摩擦系数均拒绝。
