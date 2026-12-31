@@ -32,6 +32,13 @@ class Dynamic(unittest.TestCase):
                 break
             token = out["checkpoint"]
         self.assertEqual(out["exposures"],store.expose(self.path,detector,**labels)["exposures"])
+        windows = [r["near_s"] for r in detector["exposures"]]
+        traced = monitor._design(dict(pulse=self.path,trajectory=True,**labels),detector,windows)
+        trace = traced["trajectory"]
+        self.assertTrue(trace["complete"])
+        self.assertEqual(trace["times_s"][0],min(map(min,windows)))
+        self.assertEqual(trace["times_s"][-1],max(map(max,windows)))
+        self.assertGreater(len(trace["times_s"]),2)
         with self.assertRaisesRegex(ValueError,"inertial"):
             monitor._design(dict(pulse=self.path,translation={}),detector,[[0,1]])
 

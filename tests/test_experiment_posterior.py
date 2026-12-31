@@ -112,3 +112,32 @@ class Trajectory(unittest.TestCase):
         c = predict(**data)["paths"]["series"]["b"]["continuous"]
         self.assertAlmostEqual(c["estimates"]["outside_s"]["mean"],4*ndtr(-1),delta=.02)
         self.assertEqual(c["comparison_minus_nominal"]["outside_s"]["mc_se"],0)
+
+    @unittest.expectedFailure  # #2806, preserve exact two-scenario identity
+    def test_jump_gap_bounds(self):
+        self.check_bounds(job())
+
+    def test_single_gap_bounds(self):
+        data = job()
+        data["scenarios"] = [dict(data["scenarios"][0],probability=1)]
+        self.check_bounds(data)
+
+    def check_bounds(self,data):
+        # Both sides of the jump pass. The missing middle second may split the run.
+        trace = dict(times_s=[0,1,1,2,3],delta_rad=[[0,0],[.9,0],[-.9,0],[0,0],[0,0]],
+                     factors_rad={},known=[True,True,False,True])
+        cases = {s["id"]:trace for s in data["scenarios"]}
+        mesh = {k:dict(t,known=[True]*4) for k,t in cases.items()}
+        time = {k:dict(t,known=[True]*4,delta_rad=[[0,0],[0,0],[2,0],[2,0],[2,0]])
+                for k,t in cases.items()}
+        path = dict(name="b",experiment="b",design="B",dwell_s=2,factors_rad={},
+                    continuous=dict(scenarios=cases,mesh=mesh,time=time))
+        data["paths"] = dict(count=10,seed=2,series=[path])
+        c = predict(**data)["paths"]["series"]["b"]["continuous"]
+        self.assertNotIn("estimates",c)
+        for name,expected in [("outside_s",[0,1]),("longest_pass_s",[1,3]),
+                              ("passing_suffix_s",[1,3]),("held_anywhere",[0,1])]:
+            self.assertEqual([c["bounds"][k][name]["mean"] for k in ("lower","upper")],expected)
+        for key,expected in [("mesh",[-1,0]),("time",[1,2])]:
+            self.assertEqual([c[key+"_minus_nominal_bounds"][k]["outside_s"]["mean"]
+                              for k in ("lower","upper")],expected)

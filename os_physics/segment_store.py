@@ -306,7 +306,7 @@ def _pulses(db,spec,key,start=0):
             yield i,result
 
 
-def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=None):
+def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=None, trajectory=False):
     """Integrate asynchronous shutters from archived inertial faces, one segment at a time."""
     import numpy as np
     from . import ray_monitor
@@ -336,6 +336,9 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
     compensation = np.zeros_like(totals)
     last = None
     traced = 0
+    if trajectory and (budget is not None or checkpoint is not None):
+        raise ValueError("request the pulse trajectory in one pass")
+    times,angles = [],[]
     with _open(path) as db:
         db.execute("BEGIN")
         spec,key = _header(db)
@@ -371,11 +374,13 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
             last = b
             starts = np.maximum(a,bounds[:,:,0])
             ends = np.minimum(b,bounds[:,:,1])
-            if np.any(starts<ends):
+            in_span = trajectory and a<bounds.max() and b>bounds.min()
+            if in_span or np.any(starts<ends):
                 if np.any(result["steps"][0]["projection_m"]):
                     raise ValueError(f"displacement jump in segment {i}, refine or change the gate")
                 physical,rigid = ray_monitor._trace_faces(**faces,criteria=settings,**calibration)
                 traced += 1
+                endpoints = {}
                 for j,side in enumerate(("near","far")):
                     for mode,trace in enumerate((physical,rigid)):
                         def signal(row):
@@ -384,6 +389,8 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
                                              *(r["current_A"]*np.asarray(r["uv_m"] or [0.,0.])),
                                              r.get("blocked_W",0.)])
                         left,right = map(signal,trace["samples"])
+                        if trajectory and mode==0:
+                            endpoints[side] = left,right
                         for w in np.flatnonzero(starts[:,j]<ends[:,j]):
                             lo,hi = starts[w,j],ends[w,j]
                             t = ((lo-a)+(hi-a))/(2*(b-a))
@@ -393,6 +400,19 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
                             updated = totals[idx]+y
                             compensation[idx] = (updated-totals[idx])-y
                             totals[idx] = updated
+                if in_span:
+                    for t in (max(a,bounds.min()),min(b,bounds.max())):
+                        f = (t-a)/(b-a)
+                        pair = [ray_monitor._gate(physical["reference"][side],np.array([0.,1.]),
+                                                  (1-f)*left+f*right)
+                                for side,(left,right) in endpoints.items()]
+                        angle = None
+                        if all(p["status"]=="hit" for p in pair):
+                            diff = np.subtract(pair[1]["shift_m"],pair[0]["shift_m"])
+                            angle = np.arctan2(diff,physical["baseline_m"]).tolist()
+                        if not times or t!=times[-1] or angle!=angles[-1]:
+                            times.append(float(t))
+                            angles.append(angle)
             if last>=bounds.max():
                 break
         if budget is not None and (last is None or last<bounds.max()):
@@ -427,7 +447,10 @@ def expose(path, detector, *, near, far, opaque=None, budget=None, checkpoint=No
         if row["detected"] and fit["detected"]:
             difference = (np.array(row["reading_rad"])-fit["reading_rad"]).tolist()
         rows.append(dict(row,rigid_reading_rad=fit["reading_rad"],shape_contribution_rad=difference))
-    return dict(journal_sha256=key,source=spec["source"],revision=spec["revision"],
+    extra = {}
+    if trajectory:
+        extra["trajectory"] = dict(times_s=times,reading_rad=angles,complete=None not in angles)
+    return dict(journal_sha256=key,source=spec["source"],revision=spec["revision"],**extra,
                 detector=detector,faces=labels,exposures=rows,traced=traced,
                 exposure_summary=ray_monitor._gate_errors(rows,physical["summary"]),
                 elapsed_s=perf_counter()-started)

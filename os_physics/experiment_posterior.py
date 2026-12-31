@@ -10,7 +10,7 @@ from . import project
 from .mount_posterior import _summary
 
 
-def _intervals(times, delta, limit):
+def _intervals(times, delta, limit, known=None, passing=False):
     """Clip every linear segment against the closed two-axis tolerance disk."""
     n = len(delta)
     outside = np.zeros(n)
@@ -20,6 +20,16 @@ def _intervals(times, delta, limit):
         a,b = delta[:,j],delta[:,j+1]
         good_a = np.linalg.norm(a,axis=1)<=limit
         good_b = np.linalg.norm(b,axis=1)<=limit
+        if known is not None and not known[j]:
+            # The open interval is unobserved. Its two endpoints remain known.
+            if passing:
+                run = np.where(good_a,tail,0)+dt
+                longest = np.maximum(longest,run)
+                tail = np.where(good_b,run,0)
+            else:
+                outside += dt
+                tail.fill(0.)
+            continue
         direction = b-a
         length = np.linalg.norm(direction,axis=1)
         unit = direction/np.where(length,length,1)[:,None]
@@ -39,7 +49,7 @@ def _intervals(times, delta, limit):
 
 
 def _continuous(request, factors, ids, weights, z, shifts, limit, dwell):
-    def evaluate(cases):
+    def evaluate(cases,passing=False):
         if set(cases)!=set(ids):
             raise ValueError("give one trajectory per scenario id")
         metrics = np.zeros((len(z),6))
@@ -49,9 +59,9 @@ def _continuous(request, factors, ids, weights, z, shifts, limit, dwell):
             times = np.asarray(data["times_s"],float)
             values = np.asarray(data["delta_rad"],float)
             if (times.ndim!=1 or len(times)<2 or not np.isfinite(times).all()
-                    or np.any(np.diff(times)<=0) or values.shape!=(len(times),2)
+                    or np.any(np.diff(times)<0) or times[0]>=times[-1] or values.shape!=(len(times),2)
                     or not np.isfinite(values).all()):
-                raise ValueError("require increasing times and complete two-axis knot values")
+                raise ValueError("require ordered times spanning a positive interval and complete knot pairs")
             if span is None:
                 span = [times[0],times[-1]]
             if span!=[times[0],times[-1]]:
@@ -62,7 +72,11 @@ def _continuous(request, factors, ids, weights, z, shifts, limit, dwell):
                     raise ValueError("give two coefficients at each trajectory knot")
                 k = factors.index(key)
                 delta += (z[:,k]+shift[k])[:,None,None]*np.asarray(v)
-            durations = _intervals(times,delta,limit)
+            known = np.asarray(data.get("known",[True]*(len(times)-1)))
+            if (known.dtype.kind!="b" or known.shape!=(len(times)-1,)
+                    or np.any(~known & (np.diff(times)==0))):
+                raise ValueError("give a boolean per interval and keep both sides of jumps")
+            durations = _intervals(times,delta,limit,known,passing)
             metrics[:,:3] += w*durations
             metrics[:,3:] += w*np.column_stack((durations[:,0]>0,durations[:,1:]>=dwell))
         return span,metrics
@@ -74,12 +88,33 @@ def _continuous(request, factors, ids, weights, z, shifts, limit, dwell):
                 for name,v in zip(names,data.T)}
 
     span,nominal = evaluate(request["scenarios"])
-    out = dict(span_s=span,estimates=summary(nominal))
-    if "comparison" in request:
-        other,paired = evaluate(request["comparison"])
+    def incomplete(cases):
+        return any(not all(c.get("known",[])) for c in cases.values())
+
+    def limits(cases,initial):
+        if not incomplete(cases):
+            return initial,initial
+        _,other = evaluate(cases,True)
+        return np.minimum(initial,other),np.maximum(initial,other)
+
+    low,high = limits(request["scenarios"],nominal)
+    out = dict(span_s=span)
+    if low is high:
+        out["estimates"] = summary(nominal)
+    else:
+        out["bounds"] = dict(lower=summary(low),upper=summary(high))
+    for key in ("comparison","mesh","time"):
+        if key not in request:
+            continue
+        other,paired = evaluate(request[key])
         if other!=span:
             raise ValueError("match comparison span")
-        out["comparison_minus_nominal"] = summary(paired-nominal)
+        lower,upper = limits(request[key],paired)
+        label = key+"_minus_nominal"
+        if low is high and lower is upper:
+            out[label] = summary(paired-nominal)
+        else:
+            out[label+"_bounds"] = dict(lower=summary(lower-high),upper=summary(upper-low))
     return out
 
 
@@ -162,7 +197,7 @@ def _paths(paths, ids, factors, selected, signatures, weights, shifts, gain, A, 
                 cases = {}
                 for sid,draw in zip(ids,selected[key]):
                     trace = draw["designs"][design].get("trajectory",{})
-                    if not trace.get("complete") or "delta_rad" not in trace:
+                    if not (trace.get("complete") or (trace.get("bounded") and "known" in trace)) or "delta_rad" not in trace:
                         raise ValueError("require complete archived instantaneous deltas")
                     cases[sid] = dict(trace,factors_rad=request["archive_factors_rad"][sid])
                 request = dict(request,scenarios=cases)
