@@ -3286,3 +3286,26 @@ python -B benchmarks/registered_render.py.
 回传原三角形序号、世界总位移、扣刚体后的局部残差和可用温度。合成
 立方体同一重心处，显示倍率 1 与 100 均得 306.227795 K 和 x 位移
 1.258639 µm。摘要只核内容一致性。
+
+### Pause inside implicit film heating / 膜堆热迭代内续算
+
+```sh
+os-physics --example analysis/hot_backing > stack.json
+python -m os_physics.heat_iterations stack.json --budget 1 > first.json
+python -m os_physics.heat_iterations stack.json --budget 100 --previous first.json > next.json
+```
+
+Use hot_etalon.advance(case, budget=..., checkpoint=...) until complete.
+Each page reports only newly accepted steps and their absorbed_J. Sum
+pages once. The checkpoint holds the last accepted and next trial
+temperatures, time and iteration, bound to the supplied case. Preserve
+the same runtime and revision. Only the final page emits final_unit_response.
+One budget unit includes the entire optical solve and thermal update,
+including any inner cavity rounds. The segment journal still stores
+whole accepted thermal steps.
+
+预算按光场和热场联合外迭代计，包含全部腔内往返。每页仅返回本次
+接受的步骤和吸收能量，勿重复累计。断点记录原工况摘要、上次接受
+温度、试算温度、时间和迭代序号。保持环境和版本不变。示例第一页
+未接受时间步，再迭代两次完成，吸收约 20.358 µJ。原收敛门槛和步内
+迭代上限跨页有效。分段库仍以整步提交。
