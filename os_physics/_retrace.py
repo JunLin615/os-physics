@@ -23,12 +23,20 @@ def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, ma
     blades = {} if blades is None else blades
     if not isinstance(blades, dict) or blades.keys()-beams.keys():
         raise ValueError("name registered beams for blades")
-    for name, blade in blades.items():
-        a = blade.get("absorptance")
-        if (set(blade) != {"face", "absorptance", "source"} or not isinstance(blade["source"], str)
-                or not blade["source"].strip() or type(a) not in (int, float) or not 0 <= a <= 1
-                or tuple(blade["face"]) not in surfaces or blade["face"] == beams[name]["face"]):
-            raise ValueError("give blade source, distinct registered face and absorptance in [0,1]")
+    for name, group in blades.items():
+        seen = {tuple(beams[name]["face"])}
+        if not group:
+            raise ValueError("provide at least one blade")
+        for blade in screens(group):
+            if not isinstance(blade, dict) or set(blade) != {"face", "absorptance", "source"}:
+                raise ValueError("give blade source, face and absorptance")
+            a = blade["absorptance"]
+            face = tuple(blade["face"])
+            if (not isinstance(blade["source"], str) or not blade["source"].strip()
+                    or type(a) not in (int, float) or not 0 <= a <= 1
+                    or face not in surfaces or face in seen):
+                raise ValueError("give blade source, distinct registered face and absorptance in [0,1]")
+            seen.add(face)
     for law in laws.values():
         _validate(**law)
     xyz = np.asarray(case["structure"]["nodes_m"])
@@ -101,8 +109,33 @@ def _validate(source, temperature_K, relative_absorption):
         raise ValueError("give absorption source, increasing kelvin and nonnegative ratios")
 
 
+def screens(group):
+    return group if isinstance(group, list) else [group]
+
+
+def reflection(triangle, d):
+    a, b, c = triangle
+    n = np.cross(b-a, c-a)
+    return d - 2*(d @ n)/(n @ n)*n
+
+
+def _nearest(group, surfaces, moved, xyz, origin, d, limit=np.inf):
+    best = None
+    for blade in group:
+        screen = np.asarray(surfaces[tuple(blade["face"])])
+        hit = _hit(moved, xyz, screen, origin, d, np.eye(3)[:2])
+        if hit["status"] == "hit" and hit["distance_m"] <= limit:
+            best = blade, screen, hit
+            limit = hit["distance_m"]
+    return best
+
+
+def secondary_power(hits):
+    return sum(h["secondary"]["target_W"] for h in hits if "secondary" in h)
+
+
 def blade_power(hits):
-    return sum(hit["target_W"] for hit in hits if "blade" in hit)
+    return secondary_power(hits) + sum(hit["target_W"] for hit in hits if "blade" in hit)
 
 
 def project(xyz, moved, temperatures, i, name, faces, d, calc, upstream_m, laws, stacks,
@@ -117,14 +150,31 @@ def project(xyz, moved, temperatures, i, name, faces, d, calc, upstream_m, laws,
             rays = calc["optical"]["beam_input"].get("rays")
             if not rays:
                 raise ValueError("blade requires audited incident rays")
-            screen = np.asarray(surfaces[tuple(blade["face"])])
-            block = _hit(moved, xyz, screen, origin, d, np.eye(3)[:2])
-            if block["status"] == "hit" and (hit["status"] != "hit" or
-                                             block["distance_m"] <= hit["distance_m"]):
-                active, hit = screen, block
+            group = screens(blade)
+            first = _nearest(group, surfaces, moved, xyz, origin, d, hit.get("distance_m", np.inf))
+            if first:
+                primary, active, hit = first
                 incident = rays[j]["power_W"]
-                absorbed = blade["absorptance"]*incident
-                hit.update(blade=blade["face"], incident_W=incident, reflected_W=incident-absorbed)
+                absorbed = primary["absorptance"]*incident
+                outgoing = incident-absorbed
+                hit.update(blade=primary["face"], incident_W=incident, reflected_W=outgoing)
+                if len(group) > 1 and outgoing:
+                    direction = reflection(moved[active[hit["triangle"]]], d)
+                    hit["reflected_direction"] = direction.tolist()
+                    other = [b for b in group if b is not primary]
+                    second = _nearest(other, surfaces, moved, xyz, np.asarray(hit["point_m"]), direction)
+                    if second:
+                        collector, triangles, bounce = second
+                        del bounce["uv_m"]
+                        share = outgoing*collector["absorptance"]
+                        ids = triangles[bounce["triangle"]]
+                        weights = np.maximum(bounce["weights"], 0.)
+                        weights /= weights.sum()
+                        target[ids] += share*weights
+                        bounce.update(blade=collector["face"], incident_W=outgoing, target_W=share,
+                                      temperature_K=float(weights @ temperatures[ids]),
+                                      reflected_W=outgoing-share)
+                        hit["secondary"] = bounce
                 if "band" in rays[j]:
                     hit["band"] = rays[j]["band"]
         if hit["status"] != "hit":
