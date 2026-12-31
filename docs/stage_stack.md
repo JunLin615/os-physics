@@ -492,7 +492,7 @@ print(sum(p["lock"]["loss_J"] for p in out["samples"][-1]["pads"]["Y"].values())
 ~~~
 
 For a unilateral gap_z_m pad on a horizontal travel axis use lock in
-place of sliding. It acts only along that axis. Independent guide springs
+place of sliding. It defaults to that axis. Independent guide springs
 and dampers still act. The instantaneous compressive load including normal
 damping and overlap sets each pad's static and kinetic limits (coefficients
 0 ≤ kinetic_mu < static_mu). Open pads have no lock force. Coincident
@@ -500,7 +500,7 @@ axial slip rows share the static reaction in proportion to instantaneous
 static limits. Other rows and any brakes must be linearly independent.
 Use pad.lock for signed child force, slip and heat. These contributions
 are already included in the pad totals. Check max_step_s refinement near
-closely spaced switches. This rigid axial model omits transverse stiction,
+closely spaced switches. This rigid model omits two-axis friction cones,
 creep and temperature feedback.
 
 The synthetic example releases pads 0 and 2 at 0.304255 ms and the other
@@ -509,12 +509,12 @@ four locks dissipate 17.867 µJ over 6 ms. In test_load_dependent_locks
 four pads bearing 2.5 N each give a combined 2.5 N static limit and
 1 N kinetic drag, matching the symmetric brake calculation above.
 
-水平轴单向 gap_z_m 垫可用 lock 替代 sliding，只限制沿轴运动，独立导向
+水平轴单向 gap_z_m 垫可用 lock 替代 sliding，默认限制沿轴运动，独立导向
 弹簧和阻尼仍作用。静、动限值等于当下压紧力（含法向阻尼和覆盖率）
 乘对应系数，0 ≤ kinetic_mu < static_mu。开离时无锁力。轴向滑移行
 相同的垫按各自当前静限值比例分担静反力，其他约束行与制动器须线性
 无关。pad.lock 给出对子级的有符号力、滑速和耗散，力和热已计入垫
-总量。相近事件须细化 max_step_s 复核，未计横向静锁、蠕变及温度反馈。
+总量。相近事件须细化 max_step_s 复核，未计双向摩擦锥、蠕变及摩擦系数温变。
 合成示例中 0、2 号垫在 0.304255 ms 起滑，另一对在 0.497067 ms 起滑。
 0 号垫开离后回压再锁，四垫 6 ms 锁耗散共 17.867 µJ。另用四垫各压
 2.5 N 核对总静限值 2.5 N、动阻力 1 N，复现上节对称制动结果。
@@ -560,3 +560,34 @@ At 6 ms the bias is 30.969 nm and cumulative work is −1.897 µJ.
 −1.897 µJ。test_stage_servo also checks critical damping and the analytic
 brake release time −1 ms × ln(0.75) under bath heating.
 另以临界阻尼解析解和热浴加热解锁时刻 −1 ms × ln(0.75) 核对。
+
+### Transverse locks / 横向静锁
+
+~~~python
+from os_physics import examples, solve
+job = examples.load("stage_motion")
+job["motion"]["brake"] = dict(stage="Y", point_m=[0, 0, .045],
+    direction=[1, 0, 0], static_N=30., kinetic_N=2.)
+out = solve(job)["motion"]
+print(out["samples"][-1]["brake"])
+~~~
+
+Set direction on brake, each named brake or pad lock to a bench unit
+vector. Pad directions must be horizontal. Each element acts only along
+its signed direction. A brake rides the child. Pads follow the overlap
+centre. Project nominal velocity into the lock, add relative material
+velocity A q̇ and include Ȧ q̇ in the sticking acceleration. Distinct
+rows must remain independent throughout travel. Identical pad rows
+share capacity only with matching arm migration. In test_stage_transverse
+a child moving 15 mm across a yawing parent stays locked laterally.
+For a separate synthetic 1 kg carriage moving at 1 m/s axially, lateral
+speed 1 mm/s under 1 N friction and 10 MN/m stiffness falls to zero
+at 0.399876 ms, matching the oscillator solution. Loss is 0.231662 µJ.
+
+在 brake、各具名制动器或垫 lock 中设实验台坐标系单位向量 direction。
+垫限水平方向。每个元件只约束一个方向，力与滑速按该方向计正。制动器
+随子台，垫随搭接中心。名义速度投影加相对材料速度 A q̇ 得滑速，静锁
+加速度计入 Ȧ q̇。不同约束行须全程线性无关，相同垫约束仅在力臂迁移一致
+时分担静反力。合成子台在偏航父台上行进 15 mm 保持横向锁止。另一
+1 kg 台轴向 1 m/s，初始横速 1 mm/s，摩擦力 1 N，刚度 10 MN/m，
+横向锁止时刻 0.399876 ms 与振子解一致，耗散 0.231662 µJ。
