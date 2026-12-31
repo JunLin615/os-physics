@@ -50,7 +50,7 @@ def _cut(spec, groups, samples, normal, pending):
         raise ValueError("check pending wear by source node")
     carried = float(volume.sum())
     for (face,q,target), row in samples.items():
-        volume[ids[face]] += TRIANGLE_RULE[q]*row["wear_m3"]
+        volume[ids[face]] += TRIANGLE_RULE[q%3]*row["wear_m3"]
     depth = np.divide(volume,mass,out=np.zeros_like(volume),where=mass>0)
     moved = x-depth[:,None]*normal
     resolved = not np.array_equal(moved,x)

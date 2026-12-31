@@ -505,3 +505,47 @@ change coordinates (#2694). Check sensitivity to batch length and mesh (#2696).
 续算传回 `job` 的 geometry、bodies、pairs、controls、restart，原材料、试片、
 基准温度，以及返回的 `directions` 和 `pending_m3`，另给新载荷段，保持节点身份。
 `unresolved` 列出不足以改变坐标的退移 (#2694)。应检查段长、网格敏感性 (#2696)。
+
+### Share the same nominal area / 同一名义面积的多伴体
+
+For unresolved interleaved seats, give **all** directed pairs of a source
+positive `area_fraction` values summing to one. Each triangle quadrature then
+runs all partner searches at the same point. The allocated area weights
+normal force, shear, stiffness, heat and wear exactly once. A missing
+partner leaves its share unmapped. No automatic redistribution is made.
+Without fractions the original nearest-partner model applies. The fractions
+represent prescribed subgrid coverage and do not reconstruct true overlap.
+
+对未解析的交错支承，给同一源的所有有向对设置正 `area_fraction`，和为一。
+每个积分点同时向各伴体搜索。法向力、剪力、刚度、热和磨损均按所占面积计一次。
+未命中份额保留为空，默认仍取最近伴体。份额为外给的亚网格覆盖，不重构实际交叠。
+
+```python
+# Continue from wear.json above / 接上例
+with open("wear.json") as f:
+    shared = json.load(f)
+for pair, weight in zip(shared["pairs"], (.25,.75)):
+    pair["area_fraction"] = weight
+for step in shared["batches"][0]:
+    step["loads"]["right"] = dict(translation_m=[-.02,0,0])
+shared["batches"] = shared["batches"][:1]
+with open("shared.json","w") as f:
+    json.dump(shared,f)
+block = follower_wear.solve(**shared)["history"][0]
+print(block["ledger"], block["mapping"]["ledger"], block["cuts"])
+```
+
+The two coincident synthetic receiver skins represent distinct fractions.
+They receive 4.2 and 12.6 µJ. The shoe receives 7.2 µJ. Total work stays
+24 µJ and requested wear is 15 nL (#2696). The history key `quadrature`
+is three times the sorted partner index plus `local_quadrature`. Each
+share has an independent spring. Use mixed remeshing with unchanged partner
+IDs and fractions. `unlocated_after_J` includes missing earlier work locations
+and newly removed site histories. It is part of cumulative work and adds
+no new heat.
+
+合成重合受面表示不同份额。伴体分别接收 4.2 和 12.6 µJ，滑块接收 7.2 µJ。
+总滑功仍为 24 µJ，目标切量 15 nL (#2696)。历史键 `quadrature` 为伴体名称
+排序后零基序号的三倍加 `local_quadrature`。每份独立切簧。用 mixed 换网并
+保持伴体和份额。`unlocated_after_J` 包括早先失去定位的功和本次切除区域旧功，
+已含于累计功，不再生热。

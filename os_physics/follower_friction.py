@@ -70,8 +70,10 @@ def apply(skins, search, samples, state, dt):
     # Independent of spring lifetime. Track extensive work and source volume
     # even on a site that later leaves the partner or changes to another.
     wear = {tuple(k): list(v) for k, v in state.get("wear", [])}
+    if len(wear)!=len(state.get("wear",[])) or len(previous)!=len(state["anchors"]):
+        raise ValueError("duplicate stored work or spring")
     tracking = "wear" in state or any(
-        law.get("friction", {}).get("wear_m3_J") is not None
+        "area_fraction" in law or law.get("friction", {}).get("wear_m3_J") is not None
         for pairs in search.values() for law in pairs.values())
     anchors = []
     work = 0.
@@ -100,7 +102,7 @@ def apply(skins, search, samples, state, dt):
         j = s["target_face"]
         share = energy*law["heat_to_source"]
         for skin, face, shape, reaction, heat in (
-                (skins[a], s["face"], TRIANGLE_RULE[s["quadrature"]], force, share),
+                (skins[a], s["face"], TRIANGLE_RULE[s["quadrature"]%3], force, share),
                 (right, j, np.array(s["target_shape"]), -force, energy-share)):
             nodes = skin["rows"][face]
             skin["forces"][nodes] += shape[:, None]*reaction

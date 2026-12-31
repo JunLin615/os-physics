@@ -55,36 +55,51 @@ def _scatter(skin, face, shape, force, heat):
     skin["power"][ids] += shape*heat
 
 
+def _lanes(options):
+    """Explicit parallel subareas have fixed target identity, including when open."""
+    if any("area_fraction" in law for law in options.values()):
+        if (not all(0 < law.get("area_fraction",0.) <= 1 for law in options.values())
+                or abs(sum(law["area_fraction"] for law in options.values())-1.) > 1e-12):
+            raise ValueError("positive area_fraction must sum to one per source")
+        return [(options[k]["area_fraction"],{k:options[k]}) for k in sorted(options)]
+    return [(1.,options)]
+
+
 def _step(skins, search, previous, *, friction=None):
     samples, active = [], {}
     for source, options in search.items():
         left = skins[source]
-        for i, tri in enumerate(left["tri"]):
-            area = float(left["area"][i]/3)
-            for q,w in enumerate(TRIANGLE_RULE):
-                point = w @ tri
-                hit = _nearest(point,left["n"][i],skins,options)
-                key = source,i,q
-                partner = hit[0][1] if hit else None
-                active[key] = partner
-                sample = dict(source=source,face=i,quadrature=q,area_m2=area,
-                              point_m=point.tolist(),target=partner,candidates=0,
-                              changed_body=key in previous and previous[key] != partner)
-                samples.append(sample)
-                if not hit:
-                    continue
-                (_,target,j,gap,v),count = hit
-                right = skins[target]
-                law = options[target]
-                pressure = law["kn_Pa_m"]*max(-gap,0.)
-                force = pressure*area*right["n"][j]
-                difference = v @ right["t"][right["rows"][j]] - w @ left["t"][left["rows"][i]]
-                heat = float(difference*area*(law["h_W_m2K"]+law.get("slope_W_KN",0.)*pressure)
-                             if gap <= 0 else 0.)
-                _scatter(left,i,w,force,heat)
-                _scatter(right,j,v,-force,-heat)
-                sample.update(candidates=count,target_face=j,target_shape=v.tolist(),gap_m=gap,
-                              pressure_Pa=pressure,force_N=force.tolist(),heat_W=heat)
+        for lane,(fraction,subset) in enumerate(_lanes(options)):
+            for i, tri in enumerate(left["tri"]):
+                area = float(left["area"][i]*fraction/3)
+                for q,w in enumerate(TRIANGLE_RULE):
+                    q += 3*lane
+                    point = w @ tri
+                    hit = _nearest(point,left["n"][i],skins,subset)
+                    key = source,i,q
+                    partner = hit[0][1] if hit else None
+                    active[key] = partner
+                    sample = dict(source=source,face=i,quadrature=q,area_m2=area,
+                                  point_m=point.tolist(),target=partner,candidates=0,
+                                  changed_body=key in previous and previous[key] != partner)
+                    if "area_fraction" in next(iter(subset.values())):
+                        sample.update(area_fraction=fraction, assigned_target=next(iter(subset)),
+                                      local_quadrature=q%3)
+                    samples.append(sample)
+                    if not hit:
+                        continue
+                    (_,target,j,gap,v),count = hit
+                    right = skins[target]
+                    law = options[target]
+                    pressure = law["kn_Pa_m"]*max(-gap,0.)
+                    force = pressure*area*right["n"][j]
+                    difference = v @ right["t"][right["rows"][j]] - w @ left["t"][left["rows"][i]]
+                    heat = float(difference*area*(law["h_W_m2K"]+law.get("slope_W_KN",0.)*pressure)
+                                 if gap <= 0 else 0.)
+                    _scatter(left,i,w,force,heat)
+                    _scatter(right,j,v,-force,-heat)
+                    sample.update(candidates=count,target_face=j,target_shape=v.tolist(),gap_m=gap,
+                                  pressure_Pa=pressure,force_N=force.tolist(),heat_W=heat)
     extra = {}
     if friction is not None:
         from .follower_friction import apply
@@ -92,6 +107,9 @@ def _step(skins, search, previous, *, friction=None):
         memory, work = apply(skins, search, samples, state, dt)
         trial.update(memory)
         extra.update(slip_work_J=work, cumulative_slip_J=memory["cumulative_slip_J"])
+        if "wear" in memory:
+            located = sum(v[0] for k,v in memory["wear"])
+            extra.update(located_slip_J=located,unlocated_slip_J=memory["cumulative_slip_J"]-located)
     bodies = {}
     for name,skin in skins.items():
         f,p = skin["forces"],skin["power"]
@@ -134,7 +152,7 @@ def solve(*, frame, bodies, pairs, steps):
 
 def _search(bodies, pairs, *, allow_friction=False):
     search, seen = {}, set()
-    allowed = {"source","target","kn_Pa_m","h_W_m2K","slope_W_KN","search_m"}
+    allowed = {"area_fraction","source","target","kn_Pa_m","h_W_m2K","slope_W_KN","search_m"}
     if allow_friction:
         allowed.add("friction")
     for pair in pairs:
@@ -152,4 +170,6 @@ def _search(bodies, pairs, *, allow_friction=False):
                 or not 0 <= pair["h_W_m2K"] < np.inf or not 0 <= pair.get("slope_W_KN",0.) < np.inf):
             raise ValueError("give positive search distance and stiffness, nonnegative conduction")
         search.setdefault(source,{})[target] = pair
+    for options in search.values():
+        _lanes(options)
     return search
