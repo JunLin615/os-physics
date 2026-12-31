@@ -11,7 +11,7 @@ class Track:
     def __init__(self, spec, labels, pairs, shares):
         _spec(spec, {"axes", "shape", "size_m", "centre_m", "sigma_m", "fraction",
                      "initial_K", "capacity_J_m3K", "conductivity_W_mK"},
-              {"friction_factor", "to_stage_W_m2K"}, "brake track")
+              {"friction_factor", "to_stage_W_m2K", "elastic"}, "brake track")
         axes = spec["axes"]
         if not isinstance(axes, dict) or not 1 <= len(axes) <= 2 or axes.keys() - set(labels):
             raise ValueError("map brake names to local track axes")
@@ -44,6 +44,10 @@ class Track:
             raise ValueError("check track size, capacity, temperature and conductance")
         self.edges = [np.linspace(0., extent[i], self.shape[i]+1) for i in range(2)]
         h = extent / self.shape
+        self.elastic = None
+        if "elastic" in spec:
+            from ._track_elastic import TrackElastic
+            self.elastic = TrackElastic(spec["elastic"], self.shape, h)
         self.volume = np.prod(h)
         self.g = self.volume / h**2
         self.capacity = self.volume * capacity
@@ -69,14 +73,17 @@ class Track:
         T = self.initial + state[3:].reshape(self.shape)/self.capacity
         if np.min(T) <= 0:
             raise ValueError("invalid brake track temperature")
+        extra = {}
+        if self.elastic is not None:
+            weights, extra["elastic"] = self.elastic.solve(T-self.initial, weights)
         surface = float(np.sum(weights*T[:, :, 0]))
         factor = float(_law(self.factor, surface))
         if factor <= 0:
             raise ValueError("require positive track friction_factor")
-        return T, weights, surface, factor, centre, float(covered)
+        return T, weights, surface, factor, centre, float(covered), extra
 
     def rates(self, state, stage_K, info, report=False):
-        T, weights, surface, factor, centre, covered = self.contact(state)
+        T, weights, surface, factor, centre, covered, extra = self.contact(state)
         if isinstance(self.k, dict):
             if T.min() < self.k["K"][0] or T.max() > self.k["K"][-1]:
                 raise ValueError("track temperature beyond conductivity table")
@@ -104,7 +111,7 @@ class Track:
             return np.r_[speed, flow.sum(), power.ravel()], net
         stored = float(state[3:].sum())
         work = self.share*sum(info[key]["loss_J"] for key in self.names)
-        return dict(temperature_K=T.tolist(), centre_m=centre.tolist(), covered=covered,
+        return dict(**extra, temperature_K=T.tolist(), centre_m=centre.tolist(), covered=covered,
                     weights=weights.tolist(), contact_K=surface, friction_factor=factor,
                     stored_J=stored, absorbed_W=absorbed, to_stage_W=float(flow.sum()),
                     to_stage_J=float(state[2]), absorbed_J=work,

@@ -932,3 +932,46 @@ fraction 为每个制动器回热份额，与集中热区合计不超过一，�
 格点储热、净传热与足迹位置。合成短行程末足迹均温 301.201 K，峰温
 301.991 K，摩擦倍率从 1.1667 降至 1.1266。仅矩形局部近似，无压力分布、
 旋转网格或热膨胀，物性未标定。按扩散时间和移动速度核对网格及步长。
+
+### Let pressure move the heat footprint / 用弹性压力更新热足迹
+
+```sh
+python - <<'PY' | os-physics - --fields motion/samples/2/brake_tracks/plate/elastic,motion/samples/2/brake_tracks/plate/contact_K
+import json
+from os_physics import examples
+job = examples.load("stage_track")
+plate = job["motion"]["thermal"]["brake_tracks"]["plate"]
+plate["elastic"] = dict(E_Pa=2e11, nu=.25, alpha_per_K=1e-4,
+                        normal_N=.002, shoe_N_m=1e6)
+print(json.dumps(job))
+PY
+```
+
+Optional elastic adds one trilinear brick per thermal cell with constant
+temperature, isotropic expansion from initial_K, full Gauss integration
+and a fixed rear face. At each motion evaluation a flat shoe moves in
++z to carry normal_N. Divide its total axial stiffness shoe_N_m among
+front cells by normalized Gaussian coverage. Each spring pushes only
+in compression against the cell mean displacement. Weight both slip heat
+and contact temperature by the resulting forces. covered still describes
+the Gaussian. Check free_warp_m (thermal alone), loaded_z_m (thermal and
+pressure), approach_m, pressure_Pa and residual_N in local axes. At 20 µs
+the synthetic example gives 301.307 K and peak pressure 56.90 MPa.
+Check mesh refinement and small strain independently.
+
+The normal load is an independent input. Set consistent brake limits.
+Feedback to stage motion occurs through temperature and friction. Normal
+work, inertia of the track, tangential deformation and any reaction moment
+at the shoe holder are outside the stage balance. Use small tracks since
+the condensed maps need front cell count times total cell count storage.
+
+可选 elastic 将每个热格建成等温三线性六面体，完整高斯积分，以初温为
+膨胀基准，背面固定。每次计算运动时，平制动靴沿 +z 进给使法向合力达到
+normal_N。总刚度 shoe_N_m 按归一高斯覆盖分给正面格，各弹簧按格面
+平均位移只受压。滑功和接触温度改用正压力权重，covered 仍为原高斯
+覆盖。按局部系核对无载热翘曲、带压位移、进给量、压力与合力差。合成
+算例在 20 微秒时接触温度 301.307 K，峰压 56.90 MPa，另核网格和小应变。
+
+法向载荷独立指定，调用方核对制动力上限。通过温度和摩擦反馈台体，
+法向功、轨道惯性、切向变形及靴座反力矩未计入台体平衡。凝聚矩阵
+存储量随前表面格数乘总格数增长，适用小网格。

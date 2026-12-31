@@ -1,0 +1,89 @@
+"""Static thermoelastic response of a clamped rectangular brake track."""
+
+from itertools import product
+
+import numpy as np
+from scipy.sparse import coo_matrix
+
+from . import solid, _sparse
+from .stage_stack import _numbers, _spec
+
+
+class TrackElastic:
+    def __init__(self, spec, shape, h):
+        _spec(spec, {"E_Pa", "nu", "alpha_per_K", "normal_N", "shoe_N_m"}, set(),
+              "track elastic")
+        E, nu, alpha, self.load, self.spring = _numbers(
+            [spec[k] for k in ("E_Pa","nu","alpha_per_K","normal_N","shoe_N_m")],
+            (5,), "elastic properties")
+        if min(self.load, self.spring) <= 0:
+            raise ValueError("give positive normal_N and shoe_N_m")
+        D = solid._constitutive(E, nu, None)
+        self.shape = shape[:2]
+        self.area = h[0]*h[1]
+
+        # Identical axis-aligned Q1 bricks with constant cell temperature.
+        signs = np.array(list(product([-1, 1], repeat=3)))
+        K = np.zeros((24, 24))
+        r = np.zeros(24)
+        for point in signs/np.sqrt(3):
+            hats = (1+point*signs)/2
+            grad = signs/h*np.roll(hats, 1, axis=1)*np.roll(hats, 2, axis=1)
+            B = solid._strain_matrix(grad)
+            K += B.T @ D @ B * np.prod(h)/8
+            r += B.T @ D @ np.array([alpha]*3+[0.]*3) * np.prod(h)/8
+
+        dims = np.array(shape)+1
+        cells = np.indices(shape).reshape(3,-1).T
+        ids = np.ravel_multi_index((cells[:, None, :]+(signs+1)//2).transpose(2,0,1), dims)
+        dof = (3*ids[:, :, None] + np.arange(3)).reshape(-1,24)
+        n = 3*np.prod(dims)
+        free = np.flatnonzero(np.arange(n)//3 % dims[2] != shape[2])
+        A = _sparse.matrix(dof, np.broadcast_to(K,(len(cells),24,24)), n)
+        inverse = _sparse.factor(A[free][:, free], "unresolved track stiffness")
+
+        # Reciprocity avoids a separate solve for each thermal cell.
+        # Face average and uniform pressure are work conjugates.
+        front = 3*ids[cells[:,2]==0, ::2]+2
+        count = len(front)
+        H = coo_matrix((np.full(front.size,.25),
+                        (np.repeat(np.arange(count),4), front.ravel())), shape=(count,n)).tocsr()
+        self.compliance = np.empty((count,count))
+        self.thermal = np.empty((count,len(cells)))
+        for j in range(count):
+            u = np.zeros(n)
+            u[free] = inverse(H[j:j+1].toarray().ravel()[free])
+            self.compliance[j] = H @ u
+            self.thermal[j] = u[dof] @ r
+
+    def solve(self, temperature_rise, footprint):
+        warp = self.thermal @ temperature_rise.ravel()
+        spring = self.spring * footprint.ravel()
+        # f = spring * positive(approach - warp - compliance @ f).
+        # Solve in square-root stiffness coordinates for very small tail weights.
+        root = np.sqrt(spring)
+        A = np.eye(len(root)) + root[:,None]*self.compliance*root
+        active = spring > 0
+        for _ in range(2*len(root)+10):
+            a = root[active]
+            response, offset = np.linalg.solve(A[np.ix_(active, active)],
+                                               np.column_stack((a, a*warp[active]))).T
+            approach = (self.load+a @ offset)/(a @ response)
+            force = np.zeros_like(root)
+            force[active] = a*(response*approach-offset)
+            surface = warp + self.compliance @ force
+            update = (spring > 0) & (surface < approach)
+            if np.array_equal(update, active):
+                force = np.maximum(force, 0.)
+                if abs(force.sum()-self.load) > 1e-9*self.load:
+                    break
+                def grid(v):
+                    return v.reshape(self.shape).tolist()
+                result = dict(free_warp_m=grid(warp), loaded_z_m=grid(surface),
+                              approach_m=float(approach), pressure_Pa=grid(force/self.area),
+                              normal_N=float(force.sum()), residual_N=float(force.sum()-self.load))
+                return (force/force.sum()).reshape(self.shape), result
+            if not update.any():
+                break
+            active = update
+        raise ValueError("track pressure unresolved, check load, compliance and mesh")
