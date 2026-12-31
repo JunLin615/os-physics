@@ -4850,3 +4850,14 @@ and back_mapping_error_W (both signed, combined-load checks).
 首片加密一次以两路可见面的并集选边，暗路也参与选区。合成网格从 228 增至
 232 个热单元，14 轮后两向吸收 1.826122 和 0.004860 mW。两次合载映射
 误差均约 6.6e−17 W。加密暂不支持接触热阻与采样式背景通量。
+
+### Open a hot joint under a base pulse / 基座脉冲下的热态开合
+
+Use [mesh_contact](docs/contact129.md) with separate meshes, named loads,
+active frictional contact and two fixed-beam readouts. For shared nodes use
+mesh_pulse. 分体网格可从热预紧续算开合及滑移，逐侧查应力、温度和传热。
+共节点粘结仍用 mesh_pulse。
+
+```sh
+os-physics --run-example mesh_contact --fields interfaces/0/history/3/a,detector/exposures/0/reading_rad
+```

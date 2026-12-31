@@ -429,13 +429,19 @@ def solve(
     x = _array(structure["nodes_m"], (n, 3), "nodes_m")
     r = x - _array(pivot_m, (3,), "pivot_m")
     reference = _number(thermal["reference_K"], "reference_K", True)
-    if set(thermal) - {"reference_K", "initial_K", "bath_K", "bath_W_K", "partition"}:
+    if set(thermal) - {"reference_K", "initial_K", "bath_K", "bath_W_K", "partition", "baths"}:
         raise ValueError("check thermal inputs")
     partition = None
     if "partition" in thermal:
         if links or preload is not None or stops or readout is not None:
             raise ValueError("split temperatures require bonded cells without links, stops or optical readout")
         partition = _Partition(structure, **thermal["partition"])
+    reservoirs = []
+    if thermal.get("baths"):
+        from .surface_contact import _reservoirs
+        if partition is not None:
+            raise ValueError("use trace bath_W_K on split thermal grids")
+        reservoirs = _reservoirs(structure, x, thermal["baths"])
     nt = n if partition is None else len(partition.order)
     bath = _array(thermal.get("bath_K", [reference] * nt), (nt,), "bath_K")
     conductance = _array(thermal.get("bath_W_K", [0.0] * nt), (nt,), "bath_W_K")
@@ -660,6 +666,9 @@ def solve(
         previous = T
         heat = (diags if sparse else np.diag)(capacity + dt * conductance) + dt * H
         supply = capacity * T + loss + dt * (power + conductance * bath)
+        for R_bath, ambient in reservoirs:
+            heat += dt * (R_bath if sparse else R_bath.toarray())
+            supply += dt * (R_bath @ np.full(nt, ambient))
         core_heat = 0.
         if active and contact.ties.cores:
             # Schur complement of the implicit bearing/core system in W/K.
@@ -821,6 +830,9 @@ def solve(
             result["trace_rejected_J"] = (dt*conductance*(T-bath)).tolist()
         stored = float(capacity @ (T - previous)+core_heat)
         rejected = float(dt * conductance @ (T - bath))
+        if reservoirs:
+            result["bath_out_J"] = [float(dt * (R @ (T-t)).sum()) for R, t in reservoirs]
+            rejected += sum(result["bath_out_J"])
         result.update(
             **sampled,
             time_s=time,

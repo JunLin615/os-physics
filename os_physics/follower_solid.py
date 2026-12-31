@@ -5,7 +5,7 @@ import json
 import numpy as np
 from scipy import sparse
 
-from . import _sparse, follower_contact, gmsh, solid
+from . import _sparse, follower_contact, mesh_project, solid
 from .overlap import TRIANGLE_RULE, _array
 
 
@@ -333,7 +333,7 @@ def _solve(*, geometry, bodies, pairs, steps, restart, controls, release,
     search = follower_contact._search(bodies, pairs, allow_friction=True)
     parts, n = {}, 0
     for a in sorted(bodies):
-        data = gmsh.read(**geometry["bodies"][a]["mesh"])
+        data = mesh_project.read_mesh(geometry["bodies"][a]["mesh"])
         if data["frame"] != frame:
             raise ValueError("inconsistent assembly frame")
         if not bodies[a]["skin"] or set(bodies[a]["skin"])-data["faces"].keys():

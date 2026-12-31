@@ -77,13 +77,19 @@ def _audit_regions(grid, reference, expected, tolerance_m, coverage_tolerance, c
     return audit
 
 
-def _resolve(mesh, regions, selections, merge_faces=False):
+def read_mesh(mesh):
+    """Read tagged MSH or native SI tetrahedra in the assembly frame."""
     if "text" in mesh:
         if type(mesh.get("length_m")) not in (int, float):
             raise ValueError("specify metres per MSH unit as length_m")
         grid = gmsh.read(**mesh)
     else:
         grid = _native(**mesh)
+    return grid
+
+
+def _resolve(mesh, regions, selections, merge_faces=False):
+    grid = read_mesh(mesh)
     if type(merge_faces) is not bool:
         raise ValueError("merge_faces must be boolean")
     for labels, names, merge in ((regions, grid["cell_regions"], False),

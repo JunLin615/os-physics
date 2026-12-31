@@ -1,7 +1,7 @@
 """Resolve separately placed MSH bodies without welding coincident nodes."""
 import numpy as np
 
-from . import gmsh, solve as model
+from . import mesh_project, solve as model
 
 
 def _assemble(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(),
@@ -16,7 +16,9 @@ def _assemble(frame, bodies, materials, pairs, thermal=None, stages=None, ties=(
     mid = {name:i for i,name in enumerate(materials)}
 
     def body(name, mesh, fixed_axes, fixed_K=None, foundations=None):
-        data = gmsh.read(frame=frame, **mesh)
+        data = mesh_project.read_mesh(dict(mesh, frame=frame))
+        if mesh.get("frame", frame) != frame:
+            raise ValueError("inconsistent assembly frame")
         offset = len(nodes)
         reports[name] = dict(node_offset=offset, cell_offset=len(cells),
                              **{k:v for k,v in data.items() if k not in ("nodes_m","tetrahedra")})

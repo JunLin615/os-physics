@@ -317,6 +317,30 @@ def _front_exchange(patches, index, area, signed, params):
     return _sparse.matrix(ids, np.asarray(blocks), len(index)), np.asarray(blocks)
 
 
+def _reservoirs(structure, x, baths):
+    # Integrate the Robin law with the consistent P1 surface mass.
+    reservoirs = []
+    if baths:
+        from collections import Counter
+        boundary = Counter(tuple(sorted(f)) for tet in structure["tetrahedra"]
+                           for f in combinations(tet, 3))
+        for spec in baths:
+            faces = spec["faces"]
+            h, ambient = spec["conductance_W_m2K"], spec["temperature_K"]
+            if (not faces or any(type(v) not in (int, float) or not 0 < v < np.inf
+                                 for v in (h, ambient))):
+                raise ValueError("give positive finite bath temperature and conductance")
+            for face in faces:
+                if any(type(i) is not int for i in face) or boundary.pop(tuple(sorted(face)), 0) != 1:
+                    raise ValueError("use each exterior bath face once")
+            a, b, c = x[faces].transpose(1, 0, 2)
+            area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+            blocks = h*area[:, None, None]*(1+np.eye(3))/12
+            R = _sparse.matrix(np.asarray(faces), blocks, len(x))
+            reservoirs.append((R, ambient))
+    return reservoirs
+
+
 def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_K,
              times_s=None, initial_K=None, capacity_J_m3K=None, *, links=None, baths=(), bonds=(),
              conductivity_law=None, capacity_law=None, cavities=(), coolant_streams=()):
@@ -361,27 +385,9 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
                 fixed_walls.append(_radiation.cavity(x, exterior, structure["frame"], **spec))
             else:
                 raise ValueError("choose reference or deformed cavity geometry")
-    # Integrate the Robin law with the consistent P1 surface mass.
-    reservoirs = []
-    if baths:
-        from collections import Counter
-        boundary = Counter(tuple(sorted(f)) for tet in structure["tetrahedra"]
-                           for f in combinations(tet, 3))
-        for spec in baths:
-            faces = spec["faces"]
-            h, ambient = spec["conductance_W_m2K"], spec["temperature_K"]
-            if (not faces or any(type(v) not in (int, float) or not 0 < v < np.inf
-                                 for v in (h, ambient))):
-                raise ValueError("give positive finite bath temperature and conductance")
-            for face in faces:
-                if any(type(i) is not int for i in face) or boundary.pop(tuple(sorted(face)), 0) != 1:
-                    raise ValueError("use each exterior bath face once")
-            a, b, c = x[faces].transpose(1, 0, 2)
-            area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
-            blocks = h*area[:, None, None]*(1+np.eye(3))/12
-            R = _sparse.matrix(np.asarray(faces), blocks, len(x))
-            reservoirs.append((R, ambient))
-            H = H+R
+    reservoirs = _reservoirs(structure, x, baths)
+    for R, _ in reservoirs:
+        H = H+R
     supply_W = sum((R @ np.full(len(x), t) for R, t in reservoirs), 0.)
     if coolant_streams:
         streams = _wall_coolant.prepare(x, cells, coolant_streams, None if times_s is None else len(times_s)-1)
