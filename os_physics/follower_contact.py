@@ -1,0 +1,132 @@
+"""One-sided follower quadrature on moving, outward-oriented P1 triangle skins."""
+import numpy as np
+
+from .overlap import TRIANGLE_RULE
+
+
+def _skin(rows, nodes_m, temperature_K):
+    x = np.asarray(nodes_m,float)
+    t = np.asarray(temperature_K,float)
+    if (x.ndim != 2 or x.shape[1] != 3 or not np.isfinite(x).all()
+            or t.shape != (len(x),) or not np.isfinite(t).all() or min(t,default=0.) <= 0):
+        raise ValueError("give finite current xyz and a positive temperature per node")
+    if (rows.ndim != 2 or rows.shape[1] != 3 or rows.dtype.kind not in "iu"
+            or not rows.size or rows.min() < 0 or rows.max() >= len(x)
+            or len(np.unique(np.sort(rows,axis=1),axis=0)) != len(rows)):
+        raise ValueError("give distinct local triangle triples per body")
+    tri = x[rows]
+    edge = tri[:,1:]-tri[:,:1]
+    cross = np.cross(edge[:,0],edge[:,1])
+    size = np.linalg.norm(cross,axis=1)
+    if np.any(size <= 0) or not np.isfinite(size).all() or np.any(np.linalg.cond(edge)>1e8):
+        raise ValueError("degenerate or ill-conditioned current triangle")
+    return dict(x=x,t=t,rows=rows,tri=tri,n=cross/size[:,None],area=size/2,
+                dual=np.linalg.pinv(edge),lo=tri.min(axis=1),hi=tri.max(axis=1),
+                forces=np.zeros_like(x),power=np.zeros_like(t))
+
+
+def _nearest(point, normal, skins, options):
+    hits = []
+    for target,law in options.items():
+        surface = skins[target]
+        reach = law["search_m"]
+        candidates = ((surface["lo"] <= point+reach).all(axis=1)
+                      & (surface["hi"] >= point-reach).all(axis=1)
+                      & (surface["n"] @ normal < 0))
+        for j in np.flatnonzero(candidates):
+            delta = point-surface["tri"][j,0]
+            gap = float(delta @ surface["n"][j])
+            if abs(gap) > reach:
+                continue
+            uv = delta @ surface["dual"][j]
+            shape = np.r_[1-uv.sum(),uv]
+            if min(shape) < -1e-12:
+                continue
+            shape = np.maximum(0.,shape)
+            hits.append((abs(gap),target,int(j),gap,shape/shape.sum()))
+    if hits:
+        hits.sort(key=lambda h:h[:3])
+        return hits[0], len(hits)
+
+
+def _scatter(skin, face, shape, force, heat):
+    ids = skin["rows"][face]
+    skin["forces"][ids] += shape[:,None]*force
+    skin["power"][ids] += shape*heat
+
+
+def _step(skins, search, previous):
+    samples, active = [], {}
+    for source, options in search.items():
+        left = skins[source]
+        for i, tri in enumerate(left["tri"]):
+            area = float(left["area"][i]/3)
+            for q,w in enumerate(TRIANGLE_RULE):
+                point = w @ tri
+                hit = _nearest(point,left["n"][i],skins,options)
+                key = source,i,q
+                partner = hit[0][1] if hit else None
+                active[key] = partner
+                sample = dict(source=source,face=i,quadrature=q,area_m2=area,
+                              point_m=point.tolist(),target=partner,candidates=0,
+                              changed_body=key in previous and previous[key] != partner)
+                samples.append(sample)
+                if not hit:
+                    continue
+                (_,target,j,gap,v),count = hit
+                right = skins[target]
+                law = options[target]
+                pressure = law["kn_Pa_m"]*max(-gap,0.)
+                force = pressure*area*right["n"][j]
+                difference = v @ right["t"][right["rows"][j]] - w @ left["t"][left["rows"][i]]
+                heat = float(difference*area*(law["h_W_m2K"]+law.get("slope_W_KN",0.)*pressure)
+                             if gap <= 0 else 0.)
+                _scatter(left,i,w,force,heat)
+                _scatter(right,j,v,-force,-heat)
+                sample.update(candidates=count,target_face=j,target_shape=v.tolist(),gap_m=gap,
+                              pressure_Pa=pressure,force_N=force.tolist(),heat_W=heat)
+    bodies = {}
+    for name,skin in skins.items():
+        f,p = skin["forces"],skin["power"]
+        if not np.isfinite(f).all() or not np.isfinite(p).all():
+            raise ValueError("nonfinite contact reaction")
+        bodies[name] = dict(loads_N=f.tolist(),nodal_power_W=p.tolist(),
+                            force_N=f.sum(axis=0).tolist(),heat_W=float(p.sum()),
+                            moment_Nm=np.cross(skin["x"],f).sum(axis=0).tolist())
+    residual = {k:np.sum([r[k] for r in bodies.values()],axis=0).tolist()
+                for k in ("force_N","moment_Nm","heat_W")}
+    return dict(bodies=bodies,samples=samples,residual=residual,
+                unmapped_m2=sum(s["area_m2"] for s in samples if s["target"] is None),
+                closed_m2=sum(s["area_m2"] for s in samples if s.get("gap_m",np.inf)<=0)),active
+
+
+def solve(*, frame, bodies, pairs, steps):
+    """Recompute closest admissible orthogonal projections at each supplied configuration."""
+    if (not isinstance(frame,str) or not frame.strip() or not bodies or not pairs or not steps
+            or any(not isinstance(k,str) or not k.strip() for k in bodies)):
+        raise ValueError("give a frame, named triangle arrays, directed pairs and configurations")
+    search, seen = {}, set()
+    for pair in pairs:
+        source,target = pair["source"],pair["target"]
+        key = frozenset((source,target))
+        if len(key)!=2 or not key <= bodies.keys() or key in seen:
+            raise ValueError("declare a distinct body pair in only one direction")
+        seen.add(key)
+        if (set(pair)-{"source","target","kn_Pa_m","h_W_m2K","slope_W_KN","search_m"}
+                or not 0 < pair["kn_Pa_m"] < np.inf or not 0 < pair["search_m"] < np.inf
+                or not 0 <= pair["h_W_m2K"] < np.inf or not 0 <= pair.get("slope_W_KN",0.) < np.inf):
+            raise ValueError("give positive search distance and stiffness, nonnegative conduction")
+        search.setdefault(source,{})[target] = pair
+    history, previous = [], {}
+    counts = None
+    for state in steps:
+        if set(state) != set(bodies):
+            raise ValueError("give all current bodies at every step")
+        skins = {name:_skin(np.asarray(rows),**state[name]) for name,rows in bodies.items()}
+        lengths = [len(s["x"]) for s in skins.values()]
+        if counts is not None and lengths != counts:
+            raise ValueError("keep nodal identities across steps")
+        counts = lengths
+        result, previous = _step(skins,search,previous)
+        history.append(result)
+    return dict(frame=frame,history=history)
