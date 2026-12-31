@@ -58,3 +58,26 @@ Synthetic checks / 合成核对（tests/test_travel_path.py）
   / 两侧总磨损分别为 0.294、0.882 µm，压力与薄膜并联总热导如上。
 - test_worn_departure — fully worn open before exit, zero departure
   heating / 离场前已磨损张开，离场热为零。
+
+### Recede the mesh and transfer heat / 表面退移与热容转移
+
+Call `state = layer_contact.worn_state(out["stages"][-1])` on a timed
+travel result with wear_m3_J. Apply cumulative wear once to the placed
+reference nodes, independently of wear_feedback. The upper and lower
+surfaces recede along +z and −z respectively. Preserve P1 connectivity
+and material indices. Reject cell collapse or inversion. Within each
+layer intersect the old and retained tetrahedra and project temperature
+rise with a consistent mass matrix. Inspect initial_K, lumped capacity_J_K
+and layers. Energies use reference_K as zero, so removed_J can be negative.
+The projection conserves integrated heat up to numerical error but may
+overshoot local extrema. Requires constant volumetric capacities. Use
+this snapshot for a new analysis. Rebuild contact, restraints and loads
+before solving again. Do not also impose the old wear gap.
+
+定时移动算例在选定步末对已放置的参考网格一次施加累计磨损，上体底面沿
++z、下体顶面沿 −z 退移。保持一次单元连接和材料编号，拒绝塌陷或翻转。
+逐层对新旧四面体求交，用一致质量矩阵投影相对参考温度的温升。返回新网格、
+节点温度和集中热容。分层核对移除能量、剩余能量及投影误差，参考温度以下
+移除能量可为负。限常体积热容，局部极值可能过冲。此快照用于新分析，
+续算需重建接触、约束与载荷，勿重复计入磨损间隙。test_worn_state 用
+1000 K/m 解析温度梯度核对两侧不同深度的切除能量。

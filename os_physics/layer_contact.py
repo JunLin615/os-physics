@@ -849,3 +849,67 @@ def _solve(case):
         if "coolant_streams" in row:
             summary[-1]["coolant_streams"] = row["coolant_streams"]
     return dict(case=case, result=result, summary=summary)
+
+
+def worn_state(stage, *, coverage_rtol=1e-8):
+    """Apply cumulative face loss once to an accepted stage, retaining P1 thermal energy."""
+    from .field_store import transfer_cells
+
+    case = stage["case"]
+    structure = case["structure"]
+    thermal = case["thermal"]
+    capacity = np.asarray(thermal["capacity_J_m3K"],float)
+    if (capacity.shape != (len(structure["materials"]),) or not np.isfinite(capacity).all()
+            or np.any(capacity <= 0) or not 0 <= coverage_rtol < 1):
+        raise ValueError("give constant positive volumetric capacities and coverage_rtol in [0,1)")
+    reference = thermal["reference_K"]
+    temperature = np.asarray(stage["result"]["history"][-1]["temperature_K"])
+    xyz = np.asarray(structure["nodes_m"],float)
+    worn = xyz.copy()
+    cells = np.asarray(structure["tetrahedra"])
+    depth = _wear_depth(case,stage["material_wear_m3"])
+    for patch in case["patches"]:
+        # The upper body's bottom face retreats towards +z.
+        for side,sign in (("faces",1),("other",-1)):
+            nodes = np.unique(patch[side])
+            worn[nodes,2] += sign*np.asarray(depth)[nodes]
+
+    def volumes(points):
+        x = points[cells]
+        return np.linalg.det(x[:,1:]-x[:,:1])/6
+
+    before,after = volumes(xyz),volumes(worn)
+    if not np.isfinite(after).all() or np.any(before*after <= 0):
+        raise ValueError("wear collapsed or inverted a cell, remesh before continuing")
+    cv = capacity[structure["material_ids"]]
+    lump = np.bincount(cells.ravel(),weights=np.repeat(abs(after)*cv/4,4))
+    initial = temperature.copy().astype(float)
+    layers = {}
+    for name,(a,b) in case["metadata"]["layer_nodes"].items():
+        mask = (cells[:,0]>=a) & (cells[:,0]<b)
+        material, = np.unique(cv[mask])
+        old = dict(frame=structure["frame"],nodes_m=xyz[a:b].tolist(),
+                   tetrahedra=(cells[mask]-a).tolist())
+        new = dict(old,nodes_m=worn[a:b].tolist())
+        loss = float(abs(before[mask]).sum()-abs(after[mask]).sum())
+        requested = sum(sum(row[a:b]) for row in stage["material_wear_m3"].values())
+        if abs(loss-requested) > coverage_rtol*abs(before[mask]).sum():
+            raise ValueError("removed volume differs from wear ledger")
+        local = temperature[a:b]-reference
+        energy = float(material*(abs(before[mask]) @ local[cells[mask]-a].mean(axis=1)))
+        retained = energy
+        if not np.array_equal(worn[a:b],xyz[a:b]):
+            transfer = transfer_cells(dict(mesh=old,name="rise",unit="K",values=local),
+                                      new,location="nodes",nodal=True,coverage_rtol=coverage_rtol)
+            initial[a:b] = reference+np.asarray(transfer["values"])
+            retained = float(material*transfer["overlap_integral"])
+        if not np.isfinite(initial[a:b]).all() or np.any(initial[a:b] <= 0):
+            raise ValueError("invalid projected absolute temperature")
+        projected = float(lump[a:b] @ (initial[a:b]-reference))
+        layers[name] = dict(removed_m3=loss,requested_m3=float(requested),
+                            lost_capacity_J_K=float(loss*material),removed_J=energy-retained,
+                            original_J=energy,retained_J=retained,projected_J=projected,
+                            projection_error_J=projected-retained)
+    return dict(frame=structure["frame"],nodes_m=worn.tolist(),tetrahedra=cells.tolist(),
+                material_ids=structure["material_ids"].copy(),initial_K=initial.tolist(),
+                reference_K=reference,capacity_J_K=lump.tolist(),layers=layers)
