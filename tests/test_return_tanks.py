@@ -330,3 +330,46 @@ class ReturnTank(unittest.TestCase):
         store.pop("density")
         with self.assertRaisesRegex(ValueError, "give tank density"):
             self.run_loop()
+
+    def test_elevated_columns_with_delayed_spill(self):
+        self.columns()
+        self.specs["tank"].update(base_m=.002, line_density_kg_m3=1000.)
+        self.specs["split"].update(base_m=-.001, line_density_kg_m3=1000.,
+                                   overflow_m=.0105, overflow_m2_s=1e-4)
+        result = self.run_loop()
+        a, b = 2e-6, 1e-6
+        for j, q in enumerate(result["hydraulic"]["flow_m3_s"][0]):
+            left, right = [result["return_tanks"][n][j] for n in ("tank", "split")]
+            head = self.ports["split"]["pressure_Pa"][j]
+            if not j:
+                # Half the excess remains, giving 50 MPa s/m³ downstream.
+                self.assertAlmostEqual(q, 127.5/1.15e9, places=18)
+                self.assertGreater(right["level_m"], .0105)
+            if j == 1:
+                self.assertLess(q, 0.)
+                self.assertEqual(right["overflow_m3"], 0.)
+            spill = max(0., b+q-1.05e-6)/2
+            a, b = a-q, b+q-spill
+            self.assertAlmostEqual(right["overflow_m3"], spill, places=18)
+            self.assertAlmostEqual(right["surface_m"], b/1e-4-.001)
+            self.assertAlmostEqual(left["elevation_head_Pa"], 20.)
+            self.assertAlmostEqual(q*1e9, (a-b)*1e8+30.-head)
+            stream = result["layer"]["summary"][j]["coolant_streams"][0]
+            self.assertAlmostEqual(stream["heat_out_W"], left["storage_J"]+right["storage_J"]
+                                   + 2e6*spill*right["supply_K"])
+
+    def test_initial_spill_relaxes_without_pump(self):
+        self.branches[0]["pump"]["head_Pa"] = 0.
+        tank = self.specs["tank"]
+        tank.update(overflow_m=.005, overflow_m2_s=3.e-4, area_m2=1.e-4)
+        for j, row in enumerate(self.run_loop()["return_tanks"]["tank"]):
+            self.assertAlmostEqual(row["level_m"], .005+.005/4**(j+1))
+            self.assertAlmostEqual(row["overflow_m3"], (row["level_m"]-.005)*3e-4, places=18)
+            self.assertAlmostEqual(row["imbalance_J"], 0.)
+        tank.pop("overflow_m")
+        with self.assertRaisesRegex(ValueError, "overflow_m"):
+            self.run_loop()
+        self.columns()
+        self.specs["tank"]["base_m"] = .02
+        with self.assertRaisesRegex(ValueError, "line_density"):
+            self.run_loop()

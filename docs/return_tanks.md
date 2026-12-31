@@ -237,7 +237,7 @@ for j, q in enumerate(run["hydraulic"]["flow_m3_s"][0]):
 Set positive `gravity_m_s2`, `area_m2` and `density` on each hydrostatic
 tank and give a pressure-only port at its node. The imposed pressure acts
 at the surface. Reported port pressure includes `hydrostatic_Pa` =
-g Σ ρᵢ Vᵢ / A. Use a common base elevation. Thermal return and draw layers
+g Σ ρᵢ Vᵢ / A. By default all bases are at the datum. Thermal return and draw layers
 represent internal routing at a single bottom manifold. Other reservoirs
 may have prescribed pressure and temperature. Omit any extra gauge in this
 component. A single tank alone in a balanced loop changes the pressure
@@ -245,7 +245,7 @@ reference without driving circulation.
 
 每个静压箱给正值 `gravity_m_s2`、`area_m2` 和密度表 `density`，
 并在该节点设置仅给压力的端口。给定值作用于液面，输出端口压力包含
-`hydrostatic_Pa` = g Σ ρᵢ Vᵢ / A。箱底等高，回流和供液层代表单一
+`hydrostatic_Pa` = g Σ ρᵢ Vᵢ / A。默认箱底均在基准面，回流和供液层代表单一
 底部总管内的热流分配。其他储液边界可指定压力和温度。本连通分量不再另加
 参考压力点。单箱平衡回路只改变压力基准，不能单靠液位驱动循环。
 
@@ -255,12 +255,12 @@ tank. `return_gain_J` includes incoming minus outgoing channel enthalpy
 at the actual unequal rates. Optional `overflow_m` works with any level
 model, even without gravity. It removes excess volume at the implicit top
 temperature. Subtract `overflow_out_J` separately from the heat balance.
-The rim is an ideal limit with no discharge delay or substep onset search.
+By default the rim is an ideal limit with no discharge delay or substep onset search.
 
 每次热迭代联立求步末体积与支路流量，计入惯性和泵曲线。
 `net_supply_m3_s` 正值为流出，`return_gain_J` 按实际不等流量计
 流道回流焓减供液焓。任何液位模型都可设 `overflow_m`，超量按步末
-顶层温度溢出，热账另扣 `overflow_out_J`。溢流口为理想限高，无流出
+顶层温度溢出，热账另扣 `overflow_out_J`。溢流口默认为理想限高，无流出
 延迟，未在步内搜索首次溢流时刻。
 
 Use positive piecewise-linear density samples in kg/m³ covering all layer
@@ -274,3 +274,39 @@ work term in the thermal ledger.
 启用 `buoyancy=True` 后若密度向上增加即混合，可用非单调表。
 密度律只影响稳定判定和静压。混合保持体积及体积热容，不计液体热膨胀，
 热账不含重力功。
+
+## Vertical lines and finite discharge / 高差与有限溢流
+
+Continue the two-column example. Both bottom lines connect to a common
+datum. Set signed base elevations in metres (positive upward) and prescribe
+each vertical line's mean density. The pressure at the datum equals surface
+pressure plus the liquid column term plus `elevation_head_Pa` =
+g × line density × base elevation. Keep any imposed reservoir pressures at
+this same datum. The connecting line has no separate thermal storage.
+
+接双液柱例。底部引流管通向同一基准面，给各箱底高程（米，向上为正）
+和各自竖管的平均密度。基准面压力为液面压力加箱内静压，再加
+`elevation_head_Pa`（重力加速度 × 竖管密度 × 箱底高程）。其他储液
+边界也在该基准面给压力。竖管不另计储热。
+
+```python
+tanks["tank"].update(base_m=.002, line_density_kg_m3=1000.)
+tanks["split"].update(base_m=-.001, line_density_kg_m3=1000.,
+                      overflow_m2_s=1e-4)
+run = hydraulic.couple(job, ports, [link], 2e6, laws[:1],
+                       return_tanks=tanks, tolerance_K=1e-9)
+for row in run["return_tanks"]["split"]:
+    print(row["surface_m"], row["overflow_m3"], row["imbalance_J"])
+```
+
+With a positive coefficient `overflow_m2_s` the outlet discharges at
+that coefficient times max(level_m − overflow_m, 0), evaluated implicitly.
+The level may start or end above the outlet. Place it in the top layer.
+This linear model assumes unlimited freeboard and no backpressure.
+For one-second steps half the excess remains here. The first flow is
+127.5 / 1.15e9 m³/s, then reversal stops the spill.
+
+设正系数 `overflow_m2_s` 后，流出量率为系数乘步末液位高于溢流口的
+部分。初末液位均可高于溢流口。口位应在顶层。此线性模型不限制上方
+余高，不计背压。本例一步一秒，超量留下一半，首步流量为
+127.5 / 1.15e9 m³/s，次步反向后停止溢流。

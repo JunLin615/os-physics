@@ -40,10 +40,17 @@ def _storage_point(incidence, p, k, slope, driving, curves, columns, top, j, dt)
     unloaded, resistance, rim = np.array([
         tank.column(j, dt, top[i]) for i, tank in columns.items()]).T
     surface = p[ids].copy()
-    # Start at prescribed rim pressure. Releasing a negative spill can
+    retained = np.array([tank.excess_fraction(dt) for tank in columns.values()])
+    # Start on the spilling branch of every pressure-volume law.
+    # A negative spill overestimates pressure. Releasing it can
     # only lower other pressures and hence cannot restore a released spill.
-    capped = np.isfinite(rim)
+    spilling = np.isfinite(rim)
     while True:
+        capped = spilling & (retained == 0.)
+        limited = spilling & ~capped
+        offset, slope_tank = unloaded.copy(), resistance.copy()
+        offset[limited] = rim[limited]+retained[limited]*(unloaded[limited]-rim[limited])
+        slope_tank[limited] *= retained[limited]
         p[ids[capped]] = surface[capped]+rim[capped]
         floating = ids[~capped]
         free = np.r_[floating, k:len(p)]
@@ -52,8 +59,8 @@ def _storage_point(incidence, p, k, slope, driving, curves, columns, top, j, dt)
         # to a prescribed pressure with R = dt * rho_top * g / area.
         extra = np.eye(len(free), len(floating))
         matrix = np.column_stack((incidence[free], extra))
-        drive = np.r_[incidence.T @ p + driving, -(surface+unloaded)[~capped]]
-        r = np.r_[slope, resistance[~capped]]
+        drive = np.r_[incidence.T @ p + driving, -(surface+offset)[~capped]]
+        r = np.r_[slope, slope_tank[~capped]]
         trial = np.linalg.solve((matrix/r) @ matrix.T, -matrix @ (drive/r))
         if curves.any():
             q = _operating_point(matrix, trial, 0, r, drive, np.r_[curves, np.zeros(len(floating))])
@@ -62,14 +69,15 @@ def _storage_point(incidence, p, k, slope, driving, curves, columns, top, j, dt)
         q = q[:len(slope)]
         p[free] = trial
         net = incidence[ids] @ q
-        release = capped & (unloaded-resistance*net < rim)
+        release = spilling & (unloaded-resistance*net < rim)
         if not release.any():
             break
-        capped[release] = False
+        spilling[release] = False
     for i, rate in zip(ids, net):
         tank = columns[i]
-        top[i] = min((tank.limit-tank.capacity[:-1].sum())/tank.cv,
-                     top[i]+dt*(tank.flow[j]-tank.drain[j]-rate))
+        limit = (tank.limit-tank.capacity[:-1].sum())/tank.cv
+        top[i] += dt*(tank.flow[j]-tank.drain[j]-rate)
+        top[i] -= max(0., top[i]-limit)*(1.-tank.excess_fraction(dt))
         if top[i] <= 0:
             raise ValueError(f"tank top layer exhausted at step {j}, reduce net withdrawal")
     return q
