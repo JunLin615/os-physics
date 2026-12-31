@@ -362,6 +362,8 @@ def stack_requests(case):
         if name not in stacks:
             continue
         for index, hit in enumerate(row["hits"]):
+            if "blade" in hit:
+                continue
             spec = stacks[name]
             if "by_band" in spec:
                 spec = spec["by_band"][hit["band"]]
