@@ -44,3 +44,22 @@ class Components(unittest.TestCase):
         case["layers"][0]["name"] = "heel"
         with self.assertRaisesRegex(ValueError, "distinct layer"):
             solve(case)
+
+    def test_joint_design(self):
+        rows = examples.solve("analysis/spreader_design")["rows"]
+        self.assertEqual([r["values"]["settled_s"] for r in rows], [150, None, 40])
+        self.assertLess(rows[2]["delta"]["target_K"], 0)
+        self.assertIsNone(rows[1]["delta"]["settled_s"])
+
+    def test_settling_requires_entire_tail(self):
+        from os_physics.component import _settling
+        fields = dict(times_s=[0, 1, 3, 6], history_K=[[300], [300], [301], [300]],
+                      snapshots=[dict(structure=dict(displacement_m=[[v, 0, 0]]))
+                                 for v in [0, 0, .1, 0]])
+        output = dict(summary={}, result=dict(fields=fields))
+        _settling(output, start_s=0, dwell_s=1, limit_K=.5)
+        self.assertEqual(output["summary"]["settling"]["status"], "short_dwell")
+        _settling(output, start_s=1, dwell_s=0, limit_K=2, limit_m=.05)
+        self.assertEqual(output["summary"]["settling"]["elapsed_s"], 5)
+        _settling(output, start_s=1, dwell_s=5, limit_K=2)
+        self.assertEqual(output["summary"]["settling"]["elapsed_s"], 0)

@@ -60,11 +60,17 @@ def build(frame, source, size_m, shape, layers, materials, ports, leg=None,
 
 
 def solve(frame, source, size_m, shape, layers, materials, ports, leg=None,
-          tolerance_m=1e-10, order=1, gravity_m_s2=(0, 0, 0), thermal=None, mirrors=None):
+          tolerance_m=1e-10, order=1, gravity_m_s2=(0, 0, 0), thermal=None, mirrors=None,
+          settling=None):
     """Resolve all geometry first, then run the standard named solid or thermal solve."""
     from . import solve as run
     model = build(frame, source, size_m, shape, layers, materials, ports, leg,
                   tolerance_m, order=order, gravity_m_s2=gravity_m_s2, thermal=thermal, mirrors=mirrors)
+    if settling is not None:
+        if not isinstance(settling, dict) or not thermal or "times_s" not in thermal:
+            raise ValueError("settling requires settings and a transient thermal solve")
+        if settling.get("limit_m") is not None:
+            model["thermal"] = dict(thermal, snapshot_indices=list(range(len(thermal["times_s"]))))
     result = run(model)
     fields = result["fields"]
     motion = fields if thermal is None else fields["structure"]
@@ -79,4 +85,58 @@ def solve(frame, source, size_m, shape, layers, materials, ports, leg=None,
             summary["sampled_max_K"] = list(map(max, fields["history_K"]))
             summary["net_J"] = {key: sum(row[key] for row in fields["intervals"])
                                 for key in ("input_J", "sink_J", "stored_J", "imbalance_J")}
-    return dict(model=model, summary=summary, result=result)
+    output = dict(model=model, summary=summary, result=result)
+    if settling is not None:
+        _settling(output, **settling)
+    return output
+
+
+def _settling(output, *, start_s, dwell_s, port=None, limit_K=None, limit_m=None,
+              steady_thermal=None):
+    """Earliest in-band sample maintained through the end, relative to initial or steady fields."""
+    from . import solve as run
+
+    result = output["result"]
+    fields = result["fields"]
+    t = np.asarray(fields["times_s"])
+    if (any(type(x) not in (int, float) or not np.isfinite(x)
+            for x in (start_s, dwell_s)) or not t[0] <= start_s <= t[-1] or dwell_s < 0):
+        raise ValueError("use start_s within the history and nonnegative dwell_s")
+    if limit_K is None and limit_m is None:
+        raise ValueError("give limit_K or limit_m")
+    if any(type(x) not in (float, int) or not np.isfinite(x) or x < 0
+           for x in (limit_K, limit_m) if x is not None):
+        raise ValueError("give nonnegative settling limits")
+    nodes = slice(None)
+    if port is not None:
+        if port not in result["anchors"]:
+            raise ValueError(f"unknown settling port {port}")
+        nodes = result["anchors"][port]["nodes"]
+    reference = None
+    if steady_thermal is not None:
+        if not isinstance(steady_thermal, dict) or "times_s" in steady_thermal:
+            raise ValueError("provide a steady thermal case as steady_thermal")
+        output["steady"] = run(dict(output["model"], thermal=steady_thermal, mirrors=None))
+        reference = output["steady"]["fields"]
+    report = dict(port=port, start_s=start_s, dwell_s=dwell_s, end_s=float(t[-1]),
+                  reference="steady" if reference else "initial")
+    good = np.ones(len(t), bool)
+    if limit_K is not None:
+        temperature = np.asarray(fields["history_K"])
+        target = reference["temperature_K"] if reference else temperature[0]
+        error = np.max(abs((temperature-target)[:, nodes]), axis=1)
+        report.update(limit_K=limit_K, max_error_K=error.tolist())
+        good &= error <= limit_K
+    if limit_m is not None:
+        u = np.asarray([row["structure"]["displacement_m"] for row in fields["snapshots"]])
+        target = reference["structure"]["displacement_m"] if reference else u[0]
+        error = np.linalg.norm((u-target)[:, nodes], axis=2).max(axis=1)
+        report.update(limit_m=limit_m, max_error_m=error.tolist())
+        good &= error <= limit_m
+    eligible = np.flatnonzero((t >= start_s) & np.logical_and.accumulate(good[::-1])[::-1])
+    entry = float(t[eligible[0]]) if len(eligible) else None
+    status = ("outside" if entry is None else
+              "short_dwell" if t[-1]-entry < dwell_s else "settled")
+    report.update(status=status, entry_s=entry,
+                  elapsed_s=entry-start_s if status == "settled" else None)
+    output["summary"]["settling"] = report
