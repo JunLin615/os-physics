@@ -154,7 +154,7 @@ def journal(directory, *, revision, source, resume=False, **job):
 
 
 def rolling(directory, window, *, through=None):
-    """Read a moving window of complete nominal cycles from a bench journal."""
+    """Read a moving window of complete nominal and additional cycles from a bench journal."""
     from pathlib import Path
     from . import field_store as store, project
 
@@ -173,9 +173,19 @@ def rolling(directory, window, *, through=None):
     def path(index):
         return root/f"step-{index:09d}"
 
+    # A run can end with arbitrarily many cooling extensions. Step counts
+    # alone cannot distinguish those from additional complete periods.
+    maximum = nominal
+    marker = root/"periods.json"
+    if marker.exists():
+        saved = project.loads(marker.read_text(encoding="utf8"))
+        maximum = saved["completed"]
+        if (saved["case"] != key or type(maximum) is not int or
+                not nominal < maximum <= nominal+job.get("max_extra_cycles",0)):
+            raise ValueError("invalid bench period marker")
     if through is None:
         # Committed steps form a prefix under the single writer.
-        lo, hi = 0, nominal
+        lo, hi = 0, maximum
         while lo<hi:
             mid = (lo+hi+1)//2
             if path(seat+width*mid-1).is_dir():
@@ -184,8 +194,8 @@ def rolling(directory, window, *, through=None):
                 hi = mid-1
         through = lo
     if (type(window) is not int or type(through) is not int or
-            not 1 <= window <= through <= nominal):
-        raise ValueError("select a complete window within nominal cycles")
+            not 1 <= window <= through <= maximum):
+        raise ValueError("select a complete window within committed cycles")
     rows = []
     first = through-window+1
     base = clock[seat]
@@ -217,6 +227,25 @@ def rolling(directory, window, *, through=None):
                                population_std=float(np.std(values)))
     return dict(rows=rows, statistics=stats, source=spec["source"], revision=spec["revision"],
                 frame=spec["frame"], nominal_cycles=nominal)
+
+
+def _commit_period(log, completed):
+    from .field_store import _json
+    from .project import loads
+
+    marker = log.root/"periods.json"
+    if marker.exists():
+        prior = loads(marker.read_text(encoding="utf8"))
+        if prior["case"] != log.key:
+            raise ValueError("bench period marker belongs to another case")
+        if prior["completed"] >= completed:
+            return
+    from tempfile import TemporaryDirectory
+    from pathlib import Path
+    with TemporaryDirectory(dir=log.root) as temp:
+        pending = Path(temp)/"periods.json"
+        _json(pending, dict(case=log.key, completed=completed))
+        pending.replace(marker)
 
 
 def _record(case, log, history):
@@ -327,6 +356,8 @@ def _run(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
                 nominal_deadline=deadline)
             break
         increment = _append(compiled, result, offsets, log)
+        if log is not None:
+            _commit_period(log, cycles+1)
         current = observe(xyz, surfaces, increment, observations)
         for name, face in current.items():
             for row in face["history"]:
