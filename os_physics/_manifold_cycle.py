@@ -162,6 +162,8 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
             raise ValueError("use slugs or sealed cushions without gas_bypass or instant adjustment")
         if mobile:
             network = _manifold_slugs.initial(slugs,columns,capacities)
+            from . import _manifold_bubbles
+            _manifold_bubbles.initial(network, tanks)
             for port,tank in zip(network.get("same_port",[]),tanks):
                 if port and "lane_fraction" in port and "jet_entrainment" in tank:
                     raise ValueError("lane momentum replaces jet_entrainment")
