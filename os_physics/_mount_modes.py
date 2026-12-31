@@ -34,6 +34,8 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
     for m in materials:
         solid._expansion(m)
     K, M, mass = solid_modes._assemble(x, cells, materials, s["material_ids"])
+    K, bonds = surface_contact._bonded_stiffness(
+        K, x, s, case.get("joints", ()), case.get("thermal"))
     if geometric_stiffness:
         K += _initial_stress(x, cells, row["structure"]["stress_Pa"])
     free = np.setdiff1d(np.arange(x.size), s["fixed"]).astype(int)
@@ -77,7 +79,7 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
         if "heat" in pulse:
             from ._mount_heat import PulseHeat
             coupling = PulseHeat(case, stage, row, x, links, index, area, params,
-                                 baths, G, surfaces, **pulse.pop("heat"))
+                                 baths, G, surfaces, bonds=bonds, **pulse.pop("heat"))
         refresh = pulse.pop("update_geometric", False)
         if type(refresh) is not bool or (refresh and not geometric_stiffness):
             raise ValueError("boolean update_geometric requires geometric_stiffness")
@@ -94,6 +96,12 @@ def solve(case, result, surfaces, restraints, *, stage, count=None, harmonic=Non
         report["transient"] = integrate(x, surfaces, restraints, K, M, free, springs, B, area, normal,
                                          params, links, extension, row, coupling, update, **pulse)
         recover(s, materials, row["structure"], report["transient"])
+        if bonds:
+            initial = np.ravel(row["structure"]["displacement_m"])
+            for sample in report["transient"]:
+                sample["joints"] = surface_contact._bonded_fields(
+                    bonds, initial+np.ravel(sample["relative_m"]),
+                    sample.get("temperature_K", row["temperature_K"]))
         report.update(equilibrium_time_s=row.get("time_s"), geometric_stiffness=geometric_stiffness)
         report["events"] = locate(report["transient"], B, normal, links)
         report["sampled"] = _summary(report["transient"])

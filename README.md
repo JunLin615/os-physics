@@ -714,12 +714,31 @@ full = bench.solve(**posts.example(.001))
 import_contact joints join named a/b faces by bilateral isotropic springs
 and heat conduction on the common area. Declare overlap_m2 for partial
 coverage. Inspect structure/joints for overlap, force on a, strain energy
-and heat from a to b. No separation or vibration with these bonds.
+and heat from a to b. No separation. Bonds participate in modal, harmonic and transient dynamics.
 Tie capacity_J_K splits equally between bearings, lumped by triangle
 area, without a separate core temperature or added mechanical inertia.
 
 合成四体，两个 20 mm 接杆向 +y 偏心 1 mm 时每座覆盖 90 mm²。
-独立接头在重合面上用双向等刚度弹簧和有限热导，不开离，不接振动。
+独立接头在重合面上用双向等刚度弹簧和有限热导，不开离，可接模态、谐响应与瞬态振动。
 拉杆热容 0.4 J/K 各半按面积分配给端面节点，无独立芯温或惯量。
 成组同步更改偏心、刚度、热导和缩短量，热末最大温差由 0.063 增至
 0.098 K，均未达标。两案冷却均从停热后 360 秒起满足采样保持。
+
+```python
+from os_physics import posts, import_contact
+a = posts.example(.001)["assembly"]
+a["vibration"] = dict(stage=9, count=5, transient=dict(
+    times_s=[0., 2e-6, 4e-6], mass_per_s=200,
+    heat=dict(friction_heat_to_faces=[.3]),
+    base_m_s2=[[0,0,0], [0,0,100], [0,0,0]]))
+v = import_contact.solve(**a)["vibration"]
+print(v["frequency_Hz"], v["transient"][-1]["joints"])
+```
+
+Pulse rows report total joint force and energy including preload. Heat flow
+uses frozen stage temperatures unless pulse heat is enabled. The synthetic
+first frequency is 847.19 Hz. Test the upper instrument's heat balance
+separately from post cooling in tests/test_seat_pulse.py.
+
+脉冲行的接头力和弹性能含预载。未启用脉冲热反馈时，热流沿用预热步温度。
+此合成偏心例首频为 847.19 Hz。测试单独核对上部仪器的储热和流向接杆的热量。

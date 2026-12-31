@@ -654,6 +654,35 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
     return _advance(**locals())
 
 
+def _bonded_stiffness(K, x, structure, joints, thermal):
+    bonds = []
+    for joint in joints:
+        k, h = joint["stiffness_N_m3"], joint["conductance_W_m2K"]
+        if (thermal is None or set(joint)-{"a", "b", "overlap_m2", "stiffness_N_m3", "conductance_W_m2K"}
+                or any(type(q) not in (float, int) or not 0 < q < np.inf for q in (k, h))):
+            raise ValueError("use thermal joints with positive stiffness and conductance")
+        interface = dict(a=joint["a"], b=joint["b"], h_W_m2K=1.,
+                         overlap_m2=joint.get("overlap_m2"))
+        jump, weights, info = assembly._interfaces(
+            x, structure["tetrahedra"], structure["frame"], [interface])[0]
+        area_weights = np.asarray(weights)
+        bonds.append((jump, area_weights, k, h, info))
+        K = K + kron(jump.T @ diags(area_weights*k) @ jump, eye(3), format="csr")
+    return K, bonds
+
+
+def _bonded_fields(bonds, u, temperature):
+    rows = []
+    for jump, weights, k, h, info in bonds:
+        delta = jump @ u.reshape(-1, 3)
+        flux = h*weights @ (jump @ temperature)
+        rows.append(dict(
+            overlap=info, heat_a_to_b_W=float(flux),
+            force_on_a_N=(-k*weights @ delta).tolist(),
+            energy_J=float(.5*k*weights @ (delta**2).sum(axis=1))))
+    return rows
+
+
 def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
           report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
@@ -690,19 +719,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
     if ties:
         from ._axial_ties import Ties
         links = Ties(x, structure["tetrahedra"], ties, thermal is not None)
-    bonds = []
-    for joint in joints:
-        k, h = joint["stiffness_N_m3"], joint["conductance_W_m2K"]
-        if (thermal is None or set(joint)-{"a", "b", "overlap_m2", "stiffness_N_m3", "conductance_W_m2K"}
-                or any(type(q) not in (float, int) or not 0 < q < np.inf for q in (k, h))):
-            raise ValueError("use thermal joints with positive stiffness and conductance")
-        interface = dict(a=joint["a"], b=joint["b"], h_W_m2K=1.,
-                         overlap_m2=joint.get("overlap_m2"))
-        jump, weights, info = assembly._interfaces(
-            x, structure["tetrahedra"], structure["frame"], [interface])[0]
-        area_weights = np.asarray(weights)
-        bonds.append((jump, area_weights, k, h, info))
-        K = K + kron(jump.T @ diags(area_weights*k) @ jump, eye(3), format="csr")
+    K, bonds = _bonded_stiffness(K, x, structure, joints, thermal)
     if len(free):
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
     index, area, normals, params, baths, G, positions, reports = _interfaces(
@@ -976,14 +993,7 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         if ties:
             fields["ties"] = links.report(u, heat.get("temperature_K"))
         if bonds:
-            fields["joints"] = []
-            for jump, weights, k, h, info in bonds:
-                delta = jump @ u.reshape(-1, 3)
-                flux = h*weights @ (jump @ heat["temperature_K"])
-                fields["joints"].append(dict(
-                    overlap=info, heat_a_to_b_W=float(flux),
-                    force_on_a_N=(-k*weights @ delta).tolist(),
-                    energy_J=float(.5*k*weights @ (delta**2).sum(axis=1))))
+            fields["joints"] = _bonded_fields(bonds, u, heat["temperature_K"])
         totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening, normal_weights)
         elastic = area*np.sum(shear**2, axis=1)/(2*params[1])
         increments = np.bincount(index, weights=work)
