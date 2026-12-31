@@ -43,7 +43,8 @@ def _nearest(point, normal, skins, options):
             if min(shape) < -1e-12:
                 continue
             shape = np.maximum(0.,shape)
-            hits.append((abs(gap),target,int(j),gap,shape/shape.sum()))
+            metric = gap if law.get("competition") == "minimum_gap" else abs(gap)
+            hits.append((metric,target,int(j),gap,shape/shape.sum()))
     if hits:
         hits.sort(key=lambda h:h[:3])
         return hits[0], len(hits)
@@ -152,7 +153,7 @@ def solve(*, frame, bodies, pairs, steps):
 
 def _search(bodies, pairs, *, allow_friction=False):
     search, seen = {}, set()
-    allowed = {"area_fraction","source","target","kn_Pa_m","h_W_m2K","slope_W_KN","search_m"}
+    allowed = {"competition","area_fraction","source","target","kn_Pa_m","h_W_m2K","slope_W_KN","search_m"}
     if allow_friction:
         allowed.add("friction")
     for pair in pairs:
@@ -171,5 +172,9 @@ def _search(bodies, pairs, *, allow_friction=False):
             raise ValueError("give positive search distance and stiffness, nonnegative conduction")
         search.setdefault(source,{})[target] = pair
     for options in search.values():
+        if any("competition" in law for law in options.values()):
+            if any(law.get("competition")!="minimum_gap" or "area_fraction" in law
+                   for law in options.values()):
+                raise ValueError("set minimum_gap on all competing pairs without area fractions")
         _lanes(options)
     return search

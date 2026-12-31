@@ -639,3 +639,50 @@ See test_partition_memory for analytic and segment restart checks.
 材料后，原 100 微应变降至 66.667。各材料给密度，保持基座位置不变。
 约束投影后按一致质量、后向欧拉和预应变荷载推进，投影及积分可能耗能。
 动能与动量另列，外皮切簧仍不跨改形。
+
+### Competing partners and two-sided chips / 伙伴竞争与双边切屑
+
+Set `competition="minimum_gap"` on **all** pairs of a source, omitting
+area_fraction, to select the smallest signed gap at each material sample.
+A nearer open sheet no longer masks an engaged seat. Use opposing skins
+representing a local envelope and restrict search_m to exclude unrelated
+layers. The default still minimizes absolute distance. Ties use target
+name then face index. These point samples do not integrate a partner
+boundary crossing the interior of a face exactly.
+
+```python
+from os_physics import examples, project
+job = examples.load("analysis/follower_wear")
+job["coupons"]["pad"]["rail"]["target_removed_m3"] = 1e-6
+job.update(retain_uncut=True, directions=dict(shoe="local", left="local"))
+batch = project.run(job, "follower_wear")["history"][0]
+print(batch["ledger"], batch["target_sites"]["left"])
+```
+
+The optional target volume belongs to the same sourced coupon and slip
+work as removed_m3. Scatter it with each accepted target shape, including
+partner changes. Slip heat is booked once. With this synthetic 2 J coupon
+the 24 µJ step requests 24 nL on the shoe and 12 nL on the seat. Read
+chip_J as signed sensible heat removed relative to reference_K, already
+included in the cut balance. The example loses about 0.736 nJ. These
+ledger fields are enabled for target wear or retain_uncut.
+
+Local direction uses the current material mesh's area-weighted vertex
+normal. The projected nodal area gives first-order sweep. Check actual
+volume and side wall motion through the intersection report. Bent facets
+can move a free rim laterally, rejecting the batch at volume_rtol. No
+topology change. retain_uncut uses mixed overlap transfer on surviving
+patches. Entirely sub-tolerance cuts (≤1e−10 m) renew the skin, mixed
+positive depths straddling this threshold are rejected. Check the overlap
+tolerance on shallow facets. In test_follower_chips the seat losing
+material releases its spring and the other retains −3 N and 9 µJ.
+See #2694, #2696, #2682 and #2664 for existing limits.
+
+同一源的所有伙伴可指定 minimum_gap，取消面积份额，按每个材料样点的
+最小有符号间隙选伴。只适合局部包络，须限制搜索距离；默认仍按绝对
+间隙，面内伙伴边界积分仍有误差。试片可同时给出对面切量，按各次实际
+投影重心坐标分配，滑移功只计一次。合成例 24 微焦分别切去 24 和 12 nL，
+切屑相对基准温度带走约 0.736 nJ，已含在切除热账。local 按面积加权
+顶点法向和一阶扫掠量退移，曲面边缘可能横移，须通过实际交体积检查。
+retain_uncut 按公共面积延续未切区状态，全低于或等于 1e−10 m 时整皮
+更新，正切深跨越该容差时拒绝。未更改原数值边界判据。
