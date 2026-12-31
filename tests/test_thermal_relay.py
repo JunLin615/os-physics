@@ -34,7 +34,7 @@ class Relay(unittest.TestCase):
         def flat(packet,source,plane,watts,**kw):
             return dict(solution={},screen=dict(mode_fraction=[[1],[1]],phase_rad=[[0],[0]]),
                 audit=dict(coverage=[[1],[1]],absorbed_W=float(watts.sum()*.2),
-                           thermal_mapping_error_W=0,unreturned_W=0))
+                           thermal_increment_W=float(watts.sum()*.2),thermal_mapping_error_W=0,unreturned_W=0))
         with patch.object(relay.pupil_train,"_screen",flat):
             result = relay.solve(**data)
             normal = relay.solve(**data,normal_flux=True)
