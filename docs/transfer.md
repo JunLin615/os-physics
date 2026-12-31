@@ -611,3 +611,41 @@ substrate_n 为实正数（表格默认同入射）。按变形法线折射。�
 容差前移。按原光线编号与 route 的 R、T 序列查询交点与逃逸 exits。
 交点透射量含继续追迹部分，阶段与积分透射量只计直接退出部分。
 合成 3 秒后端探测器吸收 1.8 J，挡片 0.9 J，分光片 0.3 J。
+
+### Polarization along split paths / 分支偏振
+
+`os-physics --run-example workflow/instrument_jones` illuminates the
+splitter with circular polarization. Each non-null scene bundle can
+give jones_xyz, one unit transverse electric vector per ray in the
+world frame (x,y,z as [real,imaginary] pairs). Power stays in power_W.
+Each hop stores the incident vector and outgoing states continue in
+their new transverse planes. The s axis follows incident × reflected
+direction, falling back at normal incidence to incident × the least
+aligned Cartesian axis (first on ties). Use s × direction for incident
+and transmitted p, direction × s for reflected p. This preserves the
+tangential amplitude convention. Scalar mirrors preserve tangential
+phase. Table channels s and p override fractions and may give constant
+r_phase_rad and t_phase_rad (default zero). With Jones input Photonics
+uses two 1 W probes per powered coating hit, overriding the fixed
+polarization. Their complex r,t set phases and R,T set power fractions.
+Keep wavelength fixed. Common propagation phase, depolarization and
+coherent addition across paths are omitted.
+
+本例圆偏振入射，3 J 中透射到探测器 1.5 J，反射到挡片 1.2 J，镜吸收
+0.3 J。scene 每段可用 jones_xyz 给每条光线的世界坐标单位横向电场，
+三分量逐一给实虚部对，功率另给。每跳记录入射态，输出转入新横截面。
+s 取入射与反射方向叉积，正入射改用入射方向叉乘绝对投影最小的坐标轴
+（并列取首）。入射和透射 p 为 s 叉乘传播方向，反射 p 反序，沿用切向
+振幅符号。标量镜保留切向相位，表格 channels 的 s、p 分别覆盖功率系数，
+可给常数反射和透射相位（弧度，默认零）。有偏振输入时 Photonics 改用
+两次 1 W 正交探测，复振幅定相位，功率系数定能量。限单波长，无共同
+传播相位、退偏和分支相干叠加。
+
+To reproduce the live synthetic check, start from instrument_splitter
+and replace the law as in the hot-film example, adding reenter=True.
+Set each lit bundle's jones_xyz to [[[0,0],[0,0],[1,0]]].
+[Photonics 8307a19](https://github.com/JunLin615/os-photonics/tree/8307a19c95f763af0cbdfa0e5ad122ce52d7d3ca)
+gave 2.0295102 J detected, 0.5773055 J blocked and 0.3931843 J absorbed
+in the film after five solves. 复算时从 instrument_splitter 出发，改用
+前文热膜参数并加 reenter=True，各有光段用以上 z 线偏振。五轮联算，
+数据为合成结果，无实测。

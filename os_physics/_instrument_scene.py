@@ -3,6 +3,7 @@ import numpy as np
 
 from .transfer import _power
 from ._instrument_film import coat
+from ._instrument_jones import initial, scatter
 
 
 def scene_trace(observations, index, names, bundle, path, scene, backend, tolerance_m):
@@ -23,6 +24,9 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
         raise ValueError("coatings require named mirrors")
     rays = dict(bundle)
     del rays["absorptance"]
+    fields = initial(rays)
+    if fields is None and any("channels" in law for law in coatings.values()):
+        raise ValueError("use jones_xyz for polarized channels")
     ids = list(range(len(bundle["power_W"])))
     branches = [("", 1.) for _ in ids]
     if any(type(law.get("reenter", False)) is not bool for law in coatings.values()):
@@ -63,16 +67,19 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
                 raise ValueError("scene traversal unresolved at max_hits")
             _, name, hit = choices[0]
             hit.update(ray=ids[i], route=route, incident_n=medium, incident_W=watts)
+            if fields is not None:
+                hit.update(jones_xyz=fields[i], incident_direction=rays["directions"][i])
             groups.setdefault(name, []).append(hit)
             if name == detector:
                 signals.append(hit)
             elif name in absorption:
-                if name in coatings and watts > 0:
-                    law = coatings[name]
-                    if medium != law.get("incident_n", 1.):
+                if watts > 0 and (name in coatings or fields is not None):
+                    law = coatings.get(name)
+                    if law is not None and medium != law.get("incident_n", 1.):
                         raise ValueError("coating incident_n differs from incoming medium")
-                    coat(observations[name], index, hit, rays["directions"][i], watts, law)
-                    if "transmitted_direction" in hit:
+                    interact = coat if fields is None else scatter
+                    interact(observations[name], index, hit, rays["directions"][i], watts, law)
+                    if "transmitted_direction" in hit and hit["transmitted_W"] > 0:
                         outgoing.append((hit, "transmitted", route+"T", hit["transmitted_n"]))
                     else:
                         transmitted += hit["transmitted_W"]
@@ -94,6 +101,8 @@ def scene_trace(observations, index, names, bundle, path, scene, backend, tolera
         if not outgoing:
             break
         ids = [h["ray"] for h, *_ in outgoing]
+        if fields is not None:
+            fields = [h[k+"_jones_xyz"] for h, k, *_ in outgoing]
         branches = [(route, n) for _, _, route, n in outgoing]
         directions = np.array([h[k+"_direction"] for h, k, *_ in outgoing])
         origins = np.array([h["point_m"] for h, *_ in outgoing]) + tolerance_m*directions
