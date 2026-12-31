@@ -13,7 +13,7 @@ def _triples(n):
     return np.array(list(combinations(range(n), 3)))
 
 
-def _integrate(planes):
+def _integrate(planes, *, quadratic=False):
     """Half spaces A x + b >= 0 in cell coordinates. Return volume and moment."""
     planes = np.vstack((_CUBE, *planes))
     a, b = planes[:, :3], planes[:, 3]
@@ -24,7 +24,7 @@ def _integrate(planes):
     vertices = np.linalg.solve(a[ids], -b[ids, None])[..., 0]
     vertices = vertices[(vertices @ a.T + b >= -2e-12).all(axis=1)]
     if len(vertices) < 4 or np.linalg.matrix_rank(vertices - vertices[0], tol=1e-11) < 3:
-        return 0., np.zeros(3)
+        return (0., np.zeros(3), None) if quadratic else (0., np.zeros(3))
     try:
         faces = ConvexHull(vertices).simplices
     except QhullError as exc:
@@ -32,7 +32,15 @@ def _integrate(planes):
     center = vertices.mean(axis=0)
     triangles = vertices[faces]
     weights = abs(np.linalg.det(triangles - center))/6
-    return weights.sum(), weights @ ((triangles.sum(axis=1) + center)/4)
+    moment = weights @ ((triangles.sum(axis=1) + center)/4)
+    if quadratic:
+        # Homogeneous second moment on each center-to-face tetrahedron.
+        points = np.ones((len(weights), 4, 4))
+        points[:, :3, :3] = triangles
+        points[:, 3, :3] = center
+        gram = points.transpose(0, 2, 1) @ ((np.eye(4)+1)/20) @ points
+        return weights.sum(), moment, np.einsum("i,ijk->jk", weights, gram)
+    return weights.sum(), moment
 
 
 def _optical(spec, result):

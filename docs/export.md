@@ -492,3 +492,23 @@ source cells for each target. Check thin intersections independently.
 部分积分仍保留。相对体积容差默认 1e-8。须共用坐标系、各网格内部无重叠、
 直边四面体，必要时按材料分开。无自动配准、单位转换或平衡约束。每个目标格
 扫描全部源格，薄片交叠需另查。
+
+### Conservative nodal loads / 守恒节点载荷
+
+Use `python -m os_physics.field_store field.json --transfer-nodes target.json`
+or `transfer_cells(source, target, location=source["location"], nodal=True)`.
+Both transfer modes use a median-split source bounding box tree. Nodal mode
+requires complete target coverage and no unused target vertices. Check
+incomplete_source separately for source loss. Integrating each target hat
+function times the source field over clipped tetrahedra gives nodal_integrals
+(field unit times m³). These are consistent loads, in W for W/m³ inputs.
+The sparse P1 mass solve returns values in the original unit. It preserves
+the overlap integral and first moments up to numerical error. It may ring
+at jumps. Use the loads directly for heat input. No positivity limiter.
+
+两种模式均按源单元包围盒树筛选。节点模式要求目标全部覆盖且无孤立点，
+另查源侧缺失。交叠体上对目标形函数乘源场积分，得一致节点载荷，体热源
+对应瓦。稀疏质量矩阵解给出原单位节点场，保持交叠总量及一阶矩，允许过冲。
+安装后运行 `node benchmarks/cell_transfer.mjs`，交叉剖分例源强 1、4 W/m³，
+按两子体解析形心独立核对五点载荷及投影回积分，总功率 5/12 W，
+投影最小值 −0.625 W/m³。热源可直接使用 nodal_integrals。
