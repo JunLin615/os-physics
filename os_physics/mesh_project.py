@@ -77,14 +77,61 @@ def _audit_regions(grid, reference, expected, tolerance_m, coverage_tolerance, c
     return audit
 
 
+def _bind_boundaries(grid, bindings):
+    """Reassemble renamed planar fragments only after checking their physical support."""
+    if not isinstance(bindings, dict) or not bindings or not _names(bindings):
+        raise ValueError("give named boundary bindings")
+    owners = {tuple(sorted(f)): region for tet, region in
+              zip(grid["tetrahedra"], grid["cell_regions"]) for f in combinations(tet, 3)}
+    consumed, groups, audit = set(), {}, {}
+    for name, spec in bindings.items():
+        if (not isinstance(spec, dict) or not {"groups","region","footprint_m"} <= spec.keys()
+                or set(spec)-{"groups","region","footprint_m","tolerance_m","coverage_tolerance"}):
+            raise ValueError(f"give groups, region and footprint_m for boundary {name}")
+        tags = spec["groups"]
+        if (not isinstance(tags, list) or not tags or not _names(tags)
+                or len(set(tags)) != len(tags) or consumed.intersection(tags)
+                or set(tags)-grid["faces"].keys()):
+            raise ValueError(f"missing or reused boundary group for {name}")
+        consumed.update(tags)
+        faces = [face for tag in tags for face in grid["faces"][tag]]
+        if any(owners[tuple(sorted(f))] != spec["region"] for f in faces):
+            raise ValueError(f"changed adjacent region for boundary {name}")
+        tri = np.asarray(spec["footprint_m"], float)
+        if tri.ndim != 3 or tri.shape[1:] != (3,3) or not len(tri) or not np.isfinite(tri).all():
+            raise ValueError(f"give finite outward triangles for boundary {name}")
+        nodes, ids = np.unique(tri.reshape(-1,3), axis=0, return_inverse=True)
+        target = dict(frame=grid["frame"], nodes_m=nodes, faces={name:ids.reshape(-1,3)})
+        try:
+            check = gmsh.compare_patch(target, dict(grid, faces={name:faces}), name,
+                                       tolerance_m=spec.get("tolerance_m", 1e-10),
+                                       coverage_tolerance=spec.get("coverage_tolerance", 1e-10))
+        except ValueError as exc:
+            raise ValueError(f"boundary {name}: {exc}") from exc
+        if not check["within"]:
+            raise ValueError(f"changed boundary footprint at {name}: {check}")
+        groups[name] = faces
+        audit[name] = dict(check, groups=tags, region=spec["region"])
+    remaining = {k:v for k,v in grid["faces"].items() if k not in consumed}
+    if remaining.keys() & groups.keys():
+        raise ValueError("boundary binding would hide an unconsumed group")
+    groups.update(remaining)
+    grid.update(faces=groups, patches=gmsh._patches(np.asarray(grid["nodes_m"]), groups),
+                node_sets={k:np.unique(v).tolist() for k,v in groups.items()}, boundary_audit=audit)
+
+
 def read_mesh(mesh):
     """Read tagged MSH or native SI tetrahedra in the assembly frame."""
+    mesh = dict(mesh)
+    bindings = mesh.pop("bind_boundaries", None)
     if "text" in mesh:
         if type(mesh.get("length_m")) not in (int, float):
             raise ValueError("specify metres per MSH unit as length_m")
         grid = gmsh.read(**mesh)
     else:
         grid = _native(**mesh)
+    if bindings is not None:
+        _bind_boundaries(grid, bindings)
     return grid
 
 
