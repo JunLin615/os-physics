@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import project, pupil_train
+from . import project, pupil_pose, pupil_train
 from .facet_paths import _complex, _pairs
 
 
@@ -74,12 +74,17 @@ def _digest(data):
 
 
 def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, tolerance_W,
-          checkpoint=None, normal_flux=False, tile_rows=None, tile_budget=None):
+          checkpoint=None, normal_flux=False, tile_rows=None, tile_budget=None, follow_pose=False, history_limit=None):
     """Simultaneous fixed point on both incoming tangential fields in V/m."""
     if (not drives or not sheets or type(iterations)!=int or iterations<1 or
             not 0<tolerance_W<np.inf or not 0<tolerance_V_m<np.inf):
         raise ValueError("check sources, sheets, iteration budget and positive tolerances")
     key = _digest([packet,source,drives,sheets,tolerance_V_m,tolerance_W])
+    if type(follow_pose)!=bool or (history_limit is not None and
+            (type(history_limit)!=int or history_limit<1)):
+        raise ValueError("use boolean follow_pose and positive history_limit")
+    if follow_pose or history_limit:
+        key = _digest([key,follow_pose,history_limit])
     if type(normal_flux)!=bool:
         raise ValueError("normal_flux must be boolean")
     if normal_flux:
@@ -97,44 +102,56 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
     remaining = [tile_budget]
     history = []
     incoming = None
+    screens = []
+    completed = 0
     if checkpoint is not None:
         state = checkpoint["state"]
         if state["job"]!=key or _digest(state)!=checkpoint["digest"]:
             raise ValueError("relay inputs or restart changed")
         cache = {k:list(v) for k,v in state.get("tiles",{}).items()}
         history = list(state["history"])
+        screens = list(state.get("screens",[]))
+        completed = state.get("completed",len(history))
         if state["incoming"] is not None:
             incoming = [_complex(v,(2,*g["shape"],4 if normal_flux else 2))
                         for v,g in zip(state["incoming"],grids,strict=True)]
 
     def pause():
-        state = dict(job=key,tiles=cache,history=history,
+        state = dict(job=key,tiles=cache,history=history,screens=screens,completed=completed,
                      incoming=None if incoming is None else [_pairs(x) for x in incoming])
         return dict(source=source,converged=False,history=history,partial_sweep=True,
                     checkpoint=dict(state=state,digest=_digest(state)))
 
-    fields = []
-    for drive in drives:
-        plane = drive["plane"]
-        angle = drive.get("phase_rad",0.)
-        if plane.get("n",1)!=1 or plane["wavelength_nm"]!=wavelength or not np.isfinite(angle):
-            raise ValueError("match coherent vacuum sources")
-        wave = _tiles(cache,remaining,tile_rows,source,plane,drive["frame"],grids[0],normal=normal_flux)
-        if wave is None:
+    def illumination(target):
+        fields = []
+        for drive in drives:
+            plane = drive["plane"]
+            angle = drive.get("phase_rad",0.)
+            if plane.get("n",1)!=1 or plane["wavelength_nm"]!=wavelength or not np.isfinite(angle):
+                raise ValueError("match coherent vacuum sources")
+            wave = _tiles(cache,remaining,tile_rows,source,plane,drive["frame"],target,normal=normal_flux)
+            if wave is None:
+                return None
+            fields.append(wave*np.exp(1j*angle))
+        drive_keys = {_digest([source,d["plane"],d["frame"],target,False,normal_flux])
+                      for d in drives} if tile_rows else set()
+        launch = sum(fields)
+        individual = [float(_watts(f,target).sum()) for f in fields]
+        power = float(_watts(launch,target).sum())
+        return launch,individual,power,drive_keys
+
+    if incoming is None or not follow_pose:
+        light = illumination(grids[0])
+        if light is None:
             return pause()
-        fields.append(wave*np.exp(1j*angle))
-    drive_keys = {_digest([source,d["plane"],d["frame"],grids[0],False,normal_flux])
-                  for d in drives} if tile_rows else set()
-    launch = sum(fields)
-    individual = [float(_watts(f,grids[0]).sum()) for f in fields]
-    power = float(_watts(launch,grids[0]).sum())
+        launch,individual,power,drive_keys = light
     if incoming is None:
         incoming = [np.zeros((2,*g["shape"],4 if normal_flux else 2),complex) for g in grids]
         incoming[0][0] = launch
 
     for _ in range(iterations):
         next_fields = [np.zeros_like(x) for x in incoming]
-        next_fields[0][0] = launch
+        targets = []
         results = []
         losses = []
         for i,(spec,grid,(front,back)) in enumerate(zip(sheets,grids,incoming)):
@@ -151,8 +168,10 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
             # including the area factor. Heat follows the two actual illuminations.
             probe = np.zeros_like(front)
             probe[...,0] = 1
-            hot = pupil_train._screen(packet,source,_plane(probe,grid,wavelength),watts,
-                                      **station)
+            if i == len(screens):
+                screens.append(pupil_train._screen(packet,source,_plane(probe,grid,wavelength),
+                                                   watts,**station))
+            hot = screens[i]
             screen = hot["screen"]
             phase = np.sqrt(screen["mode_fraction"])*np.exp(
                 1j*np.asarray([[0 if v is None else v for v in row] for row in screen["phase_rad"]]))
@@ -172,13 +191,29 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
             if normal_flux:
                 results[i].update(forward_W=float(forward_W.sum()),reverse_W=float(reverse_W.sum()),
                                   front_pixel_W=front_W.tolist(),back_pixel_W=back_W.tolist())
+            if follow_pose:
+                selection = hot["solution"]["selection"]
+                pose = selection["observation"]["history"][selection["index"]]
+                fitted = pupil_pose.solve(frame=grid["frame"],rotation=pose["rotation"],
+                    translation_m=pose["translation_m"], **{k:station[k] for k in ("origin_m","u","v")})
+                results[i]["registration"] = fitted
+                targets.append(dict(grid,frame=fitted["frame"]))
+            else:
+                targets.append(grid)
+        if follow_pose:
+            light = illumination(targets[0])
+            if light is None:
+                return pause()
+            launch,individual,power,drive_keys = light
+        next_fields[0][0] = launch
+        for i,grid in enumerate(targets):
             if i+1<len(sheets):
-                wave = _tiles(cache,remaining,tile_rows,source,results[i]["forward"],grid["frame"],grids[i+1],normal=normal_flux)
+                wave = _tiles(cache,remaining,tile_rows,source,results[i]["forward"],grid["frame"],targets[i+1],normal=normal_flux)
                 if wave is None:
                     return pause()
                 next_fields[i+1][0] = wave
             if i:
-                wave = _tiles(cache,remaining,tile_rows,source,results[i]["reverse"],grid["frame"],grids[i-1],True,normal_flux)
+                wave = _tiles(cache,remaining,tile_rows,source,results[i]["reverse"],grid["frame"],targets[i-1],True,normal_flux)
                 if wave is None:
                     return pause()
                 next_fields[i-1][1] = wave
@@ -186,6 +221,10 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
         heat = None if not history else sum(float(abs(np.subtract(x,y)).sum())
                    for x,y in zip(history[-1]["pixel_heat_W"],losses))
         history.append(dict(residual_V_m=change,change_W=heat,pixel_heat_W=losses))
+        screens = []
+        completed += 1
+        if history_limit:
+            history = history[-history_limit:]
         cache = {k:cache[k] for k in drive_keys}
         incoming = next_fields
         converged = change<=tolerance_V_m and heat is not None and heat<=tolerance_W
@@ -206,8 +245,12 @@ def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, toleranc
                   interference_W=power-sum(individual),sheets=results,history=history,converged=converged)
     if normal_flux:
         report["normal_flux"] = True
+    if history_limit:
+        report["completed"] = completed
     if not converged:
         state = dict(job=key,incoming=[_pairs(x) for x in incoming],history=history)
+        if history_limit:
+            state["completed"] = completed
         if tile_rows:
             state["tiles"] = cache
         report["checkpoint"] = dict(state=state,digest=_digest(state))

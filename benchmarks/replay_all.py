@@ -24,6 +24,7 @@ def fixtures(generate):
     sweep = study("base_sweep")
     sweep.pop("counts")
     models.update(
+        pupil_pose=(study("pupil_pose"), "shift_m/2", "m"),
         return_ports=(study("return_ports"), "combined/collected_W/0", "W"),
         etalon=(study("etalon"), "absorbed_W", "W"),
         parallel_cycle=(study("parallel_cycle"), "steps/0/port_in_m3/0", "m3"),

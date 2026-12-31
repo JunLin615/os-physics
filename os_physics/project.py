@@ -97,7 +97,9 @@ def _methods():
     from . import area_response, exposure_sampling, patch_motion, probe_coverage, probe_resets, tank_scale
     from . import (base_response, calibrate, calorimetry, correlate, electrothermal, ensemble,
                    exchanger, identify, import_contact, modal_design, quality, sliding_study, window_survey)
-    return {"return_ports":photothermal_return.return_ports,
+    from . import pupil_pose
+    return {"pupil_pose":pupil_pose.solve,
+            "return_ports":photothermal_return.return_ports,
             "etalon":etalon.solve,
             "line_cycle":line_cycle.solve,
             "parallel_cycle":parallel_cycle.solve, "stage_cycles":stage_cycles.solve,
@@ -165,6 +167,22 @@ def analyses():
     return {name: str(inspect.signature(method)) for name, method in _methods().items()}
 
 
+def _extensions():
+    # Keep optional engines out of the standalone replay-all contract.
+    from . import facet_paths, pupil_train, thermal_relay
+    return {"thermal_relay": (thermal_relay.solve, ["os_render","os_photonics","shapely"]),
+            "facet_paths": (facet_paths.solve, ["os_render"]),
+            "pupil_train": (pupil_train.solve, ["os_render","os_photonics"])}
+
+
+def extensions():
+    """Report optional workflow methods without importing external engines."""
+    from importlib.util import find_spec
+    return {name: dict(signature=str(inspect.signature(method)), modules=modules,
+                       missing=[m for m in modules if find_spec(m) is None])
+            for name,(method,modules) in _extensions().items()}
+
+
 def run(case, analysis=None):
     """Run a model or a named analysis without writing a project."""
     if analysis is None:
@@ -173,7 +191,14 @@ def run(case, analysis=None):
         raise ValueError("analysis needs an object of named inputs")
     methods = _methods()
     if analysis not in methods:
-        raise ValueError(f"unknown analysis, choose from {list(methods)}")
+        optional = _extensions()
+        if analysis not in optional:
+            raise ValueError(f"unknown analysis, choose from {[*methods,*optional]}")
+        method, _ = optional[analysis]
+        missing = extensions()[analysis]["missing"]
+        if missing:
+            raise ValueError(f"{analysis} needs importable modules {missing}")
+        return loads(json.dumps(method(**case), allow_nan=False))
     fields = methods[analysis](**case)
     return loads(json.dumps(fields, allow_nan=False))
 

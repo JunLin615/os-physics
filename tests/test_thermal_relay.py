@@ -46,6 +46,18 @@ class Relay(unittest.TestCase):
                 if tiled["converged"]:
                     break
             self.assertEqual(tiled,normal)
+            # Pause between hot solves and propagation. Resuming the same
+            # sweep must use both saved screens even across a JSON boundary.
+            with patch.object(relay.pupil_train,"_screen",side_effect=flat) as calls:
+                partial = relay.solve(**dict(data,iterations=1),tile_rows=1,tile_budget=3)
+                self.assertEqual(calls.call_count,2)
+                resumed = relay.solve(**dict(data,iterations=1),
+                    checkpoint=json.loads(json.dumps(partial["checkpoint"])))
+                self.assertEqual(calls.call_count,2)
+                self.assertEqual(resumed,relay.solve(**dict(data,iterations=1)))
+            bounded = relay.solve(**data,history_limit=1)
+            self.assertEqual(bounded["completed"],len(result["history"]))
+            self.assertEqual(bounded["history"],result["history"][-1:])
             first = relay.solve(**dict(data,iterations=2))
             state = json.loads(json.dumps(first["checkpoint"]))
             self.assertEqual(relay.solve(**data,checkpoint=state),result)
