@@ -567,3 +567,44 @@ changed 中 −1 表示三角形配对变化。快速滑行须细分，无法检
 阻尼轨迹与当前静态目标，末段连续采样须同时满足节点位移误差及速度模长
 上限并达到指定时长。不能担保样点间无越界。动力 restart 与瞬时清零速度的
 equilibrium.restart 分开保存。
+
+### Midpoint contact and opening / 步中接触与开离
+
+Use the following synthetic input from the installed package with tests on
+PYTHONPATH. The same stops object works in solid_pulse JSON, event_pulse
+and event_stream. Keep the search choice fixed across restarts.
+
+```python
+from test_pulse_faces import blocks
+from os_physics import solid_pulse
+job = blocks(2,45.)
+job["stops"] = dict(preload_faces=True, search="swept")
+command = job.pop("segments")[0]
+step = solid_pulse.to_event(**job,segment=command,tolerance_s=1e-6)
+print(step["bracket_s"], step["result"]["steps"][0]["stops"]["state"])
+```
+
+The implicit midpoint geometry iteration starts every trial from accepted
+spring memory. A discontinuous linear shear traction on each source
+material triangle is rotated, integrated over common area and projected
+in L2 with zero extension. This preserves integrated traction and first
+moments in the source chart before the friction return, but can smear
+a front or overshoot locally. Use uniform initial shear per nonmatching
+patch. Matched patches take three nodal preloads per triangle. Inspect
+midpoint_remap_J in stops and remap_J at the endpoint, both included in
+parameter_work_J, neither added to heat. Work, heat, slip and interval_changed
+use interval_geometry. The end report uses a fresh search and friction cap.
+A changed marker of −2 indicates a change of the open/loaded classes
+present on a pair. Marker −1 includes a pair seen only at midpoint.
+The large travel in test_whole_crossing is a geometric stress test.
+Entries away from all three samples and changes within a mixed pair
+can be missed. Refine max_step_s in event_pulse separately from the
+bisection tolerance, and refine the mesh. A vanishing work balance alone
+does not certify timing or heat (#2683, #2660, #2655, #2630).
+
+以上合成例每次迭代从同一接受态重建步中双侧重叠面。按第一侧材料坐标
+对公共面积积分，转动后作分片线性投影，新进区按零延拓。摩擦截断前保持
+合力与一阶矩，局部仍可能平滑或过冲。非匹配初始剪应力每片须均匀。
+步中与末态重映射能量均计参数功，不作摩擦热。区间功热按步中网格读，
+末态重新投影。−2 表示某面对的开闭类别集合变化，−1 包括仅步中出现的面对。
+三次采样之间的短穿越或局部开闭迁移可能漏检，需独立加密时间步与网格。
