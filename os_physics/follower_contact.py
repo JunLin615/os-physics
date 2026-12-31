@@ -55,7 +55,7 @@ def _scatter(skin, face, shape, force, heat):
     skin["power"][ids] += shape*heat
 
 
-def _step(skins, search, previous):
+def _step(skins, search, previous, *, friction=None):
     samples, active = [], {}
     for source, options in search.items():
         left = skins[source]
@@ -85,6 +85,13 @@ def _step(skins, search, previous):
                 _scatter(right,j,v,-force,-heat)
                 sample.update(candidates=count,target_face=j,target_shape=v.tolist(),gap_m=gap,
                               pressure_Pa=pressure,force_N=force.tolist(),heat_W=heat)
+    extra = {}
+    if friction is not None:
+        from .follower_friction import apply
+        state, dt, trial = friction
+        memory, work = apply(skins, search, samples, state, dt)
+        trial.update(memory)
+        extra.update(slip_work_J=work, cumulative_slip_J=memory["cumulative_slip_J"])
     bodies = {}
     for name,skin in skins.items():
         f,p = skin["forces"],skin["power"]
@@ -93,9 +100,13 @@ def _step(skins, search, previous):
         bodies[name] = dict(loads_N=f.tolist(),nodal_power_W=p.tolist(),
                             force_N=f.sum(axis=0).tolist(),heat_W=float(p.sum()),
                             moment_Nm=np.cross(skin["x"],f).sum(axis=0).tolist())
+        if friction is not None:
+            bodies[name]["friction_J"] = skin["friction_J"]
     residual = {k:np.sum([r[k] for r in bodies.values()],axis=0).tolist()
                 for k in ("force_N","moment_Nm","heat_W")}
-    return dict(bodies=bodies,samples=samples,residual=residual,
+    if friction is not None:
+        residual["heat_W"] -= work/dt
+    return dict(bodies=bodies,samples=samples,residual=residual,**extra,
                 unmapped_m2=sum(s["area_m2"] for s in samples if s["target"] is None),
                 closed_m2=sum(s["area_m2"] for s in samples if s.get("gap_m",np.inf)<=0)),active
 
@@ -121,15 +132,22 @@ def solve(*, frame, bodies, pairs, steps):
     return dict(frame=frame,history=history)
 
 
-def _search(bodies, pairs):
+def _search(bodies, pairs, *, allow_friction=False):
     search, seen = {}, set()
+    allowed = {"source","target","kn_Pa_m","h_W_m2K","slope_W_KN","search_m"}
+    if allow_friction:
+        allowed.add("friction")
     for pair in pairs:
         source,target = pair["source"],pair["target"]
         key = frozenset((source,target))
         if len(key)!=2 or not key <= bodies.keys() or key in seen:
             raise ValueError("declare a distinct body pair in only one direction")
         seen.add(key)
-        if (set(pair)-{"source","target","kn_Pa_m","h_W_m2K","slope_W_KN","search_m"}
+        if allow_friction and "friction" in pair:
+            from .follower_friction import check
+            check(**pair["friction"])
+
+        if (set(pair)-allowed
                 or not 0 < pair["kn_Pa_m"] < np.inf or not 0 < pair["search_m"] < np.inf
                 or not 0 <= pair["h_W_m2K"] < np.inf or not 0 <= pair.get("slope_W_KN",0.) < np.inf):
             raise ValueError("give positive search distance and stiffness, nonnegative conduction")

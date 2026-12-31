@@ -58,7 +58,7 @@ stress_Pa is cell centroid xx, yy, zz, xy, yz, zx. reaction_N is support
 force, reference_moment_balance_Nm uses translated undeformed positions.
 Contact moments use current positions. Positive thermostat_J and contact_J
 enter the body. balance_J is stored minus heater, thermostat and contact
-energy. No friction, impact, swept collision, rotation of bodies, mechanical
+energy. No impact, swept collision, reversible mechanical
 work heating or geometric stiffness. Use small strains and small elastic
 rotations. Save the restart together with the ordered load prefix and
 code revision. It binds geometry, body inputs, pairs and controls by
@@ -88,8 +88,53 @@ STEP，共享两带曲面，固定第一带外露面。各体按 skin 有序拼�
 
 current_m 已含平移和弹性位移。支承反力和力矩平衡按平移后参考构形，
 接触力矩按当前构形。储热扣除加热、恒温及接触输入为热账余差。限小应变、
-小弹性转角，不含整体转动、冲击、步内碰撞、摩擦、功转热或几何刚度。
+小弹性转角，不含冲击、步内碰撞、可逆功转热或几何刚度。
 续算摘要绑定模型输入，另存可信状态、已算载荷、环境与代码版本。
 合成例滑块依次接触两体再分离，前两步受力约 11.70、14.98 N，
 净入热约 −0.251、+0.277 W，系统每秒储热 0.1 J。独立关闭热胀、
 零泊松比恒温对照按三段串联柔度得 10 N，温差 5 K 传热 0.3 W。
+
+## Friction on turning bodies / 转动体的随动摩擦
+
+```sh
+os-physics --analysis follower_solid studies/follower_slip.json --fields history/1/contact/slip_work_J,history/1/contact/bodies/shoe/friction_J,restart/cumulative_slip_J
+```
+
+In each body's step loads give an optional proper rotation matrix R (identity
+by default). World position is R times (reference plus elastic displacement)
+plus translation. Stress, fixed axes and elastic displacement use body axes.
+Forces, reactions and moments use assembly axes. Release requires final R=I.
+
+Add friction to a pair with tangential stiffness kt_Pa_m, Coulomb coefficient
+mu and heat_to_source in [0,1]. A source quadrature point carries the old
+target face and material weights. Reconstruct the old projection and elastic
+extension in the current target edge frame. Transport extension by the
+shortest normal rotation between facets and add the tangential chord to
+the new projection. Return to the friction disk. A normal couple on the
+target balances the penetration lever arm. Initial or changed bodies start
+relaxed. Zero pressure or a search miss deactivates the anchor. For the same
+body set reentry_rate_per_s to decay extension exponentially over the time
+between pressed samples, then clip without slip. Omit to reset on reentry.
+Refine steps and facets. Use a connected target path without distant jumps
+between sheets on one body. No event location or geodesic integration.
+
+New sliding distance times limiting force heats both traces in the given
+split. Sample heat_W is conduction only. Body heat_W includes friction_J
+divided by dt_s, residual.heat_W subtracts this generation. No relaxation
+heat or complete mechanical energy balance. Restart anchors and cumulative
+work advance only at convergence. Synthetic elastic slide gives 13.764 µJ,
+including 4.129 µJ to the shoe. With all displacements restrained and heat
+exchange disabled the same prescribed slide gives 6 N times 4 µm = 24 µJ.
+
+各体逐步可给正交旋转矩阵 rotation，默认单位阵。先把参考位置加弹性位移
+整体转动，再平移。应力、固定轴和弹性位移随体，力和力矩在装配系。
+卸载导出末步须无整体转动。配对 friction 给切向刚度、摩擦系数和源侧分热比例。
+按源面材料点保存目标面和插值权重，在当前目标材料边系恢复旧投影和弹性伸长，
+跨面按最短法向转动输运，再加投影间切向弦长并裁到摩擦圆盘。目标面法向力偶
+补偿穿透力臂。初次接触和换体松弛，失压或漏搜后重入默认重置，可按两次受压
+采样间隔以 reentry_rate_per_s 指数衰减，裁剪不生热。同一伴体限连续路径，
+避免跨片跳跃。需查步长与面片误差，无步内事件或测地线积分。
+
+样点热流仅计导热，各体热流已含本步分得的滑功除以时长，热余差扣除总生热。
+未计松弛热及完整机械能平衡。收敛后才提交锚点和累计功。合成弹性例滑功
+13.764 微焦，滑块分得 4.129 微焦。全约束且关闭导热的独立对照为 24 微焦。
