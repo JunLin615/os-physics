@@ -116,7 +116,7 @@ def refine(mesh,thermal,faces,marked,rounds):
                 material_ids=np.asarray(mesh["material_ids"])[parents].tolist())
     return grid,fields,parents,skin
 
-def coherent(record,plane,probes,hits,axes,shape):
+def coherent(record,plane,probes,hits,axes,shape,*,modes=None):
     """Project reflected field onto the constant mode over each entire incident cell."""
     from .export import render_hit
     wavelength = plane["wavelength_nm"]*1e-9
@@ -150,7 +150,10 @@ def coherent(record,plane,probes,hits,axes,shape):
             raise ValueError("check quadrature ray registration and orientation")
         largest = max(largest,float(error))
         height = (direction@sample["residual_m"])*(direction@normal)
-        amplitude[y,x] += row[3]*np.exp(-4j*np.pi*height/wavelength)
+        phase = np.exp(-4j*np.pi*height/wavelength)
+        amplitude[y,x] += row[3]*phase
+        if modes is not None:
+            modes.setdefault((y,x),[]).append((row[3],phase,i,row[:3]))
         temperature[y,x] += row[3]*sample["temperature_K"]
         area[y,x] += row[3]
         facets.add(i)
@@ -167,3 +170,35 @@ def coherent(record,plane,probes,hits,axes,shape):
                 phase_rad=np.where(abs(amplitude)>0,np.angle(amplitude),None).tolist(),
                 temperature_K=np.where(area>0,temperature/np.where(area>0,area,1),None).tolist(),
                 mode_fraction=(abs(amplitude)**2).tolist())
+
+
+def mean_temperature(heat, faces, probes, shape):
+    """Integrate the quadratic trace over visible portions of each pixel."""
+    vertices = np.asarray(heat["temperature_K"])
+    mid = dict(zip(map(tuple,heat["mid_edges"]),heat["mid_temperature_K"],strict=True))
+    energy = np.zeros(shape)
+    area = np.zeros(shape)
+    for y,x,i,row in probes:
+        face = faces[i]
+        w = np.asarray(row[:3])
+        value = (w*(2*w-1))@vertices[list(face)]
+        for a,b in combinations(range(3),2):
+            value += 4*w[a]*w[b]*mid[tuple(sorted((face[a],face[b])))]
+        area[y,x] += row[3]
+        energy[y,x] += row[3]*value
+    return np.where(area>0,energy/np.where(area>0,area,1),None).tolist()
+
+
+def change_basis(amplitudes, weights):
+    """Involutive Householder transform between weighted point and cell modes."""
+    a = np.asarray(amplitudes,complex)
+    w = np.asarray(weights,float)
+    if (w.ndim!=1 or not len(w) or a.shape[0]!=len(w) or np.any(w<0)
+            or not np.isfinite(a).all() or not abs(w.sum()-1)<1e-10):
+        raise ValueError("one normalized area weight per finite amplitude")
+    # First mode is the constant field. Negative sign on the complement
+    # avoids cancellation as the first quadrature weight approaches one.
+    v = np.sqrt(w/w.sum())
+    v[0] += 1
+    v /= np.linalg.norm(v)
+    return (2*np.multiply.outer(v,np.tensordot(v,a,axes=1))-a)

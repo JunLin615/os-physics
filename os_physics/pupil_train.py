@@ -24,7 +24,7 @@ def _deposit(observation, mesh, hits, watts):
 
 def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
             origin_m, u, v, ray_clearance_m, absorptance, finite=False, thermal_rounds=0,
-            opaque_instances=(), coherent_cells=False, shared=None, visit=0):
+            opaque_instances=(), coherent_cells=False, retain_modes=False, shared=None, visit=0):
     from os_render.scene import compile_scene
     from os_render.spatial import prepare, query
 
@@ -46,6 +46,8 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
             raise ValueError(f"pupil coverage {len(hits)}/{len(rays)} samples")
         return hits
 
+    if retain_modes and not coherent_cells:
+        raise ValueError("retained modes require coherent cells")
     if coherent_cells and not finite:
         raise ValueError("coherent cells require finite footprints")
     if not coherent_cells:
@@ -81,7 +83,10 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
             cold = pupil_heat.coherent(record,plane,probes,hits,[u,v],incident.shape)
         grid_mesh,fields,parents,skin = pupil_heat.refine(mesh,thermal,faces,
             set(np.flatnonzero(lit)),thermal_rounds)
-        loads,children,coverage = pupil_heat.deposit(grid_mesh["nodes_m"],[f for _,f in skin],*args)
+        fine_probes = []
+        skin_faces = [f for _,f in skin]
+        loads,children,coverage = pupil_heat.deposit(grid_mesh["nodes_m"],skin_faces,*args,
+                                                   probes=fine_probes)
         if np.max(abs(coverage-areas))>1e-8 or np.max(coverage)>1+1e-8:
             raise ValueError("unresolved projected coverage")
         power = np.bincount([i for i,_ in skin],children,minlength=len(faces))
@@ -99,9 +104,25 @@ def _screen(packet, source, plane, incident, *, pick, mesh, mechanical, thermal,
     result = instrument.heated_facets(packet,pick,**model)
     hot = export.render_registered(packet,source=source,magnification=0,**result["selection"])
     if coherent_cells:
-        screen = pupil_heat.coherent(hot,plane,probes,hits,[u,v],incident.shape)
+        modes = {} if retain_modes else None
+        screen = pupil_heat.coherent(hot,plane,probes,hits,[u,v],incident.shape,modes=modes)
+        if retain_modes:
+            screen["cell_modes"] = []
+            for (y,x),rows in modes.items():
+                weights = [w for w,_,_,_ in rows]
+                weights.append(max(0.,1-sum(weights)))
+                phasors = np.array([z for _,z,_,_ in rows]+[0j])
+                field = np.array([complex(*plane[k][y][x]) for k in ("ex","ey")])
+                samples = np.outer(phasors*np.sqrt(weights),field*np.sqrt(1-fraction[y,x]))
+                coefficients = pupil_heat.change_basis(samples,weights)
+                screen["cell_modes"].append(dict(pixel=[y,x],weights=weights,
+                    facets=[[i,b] for _,_,i,b in rows],
+                    xy=np.stack([coefficients.real,coefficients.imag],axis=-1).tolist()))
     else:
         screen = export.residual_aperture(hot,grid,**registration)
+    if finite:
+        screen["visible_mean_P2_K"] = pupil_heat.mean_temperature(
+            result["thermal"],skin_faces,fine_probes,incident.shape)
     outgoing = screen["plane"]
     scale = 1-fraction if coherent_cells else (1-fraction)*coverage
     for key in ("ex","ey"):
