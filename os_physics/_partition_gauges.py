@@ -73,7 +73,7 @@ def _gross(tri,n,target,m,center,parts,group,fragment):
         yield name,value
 
 
-def track(reference,rebuilt,fields,gauges,step,previous):
+def track(reference,rebuilt,fields,gauges,step,previous,selection):
     """Intersect each retained fragment once with the next exposed skin."""
     if not isinstance(gauges,dict) or not gauges:
         raise ValueError("select named initial gauges")
@@ -88,9 +88,12 @@ def track(reference,rebuilt,fields,gauges,step,previous):
                   else previous["gauges"][name]["fragments"])
         origin = step.get("radial_origins_m",{}).get(name)
         atlas = isinstance(origin,dict)
+        parts = selection.get(name)
+        group = None
         if atlas:
             lookup = {tuple(sorted(t)):k for t,k in zip(reference["faces"][name],origin["before"])}
-            parts = [] if len(origin["centers_m"])>1 else None
+            if parts is None and len(origin["centers_m"])>1:
+                parts = []
             targets_by_group = {}
             for t,k in zip(rebuilt["faces"][name],origin["after"]):
                 targets_by_group.setdefault(k,[]).append(tuple(sorted(t)))
@@ -146,7 +149,7 @@ def track(reference,rebuilt,fields,gauges,step,previous):
                     if center is not None:
                         volume = (donor*((tri[0]-center) @ n)-weight*((t[0]-center) @ m))/3
                         account["swept_m3"] = account.get("swept_m3",0.)+float(volume)
-                        if atlas:
+                        if atlas or parts is not None:
                             check = _prism(tri,n,shape @ t,m,center)
                             account["prism_m3"] = account.get("prism_m3",0.)+check
                             for key,value in _gross(tri,n,shape @ t,m,center,parts,
