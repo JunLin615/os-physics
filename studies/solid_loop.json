@@ -1,0 +1,173 @@
+{
+  "frame": "bench",
+  "bodies": {
+    "plate": {
+      "initial_K": [
+        300,
+        300
+      ],
+      "grid": {
+        "shape": [
+          2,
+          1,
+          1
+        ],
+        "spacing_m": [
+          0.015,
+          0.01,
+          0.01
+        ],
+        "origin_m": [
+          0,
+          0,
+          0.01
+        ],
+        "materials": {
+          "left": {
+            "nodes": [
+              0
+            ],
+            "density_kg_m3": 2000,
+            "k_W_mK": {
+              "source": "synthetic",
+              "csv_text": "T_K,k_W_mK\n290,5\n310,10"
+            },
+            "cp_J_kgK": {
+              "source": "synthetic",
+              "csv_text": "T_K,cp_J_kgK\n290,400\n310,600"
+            }
+          },
+          "right": {
+            "nodes": [
+              1
+            ],
+            "density_kg_m3": 2000,
+            "k_W_mK": {
+              "source": "synthetic",
+              "csv_text": "T_K,k_W_mK\n290,15\n310,30"
+            },
+            "cp_J_kgK": {
+              "source": "synthetic",
+              "csv_text": "T_K,cp_J_kgK\n290,400\n310,600"
+            }
+          }
+        }
+      }
+    },
+    "base": {
+      "initial_K": [
+        300,
+        300,
+        300
+      ],
+      "grid": {
+        "shape": [
+          3,
+          1,
+          1
+        ],
+        "spacing_m": [
+          0.01,
+          0.01,
+          0.01
+        ],
+        "k_W_mK": 10,
+        "capacity_J_m3K": 1000000.0
+      }
+    }
+  },
+  "network": {
+    "times_s": [
+      0,
+      1,
+      2
+    ],
+    "initial_K": [
+      300
+    ],
+    "capacity_J_K": [
+      1
+    ]
+  },
+  "cooling": {
+    "ports": {
+      "inlet": {
+        "pressure_Pa": [
+          1000,
+          0
+        ],
+        "temperature_K": 300
+      },
+      "outlet": {
+        "pressure_Pa": [
+          0,
+          1000
+        ],
+        "temperature_K": 299
+      }
+    },
+    "branches": [
+      {
+        "a": "inlet",
+        "b": "outlet",
+        "nodes": [
+          0
+        ],
+        "resistance_Pa_s_m3": 4000000000.0
+      }
+    ],
+    "flow_times_s": [
+      0,
+      0.5,
+      2
+    ],
+    "heat_capacity_J_m3K": 4000000.0,
+    "source": "synthetic",
+    "tolerance_K": 1e-10
+  },
+  "heaters": [
+    {
+      "face": [
+        "plate",
+        "z+"
+      ],
+      "window_m": [
+        [
+          0.005,
+          0
+        ],
+        [
+          0.02,
+          0.01
+        ]
+      ],
+      "power_W": [
+        3,
+        0
+      ]
+    }
+  ],
+  "interfaces": [
+    {
+      "face_a": [
+        "plate",
+        "z-"
+      ],
+      "face_b": [
+        "base",
+        "z+"
+      ],
+      "resistance_m2K_W": 0.001
+    }
+  ],
+  "jackets": [
+    {
+      "face": [
+        "base",
+        "z-"
+      ],
+      "node": 0,
+      "h_W_m2K": 2000
+    }
+  ]
+}

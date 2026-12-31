@@ -7,6 +7,7 @@ from .project import loads, run
 _ANALYSES = {
     "aperture_waves": "aperture_waves",
     "curved_contact": "curved_contact",
+    "solid_loop": "solid_loop",
     "thermal_loop": "thermal_loop", "wear_study": "wear_study",
     "mirror_transient": "mirror_transient",
     "layer_cooling": "layer_cooling",
@@ -98,6 +99,7 @@ def _entries():
     yield "workflow/swept_pulse", studies/"blade_pulse.json", "workflow", None
     yield "workflow/blade_pulse", studies/"blade_pulse.json", "workflow", None
     yield "workflow/spectral_pulse", studies/"spectral_pulse.json", "workflow", None
+    yield "workflow/rocking_pulse", studies/"live_pulse.json", "workflow", None
     yield "workflow/live_pulse", studies/"live_pulse.json", "workflow", None
     yield "workflow/stack_scan", studies/"stack_scan.json", "workflow", None
     yield "workflow/tracked_scan", studies/"retrace.json", "workflow", None
@@ -299,6 +301,23 @@ def _lookup(name):
                     calc["result"]["bands"] = bands
                 job["source"] = "Synthetic green s and red p heating on a moving pad"
                 data = job
+            if key == "workflow/rocking_pulse":
+                data = load("workflow/live_pulse")
+                vibration = data["inputs"]["assembly"]["vibration"]
+                del vibration["harmonic"]
+                pulse = vibration["transient"]
+                pulse.update(base_rotation=dict(origin_m=[.002,.001,0],
+                             alpha_rad_s2=[[0,0,3e10*t] for t in pulse["times_s"]]),
+                             inertial_observations=True)
+                pulse["heat"]["inertial"] = dict(velocity_m_s=[0,-1,0],substeps=2)
+                pulse["heat"]["damping_fraction"] = .8
+                circuit = load("analysis/thermal_loop")
+                circuit["frame"] = data["inputs"]["assembly"]["frame"]
+                vibration["damping_loop"] = dict(circuit=circuit,body_nodes=dict(hot=0,cold=1))
+                detector = data["steps"][-1]
+                detector["case"]["source"] = "Synthetic passive beam fixed in the initial frame"
+                detector["bind"] = {k:v.replace("/observations/", "/inertial_observations/")
+                                    for k,v in detector["bind"].items()}
             if key == "workflow/live_pulse":
                 job = load("workflow/pulse_monitor")
                 assembly = job["inputs"]["assembly"]

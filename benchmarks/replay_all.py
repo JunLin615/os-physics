@@ -26,6 +26,7 @@ def fixtures(generate):
     models.update(
         aperture_waves=(study("aperture_waves"), "reverse/signed_W", "W"),
         curved_contact=(study("curved_contact"), "history/0/contact_W", "W"),
+        solid_loop=(study("solid_loop"), "bodies/plate/temperature_K/0", "K"),
         thermal_loop=(study("thermal_loop"), "temperature_K/4", "K"),
         wear_study=(study("wear_study"), "summary/0/seats/1/force_N/2", "N"),
         mirror_transient=(study("mirror_transient"), "steps/2/cooling/network/flow_m3_s/0/0", "m³/s"),

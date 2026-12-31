@@ -2111,3 +2111,26 @@ continuum bound or guarantee of identical interiors.
 同一设计工况参数在两片按公共坐标双向一次插值。调用者核实坐标、
 单位、载荷和网格相容性。节点均权，给覆盖缺口、峰值位置和有符号差，
 不外推，不证明内部一致或连续误差界。两场同时载入内存。
+
+### Compare cooling and vibration inputs / 对比冷却与振动
+
+```sh
+os-physics --run-example workflow/rocking_pulse --fields steps/detector/fields/exposures/0/reading_rad,steps/mount/fields/vibration/damping_loop/body_J
+os-physics --run-example analysis/solid_loop --fields totals,bodies/plate/temperature_K
+os-physics --example analysis/solid_loop > solid.json
+python -m os_physics.thermal_stream solid solid.json --analysis solid_loop --source synthetic --revision local --frame bench --budget 1
+python -m os_physics.thermal_stream solid solid.json --analysis solid_loop --source synthetic --revision local --frame bench --resume
+```
+
+The [rocking assembly](docs/surface_contact.md) transfers 1.45149 and
+1.44392 µJ of damping heat to two nodes in a separate synthetic circuit.
+This replay averages energy over thermal intervals without updating the
+mechanical pulse. Both beams stay fixed in the initial frame. The first
+gate reads (3.38617, −3.49479) µrad. Small rotations and endpoint tracing.
+The independent [two-solid example](docs/solid_loop.md) supports project
+replay, frontier and the batch interval budget above with analysis solid_loop.
+
+摆动装配用初始系固定加热和测量光束，限小角与端点追迹。两体阻尼热
+按热窗平均，另送两个回路节点单向复算，不再叠加到脉冲。独立双实体
+算例可用 solid_loop 分析做回放、批算和样本内断点。按两钟并集前进，
+首步到 0.5 秒，续算至 2 秒。均为合成输入。

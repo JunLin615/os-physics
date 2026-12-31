@@ -76,8 +76,8 @@ def advance(path, *, source, revision, resume=False, budget=None, time_budget_s=
     clock = _Clock(time_budget_s)
     grid = _Grid(**job)
     if interval_budget is not None and (type(interval_budget) is not int or interval_budget < 0
-                                        or grid.analysis != "thermal_loop"):
-        raise ValueError("interval_budget requires thermal_loop and a nonnegative integer")
+                                        or grid.analysis not in ("thermal_loop","solid_loop")):
+        raise ValueError("interval_budget requires thermal_loop or solid_loop and a nonnegative integer")
     start, end = 0, grid.size
     extra = {}
     if capture is not None:
@@ -136,7 +136,7 @@ def advance(path, *, source, revision, resume=False, budget=None, time_budget_s=
                 extra.update(stopped="interval_budget",pending_index=j)
                 break
             if checkpoint or interval_budget is not None:
-                if checkpoint and (grid.analysis != "thermal_loop" or checkpoint != (j,)):
+                if checkpoint and (grid.analysis not in ("thermal_loop","solid_loop") or checkpoint != (j,)):
                     raise ValueError("checkpoint does not match pending sample")
                 steps = _LoopSteps(db,key,j)
                 row, pages = _evaluate(grid,j,capture,steps,interval_budget,clock)
@@ -445,19 +445,21 @@ class _LoopSteps:
         self.advanced += int(self.count > 0)
         self.rows.append(json.loads(raw))
 
-    def solve(self,case,budget,clock):
-        from .lens_cooling import _loop, thermal_loop
+    def solve(self,analysis,case,budget,clock):
         from inspect import signature
-        import numpy as np
-        signature(thermal_loop).bind(**case)
-        state = _loop(**case,journal=self,budget=budget,timer=clock)
-        if not state["complete"]:
+        if analysis == "solid_loop":
+            from .solid_loop import solve, _solve
+        else:
+            from .lens_cooling import thermal_loop as solve, _loop as _solve
+        signature(solve).bind(**case)
+        state = _solve(**case,journal=self,budget=budget,timer=clock)
+        if state.get("complete") is False:
             return None
-        return dict(frame=case["frame"],source=case["cooling"]["source"],
-                    times_s=state["times_s"],temperature_K=state["temperature_K"],
-                    load_indices=np.searchsorted(state["times_s"],case["network"]["times_s"]).tolist(),
-                    history_K=[row["temperature_K"] for row in self.rows],
-                    steps=[row["step"] for row in self.rows[1:]],totals=state["totals"])
+        return json.loads(_dump(state))
+
+    def materialize(self):
+        return ([r["temperature_K"] for r in self.rows],
+                [r["step"] for r in self.rows[1:]])
 
 
 def _evaluate(grid,index,capture,steps=None,budget=None,clock=None):
@@ -475,7 +477,7 @@ def _evaluate(grid,index,capture,steps=None,budget=None,clock=None):
         point = grid.point(index)
         case = grid.inputs(point)
         try:
-            fields = steps.solve(case,budget,clock)
+            fields = steps.solve(grid.analysis,case,budget,clock)
         except (KeyError, IndexError, TypeError, ValueError, RuntimeError, ArithmeticError) as exc:
             result = dict(point if grid.expanded else {},error=str(exc),error_type=type(exc).__name__)
         else:
@@ -1110,7 +1112,7 @@ def main():
         if action in ("start","resume","recover","recheck","refine"):
             command.add_argument("--revision",required=True)
         if action in ("start","resume"):
-            command.add_argument("--interval-budget",type=int,help="checkpoint thermal_loop across samples")
+            command.add_argument("--interval-budget",type=int,help="checkpoint thermal_loop or solid_loop across samples")
         if action in ("start","resume","refine"):
             command.add_argument("--time-budget-s",type=float,
                                  help="soft wall time limit in seconds, checked between samples or whole levels")
