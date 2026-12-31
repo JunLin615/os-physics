@@ -351,3 +351,23 @@ class TravelPath(unittest.TestCase):
         site = layer_contact.solve(**job)["residence"]["cap"][0]
         self.assertGreater(site["dose"]["unmapped_s"],0.)
         self.assertAlmostEqual(site["memory"]["slip_work_J_m2"],799.996)
+
+    def test_full_reentry(self):
+        job = crossing()
+        job.update(travel_substeps=None,travel_m=[{"cap":[x,0]} for x in (0,.01,.08,.01,.02)],
+                   stages=[{}]*5,wear_m3_J=dict(upper=1e-12,lower=2e-12))
+        job["thermal"]["times_s"] = list(range(6))
+        for rate, fraction in ((None,0.),(float(np.log(2.)/2),0.5),(0.,1.)):
+            out = layer_contact.solve(**job,reentry_rate_per_s=rate)
+            returning,last = out["summary"][-2:]
+            self.assertAlmostEqual(returning["seats"][1]["force_N"][0],-24*fraction)
+            self.assertAlmostEqual(returning["seats"][1]["slip_work_J"],0.)
+            if rate is not None:
+                self.assertAlmostEqual(returning["friction_history"][1]["reentered_m2"],.0012)
+            added = 16*(.01-(1-fraction)*2e-7)
+            self.assertAlmostEqual(last["seats"][1]["slip_work_J"],added)
+            field = out["stages"][-1]
+            self.assertAlmostEqual(sum(field["result"]["history"][0]["friction_nodal_W"]),added)
+            for side,coeff in job["wear_m3_J"].items():
+                self.assertAlmostEqual(sum(field["material_wear_m3"][side])/coeff,
+                                       24*(.01-2e-7)+added)
