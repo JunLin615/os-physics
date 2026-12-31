@@ -243,3 +243,68 @@ class Reentry(unittest.TestCase):
         self.assertEqual(case["refraction"]["origins_m"], [[.002,.001,-.001]])
         with self.assertRaisesRegex(ValueError, "frame"):
             instrument.lens_spot(case, **dict(spot, frame="other"))
+
+
+class JointTransient(unittest.TestCase):
+    def setUp(self):
+        self.case = plate()
+        self.case["refraction"].update(mirror_absorptance=.36, mirror_bounces=2)
+        mirror = examples.load("solid")
+        mirror.pop("delta_K")
+        mirror.update(frame="cell", fixed=[0,1,4,5,9,10,11],
+                      nodes_m=[[0,0,.01],[.01,0,.01],[0,.01,.01],[0,0,.02]])
+        launch = dict(ray=0, power_W=1., jones_xyz=[[1,0],[0,0],[0,0]])
+        self.n = 4+147
+        self.options = dict(mirror=mirror, triangles=[[0,1,2]], reference_K=300., launches=[launch],
+                            network=dict(links=[[0,4,.01]], initial_K=[300.]*self.n,
+                                         capacity_J_K=[.02]*self.n, path_energy=True),
+                            tolerance_W=1e-10)
+
+    def test_pulse_exchange_and_retrace(self):
+        out = instrument.mirror_transient(self.case, times_s=[0.,1.,3.], launch_scale=[1.,0.],
+                                          **self.options)
+        hot, dark = out["steps"]
+        self.assertEqual(out["lens_offset"], 4)
+        self.assertGreater(hot["history"][1]["mismatch_W"], 1e-6)
+        self.assertGreater(hot["absorbed_J"], .34)
+        self.assertEqual(dark["absorbed_J"], 0.)
+        # Equal capacities. The coupled pair has sum and difference modes
+        # with backward Euler factors 1 and 1/(1+2 G dt / C).
+        total = difference = 0.
+        for dt, row in zip((1., 2.), out["steps"]):
+            q = dt*row["retraced_W"][0]/.02
+            total += q
+            difference = (difference+q)/(1+dt)
+            heat = row["thermal"]
+            np.testing.assert_allclose(np.asarray(heat["temperature_K"])[[0,4]],
+                                       300+.5*np.array([total+difference,total-difference]),
+                                       rtol=0, atol=5e-9)
+            ledger, = heat["intervals"]
+            self.assertAlmostEqual(ledger["stored_J"], row["absorbed_J"], places=10)
+            self.assertAlmostEqual(ledger["paths"]["link_J"][0], dt*.01*difference, places=10)
+            self.assertGreater(row["lens"]["surfaces"]["front"]["sag_rms_m"], 1e-10)
+        self.assertEqual(dark["thermal"]["history_K"][0], hot["thermal"]["temperature_K"])
+        # Rebuild the trace from both converged solids independently.
+        mirror = self.options["mirror"]
+        x = np.asarray(mirror["nodes_m"])
+        moved = x+hot["solid"]["displacement_m"]
+        panel = dict(reference_m=[x[:3].tolist()], displaced_m=[moved[:3].tolist()])
+        lens = dict(self.case, refraction=dict(self.case["refraction"], mirror_surface=panel))
+        visit = hot["refraction"]["displaced"][0]["reentries"][0]
+        cold = solve(lens)["refraction"]["displaced"][0]["reentries"][0]
+        self.assertGreater(abs(visit["optical_path_m"]-cold["optical_path_m"]), 1e-10)
+        lens["delta_K"] = (np.asarray(hot["thermal"]["temperature_K"][4:])-300).tolist()
+        self.assertEqual(solve(lens)["refraction"], hot["refraction"])
+
+    def test_background_and_input_errors(self):
+        load = [0.]*(self.n-1)+[.01]
+        row, = instrument.mirror_transient(self.case, times_s=[0.,2.], launch_scale=[0.],
+                                           extra_power_W=[load], **self.options)["steps"]
+        self.assertAlmostEqual(row["background_J"], .02)
+        self.assertAlmostEqual(row["thermal"]["temperature_K"][-1], 301.)
+        self.assertEqual(row["applied_J"], 0.)
+        for data in (dict(launch_scale=[1.,2.]), dict(extra_power_W=[[0.]*4])):
+            with self.assertRaises(ValueError):
+                instrument.mirror_transient(self.case, times_s=[0.,1.], **self.options, **data)
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            instrument.mirror_transient(self.case, times_s=[0.,1.], max_iterations=1, **self.options)
