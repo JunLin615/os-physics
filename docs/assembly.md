@@ -1650,3 +1650,53 @@ window_difference_K 按测区名与输入窗序给出。合成单步试验初始
 301.99999995 K，直接滤差得 −5.0453e−16 K。后两窗差为 −0.160、
 −3.659 K。人为 3e−8 Pa 的结果依赖数值环境。仅限保存历程的线性
 插值，不能据此说明物理换支或仪器分辨率。
+
+### Open cavities and variable emissivity / 开腔与温变发射率
+
+```sh
+os-physics --run-example analysis/open_cavity --fields cavities
+```
+
+In assembly, surface_contact or import_contact, set a cavity's scalar
+`surroundings_K` to enable a uniform black reservoir for all escaping rays.
+List only participating surfaces. Any omitted wall acts as an opening,
+even if it remains in the structural mesh. Use rays, outward solid winding,
+and include all opaque obstructions. Back hits and zero sampled escape are
+errors. Without this option closure remains mandatory. Standalone
+`view_factors.solve(allow_escape=True, ...)` returns raw_escape and escape
+fractions before and after symmetric area balancing. Each corrected row
+plus escape sums to one. Vary power, seed and subdivisions to assess
+visibility error, particularly for small ports (issue #2324).
+
+Optional `emissivity_law` multiplies each base emissivity by a common table
+of positive `scale` values at increasing `temperature_K` knots. Interpolate
+linearly at each triangle's mean temperature, holding endpoint values
+outside the table. Keep every resulting emissivity in (0,1]. Subdivision
+uses subtriangle means. Each nonlinear evaluation solves dense diffuse
+reflections again (cubic cost in triangle count) with geometry fixed
+during Newton. The tangent includes changing emission and reflection.
+
+Positive surroundings_out_W leaves the solids. Assembly intervals report
+cavity_surroundings_J by cavity index, contact steps cavity_surroundings_W
+and stream audits cavity_surroundings_J. These are included in total
+rejection. Group exchange matrices add the reservoir as the last row and
+column. The synthetic example replaces the right radiating wall by a 290 K
+port while retaining its structural material. Over two intervals the
+heater moves 15 mm toward it and net rejection through the port changes
+from 1.138 to 1.294 W. No measurements are used.
+
+在 assembly、surface_contact 或 import_contact 的腔内指定常数
+surroundings_K，所有逃逸射线与同一黑体环境交换。仅列出辐射参与面，
+结构网格仍保留但未列出的面按开口处理。用 rays、实体外法向，列全遮挡。
+背面命中或未采到逃逸时报错。省略此选项仍须闭合。独立调用
+view_factors.solve 时设 allow_escape=True 可查互易配平前后的 raw_escape
+和 escape，后者与各行角系数和相加为一。小开口尤其应改变射线数、
+种子和细分复核，见 #2324。
+
+可选 emissivity_law 在递增 temperature_K 表上按各三角形或子面均温
+线性插值公共倍率 scale，表外保持端值，乘基础发射率后须在 (0,1]。
+牛顿内冻结几何，每次评估重新求稠密漫反射，计算量随面数立方增长，
+切线包含发射与反射变化。面组矩阵末行末列为外界。向外为正，计入总排热，
+装配区间与流式审计按腔号记 cavity_surroundings_J，接触逐步记
+cavity_surroundings_W。合成例保留右壁结构，以 290 K 黑体口替代右壁辐射面，
+加热块靠近 15 mm，两步外排 1.138 和 1.294 W，未使用实测。

@@ -1,4 +1,4 @@
-"""Diffuse first-hit exchange for small, closed triangulated cavities."""
+"""Diffuse first-hit exchange for small triangulated cavities."""
 
 from collections import Counter
 
@@ -6,7 +6,7 @@ import numpy as np
 from scipy.stats import qmc
 
 
-def _hits(start, rays, source, triangles, normals, frames):
+def _hits(start, rays, source, triangles, normals, frames, allow_escape):
     distance = np.full(len(start), np.inf)
     target = np.full(len(start), -1)
     for j, tri in enumerate(triangles):
@@ -23,7 +23,8 @@ def _hits(start, rays, source, triangles, normals, frames):
         hits = ids[(uv.min(axis=1) >= -1e-12) & (uv.sum(axis=1) <= 1+1e-12)]
         distance[hits] = t[hits]
         target[hits] = j
-    if np.any(target < 0) or np.any((rays * normals[target]).sum(axis=1) >= 0):
+    hit = target >= 0
+    if (not allow_escape and not hit.all()) or np.any((rays[hit] * normals[target[hit]]).sum(axis=1) >= 0):
         raise ValueError("ray escaped or struck back face, check closed inward winding")
     return target
 
@@ -41,7 +42,7 @@ def _balance(area, raw):
     raise ValueError("unresolved reciprocal balance, refine rays or check geometry")
 
 
-def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0, method="rays"):
+def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0, method="rays", allow_escape=False):
     """patch[i] is the zero-based thermal patch of inward triangle i."""
     v = np.asarray(vertices_m, float)
     ids = np.asarray(triangles)
@@ -56,7 +57,9 @@ def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0, method="rays
     if type(power) is not int or not 1 <= power <= 24 or type(seed) is not int or seed < 0:
         raise ValueError("integer power in 1..24 and nonnegative integer seed required")
     edges = Counter((a,b) for row in ids for a,b in zip(row, np.roll(row,-1)))
-    if any(n != 1 or (b,a) not in edges for (a,b),n in edges.items()):
+    if type(allow_escape) is not bool or (allow_escape and method != "rays"):
+        raise ValueError("use boolean allow_escape with rays for an open cavity")
+    if any(n != 1 or (not allow_escape and (b,a) not in edges) for (a,b),n in edges.items()):
         raise ValueError("expected closed oriented manifold edges")
     tri = v[ids]
     sides = tri[:,1:] - tri[:,:1]
@@ -90,11 +93,32 @@ def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0, method="rays
             angle = 2*np.pi*a[:,None]
             rays = (np.sqrt(1-r[:,None])*normals[i] + np.sqrt(r[:,None]) *
                     (np.cos(angle)*tangent+np.sin(angle)*transverse))
-            hit = _hits(start,rays,i,tri,normals,frames)
+            hit = _hits(start,rays,i,tri,normals,frames,allow_escape)
+            hit = hit[hit >= 0]
             counts[int(offset >= count//2),g] += length[i]/2*np.bincount(groups[hit], minlength=len(area))
     raw = counts.sum(axis=0)/count/area[:,None]
-    fine = _balance(area, raw)
-    return dict(frame=frame, area_m2=area.tolist(), rays_per_triangle=count, seed=seed,
+    audit = {}
+    if allow_escape:
+        # Scale reciprocal exchanges and measured escape together. The
+        # black surroundings have unconstrained effective receiving area.
+        escape = area*np.maximum(0, 1-raw.sum(axis=1))
+        escape[escape < 1e-14*area] = 0
+        exchange = (area[:, None]*raw + area*raw.T)/2
+        audit["raw_escape"] = (escape/area).tolist()
+        for _ in range(1000):
+            total = exchange.sum(axis=1)+escape
+            if np.max(abs(total/area-1)) < 2e-13:
+                break
+            scale = np.sqrt(area/total)
+            exchange *= np.outer(scale, scale)
+            escape *= scale
+        else:
+            raise ValueError("unresolved open view factors, refine rays or check geometry")
+        fine = exchange/area[:, None]
+        audit["escape"] = (escape/area).tolist()
+    else:
+        fine = _balance(area, raw)
+    return dict(frame=frame, area_m2=area.tolist(), rays_per_triangle=count, seed=seed, **audit,
                 raw_view_factors=raw.tolist(), view_factors=fine.tolist(),
                 max_half_change=float(abs(raw-2*counts[0]/count/area[:,None]).max()),
                 max_correction=float(abs(raw-fine).max()))

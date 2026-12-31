@@ -269,6 +269,10 @@ def _report(case, result, surfaces, restraints, observations, vibration, *, fitt
             history = [np.add.reduceat(row["cavity_out_W"][i], starts).tolist()
                        for row in result["history"]]
             report = dict(groups=groups, outward_W=history)
+            if spec.get("surroundings_K") is not None:
+                report.update(surroundings_K=spec["surroundings_K"],
+                              surroundings_out_W=[row["cavity_surroundings_W"][str(i)]
+                                                  for row in result["history"]])
             if spec.get("group_exchange"):
                 report["net_to_W"] = [row["cavity_pairs_W"][str(i)] for row in result["history"]]
             output["cavities"].append(report)

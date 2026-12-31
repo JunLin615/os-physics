@@ -4689,3 +4689,7 @@ matrix over the chosen interval.
 直接使用 surface_contact 时每腔可给 group_sizes，顺序列出各组细分前
 三角形数量。历史行和脉冲热记录的 cavity_pairs_W 用从零起的腔编号
 字符串作键，流式核算可在指定区间积分。
+
+For open radiative ports, the extra reservoir row and variable emissivity,
+see [assembly](assembly.md#open-cavities-and-variable-emissivity--开腔与温变发射率).
+开口黑体边界、外界交换行和温变发射率见上述装配文档及 analysis/open_cavity。

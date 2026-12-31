@@ -551,6 +551,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             law.check(T)
             sink -= law.correction(T, False) @ T
         balance = sink[~free].sum()+sum(bath_flow(0))+sum(flows_rad)-sum(rates.values())
+        balance += sum(c.evaluate(T, False)[1].sum() for c in closed if c.bath is not None)
     else:
         times = np.asarray(times_s, float)
         if (times.ndim != 1 or len(times)<2 or not np.isfinite(times).all()
@@ -649,6 +650,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 law.check(T)
                 sink -= law.correction(T, False) @ T
             extraction = sink[~free].sum() + sum(flows) + sum(flows_rad)
+            transfers = [dt*c.evaluate(T, False)[1] for c in closed]
+            external = {str(j): float(transfers[j].sum()) for j, c in enumerate(closed)
+                        if c.bath is not None}
+            extraction += sum(external.values())/dt
             if feedback:
                 extraction += loss.sum()
             balance = extraction + change.sum()/dt - supplied
@@ -675,7 +680,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 audit[-1].update(radiation_J=[float(dt*f) for f in flows_rad],
                                  newton_iterations=iterations)
             if closed:
-                audit[-1]["cavity_J"] = [(dt*c.evaluate(T,False)[1]).tolist() for c in closed]
+                audit[-1]["cavity_J"] = [q.tolist() for q in transfers]
+            if external:
+                audit[-1]["cavity_surroundings_J"] = external
             if law or storage or closed:
                 audit[-1]["newton_iterations"] = iterations
             if baths:

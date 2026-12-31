@@ -244,7 +244,7 @@ def audit(directory, *, start=0, stop=None):
     rigid = np.array([p.get("other") is None for p in patches])
     contact = np.zeros(len(patches))
     cavity = [np.zeros(len(c["faces"])) for c in thermal.get("cavities", [])]
-    pairs = {str(i): np.zeros((len(c["group_sizes"]),)*2)
+    pairs = {str(i): np.zeros((len(c["group_sizes"])+int(c.get("surroundings_K") is not None),)*2)
              for i, c in enumerate(thermal.get("cavities", [])) if "group_sizes" in c}
     links = {key: np.zeros(len(case.get(key, []))) for key in ("ties", "joints")}
 
@@ -287,7 +287,9 @@ def audit(directory, *, start=0, stop=None):
             _, cap, _, previous = ties.cores[state["tie"]]
             tie_change += cap*(state["core_K"]-previous)
         change += tie_change
-    rejected = fixed + baths + float(contact[rigid].sum())
+    external = {str(i): float(cavity[i].sum()) for i, c in enumerate(thermal.get("cavities", []))
+                if c.get("surroundings_K") is not None}
+    rejected = fixed + baths + float(contact[rigid].sum()) + sum(external.values())
     return dict(start=start, stop=end, interval_s=[times[start], times[end]], source_J=source,
                 friction_deposited_J=deposited, friction_external_J=outside, slip_work_J=work,
                 friction_enabled=case.get("friction_heat_to_faces") is not None,
@@ -295,6 +297,7 @@ def audit(directory, *, start=0, stop=None):
                 rigid=rigid.tolist(), rejected_J=rejected, enthalpy_change_J=change,
                 tie_storage_J=tie_change, tie_a_to_b_J=links["ties"].tolist(),
                 joint_a_to_b_J=links["joints"].tolist(),
+                **(dict(cavity_surroundings_J=external) if external else {}),
                 **(dict(cavity_out_J=[v.tolist() for v in cavity]) if cavity else {}),
                 **(dict(cavity_pairs_J={k: v.tolist() for k, v in pairs.items()}) if pairs else {}),
                 summed_storage_J=stored, imbalance_J=source+deposited-rejected-change)
