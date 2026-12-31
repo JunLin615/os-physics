@@ -49,6 +49,7 @@ def _entries():
     studies = _directory("study_inputs", "studies")
     for name, analysis in _ANALYSES.items():
         yield "analysis/"+name, studies/(name+".json"), "analysis", analysis
+    yield "workflow/instrument_splitter", studies/"instrument_heat.json", "workflow", None
     yield "workflow/instrument_coating", studies/"instrument_heat.json", "workflow", None
     yield "workflow/instrument_scene", studies/"instrument_heat.json", "workflow", None
     yield "workflow/instrument_path", studies/"instrument_heat.json", "workflow", None
@@ -295,6 +296,17 @@ def _lookup(name):
                     stage.pop("heaters")
                 job["source"] = "Synthetic beam on two clamped pads"
                 data = job
+            if key == "workflow/instrument_splitter":
+                data = load("workflow/instrument_scene")
+                job = data["inputs"]["assembly"]["instrument"]
+                job["source"] = data["source"] = "Synthetic transmitting plate and exit detector"
+                job["path"] = [dict(observation="reference", responsivity_A_W=.5)]
+                job["scene"]["coatings"] = dict(optic=dict(
+                    model="table", source="Synthetic splitter", temperature_K=[290, 320],
+                    absorptance=[.1, .1], transmittance=[.6, .6], reenter=True, substrate_n=1.5))
+                for beam in job["schedule"][:2]:
+                    beam.update(origins_m=[[-.005, .00645, .006]], power_W=[1.],
+                                directions=[[1/1.01**.5, .1/1.01**.5, 0.]])
             if key == "workflow/instrument_coating":
                 data = load("workflow/instrument_scene")
                 job = data["inputs"]["assembly"]["instrument"]
