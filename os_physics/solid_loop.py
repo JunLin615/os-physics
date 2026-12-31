@@ -225,9 +225,24 @@ def stream(directory, case, *, source, revision, resume=False, budget=None, time
     return timer.report(**_solve(**case, journal=journal, budget=budget, timer=timer))
 
 
+def lined_cycle(line, *, bodies, frame, jackets, shell_segments, audit_m,
+                interfaces=(), heaters=()):
+    """Compile one segmented jacket with a finite liner for line_cycle.solve."""
+    count = len(line["wall_K"])
+    network = dict(times_s=[0., *np.cumsum([c["duration_s"] for c in line["commands"]]).tolist()],
+                   capacity_J_K=[None]*count, initial_K=line["wall_K"])
+    cooling = dict(branches=[dict(nodes=list(range(count)))],
+                   heat_capacity_J_m3K=line["heat_capacity_J_m3K"])
+    if len(shell_segments)!=1 or "segments" in line or "solid" in line:
+        raise ValueError("compile one shell into a line without preassigned segments or solid")
+    return _solve(bodies, network, cooling, jackets, frame=frame, interfaces=interfaces,
+                  heaters=heaters, audit_m=audit_m, subtract_jackets="shell",
+                  shell_segments=shell_segments, line=line)
+
+
 def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(), audit_m=None,
            subtract_jackets=False, shell_segments=None,
-           tolerance_K=1e-9, max_iterations=50, relaxation=1., journal=None, budget=None, timer=None):
+           tolerance_K=1e-9, max_iterations=50, relaxation=1., journal=None, budget=None, timer=None, line=None):
     if (not bodies or not 0 < tolerance_K < np.inf or not 0 < relaxation <= 1
             or type(max_iterations) is not int or max_iterations < 1):
         raise ValueError("give bodies and positive iteration controls, relaxation <= 1")
@@ -410,6 +425,25 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
                 power_W=vector("power", thermal._vector(network.get("power_W", np.zeros(m)), m, "power_W")),
                 extra_power_W=extra.tolist(), times_s=times, path_energy=True,
                 solid_storage=[s for b in solids.values() for s in b.storage])
+
+    if line is not None:
+        if (set(stations)!=set(range(m)) or len(report)!=1
+                or any(a.law is not None or a.groups for a in solids.values())):
+            raise ValueError("use constant solid properties and a single fully segmented shell")
+        edges = []
+        for a in solids.values():
+            edges.extend(a.update(case["initial_K"]))
+        for a, axis, i, j, area, r, b in patches:
+            if b is not None:
+                r += a.half(axis,i)+b.half(axis,j)
+            edges.append([int(a.nodes[i]), int(b.nodes[j]) if b else j, float(area/r)])
+        graph = dict(frame=frame, initial_K=case["initial_K"][:offset],
+                     capacity_J_K=case["capacity_J_K"][:offset], links=edges,
+                     power_W=(extra[:,:offset]+case["power_W"][:offset]).tolist(),
+                     bodies={name:dict(a.geometry,offset=a.start) for name,a in solids.items()},
+                     jacket_audit=report)
+        return dict(line,segments=[stations[i] for i in range(m)],
+                    continuous_wet=True,solid=graph)
 
     def advance(trial, power, auxiliary_offset, **selected):
         guess = np.array(trial["initial_K"], float)

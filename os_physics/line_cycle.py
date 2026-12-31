@@ -151,7 +151,7 @@ def _exchange(columns,segments,walls,wall_capacity,h,cv,dt):
 
 def solve(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
           liquid_m3,liquid_K,resistance_Pa_s_m3,gas_Pa,gas_K,gamma,commands,reservoirs=None,
-          gas_network=False, continuous_wet=False):
+          gas_network=False, continuous_wet=False, solid=None):
     """Apply ordered, constant head and port states. See docs/return_tanks.md."""
     return _run(**locals())
 
@@ -164,6 +164,8 @@ def stream(directory, case, *, source, revision, frame, resume=False, budget=Non
     args.apply_defaults()
     if type(resume)!=bool or budget is not None and (type(budget)!=int or budget<0):
         raise ValueError("give boolean resume and nonnegative stroke budget")
+    if case.get("solid") and frame!=case["solid"]["frame"]:
+        raise ValueError("use the compiled solid frame")
     fields = {"wall_K":dict(path="wall_K",unit="K",dtype="float64")}
     journal = Journal(directory,fields,frame=frame,source=source,revision=revision,
                       case=dict(analysis="line_cycle",inputs=case),resume=resume)
@@ -172,9 +174,14 @@ def stream(directory, case, *, source, revision, frame, resume=False, budget=Non
 
 def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
          liquid_m3,liquid_K,resistance_Pa_s_m3,gas_Pa,gas_K,gamma,commands,reservoirs,
-         gas_network,continuous_wet,journal=None,budget=None):
+         gas_network,continuous_wet,solid,journal=None,budget=None):
     if type(continuous_wet)!=bool:
         raise ValueError("continuous_wet must be boolean")
+    solid_state = None
+    if solid is not None:
+        if not continuous_wet or len(commands)!=len(solid["power_W"]):
+            raise ValueError("use continuous wet transfer and one solid load per command")
+        solid_state = dict(temperature_K=solid["initial_K"])
     cv = heat_capacity_J_m3K
     walls = list(wall_K)
     r = resistance_Pa_s_m3
@@ -226,6 +233,7 @@ def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
         state = journal.read(journal.count-1)
         first,count,remainder = state["next"],state["count"],state["remaining_s"]
         time,walls,v,gas = state["time_s"],state["wall_K"],state["v"],state["gas"]
+        solid_state = state.get("solid")
         columns,tanks = state["columns"],state["tanks"]
 
     def report(done):
@@ -304,7 +312,7 @@ def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                     columns = [[],columns[0][::-1]]
                 columns,flux,heat,exposure = exchange(
                     columns,segments,walls,wall_capacity_J_K,h_W_m2K,cv,dt,dv,feeds,
-                    mode=="full",sum(end)==cap,clock)
+                    mode=="full",sum(end)==cap,clock,solid,solid_state,k)
                 columns,stations = _exchange(columns,segments,walls,wall_capacity_J_K,
                                              h_W_m2K,cv,0.)
                 for station,s,q,e in zip(stations,segments,heat,exposure):
@@ -351,6 +359,8 @@ def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                 segments=stations,advected_J=net,stored_J=energy()-old,
                 imbalance_J=energy()-old-net-fsum(s["wall_to_liquid_J"] for s in stations),
                 volume_error_m3=fsum(s["wet_m3"] for s in stations)-sum(end)))
+            if solid is not None:
+                rows[-1]["solid"] = dict(solid_state)
             if gas_network:
                 rows[-1].update(gas_network=audit,vent_energy_in_J=0.,
                                 bypass_energy_in_J=stored-work)
@@ -375,7 +385,7 @@ def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
             v,gas = end,(p,t)
             remaining -= dt
             if journal:
-                journal.append(dict(time_s=time,wall_K=walls,columns=columns,v=v,gas=gas,
+                journal.append(dict(time_s=time,solid=solid_state,wall_K=walls,columns=columns,v=v,gas=gas,
                                     tanks=tanks if reservoirs is not None else None,
                                     next=k+int(remaining<=0),remaining_s=max(remaining,0.),
                                     count=index+1 if remaining>0 else 0,step=rows[-1]))

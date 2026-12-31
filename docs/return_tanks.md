@@ -1150,3 +1150,43 @@ continuous_wet 沿液塞轨迹换热，含排出前的行程。反解体积连�
 为 0.000713234 平方米秒。须加密时间核对求积、壁温滞后及回流混温，见 #2714。
 无新增实测。stream 逐行程写入气体、箱库存、有序液塞、壁温和指令剩余时间。
 单写者使用新目录，恢复时维持输入和来源不变，budget 限制新增行程，steps 只含新增段。
+
+#### A lined solid assembly / 带内衬的整机固体冷却
+
+```python
+import json
+from test_lined_cycle import specimen
+from os_physics import line_cycle
+job = specimen()
+with open("lined.json","x") as out:
+    json.dump(job,out)
+for r in line_cycle.solve(**job)["steps"]:
+    print(r["time_s"],r["solid"]["to_liner_J"],r["solid"]["imbalance_J"])
+```
+
+With tests on PYTHONPATH inspect specimen(), or run the compiled input
+with `python -m os_physics.line_cycle lined.json`. Call
+`solid_loop.lined_cycle(line, bodies=..., frame=..., jackets=..., shell_segments=..., audit_m=..., interfaces=..., heaters=...)`
+to generate this input. Give the line without segments. Use one closed
+segmented shell with consecutive nodes from zero in path order. Use the
+solid_loop geometry, constant solid properties, nonmatching interfaces
+and one heater value per command. Jacket h_W_m2K now couples the solid
+cell to the liner over the full area, even while dry. Give distinct
+liner capacities and initial wall temperatures in the line, and line
+h_W_m2K for the liquid film. Exclude liner mass from solid properties.
+The sparse implicit step couples solid cells, liners and plug response.
+Check liner storage plus wall_to_liquid_J against solid.to_liner_J per
+station. Solid temperatures follow packed cell order in solid.bodies.
+Use line_cycle.stream with the compiled frame for stroke restart.
+The synthetic plate and cut base receive 180 J over 2.5 s, including
+2.5 J from a heater. The final plate cell reaches 304.896642 K.
+No thermal feedback into hydraulic resistance or liner axial conduction.
+
+用上方编译接口，line 省略 segments。单一闭壳，节点从零按流向递增。沿用
+solid_loop 的几何、恒物性固体与非共形界面，各指令给一次加热功率。
+夹套 h_W_m2K 连接固体格心与内衬，干区仍全接触。管路另给内衬热容、
+初温及液膜 h_W_m2K，内衬质量不计入固体。稀疏隐式联立固体、内衬和液塞，
+逐段检查内衬储热加壁面传液热等于 solid.to_liner_J。固体温度按 solid.bodies
+中的压缩格序输出。按编译坐标系用 line_cycle.stream 逐行程重启。合成板与
+切格底座在 2.5 秒获得 180 J，含表面加热 2.5 J，板末格 304.896642 K。
+不计内衬轴向导热与温度对流阻的反馈。
