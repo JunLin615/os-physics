@@ -540,6 +540,36 @@ meshes only. No local energy or peak preservation guarantee.
 按体均匀校正显热，检查校正温度及热量。等面积搬移摩擦锚点并保留累计功，
 再平衡前检查力矩变化。限小网格，不保证局部能量或峰温。未自动重跑光路。
 
+### Retrace a rebuilt seat / 换网格后重追迹
+
+For the planar P2 seat above, use the previous lens result directly.
+Set both orders to 2 and enable refraction.quadratic. Supply absolute
+support positions on the next local clock. A cold solve of the next
+mesh is unnecessary.
+
+```python
+old = solve(job)
+job["seat"]["barrel"]["radial_bands"] = 2
+job["thermal"]["times_s"] = [0, 1]
+job["seat"]["moves_m"] = [[8e-6, 0, 1e-6]]
+continued = solve(dict(job, remesh_from=old))
+print(continued["remesh"]["materials"])
+for row in continued["optical_history"]:
+    print(row["elapsed_s"], row["refraction"]["displaced"][0])
+```
+
+The transfer above replaces initial temperatures and supplies friction
+history before the first new solve. Keep the same material domains and
+patch laws. Inspect each new time_s (local) and elapsed_s (cumulative).
+Use continued as the next remesh_from. The returned case alone replays
+contact on its local clock.
+
+双二阶平背镜座可直接传上次镜片结果。保持各实体域及接触定律，给定
+下一段局部时钟、绝对支座位置和光学参数。先搬移温度与摩擦历史，再求解
+新段各步的接触、面形和已请求的应力光学与折射。无需先冷启动新网格。
+检查 remesh.materials 的分体显热与温度修正。光学历史保留本段 time_s
+及跨段累计 elapsed_s。传入完整续算结果可继续换网格。
+
 ### Switch P2 heat loads / 二阶热分段变载
 
 Pass `times_s=[0,1,3,4], loads=[{}, {"generation_W_m3":2}, {"baths":[] }]`
