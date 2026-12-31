@@ -104,3 +104,52 @@ class StageMotion(unittest.TestCase):
             np.testing.assert_allclose([e["time_s"] for e in events], [.00025, .00075])
             np.testing.assert_allclose([e["inward_speed_m_s"] for e in events], [-.05, .05])
         self.assertLess(abs(result["imbalance_J"]), 1e-10)
+
+    def test_sliding_work(self):
+        job = examples.load("stage_motion")
+        stage = job["stages"][0]
+        for pad in stage["pads"].values():
+            pad["point_m"][2] = .015
+            pad.update(gap_z_m=0., damping_Ns_m=[0]*3,
+                       sliding=dict(mu=.2, transition_m_s=.001))
+        # Four unloaded lateral springs driven by a combined -2 N friction.
+        # Nominal velocity stays above peak perturbation velocity + transition.
+        job.update(stages=[stage], probes={}, sight=None, travel_m=[[0], [1e-5]],
+                   motion=dict(times_s=[0, .001], velocity_m_s=[[.01]]*2, max_step_s=.00005))
+        result = solve(job)["motion"]
+        row = result["samples"][-1]
+        dx = 2*(np.cos(.001*np.sqrt(1e7))-1)/1e7
+        self.assertAlmostEqual(row["pose_m_rad"][0][0], dx, places=14)
+        self.assertAlmostEqual(row["guide_work_J"], 2e-5, places=13)
+        self.assertAlmostEqual(row["loss_J"], 2*(1e-5+dx), places=13)
+        self.assertLess(abs(result["imbalance_J"]), 1e-12)
+        saved = json.loads(json.dumps(result["restart"], sort_keys=True))
+        job.update(travel_m=[[1e-5], [2e-5]])
+        job["motion"].update(times_s=[.001, .002], restart=saved)
+        resumed = solve(job)["motion"]["samples"]
+        self.assertEqual(row, resumed[0])
+        last = resumed[-1]
+        self.assertAlmostEqual(last["pads"]["X"]["0"]["friction_J"], last["loss_J"]/4, places=13)
+        pad["sliding"]["mu"] = .1
+        with self.assertRaisesRegex(ValueError, "restart mismatch"):
+            solve(job)
+
+    def test_sliding_open_and_reversed(self):
+        job = examples.load("stage_motion")
+        for pad in job["stages"][1]["pads"].values():
+            pad.update(sliding=dict(mu=.3, transition_m_s=.01))
+        job["motion"]["initial"] = dict(pose_m_rad=[[0]*6, [0, 0, -1e-6, 0, 0, 0]],
+                                        velocity_m_rad_s=[[0]*6]*2)
+        job["motion"]["velocity_m_s"][0][1] = -.005
+        result = solve(job)["motion"]
+        pads = result["samples"][0]["pads"]["Y"]
+        self.assertTrue(any(not pad["closed"] for pad in pads.values()))
+        for pad in pads.values():
+            self.assertAlmostEqual(pad["friction_xy_N"][1], .15*pad["force_on_child_N"][2])
+            if not pad["closed"]:
+                self.assertIsNone(pad["slip_xy_m_s"])
+                self.assertEqual(pad["friction_W"], 0.)
+        self.assertLess(abs(result["imbalance_J"]), 1e-11)
+        job["stages"][1]["pads"]["0"]["sliding"]["transition_m_s"] = 0
+        with self.assertRaisesRegex(ValueError, "positive transition"):
+            solve(job)

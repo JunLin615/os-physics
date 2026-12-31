@@ -298,7 +298,10 @@ def _position(stages, travel, gravity, probes, sight, harmonic, history, frame, 
         if not isinstance(stage["pads"], dict) or not stage["pads"]:
             raise ValueError("each stage needs named guide pads")
         for name, pad in stage["pads"].items():
-            _spec(pad, {"point_m", "stiffness_N_m"}, {"rides", "damping_Ns_m", "rail", "child_fraction", "gap_z_m"}, "pad")
+            _spec(pad, {"point_m", "stiffness_N_m"}, {"rides", "damping_Ns_m", "rail",
+                  "child_fraction", "gap_z_m", "sliding"}, "pad")
+            if "sliding" in pad and (not moving or "gap_z_m" not in pad or axis[2]):
+                raise ValueError("sliding requires motion, gap_z_m and horizontal travel")
             rides = pad.get("rides", "child")
             if rides not in ("child", "parent"):
                 raise ValueError("pad rides must be parent or child")
