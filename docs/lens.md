@@ -326,7 +326,7 @@ order defaults to 1. For moving seats set both orders together.
 `os_physics.quadratic_heat.solve` accepts straight tetrahedra, constant scalar
 conductivity per material and constant volumetric generation (scalar or per cell).
 Use fluxes with faces and inward_W_m2, baths with faces, h_W_m2K and bath_K,
-or contacts with faces, other and h_W_m2K. Match coincident but distinct
+or contacts with faces, other and h_W_m2K. By default match coincident but distinct
 triangles vertex by vertex. Contact power is positive from faces to other.
 For backward Euler supply times_s, uniform initial_K and capacity_J_m3K per
 material. History records rates in W, fields are final. Conductances are fixed,
@@ -334,7 +334,7 @@ independent of pressure. See tests/test_quadratic_heat.py for two stacked
 prisms with a 1 K jump, 1 W transfer and an analytic parabolic temperature.
 
 独立接口采用直边四面体、按材料给定常数标量导热率、均匀或逐单元体热源。
-表面热流向内为正，热浴排出为正。接触两面节点分离、坐标逐点重合，
+表面热流向内为正，热浴排出为正。默认接触两面节点分离、坐标逐点重合，
 正功率从 faces 流向 other，接触换热系数固定，与压力无关。
 给定时间序列、均匀初温及逐材料体积热容时采用后向欧拉，逐步记录功率，
 返回末态温度场。双棱柱解析测试含 1 K 界面温差、1 W 传热及抛物线温度。
@@ -722,3 +722,24 @@ step and to capacity at initialization.
 驻值核查温度范围，热容表还查初值。合成双棱柱试验 test_tabulated_cycle
 按 12.5 和 11 W/m³ 加热一秒，越过 301 K 折点，同达 303 K，
 反向等量抽热后回到 300 K。
+
+### Nonmatching P2 heat contacts / 异网格二阶热接触
+
+In quadratic_heat.solve, stream or journal, use outward wound faces with
+separate global vertex IDs on opposite planar boundaries, for example
+`contacts=[dict(faces=[[3,4,5]], other=[[6,12,7],[6,8,12]], nonmatching=True, h_W_m2K=2)]`.
+Full coverage is required by default. For partial contact specify the
+expected positive overlap_m2 on this entry. Plane tolerance tolerance_m
+defaults to 1e-10 m. Each clipped triangle integrates the two quadratic
+temperature traces and their products by the consistent face mass matrix.
+Heat flows only on the overlap. Check contact_W and contact_coverage
+in solve history or journal rows by zero-based contact index (string
+key for coverage). Loads can replace the contact list at interval
+boundaries. This fixed-area law excludes pressure and in-step motion.
+
+两侧按外法向绕序，分离节点，共面异剖分。默认须全部覆盖，部分接触须给
+预期交叠面积。按裁剪后三角片的二次形函数积分，仅交叠区参与换热。
+逐段可换整组接触，核对功率、平面偏差、两面未覆盖面积与逐片覆盖率。
+未计压力和步内移动。test_nonmatching_heat 用双棱柱一面对两面，
+完整覆盖 0.5 m² 时传热 1 W，平移半条底边后为 0.125 m²，
+核对接收侧储热，再联用分段物性核对续算全场。

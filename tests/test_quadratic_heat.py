@@ -79,6 +79,58 @@ class QuadraticHeat(unittest.TestCase):
         np.testing.assert_array_equal(_check(t, 290, 302.9), [0])
         self.assertEqual(len(_check(t, 290, 303.1)), 0)
 
+    def test_nonmatching_heat(self):
+        a, b = self.model["tetrahedra"][:3], self.model["tetrahedra"][3:]
+        model = dict(self.model, nodes_m=np.vstack((self.model["nodes_m"],
+                     [[.5,.5,1],[.5,.5,2]])),
+                     tetrahedra=np.vstack((a, np.where(b==8,12,np.where(b==11,13,b)),
+                                              np.where(b==7,12,np.where(b==10,13,b)))),
+                     material_ids=[0]*3+[1]*6, generation_W_m3=[2.]*3+[0.]*6,
+                     contacts=[dict(faces=[[3,4,5]], other=[[6,12,7],[6,8,12]],
+                                    h_W_m2K=2, nonmatching=True)])
+        result = quadratic_heat.solve(**model,
+            baths=[dict(faces=[[9,10,13],[9,13,11]], h_W_m2K=1, bath_K=300)])
+        row = result["history"][0]
+        self.assertAlmostEqual(row["contact_coverage"]["0"]["area_m2"], .5)
+        self.assertAlmostEqual(row["contact_W"][0], 1.)
+        edges = np.array(result["mid_edges"])
+        z = model["nodes_m"][edges, 2].mean(axis=1)
+        np.testing.assert_allclose(result["mid_temperature_K"],
+            np.where(edges[:,0] < 6, 305-z*z, 304-z), rtol=0, atol=1e-11)
+
+        # Translate by half the base edge. A quarter of each patch remains.
+        model["nodes_m"][6:, 0] += .5
+        model.update(initial_K=300, capacity_J_m3K=[2,3], times_s=[0,.2,1])
+        with self.assertRaisesRegex(ValueError, "incomplete coverage"):
+            quadratic_heat.solve(**model)
+        contact = model["contacts"][0]
+        contact.update(overlap_m2=.125)
+        r = quadratic_heat.solve(**model)
+        flux = 0.
+        for row, dt in zip(r["history"], [.2,.8]):
+            self.assertAlmostEqual(row["contact_coverage"]["0"]["uncovered_b_m2"], .375)
+            self.assertAlmostEqual(row["storage_W"], 1.)
+            flux += dt*row["contact_W"][0]
+        self.assertGreater(flux, 0)
+        self.assertAlmostEqual(sum(r["moments"]["cell_mean_K"][3:])*3/12, flux)
+        from tempfile import TemporaryDirectory
+        from os_physics import field_store
+        model.update(capacity_law=dict(tables=[dict(temperature_K=[290,300.2,315],
+                     capacity_J_m3K=c) for c in ([1,2,2.1],[2,3,2.9])]),
+                     conductivity_law=dict(tables=[dict(temperature_K=[290,300.1,315],
+                     conductivity_W_mK=k) for k in ([2,1,1.5],[2,2,3])]))
+        expected = quadratic_heat.solve(**model)
+        with TemporaryDirectory() as root:
+            path = root+"/pair"
+            kw = dict(model, frame="mesh", source="synthetic", revision="test")
+            quadratic_heat.journal(path, **dict(kw, times_s=[0,.2]))
+            quadratic_heat.journal(path, resume=True, **kw)
+            np.testing.assert_array_equal(field_store.array(path+"/step-000000001","temperature"),
+                expected["temperature_K"]+expected["mid_temperature_K"])
+        contact.update(overlap_m2=.25)
+        with self.assertRaisesRegex(ValueError, "check overlap"):
+            quadratic_heat.solve(**model)
+
     def test_generated_contact(self):
         r = quadratic_heat.solve(**self.model,
             baths=[dict(faces=[[9,10,11]], h_W_m2K=1, bath_K=300)])
