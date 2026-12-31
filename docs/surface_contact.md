@@ -5456,3 +5456,37 @@ No compressibility, water hammer or conversion of pump work to heat.
 initial_flow_m3_s，续算时另传流段温度。合成回路时间常数 1 s，
 按离散递推得 100、50、16.667 和 11.111 µL/s。除线阻耗散，每步还存在
 L(Q − Qold)²/2 数值耗散，需细化步长核对时序。未含可压缩性、水锤或泵功转热。
+
+### Inertial illumination during slip / 瞬态滑移中的惯性系光照
+
+```python
+from os_physics import examples, import_contact
+job = examples.load("workflow/live_pulse")["inputs"]["assembly"]
+del job["vibration"]["harmonic"]
+pulse = job["vibration"]["transient"]
+pulse["heat"].update(inertial=dict(velocity_m_s=[0,-10,0], substeps=2),
+                     damping_fraction=.8, opening_substeps=16)
+pulse["base_m_s2"] = [[0, 1e7*t, 0] for t in pulse["times_s"]]
+v = import_contact.solve(**job)["vibration"]
+print(v["pulse_heat"], v["transient"][-1]["heat"]["base_translation_m"])
+```
+
+With transient heat.retrace, inertial={} fixes all rays in the initial frame.
+Set initial base velocity in m/s (default zero). Double integration of
+piecewise linear base_m_s2 from zero translation gives base_translation_m
+even at event cuts and after restart. Only ray intersections use absolute
+motion. Without inertial the sources move with the base. Positive integer
+substeps (default one) divides every merged drive, blade and heater
+interval before contact event refinement. Every step solves dynamics and
+heat together. Base motion, elastic deformation and temperature use the
+implicit endpoint even during separate blade sweeps. Refine to resolve
+short occlusions or sliding. This synthetic run deposits 7.7790 µJ from
+light, 2.8665 µJ from drag and 0.0160 µJ from slip including release.
+
+瞬态 heat.retrace 下加 inertial={} 将各束光固定在初始坐标系。
+基座初速默认零，按分段线性加速度从零位移积分两次，事件切步和
+重启沿用同一轨迹。仅光线求交使用绝对运动，不加 inertial 时光源随基座。
+substeps 为正整数，默认 1，在接触事件加密前等分合并的驱动、挡片
+和加热器时间段。每步联解动力和热。即使另有挡片扫动，基座平移、
+弹性变形和温度都用隐式末值，短遮挡与滑移须加密。合成例光照、
+阻尼和含开离的摩擦分别沉积 7.7790、2.8665 和 0.0160 µJ。
