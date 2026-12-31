@@ -694,3 +694,19 @@ jump recover the small dense constrained solution and 5/12 W.
 分量非负时可逐遍约束节点值，每分量按集中质量加权，以分块扫描求共同偏移。
 迭代中也保持重合域总积分，不约束一阶矩。检查末遍变化与迭代次数敏感性。
 合成阶跃算例 72 遍后与小型稠密约束解相符，总功率 5/12 W。
+
+### Order blocks by position / 按位置组织块
+
+Before transferring scattered cells call
+`volume_map.spatial_sort(src, dst, cell_fields=["q"], node_fields=["p"], provenance="trial", revision="local")`.
+The copy includes x, t and only the named extra fields. Node numbering
+stays fixed. original_cell maps each output cell to its zero-based source
+row. A temporary SQLite index orders cell centroids by 21 bits per axis
+in the mesh bounding box. Allow disk space for the index and new store.
+Compare block_pairs before and after. Large or elongated elements can
+still span many blocks.
+
+显式列出需保留的额外单元场和节点场，生成新目录。节点不重排，
+original_cell 指向原单元行号。按包围盒归一化单元中心，以每轴 21 位
+交织码在临时 SQLite 索引排序。需额外磁盘，长单元仍可能跨多块。
+可比较 transfer 返回的 block_pairs。
