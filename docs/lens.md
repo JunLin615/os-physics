@@ -117,14 +117,14 @@ constant absorbed powers by named patch, volumetric capacity, initial
 temperature and a clock starting at zero. Use the returned case to replay
 contact alone. Each optical_history sample uses its own temperatures and
 deformation. Top-level optical outputs correspond to the last step.
-P1 only, small motions, fixed pairs, no simultaneous front stops.
+P1 by default, small motions, fixed pairs, no simultaneous front stops.
 
 将双向导向设在前环，背座按后环各片法向单边接触，逐步给绝对平移量。
 即使背座开离，前导向仍约束镜片。按命名面施加恒定吸热功率，背座温度
 和热导定律在 contact 内给出，滑功按步末分热。合成 0.23 W 下背座轴向力
 2.766、0、2.770 N，开离时仍经间隙导热约 0.08108 W。首条光线三步光程
 6.523204、6.523218、6.523210 mm。逐步重求面形、折射与偏振，顶层取末步。
-仅 P1、小位移、固定配对，不联用前限位。case 单独复算接触。
+默认 P1、小位移、固定配对，不联用前限位。case 单独复算接触。
 
 ### Quadratic optical fields / 二阶光学场
 
@@ -158,7 +158,7 @@ shear stress and parabolic normal checks.
 顶点（含并列点，不满秩时加倍）二次拟合温度与一次元位移，粘结座二阶固体
 直接采用求解的中点位移。path 中记录来源。保持参考网格分片平面，变形后
 六节点曲面求交，十节点体映射更新折射率梯度和法向，沿途用位移导数重算
-各向同性材料横向应力差并积分偏振。接触和传热仍用一次元，原面形拟合及
+各向同性材料横向应力差并积分偏振。本例接触和传热仍用一次元，原面形拟合及
 直线探针不变。限光滑场、小应变、非掠入射，热点与接触边缘可能过冲，
 单初值牛顿法可能漏多根及相切点，需细化对比。上述合成三步光程约为
 6.523204、6.523217、6.523209 毫米。
@@ -316,12 +316,12 @@ elasticity. The thermal load integrates quadratic temperature times affine
 strain exactly via cell means and barycentric covariances. Replay
 `solve(result["case"])` for the final solid with cell-average stresses.
 Quadratic gradient rays consume solved edge temperatures directly. Thermal
-order defaults to 1. Separate moving seats with friction still require P1.
+order defaults to 1. For moving seats set both orders together.
 
 合成稳态算例输入和排出均为 0.23 W，节点最高温 306.02204 K，前表面均方根
 残差 3.10309 nm。粘接镜座和前挡块使用二阶弹性。单元均温和重心坐标协方差
 精确传递二次温度对仿射应变的热载荷，复算结构给出单元平均应力。
-二阶梯度追迹直接读取求解出的边中点温度。传热默认一阶，摩擦移动座仍需一阶。
+二阶梯度追迹直接读取求解出的边中点温度。传热默认一阶，摩擦移动座两阶次须一致。
 
 `os_physics.quadratic_heat.solve` accepts straight tetrahedra, constant scalar
 conductivity per material and constant volumetric generation (scalar or per cell).
@@ -412,3 +412,67 @@ external glass re-entry, detector aperture or return heating.
 非偏振份额 4.00059% 和 3.68577%。只用 returned 路径作上游端口，背筒或
 侧套遮挡则记录至首个障碍。回程细分已有反射功率，不重复计能。未模拟多次
 往返、外部再次进入玻璃、探测孔径或回程吸热。
+
+### Quadratic moving seats / 二阶移动镜座
+
+```python
+from os_physics import examples, solve
+job = examples.load("lens_seat")
+job["order"] = job["thermal"]["order"] = 2
+job["refraction"]["quadratic"] = True
+job["seat"]["moves_m"][2][0] = 5e-6
+r = solve(job)
+for h, optical in zip(r["contact"]["history"], r["optical_history"]):
+    face = h["resultants"][0]
+    print(face["closed_m2"], face["slip_work_J"], sum(h["heat_out_W"]),
+          h["imbalance_J"], optical["refraction"]["displaced"][0]["path"]["temperature"])
+```
+
+The synthetic curved glass receives 0.23 W. Rear contact transfers 0.18298,
+0.07811 and 0.15063 W. The open middle step still conducts through the film.
+At reclosure with 5 µm lateral travel, the endpoint law gives 2.54996 µJ
+of slip work and deposits 60% in the glass. Each ray reads the corresponding
+step's solved mid-edge temperatures and displacements. Set both orders and
+enable quadratic for gradient rays also when adding the barrel and sleeve.
+Their opaque silhouettes still use flat facets through moved corner nodes.
+This example checks coupling and energy accounting. It does not establish
+peak temperature accuracy or resolve slip before reclosure.
+
+合成镜片输入 0.23 W，背座逐步带走 0.18298、0.07811、0.15063 W。
+中步完全脱开，气隙仍传热。末步横移 5 µm 并重新接触，按步末定律计算
+滑功 2.54996 µJ，60% 回到玻璃。梯度光线逐步取已求解的边中点温度和位移。
+弹性镜筒、侧套及其法兰同样可设二阶，遮挡轮廓仍用角点变形后的平面片。
+本例验证耦合与热账，未验证峰温精度或解析再接触前的滑移。
+
+For a general `surface_contact` case, use `structure.order=2`. Supply thermal
+times_s from zero, scalar or per-vertex initial_K (midpoints start at the
+endpoint average), reference_K, per-material conductivity_W_mK and
+capacity_J_m3K. Optional generation_W_m3 and fluxes follow quadratic_heat,
+baths use faces, conductance_W_m2K and temperature_K. See
+[test_quadratic_contact](../tests/test_quadratic_contact.py) for matching
+deformable bodies. Use prescribed_m for constrained vertices, with linear
+interpolation to constrained edges. The backward Euler solve uses consistent
+capacity. Output capacity_J_K contains signed row sums for energy accounting.
+Initial values, capacity, friction_nodal_W and foundation_loads_N list vertices
+then mid_edges. Step temperatures have separate mid_temperature_K.
+
+一般 surface_contact 设置 structure.order=2。瞬态时钟从零开始，初温可为
+标量或逐顶点给出，边中点初温取两端均值。按材料给常数导热率与体积热容，
+另给参考温度。体热源与面热流沿用 quadratic_heat，外部热浴同一次元。
+约束边中点位移由端点线性插值。后向欧拉用一致热容矩阵，capacity_J_K
+为有符号行和，仅供热账。初温、热容、摩擦热和导向力先列顶点再列边中点，
+逐步温度的中点另列。
+
+Both traces use six points per triangle with degree-four integration on
+each of 4**interior_level subdivisions (default level zero). Pressure,
+Coulomb friction, gap film and contact flux share samples. Signed shape
+functions distribute each side's heat separately. Reported closed area
+is sampled, without front clipping. Thermal loads integrate P2 temperature
+against affine strain. Stress is cell averaged. Small motions and fixed
+material pairing only. No remapping, rail, ties, cavity, coolant or restart.
+
+两面共用每个子三角形六点四次求积，默认不细分，可用 interior_level 每级
+四分。压力、库仑摩擦、间隙膜与热交换共点，两侧热源分别用有符号形函数
+分配。接触面积由采样估计，不裁切接触前沿。热载荷积分二次温度与仿射应变
+乘积，应力按单元平均。限小位移和固定材料配对，不支持重映射、导轨、拉杆、
+辐射腔、冷却流路或续算。

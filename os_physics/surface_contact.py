@@ -799,7 +799,20 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         raise ValueError("clip_normal requires fixed material pairs without chord or rail")
     if type(clip_heat) is not bool or (clip_heat and (thermal is None or rail is not None)):
         raise ValueError("clip_heat needs thermal contact without a rail")
-    if not patches or not steps or structure.get("order", 1) != 1:
+    quadratic = structure.get("order") == 2
+    if quadratic:
+        from . import _quadratic_contact as p2
+        required = {"times_s", "initial_K", "capacity_J_m3K", "conductivity_W_mK", "reference_K"}
+        if (not thermal or not required.issubset(thermal)
+                or set(thermal)-required-{"fluxes", "baths", "generation_W_m3"}):
+            raise ValueError("P2 needs transient thermal properties and optional fluxes, baths or generation_W_m3")
+        if (not patches or not steps or thermal["times_s"] is None
+                or "delta_K" in structure or clip_normal or clip_heat or rail is not None
+                or pair_limit_m is not None or ties or joints or contact_state is not None
+                or checkpoint is not None or restart is not None or accept is not None
+                or partitions is not None or any("windows" in s for s in steps)):
+            raise ValueError("P2 needs transient thermal steps on fixed material pairs without extensions")
+    elif not patches or not steps or structure.get("order", 1) != 1:
         raise ValueError("provide patches and steps on a first-order solid")
     if (any(type(v) is not int or v < 1 for v in [max_iterations, max_coupling])
             or not 0 < relaxation <= 1 or min(tolerance_K, tolerance_N) <= 0):
@@ -817,9 +830,9 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
     if any(law is not None for _, law in laws):
         raise ValueError("surface contact needs temperature-independent expansion coefficients")
     structure = dict(structure, materials=materials, alpha_laws=laws)
-    x, K, base, free, records, _ = solid._assemble(**structure)
+    x, K, base, free, records, edges = solid._assemble(**structure)
     if foundations:
-        springs = solid._foundation(x, np.asarray(structure["tetrahedra"]), None,
+        springs = solid._foundation(x, np.asarray(structure["tetrahedra"]), edges,
                                     foundations, base.size)
         K = K+springs
     if ties:
@@ -832,8 +845,12 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
     K, bonds = _bonded_stiffness(K, x, structure, joints, thermal)
     if len(free):
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
-    index, area, normals, params, baths, G, positions, reports = _interfaces(
-        x, structure["tetrahedra"], patches, thermal is not None, structure["frame"], partitions)
+    if quadratic:
+        index, area, normals, params, baths, G, positions, reports, side_a, side_b = p2.interfaces(
+            x, structure["tetrahedra"], edges, patches, structure["frame"])
+    else:
+        index, area, normals, params, baths, G, positions, reports = _interfaces(
+            x, structure["tetrahedra"], patches, thermal is not None, structure["frame"], partitions)
     if any(p.get("overlap_m2") == 0 for p in patches) and (
             pair_limit_m is not None or clip_heat or clip_normal or slip_rule != "endpoint"):
         raise ValueError("zero overlap requires endpoint contact without clipping or pair audit")
@@ -874,13 +891,18 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
             if any(tuple(sorted(face)) in covered
                    for spec in thermal["cavities"] for face in spec["faces"]):
                 raise ValueError("keep cavity walls separate from contact and joint faces")
-        balance, temperature, cap = _thermal(structure, x, bonds=bonds, links=links if ties else None, **thermal)
+        if quadratic:
+            balance, temperature, cap = p2.thermal(structure, x, **thermal)
+        else:
+            balance, temperature, cap = _thermal(structure, x, bonds=bonds, links=links if ties else None, **thermal)
         if thermal.get("times_s") is not None:
             times = _array(thermal["times_s"], (len(steps)+1,), "times_s")
             if times[0] != 0 or np.any(np.diff(times) <= 0):
                 raise ValueError("times_s must increase from zero with one interval per step")
             timing = dict(times_s=times.tolist(), initial_K=temperature.tolist(), capacity_J_K=cap.tolist())
-        expansion = _expansion(structure, records, base.size)
+        if quadratic:
+            timing.update(mid_edges=np.asarray(edges).tolist())
+        expansion = (p2.expansion if quadratic else _expansion)(structure, records, base.size)
         reference = thermal["reference_K"]
 
     if pair_limit_m is not None:
@@ -933,7 +955,11 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         if not timing or np.any((share < 0) | (share > 1)):
             raise ValueError("friction_heat_to_faces needs transient times_s and fractions in [0,1]")
         # G = first trace minus second trace. Rigid partners have no thermal DOFs.
-        deposit = G.maximum(0).T @ diags(share) - G.minimum(0).T @ diags(1-share)
+        if quadratic:
+            # Signed P2 shape values cannot identify the side of the interface.
+            deposit = side_a.T @ diags(share) + side_b.T @ diags(1-share)
+        else:
+            deposit = G.maximum(0).T @ diags(share) - G.minimum(0).T @ diags(1-share)
         external = (1-share)*np.array([p.get("other") is None for p in patches])[index]
 
     fixed = set(structure["fixed"])
@@ -978,6 +1004,12 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                 raise ValueError("prescribed_m requires unique fixed DOFs and finite metres")
             u[dof] = value
             seen.add(dof)
+        if quadratic:
+            mid = u.reshape(-1,3)[len(x):]
+            mask = np.ones(len(u), bool)
+            mask[free] = False
+            constrained = mask.reshape(-1,3)[len(x):]
+            mid[constrained] = u.reshape(-1,3)[np.asarray(edges)].mean(axis=1)[constrained]
         if "windows" in step:
             from collections import Counter
             from itertools import combinations
@@ -1001,6 +1033,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         if "extra_power_W" in step and thermal is None:
             raise ValueError("extra_power_W requires thermal")
         extra = _array(step.get("extra_power_W", np.zeros(len(x))), (len(x),), "extra_power_W")
+        if quadratic:
+            extra = np.pad(extra, (0, len(edges)))
         shifts = _array(step.get("support_m", np.zeros((len(patches), 3))),
                         (len(patches), 3), "support_m")
         rotation = _array(step.get("rotation_rad", np.zeros_like(shifts)), shifts.shape, "rotation_rad")
@@ -1018,7 +1052,8 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         iterations = []
         fill = []
         for _ in range(max_coupling):
-            force = base + loads.ravel()
+            force = base.copy()
+            force[:loads.size] += loads.ravel()
             if thermal is not None:
                 thermal_force, strain = expansion(temperature-reference)
                 force += thermal_force
@@ -1176,7 +1211,9 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
         pressure, shear, _, state, anchors, opening = law
         final = records if thermal is None else [
             (ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, strain)]
-        fields = solid._fields(structure["frame"], x, K, free, final, u, reaction)
+        fields = solid._fields(structure["frame"], x, K, free, final, u, reaction, edges)
+        if quadratic:
+            fields["stress_location"] = "cell_average"
         if foundations:
             fields["foundation_loads_N"] = (-(springs @ u)).reshape(-1, 3).tolist()
             fields["foundation_energy_J"] = float(.5*u @ (springs @ u))
@@ -1191,7 +1228,10 @@ def _advance(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iter
                     entry.update(core_K=core["core_K"], a_to_core_W=flow+half, core_to_b_W=flow-half)
         if bonds:
             fields["joints"] = _bonded_fields(bonds, u, heat["temperature_K"])
-        totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening, normal_weights)
+        if quadratic:
+            totals = p2.resultants(len(patches), index, positions, area, nodal, pressure)
+        else:
+            totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening, normal_weights)
         elastic = area*np.sum(shear**2, axis=1)/(2*params[1])
         increments = np.bincount(index, weights=work, minlength=len(patches))
         cumulative += increments

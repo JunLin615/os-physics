@@ -1,0 +1,85 @@
+import unittest
+
+import numpy as np
+
+from os_physics import examples, quadratic_heat, solid, solve
+
+
+class QuadraticContact(unittest.TestCase):
+    def setUp(self):
+        # Mirrored tetrahedra sharing a geometric but not topological face.
+        x = [[0,0,0], [1,0,0], [0,1,0]]
+        self.solid = dict(nodes_m=x+[[0,0,1]]+x+[[0,0,-1]],
+                          tetrahedra=[[0,1,2,3],[4,6,5,7]], frame="bench",
+                          material_ids=[0,0], order=2, fixed=list(range(24)),
+                          materials=[dict(E_Pa=1e6,nu=.25,alpha_per_K=1e-5)])
+        self.patch = dict(faces=[[0,1,2]], other=[[4,5,6]], kn_Pa_m=1e5,
+                          kt_Pa_m=1e4, mu=.2, slope_W_KN=.5, preload_Pa=4.)
+        self.thermal = dict(times_s=[0.,1.], conductivity_W_mK=[1.], capacity_J_m3K=[10.],
+                            generation_W_m3=[10.,0.], reference_K=300., initial_K=300.)
+        self.job = dict(kind="surface_contact", structure=self.solid, patches=[self.patch],
+                        thermal=self.thermal, relaxation=1., steps=[{}])
+
+    def test_pressure_operator(self):
+        row = solve(self.job)["history"][0]
+        # p=4 Pa, h=2 W/(m² K). Compare to exact integration of constant h.
+        expected = quadratic_heat.solve(self.solid["nodes_m"],self.solid["tetrahedra"],[0,0],
+            contacts=[dict(faces=[[0,1,2]], other=[[4,5,6]], h_W_m2K=2.)], **self.thermal)
+        self.assertAlmostEqual(sum(row["heat_out_W"]),expected["history"][0]["contact_W"][0])
+        for key in ("temperature_K","mid_temperature_K"):
+            np.testing.assert_allclose(row[key],expected[key],atol=1e-12,rtol=0)
+        r = solid.solve(**self.solid,**expected["moments"])
+        # Uniform tractions have zero P2 vertex loads.
+        np.testing.assert_allclose(r["reaction_N"],row["structure"]["reaction_N"],atol=1e-11)
+        self.assertAlmostEqual(row["resultants"][0]["force_N"][2],2.)
+        self.assertAlmostEqual(row["imbalance_J"],0.)
+
+    def test_sliding_partner(self):
+        self.job["steps"] = [dict(prescribed_m=[[3*i,1e-3] for i in range(4,8)])]
+        out = solve(dict(self.job,friction_heat_to_faces=[.3]))
+        row = out["history"][0]
+        work = .5*.8*(1e-3-.8/1e4)
+        self.assertAlmostEqual(sum(row["slip_work_J"]),work)
+        first = [i<4 for i in range(8)] + [a<4 for a,b in out["mid_edges"]]
+        watts = np.array(row["friction_nodal_W"])
+        self.assertAlmostEqual(watts[first].sum(),.3*work)
+        self.assertAlmostEqual(watts[~np.array(first)].sum(),.7*work)
+        self.assertAlmostEqual(row["imbalance_J"],0.)
+
+    def test_moving_lens(self):
+        job = examples.load("lens_seat")
+        job["shape"] = [2,6,1]
+        job["order"] = job["thermal"]["order"] = 2
+        job["refraction"]["quadratic"] = True
+        job["seat"]["moves_m"][-1][0] = 5e-6
+        result = solve(job)
+        self.assertEqual(solve(result["case"]),result["contact"])
+        first, opened, last = result["contact"]["history"]
+        self.assertEqual(set(opened["state"]), {"open"})
+        self.assertGreater(sum(first["conductance_W_K"]),sum(opened["conductance_W_K"]))
+        self.assertGreater(sum(last["slip_work_J"]),0.)
+        self.assertAlmostEqual(last["input_W"],.23+.6*sum(last["slip_work_J"]))
+        for row,trace in zip(result["contact"]["history"], result["optical_history"]):
+            self.assertAlmostEqual(row["imbalance_J"],0.)
+            path = trace["refraction"]["displaced"][0]["path"]
+            self.assertEqual(path["temperature"],"quadratic_heat")
+
+    def test_barrel_edges_and_hot_bath(self):
+        job = examples.load("lens_seat")
+        job["shape"] = [2,6,1]
+        job["order"] = job["thermal"]["order"] = 2
+        job["thermal"]["times_s"] = [0,1]
+        job["seat"]["moves_m"] = [[0,0,1e-6]]
+        job["refraction"]["quadratic"] = True
+        job["seat"]["contact"].pop("interior_level")
+        job["seat"]["contact"]["bath_K"] = 302.
+        job["seat"]["barrel"] = dict(height_m=.006, layers=1, conductivity_W_mK=15.,
+            capacity_J_m3K=2e6, initial_K=300., conductance_W_m2K=500.,
+            material=dict(E_Pa=2e9,nu=.3,rho_kg_m3=2000.,alpha_per_K=1e-5))
+        result = solve(job)
+        row = result["contact"]["history"][0]
+        self.assertLess(row["bath_out_W"][0],0.)
+        self.assertAlmostEqual(row["input_W"],.23+sum(row["slip_work_J"]))
+        self.assertAlmostEqual(row["imbalance_J"],0.)
+        self.assertLess(len(result["thermal"]["mid_edges"]), len(result["contact"]["mid_edges"]))
+        self.assertEqual(result["refraction"]["displaced"][0]["status"],"transmitted")
