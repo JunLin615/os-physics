@@ -310,3 +310,45 @@ prisms with a 1 K jump, 1 W transfer and an analytic parabolic temperature.
 正功率从 faces 流向 other，接触换热系数固定，与压力无关。
 给定时间序列、均匀初温及逐材料体积热容时采用后向欧拉，逐步记录功率，
 返回末态温度场。双棱柱解析测试含 1 K 界面温差、1 W 传热及抛物线温度。
+
+### Heated lens to matched ports / 热镜色散与合束
+
+```python
+from os_physics import examples, instrument, solve
+import numpy as np
+job = examples.load("lens_gradient")
+job["refraction"]["dispersion"] = [dict(wavelength_m=650e-9, index=1.49,
+    ambient_index=1., dn_per_K=8e-6, coefficient_per_Pa=3e-12)]
+r = solve(job)["refraction"]
+q = 2**-.5
+for line in [r, *r["spectrum"]]:
+    s = np.cross(line["directions"][0], [0,0,1])
+    s /= np.linalg.norm(s)
+    port = instrument.lens_port(line, 0, power_W=1., plane_z_m=.01,
+        jones_xyz=[[float(x),0] for x in s])
+    reference = dict(port, optical_path_m=.022)
+    out = instrument.combine([port, reference], wavelength_m=line["wavelength_m"],
+        source="synthetic mode-matched reference", unitary=[[[q,0],[q,0]],[[q,0],[-q,0]]])
+    print(port["optical_path_m"], [p["incident_W"] for p in out["ports"]])
+```
+
+Supply additional discrete wavelengths in dispersion with explicit glass
+and ambient indices, thermal slope and stress coefficient. Each retraces
+the same mechanical state with its own refraction and retardance. Use
+path_optic and a transmitted displaced ray. The Jones field includes the
+two Fresnel transmissions and stress operator. Optical path adds the
+ambient legs from launch and to a clear downstream z plane. The example
+assumes a reference matched to the outgoing polarization, power, position
+and direction at each wavelength. Combine each line separately, then sum
+powers for mutually incoherent lines. No interpolation or beam overlap fit.
+
+在主波长外逐行给出折射率、环境折射率、温度斜率和应力系数，共用热力场，
+逐波长重算折射与延迟。选有 path_optic 的变形后直透光，复场含两次菲涅耳透射
+和应力效应，光程补入发射至入射面、出射至无遮挡下游平面的环境段。合成参考臂
+光程 22 mm，逐线匹配偏振、功率、位置和方向。互不相干的谱线分开合束再加功率，
+不插值、不拟合模式重叠。
+
+At 532 and 650 nm the first port gives 1.8210 and 1.5888 W. Setting
+both orders to 2 and refraction.quadratic to true as above gives
+1.8401 and 1.6831 W. The dark output is sensitive to mesh and phase.
+合成两谱线首端功率如上。二阶求解改变暗端结果，仍需独立网格收敛验证。
