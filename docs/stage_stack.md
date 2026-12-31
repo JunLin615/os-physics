@@ -1560,3 +1560,51 @@ energy 各项均为焦耳。台体按弹性位姿增量做功，名义行程功�
 之和 interface_defect_J 须另核，即使冲量吻合仍可不为零。实体惯性系能量
 变化应核对基座、节点、相对投影和参数功，扣耗散与剪切离散项。两边热账
 各自延续，未建立台体与实体间热导。
+
+### Coupled periodic response / 联立跨周期方向响应
+
+Use the installed package and test path as above.
+
+```sh
+python -c 'from test_stage_cycle_response import example; import json; print(json.dumps(example()))' > variation.json
+python -m os_physics.stage_cycle_response variation.json > response.json
+```
+
+`stage_cycle_response.solve` takes a fresh stage_reaction `job`, positive
+integer `cycles`, scalar input paths with signed increments per unit ε
+in `direction`, and numeric output paths in `fields` under stage (motion
+sample), solid (last pulse step), or controller (queue restart). Close
+travel, velocity and pad commands, span whole controller ticks and keep
+the command time axis fixed. Change physical values only. Input paths
+use slash-separated keys and zero-based indices. Initial conditions
+apply once. Loads repeat each period. The three fully coupled solves at
+zero and ±epsilon yield central and one-sided differences after each
+command. Inspect event histories before interpreting differences.
+`matched_event_history` compares detected event identities including
+changed solid indices, without checking times or physical patch identity.
+
+Optional positive `linear_step` requests a local numerical variation on
+the nominal time grid. For each interval, differentiate the mismatch R
+between held wrench and mean reaction. Solve (∂R/∂w) w′ = −∂R/∂ε by
+six central wrench probes per sign (step 10⁻⁶ times max(1,|wᵢ|) in N
+or N m). The source uses ±linear_step, including the transported changes
+in prior states. Advance those states with w ± linear_step w′. Inspect
+the unscaled Jacobian condition number and refine both increments.
+A reported contact or rail event during these probes ends the implicit
+series, leaving null entries. Check for unreported switches, saturation
+and grazing separately. This is a finite horizon. Memory grows with the
+trajectory and no periodic steady state or stability is inferred.
+
+合成输入见上例。job 为新联立工况，cycles 为周期数，direction 以斜线
+路径给各原量每单位 ε 的有符号增量。初值只改一次，载荷逐周期重复。
+行程、速度、垫片指令闭合，周期跨整数个控制时钟，保持时轴和索引不变。
+fields 从台体样本 stage、实体末步 solid 或队列 controller 选数值路径。
+每指令末输出名义与 ±epsilon 两次完整扰动、中心及单侧差分。事件比较
+只核检测到的次序和编号，时移、面片身份需另核。
+
+给正 linear_step 后，在名义区间内用六分量反力失配雅可比求反力变分，
+沿两侧扰动延续实体、热态及控制器队列。检查条件数和差分步长敏感性。
+探测到切换后停止隐式序列，仍保留完整扰动。未处理漏检、擦边及饱和
+的变分跳跃。历程占用随周期增长，不能据此保证稳定。合成双质量两周期
+末 0.5 ms 处，位移对初速的隐式方向响应约 153.760769 µs，完整扰动
+同精度一致，连续解析 exp(−2000t) sin(2000t)/2000 约 154.780 µs。
