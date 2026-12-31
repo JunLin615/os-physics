@@ -119,14 +119,14 @@ def _phasor(screen):
 
 
 def solve(*, packet, source, drives, sheets, iterations, tolerance_V_m, tolerance_W,
-          checkpoint=None, normal_flux=False, tile_rows=None, tile_budget=None, follow_pose=False, history_limit=None):
+          checkpoint=None, normal_flux=False, tile_rows=None, tile_budget=None, follow_pose=False, history_limit=None, detector=None):
     """Run in memory, including when invoked by a saved project."""
     return solve_cached(**locals())
 
 
 def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, tolerance_W,
           checkpoint=None, normal_flux=False, tile_rows=None, tile_budget=None, follow_pose=False, history_limit=None,
-          field_cache=None):
+          field_cache=None, detector=None):
     """Simultaneous fixed point on both incoming tangential fields in V/m."""
     if (not drives or not sheets or type(iterations)!=int or iterations<1 or
             not 0<tolerance_W<np.inf or not 0<tolerance_V_m<np.inf):
@@ -142,10 +142,16 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
     if normal_flux:
         key = _digest([key,"normal_flux"])
     blocked = field_cache is not None and "source_rows" in field_cache
+    receiver = (field_cache or {}).get("receiver_rows")
+    if field_cache is not None and "receiver_rows" in field_cache:
+        from . import relay_receiver
+        if not blocked or type(receiver)!=int or receiver<1:
+            raise ValueError("receiver_rows requires positive row counts and source_rows")
+        key = _digest([key,"receiver-1",receiver])
     if field_cache is not None:
         from . import relay_field, relay_blocks
         if (not normal_flux or tile_rows is not None or tile_budget is not None or
-                set(field_cache)-{"root","revision","block_rows","launch","source_rows"} or
+                set(field_cache)-{"root","revision","block_rows","launch","source_rows","receiver_rows"} or
                 not {"root","revision"} <= set(field_cache)):
             raise ValueError("field_cache requires normal_flux, root, revision and no tile budget")
         key = _digest([key, "relay-2", field_cache["revision"]])
@@ -159,6 +165,8 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
             root, rows = field_cache["root"],disk["block_rows"]
             disk.update(kernel_id=relay_blocks.kernel(),source_rows=field_cache["source_rows"])
             key = _digest([key,"blocks-1",disk["source_rows"],disk["kernel_id"]])
+    if not receiver and any("rear_depth_m" in sheet for sheet in sheets):
+        raise ValueError("rear_depth_m requires receiver_rows")
     wavelength = drives[0]["plane"]["wavelength_nm"]
     grids = [s["grid"] for s in sheets]
     if any(set(g)-{"frame","shape","dx_nm","dy_nm","subcells"} for g in grids):
@@ -196,6 +204,11 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
         history = list(state["history"])
         screens = list(state.get("screens",[]))
         completed = state.get("completed",len(history))
+        if receiver:
+            for record in history:
+                for ref,grid in zip(record["heat_keys"],grids,strict=True):
+                    if relay_blocks.load(root,ref,1).shape != (*grid["shape"],1):
+                        raise ValueError("receiver heat history shape changed")
         if blocked:
             incoming = empty_fields()
             for pair,refs in zip(incoming,state["incoming_keys"],strict=True):
@@ -279,68 +292,74 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
             if (not 0<=a<=1 or not 0<=r<=1-a or not station.get("coherent_cells")
                     or station.get("retain_modes")):
                 raise ValueError("require passive scalar powers and finite coherent cells without mode export")
-            if blocked:
-                front_W,back_W = (relay_blocks.flux(x,grid,rows) for x in (front,back))
+            if receiver:
+                row,loss = relay_receiver.receive(root,receiver,packet,source,spec,station,
+                                                  poses,(front,back),wavelength)
+                results.append(row)
+                losses.append(loss)
             else:
-                front_W,back_W = _watts(front,grid),_watts(back,grid)
-            if min(front_W.min(),back_W.min())<0:
-                raise ValueError("local reverse flux cannot drive a passive scalar absorber")
-            watts = front_W+back_W
-            # The probe with Ex=1 measures the complex reflected constant mode
-            # including the area factor. Heat follows the two actual illuminations.
-            probe = np.broadcast_to(np.array([1,0],complex),(*front.shape[:2],2))
-            directional = spec.get("directional_masks")
-            if directional and i == len(screens):
-                screens.append(_two_screens(packet,source,_plane(probe,grid,wavelength),
-                    (front_W,back_W),station,directional,name,poses))
-            if i == len(screens):
-                screens.append(pupil_train._screen(packet,source,_plane(probe,grid,wavelength),
-                                                   watts,**station))
-            hot = screens[i]["front"] if directional else screens[i]
-            rear = screens[i]["back"] if directional else hot
-            screen = hot["screen"]
-            coverage = np.asarray(hot["audit"]["coverage"])
-            rear_area = np.asarray(rear["audit"]["coverage"])
-            phase = _phasor(screen)
-            clear = front_W*coverage+back_W*rear_area if directional else watts*coverage
-            if blocked:
-                forward,reverse,powers = relay_blocks.scatter(root,rows,front,back,a,r,phase,
-                    coverage,_phasor(rear["screen"]) if directional else None,rear_area,grid,wavelength)
-                forward_W,reverse_W = powers
-                unresolved = float((clear*(1-a)).sum()-powers.sum())
-            else:
-                if directional:
-                    p1,m1 = _scatter(front,0,a,r,phase,coverage)
-                    p2,m2 = _scatter(0,back,a,r,_phasor(rear["screen"]),rear_area)
-                    plus,minus = p1+p2,m1+m2
+                if blocked:
+                    front_W,back_W = (relay_blocks.flux(x,grid,rows) for x in (front,back))
                 else:
-                    plus,minus = _scatter(front,back,a,r,phase,coverage)
-                forward_W,reverse_W = _watts(plus,grid),_watts(minus,grid)
-                unresolved = float((clear*(1-a)-(forward_W+reverse_W)).sum())
-                forward,reverse = _plane(plus,grid,wavelength),_plane(minus,grid,wavelength)
-            audit = hot["audit"]
-            losses.append(((clear*a) if directional else watts*a*coverage).tolist())
-            absorbed = audit["absorbed_W"]+(rear["audit"]["absorbed_W"] if directional else 0)
-            results.append(dict(solution=hot["solution"],phase_rad=screen["phase_rad"],
-                coverage=coverage.tolist(),absorbed_W=absorbed,
-                thermal_mapping_error_W=audit["thermal_increment_W"]-absorbed,
-                back_W=float(back_W.sum()),front_W=float(front_W.sum()),
-                blocked_W=float((watts-clear).sum()),unresolved_modes_W=unresolved,
-                forward=forward,reverse=reverse))
-            if directional:
-                results[i].update(front_absorbed_W=audit["absorbed_W"],
-                    back_absorbed_W=rear["audit"]["absorbed_W"],
-                    back_mapping_error_W=rear["audit"]["thermal_mapping_error_W"],
-                    back_coverage=rear_area.tolist(),
-                    back_phase_rad=rear["screen"]["phase_rad"],
-                    directional_triangles_m=screens[i]["triangles_m"],
-                    front_blocked_W=float((front_W*(1-coverage)).sum()),
-                    back_blocked_W=float((back_W*(1-rear_area)).sum()))
-            if normal_flux:
-                results[i].update(forward_W=float(forward_W.sum()),reverse_W=float(reverse_W.sum()),
-                                  front_pixel_W=front_W.tolist(),back_pixel_W=back_W.tolist())
+                    front_W,back_W = _watts(front,grid),_watts(back,grid)
+                if min(front_W.min(),back_W.min())<0:
+                    raise ValueError("local reverse flux cannot drive a passive scalar absorber")
+                watts = front_W+back_W
+                # The probe with Ex=1 measures the complex reflected constant mode
+                # including the area factor. Heat follows the two actual illuminations.
+                probe = np.broadcast_to(np.array([1,0],complex),(*front.shape[:2],2))
+                directional = spec.get("directional_masks")
+                if directional and i == len(screens):
+                    screens.append(_two_screens(packet,source,_plane(probe,grid,wavelength),
+                        (front_W,back_W),station,directional,name,poses))
+                if i == len(screens):
+                    screens.append(pupil_train._screen(packet,source,_plane(probe,grid,wavelength),
+                                                       watts,**station))
+                hot = screens[i]["front"] if directional else screens[i]
+                rear = screens[i]["back"] if directional else hot
+                screen = hot["screen"]
+                coverage = np.asarray(hot["audit"]["coverage"])
+                rear_area = np.asarray(rear["audit"]["coverage"])
+                phase = _phasor(screen)
+                clear = front_W*coverage+back_W*rear_area if directional else watts*coverage
+                if blocked:
+                    forward,reverse,powers = relay_blocks.scatter(root,rows,front,back,a,r,phase,
+                        coverage,_phasor(rear["screen"]) if directional else None,rear_area,grid,wavelength)
+                    forward_W,reverse_W = powers
+                    unresolved = float((clear*(1-a)).sum()-powers.sum())
+                else:
+                    if directional:
+                        p1,m1 = _scatter(front,0,a,r,phase,coverage)
+                        p2,m2 = _scatter(0,back,a,r,_phasor(rear["screen"]),rear_area)
+                        plus,minus = p1+p2,m1+m2
+                    else:
+                        plus,minus = _scatter(front,back,a,r,phase,coverage)
+                    forward_W,reverse_W = _watts(plus,grid),_watts(minus,grid)
+                    unresolved = float((clear*(1-a)-(forward_W+reverse_W)).sum())
+                    forward,reverse = _plane(plus,grid,wavelength),_plane(minus,grid,wavelength)
+                audit = hot["audit"]
+                losses.append(((clear*a) if directional else watts*a*coverage).tolist())
+                absorbed = audit["absorbed_W"]+(rear["audit"]["absorbed_W"] if directional else 0)
+                results.append(dict(solution=hot["solution"],phase_rad=screen["phase_rad"],
+                    coverage=coverage.tolist(),absorbed_W=absorbed,
+                    thermal_mapping_error_W=audit["thermal_increment_W"]-absorbed,
+                    back_W=float(back_W.sum()),front_W=float(front_W.sum()),
+                    blocked_W=float((watts-clear).sum()),unresolved_modes_W=unresolved,
+                    forward=forward,reverse=reverse))
+                if directional:
+                    results[i].update(front_absorbed_W=audit["absorbed_W"],
+                        back_absorbed_W=rear["audit"]["absorbed_W"],
+                        back_mapping_error_W=rear["audit"]["thermal_mapping_error_W"],
+                        back_coverage=rear_area.tolist(),
+                        back_phase_rad=rear["screen"]["phase_rad"],
+                        directional_triangles_m=screens[i]["triangles_m"],
+                        front_blocked_W=float((front_W*(1-coverage)).sum()),
+                        back_blocked_W=float((back_W*(1-rear_area)).sum()))
+                if normal_flux:
+                    results[i].update(forward_W=float(forward_W.sum()),reverse_W=float(reverse_W.sum()),
+                                      front_pixel_W=front_W.tolist(),back_pixel_W=back_W.tolist())
             if follow_pose:
-                selection = hot["solution"]["selection"]
+                selection = results[i]["solution"]["selection"]
                 pose = selection["observation"]["history"][selection["index"]]
                 updated[name] = {k:pose[k] for k in ("rotation", "translation_m")}
                 if spec.get("masks"):
@@ -374,9 +393,14 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
                          for j in range(0,len(x),rows))
         else:
             change = max(float(abs(x-y).max()) for x,y in zip(incoming,next_fields))
-        heat = None if not history else sum(float(abs(np.subtract(x,y)).sum())
-                   for x,y in zip(history[-1]["pixel_heat_W"],losses))
-        history.append(dict(residual_V_m=change,change_W=heat,pixel_heat_W=losses))
+        if receiver:
+            heat = None if not history else sum(relay_receiver.delta(root,x,y,receiver)
+                for x,y in zip(history[-1]["heat_keys"],losses,strict=True))
+            history.append(dict(residual_V_m=change,change_W=heat,heat_keys=losses))
+        else:
+            heat = None if not history else sum(float(abs(np.subtract(x,y)).sum())
+                       for x,y in zip(history[-1]["pixel_heat_W"],losses))
+            history.append(dict(residual_V_m=change,change_W=heat,pixel_heat_W=losses))
         screens = []
         completed += 1
         if history_limit:
@@ -400,6 +424,8 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
                          reverse_W=emitted(right,"reverse")-left["back_W"]))
     report = dict(gap_difference=gaps,source=source,branch_W=individual,launched_W=power,
                   interference_W=power-sum(individual),sheets=results,history=history,converged=converged)
+    if detector is not None:
+        report["detector"] = readout(report,**detector)
     if normal_flux:
         report["normal_flux"] = True
     if history_limit:
@@ -421,6 +447,24 @@ def solve_cached(*, packet, source, drives, sheets, iterations, tolerance_V_m, t
     return report
 
 
+def readout(report, *, near, far, origin_m, direction, axes, baseline_m, spot=None):
+    """Observe two steady relay skins with an independent fixed, passive probe."""
+    from . import ray_monitor
+    if near==far or any(type(i)!=int or not 0<=i<len(report["sheets"]) for i in (near,far)):
+        raise ValueError("give two distinct valid sheet indices for near and far")
+
+    def face(i):
+        selected = report["sheets"][i]["solution"]["selection"]
+        obs = selected["observation"]
+        row = obs["history"][selected["index"]]
+        return dict(obs,history=[dict(row,index=0,time_s=0.)])
+
+    left,right = face(near),face(far)
+    result = ray_monitor.solve(near=left,far=right,frame=left["frame"],source=report["source"],
+        origin_m=origin_m,direction=direction,axes=axes,baseline_m=baseline_m,spot=spot)
+    return dict(result,steady=True,relay_converged=report["converged"])
+
+
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job",type=Path)
@@ -430,7 +474,10 @@ if __name__=="__main__":
     parser.add_argument("--revision")
     parser.add_argument("--block-rows",type=int,default=32)
     parser.add_argument("--source-rows",type=int)
+    parser.add_argument("--receiver-rows",type=int)
     args = parser.parse_args()
+    if args.receiver_rows is not None and args.source_rows is None:
+        parser.error("--receiver-rows requires --source-rows")
     state = project.loads(args.resume.read_text())["checkpoint"] if args.resume else None
     case = project.loads(args.job.read_text())
     if "field_cache" in case or ((args.launch or args.revision or args.source_rows is not None) and not args.field_cache):
@@ -441,6 +488,8 @@ if __name__=="__main__":
         case["field_cache"] = dict(root=args.field_cache, revision=args.revision,block_rows=args.block_rows)
         if args.source_rows is not None:
             case["field_cache"]["source_rows"] = args.source_rows
+        if args.receiver_rows is not None:
+            case["field_cache"]["receiver_rows"] = args.receiver_rows
         if args.launch:
             case["field_cache"]["launch"] = args.launch
     print(json.dumps(solve_cached(**case,checkpoint=state),allow_nan=False))

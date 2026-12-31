@@ -27,7 +27,7 @@ def _samples(region, inverse, watts):
             yield [*row.tolist(),float(piece.area*watts/3)]
 
 
-def deposit(points, faces, origin, axes, pitch, absorbed, clearance, blockers=(), *, probes=None):
+def deposit(points, faces, origin, axes, pitch, absorbed, clearance, blockers=(), *, probes=None, row_start=0, loads_needed=True):
     """Coordinates in metres. Project into cell units before polygon operations."""
     from shapely.geometry import Polygon, box
     from shapely import get_parts
@@ -42,7 +42,7 @@ def deposit(points, faces, origin, axes, pitch, absorbed, clearance, blockers=()
         if normal==0 or (i<len(faces) and normal<0):
             continue
         polygon = Polygon(xy)
-        if not polygon.intersects(box(-.5,-.5,absorbed.shape[1]-.5,absorbed.shape[0]-.5)):
+        if not polygon.intersects(box(-.5,row_start-.5,absorbed.shape[1]-.5,row_start+absorbed.shape[0]-.5)):
             continue
         inverse = np.linalg.inv(np.column_stack((xy,np.ones(3))))
         depth = inverse@uvw[:,2]
@@ -53,7 +53,7 @@ def deposit(points, faces, origin, axes, pitch, absorbed, clearance, blockers=()
     power = np.zeros(len(faces))
     coverage = np.zeros_like(absorbed,dtype=float)
     for y,x in np.ndindex(absorbed.shape):
-        cell = box(x-.5,y-.5,x+.5,y+.5)
+        cell = box(x-.5,row_start+y-.5,x+.5,row_start+y+.5)
         local = [(i,p.intersection(cell),inv,d) for i,p,inv,d in candidates if p.intersects(cell)]
         for i,patch,inv,d in local:
             if i>=len(faces) or not patch.area:
@@ -71,7 +71,7 @@ def deposit(points, faces, origin, axes, pitch, absorbed, clearance, blockers=()
                     power[i] += part.area*absorbed[y,x]
                     if probes is not None:
                         probes.extend((y,x,i,row) for row in _samples(part,inv,1.))
-                    if absorbed[y,x]:
+                    if loads_needed and absorbed[y,x]:
                         samples.setdefault(i,[]).extend(_samples(part,inv,absorbed[y,x]))
     loads = [dict(faces=[list(map(int,faces[i]))],samples_W=s) for i,s in samples.items()]
     return loads,power,coverage
