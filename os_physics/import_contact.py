@@ -4,16 +4,16 @@ import numpy as np
 from . import gmsh, solve as model
 
 
-def solve(frame, bodies, materials, pairs, thermal=None, stages=None):
+def solve(frame, bodies, materials, pairs, thermal=None, stages=None, ties=()):
     """Build a replayable staged contact case from named boundary groups."""
     if not isinstance(bodies, dict) or len(bodies) < 2 or not materials or not pairs:
         raise ValueError("provide bodies, named materials and contact pairs")
     nodes, cells, labels, fixed, patches = [], [], [], [], []
     reports, surfaces, temperatures = {}, {}, {}
-    restraints = {}
+    restraints, springs = {}, []
     mid = {name:i for i,name in enumerate(materials)}
 
-    def body(name, mesh, fixed_axes, fixed_K=None):
+    def body(name, mesh, fixed_axes, fixed_K=None, foundations=None):
         data = gmsh.read(frame=frame, **mesh)
         offset = len(nodes)
         reports[name] = dict(node_offset=offset, cell_offset=len(cells),
@@ -29,6 +29,9 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None):
             restraints[name, group] = [3*(offset+i)+a for i in data["node_sets"][group]
                                        for a in axes]
             fixed.extend(restraints[name, group])
+        if foundations is not None:
+            for group, spec in foundations.items():
+                springs.append(dict(faces=surfaces[name, group], **spec))
         if fixed_K is not None and thermal is None:
             raise ValueError("fixed_K requires thermal inputs")
         for group, value in (fixed_K or {}).items():
@@ -57,6 +60,12 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None):
         case["thermal"] = dict(conductivity_W_mK=[k[name] for name in materials],
                                fixed_K=temperatures, reference_K=thermal["reference_K"],
                                nodal_power_W=[0.]*len(nodes))
+    if springs:
+        case["foundations"] = springs
+    if ties:
+        case["ties"] = [dict(tie, a=surfaces[tuple(tie["a"])], b=surfaces[tuple(tie["b"])])
+                        for tie in ties]
+        case["metadata"]["ties"] = ties
     xyz = np.asarray(nodes)
     if stages is not None:
         if not isinstance(stages, list) or not stages:
@@ -71,16 +80,23 @@ def solve(frame, bodies, materials, pairs, thermal=None, stages=None):
     for row in result["history"]:
         support = {}
         r = np.asarray(row["structure"]["reaction_N"]).ravel()
+        foundation = np.asarray(row["structure"].get("foundation_loads_N", []))
         for name, dofs in support_dofs.items():
             indices, axes = np.divmod(np.asarray(dofs, dtype=int), 3)
             forces = np.eye(3)[axes]*r[dofs, None]
             support[name] = dict(force_N=forces.sum(axis=0).tolist(),
                                  moment_Nm=np.cross(xyz[indices], forces).sum(axis=0).tolist())
+            if springs:
+                start = reports[name]["node_offset"]
+                section = slice(start, start+len(reports[name]["node_tags"]))
+                f = foundation[section]
+                support[name].update(foundation_force_N=f.sum(axis=0).tolist(),
+                                     foundation_moment_Nm=np.cross(xyz[section], f).sum(axis=0).tolist())
         reactions.append(support)
     return dict(case=case, result=result, reactions=reactions)
 
 
-def _step(xyz, restraints, surfaces, moves=(), loads=()):
+def _step(xyz, restraints, surfaces, moves=(), loads=(), shortening_m=None):
     prescribed = {}
     forces = np.zeros_like(xyz)
     for move in moves:
@@ -104,8 +120,11 @@ def _step(xyz, restraints, surfaces, moves=(), loads=()):
         area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
         share = area[:, None]*_vector(load["force_N"])/(3*area.sum())
         np.add.at(forces, triangles, share[:, None, :])
-    return dict(prescribed_m=[[i, v] for i, v in sorted(prescribed.items())],
+    step = dict(prescribed_m=[[i, v] for i, v in sorted(prescribed.items())],
                 loads_N=forces.tolist())
+    if shortening_m is not None:
+        step["shortening_m"] = shortening_m
+    return step
 
 
 def _vector(values):

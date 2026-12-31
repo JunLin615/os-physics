@@ -582,7 +582,7 @@ def _substeps(previous, relative, anchors, normals, params, area, count):
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
           report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
-          slip_substeps=1, clip_heat=False, clip_normal=False):
+          slip_substeps=1, clip_heat=False, clip_normal=False, foundations=(), ties=()):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if type(clip_normal) is not bool or (clip_normal and (rail is not None or slip_rule == "chord")):
         raise ValueError("clip_normal requires fixed material pairs without chord or rail")
@@ -607,6 +607,13 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         raise ValueError("surface contact needs temperature-independent expansion coefficients")
     structure = dict(structure, materials=materials, alpha_laws=laws)
     x, K, base, free, records, _ = solid._assemble(**structure)
+    if foundations:
+        springs = solid._foundation(x, np.asarray(structure["tetrahedra"]), None,
+                                    foundations, base.size)
+        K = K+springs
+    if ties:
+        from ._axial_ties import Ties
+        links = Ties(x, structure["tetrahedra"], ties)
     if len(free):
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
     index, area, normals, params, baths, G, positions, reports = _interfaces(
@@ -681,8 +688,12 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
 
     fixed = set(structure["fixed"])
     for step_id, step in enumerate(steps):
-        if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W", "prescribed_m"}:
-            raise ValueError("step allows loads_N, support_m, rotation_rad, prescribed_m and extra_power_W")
+        if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W", "prescribed_m", "shortening_m"}:
+            raise ValueError("step allows loads_N, support_m, rotation_rad, prescribed_m, shortening_m and extra_power_W")
+        if ties:
+            links.set_shortening(step.get("shortening_m", [0.]*len(ties)))
+        elif "shortening_m" in step:
+            raise ValueError("shortening_m needs ties")
         if "prescribed_m" in step and (rail is not None or checkpoint is not None):
             raise ValueError("prescribed_m incompatible with rail or checkpoint")
         u[list(fixed)] = 0.
@@ -735,6 +746,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                 else:
                     nodal = area[:, None]*(law[0][:, None]*normals + law[1])
                 residual = K @ v - force - B.T @ nodal.ravel()
+                if ties:
+                    residual += links.B.T @ links.force(v)
                 error = float(np.max(abs(residual[free]), initial=0.))
                 return error, residual, law, nodal, distance, energy, active, normal_weights
 
@@ -752,6 +765,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                     correction = (active-diags(area*(law[0] > 0))) @ diags(params[0])
                     tangent += normal_trace.T @ correction @ normal_trace
                 J = K + B.T @ tangent @ B
+                if ties:
+                    J += links.tangent(u)
                 try:
                     tangent = J[free][:, free].tocsc()
                     factor = splu(tangent)
@@ -780,6 +795,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                 work = area*params[2]*law[0]*slip
                 nodal = area[:, None]*(law[0][:, None]*normals + law[1])
                 reaction = K @ u - force - B.T @ nodal.ravel()
+                if ties:
+                    reaction += links.B.T @ links.force(u)
             elif step_id and slip_rule == "linear" and rail is not None:
                 # Rail contact nodes are constrained. Only reactions change.
                 law, slip, work, ramp = _rail_ramp(
@@ -787,6 +804,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                     last_relative, (B @ u).reshape(-1, 3)-motion)
                 nodal = area[:, None]*(law[0][:, None]*normals + law[1])
                 reaction = K @ u - force - B.T @ nodal.ravel()
+                if ties:
+                    reaction += links.B.T @ links.force(u)
             elif step_id and slip_rule == "linear":
                 slip, work, _ = _linear_work((pressure, shear, opening), law, anchors, area, params)
             elif slip is None:
@@ -841,6 +860,11 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         final = records if thermal is None else [
             (ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, strain)]
         fields = solid._fields(structure["frame"], x, K, free, final, u, reaction)
+        if foundations:
+            fields["foundation_loads_N"] = (-(springs @ u)).reshape(-1, 3).tolist()
+            fields["foundation_energy_J"] = float(.5*u @ (springs @ u))
+        if ties:
+            fields["ties"] = links.report(u)
         totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening, normal_weights)
         elastic = area*np.sum(shear**2, axis=1)/(2*params[1])
         increments = np.bincount(index, weights=work)
