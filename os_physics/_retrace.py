@@ -6,7 +6,7 @@ from .ray_monitor import _hit
 
 
 def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, max_iterations=20,
-          relaxation=1., absorption=None):
+          relaxation=1., absorption=None, stacks=None):
     beams = case["metadata"].get("beams", {})
     if not beams or not isinstance(directions, dict) or set(directions) != set(beams):
         raise ValueError("give one direction per registered beam")
@@ -17,6 +17,9 @@ def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, ma
     laws = {} if absorption is None else absorption
     if not isinstance(laws, dict) or laws.keys()-beams.keys():
         raise ValueError("name registered beams for absorption")
+    stacks = {} if stacks is None else stacks
+    if not isinstance(stacks, dict) or stacks.keys()-beams.keys() or stacks.keys() & laws.keys():
+        raise ValueError("choose one absorption law or stack per registered beam")
     for law in laws.values():
         _validate(**law)
     xyz = np.asarray(case["structure"]["nodes_m"])
@@ -62,7 +65,15 @@ def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, ma
                 w /= w.sum()
                 temperature = float(w @ np.asarray(state["temperature_K"])[nodes])
                 hit.update(temperature_K=temperature, reference_W=watts)
-                if name in laws:
+                if name in stacks:
+                    from ._coating import response
+                    rays = calc["optical"]["beam_input"].get("rays")
+                    if not rays:
+                        raise ValueError("stack requires audited incident rays")
+                    hit["stack"] = response(moved[nodes], d, temperature, rays[j]["power_W"],
+                                            **stacks[name])
+                    watts = hit["stack"]["absorbed_W"]
+                elif name in laws:
                     law = laws[name]
                     rays = calc["optical"]["beam_input"].get("rays")
                     if not rays:
@@ -83,7 +94,7 @@ def solve(case, surfaces, background, *, directions, upstream_m, tolerance_W, ma
             applied += relaxation*(target-applied)
         residuals.append(max(row["residual_W"] for row in rows))
         if residuals[-1] <= tolerance_W:
-            for name in laws:
+            for name in sorted(laws.keys() | stacks.keys()):
                 beam = beams[name]
                 values = [0.]*len(steps)
                 for row in rows:
