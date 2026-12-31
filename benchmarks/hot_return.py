@@ -53,18 +53,31 @@ def main():
         print("stack return",padding,*propagate(model["reflected"]["request"]["plane"],.005,padding))
 
     mode = dict(ex=np.tile([1.,0.], (8,8,1)), ey=np.zeros((8,8,2)))
-    split = photothermal_return.split_return(reflected, {
-        name: dict(mode=mode, jones=np.stack((np.eye(2)/np.sqrt(2), np.zeros((2,2))),axis=-1))
-        for name in ("short","long")}, impedance_ohm=z)
-    print("split",split["available_W"],split["unrouted_W"])
-    for padding in (2,4,8):
-        amplitudes = []
-        for name,gap in (("short",.005),("long",.00525)):
-            plane = split["ports"][name]["request"]["plane"]
-            _, receiver = propagate(plane,gap,padding)
-            amplitudes.append(complex(*receiver["amplitude_sqrt_W"]))
-        print("split propagated",padding,amplitudes,
-              photothermal_return.combine(amplitudes,np.array([[1,1],[1,-1]])/np.sqrt(2)))
+    # Independent local columns with lateral thermal links, common rear datum.
+    from os_physics import hot_etalon
+    nodes = np.arange(64).reshape(8,8)
+    links = [[i,i+d,1e-5] for i in range(64) for d in (1,8)
+             if i+d<64 and (d==8 or i%8!=7)]
+    hot = hot_etalon.solve(optics=slab,reference_K=300,spatial={},
+        network=dict(initial_K=[300]*64,capacity_J_K=[1e-8]*64,links=links),
+        coupling=[dict(nodes=nodes.tolist(),dn_per_K=1e-4,alpha_z_per_K=1e-5)]*3,
+        steps=[dict(dt_s=.01)]*2,tolerance_K=1e-8,max_iterations=30)
+    last = hot["steps"][-1]
+    print("hot",hot["absorbed_J"],min(last["temperature_K"]),max(last["temperature_K"]),
+          np.min(last["front_m"]),last["imbalance_W"])
+    for label,source in (("mirror",reflected),("hot",hot["final_unit_response"]["reflected"])):
+        split = photothermal_return.split_return(source, {
+            name: dict(mode=mode, jones=np.stack((np.eye(2)/np.sqrt(2), np.zeros((2,2))),axis=-1))
+            for name in ("short","long")}, impedance_ohm=z)
+        print(label,"split",split["available_W"],split["unrouted_W"])
+        for padding in (2,4,8):
+            amplitudes = []
+            for name,gap in (("short",.005),("long",.00525)):
+                plane = split["ports"][name]["request"]["plane"]
+                _, receiver = propagate(plane,gap,padding)
+                amplitudes.append(complex(*receiver["amplitude_sqrt_W"]))
+            print(label,"split propagated",padding,amplitudes,
+                  photothermal_return.combine(amplitudes,np.array([[1,1],[1,-1]])/np.sqrt(2)))
 
 
 if __name__ == "__main__":

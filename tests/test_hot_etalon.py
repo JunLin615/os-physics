@@ -54,3 +54,34 @@ class HeatedLayers(unittest.TestCase):
         for a,b in zip(hot_etalon.solve(**self.case)["steps"],hot_etalon.solve(**split)["steps"]):
             self.assertAlmostEqual(a["absorbed_W"],b["absorbed_W"],places=15)
             self.assertAlmostEqual(a["film"]["sag_m"],b["film"]["sag_m"],places=16)
+
+    def test_spatial(self):
+        job = self.case
+        cold = etalon.solve(**job["optics"])
+        job.pop("laminate")
+        job.update(spatial=dict(rear_m=[[0.,125e-9]]),
+                   coupling=[dict(nodes=[[0,1]])]*3,
+                   steps=[dict(dt_s=.01)],
+                   network=dict(initial_K=[300,310],capacity_J_K=[.001,.001],
+                                links=[[0,1,.05]]))
+        row = hot_etalon.solve(**job)["steps"][0]
+        # A quarter-wave translation reverses reflection but leaves transmission unchanged.
+        np.testing.assert_allclose(row["reflection"][0],np.outer([1,-1],cold["reflection"]))
+        np.testing.assert_allclose(row["transmission"][0],[cold["transmission"]]*2)
+        # The equal source drives only the average. The difference decays by 1/(1+2Gdt/C).
+        a,b = row["temperature_K"]
+        self.assertAlmostEqual(b-a,5)
+        self.assertAlmostEqual(.001*(a+b-610),.01*cold["absorbed_W"],places=14)
+        job["coupling"] = [dict(nodes=[[0,1]],alpha_z_per_K=1e-5)]*3
+        row = hot_etalon.solve(**job)["steps"][0]
+        for j in range(2):
+            layers = [{k:v[0][j] for k,v in layer.items()} for layer in row["layers"]]
+            ref = etalon.solve(**dict(job["optics"],layers=layers))
+            phase = 4j*np.pi*row["front_m"][0][j]/500e-9
+            self.assertAlmostEqual(complex(*row["reflection"][0][j]),
+                                   complex(*ref["reflection"])*np.exp(phase))
+            self.assertAlmostEqual(row["optical_node_W"][j],ref["absorbed_W"]/2)
+        self.assertLess(abs(row["imbalance_W"]),1e-15)
+        job["coupling"][0]["nodes"] = [[1]]
+        with self.assertRaisesRegex(ValueError,"pixel"):
+            hot_etalon.solve(**job)

@@ -6,6 +6,11 @@ from . import aperture_waves
 
 def solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.):
     """Use exp(-i omega t), n+i k, same lossless medium on either side."""
+    return _solve(packet,layers,source=source,impedance_ohm=impedance_ohm,forward_m=forward_m)
+
+
+def _solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.,
+           rear_m=None, nominal_m=None):
     waves = aperture_waves.solve(packet, impedance_ohm=impedance_ohm,forward_m=forward_m)
     beam = waves["forward"]
     plane = beam["plane"]
@@ -20,12 +25,21 @@ def solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.):
 
     index,thickness,phase = [n0],[],[]
     for row in layers:
-        if (set(row)-{"k"} != {"n","thickness_m"} or
-                any(type(v) not in (int,float) or not np.isfinite(v) for v in row.values())
-                or min(row["n"],row["thickness_m"]) <= 0 or row.get("k",0)<0):
-            raise ValueError("require positive n, thickness_m and nonnegative extinction k")
-        index.append(complex(row["n"], row.get("k",0)))
-        thickness.append(row["thickness_m"])
+        if set(row)-{"k"} != {"n","thickness_m"}:
+            raise ValueError("give n, thickness_m and optional k")
+        if rear_m is None:
+            if (any(type(v) not in (int,float) or not np.isfinite(v) for v in row.values())
+                    or min(row["n"],row["thickness_m"]) <= 0 or row.get("k",0)<0):
+                raise ValueError("require positive n, thickness_m and nonnegative extinction k")
+            index.append(complex(row["n"], row.get("k",0)))
+            thickness.append(row["thickness_m"])
+        else:
+            n,k,d = (np.asarray(row[key]) for key in ("n","k","thickness_m"))
+            if (any(v.shape!=incident.shape or not np.isfinite(v).all() for v in (n,k,d))
+                    or np.any(n<=0) or np.any(k<0) or np.any(d<=0)):
+                raise ValueError("invalid local index, extinction or thickness")
+            index.append(n+1j*k)
+            thickness.append(d)
         phase.append(np.exp(1j*k0*index[-1]*thickness[-1]))
     index.append(n0)
 
@@ -52,17 +66,28 @@ def solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.):
         n = index[i+1]
         # Integrate |f exp(i k z) + b exp(i k (d-z))|² analytically.
         alpha = 2*k0*n.imag
-        uniform = -np.expm1(-alpha*d)/alpha if alpha else d
+        if rear_m is None:
+            uniform = -np.expm1(-alpha*d)/alpha if alpha else d
+        else:
+            uniform = np.divide(-np.expm1(-alpha*d),alpha,out=d.copy(),where=alpha!=0)
         cross = 2*(f*b.conjugate()).real*d*np.sinc(k0*n.real*d/np.pi)*abs(phase[i])
         fraction = alpha*n.real/n0*(uniform*(abs(f)**2+abs(b)**2)+cross)
         heat = fraction*incident
-        rows.append(dict(forward_left=pair(f), reverse_right=pair(b), phase_rad=k0*n.real*d,
+        rows.append(dict(forward_left=pair(f), reverse_right=pair(b), phase_rad=np.asarray(k0*n.real*d).tolist(),
                          absorbed_W=float(heat.sum()), pixel_W=heat.tolist()))
         f *= phase[i]
     transmitted = f*2*index[-2]/(index[-2]+n0)
     total = float(incident.sum())
-    out = total*abs(transmitted)**2
-    reflected = total*abs(load)**2
+    if rear_m is None:
+        out = total*abs(transmitted)**2
+        reflected = total*abs(load)**2
+    else:
+        # Reference both fields to the undeformed external planes.
+        front_m = rear_m-(sum(thickness)-nominal_m)
+        load *= np.exp(2j*k0*n0*front_m)
+        transmitted *= np.exp(1j*k0*n0*(front_m-rear_m))
+        out = float((incident*abs(transmitted)**2).sum())
+        reflected = float((incident*abs(load)**2).sum())
     absorbed = sum(row["absorbed_W"] for row in rows)
     if not np.isfinite([out,reflected,absorbed]).all():
         raise ValueError("nonfinite layer response")
@@ -71,13 +96,13 @@ def solve(packet, layers, *, source, impedance_ohm=None, forward_m=0.):
         x,y = beam["origin_nm"]
         z = beam["output_z_nm"]
         if reverse:
-            ex,ey = load*e[:,::-1]
+            ex,ey = (load*e)[:,::-1]
             ey = -ey
             y = -y-(e.shape[1]-1)*plane["dy_nm"]
             z = -z
         else:
             ex,ey = transmitted*e
-            z += sum(thickness)*1e9
+            z += (sum(thickness) if rear_m is None else nominal_m)*1e9
         return dict(source=source,origin_nm=[x,y],input_z_nm=z,
                     plane=dict(plane,ex=pair(ex),ey=pair(ey)))
 
