@@ -28,7 +28,24 @@ def _initial(a,cv):
     return [[(s["volume_m3"],t) for s,t in zip(segments,temperatures)],[]]
 
 
-def _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts,losses,flows,through,filled):
+def _static_head(tank):
+    """Represent the frozen two-density head by its exact affine law in volume."""
+    if "expansion_per_K" not in tank and "density_reference_K" not in tank:
+        return
+    beta = tank.get("expansion_per_K",0.)
+    ref = tank.get("density_reference_K",0.)
+    if "lower_m3" not in tank or not 0<beta<np.inf or not 0<ref<np.inf:
+        raise ValueError("density correction needs two layers, positive expansion_per_K and density_reference_K")
+    low = 1-beta*(tank["lower_K"]-ref)
+    high = 1-beta*(tank["upper_K"]-ref)
+    line_cycle._positive(low,high)
+    depth = tank["lower_m3"]/tank["area_m2"]
+    tank["hydro_Pa_m"] *= high
+    tank["base_m"] = low/high*(tank["base_m"]+depth)-depth
+
+
+def _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts,
+               losses,flows,through,filled,deposit):
     def clock(i,f):
         if f==0 or f==1:
             return f*dt
@@ -42,7 +59,7 @@ def _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts
                           cv,dt,flow,feeds,is_full,done,clock)
         for a,col,w,flow,is_full,done in zip(lines,columns,walls,flows,through,filled)])
     x = _line_wet._couple(solid,state,k,dt,block_diag([csr_matrix(m) for m in blocks]),
-                           np.concatenate(rhs))
+                           np.concatenate(rhs)+deposit)
     rows = []
     for j,(a,w,accept,solution,f) in enumerate(zip(lines,walls,finish,np.split(x,cuts),shares)):
         old = energy(columns[j])
@@ -59,7 +76,7 @@ def _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts
 
 
 def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gamma,commands,
-        header_Pa_s_m3=0.,gas_bypass=False):
+        header_Pa_s_m3=0.,gas_bypass=False,loss_to_liner=None):
     from .parallel_cycle import _check_layers, resistance, stratify, tank_feed
     cv = lines[0]["heat_capacity_J_m3K"]
     columns = [_initial(a,cv) for a in lines]
@@ -76,6 +93,11 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
     capacities = [fsum(s["volume_m3"] for s in a["segments"]) for a in lines]
     gaps = [0.]*len(lines)
     _check_layers(tanks)
+    if loss_to_liner is not None:
+        routing = np.asarray(loss_to_liner,dtype=float)
+        if (routing.shape!=(len(lines)+1,len(capacity)) or not np.all(routing>=0)
+                or any(fsum(row)>1 for row in routing)):
+            raise ValueError("loss_to_liner needs header then branch rows of nonnegative liner fractions summing to at most one")
     durations = [c["duration_s"] for c in commands]
     line_cycle._positive(gamma-1,*durations)
     stops = np.cumsum(durations,dtype=float)
@@ -117,6 +139,8 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         # With a dry pickup, the bypass joins all voids to that tank.
         # Use a virtual piston for its combined headspace. Only full branches spill.
         hydraulic = [dict(a) for a in tanks]
+        for tank in hydraulic:
+            _static_head(tank)
         release = None
         if dry is not None:
             wet = 1-dry
@@ -212,8 +236,11 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
                                  +heads_in[i])
                 integral += float(half*(weights@((drive[0]-drive[1])/equivalent)**2))
         losses = [integral*f*f/x if x else 0. for f,x in zip(shares,g)]
+        header = integral*header_Pa_s_m3
+        dissipation = np.array([header,*losses])
+        deposit = dissipation@routing if loss_to_liner is not None else np.zeros(len(capacity))
         branches = _transport(lines,columns,walls,cv,dt,dv,shares,feeds,path,solid,state,k,cuts,losses,
-                              flows,through,[not gap for gap in gaps])
+                              flows,through,[not gap for gap in gaps],deposit)
         if gas_bypass:
             for b,c,gap in zip(branches,capacities,gaps):
                 b.update(gas_m3=gap,liquid_m3=c-gap,
@@ -248,7 +275,6 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
         gravity = fsum(m["gravity_out_J"] for m in meters)
         gas = fsum(audit["stored_J"])+fsum(a["wall_capacity_J_K"]*(b["wall_K"]-a["wall_K"])
                    for a,b in zip(previous,tanks) if "wall_K" in a)
-        header = integral*header_Pa_s_m3
         t += dt
         row = dict(time_s=t,duration_s=dt,command=j,load=k,branches=branches,solid=dict(state),
                    head_Pa=heads,port_in_m3=ports,port_in_J=flux,reservoir_stored_J=tank_heat,
@@ -257,6 +283,13 @@ def run(lines,solid,loads,max_step,capacity,cuts,journal,budget,*,reservoirs,gam
                    resistance_J=loss,header_J=header,loss_error_J=loss-header-fsum(losses),
                    mechanical_error_J=work+gravity-gas-loss,liner_stored_J=liner,
                    liquid_and_tanks_J=liquid,thermal_error_J=state["input_J"]-state["stored_J"]-liner-liquid)
+        if loss_to_liner is not None:
+            # The system budget uses independently integrated rejected losses.
+            rejected = fsum(q*(1-fsum(r)) for q,r in zip(dissipation,routing))
+            row.update(loss_to_liner_J=deposit.tolist(),rejected_J=rejected,
+                       thermal_error_J=row["thermal_error_J"]+fsum(deposit),
+                       system_error_J=work+gravity+state["input_J"]-gas-rejected
+                                      -state["stored_J"]-liner-liquid)
         rows.append(row)
         if journal:
             journal.append(dict(row,columns=columns,walls=walls))

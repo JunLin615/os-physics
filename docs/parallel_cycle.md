@@ -173,3 +173,42 @@ side through empty seats and refill. These balances do not establish time conver
 合成分层例在 9.643、221.306、238.279、284.745 ms 依次露口、首支充满、浮阀截流、
 再浸复位。0.6 s 泵功 8.00738 mJ，热与机械最大绝对残差 9.37e−12、2.64e−14 J。
 换侧绝热例按两侧独立解析式 p V^γ 恒定核对排空和再充。收支闭合不保证时间收敛。
+
+## Layer pressure and hydraulic heating / 分层静压与阻耗回热
+
+```sh
+# Same environment / 同上
+python -c 'from test_manifold_energy import recovery; import json; print(json.dumps(recovery()))' > recovered.json
+python -m os_physics.parallel_cycle recovered.json > recovered-out.json
+python -m unittest test_manifold_energy
+```
+
+On a layered manifold tank, give positive expansion_per_K and density_reference_K
+together to scale hydro_Pa_m in each layer by 1 − expansion_per_K × (T − density_reference_K).
+The base_m leg carries lower liquid. Upper thickness varies as liquid leaves or enters.
+Both density ratios must stay positive. They affect only the head, at stroke-start
+temperatures. Use small relative density changes and check time refinement. This
+Boussinesq approximation omits changes in stored potential due to mixing and heating.
+
+在集管分层箱同时给正值 expansion_per_K 与 density_reference_K，逐层将 hydro_Pa_m
+乘以上述正密度比。base_m 段为下层液体，上层厚度随进出变化。仅静压采用步初层温修正，
+限密度小幅变化并需检查步长。此近似未计混合和加热改变密度所引起的重力势能变化。
+
+Optional manifold.loss_to_liner is a matrix with one row for the common header,
+then one per branch. Columns follow global liner order. Each row distributes
+nonnegative fractions of the independently integrated pressure loss to liner nodes
+in the same implicit solve. The remainder leaves as rejected_J. Omit the matrix
+for all losses external. loss_to_liner_J gives the energy delivered at each node.
+system_error_J is pump plus hydrostatic work and solid heating, less rejected
+energy and changes in gas, gas walls, solid, liner and all liquid storage.
+It uses pressure work at the model boundaries. It does not test pump efficiency.
+
+可选 manifold.loss_to_liner 矩阵首行为集管，其后逐支，列按内衬全局编号。
+每行按非负比例将独立积分的阻耗分配到本步隐式联立的内衬，行和不超过一，
+余量 rejected_J 外排。省略矩阵时全部外排。loss_to_liner_J 为各节点收到的能量。
+system_error_J 计泵功加静压功及固体热输入，减外排与气体、气壁、固体、内衬和全部液体
+储能增量。只计模型边界压功，不检验泵效率。
+
+Synthetic example / 合成例：left initial head / 左端初压 103992 Pa,
+liner heating / 回热 4.28414 mJ, rejected / 外排 1.37193 mJ,
+maximum absolute system_error_J / 系统残差最大绝对值 8.74e−12 J (rounded up / 向上取整).
