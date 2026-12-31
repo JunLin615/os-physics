@@ -2533,3 +2533,38 @@ and [multiple reflection](docs/lens_cavity.md) analyses use synthetic inputs.
 具名观察面与基准面，稀疏动力可跳过频谱。相距 10 毫米的两侧面为理想
 采样面，不计折射。可用 near、far 在存档上重做曝光。仅端点插值，
 需核网格和步长。另两例分别为双箱反流与多层相干反射，未用实测数据。
+
+### Heat a coherent stack / 相干膜堆的自热
+
+```sh
+os-physics --run-example analysis/hot_etalon --fields absorbed_J,steps/2/temperature_K,steps/2/film/sag_m
+os-physics --run-example stage_track --fields motion/samples/2/brake_tracks/plate/contact_K,motion/imbalance_J
+```
+
+Export the first example for hot_etalon.solve or --analysis hot_etalon.
+Provide an [etalon](docs/lens_cavity.md) input and a [thermal](docs/thermal.md)
+network with constant background power, optional links, convection and radiation.
+In propagation order assign each optical layer a zero-based node. Apply
+dn_per_K and dk_per_K to temperature minus reference_K. Layer watts add
+at shared nodes. power_factor scales incident power per step. Reflection
+and transmission coefficients and final_unit_response refer to the
+original packet even during cooling. Each backward Euler iteration starts
+from the same previous state. Check trial_K against temperature_K and
+refine time and depth. Split a thick layer into several slices and assign
+thermal properties and links separately. Verify the supplied optical
+range, effective heated area and thermal capacities independently.
+
+Optional laminate uses the same thicknesses in +z order with separate
+elastic, expansion and intrinsic stress inputs. Uniform in-plane temperature
+per slice, small slopes and perfect bonding. Sag does not alter propagation.
+In the synthetic example, 30 ms illumination deposits 83.256 µJ and the
+free rim rises 468.32 nm. The second command independently solves a
+[moving brake footprint](docs/stage_stack.md).
+
+首例按传播次序逐层绑定从零编号的热节点。各层相对参考温度线性更新
+折射率和消光系数，每轮从前一步温度重算，按节点累加驻波吸收。按步指定
+入射功率倍率，关光时仍给原光包对应的复系数与末次响应。核查热网每步
+储热、环境散热、额外热源与光功率差，按时间和深度加密。适用温区、
+有效受热面积和热容由调用者核定。可另给机械物性与独立的工艺应力，
+按 +z 自下而上完全粘结、层内横向均温和小斜率计算自由翘曲，暂不反馈
+形变。合成例照射 30 毫秒后停光 10 毫秒。第二条独立计算移动制动热斑。

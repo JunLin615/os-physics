@@ -85,7 +85,7 @@ def _methods():
     from . import sealed_tank, return_wave
     from . import rebuild_p1, hot_modes, follower_solid, solid_pulse
     from . import follower_contact, photothermal_return
-    from . import etalon
+    from . import etalon, hot_etalon
     from . import angle_stability
     from .photonics import beam_face, beam_series
     from . import gmsh, import_loads, panel_partition, panel_jump
@@ -98,6 +98,7 @@ def _methods():
                    exchanger, identify, import_contact, modal_design, quality, sliding_study, window_survey)
     return {"return_ports":photothermal_return.return_ports,
             "etalon":etalon.solve,
+            "hot_etalon":hot_etalon.solve,
             "follower_solid":follower_solid.solve, "solid_pulse":solid_pulse.solve,
             "aperture_waves":aperture_waves.solve,
             "curved_contact":curved_contact.solve,
