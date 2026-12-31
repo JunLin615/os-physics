@@ -1,8 +1,8 @@
 """Ordered, well-mixed cells coupled implicitly to P1 wall triangles."""
-from graphlib import TopologicalSorter
+from graphlib import CycleError, TopologicalSorter
 
 import numpy as np
-from scipy.sparse import csr_matrix
+from scipy.sparse import csr_matrix, vstack
 
 from . import assembly
 
@@ -79,17 +79,59 @@ def _routes(records, interval):
     return routes
 
 
+def _loop_inlets(records, routes, interval, dt, previous, width):
+    """Close the simultaneous affine equations for all stream inlets."""
+    n = len(records)
+    mix = np.zeros((n, n))
+    fixed = np.zeros(n)
+    gains = np.ones(n)
+    offsets = np.zeros(n)
+    traces = []
+    for i, (rates, inlets, segments, directions, _) in enumerate(records):
+        rate = rates[interval]
+        if routes[i]:
+            incoming = [records[j][0][interval] for j in routes[i]]
+            mix[i, routes[i]] = np.asarray(incoming)/sum(incoming)
+        else:
+            fixed[i] = inlets[interval]
+        trace = csr_matrix((1, width))
+        indices = range(len(segments))
+        for j in reversed(indices) if directions[interval] else indices:
+            _, weights, _, h, capacity, initial = segments[j]
+            old = initial if previous is None else previous[i]["segments"][j]["outlet_K"]
+            storage = capacity/dt if capacity else 0.
+            w = weights*h[interval]
+            denom = rate+w.sum()+storage
+            gains[i] *= rate/denom
+            offsets[i] = (rate*offsets[i]+storage*old)/denom
+            trace = (rate*trace+csr_matrix(w))/denom
+        traces.append(trace)
+    # T_in = fixed + mix @ (gains*T_in + offsets + traces @ T_wall)
+    system = np.eye(n)-mix*gains
+    constants = np.linalg.solve(system, fixed+mix @ offsets)
+    maps = csr_matrix(np.linalg.solve(system, mix)) @ vstack(traces)
+    return [(constants[i], maps.getrow(i)) for i in range(n)]
+
+
 def eliminate(records, interval, dt, previous, H, supply):
     """Each outlet equals offset + trace @ T. Carry this affine map downstream."""
     reports = [None]*len(records)
     outlets = {}
     routes = _routes(records, interval)
-    for i in TopologicalSorter(routes).static_order():
+    loop = None
+    try:
+        order = list(TopologicalSorter(routes).static_order())
+    except CycleError:
+        order = range(len(records))
+        loop = _loop_inlets(records, routes, interval, dt, previous, H.shape[0])
+    for i in order:
         rates, inlets, segments, directions, _ = records[i]
         rate, inlet = rates[interval], inlets[interval]
         offset = inlet
         trace = csr_matrix((1, H.shape[0]))
-        if routes[i]:
+        if loop is not None:
+            offset, trace = loop[i]
+        elif routes[i]:
             incoming = sum(records[j][0][interval] for j in routes[i])
             offset = 0.
             for j in routes[i]:

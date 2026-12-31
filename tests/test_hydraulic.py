@@ -54,3 +54,34 @@ class Hydraulic(unittest.TestCase):
         self.branches[0]["resistance_Pa_s_m3"] = -1.
         with self.assertRaisesRegex(ValueError, "resistance"):
             hydraulic.solve(self.ports, self.branches, 2e6, intervals=4)
+
+    def test_pumped_parallel_loop(self):
+        self.branches[0].update(b="left", pump=dict(
+            head_Pa=[300., 800., 0., 300.], curve_Pa_s2_m6=1e16))
+        net = hydraulic.solve({"left": dict(pressure_Pa=500.)}, self.branches, 2e6, intervals=4)
+        self.assertEqual(net["net_supply_m3_s"], {})
+        job = examples.load("analysis/layer_contact")
+        job["thermal"]["coolant_streams"] = json.loads(json.dumps(net["coolant_streams"]))
+        rows = layer_contact.solve(**job)["result"]["history"]
+        for i, q in enumerate([1e-7, 2e-7, 0., 1e-7]):
+            self.assertAlmostEqual(net["pressure_Pa"]["mid"][i], 500.-1e9*q)
+            for flow, factor in zip(net["flow_m3_s"], [1., 1/3, 2/3]):
+                self.assertAlmostEqual(flow[i], factor*q, places=18)
+            self.assertAlmostEqual(net["pump_power_W"][0][i], 2e9*q*q, places=15)
+            a, b, c = rows[i]["coolant_streams"]
+            if q:
+                self.assertAlmostEqual(a["inlet_K"], (b["outlet_K"]+2*c["outlet_K"])/3)
+                for branch in (b, c):
+                    self.assertAlmostEqual(branch["inlet_K"], a["outlet_K"])
+            self.assertAlmostEqual(sum(s["heat_out_W"] for s in (a, b, c)), 0.)
+            self.assertAlmostEqual(rows[i]["imbalance_J"], 0.)
+
+    def test_pump_backflow(self):
+        branch = dict(self.branches[0], a="left", pump=dict(head_Pa=100., curve_Pa_s2_m6=1e16))
+        net = hydraulic.solve(self.ports, [branch], 2e6, intervals=4)
+        self.assertAlmostEqual(net["flow_m3_s"][0][1], -1e-7, places=18)
+        self.assertAlmostEqual(net["pump_power_W"][0][1], -2e-5, places=15)
+        self.assertEqual(net["coolant_streams"][0]["inlet_K"][1], 298.)
+        self.ports["left"].pop("temperature_K")
+        with self.assertRaisesRegex(ValueError, "single gauge"):
+            hydraulic.solve(self.ports, [branch], 2e6, intervals=4)
