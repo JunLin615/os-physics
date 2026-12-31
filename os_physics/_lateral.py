@@ -8,8 +8,25 @@ def _pair(x):
     return np.stack((x.real,x.imag),axis=-1).tolist()
 
 
+def _junction(a, b):
+    """Real symmetric square roots of transverse admittance, in lab axes.
+
+    Tangential E = 2 (A²+B²)^(-1) (A left + B right). Return the
+    scattering blocks in normalized waves, including polarization mixing.
+    """
+    inverse = 2*np.linalg.inv(a@a+b@b)
+    identity = np.eye(2)
+    blocks = (a@inverse@a-identity, a@inverse@b, b@inverse@a, b@inverse@b-identity)
+    def scatter(left, right):
+        def apply(matrix, field):
+            return np.einsum("...ij,j...->i...",matrix,field)
+        r,t,u,v = blocks
+        return apply(r,left)+apply(t,right), apply(u,left)+apply(v,right)
+    return scatter
+
+
 def solve(e,plane,weight,index,thickness,k0,front,rear,cavity,*,padding,tolerance,max_rounds,
-          reference_n,reference_m,slices=1,principal=None):
+          reference_n,reference_m,slices=1,principal=None,vector_ports=False):
     shape = e.shape[1:]
     count = len(thickness)
     if (type(max_rounds)!=int or max_rounds<1 or not 0<tolerance<1 or
@@ -28,27 +45,43 @@ def solve(e,plane,weight,index,thickness,k0,front,rear,cavity,*,padding,toleranc
     ports = np.array([n0,*np.repeat(reference_n,slices),n0],float)
     r = (ports[:-1]-ports[1:])/(ports[:-1]+ports[1:])
     t = np.sqrt(1-r*r)
+    if type(vector_ports) is not bool:
+        raise ValueError("vector_ports must be boolean")
+    ambient = np.eye(2)*np.sqrt(n0)
+    roots = [ambient]
     operators = []
     for n,d,m,h,law in zip(index[1:-1],thickness,reference_n,reference_m,principal):
         axes = np.eye(2)
         shift = None
+        port = m
+        root = np.eye(2)*np.sqrt(m)
         h = h/slices
         if law is not None:
             if (not isinstance(law,dict) or set(law)-{"axis_rad","delta_n","slope_xy","source"}
                     or not isinstance(law.get("source"),str) or not law["source"].strip()):
                 raise ValueError("give sourced principal axes")
-            angle = law["axis_rad"]
+            angle, delta = [np.asarray(law[k],float) for k in ("axis_rad","delta_n")]
+            if any(a.shape not in ((),shape) or not np.isfinite(a).all() for a in (angle,delta)):
+                raise ValueError("give finite scalar or pixel principal data")
             slopes = np.array(law.get("slope_xy",np.zeros((2,2))),float)
-            if (slopes.shape!=(2,2) or not np.isfinite(slopes).all()
-                    or not np.isfinite([angle,law["delta_n"]]).all()):
+            if slopes.shape!=(2,2) or not np.isfinite(slopes).all():
                 raise ValueError("check principal data")
             c,s = np.cos(angle),np.sin(angle)
             axes = np.array([[c,s],[-s,c]])
-            shift = slopes*(h/2)
-            n = np.stack([n,n+law["delta_n"]])
+            if angle.ndim and np.any(slopes):
+                raise ValueError("varying axes require zero walk-off")
+            if not angle.ndim:
+                shift = slopes*(h/2)
+            n = np.stack([n,n+delta])
+            if vector_ports:
+                if np.min(m+delta)<=0:
+                    raise ValueError("positive principal port admittances required")
+                port = np.stack([np.full(shape,m),np.broadcast_to(m+delta,shape)])
+                root = np.einsum("ki...,k...,kj...->...ij",axes,np.sqrt(port),axes)
             if np.min(n.real)<=0:
                 raise ValueError("positive principal indices required")
-        rho = (m-n)/(m+n)
+        roots.extend([root]*slices)
+        rho = (port-n)/(port+n)
         p = np.exp(1j*k0*n*d/slices)
         den = 1-(rho*p)**2
         reflect = rho*(1-p*p)/den
@@ -58,8 +91,12 @@ def solve(e,plane,weight,index,thickness,k0,front,rear,cavity,*,padding,toleranc
             dict(plane,n=m),h/2,shape,padding=padding,shift_m=-shift)[0]
         operators.extend([(reflect,transmit,leg,reverse,np.exp(-.5j*k0*m*h),bins,axes)]*slices)
 
+    roots.append(ambient)
+    if vector_ports:
+        boundaries = [_junction(a,b) for a,b in zip(roots,roots[1:])]
+
     def rotate(matrix,field):
-        return np.einsum("ij,jyx->iyx",matrix,field)
+        return np.einsum("ij...,j...->i...",matrix,field)
 
     def power(x):
         return weight*(abs(x)**2).sum(axis=0)
@@ -68,32 +105,50 @@ def solve(e,plane,weight,index,thickness,k0,front,rear,cavity,*,padding,toleranc
         scale = np.linalg.norm(incident)
         left = [np.zeros_like(e) for _ in operators]
         right = [np.zeros_like(e) for _ in operators]
-        left[0] = t[0]*phase*incident
+        launch = phase*incident
+        left[0] = boundaries[0](launch,right[0])[1] if vector_ports else t[0]*launch
         for iteration in range(1,max_rounds+1):
             rows = []
             back,forward = [],[]
             for a,b,(R,T,leg,reverse,carrier,bins,axes) in zip(left,right,operators):
-                u = carrier*leg(rotate(axes,a))
-                v = carrier*reverse(rotate(axes,b))
+                # A pixel basis belongs at the local screen. Diffract lab fields.
+                def inward(field, travel):
+                    if axes.ndim==2:
+                        return carrier*travel(rotate(axes,field))
+                    return rotate(axes,carrier*travel(field))
+
+                def outward(field, travel):
+                    basis = axes.swapaxes(0,1)
+                    if axes.ndim==2:
+                        return rotate(basis,carrier*travel(field))
+                    return carrier*travel(rotate(basis,field))
+
+                u,v = inward(a,leg),inward(b,reverse)
                 x,y = R*u+T*v,T*u+R*v
-                back.append(rotate(axes.T,carrier*reverse(x)))
-                forward.append(rotate(axes.T,carrier*leg(y)))
+                back.append(outward(x,reverse))
+                forward.append(outward(y,leg))
                 heat = power(u)+power(v)-power(x)-power(y)
                 removed = (power(a)+power(b)-power(u)-power(v)+power(x)+power(y)
                            -power(back[-1])-power(forward[-1]))
                 rows.append(dict(pixel_W=heat,absorbed_W=float(heat.sum()),
                                  removed_W=float(removed.sum()),propagating_bins=bins))
-            new_left = [t[0]*phase*incident-r[0]*back[0]]
-            new_right = []
-            for i in range(1,len(operators)):
-                new_left.append(t[i]*forward[i-1]-r[i]*back[i])
-                new_right.append(r[i]*forward[i-1]+t[i]*back[i])
-            new_right.append(r[-1]*forward[-1])
+            if vector_ports:
+                outgoing = [fn(a,b) for fn,a,b in zip(boundaries,[launch]+forward,
+                                                       back+[np.zeros_like(e)])]
+                new_left = [pair[1] for pair in outgoing[:-1]]
+                new_right = [pair[0] for pair in outgoing[1:]]
+            else:
+                new_left = [t[0]*phase*incident-r[0]*back[0]]
+                new_right = []
+                for i in range(1,len(operators)):
+                    new_left.append(t[i]*forward[i-1]-r[i]*back[i])
+                    new_right.append(r[i]*forward[i-1]+t[i]*back[i])
+                new_right.append(r[-1]*forward[-1])
             error = np.linalg.norm(np.subtract(new_left+new_right,left+right))
             mismatch = float(error/scale) if scale else 0.
             if mismatch<=tolerance:
-                reflected = phase*(r[0]*phase*incident+t[0]*back[0])
-                transmitted = np.exp(-1j*k0*n0*rear)*t[-1]*forward[-1]
+                reflected = phase*(outgoing[0][0] if vector_ports else r[0]*launch+t[0]*back[0])
+                transmitted = np.exp(-1j*k0*n0*rear)*(outgoing[-1][1] if vector_ports else t[-1]*forward[-1])
                 return reflected,transmitted,rows,iteration,mismatch
             left,right = new_left,new_right
         raise ValueError(f"unresolved layer propagation after {iteration} rounds, mismatch {mismatch}")

@@ -1085,3 +1085,48 @@ plane_stress_nu 以各向同性自由热应变和表面面内应变恢复厚度�
 厚变。offset_m 为膜中心相对 P2 表面的有符号 z 距离，按单元横向位移
 二阶导数装配偏心力偶和厚度积分刚度，跨边斜率可跳，须验网格。
 上述光学和机械输入均为合成。14 次往返独立级数虽吻合，补零敏感性仍在。
+
+### Pixel axes and vector interfaces / 像素主轴与层间矢量传递
+
+```python
+from os_physics import examples, hot_etalon
+j = examples.load("analysis/hot_backing")
+b = j["spatial"]["backing"]
+b["structure"]["order"] = 2
+b["membrane"] = dict(thickness_m=1e-7,stress_Pa=[4e7,0,1e7])
+j["spatial"] = dict(backing=b,lateral=dict(
+    vector_ports=True,padding=3,tolerance=1e-11,max_rounds=250))
+j["coupling"][0]["principal_per_strain"] = dict(source="synthetic",coefficient=2.)
+r = hot_etalon.solve(**j)["steps"][0]
+print(r["principal"][0],r["optical_node_W"])
+```
+
+At each thermal iteration the first axis follows the larger in-plane
+principal strain. The second index minus the first equals coefficient
+times the principal strain difference. The scalar thermal and strain
+laws give their mean. At degeneracy the axis is immaterial. Alternatively
+prescribe axis_rad and delta_n independently as scalars or y,x maps in
+lateral.principal. Use zero walk-off with pixel axes. Supply independent
+material evidence and inspect the backing registration.
+
+With vector_ports the two real reference admittances are the nominal
+index and that index plus the split. Rotate each into lab axes. At
+every interface solve tangential field continuity for both polarizations
+and both propagation directions. Each local complex slab uses those same
+real reference ports. The half-step diffraction still uses a common scalar
+reference index in normalized amplitudes. For varying axes rotate into
+the local basis only at the screen. This near-normal approximation excludes
+evanescent coupling and vector diffraction. Check padding, slicing and
+aperture separately. Without vector_ports retain scalar reference ports.
+
+上例每次热迭代按背板面内大主应变方向取首轴，次轴折射率减首轴等于
+给定系数乘主应变差，标量热光与应变定律给均值。也可在 principal 中
+逐层直接给角度和折射率差，各为标量或 y,x 像素表。空间变轴暂限零走离。
+矢量端口取标称实折射率及其加上分裂值，在全局轴上按切向电磁场连续
+联立两侧入射和出射波。局部复膜层采用对应实端口，半步衍射仍用公共
+标量参考折射率。限近法向，无倏逝耦合，需另核材料、配准与空间离散。
+
+Run benchmarks/principal_return.py with the optional engines for a
+synthetic circular input, independent 14-round series and two padding
+sweeps. 第二组次轴加 0.05，补零 2/4/8 的透射分别为
+112.228、114.244、114.609 µW。保留 #2619，跨仓接口一致不能证明收敛。
