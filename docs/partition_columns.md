@@ -107,3 +107,60 @@ fresh surface history on those faces. No automatic machining is implied.
 新旧同材交界的测点有歧义，拒绝续接。所选单元外表不继承接触弹簧，
 分热和磨损仍跟随源面。验证见 tests/test_partition_local.py，合成单纯形
 换掉 1/24 m³，按 300 K 基准从 8 J 扣 2 J 补 5 J 得 11 J。
+
+## Carry a named measurement or loading surface / 自动重绑测面与载荷
+
+In partition_history name the reference exterior patches once. Each
+patch belongs to one body and material. The rebuilt meshes may omit the
+tracked labels. A label retained in the input must match the computed
+triangles. Inspect history[i].surfaces for outward triples, true reference
+area in m² and parent areas by **previous** triangle index. The detector
+and load model both use these triangles. The restart mesh in segment_store
+includes them even if the input mesh lacked labels.
+
+```python
+from os_physics import partition_surfaces
+job["surfaces"] = {"top":["bar","A"], "end":["bar","B"],
+                   "base":["seat","C"], "bottom":["seat","C"]}
+advance["surface_loads"] = dict(
+    fixed={"end":"xyz", "bottom":"xyz"},
+    force_N={"top":[0,0,3]}, layer_W={"top":4},
+    changes=[dict(time_s=.25,layer_W={"bottom":2}),
+             dict(time_s=.75,force_N={})])
+partition = partition_surfaces.bindings(job["surfaces"], observations, [1,2])
+# archive_monitor.expose(path, partition=partition, ...)
+```
+
+Use surface_loads instead of fixed, loads_N and cell_power_W. For a
+follower, supply tracked skins and omit expected, identities, supports
+and load_changes. report_supports=True names each fixed patch for
+dynamic work reporting and requires disjoint constrained DOFs.
+force_N is total force in material axes with uniform reference traction.
+layer_W assigns total power by patch area to incident tetrahedra as
+**volumetric** heating. Check sensitivity to layer thickness. Changes
+require a follower and replace the whole named map on that channel.
+An empty map switches that channel off. The example supplies 1 J and
+1.5 J in a second. See tests/test_partition_surfaces.py for the full
+installed API, CLI, journal replay and two-plane measurement example.
+
+Each source triangle must be covered by co-oriented facets to relative
+area tolerance 1e-8 and vice versa. Plane tolerance is 1e-10 times the
+largest source coordinate difference from its first vertex. This permits
+folds, closed shells and changed triangulation on the same piecewise
+planar footprint. It rejects missing or renewed stock, inconsistent
+labels and partial facets. Use conforming, non-overlapping solids.
+Recessed or newly faceted curved surfaces need new registration.
+Optical detector geometry must independently satisfy the optical model.
+
+按初始外表面名称给出体与材料。各次重建可省略这些面组，保留时必须
+与计算结果一致。按同向共面三角形双向交叠核对覆盖，允许折面、闭壳和
+同一分片平面上的重新剖分。缺失、局部换料、跨面和冲突标签均拒绝。
+只适用于共形无重叠实体，退移或曲面离散发生改变需另行配准。输出外向
+三角形及上一网格逐片交叠面积，存档重启与双面读数使用同一绑定。
+
+surface_loads 替代自由度和编号载荷。随动接触使用跟踪面，不再手填
+expected、identities、supports 和 load_changes。动态分支若设
+report_supports，各支承约束自由度须互斥。力按材料轴给总牛顿数，
+参考面上均布。layer_W 按面面积分给相邻单元作体热源，需核厚度。
+异步变化仅用于随动接触，按通道整体替换，空字典关断。上例在一秒内
+先后输入 1 和 1.5 J。测面仍需另满足光学几何要求。

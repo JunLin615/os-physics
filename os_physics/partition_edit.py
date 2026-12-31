@@ -193,13 +193,14 @@ def _solve(reference,rebuilt,*,fields,fill,capacity_J_m3K,reference_K,points,
 
 
 def sequence(*, reference, fields, capacity_J_m3K, reference_K, edits,
-             points=None, coverage_rtol=1e-8):
+             points=None, coverage_rtol=1e-8, surfaces=None):
     """Advance named material fields through cuts, optionally ingesting solved states."""
-    return _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points,coverage_rtol)
+    return _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points,coverage_rtol,surfaces=surfaces)
 
 
 def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
-              coverage_rtol=1e-8,previous=None):
+              coverage_rtol=1e-8,previous=None,surfaces=None):
+    from . import partition_surfaces
     from math import fsum
     from .history_compare import material_history, _number
 
@@ -217,9 +218,12 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
             from ._partition_step import advance
             if previous is None or state is not None:
                 raise ValueError("choose advance or solved between edits")
+            inputs = step["advance"]
+            if "surface_loads" in inputs:
+                inputs = partition_surfaces.compile_loads(reference,surfaces,inputs)
             interval = advance(reference,fields,capacity_J_m3K,reference_K,
                                t-previous["time_s"],skin_history=previous.get("skin_history"),
-                               **step["advance"])
+                               **inputs)
             state = dict(fields=interval["fields"],source=interval["source"])
         if state is not None:
             if (previous is None or set(state)!={"fields","source"} or
@@ -254,6 +258,9 @@ def _sequence(reference,fields,capacity_J_m3K,reference_K,edits,points=None,
         if "retreat" in step:
             _partition_wear.audit(result,retreat)
             result["retreat"] = retreat
+        if surfaces is not None:
+            result["surfaces"] = partition_surfaces.trace(reference,rebuilt,surfaces,step)
+            rebuilt = partition_surfaces.attach(rebuilt,result["surfaces"])
         change = result["totals"]["before_J"]-previous["totals"]["after_J"] if previous is not None else 0.
         history.append(dict(result,time_s=t,intervening_J=change,
                             intervening_source=state["source"] if state is not None else None))
