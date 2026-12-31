@@ -271,3 +271,20 @@ class Curved(unittest.TestCase):
             return out["bath_conductance_W_K"][0]/2
         self.assertGreater(area(5), np.sin(1.)*2)
         self.assertAlmostEqual(area(5), area(9), places=7)
+
+    def test_common_rotation(self):
+        from os_physics import curved_contact
+        model = self.case()
+        model.update(steps=[dict(preload_Pa=2.)], times_s=[0, 1])
+        base = curved_contact.solve(**model, common_point=True)
+        x = np.array(base["nodes_m"])
+        rigid = np.cross([1e-6, -2e-6, 3e-6], x)+[1e-6, 0., -1e-6]
+        model["steps"][0]["fixed_m"] = rigid.ravel()[model["fixed"]]
+        moved = curved_contact.solve(**model, common_point=True)
+        a, b = base["history"][0], moved["history"][0]
+        self.assertGreater(base["trace_mismatch_m"], .01)
+        np.testing.assert_allclose(a["signed_Pa"], b["signed_Pa"], atol=1e-10, rtol=0.)
+        np.testing.assert_allclose(np.add(a["displacement_m"], rigid),
+                                   b["displacement_m"], atol=1e-15, rtol=0.)
+        np.testing.assert_allclose(np.cross(x, b["reaction_N"]).sum(axis=0), 0., atol=1e-9)
+        np.testing.assert_allclose(b["contact_couple_N_m"], 0., atol=1e-13)

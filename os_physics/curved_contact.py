@@ -124,11 +124,34 @@ def _contact(nodes, read, x, expand, edge_nodes, projected, level, tolerance_m, 
     row = np.broadcast_to(np.arange(len(i))[:, None], indices.shape)
     jump = coo_matrix((values.ravel(), (row.ravel(), indices.ravel())),
                       shape=(len(i), len(x))).tocsr()
-    normal = coo_matrix(((values[..., None]*normals[:, None]).ravel(),
-                         (np.repeat(row.ravel(), 3),
-                          (3*indices[..., None]+np.arange(3)).ravel())),
-                        shape=(len(i), 3*len(x))).tocsr()
-    return jump, normal, normals, areas, separation
+    return jump, normals, areas, separation, i[:, :3], j[:, :3]
+
+
+def _common_point(nodes, cells, faces, delta):
+    """Affine displacement increments from each parent to a shared point."""
+    parents = {tuple(sorted(f)): cell for cell in cells for f in combinations(cell, 3)}
+    ids = np.asarray([parents[tuple(sorted(face))] for face in faces])
+    v = nodes[ids]
+    coordinates = (v[:, 1:]-v[:, :1]).transpose(0, 2, 1)
+    weights = np.linalg.solve(coordinates, delta[..., None])[..., 0]
+    return ids, np.column_stack((-weights.sum(axis=1), weights))
+
+
+def _mechanics(nodes, cells, x, jump, normals, separation, sides, common):
+    trace = jump
+    if common:
+        # Move A by -separation/2 and B by +separation/2. B enters
+        # the displacement jump with a minus sign.
+        for faces in sides:
+            ids, weights = _common_point(nodes, cells, faces, -separation/2)
+            rows = np.broadcast_to(np.arange(len(faces))[:, None], ids.shape)
+            trace = trace + coo_matrix((weights.ravel(), (rows.ravel(), ids.ravel())),
+                                       shape=jump.shape)
+    m = trace.tocoo()
+    normal = coo_matrix(((m.data[:, None]*normals[m.row]).ravel(),
+                         (np.repeat(m.row, 3), (3*m.col[:, None]+np.arange(3)).ravel())),
+                        shape=(len(normals), 3*len(x))).tocsr()
+    return normal, trace @ x
 
 
 def _bath(read, x, expand, count, order, *, faces, h_W_m2K, bath_K):
@@ -162,12 +185,12 @@ def _report(area, pressure, normals, separation, h, delta):
                 contact_W=float(h @ delta))
 
 
-def _balance(K, free, load, G, area, kn, bias, tolerance, iterations):
+def _balance(K, free, prescribed, load, G, area, kn, bias, tolerance, iterations):
     base = K[free][:, free]
     reduced = G[:, free]
-    u = np.zeros(len(load))
+    u = prescribed.copy()
     if free.size:
-        u[free] = _sparse.factor(base, "restrain both detached bodies")(load[free])
+        u[free] = _sparse.factor(base, "restrain both detached bodies")((load-K @ u)[free])
     for _ in range(iterations):
         signed = bias+kn*(G @ u)
         pressure = np.maximum(0., signed)
@@ -183,7 +206,8 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
           cylinder, times_s, reference_K, initial_K, kn_Pa_m, slope_W_m2K_Pa,
           *, steps=None, background_W_m2K=0., interior_level=0, volume_order=5,
           tolerance_m=1e-10, overlap_m2=None, tolerance_N=1e-8, tolerance_K=1e-7,
-          relaxation=1., max_iterations=50, additional_contacts=(), baths=()):
+          relaxation=1., max_iterations=50, additional_contacts=(), baths=(),
+          common_point=False):
     """Solve curved elastic bodies and heat jointly at each interval end."""
     nodes, cells, ids = np.asarray(nodes_m, float), np.asarray(tetrahedra), np.asarray(material_ids)
     clock = np.array(times_s, float)
@@ -193,7 +217,7 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
             or ids.shape != (len(cells),) or ids.dtype.kind not in "iu" or ids.min() < 0
             or ids.max() >= len(materials) or not isinstance(frame, str) or not frame):
         raise ValueError("check mesh, material ids and frame")
-    if (type(interior_level) is not int or interior_level < 0 or type(volume_order) is not int
+    if (type(common_point) is not bool or type(interior_level) is not int or interior_level < 0 or type(volume_order) is not int
             or volume_order < 5 or type(max_iterations) is not int or max_iterations < 1
             or not 0 < relaxation <= 1 or clock.ndim != 1 or len(clock) < 2
             or not np.isfinite(clock).all() or min(np.diff(clock)) <= 0
@@ -222,13 +246,15 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
             raise ValueError("check contact stiffness and conductance")
         patch = _contact(nodes, read, x, expand, edge_nodes, projected, interior_level, tolerance_m, **geometry)
         patches.append(patch)
-        count = len(patch[3])
+        count = len(patch[2])
         ranges.append(slice(offset, offset+count))
         laws.append(np.broadcast_to(law, (count, 3)))
         offset += count
-    jumps, gradients, ns, areas, offsets = zip(*patches)
-    J, G = vstack(jumps), vstack(gradients)
-    normals, area, separation = map(np.concatenate, (ns, areas, offsets))
+    jumps, ns, areas, offsets, left, right = zip(*patches)
+    J = vstack(jumps)
+    normals, area, mismatch = map(np.concatenate, (ns, areas, offsets))
+    sides = np.concatenate(left), np.concatenate(right)
+    G, separation = _mechanics(nodes, cells, x, J, normals, mismatch, sides, common_point)
     kn, slope, background = np.vstack(laws).T
     sinks = []
     fixed = np.asarray(fixed)
@@ -244,13 +270,19 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
     old = np.full(len(x), initial_K-reference_K, float)
     history = []
     for index, (step, (start, end)) in enumerate(zip(steps, pairwise(clock))):
-        if set(step)-{"generation_W_m3", "loads_N", "gap_m", "preload_Pa"}:
+        if set(step)-{"generation_W_m3", "loads_N", "gap_m", "preload_Pa", "fixed_m"}:
             raise ValueError("unknown curved contact step input")
         def samples(name):
             values = np.broadcast_to(np.asarray(step.get(name, 0.), float), (len(specs),))
             return np.repeat(values, [len(a) for a in areas])
 
         bias = samples("preload_Pa")-kn*samples("gap_m")
+        prescribed = np.zeros(x.size)
+        if "fixed_m" in step and len(np.unique(fixed)) != len(fixed):
+            raise ValueError("give unique fixed degrees for fixed_m")
+        prescribed[fixed] = step.get("fixed_m", 0.)
+        if not np.isfinite(prescribed).all():
+            raise ValueError("give finite prescribed displacements")
         loads = np.asarray(step.get("loads_N", np.zeros_like(x)), float)
         q = np.broadcast_to(step.get("generation_W_m3", 0.), volumes.shape)
         if (loads.shape != x.shape or not np.isfinite(loads).all()
@@ -265,7 +297,7 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
         for iteration in range(1, max_iterations+1):
             force = loads.ravel().copy()
             np.add.at(force, dofs, np.einsum("ijk,ik->ij", expansion, guess[elements]))
-            u, reaction, signed, pressure = _balance(K, free, force, G, area, kn,
+            u, reaction, signed, pressure = _balance(K, free, prescribed, force, G, area, kn,
                                                       bias, tolerance_N, max_iterations)
             h = area*(background+slope*pressure)
             d = spsolve(H+A+J.T @ diags(h) @ J, power+A @ old)
@@ -293,4 +325,5 @@ def solve(nodes_m, tetrahedra, material_ids, materials, frame, fixed, faces, oth
                 contact_samples=[r.stop-r.start for r in ranges],
                 bath_conductance_W_K=[float(w.sum()) for w, _ in sinks],
                 cell_volume_m3=volumes.tolist(), history=history, area_m2=float(area.sum()),
-                trace_mismatch_m=float(np.linalg.norm(separation, axis=1).max()), weight_m2=area.tolist(), normal=normals.tolist())
+                trace_mismatch_m=float(np.linalg.norm(mismatch, axis=1).max()),
+                common_point=common_point, weight_m2=area.tolist(), normal=normals.tolist())
