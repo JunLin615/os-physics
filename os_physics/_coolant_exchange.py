@@ -15,12 +15,17 @@ def _positive(values, shape):
 
 class Exchange:
     def __init__(self, pipe, volume, m, gas, *, liquid_K, liquid_cp_J_kgK,
-                 relaxation_s_inv, class_K=None):
+                 relaxation_s_inv, class_K=None, liquid_fraction=None):
         self.rate = np.array(relaxation_s_inv, float)
         if self.rate.shape != (2,) or not np.all((self.rate >= 0) & np.isfinite(self.rate)):
             raise ValueError("give two nonnegative thermal relaxation rates")
         self.cp = gas["gas_R_J_kgK"]*gas["gamma"]/(gas["gamma"]-1)
         self.capacity = volume*pipe["density_kg_m3"]*_positive(liquid_cp_J_kgK, ())
+        self.full = self.capacity
+        fraction = np.ones(len(m)) if liquid_fraction is None else _positive(liquid_fraction, (len(m),))
+        if np.any(fraction > 1):
+            raise ValueError("liquid fraction exceeds unity")
+        self.capacity *= fraction
         t = gas["gas_K"] if class_K is None else _positive(class_K, m.shape)
         self.energy = np.column_stack((self.cp*m*t, self.capacity*_positive(liquid_K, (len(m),))))
         self.limit = volume*gas["pressure_Pa"]/gas["gas_R_J_kgK"]
@@ -34,7 +39,7 @@ class Exchange:
         self.before = self.energy.copy()
         inlet = _positive(cmd["inlet_K"], ())
         gas = _positive(cmd.get("inlet_class_K", [inlet, inlet]), (2,))
-        self.feed = np.r_[self.cp*feed*gas, self.capacity*turnover*inlet]
+        self.feed = np.r_[self.cp*feed*gas, self.full*turnover*inlet]
         if feed.any() and feed@gas >= turnover*self.limit:
             raise ValueError("hot gas exhausts incoming stream")
         self.outlet = np.zeros(3)
@@ -53,11 +58,12 @@ class Exchange:
         for i, (c, energy) in enumerate(zip(self.cp*m, self.energy)):
             if not c.any():
                 continue
-            liquid = energy[2]/self.capacity
+            cap = self.capacity[i]
+            liquid = energy[2]/cap
             diff = np.divide(energy[:2], c, out=np.full(2, liquid), where=c>0)-liquid
-            matrix = np.diag(self.rate) + c*self.rate/self.capacity
+            matrix = np.diag(self.rate) + c*self.rate/cap
             final = expm(-dt*matrix)@diff
-            temp = (fsum(energy)-c@final)/(self.capacity+sum(c))
+            temp = (fsum(energy)-c@final)/(cap+sum(c))
             change = c*(temp+final)-energy[:2]
             self.exchanged[i] += change
             energy[:2] += change

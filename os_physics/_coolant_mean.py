@@ -26,6 +26,8 @@ def advance(tanks, streams, dt, initial):
     pipes = tanks.pipes
     area = np.array([p["area_m2"] for p in pipes])
     inertia = tanks.rho*np.array([p["length_m"] for p in pipes])/area
+    if tanks.phases and tanks.phases.pipe:
+        inertia = tanks.phases.pipe.inertia
     start, end = np.asarray([p["ends"] for p in pipes]).T
     linear = np.array([s.get("mean_drag_Pa_s_m3", 0.) for s in streams], float)
     quad = np.array([s.get("quadratic_Pa_s2_m6", 0.) for s in streams], float)
