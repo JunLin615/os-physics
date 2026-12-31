@@ -52,6 +52,7 @@ def fixtures(generate):
         import_solid=(study("import_solid"), "case/metadata/patches/clamp/area_m2", "m²"),
         beam_face=(study("beam_face"), "mapping/mapped_W", "W"),
         beam_series=(study("beam_series"), "total_absorbed_J", "J"),
+        workflow=(study("assembly_workflow"), "steps/surface/fields/temperature_K/3", "K"),
         import_contact=(generate("import_pads"), "result/history/0/resultants/0/force_N/0", "N"),
         import_loads=(generate("import_loads"), "result/temperature_K/1", "K"),
         panel_partition=(study("panel_partition"), "fractions/bead/0", "1"),

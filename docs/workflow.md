@@ -169,3 +169,36 @@ undeformed mesh. Verify time resolution separately.
 `dynamic_loads` 按输入时间或相量给外力合计和关于目标系原点的力矩。
 合成脉冲在 0.1 µs 施加 [5, −5, −5] N。静态重力、压力和面力保留在静力
 工况中。动力计算使用未变形网格，时间分辨率需另行检验。
+
+## Compare and replay whole workflows / 整体方案比较与复算
+
+```sh
+os-physics --run-example workflow/mounts --fields steps/post/fields/steady_rad,steps/direct/fields/steady_rad
+os-physics --example analysis/mount_variants > mounts.json
+os-physics --analysis variants mounts.json --fields rows
+```
+
+Set analysis to workflow inside a variants study. Edit shared inputs
+once and measure any scalar step outputs. Each row is an independent
+rerun against the unchanged base. Edit the source of a binding, since a
+destination placeholder is replaced before solving. For full fields run
+the edited base with --workflow. In Python use project.record with
+analysis="workflow" and project.replay for selected readings with units
+and absolute tolerances. A recorded workflow retains every step.
+
+The synthetic fixed-beam comparison uses two planar mounts with different
+lengths, bath conductances and heat capacities. One-sided 1 W gives
+2.50 and 0.167 mrad steady drift. Both approach zero for a symmetric split.
+Halving both bath conductances on each mount leaves the post outside
+10 µrad at the last sample (20 s), so its sampled settling time and
+delta are null. Samples are 0.25 s apart. The 20 s datum and sensor
+metrics use index 80. Adjust those paths if the time grid changes.
+
+variants 内设 analysis 为 workflow。修改绑定源，按完整步骤路径比较
+标量。用 --workflow 运行修改后的 base 取全场。project.record 以
+analysis="workflow" 保存流程，project.replay 按指定单位和绝对容差
+复核读数。合成平面模型改变支承长度、散热热导和热容。单侧 1 W 时
+接杆和直装稳态偏移分别为 2.50 和 0.167 mrad，对称加热时均接近零。
+各支承两侧散热热导减半后，接杆至末次采样仍在 10 µrad 范围外，采样
+稳定时间及其差值为空。间隔 0.25 s，20 s 基准角和相对位移取序号 80，
+改变时钟时同步修改路径。结果仅限采样，未证明连续稳定。

@@ -77,6 +77,7 @@ def _environment():
 
 def _methods():
     from .study import compare
+    from .workflow import solve as workflow
     from . import solid_gauges
     from . import angle_stability
     from .photonics import beam_face, beam_series
@@ -111,6 +112,7 @@ def _methods():
                "import_solid": gmsh.import_solid,
                "beam_face": beam_face,
                "beam_series": beam_series,
+               "workflow": workflow,
                "import_loads": import_loads.solve,
                "panel_partition": panel_partition.solve,
                "panel_jump": panel_jump.solve,

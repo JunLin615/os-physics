@@ -5219,3 +5219,29 @@ TB 取各面面积平均，紧固件无热容，松弛时仍按 G(TA−TB) 从 A
 expansion_m 对应力学迭代，bearings_K 与 heat_a_to_b_W 对应热解，温差容限
 见 mismatch_K。合成例端面 320 K 与 290 K，传热 0.6 W，20 mm 上热伸长
 1 µm，首步张力从 25 N 降到 20.4545 N。
+
+### Heating a clamped assembly · 夹紧装配的分段加热
+
+```sh
+os-physics --run-example analysis/tie_pulse --fields result/history/0/input_J,result/history/1/stored_J,result/history/2/structure/ties
+```
+
+For transient import_contact supply thermal.times_s from zero with one
+interval per stage, capacity_J_m3K by material and initial_K by body
+(uniform or list in local node order, consistent with fixed_K). In
+steady or transient stages, heaters entries such as
+`{"face":["hot","mount"],"power_W":2}` distribute signed total watts
+uniformly by area. They add within the stage and reset each stage.
+Temperatures use lumped heat capacity and backward Euler. Mechanics
+remains quasi-static. The insulated synthetic example applies 2 W
+for 1 s, 1 W for 2 s then zero for 7 s. Stored increments are 2, 2,
+0 J. End-of-step tie tensions are 23.264, 22.176 and 22.956 N.
+These depend on the time grid. Check refinement for design use.
+
+瞬态 import_contact 的 thermal 中给 times_s，从零开始，每个阶段对应一个
+时间段。按材料给 capacity_J_m3K，按实体给 initial_K，可均温或按局部节点
+顺序列出，须符合 fixed_K。稳态与瞬态各步均可用 heaters 将带符号总功率按
+面积均布，步内叠加，逐步重置。热解采用集中热容和后向欧拉，力学仍为准静态。
+合成绝热装配先以 2 W 加热 1 秒，再以 1 W 加热 2 秒，最后停热 7 秒。分段
+储热 2、2、0 J，步末紧固件张力 23.264、22.176、22.956 N。数值随时步变化，
+设计时需检查加密。

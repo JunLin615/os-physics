@@ -1,0 +1,13 @@
+{
+  "kind": "thermal",
+  "metadata": {"source": "Synthetic slab, cell-center conductivity and resistive interface"},
+  "grid": {
+    "shape": [2, 1, 1], "spacing_m": [0.01, 0.1, 0.1],
+    "k_W_mK": {
+      "source": "Synthetic positive isotropic conductivity",
+      "csv_text": "T_K,k_W_mK\n290,1\n300,1\n310,2\n330,2"
+    },
+    "contacts": [[0, 1, 0.005]],
+    "faces": {"x-": {"flux_W_m2": 800}, "x+": {"temperature_K": 300}}
+  }
+}

@@ -1,0 +1,297 @@
+{
+  "base": {
+    "source": "Synthetic fixed beam on two planar mounts with a common heat input",
+    "inputs": {
+      "mount": {
+        "kind": "monitor",
+        "metadata": {
+          "source": "synthetic",
+          "mount": "post"
+        },
+        "bench_frame": "bench",
+        "reference_K": 300,
+        "network": {
+          "power_W": null,
+          "links": [
+            [
+              0,
+              1,
+              0.1
+            ],
+            [
+              0,
+              2,
+              0.19999999999999998
+            ],
+            [
+              1,
+              2,
+              0.19999999999999998
+            ]
+          ],
+          "fixed_K": {
+            "2": 300
+          },
+          "capacity_J_K": [
+            1.0,
+            1.0,
+            0
+          ],
+          "initial_K": [
+            300,
+            300,
+            300
+          ],
+          "times_s": [
+            0.0,
+            0.25,
+            0.5,
+            0.75,
+            1.0,
+            1.25,
+            1.5,
+            1.75,
+            2.0,
+            2.25,
+            2.5,
+            2.75,
+            3.0,
+            3.25,
+            3.5,
+            3.75,
+            4.0,
+            4.25,
+            4.5,
+            4.75,
+            5.0,
+            5.25,
+            5.5,
+            5.75,
+            6.0,
+            6.25,
+            6.5,
+            6.75,
+            7.0,
+            7.25,
+            7.5,
+            7.75,
+            8.0,
+            8.25,
+            8.5,
+            8.75,
+            9.0,
+            9.25,
+            9.5,
+            9.75,
+            10.0,
+            10.25,
+            10.5,
+            10.75,
+            11.0,
+            11.25,
+            11.5,
+            11.75,
+            12.0,
+            12.25,
+            12.5,
+            12.75,
+            13.0,
+            13.25,
+            13.5,
+            13.75,
+            14.0,
+            14.25,
+            14.5,
+            14.75,
+            15.0,
+            15.25,
+            15.5,
+            15.75,
+            16.0,
+            16.25,
+            16.5,
+            16.75,
+            17.0,
+            17.25,
+            17.5,
+            17.75,
+            18.0,
+            18.25,
+            18.5,
+            18.75,
+            19.0,
+            19.25,
+            19.5,
+            19.75,
+            20.0
+          ]
+        },
+        "structure": {
+          "nodes_m": [
+            [
+              0,
+              -0.1
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0.1,
+              0
+            ]
+          ],
+          "elements": [
+            {
+              "E_Pa": 70000000000.0,
+              "area_m2": 1e-05,
+              "I_m4": 3.333333333333333e-12,
+              "rho_kg_m3": 2700,
+              "alpha_per_K": 2e-05,
+              "nodes": [
+                0,
+                1
+              ]
+            },
+            {
+              "E_Pa": 70000000000.0,
+              "area_m2": 1e-05,
+              "I_m4": 3.333333333333333e-12,
+              "rho_kg_m3": 2700,
+              "alpha_per_K": 2e-05,
+              "nodes": [
+                1,
+                2
+              ]
+            }
+          ],
+          "fixed": [
+            0,
+            1,
+            2
+          ]
+        },
+        "sections": [
+          [
+            0,
+            1,
+            0.002
+          ],
+          [
+            2,
+            2,
+            0.002
+          ]
+        ],
+        "near_m": [
+          0,
+          0
+        ],
+        "far_m": [
+          0.1,
+          0
+        ],
+        "datum_m": [
+          0,
+          0
+        ],
+        "tolerance_m": 1e-09,
+        "settling_limit_rad": 1e-05
+      },
+      "power_W": [
+        0,
+        1,
+        0
+      ],
+      "direct": {
+        "links": [
+          [
+            0,
+            1,
+            0.1
+          ],
+          [
+            0,
+            2,
+            1.0
+          ],
+          [
+            1,
+            2,
+            1.0
+          ]
+        ],
+        "capacity_J_K": [
+          0.2,
+          0.2,
+          0
+        ],
+        "nodes_m": [
+          [
+            0,
+            -0.02
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0.1,
+            0
+          ]
+        ],
+        "metadata": {
+          "source": "synthetic",
+          "mount": "direct"
+        }
+      }
+    },
+    "steps": [
+      {
+        "name": "post",
+        "case": "inputs/mount",
+        "bind": {
+          "network/power_W": "inputs/power_W"
+        }
+      },
+      {
+        "name": "direct",
+        "case": "steps/post/case",
+        "bind": {
+          "network/links": "inputs/direct/links",
+          "network/capacity_J_K": "inputs/direct/capacity_J_K",
+          "structure/nodes_m": "inputs/direct/nodes_m",
+          "metadata": "inputs/direct/metadata"
+        }
+      }
+    ]
+  },
+  "variants": {
+    "symmetric": {
+      "inputs/power_W": [
+        0.5,
+        0.5,
+        0
+      ]
+    },
+    "weak": {
+      "inputs/mount/network/links/1/2": 0.1,
+      "inputs/mount/network/links/2/2": 0.1,
+      "inputs/direct/links/1/2": 0.5,
+      "inputs/direct/links/2/2": 0.5
+    }
+  },
+  "metrics": {
+    "post_steady_rad": "steps/post/fields/steady_rad",
+    "post_sample_s": "steps/post/fields/settled_sample_s",
+    "post_datum_rad": "steps/post/fields/history/80/datum_rad",
+    "post_relative_m": "steps/post/fields/history/80/relative_y_m",
+    "post_warm_K": "steps/post/fields/thermal/temperature_K/1",
+    "direct_steady_rad": "steps/direct/fields/steady_rad",
+    "direct_sample_s": "steps/direct/fields/settled_sample_s",
+    "direct_datum_rad": "steps/direct/fields/history/80/datum_rad",
+    "direct_relative_m": "steps/direct/fields/history/80/relative_y_m",
+    "direct_warm_K": "steps/direct/fields/thermal/temperature_K/1"
+  },
+  "analysis": "workflow"
+}
