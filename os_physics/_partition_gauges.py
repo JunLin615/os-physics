@@ -53,6 +53,22 @@ def _prism(tri,n,target,m,center):
     return float(value)
 
 
+def _gross(tri,n,target,m,center):
+    """Separate retreat and advance on each ray before adding radial routes."""
+    from ._contact_envelope import _split
+
+    # The positive depth denominator never changes sign inside a route.
+    # A point lies below the old plane iff its ray moves inward.
+    pieces = _split(np.eye(3),(tri[0]-target) @ n)
+    for name,poly in zip(("retreat_m3","advance_m3"),pieces):
+        value = 0.
+        if poly is not None:
+            for j in range(1,len(poly)-1):
+                patch = poly[[0,j,j+1]] @ target
+                value += abs(_prism(tri,n,patch,m,center))
+        yield name,value
+
+
 def track(reference,rebuilt,fields,gauges,step,previous):
     """Intersect each retained fragment once with the next exposed skin."""
     if not isinstance(gauges,dict) or not gauges:
@@ -128,6 +144,8 @@ def track(reference,rebuilt,fields,gauges,step,previous):
                         if atlas:
                             check = _prism(tri,n,shape @ t,m,center)
                             account["prism_m3"] = account.get("prism_m3",0.)+check
+                            for key,value in _gross(tri,n,shape @ t,m,center):
+                                account[key] = account.get(key,0.)+value
                             key = "sum_abs_volume_difference_m3"
                             account[key] = account.get(key,0.)+abs(check-float(volume))
                     covered += donor

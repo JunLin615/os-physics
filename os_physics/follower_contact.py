@@ -66,13 +66,16 @@ def _lanes(options):
     return [(1.,options)]
 
 
-def _step(skins, search, previous, *, friction=None, split=False, replay=None, opening_areas=None, conducting=(), seed_panels=None, projection=None):
+def _step(skins, search, previous, *, friction=None, split=False, replay=None, opening_areas=None, conducting=(), seed_panels=None, projection=None, slip_sides=None):
     if type(split) is not bool or split and any(
             law.get("competition")!="minimum_gap"
             for options in search.values() for law in options.values()):
         raise ValueError("split requires minimum_gap pairs")
     samples, active = [], {}
     panels = {}
+    if slip_sides:
+        from ._contact_slip import cutter
+        divide,areas = cutter(slip_sides,friction[0],skins)
     prior = replay if replay is not None else (friction[0].get("panels") if friction else seed_panels)
     for source, options in search.items():
         left = skins[source]
@@ -81,7 +84,9 @@ def _step(skins, search, previous, *, friction=None, split=False, replay=None, o
                 if split:
                     from ._contact_envelope import quadrature
                     old = prior[source][i] if prior is not None else None
-                    rule = quadrature(tri,left["n"][i],skins,subset,old,replay is not None)
+                    from functools import partial
+                    cut = partial(divide,source,i,subset) if slip_sides else None
+                    rule = quadrature(tri,left["n"][i],skins,subset,old,replay is not None,cut)
                     panels.setdefault(source,[]).append([])
                 else:
                     rule = ((w,1/3) for w in TRIANGLE_RULE)
@@ -139,6 +144,8 @@ def _step(skins, search, previous, *, friction=None, split=False, replay=None, o
                     sample.update(candidates=count,target_face=j,target_shape=v.tolist(),gap_m=gap,
                                   pressure_Pa=pressure,force_N=force.tolist(),heat_W=heat)
     extra = {}
+    if slip_sides:
+        extra["carried_cone"] = dict(sides=slip_sides,**areas)
     if friction is not None:
         from .follower_friction import apply
         state, dt, trial = friction

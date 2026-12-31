@@ -104,7 +104,12 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, duration, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
          friction_tables=None, load_changes=None, supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
-         _sweep=None, _cuts=None, _windows=None, front=False, front_levels=None, front_seed=None, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
+         _sweep=None, _cuts=None, _windows=None, front=False, slip_sides=None, front_levels=None, front_seed=None, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
+    if slip_sides is not None and (
+            type(slip_sides) is not int or slip_sides<4 or slip_sides%2
+            or split is not True or not front or friction_tables is not None
+            or any("area_fraction" in pair for pair in pairs)):
+        raise ValueError("slip_sides requires even integer >=4, split, front and constant single-lane friction")
     if type(front) is not bool:
         raise ValueError("front must be boolean")
     if front_levels is not None:
@@ -355,7 +360,7 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                     surface["material"] = tracked[name]
             trial = {}
             contact, _ = follower_contact._step(surfaces, search, {}, friction=(state,dt,trial),
-                                                split=split,opening_areas=opening_areas,conducting=conducting,
+                                                split=split,slip_sides=slip_sides,opening_areas=opening_areas,conducting=conducting,
                                                 projection=(_windows[elapsed],previous_position[ids])
                                                 if _windows is not None else None)
             power = sum(s["power"] for s in surfaces.values())
