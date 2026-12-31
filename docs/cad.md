@@ -95,3 +95,39 @@ displacement adds to original CAD vertices, preserving the chord offset.
 门槛收至 1 µm 仅四个顶点通过。形心还检查法向，任一缺失不交付
 显示与光学对象。按形心计面积不能证明连续覆盖。位移只加在原始
 CAD 顶点上一次，保留弦差。
+
+## Pulse and export pairing / 脉冲与导出配对
+
+After reviewing the two exports together, record their binding once.
+Keep it in the JSON job across reruns. A changed STEP byte, observation
+content or instance now requires review. This records a human assertion
+of shared origin and cannot establish it from geometry alone. Unbound
+jobs retain the original geometric checks.
+
+人工复核两次导出后将绑定存入 JSON 任务，后续沿用。若 STEP 字节、
+观测内容或实例变化须重新复核。绑定记录来源声明，无法自行证明同源。
+未绑定任务仍执行几何检查。
+
+~~~python
+job = json.loads(Path("docs/sleeve.json").read_text())
+job["binding"] = cad.bind("sleeve.step", packet, instance=None)
+job["transient"] = dict(times_s=[0, .5, 1], initial_K=300, capacity_J_m3K=2.4e6,
+                        power_scale={"seat": [1, 0]}, snapshot_indices=[0, 2])
+cycle = cad.solve("sleeve.step", **job)
+hot = cad.return_face(cycle, "seat", packet, index=1, **selection,
+                      tolerance_m=.00025, max_angle_deg=15)
+print(hot["time_s"], cycle["result"]["intervals"])
+~~~
+
+Use positive volumetric heat capacity, initial kelvin uniform or per
+node and one power factor per interval for each modulated group.
+All times receive quasistatic mechanical solves by default. With a
+snapshot list, index selects the saved row in that order (1 s above).
+Temperatures remain available at all times. No structural inertia.
+The synthetic insulated cylinder in tests/test_cad.py checks 1 J
+stored against the volume and capacity, then zero net heating.
+
+体积热容取正值，初温统一或逐点设置，各调制组按区间给功率倍率。
+默认每个时刻求准静态结构响应，指定快照后按保存顺序从零编号，
+例中第 1 号是 1 秒。温度仍保存全部时刻。不含结构惯性。合成绝热
+圆柱校验体积热容对应的 1 J 储热和后续零净加热。
