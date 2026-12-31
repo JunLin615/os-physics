@@ -4572,3 +4572,34 @@ error. The coherent receiver proxy is excluded.
 最大变化及温差。原例三级热迭代均停止，末两级截断 17.73 与
 46.01 nW，位置变化 1.18027 µm 超过 10 nm，联合判据未通过。
 第三级用完 5000 次查询。需独立加密查询预算和遮挡边界。
+
+### Tilted relay power and row restarts / 倾斜光面功率与分块续算
+
+~~~sh
+python benchmarks/thermal_relay.py | jq '.normal_flux=true | .sheets[1].grid.frame.u=[0.96,0,0.28]' > tilted.json
+jq '.tile_rows=1|.tile_budget=5' tilted.json > tiles.json
+python -m os_physics.thermal_relay tiles.json > partial.json
+python -m os_physics.thermal_relay tilted.json --resume partial.json > full.json
+~~~
+
+Set normal_flux to sum coherent E and H before evaluating the incident
+Poynting vector on each side. Back illumination uses the negative chart
+normal. Local negative incident flux is unsupported by this scalar heating
+law. The splitter applies the same amplitudes to E and direction-adjusted
+vacuum impedance times H. Their component residuals share tolerance_V_m.
+Outgoing powers are local estimates. Each gap reconstructs H from the
+outgoing E boundary. This approximation omits interface angle dependence,
+standing-wave absorption and changes of registration with rigid motion.
+
+Set both tile options to limit new receiver blocks per invocation. A
+partial_sweep response contains a checkpoint and completed history only.
+Resume with either budget changed or both removed. Blocks use the OS
+Photonics aperture_path._path window interface (tested at 35d72d1).
+A restart replays thermal solves within the unfinished sweep. Full arrays
+and history still occupy memory. Old jobs default to transverse power.
+
+双向回热可按各片坐标系法向计算平均能流。源先相干叠加，前后侧
+分别算功率再相加，背侧法向取反。倾斜算例两片吸收 3.717563 和
+0.339512 mW。局部入射功率为负时停止，不裁零。出射功率基于薄片
+近似，未包含角度相关膜系与驻波吸收。配准仍为指定值。按目标行分块，
+首轮中断续算与整算输出逐字节一致，仍需保留全场和历史。仅合成复算。

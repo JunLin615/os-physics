@@ -37,6 +37,15 @@ class Relay(unittest.TestCase):
                            thermal_mapping_error_W=0,unreturned_W=0))
         with patch.object(relay.pupil_train,"_screen",flat):
             result = relay.solve(**data)
+            normal = relay.solve(**data,normal_flux=True)
+            tiled = relay.solve(**data,normal_flux=True,tile_rows=1,tile_budget=1)
+            self.assertTrue(tiled["partial_sweep"])
+            for _ in range(60):
+                tiled = relay.solve(**data,normal_flux=True,tile_rows=1,tile_budget=3,
+                    checkpoint=json.loads(json.dumps(tiled["checkpoint"])))
+                if tiled["converged"]:
+                    break
+            self.assertEqual(tiled,normal)
             first = relay.solve(**dict(data,iterations=2))
             state = json.loads(json.dumps(first["checkpoint"]))
             self.assertEqual(relay.solve(**data,checkpoint=state),result)
@@ -47,3 +56,12 @@ class Relay(unittest.TestCase):
         for name in ("ex","ey"):
             np.testing.assert_allclose(result["sheets"][-1]["forward"][name],
                 other["transmitted"]["plane"][name],atol=1e-13)
+
+    def test_oblique_te_tm(self):
+        # Unit E, cos(theta)=0.6. Direction-normalized impedance times H.
+        grid = dict(dx_nm=400,dy_nm=300)
+        waves = np.array([[0,1,-.6,0],[.6,0,0,1]],complex)
+        np.testing.assert_allclose(relay._watts(waves,grid),.6*1.2e-13/(2*376.730313))
+        plus,minus = relay._scatter(waves,1j*waves,.1,.25,np.ones(2),np.ones(2))
+        np.testing.assert_allclose(relay._watts(plus,grid)+relay._watts(minus,grid),
+                                   1.8*relay._watts(waves,grid))
