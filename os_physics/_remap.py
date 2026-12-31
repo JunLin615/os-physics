@@ -155,7 +155,7 @@ def transfer(cases, meshes, mode, result, solve_fields, tolerance):
                 bearings[body].append((face, cap/2))
     values = thermal["initial_K"]
     source = None
-    if mode == "continue":
+    if mode in ("continue", "transport"):
         if old["pairs"] != new["pairs"]:
             raise ValueError("retain ordered pair laws for contact continuation")
         source = import_contact.solve(**old)
@@ -169,6 +169,9 @@ def transfer(cases, meshes, mode, result, solve_fields, tolerance):
                                     patch_index=data["patch_index"], normal=data["normal"],
                                     anchor_m=last["anchor_m"],
                                     cumulative_J=[p["cumulative_slip_work_J"] for p in last["resultants"]])
+        if mode == "transport":
+            new["contact_state"].update(weight_m2=data["weight_m2"], pressure_Pa=last["pressure_Pa"],
+                                        shear_Pa=last["shear_Pa"])
         for state in last.get("tie_cores", []):
             new["ties"][state["tie"]]["core_initial_K"] = state["core_K"]
         result["previous_end_s"] = last["time_s"]
@@ -183,7 +186,7 @@ def transfer(cases, meshes, mode, result, solve_fields, tolerance):
                                                rebuilt=import_contact.solve(**new)))
 
 
-def restore(state, frame, positions, index, normals):
+def restore(state, frame, positions, index, normals, area):
     from scipy.spatial import cKDTree
     points = np.asarray(state["sample_m"], float)
     labels = np.asarray(state["patch_index"])
@@ -196,6 +199,10 @@ def restore(state, frame, positions, index, normals):
             or not np.isfinite([points, anchors, directions]).all()
             or not np.isfinite(work).all() or min(work) < 0):
         raise ValueError("check contact sample frame, arrays and accumulated work")
+    if "weight_m2" in state:
+        mapped, report = _transport(state, labels, points, anchors, directions,
+                                    positions, index, normals, area)
+        return mapped, work.copy(), report
     distance = np.empty(len(index))
     selected = np.empty(len(index), int)
     for i in range(len(work)):
@@ -206,3 +213,53 @@ def restore(state, frame, positions, index, normals):
     if not np.allclose(normals, directions[selected], atol=1e-9, rtol=0):
         raise ValueError("contact normal changed on remesh")
     return anchors[selected], work.copy(), dict(distance_m=distance.tolist(), source=selected.tolist())
+
+
+def _transport(state, labels, points, anchors, directions, positions, index, normals, area):
+    """Spend each source quadrature area once. Keep planar pair resultants."""
+    weights = np.asarray(state["weight_m2"], float)
+    pressure = np.asarray(state["pressure_Pa"], float)
+    shear = np.asarray(state["shear_Pa"], float)
+    if (weights.shape != labels.shape or pressure.shape != labels.shape
+            or shear.shape != points.shape or not np.isfinite(shear).all()
+            or not np.isfinite([pressure, weights]).all() or min(weights) <= 0 or min(pressure) < 0):
+        raise ValueError("need positive source area and finite contact tractions")
+    fields = np.column_stack((anchors, pressure, shear))
+    mapped = np.zeros((len(area), fields.shape[1]))
+    pairs = []
+    for i in range(index.max()+1):
+        old = np.flatnonzero(labels == i)
+        new = np.flatnonzero(index == i)
+        normal = normals[new[0]]
+        if not np.allclose(np.vstack((directions[old], normals[new])), normal, atol=1e-10, rtol=0):
+            raise ValueError("traction transport requires parallel normals within each pair")
+        source = weights[old]
+        target = area[new]
+        if not np.isclose(source.sum(), target.sum(), atol=0, rtol=1e-10):
+            raise ValueError("traction transport requires equal pair area")
+        remaining = source*(target.sum()/source.sum())
+        maximum = 0.
+        for j in new:
+            need = area[j]
+            distance = np.linalg.norm(points[old]-positions[j], axis=1)
+            for k in np.argsort(distance, kind="stable"):
+                if remaining[k] <= 0:
+                    continue
+                take = min(remaining[k], need)
+                mapped[j] += take*fields[old[k]]
+                maximum = max(maximum, distance[k])
+                remaining[k] -= take
+                need -= take
+                if need <= 0:
+                    break
+            if need > 1e-9*area[j]:
+                raise ValueError("unfilled contact quadrature area")
+            mapped[j] /= area[j]-need
+        before = source[:, None]*(pressure[old, None]*directions[old]+shear[old])
+        after = target[:, None]*(mapped[new, 3:4]*normals[new]+mapped[new, 4:])
+        pairs.append(dict(max_distance_m=float(maximum), before_N=before.sum(axis=0).tolist(),
+                          after_N=after.sum(axis=0).tolist(),
+                          before_Nm=np.cross(points[old], before).sum(axis=0).tolist(),
+                          after_Nm=np.cross(positions[new], after).sum(axis=0).tolist()))
+    return mapped[:, :3], dict(pairs=pairs, pressure_Pa=mapped[:, 3].tolist(),
+                              shear_Pa=mapped[:, 4:].tolist(), anchor_m=mapped[:, :3].tolist())
