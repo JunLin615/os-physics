@@ -880,3 +880,22 @@ drift_floor_rad with the same sign, resetting on missing or small changes.
 第五轮首次确认，但热窗第二轴仍连续四次同向变化超过 1 nrad。
 这只能提示可观测累积漂移，不能证明塑性棘变或无限期收敛。
 缺测插值端点中断确认，保留模拟值与可能达标的上界。静态恢复和触发判据独立。
+
+### How much gap conduction is enough? / 间隙导热够用吗？
+
+```sh
+os-physics --run-example workflow/periodic_risk --fields steps/risk/fields/comparison/effects
+```
+
+Export the workflow to inspect three joint draws of normal clearance,
+lift on both pads throughout heating, baseline calibration and outer ray
+power. Require two matching pairs by cycle four. Raising background
+conductance from 50 to 200 W/(m² K) cuts synthetic failure probability
+from 1 to 0.2. The remaining draw loses 66 mJ against a 65 mJ limit.
+All paths still fail the separate static recovery test each cycle.
+Use posts.periodic_risk() to edit the ensemble directly.
+
+三组联合抽样同时改变双接座法向间隙、全加热段提升力、基线标定和边缘光功率。
+要求到第四轮末连续两对符合。背景热导从 50 增至 200 W/(m² K)，合成超期
+概率由 100% 降至 20%。剩下一组远面漏光 66 mJ，超过 65 mJ 限值。
+所有路径每轮仍未达到独立静态恢复目标。权重为假设，未计网格误差。

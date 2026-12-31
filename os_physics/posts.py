@@ -79,3 +79,31 @@ def periodic(**settings):
         windows_s=[[240, 300], [540, 600]], consecutive=2, limit_K=.05,
         limit_rad=1e-7, drift_floor_rad=1e-9, max_far_loss_J=.065))
     return case
+
+
+def periodic_risk():
+    """Compare two gap conductances on paired seat, load and calibration draws."""
+    def design(background):
+        job = periodic(background_W_m2K=background)
+        job["cycles"] = 4
+        return job
+
+    parameters = {f"assembly/pairs/{i}/gap_m": "m" for i in (1, 2)}
+    parameters.update({f"assembly/stages/{i}/loads/{k}/force_N/2": "N"
+                       for i in range(1, 10) for k in (0, 1)})
+    parameters.update({"detector/baseline_m": "m", "detector/spot/power_W/0": "W"})
+    draws = []
+    for p, gap, force, baseline, power in (
+            (.5, 1e-7, .5, .01, .001), (.3, 8e-8, .45, .00995, .00105),
+            (.2, 1.2e-7, .55, .01005, .0011)):
+        values = [gap]*2 + [force]*18 + [baseline, power]
+        draws.append(dict(probability=p, values=dict(zip(parameters, values, strict=True))))
+    readings = {f"periodic/deadline_{k}": "1" for k in ("failed", "unconfirmed")}
+    readings.update({"periodic/rows/3/gates/1/far/missed_J": "J",
+                     "repetition/rows/2/previous/max_delta_K": "K",
+                     "repetition/failed_fraction": "1"})
+    criteria = {path: dict(target=0, limit=0, tie=0)
+                for path in readings if path.startswith("periodic/deadline")}
+    return dict(source="Synthetic paired gap, lift, baseline and spot power on released seats.",
+                analysis="bench", model=design(50.), parameters=parameters, readings=readings,
+                samples=draws, comparison=dict(model=design(200.), criteria=criteria))
