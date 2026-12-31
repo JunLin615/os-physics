@@ -6,12 +6,15 @@ from scipy.linalg import expm
 from .stage_stack import _numbers, _spec
 
 
-def response(spec, state, size, rates, increments, describe, centres, mass, controller=None):
+def response(spec, state, size, rates, increments, describe, centres, mass, controller=None, constraints=None):
     """Central differences on the same physical RHS used by the time marcher."""
-    _spec(spec, {"drives"}, {"difference_scale","sampled_at_tick"}, "perturbation")
+    _spec(spec, set(), {"drives","difference_scale","sampled_at_tick","poles"}, "perturbation")
     scale = float(_numbers(spec.get("difference_scale",1.), (), "difference_scale"))
-    if scale <= 0 or not isinstance(spec["drives"], list) or not spec["drives"]:
-        raise ValueError("give positive difference_scale and nonempty perturbation drives")
+    drives = spec.get("drives",[])
+    if scale <= 0 or not isinstance(drives, list) or not (drives or spec.get("poles")):
+        raise ValueError("give positive difference_scale and perturbation drives or poles")
+    if type(spec.get("poles",False)) is not bool:
+        raise ValueError("poles requires a boolean")
     baseline = rates(state)
     width = len(state)
     matrix = np.zeros((width,width))
@@ -39,9 +42,30 @@ def response(spec, state, size, rates, increments, describe, centres, mass, cont
         ratio = np.abs((a-baseline)+(b-baseline))/(change+64*np.spacing(np.maximum(1.,abs(baseline))))
         mismatch[i] = np.max(ratio[increments>0])
     results = []
-    for drive in spec["drives"]:
-        _spec(drive, set(), {"frequency_Hz","times_s","load_N_Nm","base_m_s2",
+    for drive in drives:
+        _spec(drive, set(), {"frequency_Hz","times_s","phase_s","initial","load_N_Nm","base_m_s2",
                              "angular_rad_s2","pivot_m","stage_W"}, "perturbation drive")
+        initial = np.zeros(width)
+        if "initial" in drive:
+            if "times_s" not in drive:
+                raise ValueError("initial perturbation needs times_s")
+            _spec(drive["initial"],set(),{"pose_m_rad","velocity_m_rad_s"},"initial perturbation")
+            for j, key in enumerate(("pose_m_rad","velocity_m_rad_s")):
+                if key in drive["initial"]:
+                    vector = _numbers(drive["initial"][key],(size//6,6),key).ravel()
+                    if constraints is not None and np.any(abs(constraints @ vector) >
+                                                         1e-12*(abs(constraints) @ abs(vector))):
+                        raise ValueError("initial perturbation violates a sticking constraint")
+                    initial[j*size:(j+1)*size] = vector
+        phases = []
+        if "phase_s" in drive:
+            if np.ndim(drive["phase_s"]) != 1:
+                raise ValueError("give one phase_s vector")
+            if controller is None or "frequency_Hz" not in drive:
+                raise ValueError("phase_s needs clocked harmonic response")
+            phases = _numbers(drive["phase_s"],(len(drive["phase_s"]),),"phase_s")
+            if not len(phases) or np.any(np.diff(phases)<=0) or min(phases)<0 or max(phases)>=period:
+                raise ValueError("phase_s must increase within one clock period")
         forces = _numbers(drive.get("load_N_Nm",np.zeros((size//6,6))),
                           (size//6,6),"load_N_Nm").ravel()
         base = _numbers(drive.get("base_m_s2",[0.]*3),(3,),"base_m_s2")
@@ -72,7 +96,15 @@ def response(spec, state, size, rates, increments, describe, centres, mass, cont
                     phasor = np.linalg.solve(operator,input_rate)
                     acceleration = support-omega**2*phasor[:size]
                 else:
-                    phasor, rate, held = loop.harmonic(omega)
+                    (phasor, rate, held), samples = loop.harmonic(omega,phases)
+                    if len(phases):
+                        item["within_tick"] = []
+                        for tau, (value, derivative, request) in zip(phases,samples):
+                            accel = support*np.exp(1j*omega*tau)+derivative[size:2*size]
+                            item["within_tick"].append(dict(
+                                phase_s=float(tau),real=describe(value.real,accel.real),
+                                imag=describe(value.imag,accel.imag),
+                                held_real_N=request.real.tolist(),held_imag_N=request.imag.tolist()))
                     acceleration = support+rate[size:2*size]
                     item.update(held_real_N=held.real.tolist(),held_imag_N=held.imag.tolist())
             except np.linalg.LinAlgError as error:
@@ -80,6 +112,8 @@ def response(spec, state, size, rates, increments, describe, centres, mass, cont
             item.update(frequency_Hz=f,real=describe(phasor.real,acceleration.real),
                         imag=describe(phasor.imag,acceleration.imag))
         if "times_s" in drive:
+            if np.ndim(drive["times_s"]) != 1:
+                raise ValueError("give one times_s vector")
             times = _numbers(drive["times_s"],(len(drive["times_s"]),),"times_s")
             if not len(times) or min(times)<0 or np.any(np.diff(times)<=0):
                 raise ValueError("give increasing nonnegative perturbation times_s")
@@ -90,10 +124,10 @@ def response(spec, state, size, rates, increments, describe, centres, mass, cont
             for time in times:
                 extra = {}
                 if controller is None:
-                    delta = expm(time*augmented)[:width,-1]
+                    delta = expm(time*augmented)[:width] @ np.r_[initial,1.]
                     rate = matrix @ delta+input_rate
                 else:
-                    delta, rate, held = loop.step(time)
+                    delta, rate, held = loop.step(time,initial)
                     extra["held_N"] = held.tolist()
                 acceleration = support+rate[size:2*size]
                 item["step"].append(dict(time_s=float(time), **extra, **describe(delta,acceleration)))
@@ -102,6 +136,20 @@ def response(spec, state, size, rates, increments, describe, centres, mass, cont
         results.append(item)
     clock = {} if controller is None else dict(period_s=period,delay_steps=delay,
                                                 extra_delay_s=lag,servo_order=labels)
+    if spec.get("poles"):
+        # Exclude passive ledgers and the imposed phase oscillator. Retain
+        # neutral coordinates (including locked directions) without filtering.
+        active = np.flatnonzero(increments)
+        if controller is None:
+            values = np.linalg.eigvals(matrix[np.ix_(active,active)])
+            clock["poles"] = dict(real_per_s=values.real.tolist(),imag_per_s=values.imag.tolist(),
+                                  max_real_per_s=float(values.real.max()))
+        else:
+            free_loop = _Clock(matrix,actuator,feedback,np.zeros(width),period,delay,lag,labels)
+            active = np.r_[active,np.arange(width,free_loop.width-1)]
+            values = np.linalg.eigvals(free_loop.cycle[np.ix_(active,active)])
+            clock["poles"] = dict(real=values.real.tolist(),imag=values.imag.tolist(),
+                                  spectral_radius=float(np.max(abs(values))))
     return dict(drives=results, difference_scale=scale, **clock,
                 slope_mismatch=mismatch.tolist(), state_size=width)
 
@@ -142,7 +190,7 @@ class _Clock:
     def read(self, vector):
         return vector[:self.n], (self.flow @ vector)[:self.n], vector[self.held]
 
-    def harmonic(self, omega):
+    def harmonic(self, omega, phases):
         phase = np.exp(1j*omega*self.period)
         if abs(phase-1) < 1e-12:
             raise ValueError("drive aliases to DC at controller samples")
@@ -151,11 +199,13 @@ class _Clock:
         cycle = self.transition(self.period)
         operator = phase*np.eye(self.width-1)-cycle[:-1,:-1]
         state = np.linalg.solve(operator,cycle[:-1,-1])
-        record = self.read(self.transition(0.) @ np.r_[state,1.])
+        origin = np.r_[state,1.]
+        record = self.read(self.transition(0.) @ origin)
+        samples = [self.read(self.transition(tau) @ origin) for tau in phases]
         self.flow = self.flow.real.copy()
-        return record
+        return record, samples
 
-    def step(self, elapsed):
+    def step(self, elapsed, state):
         count = int(np.floor(elapsed/self.period))
         offset = elapsed-count*self.period
         tolerance = 4*np.spacing(elapsed)
@@ -165,5 +215,8 @@ class _Clock:
             count, offset = count+1, 0.
         if abs(offset-self.lag) <= tolerance:
             offset = self.lag
-        initial = np.linalg.matrix_power(self.cycle,count)[:,-1]
-        return self.read(self.transition(offset) @ initial)
+        initial = np.zeros(self.width)
+        initial[:self.n] = state
+        initial[-1] = 1.
+        tick = np.linalg.matrix_power(self.cycle,count) @ initial
+        return self.read(self.transition(offset) @ tick)

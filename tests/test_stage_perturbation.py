@@ -145,3 +145,124 @@ class SampledDisturbance(unittest.TestCase):
         job["motion"]["perturbation"]["sampled_at_tick"] = True
         with self.assertRaisesRegex(ValueError,"aliases"):
             solve(job)
+
+
+class ClockPoles(unittest.TestCase):
+    def test_growing_pair_and_delivery(self):
+        job = carriage()
+        m = job["motion"]
+        m["servos"]["x"]["trim_m"] = 0.
+        period, lag = .0004, .00015
+        m["controller"] = dict(period_s=period,delay_steps=0,extra_delay_s=lag)
+        drive = dict(frequency_Hz=100.,phase_s=[0.,lag/2,lag],base_m_s2=[1.,0.,0.])
+        m["perturbation"] = dict(drives=[drive],poles=True,sampled_at_tick=True)
+        report = solve(job)["motion"]["samples"][0]["perturbation"]
+        item = report["drives"][0]
+        first, mid, arrival = item["within_tick"]
+        self.assertEqual(first["real"],item["real"])
+        self.assertEqual(first["held_real_N"],mid["held_real_N"])
+        w = 2*np.pi*100.
+        old = first["held_real_N"][0]+1j*first["held_imag_N"][0]
+        new = arrival["held_real_N"][0]+1j*arrival["held_imag_N"][0]
+        self.assertAlmostEqual(new,old*np.exp(1j*w*period))
+        # Free continuous motion until delivery, force = old - exp(i w t).
+        w0 = np.sqrt(1e7)
+        x = amplitude(item)
+        v = amplitude(item,lambda r:r["velocity_m_rad_s"][0][0])
+        part = -1/(1e7-w*w)
+        for point in [mid,arrival]:
+            t = point["phase_s"]
+            c, s = np.cos(w0*t),np.sin(w0*t)
+            expected = c*(x-part)+(v-1j*w*part)*s/w0+(1-c)*old/1e7+part*np.exp(1j*w*t)
+            self.assertAlmostEqual(amplitude(point),expected,places=15)
+        # Exact [x,v,old] period map for a unit mass with delayed PD.
+        def free(t):
+            c, s = np.cos(w0*t),np.sin(w0*t)
+            return np.array([[c,s/w0],[-w0*s,c]])
+        def load(t):
+            return (np.eye(2)-free(t))[:,0]/1e7
+        feedback = np.array([-6e6,-8000.])
+        block = free(period)+np.outer(load(period-lag),feedback)
+        matrix = np.vstack((np.column_stack((block,free(period-lag) @ load(lag))),
+                            np.r_[feedback,0.]))
+        radius = max(abs(np.linalg.eigvals(matrix)))
+        self.assertGreater(radius,1.)
+        self.assertAlmostEqual(report["poles"]["spectral_radius"],radius,places=8)
+
+    def test_continuous(self):
+        job = fixture()
+        job["motion"]["perturbation"] = dict(poles=True)
+        poles = solve(job)["motion"]["samples"][0]["perturbation"]["poles"]
+        self.assertEqual(len(poles["real_per_s"]),12)
+        self.assertAlmostEqual(poles["max_real_per_s"],-1.)
+
+
+def release(period=.0004, lag=.00015):
+    job = carriage()
+    m = job["motion"]
+    m["servos"]["x"]["trim_m"] = 0.
+    m["controller"] = dict(period_s=period,delay_steps=0,extra_delay_s=lag)
+    m["initial"] = dict(pose_m_rad=[[1e-9,0.,0.,0.,0.,0.]],velocity_m_rad_s=[[0.]*6])
+    m["times_s"] = (np.arange(13)*period).tolist()
+    m["velocity_m_s"] = job["travel_m"] = [[0.]]*13
+    m["perturbation"] = dict(drives=[dict(times_s=m["times_s"],initial=m["initial"])],
+                             sampled_at_tick=True,poles=True)
+    return job
+
+
+class ClockTrajectory(unittest.TestCase):
+    def test_release(self):
+        for period, lag in [(4e-4,1.5e-4),(5e-5,1.5e-5)]:
+            job = release(period,lag)
+            rows = solve(job)["motion"]["samples"]
+            pert = rows[0]["perturbation"]
+            if period > 1e-4:
+                self.assertGreater(pert["poles"]["spectral_radius"],1.4)
+                self.assertGreater(abs(rows[-1]["pose_m_rad"][0][0]),1e-8)
+            else:
+                # Other axes have undamped neutral modes.
+                self.assertAlmostEqual(pert["poles"]["spectral_radius"],1.)
+                self.assertLess(abs(rows[-1]["pose_m_rad"][0][0]),3e-10)
+            for sample, estimate in zip(rows,pert["drives"][0]["step"]):
+                self.assertFalse(sample["servos"]["x"]["saturated"])
+                self.assertAlmostEqual(sample["pose_m_rad"][0][0],
+                                       estimate["pose_m_rad"][0][0],places=15)
+                self.assertAlmostEqual(sample["velocity_m_rad_s"][0][0],
+                                       estimate["velocity_m_rad_s"][0][0],places=11)
+                self.assertAlmostEqual(sample["servos"]["x"]["held_request_N"],
+                                       estimate["held_N"][0],places=8)
+
+    def test_locked(self):
+        job = heated()
+        job["motion"]["brake"] = dict(stage="X",point_m=[0.,0.,.015],static_N=3.,kinetic_N=1.)
+        job["motion"]["perturbation"]["drives"][0]["initial"] = dict(
+            velocity_m_rad_s=[[1e-5,0.,0.,0.,0.,0.]])
+        with self.assertRaisesRegex(ValueError,"sticking"):
+            solve(job)
+
+    def test_queue_poles(self):
+        job = release(.0001,.00003)
+        m = job["motion"]
+        m["controller"]["delay_steps"] = 2
+        m["perturbation"] = dict(sampled_at_tick=True,poles=True)
+        period, lag = .0001, .00003
+        w = np.sqrt(1e7)
+        def free(t):
+            c,s = np.cos(w*t), np.sin(w*t)
+            return np.array([[c,s/w],[-w*s,c]])
+        def load(t):
+            return (np.eye(2)-free(t))[:,0]/1e7
+        # [x,v,old,command(t-2T),command(t-T)].
+        block = np.zeros((5,5))
+        block[:2,:2] = free(period)
+        block[:2,2] = free(period-lag) @ load(lag)
+        block[:2,3] = load(period-lag)
+        block[2,3] = block[3,4] = 1.
+        block[4,:2] = [-6e6,-8000.]
+        expected = np.linalg.eigvals(block)
+        for scale in [1.,.5]:
+            m["perturbation"]["difference_scale"] = scale
+            poles = solve(job)["motion"]["samples"][0]["perturbation"]["poles"]
+            values = np.array(poles["real"])+1j*np.array(poles["imag"])
+            for pole in expected:
+                self.assertLess(min(abs(values-pole)),1e-8)

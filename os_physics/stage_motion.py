@@ -1135,8 +1135,11 @@ def advance(frame, stages, gravity, probes, sight, reference, travel, motion):
             def requests(y):
                 return np.array([request_force(spec,y)[0] for spec in servos.values()])
             controller = period, delay, lag, requests, list(servos)
+        held_rows = None
+        if (mode == 0).any():
+            held_rows = constraints(travel[j],speed[j],y=state)[0][mode == 0]
         result = response(motion["perturbation"],state,size,rates,increments,describe,
-                          centres+offsets[1:],M,controller)
+                          centres+offsets[1:],M,controller,held_rows)
         result["held"] = [key for key in labels if info[key]["sticking"]]
         # Track contact caches belong to the accepted trajectory.
         evaluate(t[j], travel[j], speed[j], state, report=True)
