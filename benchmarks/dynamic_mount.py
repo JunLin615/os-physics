@@ -1,11 +1,11 @@
 """Synthetic base acceleration applied to two independently seated mounts."""
+import argparse
 import json
 from pathlib import Path
-import sys
-from os_physics import bench, examples, project, segment_store
+from os_physics import bench, examples, project, segment_store, gmsh
 
 
-def build(root, subdivisions=1):
+def build(root, subdivisions=1, refinements=0):
     root = Path(root)
     root.mkdir()
     designs = {}
@@ -14,6 +14,10 @@ def build(root, subdivisions=1):
                           for s in export["segments"] for _ in range(subdivisions)]
     for name in ("post","direct"):
         job = bench.example(name=="post")
+        for body in job["assembly"]["bodies"].values():
+            for _ in range(refinements):
+                mesh = body["mesh"]
+                mesh["text"] = gmsh.refine(frame=job["assembly"]["frame"],**mesh)["text"]
         pulse = project.run(dict(job["assembly"],pulse_export=export),"import_contact")["pulse"]
         path = root/name
         segment_store.create(path,pulse,source="synthetic",revision="demo",analysis="solid_pulse")
@@ -25,5 +29,20 @@ def build(root, subdivisions=1):
     return spec
 
 
+def study(root):
+    root = Path(root)
+    root.mkdir()
+    spec = build(root/"coarse")
+    spec["levels"] = dict(coarse=spec.pop("draws"),
+                          mesh=build(root/"mesh",refinements=1)["draws"],
+                          time=build(root/"time",subdivisions=2,refinements=1)["draws"])
+    (root/"study.json").write_text(json.dumps(spec))
+    return spec
+
+
 if __name__=="__main__":
-    build(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root")
+    parser.add_argument("--levels",action="store_true")
+    args = parser.parse_args()
+    (study if args.levels else build)(args.root)
