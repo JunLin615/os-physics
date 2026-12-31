@@ -95,6 +95,11 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
         cov = (delta.T*weights) @ delta
         posterior.update(mean=(reference+shift).tolist(), std=np.sqrt(cov.diagonal()).tolist(),
                          covariance=cov.tolist())
+    detect = selection is not None and "detection" in selection
+    if detect:
+        from ._sensor_selection import detection
+        output["selection"]["detection"] = detection(
+            selection, readings, values[:, len(parameters):], probabilities, posterior)
     if comparison is not None:
         other = solve(source=source, model=comparison["model"], parameters=parameters,
                       readings=readings, samples=samples, analysis=analysis)
@@ -102,6 +107,10 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
             raise ValueError("provide comparison model and nonempty criteria")
         effects = []
         other_values = np.asarray(other["samples"])
+        paired = dict(samples=other["samples"], effects=effects)
+        if detect:
+            paired["detection"] = detection(
+                selection, readings, other_values[:, len(parameters):], probabilities, posterior)
         for path, criterion in comparison["criteria"].items():
             if path not in readings or set(criterion) != {"target", "limit", "tie"}:
                 raise ValueError("select a reading and specify target, limit and tie")
@@ -114,8 +123,16 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None, 
             if posterior is not None:
                 metrics["conditional"] = _paired(values[:,j], other_values[:,j], weights,
                                                  target, limit, tie, readings[path])
+            if detect:
+                for label, study, data in (("a", output["selection"], values), ("b", paired, other_values)):
+                    probability = np.exp(study["detection"]["log_probability"])
+                    passed = probability * (np.abs(data[:, j]-target) <= limit)
+                    key = "detected_within_"+label
+                    metrics[key] = float(probabilities @ passed)
+                    if posterior is not None:
+                        metrics["conditional"][key] = float(weights @ passed)
             effects.append(dict(path=path, **metrics))
-        output["comparison"] = dict(samples=other["samples"], effects=effects)
+        output["comparison"] = paired
     if events:
         output["contact_events"] = _event_stats.summarize(contact_events, events, probabilities)
     if motion:

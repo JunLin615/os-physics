@@ -8,7 +8,7 @@ from .ensemble import _number
 
 
 def select(spec, readings, draws, probabilities):
-    if not isinstance(spec, dict) or set(spec)-{"observed"} != {"target", "channels", "count"}:
+    if not isinstance(spec, dict) or set(spec)-{"observed", "detection"} != {"target", "channels", "count"}:
         raise ValueError("selection needs target, channels and count")
     target, channels, count = spec["target"], spec["channels"], spec["count"]
     if not isinstance(target, str) or target not in readings:
@@ -18,30 +18,7 @@ def select(spec, readings, draws, probabilities):
     if not all(isinstance(k, str) and k.strip() for k in channels):
         raise ValueError("use named channels")
 
-    names = sorted(channels)
-    indices, sigma, shared, units = [], [], {}, {}
-    for i, name in enumerate(names):
-        row = channels[name]
-        if not isinstance(row, dict) or set(row)-{"calibration"} != {"path", "sigma"}:
-            raise ValueError(f"{name} needs path and sigma")
-        path = row["path"]
-        if not isinstance(path, str) or path not in readings or _number(row["sigma"]) <= 0:
-            raise ValueError(f"{name} needs a reading path and positive sigma")
-        j = list(readings).index(path)
-        indices.append(j)
-        units[name] = readings[path]
-        sigma.append(row["sigma"])
-        calibration = row.get("calibration", {})
-        if not isinstance(calibration, dict):
-            raise ValueError(f"{name} needs named calibration sources")
-        for key, effect in calibration.items():
-            if (not isinstance(key, str) or not key.strip() or not isinstance(effect, dict)
-                    or set(effect) != {"gain", "offset", "pivot"}):
-                raise ValueError("each named calibration source needs gain, offset and pivot")
-            gain, offset, pivot = (_number(effect[k]) for k in ("gain", "offset", "pivot"))
-            if key not in shared:
-                shared[key] = np.zeros((len(draws), len(names)))
-            shared[key][:, i] = offset + gain*(draws[:, j]-pivot)
+    names, indices, sigma, shared, units = _channels(channels, readings, draws)
 
     # For each calibration source, average conditional outer products over
     # physical draws. A gain can matter even when the signal mean is zero.
@@ -77,6 +54,49 @@ def select(spec, readings, draws, probabilities):
         result["conditioning"] = _condition(spec["observed"], names, draws[:, indices],
                                              sigma, shared, probabilities)
     return result
+
+
+def _channels(channels, readings, draws):
+    names = sorted(channels)
+    indices, sigma, shared, units = [], [], {}, {}
+    for i, name in enumerate(names):
+        row = channels[name]
+        if not isinstance(row, dict) or set(row)-{"calibration"} != {"path", "sigma"}:
+            raise ValueError(f"{name} needs path and sigma")
+        path = row["path"]
+        if not isinstance(path, str) or path not in readings or _number(row["sigma"]) <= 0:
+            raise ValueError(f"{name} needs a reading path and positive sigma")
+        j = list(readings).index(path)
+        indices.append(j)
+        units[name] = readings[path]
+        sigma.append(row["sigma"])
+        calibration = row.get("calibration", {})
+        if not isinstance(calibration, dict):
+            raise ValueError(f"{name} needs named calibration sources")
+        for key, effect in calibration.items():
+            if (not isinstance(key, str) or not key.strip() or not isinstance(effect, dict)
+                    or set(effect) != {"gain", "offset", "pivot"}):
+                raise ValueError("each named calibration source needs gain, offset and pivot")
+            gain, offset, pivot = (_number(effect[k]) for k in ("gain", "offset", "pivot"))
+            if key not in shared:
+                shared[key] = np.zeros((len(draws), len(names)))
+            shared[key][:, i] = offset + gain*(draws[:, j]-pivot)
+
+    return names, indices, sigma, shared, units
+
+
+def detection(spec, readings, draws, prior, posterior):
+    """Probability of all gates passing on a separately calibrated exposure."""
+    gates = spec["detection"]
+    if not isinstance(gates, dict) or not gates or not all(isinstance(x, dict) for x in gates.values()):
+        raise ValueError("provide detection thresholds by channel")
+    names, indices, sigma, shared, _ = _channels(spec["channels"], readings, draws)
+    report = _condition(gates, names, draws[:, indices], sigma, shared, prior)["censored"]
+    success = np.exp(report["log_probability"])
+    report["success"] = float(prior @ success)
+    if posterior is not None:
+        report["conditional_success"] = float(np.asarray(posterior["probabilities"]) @ success)
+    return report
 
 
 def _quadrature(count):
@@ -191,4 +211,19 @@ def exposure_example(job):
     case["selection"]["channels"]["leak"] = dict(path=lost, sigma=2e-9)
     case["selection"].update(target=angle, observed=dict(leak=dict(above=15e-9), cold=None))
     case["comparison"] = dict(model=alternate, criteria={angle: dict(target=0, limit=4e-6, tie=0)})
+    return job
+
+
+def detection_example(job):
+    """A shared electrometer zero affects both plane comparators."""
+    case = job["steps"][0]["case"]
+    spec = case["selection"]
+    threshold = .002000005
+    for plane in ("near", "far"):
+        path = f"steps/detector/fields/exposures/0/{plane}/charge_C"
+        case["readings"][path] = "C"
+        spec["channels"][plane] = dict(
+            path=path, sigma=3e-9, calibration=dict(zero=dict(offset=2e-9, gain=0., pivot=0.)))
+    spec.update(observed=dict(near=dict(above=threshold), far=dict(below=threshold)),
+                detection=dict(near=dict(above=threshold), far=dict(above=threshold)))
     return job

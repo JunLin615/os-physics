@@ -126,3 +126,38 @@ class Selection(unittest.TestCase):
         p = .125+3*math.asin(.8)/(4*math.pi)
         self.assertAlmostEqual(math.exp(result["log_probability"][1]), p, delta=3e-5)
         self.assertEqual(result["log_change"][0], 0.)
+
+    def test_detection_replicate(self):
+        import math
+        self.case["selection"].update(observed={"a": dict(below=304)},
+                                      detection={"a": dict(above=304)})
+        self.case["comparison"] = dict(model=self.case["model"], criteria={
+            "temperature_K/0": dict(target=304, limit=0, tie=0)})
+        fields = run(self.case, "ensemble")
+        # Independent new calibration. The second state has variance 5.
+        miss = .5*math.erfc(4/math.sqrt(10))
+        detection = fields["selection"]["detection"]
+        self.assertAlmostEqual(detection["success"], (.5+1-miss)/2)
+        self.assertAlmostEqual(detection["conditional_success"], (.25+miss*(1-miss))/(.5+miss))
+        effect = fields["comparison"]["effects"][0]
+        self.assertAlmostEqual(effect["detected_within_a"], .25)
+        self.assertAlmostEqual(effect["conditional"]["detected_within_b"], .25/(.5+miss))
+        self.assertEqual(detection, fields["comparison"]["detection"])
+
+    def test_detection_only(self):
+        spec = self.case["selection"]
+        spec.update(detection={"a": dict(above=308)})
+        self.assertNotIn("conditional_success", run(self.case, "ensemble")["selection"]["detection"])
+        for gates in [{}, {"a": None}, {"a": 304}, {"z": dict(below=300)}]:
+            spec.update(detection=gates)
+            with self.assertRaises(ValueError):
+                run(self.case, "ensemble")
+
+    def test_two_plane_detection(self):
+        fields = examples.solve("workflow/sensor_detection")["steps"]["choose"]["fields"]
+        self.assertAlmostEqual(fields["selection"]["detection"]["success"], .064843, places=6)
+        self.assertAlmostEqual(fields["comparison"]["detection"]["success"], .999968, places=6)
+        effect = fields["comparison"]["effects"][0]
+        self.assertAlmostEqual(effect["detected_within_a"], .004063, places=6)
+        self.assertAlmostEqual(effect["conditional"]["detected_within_a"], .000420, places=6)
+        self.assertAlmostEqual(effect["detected_within_b"], fields["comparison"]["detection"]["success"])
