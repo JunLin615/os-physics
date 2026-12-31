@@ -3664,6 +3664,16 @@ tests/test_stage_transfer.py 的 reference。保留 #2779 离散差异。
 每个扫描段同一面多次过零或相切可漏检，须加密 scan_s。
 不从完整台体自动提取降阶矩阵。
 
+For event_pulse closure sweeps, each projected topology interval now
+uses nine interior samples to predict extrema of individual quadrature
+gaps. Every candidate is checked on freshly clipped triangles. Inspect
+partial_switches as well as switches. The predictor cannot certify
+coverage. Refine unresolved uncertain_windows and check the trial path.
+
+转面闭合扫描按投影拓扑窗逐积分点预测间隙极值，再实际裁剪核对。
+合成例 tests/test_stage_mixed.py 中 257 等距点漏掉的局部卸载发生在
+归一化时刻 0.531716 至 0.531756，合力始终存在。未决窗口仍需加密。
+
 ### Predict another specimen / 跨试件预测
 
 Run `python -m os_physics.experiment_posterior job.json` or use
