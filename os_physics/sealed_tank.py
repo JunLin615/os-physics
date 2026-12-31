@@ -285,7 +285,12 @@ def _network_window(advance, trial, power, offset, circuit, tank, previous, time
         trial = dict(trial, initial_K=heat["temperature_K"])
         if any(b.get("inertance_Pa_s2_m3") for b in circuit["branches"]):
             circuit = dict(circuit, initial_flow_m3_s=[q[0] for q in fluid["network"]["flow_m3_s"]])
-    # Keep endpoint fields and expose all local ledgers. Avoid recursive records.
+    return _combine(pieces)
+
+
+def _combine(pieces):
+    """Keep endpoint fields and expose all local ledgers without recursion."""
+    heat,fluid = pieces[-1]["thermal"],pieces[-1]["cooling"]
     return (dict(heat, intervals=[i for p in pieces for i in p["thermal"]["intervals"]],
                  times_s=[0.] + [p["end_s"]-pieces[0]["start_s"] for p in pieces],
                  history_K=[pieces[0]["thermal"]["history_K"][0]]

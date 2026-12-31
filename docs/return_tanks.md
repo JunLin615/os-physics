@@ -604,3 +604,38 @@ junction connected to a pressure boundary. Resume at command boundaries.
 气路吸气，首秒冷箱吸入 PV 约 0.590 J。等温气体由外界维温，PV 只表存量，
 未作气体功热账。阻液支路仍保留原节点热容，不解析夹气、排空前沿、
 浮力翻层或水锤。端口干湿和所属层按步首采样，须加密检查。
+
+### Switch a gas bypass to liquid / 气路转液路再恢复
+
+```python
+from os_physics import examples, lens_cooling
+job = examples.load("analysis/chamber_loop")
+s = job["cooling"]["sealed"]
+s.update(reopen_m=.0005,event_scans=2)
+s["tanks"]["warm"]["ports_m"]["air"] = .102
+s["tanks"]["cold"]["ports_m"].update(vent=.02,v2=.15)
+s["gas_links"][0]["a"] = "v2"
+for step in lens_cooling.thermal_loop(**job)["steps"]:
+    for p in step["cooling"]["valve_steps"]:
+        a = p["cooling"]["sealed"]
+        print(p["end_s"],a["changed_ports"],a["gas_transfer_PV_J"])
+```
+
+With positive reopen_m, open to liquid on rising through port height
+plus that band. Stop liquid when falling to port height. Gas links need
+both floats in the dry state, including inside the hysteresis band.
+Use event_scans (default one) probes over each remaining interval to find
+the first bracket across tanks. Refine the minimum signed margin and
+restart from each accepted event. Crossings within 1e−11 times each roof
+height at the event are grouped. Only the per-piece ledgers are additive.
+Inspect wet during each piece and open_after for the next. Restart files
+carry open_after at command boundaries. Refine scans for missed reversals
+and refine time steps separately. An invalid full trial can still require
+a shorter command. A missed tangency, two crossings between probes or
+layer changes inside a piece remain possible.
+
+合成双箱启用 0.5 mm 回差，暖箱升至 102.5 mm 时转为液路，约 0.509210 s，
+降至 102 mm 恢复干气路，约 1.057646 s。气路两端均须处于干态。
+event_scans 默认一次，每次对剩余区间扫描，跨箱取最早变号区间的最小余量根。
+各箱按自身顶高的 1e−11 归并同时事件。逐段查看切换前后状态和热账，命令边界
+可续算。双穿越、相切仍可能遗漏，段内层号保持，扫描密度与积分步长需分别检查。
