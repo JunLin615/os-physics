@@ -45,3 +45,33 @@ class Continuation(TestCase):
         sensor = ray_monitor.solve(near=faces[request["near"]], far=faces[request["far"]],
                                    **request["detector"])
         self.assertEqual(report["samples"], sensor["samples"])
+
+    def test_restart_inside_extension(self):
+        from tempfile import TemporaryDirectory
+        from os_physics.field_store import Journal
+        job = examples.load("analysis/recovery_pulse")
+        options = dict(job, source="synthetic", revision="run1")
+        append = Journal.append
+        def interrupt(log,row):
+            if log.count == 20:
+                raise RuntimeError("interrupt")
+            append(log,row)
+        with TemporaryDirectory() as root:
+            with patch.object(Journal,"append",interrupt), self.assertRaisesRegex(RuntimeError,"interrupt"):
+                bench.journal(root+"/run",**options)
+            with self.assertRaisesRegex(ValueError,"changed"):
+                bench.journal(root+"/run",resume=True,**dict(options,limit_K=.5))
+            result = bench.journal(root+"/run",resume=True,**options)
+            self.assertEqual(result, bench.solve(**job))
+            self.assertEqual(result["trigger"]["time_s"],721)
+
+    def test_periodic_resume(self):
+        from tempfile import TemporaryDirectory
+        from os_physics import posts
+        job = dict(posts.periodic(), cycles=3, max_extra_cycles=4)
+        with TemporaryDirectory() as root:
+            kw = dict(job, source="synthetic", revision="run1")
+            result = bench.journal(root+"/run",**kw)
+            self.assertEqual(result["continuation"]["completed_cycles"],5)
+            self.assertEqual(result, bench.journal(root+"/run",resume=True,**kw))
+            self.assertEqual(result, bench.solve(**job))

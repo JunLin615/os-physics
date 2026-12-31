@@ -104,12 +104,12 @@ def _cycles(samples, history, targets, width, switch, cycles,
                 failed_cycles=failed, failed_fraction=len(failed)/cycles)
 
 
-def _extend(case, result, extension_s):
+def _extend(case, result, extension_s, log=None):
     """Continue a compiled fixed-pair bench at constant last-stage loading."""
-    return _append(case, result, [extension_s])
+    return _append(case, result, [extension_s], log)
 
 
-def _append(case, result, offsets):
+def _append(case, result, offsets, log=None):
     """Repeat the last block at new absolute times from its accepted end state."""
     steps = case["steps"]
     times = case["thermal"]["times_s"]
@@ -123,7 +123,10 @@ def _append(case, result, offsets):
     base = times[-1]
     times.extend(base+dt for dt in offsets)
     args = {k: v for k, v in case.items() if k not in ("kind", "metadata")}
-    increment = surface_contact._advance(**args, start=start, restart=result["history"][-1])
+    if log is None:
+        increment = surface_contact._advance(**args, start=start, restart=result["history"][-1])
+    else:
+        increment = _record(case, log, result["history"])
     result["times_s"] = increment["times_s"]
     result["history"].extend(increment["history"])
     return increment
@@ -132,6 +135,51 @@ def _append(case, result, offsets):
 def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
           extension_s, max_extensions, missing_s=(), trigger=None, cycles=1, phase_check=None, seating_steps=1,
           max_extra_cycles=0):
+    """Hold the final stage through bounded cooling extensions. Retain accepted friction states."""
+    return _run(**locals())
+
+
+def journal(directory, *, revision, source, resume=False, **job):
+    """Persist the nominal transient and any added cycles or cooling steps."""
+    from .field_store import Journal
+
+    fields = dict(temperature=dict(path="temperature_K", unit="K", dtype="float64"),
+                  displacement=dict(path="structure/displacement_m", unit="m", dtype="float64"))
+    log = Journal(directory, fields, frame=job["assembly"]["frame"], revision=revision,
+                  source=source, case=dict(analysis="bench", job=job), resume=resume)
+    result = _run(**job, log=log)
+    if len(result["mount"]["result"]["history"]) != log.count:
+        raise ValueError("saved history extends past the current bench decision")
+    return result
+
+
+def _record(case, log, history):
+    """Recover the requested range and advance only its unfinished suffix."""
+    args = {k:v for k,v in case.items() if k not in ("kind","metadata")}
+    start = len(history)
+    stop = len(case["steps"])
+    rows = []
+    for i in range(start, min(stop, log.count)):
+        row = log.read(i)
+        if row["time_s"] != case["thermal"]["times_s"][i+1]:
+            raise ValueError("bench clock changed")
+        rows.append(row)
+
+    def accept(index, row):
+        if log.count != index:
+            raise ValueError("bench step out of sequence")
+        log.append(row)
+        rows.append(row)
+
+    restart = rows[-1] if rows else history[-1] if history else None
+    result = surface_contact._advance(**args, start=start+len(rows), restart=restart, accept=accept)
+    result.update(history=rows, kind=case["kind"], metadata=case["metadata"])
+    return result
+
+
+def _run(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
+          extension_s, max_extensions, missing_s=(), trigger=None, cycles=1, phase_check=None, seating_steps=1,
+          max_extra_cycles=0, *, log=None):
     """Hold the final stage through bounded cooling extensions. Retain accepted friction states."""
     if (any(type(x) not in (int, float) or not 0 <= x < np.inf
             for x in [switch_s, limit_K, limit_rad, dwell_s, extension_s, *missing_s])
@@ -185,7 +233,7 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
     compiled, surfaces, restraints, _ = import_contact._assemble(**case)
     clock = compiled["thermal"]["times_s"]
     xyz = np.asarray(compiled["structure"]["nodes_m"])
-    result = model(compiled)
+    result = model(compiled) if log is None else _record(compiled, log, [])
     history = result["history"]
     fitted = observe(xyz, surfaces, result, observations)
     monitor = measure(fitted)
@@ -212,7 +260,7 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
                 added_cycles=added, end_s=clock[-1], status="confirmed" if confirmed else "unresolved",
                 nominal_deadline=deadline)
             break
-        increment = _append(compiled, result, offsets)
+        increment = _append(compiled, result, offsets, log)
         current = observe(xyz, surfaces, increment, observations)
         for name, face in current.items():
             for row in face["history"]:
@@ -232,7 +280,7 @@ def solve(assembly, detector, near, far, switch_s, limit_rad, limit_K, dwell_s,
                              last=cool["samples"][-1]))
         if cool["status"] != "unresolved" or count == max_extensions:
             break
-        increment = _extend(compiled, result, extension_s)
+        increment = _extend(compiled, result, extension_s, log)
         current = observe(xyz, surfaces, increment, observations)
         for name, face in current.items():
             row = face["history"][0]
