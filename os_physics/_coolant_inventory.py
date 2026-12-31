@@ -1,4 +1,4 @@
-"""Closed liquid redistribution through the second port of each bubbly pipe."""
+"""Closed liquid redistribution through the ports of each bubbly pipe."""
 
 import numpy as np
 from scipy.optimize import root
@@ -37,14 +37,19 @@ class Inventory:
                for m, k, pressure in zip(phases.mass, phases.line, p)]
         total = np.array([sum(g) for g in gas])
         initial = np.array([sum(v-u) for v, u in zip(self.volume, self.liquid)])
-        ports = self.ends[:, 1]
+
+        def returns(displaced):
+            if t.ports:
+                return t.ports.returns(displaced)
+            return np.column_stack((np.zeros_like(displaced), displaced))
 
         def ratios(x):
             return (t.pressure*np.exp(x))[self.ends].mean(axis=1)/p
 
         def residual(x):
             displaced = total*ratios(x)**(-1/t.gamma)-initial
-            return -np.expm1(-x/t.gamma)-np.bincount(ports, displaced, len(free))/free
+            delta = np.bincount(self.ends.ravel(), returns(displaced).ravel(), len(free))
+            return -np.expm1(-x/t.gamma)-delta/free
 
         solution = root(residual, np.zeros_like(free), tol=1e-11)
         x = solution.x
@@ -59,20 +64,30 @@ class Inventory:
         old_mass = self.mass
         old_inertia = self.inertia
         work = 0.
-        for i, (ratio, b, ids, row) in enumerate(zip(ratios(x), ports, t.nodes, records)):
+        outward = returns(total*ratios(x)**(-1/t.gamma)-initial)
+        mixing = np.zeros_like(free)
+        fitting = np.zeros_like(outward)
+        for i, (ratio, ends, ids, row) in enumerate(zip(ratios(x), self.ends, t.nodes, records)):
+            a, b = ends
             v = self.liquid[i]
             final = self.volume[i]-gas[i]*ratio**(-1/t.gamma)
             # Positive face flux is towards the second port. Reject if the
             # simultaneous donor-cell sweep would empty any source.
-            flux = np.r_[0., np.cumsum(v-final)]
+            flux = np.r_[0., np.cumsum(v-final)]-outward[i, 0]
             if np.any(np.maximum(flux[1:], 0)-np.minimum(flux[:-1], 0) >= v):
                 raise ValueError("pipe displacement exhausts donor, reduce jacket step")
-            donor = np.where(flux[1:] >= 0, temp[ids], np.r_[temp[ids][1:], t.temp[b]])
-            enthalpy = np.r_[0., flux[1:]*donor]
+            donor = np.where(flux >= 0, np.r_[t.temp[a], temp[ids]], np.r_[temp[ids], t.temp[b]])
+            enthalpy = flux*donor
             temp[ids] = (v*temp[ids]-np.diff(enthalpy))/final
-            delta[b] += flux[-1]
-            withdrawn[b] += max(0., -flux[-1])
-            heat[b] += enthalpy[-1]
+            transfers = np.array([-flux[0], flux[-1]])
+            delta[ends] += transfers
+            withdrawn[ends] += np.maximum(0., -transfers)
+            heat[ends] += [-enthalpy[0], enthalpy[-1]]
+            if t.ports:
+                fitting[i], jet = t.ports.return_heat(i, transfers, budget["duration_s"])
+                mixing[ends] += jet
+                temp[ids[0]] += fitting[i, 0]/(final[0]*t.heat)
+                temp[ids[-1]] += fitting[i, 1]/(final[-1]*t.heat)
             self.liquid[i] = final
             work += total[i]*p[i]/phases.exponent*(ratio**phases.exponent-1)
             phases.line[i] *= ratio**phases.exponent
@@ -83,7 +98,7 @@ class Inventory:
             raise ValueError("pipe displacement exhausts vessel, reduce jacket step")
         self.refresh(phases)
         tank_work = t.pressure*free*np.expm1(x*phases.exponent)/(t.gamma-1)
-        t.temp = (t.volume*t.temp+heat)/(t.volume+delta)
+        t.temp = (t.volume*t.temp+heat+mixing/t.heat)/(t.volume+delta)
         t.volume += delta
         t.pressure *= np.exp(x)
         phases.temp *= np.exp(x*phases.exponent)[:, None]
@@ -101,6 +116,9 @@ class Inventory:
         audit = budget["phases"]
         audit.update(return_m3=delta.tolist(), return_liquid_J=(t.heat*heat).tolist(),
                      return_compression_J=tank_work.tolist(), return_pipe_work_J=float(work))
+        if t.ports:
+            audit.update(return_fitting_J=fitting.tolist(), return_mixing_J=mixing.tolist(),
+                         return_loss_work_J=float(fitting.sum()+mixing.sum()))
         if t.mean is None:
             return
         # Uniform superficial speed at the end of the mechanical stroke.
@@ -113,6 +131,7 @@ class Inventory:
             forward = row["outlet_end"] == 1
             gas_in = sum(row["inlet_kg"]) if forward else -sum(row["outlet_kg"])
             left = (1 if forward else -1)*t.rho*v+gas_in
+            left += t.rho*row["displacement_faces_m3"][0]
             faces = left-np.r_[0., np.cumsum(change+vent)]
             row.update(face_mass_kg=faces.tolist(), face_momentum_N_s=(faces*u).tolist(),
                        vent_momentum_N_s=(vent*u).tolist(),

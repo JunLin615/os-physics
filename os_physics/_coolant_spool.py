@@ -60,7 +60,8 @@ class Carrier:
         start, end = self.ends
         # Rows: flow, position, velocity, transferred volume, pump work,
         # pump loss, line heat, throttle heat, liquid and piston impulses.
-        state = np.zeros((10, n))
+        # Optional fitting and jet powers, followed by their axial forces.
+        state = np.zeros((16 if tanks.ports else 10, n))
         state[:3] = tanks.mean, self.x, self.u
         initial_speed = self.u.copy()
         cushion = tanks.capacity-tanks.volume
@@ -94,11 +95,18 @@ class Carrier:
             throttle, relative, drive = hydraulic(y)
             drag = (linear+quad*abs(q))*q
             net = p[start]-p[end]+head-drag-throttle
+            if tanks.ports:
+                drops = tanks.ports.drops(q)
+                net -= drops.sum(axis=0)
             acc = drive/self.mass
             for i in held:
                 acc[i] = 0.
-            return np.array([net/self.I, u, acc, q, q*head, loss, q*drag, relative*throttle,
-                             self.pipe_area*net, drive]).ravel()
+            rates = [net/self.I, u, acc, q, q*head, loss, q*drag, relative*throttle,
+                     self.pipe_area*net, drive]
+            if tanks.ports:
+                rates.extend(q*drops)
+                rates.extend(-self.pipe_area*drops)
+            return np.array(rates).ravel()
 
         def impact(i, side, offset=0.):
             before = state[2, i]
@@ -214,6 +222,8 @@ class Carrier:
                 # thermal pressure correction only once that trajectory ends.
                 if tanks.walls and not feedback:
                     audit["wall_step_s"] = duration if right == duration else 0.
+                if tanks.ports:
+                    audit["ports"] = tanks.ports.report(increments[10:13], increments[13:])
                 yield dt, (q, audit, [dict(flow_m3_s=v, pump_loss_W=w/dt)
                                       for v, w in zip(mean, increments[5])])
                 initial_speed = self.u.copy()
