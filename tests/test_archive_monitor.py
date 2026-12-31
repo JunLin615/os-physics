@@ -223,3 +223,31 @@ class Monitor(unittest.TestCase):
                 self.assertTrue(any(trace["known"]))
             else:
                 self.assertEqual(trace["known"],[False])
+
+    def test_separate_missing_reference_from_absolute(self):
+        from test_experiment_posterior import job
+        from os_physics.experiment_posterior import predict
+        pair = dict(A=dict(path=self.mount),B=dict(path=self.mount))
+        params = dict(self.job,windows_s=[[0,.5],[1,3],[3,11]],reference_index=0,
+                      trajectory="bounds",limit_rad=1,
+                      draws=[dict(probability=1,designs=pair)])
+        data = job()
+        for row in data["scenarios"]:
+            row["choices"]["c"] = ["mesh",0]
+        base = dict(experiment="c",design="A",dwell_s=1,factors_rad={},
+                    continuous=dict(archive_factors_rad={"ab":{},"ba":{}}))
+        data["paths"] = dict(seed=1,count=16,series=[
+            dict(base,name="relative"),dict(base,name="absolute",absolute_target_rad=[0,0])])
+        outputs = []
+        for spool in (None,self.path):
+            study = archive_monitor.compare(**params,_spool=spool)
+            data["experiments"]["c"] = dict(results=dict(mesh=study))
+            outputs.append(predict(**data)["paths"]["series"])
+        self.assertEqual(*outputs)
+        rel,absolute = (outputs[0][k] for k in ("relative","absolute"))
+        np.testing.assert_allclose(rel["window_risk"]["probability"],[[0,1]]*3)
+        np.testing.assert_allclose(absolute["window_risk"]["probability"],[[0,1],[0,0],[0,0]])
+        for result,upper in ((rel,11),(absolute,1)):
+            bounds = result["continuous"]["bounds"]
+            self.assertAlmostEqual(bounds["lower"]["outside_s"]["mean"],0)
+            self.assertAlmostEqual(bounds["upper"]["outside_s"]["mean"],upper)

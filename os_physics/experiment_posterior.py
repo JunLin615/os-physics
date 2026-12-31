@@ -79,7 +79,11 @@ def _disk_intervals(spec, factors, z, shift, limit, passing):
             row = project.loads(raw)
             t = row["time_s"]
             known = row.get("known_from_previous",True)
-            if "origin_rad" in spec:
+            if spec.get("missing_reference"):
+                row["delta_rad"] = None
+                if previous is not None:
+                    known = t==previous[0]
+            elif "origin_rad" in spec:
                 reading = row["reading_rad"]
                 row["delta_rad"] = None if reading is None else np.subtract(reading,spec["origin_rad"])
             missing = row["delta_rad"] is None
@@ -232,6 +236,11 @@ def _paths(paths, ids, factors, selected, signatures, weights, shifts, gain, A, 
         if not name or name in results:
             raise ValueError("give unique path names")
         limit,_,reference,schedule = signatures[key]
+        absolute = path.get("absolute_target_rad")
+        if absolute is not None:
+            if np.shape(absolute)!=(2,) or not np.isfinite(absolute).all():
+                raise ValueError("supply a finite absolute target pair")
+            reference = None
         windows = np.asarray(schedule[design],float)
         m = len(windows)
         dwell = path["dwell_s"]
@@ -245,7 +254,7 @@ def _paths(paths, ids, factors, selected, signatures, weights, shifts, gain, A, 
                 raise ValueError("supply two finite coefficients per exposure")
             B[factors.index(k)] = v
         for r in rows:
-            if (r["experiment"],r["design"])==(key,design) and any(
+            if absolute is None and (r["experiment"],r["design"])==(key,design) and any(
                     not np.array_equal(B[i,r["window"]],r.get("factors_rad",{}).get(k,[0,0]))
                     for i,k in enumerate(factors)):
                 raise ValueError("match path and prediction factors")
@@ -256,11 +265,16 @@ def _paths(paths, ids, factors, selected, signatures, weights, shifts, gain, A, 
         marginal = np.zeros_like(cdf)
         for i,(row,w,shift) in enumerate(zip(selected[key],weights,shifts)):
             gates = row["designs"][design]["exposures"]
-            vals = np.asarray([g.get("delta_rad",[0.,0.]) for g in gates],float)
+            field = "delta_rad" if absolute is None else "reading_rad"
+            if absolute is not None and any(field not in g for g in gates):
+                raise ValueError("absolute paths require archived reading_rad")
+            known = np.array([g.get(field) is not None for g in gates])
+            vals = np.asarray([g[field] if ok else [0.,0.] for g,ok in zip(gates,known)],float)
+            if absolute is not None:
+                vals = vals-absolute
             if vals.shape!=(m,2) or not np.isfinite(vals).all():
                 raise ValueError("check archived drift vectors")
             delta = vals+np.einsum("nf,ftc->ntc",z+shift,B)
-            known = np.array(["delta_rad" in g for g in gates])
             failed = (np.linalg.norm(delta,axis=2)>limit)&known
             bounds = np.stack((failed,failed|~known),axis=2)
             marginal += w*bounds
@@ -280,6 +294,8 @@ def _paths(paths, ids, factors, selected, signatures, weights, shifts, gain, A, 
         results[name] = dict(windows_s=windows.tolist(),limit_rad=limit,dwell_s=dwell,
                              risk=estimate(risk),window_risk=estimate(marginal),
                              settled_by_open_s=estimate(cdf))
+        if absolute is not None:
+            results[name]["absolute_target_rad"] = list(absolute)
         if "continuous" in path:
             request = path["continuous"]
             if "archive_factors_rad" in request:
@@ -288,8 +304,17 @@ def _paths(paths, ids, factors, selected, signatures, weights, shifts, gain, A, 
                 cases = {}
                 for sid,draw in zip(ids,selected[key]):
                     trace = draw["designs"][design].get("trajectory",{})
+                    if absolute is not None:
+                        trace = dict(trace,origin_rad=absolute,missing_reference=False)
+                        if "jsonl" not in trace:
+                            trace["delta_rad"] = [None if r is None else np.subtract(r,absolute).tolist()
+                                                  for r in trace["reading_rad"]]
+                    elif trace.get("missing_reference") and "jsonl" not in trace:
+                        times = trace["times_s"]
+                        trace = dict(trace,delta_rad=[None]*len(times),bounded=True,complete=False,
+                                     known=[a==b for a,b in zip(times,times[1:])])
                     if "jsonl" in trace:
-                        if "origin_rad" not in trace:
+                        if "origin_rad" not in trace and not trace.get("missing_reference"):
                             raise ValueError("streamed journals require a valid reference")
                         coeff = request["archive_factors_rad"][sid]
                         cases[sid] = dict(trace,factors_rad=list(coeff),archive_coefficients=coeff)

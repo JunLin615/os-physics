@@ -470,6 +470,8 @@ def compare(*, draws, windows_s, detector, limit_rad, target_rad=None, reference
             origin = (target if reference_index is None else
                       result["exposures"][reference_index]["reading_rad"])
             trace = result.get("trajectory")
+            if trace and origin is None:
+                trace["missing_reference"] = True
             if trace and "jsonl" in trace:
                 if origin is not None:
                     trace["origin_rad"] = np.asarray(origin).tolist()
