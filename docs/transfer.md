@@ -968,12 +968,12 @@ Keep one wavelength and matched spatial modes. A supplied coherence matrix
 gives E[a_i conj(a_j)] for unit mean-square scalar multipliers on the Jones
 inputs, as real/imaginary pairs. It must be Hermitian positive semidefinite
 with unit diagonal. Outputs carry normalized coherency_xyz (null at zero
-power). Cross-port correlations are not retained for a second coupler.
+power). Set cross_output=True for cross-port correlations.
 
 场景按各段介质折射率乘真实长度累计光程，体相位张量另加，避免重复计入。
 省略 optical_offsets_m 自动取各路光程，显式列表则全量替代。单波长模式
 匹配下可给发射场随机复系数的相关矩阵，实虚对表示，须厄米半正定、对角为一。
-各端口输出归一偏振相干矩阵，暗端为空，不保留端口间互相关。
+各端口输出归一偏振相干矩阵，暗端为空，可设 cross_output=True 保留端口间互相关。
 沿用上例，半相干同相输入使合计功率按 3 比 1 分配。
 
 ```python
@@ -998,3 +998,30 @@ Both traces share the Physics polarization and thermal mapping code.
 仅有位移时按变形世界坐标转毫米，配单位位姿。分解位姿需同时给旋转、
 平移与残差。两路探测功率与光程一致，半相干输出 2.437470 和 0.812490 W。
 外部核对限几何求交、位姿与反射方向，共用偏振和热映射，无实测。
+
+### Spatial overlap and cascades / 空间重叠与级联
+
+Supply spatial_modes to combine or cascade. profiles contains one complex
+scalar envelope per input as real/imaginary pairs on common transverse
+samples. area_m2 gives positive quadrature weights. Use the same origin,
+frame and phase reference, excluding separately supplied path phases.
+mode_overlap normalizes each profile on this domain. incident_W must
+already refer to that domain. Multiply the launch coherence elementwise
+by the spatial Gram matrix (first field times conjugated second).
+This assumes separable polarization and scalar profiles.
+
+`instrument.cascade(inputs, [dict(unitary=U), dict(unitary=U,
+path_m=[0.,266e-9])], source="test", wavelength_m=532e-9,
+optical_offsets_m=[0.,0.])` returns one report per stage. U is the balanced
+matrix above. Each path_m adds input optical lengths before that stage.
+The reported unitary is cumulative. cross_xyz_W[i][j] is the unnormalized
+3×3 output correlation E[F_i F_j†] in W as complex pairs. Each stage
+acts identically on all samples with no differential spatial evolution.
+
+输入复包络须共用横向采样点、参考系和相位基准，另给采样面积，勿重复
+计入光程相位。按该域归一，功率也须对应同一域。空间重叠与发射相干矩阵
+逐项相乘，假设偏振和标量包络可分。级联各级先加各路光程再混合，报告累计
+矩阵和端口间未归一的三轴互相关，单位 W。所有采样点经历相同变换，
+不含级间走离。test_cascade 合成单端 2 W 经两次均分，第二级前加半波光程
+使输出从第一端切换到第二端。test_sampled_modes 面积比 1:3 时重叠 −0.5i，
+补偿相位后首端 3 W，发射相干度减半后 2.5 W。

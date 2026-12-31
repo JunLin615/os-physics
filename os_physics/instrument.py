@@ -452,7 +452,48 @@ def filmports_grid(observation, packets, *, source, temperature_K):
     return pair
 
 
-def combine(hits, *, source, wavelength_m, unitary, optical_offsets_m=None, coherence=None):
+def mode_overlap(profiles, area_m2):
+    """Normalized scalar field Gram matrix on common transverse quadrature points."""
+    p, area = np.asarray(profiles, float), np.asarray(area_m2, float)
+    if (p.ndim != 3 or p.shape[2] != 2 or min(p.shape) < 1 or area.shape != (p.shape[1],)
+            or not np.isfinite(p).all() or not np.isfinite(area).all() or min(area) <= 0):
+        raise ValueError("give complex profile pairs on common positive area_m2 samples")
+    z = (p[...,0]+1j*p[...,1])*np.sqrt(area)
+    norm = np.linalg.norm(z, axis=1)
+    if min(norm) <= 0 or not np.isfinite(norm).all():
+        raise ValueError("each profile needs finite positive integrated intensity")
+    u = z/norm[:,None]
+    gram = u @ u.conj().T
+    return np.stack((gram.real, gram.imag), axis=-1).tolist()
+
+
+def cascade(hits, stages, *, source, wavelength_m, optical_offsets_m=None,
+            coherence=None, spatial_modes=None):
+    """Preserve correlations through a sequence of lossless common-mode couplers."""
+    n = len(hits)
+    if not stages or type(wavelength_m) not in (int,float) or not 0 < wavelength_m < np.inf:
+        raise ValueError("give at least one coupler and positive wavelength_m")
+    matrix = np.eye(n, dtype=complex)
+    results = []
+    for stage in stages:
+        if set(stage)-{"unitary","path_m"} or "unitary" not in stage:
+            raise ValueError("give unitary and optional input path_m per stage")
+        path = np.asarray(stage.get("path_m", np.zeros(n)), float)
+        pairs = np.asarray(stage["unitary"], float)
+        if (path.shape != (n,) or not np.isfinite(path).all() or pairs.shape != (n,n,2)
+                or not np.isfinite(pairs).all()):
+            raise ValueError("align stage paths and complex matrix with ports")
+        phase = np.exp(2j*np.pi*(np.remainder(path, wavelength_m)/wavelength_m))
+        matrix = ((pairs[...,0]+1j*pairs[...,1])*phase) @ matrix
+        results.append(combine(hits, source=source, wavelength_m=wavelength_m,
+                               unitary=np.stack((matrix.real, matrix.imag), axis=-1),
+                               optical_offsets_m=optical_offsets_m, coherence=coherence,
+                               spatial_modes=spatial_modes, cross_output=True))
+    return results
+
+
+def combine(hits, *, source, wavelength_m, unitary, optical_offsets_m=None, coherence=None,
+            spatial_modes=None, cross_output=False):
     """Combine matched coherent Jones ports with a polarization-neutral scattering matrix."""
     from ._instrument_jones import initial
 
@@ -484,10 +525,13 @@ def combine(hits, *, source, wavelength_m, unitary, optical_offsets_m=None, cohe
     vectors = np.asarray(initial(dict(directions=directions, jones_xyz=[h["jones_xyz"] for h in hits])))
     phase = 2*np.pi*(np.remainder(offsets, wavelength_m)/wavelength_m)
     fields = (vectors[..., 0]+1j*vectors[..., 1])*(np.sqrt(watts)*np.exp(1j*phase))[:, None]
-    if coherence is not None:
+    if type(cross_output) is not bool:
+        raise ValueError("cross_output must be boolean")
+    if coherence is not None or spatial_modes is not None or cross_output:
         # Gamma_ij = E[a_i conj(a_j)] for random scalar launch factors.
         # Factor before summation so dark-port powers remain nonnegative.
-        raw = np.asarray(coherence, float)
+        raw = (np.asarray(coherence, float) if coherence is not None
+               else np.stack((np.ones((n,n)), np.zeros((n,n))), axis=-1))
         if raw.shape != (n, n, 2) or not np.isfinite(raw).all():
             raise ValueError("give coherence as a square matrix of finite real/imaginary pairs")
         gamma = raw[..., 0]+1j*raw[..., 1]
@@ -495,7 +539,20 @@ def combine(hits, *, source, wavelength_m, unitary, optical_offsets_m=None, cohe
         if (np.max(abs(gamma-gamma.conj().T)) > 1e-10
                 or np.max(abs(gamma.diagonal()-1)) > 1e-10 or min(values) < -1e-10):
             raise ValueError("coherence must be Hermitian positive semidefinite with unit diagonal")
+        details = {}
+        if spatial_modes is not None:
+            overlap = mode_overlap(**spatial_modes)
+            if len(overlap) != n:
+                raise ValueError("give one sampled profile per port")
+            details["mode_overlap"] = overlap
+            g = np.asarray(overlap)
+            gamma *= g[...,0]+1j*g[...,1]
+            values, axes = np.linalg.eigh((gamma+gamma.conj().T)/2)
         modes = axes*np.sqrt(np.maximum(values, 0.))
+        if cross_output:
+            amplitudes = np.einsum("oi,ip,im->opm", matrix, fields, modes)
+            cross = np.einsum("ipm,jqm->ijpq", amplitudes, amplitudes.conj())
+            details["cross_xyz_W"] = np.stack((cross.real, cross.imag), axis=-1).tolist()
         ports = []
         for row, incoherent in zip(matrix, abs(matrix)**2 @ watts):
             amplitudes = fields.T @ (row[:, None]*modes)
@@ -506,7 +563,7 @@ def combine(hits, *, source, wavelength_m, unitary, optical_offsets_m=None, cohe
                               incoherent_W=float(incoherent), interference_W=float(value-incoherent),
                               coherency_xyz=None if value == 0 else polarization.tolist()))
         return dict(source=source, wavelength_m=wavelength_m, optical_offsets_m=offsets.tolist(),
-                    coherence=raw.tolist(), unitary=pairs.tolist(), input_W=float(watts.sum()),
+                    coherence=raw.tolist(), **details, unitary=pairs.tolist(), input_W=float(watts.sum()),
                     ports=ports, balance_error_W=float(watts.sum()-sum(p["incident_W"] for p in ports)))
     outgoing = matrix @ fields
     power = np.sum(abs(outgoing)**2, axis=1)

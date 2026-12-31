@@ -644,6 +644,31 @@ class CoherentPorts(unittest.TestCase):
             self.assertAlmostEqual(port["coherency_xyz"][0][1][0], 0.)
 
 
+    def test_sampled_modes(self):
+        modes = dict(area_m2=[1.,3.], profiles=[[[1,0],[1,0]],[[0,1],[0,0]]])
+        self.spec["optical_offsets_m"][0] = 133e-9
+        r = instrument.combine([self.hit]*2, **self.spec, spatial_modes=modes)
+        self.assertAlmostEqual(r["mode_overlap"][0][1][1], -.5)
+        self.assertAlmostEqual(r["ports"][0]["incident_W"], 3.)
+        gamma = [[[1,0],[.5,0]],[[.5,0],[1,0]]]
+        r = instrument.combine([self.hit]*2, **self.spec, spatial_modes=modes, coherence=gamma)
+        self.assertAlmostEqual(r["ports"][0]["incident_W"], 2.5)
+        modes["profiles"][0] = [[0,0],[0,0]]
+        with self.assertRaisesRegex(ValueError, "intensity"):
+            instrument.mode_overlap(**modes)
+
+    def test_cascade(self):
+        stage = dict(unitary=self.spec.pop("unitary"))
+        b = dict(self.hit, incident_W=0.)
+        for path, expected in [(0.,2.),(266e-9,0.)]:
+            first, last = instrument.cascade([self.hit,b],
+                [stage,dict(stage,path_m=[0.,path])], **self.spec)
+            self.assertAlmostEqual(first["cross_xyz_W"][0][1][0][0][0], 1.)
+            self.assertAlmostEqual(last["ports"][0]["incident_W"], expected)
+            self.assertAlmostEqual(last["ports"][1]["incident_W"], 2.-expected)
+            self.assertAlmostEqual(last["balance_error_W"], 0.)
+
+
 class Receiver(unittest.TestCase):
     def test_displacement_only(self):
         from unittest.mock import patch
