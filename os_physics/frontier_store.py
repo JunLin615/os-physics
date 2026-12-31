@@ -525,7 +525,7 @@ def screen(path, *, metrics=None, provisional=False):
         return dict(result,source=data["source"],revision=data["revision"],total=data["total"])
 
 
-def _proposal(db,key,grid):
+def _proposal(db,key,grid,strategy):
     """Choose one parameter level. Keep all designs and mesh peers together."""
     from fractions import Fraction
     from itertools import product
@@ -544,9 +544,19 @@ def _proposal(db,key,grid):
     for k in sorted(levels):
         if len(levels[k]) != peers:
             return k,"complete_peers"
-    for k in product(*[(0,n-1) for n in sizes]):
-        if k not in levels:
-            return k,"endpoint"
+    if strategy == "corners":
+        for k in product(*[(0,n-1) for n in sizes]):
+            if k not in levels:
+                return k,"endpoint"
+    else:
+        center = tuple((n-1)//2 for n in sizes)
+        if center not in levels:
+            return center,"center"
+        for axis,n in enumerate(sizes):
+            for endpoint in (0,n-1):
+                k = center[:axis]+(endpoint,)+center[axis+1:]
+                if k not in levels:
+                    return k,"axial"
 
     def crosses(left,right):
         for peer,values in levels[left].items():
@@ -586,14 +596,28 @@ def _proposal(db,key,grid):
                     best = candidate
     if best is None:
         raise ValueError("missing indices in adaptive journal")
+    if strategy == "star" and best[0] != 2:
+        # Cover interactions away from the central lines. Always include
+        # a reachable unsampled grid point even when the pool is exhausted.
+        import random
+        rng = random.Random(len(levels))
+        pool = {tuple(rng.randrange(n) for n in sizes) for _ in range(64)}
+        pool.add(best[-1])
+        def separation(candidate):
+            nearest = min(sum(((a-b)/(n-1))**2 for a,b,n in zip(candidate,p,sizes))
+                          for p in levels)
+            return nearest,tuple(-v for v in candidate)
+        return max(pool-levels.keys(),key=separation),"spread"
     return best[-1],("widest","endpoint","limit_crossing")[best[0]]
 
 
-def refine(path, *, revision, budget):
+def refine(path, *, revision, budget, strategy="corners"):
     """Bisect finite grid lines, prioritizing sampled changes of limit status."""
     from itertools import product
     if type(budget) is not int or budget < 1:
         raise ValueError("give a positive sample budget")
+    if strategy not in ("corners", "star"):
+        raise ValueError("choose corners or star strategy")
     proposals = []
     with _open(path,True) as db:
         data,key,count = _header(db)
@@ -604,7 +628,7 @@ def refine(path, *, revision, budget):
         grid = _Grid(**data["job"])
         end = min(grid.size,count+budget)
         while count < end:
-            k,reason = _proposal(db,key,grid)
+            k,reason = _proposal(db,key,grid,strategy)
             proposals.append(dict(level=k[0] if len(k)==1 else list(k),reason=reason,added=0))
             axes = grid.axes.copy()
             axes[3:3+len(k)] = [[v] for v in k]
@@ -698,6 +722,8 @@ def main():
             command.add_argument("--revision",required=True)
         if action in ("start","resume","refine"):
             command.add_argument("--budget",type=int,required=action=="refine")
+        if action == "refine":
+            command.add_argument("--strategy", choices=("corners", "star"), default="corners")
         if action == "reuse":
             command.add_argument("--retry",action="store_true")
         if action in ("merge","reuse"):
