@@ -421,8 +421,13 @@ and 68.65277 mm. Each extra order follows two more internal legs,
 including enabled gradient and stress transport. The path member of a
 return describes its final internal leg. optical_path_m covers the entire
 route. The default is one internal return plus the direct reflection.
-Check truncation by increasing the order. Downstream transmission still
-reports the direct branch only.
+Check truncation by increasing the order. Add `refraction.transmission_plane_z_m=.02`
+beyond the entire lens to trace the direct beam and up to return_orders
+extra downstream branches in `transmissions`. Only transmitted records
+reach this plane. Obstructions terminate at first impact. The original
+transmission field is the direct interface value, already counted.
+Use `instrument.lens_transmissions` with the same arguments as lens_returns
+below to combine parallel paths. Both sums truncate the internal series.
 
 For parallel returns on a common mode (e.g. a flat unloaded plate at
 normal incidence) call
@@ -435,7 +440,10 @@ nonparallel rays separately before combining.
 
 设置回程面及 return_orders，逐次追踪玻璃内部往返，默认一次。逐腿处理
 折射率梯度、应力及反射偏振。检查各阶状态和累计光程，增加阶数检查截断。
-下游透射仍只报直达路。同点平行回程按复振幅和光程相干叠加，平行错位需为
+另设 transmission_plane_z_m 在镜片下游，transmissions 逐阶给出直达和往返
+透射，遮挡止于首个障碍。原 transmission 为直达面值，不重复相加。
+instrument.lens_transmissions 与 lens_returns 同参，按截断阶数叠加。
+同点平行回程按复振幅和光程相干叠加，平行错位需为
 每条到达路径提供共同平面上的复模式，另计光程相位。方向不同须先对准。
 test_coherent_plate 用折射率 1.5 的无载平板，五阶回程与有限几何级数
 核对整波和半波条件，正交模式恢复非相干功率。
