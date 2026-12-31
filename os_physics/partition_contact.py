@@ -104,9 +104,14 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
          cell_power_W, dt, count, groups, fields, duration, *, skins, pairs, expected, translations_m=None,
          rotations=None, start_rotations=None, previous_rotations=None, rotation_dt_s=None,
          friction_tables=None, load_changes=None, supports=None, identities=None, history_axes=None, split=False, relaxation_laws=None, carry=False, skin_history=None, start_m=None, start_velocity_m_s=None,
-         _sweep=None, _cuts=None, front=False, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
+         _sweep=None, _cuts=None, front=False, front_levels=None, joint=None, release_heat=False, max_iterations=40, tolerance_N=1e-7, tolerance_W=1e-9, relaxation=1.):
     if type(front) is not bool:
         raise ValueError("front must be boolean")
+    if front_levels is not None:
+        if type(front_levels) is not int or front_levels<0 or split is not True or not front:
+            raise ValueError("front_levels requires a nonnegative integer, front and split")
+        if carry and skin_history is not None:
+            raise ValueError("seed front_levels only on a fresh history")
     if type(release_heat) is not bool:
         raise ValueError("release_heat must be boolean")
     if joint is not None:
@@ -203,6 +208,9 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
     parts = {name:dict(R=np.eye(3), start=0) for name in rows}
     A = L+sparse.diags(C/dt)
     state = dict(anchors=[], cumulative_slip_J=0., time_s=0.)
+    if front_levels:
+        from ._partition_front import seed
+        state["panels"] = seed(rows,search,front_levels)
     T = initial.copy()
     U = np.zeros_like(x)
     eigenstrain = np.zeros_like(alpha)
@@ -436,8 +444,10 @@ def _run(mesh, trace, lookup, C, L, F, initial, datum, material, fixed, loads_N,
                 row["wear_m3"] += sample.get("wear_m3",0.)
             contact["pairs"] = ledger
         if front:
-            from ._partition_front import report
+            from ._partition_front import report,integrate
             contact["front"] = report(surfaces,search)
+            if split:
+                contact["front"]["integrals"] = integrate(contact)
         record = dict(
             elapsed_s=elapsed, iterations=iteration, residual_N=err, residual_W=flux,
             contact=contact, state=state, trace_nodes=ids.tolist(), temperature_K=T.tolist(),

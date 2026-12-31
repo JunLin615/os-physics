@@ -144,6 +144,8 @@ def _path(case,result):
             values["shear_N"] = {name:f.tolist() for name,f in shear.items()}
             if "front" in c:
                 values["front_closed_m2"] = c["front"]["closed_m2"]
+                if "integrals" in c["front"]:
+                    values["front_integrals"] = c["front"]["integrals"]
             if "world_reaction_N" in r["structure"]:
                 values["world_reaction_N"] = r["structure"]["world_reaction_N"]
             yield i,r,values
