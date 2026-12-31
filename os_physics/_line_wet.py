@@ -4,7 +4,7 @@ from math import expm1
 import numpy as np
 
 
-def exchange(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, filled, clock, solid, state, command):
+def prepare(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, filled, clock):
     """Integrate parcels including their travel before spilling and after entering."""
     n = len(segments)
     bounds = np.cumsum([0.]+[s["volume_m3"] for s in segments])
@@ -62,18 +62,18 @@ def exchange(columns, segments, walls, capacities, h, cv, dt, dv, feeds, full, f
                     ports[1-i if full else i] -= (hi-lo)*mean
     lhs = np.diag(capacities)+heat[:,:n]
     rhs = np.multiply(capacities,walls)-heat[:,-1]
-    if solid is None:
-        solution = np.linalg.solve(lhs,rhs)
-    else:
-        solution = _couple(solid,state,command,dt,lhs,rhs)
-    if not np.all(np.isfinite(solution)&(solution>0)):
-        raise ValueError("unresolved wet walls")
-    walls[:] = solution.tolist()
-    coeff = np.r_[solution,1.]
-    liquid = [[(v,float(expr@coeff)) for v,expr in col] for col in parcels]
-    if filled:
-        liquid = [liquid[0]+liquid[1][::-1],[]]
-    return liquid,(ports@coeff).tolist(),(heat@coeff).tolist(),exposure.tolist()
+
+    def finish(solution):
+        if not np.all(np.isfinite(solution)&(solution>0)):
+            raise ValueError("unresolved wet walls")
+        walls[:] = solution.tolist()
+        coeff = np.r_[solution,1.]
+        liquid = [[(v,float(expr@coeff)) for v,expr in col] for col in parcels]
+        if filled:
+            liquid = [liquid[0]+liquid[1][::-1],[]]
+        return liquid,(ports@coeff).tolist(),(heat@coeff).tolist(),exposure.tolist()
+
+    return lhs, rhs, finish
 
 
 def _couple(graph, state, command, dt, liner, rhs):

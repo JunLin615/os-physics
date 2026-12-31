@@ -172,9 +172,19 @@ def stream(directory, case, *, source, revision, frame, resume=False, budget=Non
     return _run(**args.arguments,journal=journal,budget=budget)
 
 
-def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
+def _run(**kwargs):
+    # Single-line mode has no synchronization points.
+    task = _strokes(**kwargs)
+    try:
+        next(task)
+    except StopIteration as result:
+        return result.value
+    raise RuntimeError("unexpected parallel synchronization")
+
+
+def _strokes(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
          liquid_m3,liquid_K,resistance_Pa_s_m3,gas_Pa,gas_K,gamma,commands,reservoirs,
-         gas_network,continuous_wet,solid,journal=None,budget=None):
+         gas_network,continuous_wet,solid,journal=None,budget=None,parallel=False,checkpoint=None):
     if type(continuous_wet)!=bool:
         raise ValueError("continuous_wet must be boolean")
     solid_state = None
@@ -230,7 +240,9 @@ def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
     first = count = 0
     remainder = 0.
     if journal and journal.count:
-        state = journal.read(journal.count-1)
+        checkpoint = journal.read(journal.count-1)
+    if checkpoint:
+        state = checkpoint
         first,count,remainder = state["next"],state["count"],state["remaining_s"]
         time,walls,v,gas = state["time_s"],state["wall_K"],state["v"],state["gas"]
         solid_state = state.get("solid")
@@ -270,7 +282,8 @@ def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                 or any(type(a)!=bool for a in [*wet,cmd["purge"]])
                 or (reservoirs is None and any(not w and p!=cmd["ambient_Pa"] for w,p in zip(wet,heads)))):
             raise ValueError("give two port states with exposed ends at ambient pressure")
-        for index in range(count,256):
+        from itertools import count as counter
+        for index in (counter(count) if parallel else range(count,256)):
             if journal and budget is not None and len(rows)>=budget:
                 return report(False)
             limits = [float("inf")]*2
@@ -284,7 +297,24 @@ def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
             air = cap-sum(v)
             old = energy()
             path = [] if continuous_wet else None
-            if gas_network:
+            if parallel:
+                from .parallel_cycle import resistance, tank_feed
+                r,mean = resistance(resistance_Pa_s_m3,columns,tanks,parallel)
+                # Trial integration updates the headspaces and gas walls.
+                trial = [dict(a) for a in tanks]
+                proposed = _line_gas.stroke(trial,cmd,v,cap,gas,gamma,r,
+                                             parallel["horizon_s"],limits,path)
+                horizon = yield proposed[0]
+                if horizon < proposed[0]:
+                    path = []
+                    proposed = _line_gas.stroke(tanks,cmd,v,cap,gas,gamma,r,horizon,limits,path)
+                    if proposed[0]!=horizon:
+                        raise ValueError("inconsistent parallel event time, reduce max_step_s")
+                else:
+                    tanks = trial
+                (dt,mode,end,dv,next_gas,loss,heads,budgets,gas_work,audit) = proposed
+                feeds = [tank_feed(a,d) for a,d in zip(tanks,dv)]
+            elif gas_network:
                 (dt,mode,end,dv,next_gas,loss,heads,budgets,gas_work,audit) = _line_gas.stroke(
                     tanks,cmd,v,cap,gas,gamma,r,remaining,limits,path)
             elif feedback:
@@ -300,7 +330,7 @@ def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
             if dt<=0:
                 raise ValueError("unresolved line transition")
             if continuous_wet:
-                from ._line_wet import exchange
+                from ._line_wet import prepare, _couple
                 from scipy.optimize import brentq
                 def clock(i, fraction):
                     if not path or fraction==0 or fraction==1:
@@ -310,9 +340,16 @@ def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                     return brentq(residual,0,dt)
                 if mode!="full" and air==0 and not wet[0]:
                     columns = [[],columns[0][::-1]]
-                columns,flux,heat,exposure = exchange(
+                lhs,rhs,finish_wet = prepare(
                     columns,segments,walls,wall_capacity_J_K,h_W_m2K,cv,dt,dv,feeds,
-                    mode=="full",sum(end)==cap,clock,solid,solid_state,k)
+                    mode=="full",sum(end)==cap,clock)
+                if parallel:
+                    solution = yield lhs,rhs
+                elif solid is None:
+                    solution = np.linalg.solve(lhs,rhs)
+                else:
+                    solution = _couple(solid,solid_state,k,dt,lhs,rhs)
+                columns,flux,heat,exposure = finish_wet(solution)
                 columns,stations = _exchange(columns,segments,walls,wall_capacity_J_K,
                                              h_W_m2K,cv,0.)
                 for station,s,q,e in zip(stations,segments,heat,exposure):
@@ -377,13 +414,26 @@ def _run(*,segments,wall_K,wall_capacity_J_K,h_W_m2K,heat_capacity_J_m3K,
                     if not 0<new<=a["capacity_m3"]:
                         raise ValueError("reservoir empty or overflowing")
                     old_t = a["temperature_K"]
-                    a.update(temperature_K=(vol*old_t-e)/new,liquid_m3=new)
+                    if parallel and "lower_m3" in a:
+                        from .parallel_cycle import stratify
+                        stratify(a,new,d,e,dt,cv)
+                    else:
+                        a.update(temperature_K=(vol*old_t-e)/new,liquid_m3=new)
                     changes.append(cv*(new*a["temperature_K"]-vol*old_t))
                 rows[-1].update(reservoirs=[dict(a) for a in tanks],
                                 reservoir_stored_J=changes,
                                 exchange_error_J=net+fsum(changes))
             v,gas = end,(p,t)
             remaining -= dt
+            if parallel:
+                rows[-1].update(resistance_Pa_s_m3=r,resistance_temperature_K=mean)
+                remaining = parallel["stops"][k]-time
+                if abs(remaining)<=8*np.spacing(time):
+                    remaining = 0.
+                at_end = remaining<=0
+                yield rows.pop(),dict(time_s=time,wall_K=walls,columns=columns,v=v,gas=gas,
+                                      tanks=tanks,next=k+int(at_end),remaining_s=max(remaining,0.),
+                                      count=0)
             if journal:
                 journal.append(dict(time_s=time,solid=solid_state,wall_K=walls,columns=columns,v=v,gas=gas,
                                     tanks=tanks if reservoirs is not None else None,

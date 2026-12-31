@@ -427,9 +427,9 @@ def _solve(bodies, network, cooling, jackets, *, frame, interfaces=(), heaters=(
                 solid_storage=[s for b in solids.values() for s in b.storage])
 
     if line is not None:
-        if (set(stations)!=set(range(m)) or len(report)!=1
+        if (set(stations)!=set(range(m)) or set(report)!=set(shell_segments)
                 or any(a.law is not None or a.groups for a in solids.values())):
-            raise ValueError("use constant solid properties and a single fully segmented shell")
+            raise ValueError("use constant solid properties and fully segmented shells")
         edges = []
         for a in solids.values():
             edges.extend(a.update(case["initial_K"]))
