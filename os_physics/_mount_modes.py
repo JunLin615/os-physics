@@ -51,9 +51,11 @@ def solve(case, result, surfaces, *, stage, count=None, harmonic=None, transient
     B = kron(G, eye(3), format="csr")
     if transient is not None:
         from ._mount_transient import integrate
+        from ._mount_events import locate
         report["transient"] = integrate(x, surfaces, K, M, free, springs, B, area, normal,
                                          params, links, extension, row, **transient)
         recover(s, materials, row["structure"], report["transient"])
+        report["events"] = locate(report["transient"], B, normal, links)
         report["sampled"] = _summary(report["transient"])
     if not report["linearizable"] or count is None:
         return report
