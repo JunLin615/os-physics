@@ -31,12 +31,12 @@ for step in result["return_tanks"]["tank"]:
 ```
 
 Place tanks at any branch nodes in a closed component with one gauge port. Omit both bath
-parameters for an insulated tank. All four tank inputs are constant and
-positive. Mixing is instantaneous, with no stratification, hydraulic storage
+parameters for an insulated tank. The four basic tank inputs are constant and
+positive. By default mixing is instantaneous, with no stratification, hydraulic storage
 or external makeup. For each backward Euler step the tank update satisfies
 
 闭合回路仅设一个压力参考点，可在任意支路节点设置回流箱。绝热箱同时省略冷浴
-温度与热导。四个参数均为正常数。假设瞬间完全混合，无分层、水力蓄积或外部
+温度与热导。四个基本参数均为正常数。默认假设瞬间完全混合，无分层、水力蓄积或外部
 补液。后向欧拉更新满足
 
 ```text
@@ -92,3 +92,61 @@ plus bath loss was 2.73e-11 J rounded up.
 停泵时绝热箱保持在 296.054627 K，换向后由支路 1 和 2 供液。
 上述算例中，流道净增热量与双箱储热加冷浴散热之差的绝对值最大为
 2.73e-11 J（向上取整）。
+
+## Layered tanks and balanced makeup / 分层与等量补排液
+
+Continue the reversing loop. The second tank now has three layers and a
+cold feed opposing circulation across its last interface. The first tank
+remains well mixed and receives warm makeup. Each feed displaces an equal
+volume of fluid with the same volumetric heat capacity.
+
+沿用双箱换向回路。第二箱改为三层，冷补液在最后一个层间界面与循环流反向。
+第一箱保持完全混合并补充温液。每次补液都排出等体积、体积热容相同的流体。
+
+```python
+tanks["split"] = dict(
+    layers=[dict(initial_K=t, capacity_J_K=1.) for t in (295., 300., 305.)],
+    axial_W_K=[.1, .2], makeup=dict(inlet_layer=2, bleed_layer=1,
+                                   flow_m3_s=1.5e-7, temperature_K=290.))
+tanks["tank"]["makeup"] = dict(flow_m3_s=5e-8, temperature_K=308.)
+run = hydraulic.couple(job, {"tank": {"pressure_Pa": 0.}}, branches,
+                       2e6, laws, return_tanks=tanks, tolerance_K=1e-9)
+for i, row in enumerate(run["layer"]["result"]["history"]):
+    a, b = [run["return_tanks"][name][i] for name in ("tank", "split")]
+    net_J = sum(s["heat_out_W"] for s in row["coolant_streams"]) * 1.
+    residual_J = net_J - sum(r["storage_J"] + r["bath_out_J"] - r["makeup_gain_J"]
+                             for r in (a, b))
+    print(b["layer_K"], b["interface_m3_s"], residual_J)
+```
+
+Use two or more ordered mixed layers, each with the basic tank parameters
+and its own optional bath. Adjacent conductance `axial_W_K` defaults to
+zero. Supply a nonnegative scalar or one value per interface. The common
+`return_layer` and `supply_layer` default to first and last even on reversal.
+Makeup `inlet_layer` and `bleed_layer` default to those same indices (zero
+based). Specify nonnegative `flow_m3_s` and positive `temperature_K` as
+constants or per pump interval (`flow_times_s`, otherwise thermal stages).
+Zero flow suspends replacement. These externally imposed flows affect
+thermal storage and temperature feedback without adding hydraulic head.
+
+各层分别采用基本箱参数，可独立接冷浴。至少两层，相邻层间热导
+`axial_W_K` 默认为零，可给非负标量或逐界面指定。回流和供液分别默认在首层和
+末层，换向时位置不变，使用 `return_layer` 与 `supply_layer` 指定。补液和排液
+位置 `inlet_layer`、`bleed_layer` 默认与上述两项相同，从零编号。
+非负流量和正温度可给常数或按泵指令区间指定（未给 `flow_times_s` 时用热阶段）。
+流量为零时暂停补液。外部补排影响储热和温度反馈，不引入额外压头。
+
+For each interface, sum the signed volume flows crossing it before
+upwinding. Positive `interface_m3_s` points to the next layer. The last
+interface above carries −5e−8 m³/s while circulating and −1.5e−7 m³/s at
+pump stop. Solve advection and conduction together by backward Euler.
+All layers enter convergence. `makeup_gain_J` equals `makeup_m3` times
+volumetric heat capacity times inlet minus bleed temperature. Add it to
+`return_gain_J` in the tank balance. No buoyancy, level change, hydraulic
+storage or mixing driven by density inversion is modeled.
+
+各界面先合并有符号体积流量，再按净流向取上游温度，正值指向下一层。上例末界面
+循环时为 −5e−8 m³/s，停泵时为 −1.5e−7 m³/s。用后向欧拉联立求解平流和导热，
+全部层温参与收敛判断。补液体积乘体积热容再乘补、排液温差得到
+`makeup_gain_J`，与 `return_gain_J` 一同计入箱体热账。未模拟浮力、液面变化、
+水力蓄积或密度倒置引起的混合。
