@@ -292,6 +292,7 @@ def couple(case, surfaces, observations, *, packet, pick, observation, source, f
                         names[offset:offset+count] = [name]*count
                     moved = xyz+result["history"][i]["structure"]["displacement_m"]
                     volume = dict(frame=frame, tetrahedra=cells, nodes_m=moved, cell_bodies=names,
+                                  reference_nodes_m=xyz,
                                   temperature_K=result["history"][i]["temperature_K"])
                 audit = trace_path(fields, observation, i, bundle, path, scene=scene, volume=volume,
                                    backend=backend, tolerance_m=tolerance_m)

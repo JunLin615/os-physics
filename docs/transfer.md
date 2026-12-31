@@ -801,3 +801,33 @@ At 300 K and 30° front angle the largest differences are 2.48 µW and
 过零或相位快变处应加密。单光线仅一端入射。上述合成算例以同引擎正反序
 膜层直接计算对照，300 K、前侧 30° 留出最大功率差 2.48 微瓦，
 归一场分量差 0.000167，无实测。
+
+### Co-rotating dichroism / 随动二色吸收
+
+```python
+from os_physics import examples, workflow
+job = examples.load("workflow/instrument_tensor")
+bulk = job["inputs"]["assembly"]["instrument"]["scene"]["bulk"]
+bulk["hot"] = dict(source="synthetic", electric_loss_per_m=[[0,0,0],[0,0,0],[0,0,100]])
+audit = workflow.solve(**job)["steps"]["mount"]["fields"]["case"]["metadata"]["instrument"]
+print(audit["bulk_absorbed_J"], audit["detected_J"])
+```
+
+Use a constant symmetric positive semidefinite power loss matrix per metre
+in the reference frame, in place of directional absorption_per_m. Supply
+reference_nodes_m alongside current nodes_m for standalone traces. Each
+tetrahedron rotates the matrix by its deformation gradient's polar rotation.
+Project onto the transverse plane and apply exp(−μL/2) to each electric
+eigencomponent. Both Jones and coherency bundles pass their updated state
+to subsequent cells and coatings. Heat uses the two separate exponential
+centroids. Inspect bulk_segments for transverse_axes, incident_fractions,
+eigen_loss_per_m and optical_depths. Straight rays, no retardance or
+strain dependence of material values. Avoid grazing along interfaces
+with different rotations.
+
+参考坐标下每米功率损耗用常对称半正定矩阵描述，替换方向吸收定律。
+单独追迹需给参考和当前节点。逐四面体用形变梯度极分解旋转材料轴，
+投影到横向平面后按两本征分量分别衰减和积分热源形心。更新后的
+Jones 或相干矩阵继续进入下一单元或膜系。直线段内无相位延迟，
+不改变材料本征值，避免沿不同转角单元的分界面传播。
+上例合成 3 J 输入，体热约 1.13926 J，探测约 0.81074 J。

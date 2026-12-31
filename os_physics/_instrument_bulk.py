@@ -50,6 +50,37 @@ def _attenuate(a, b, length):
     return tau, mean
 
 
+def _dichroism(tensor, direction, field, distance):
+    """Diagonalize the co-rotated power loss on the transverse electric plane."""
+    d = np.asarray(direction)
+    u = np.cross(d, np.eye(3)[np.argmin(abs(d))])
+    u /= np.linalg.norm(u)
+    basis = np.column_stack((u, np.cross(d, u)))
+    mu, vectors = np.linalg.eigh(basis.T @ tensor @ basis)
+    mu = np.maximum(mu, 0.)
+    axes = basis @ vectors
+    raw = np.asarray(field)
+    mixed = raw.ndim == 3
+    c = axes.T @ (raw[..., 0]+1j*raw[..., 1])
+    if mixed:
+        c = c @ axes
+    weights = np.maximum(0., np.diag(c).real) if mixed else abs(c)**2
+    weights /= weights.sum()
+    depth = mu*distance
+    gains = np.exp(-depth/2)
+    out = axes @ (gains[:, None]*c*gains) @ axes.T if mixed else axes @ (gains*c)
+    norm = np.trace(out).real if mixed else np.linalg.norm(out)
+    if norm > 0:
+        out /= norm
+        field[:] = np.stack((out.real, out.imag), axis=-1).tolist()
+    lost = weights*(-np.expm1(-depth))
+    moments = [_attenuate(x, x, distance)[1] for x in mu]
+    mean = float(lost @ moments/lost.sum()) if lost.sum() else .5
+    return float(weights @ np.exp(-depth)), float(lost.sum()), mean, dict(
+        transverse_axes=axes.T.tolist(), eigen_loss_per_m=mu.tolist(),
+        incident_fractions=weights.tolist(), optical_depths=depth.tolist())
+
+
 class Bulk:
     def __init__(self, laws, volume, frame):
         if not isinstance(volume, dict) or volume.get("frame") != frame:
@@ -63,7 +94,16 @@ class Bulk:
             raise ValueError("use finite xyz points and four node indices per named cell")
         if not isinstance(laws, dict) or not laws or not laws.keys() <= set(names):
             raise ValueError("give bulk absorption for named bodies")
-        self.profiles = {name: _profile(law) for name, law in laws.items()}
+        self.profiles = {}
+        electric = {}
+        for name, law in laws.items():
+            if isinstance(law, dict) and set(law) == {"source", "electric_loss_per_m"}:
+                values = np.asarray(law["electric_loss_per_m"])
+                if values.shape != (3, 3):
+                    raise ValueError("use a constant electric_loss_per_m matrix")
+                electric[name] = _profile(dict(source=law["source"], absorption_per_m=values))[1][0]
+            else:
+                self.profiles[name] = _profile(law)
         if any(knots is not None for knots, _ in self.profiles.values()):
             self.temp = np.asarray(volume.get("temperature_K"), float)
             if self.temp.shape != (len(nodes),) or not np.isfinite(self.temp).all() or min(self.temp) <= 0:
@@ -78,11 +118,29 @@ class Bulk:
         except np.linalg.LinAlgError as exc:
             raise ValueError("degenerate deformed bulk tetrahedron") from exc
         self.grad = np.concatenate((-inv.sum(axis=1, keepdims=True), inv), axis=1)
+        self.electric = {}
+        if electric:
+            reference = np.asarray(volume.get("reference_nodes_m"), float)
+            if reference.shape != nodes.shape or not np.isfinite(reference).all():
+                raise ValueError("provide reference_nodes_m for co-rotating electric loss")
+            for k, body in enumerate(self.bodies):
+                if body not in electric:
+                    continue
+                ref = reference[self.cells[k]]
+                try:
+                    gradient = np.linalg.solve(ref[1:]-ref[0], x[k, 1:]-x[k, 0]).T
+                except np.linalg.LinAlgError as exc:
+                    raise ValueError("degenerate reference tetrahedron") from exc
+                u, _, vt = np.linalg.svd(gradient)
+                rotation = u @ vt
+                if np.linalg.det(rotation) <= 0:
+                    raise ValueError("inverted electric loss cell")
+                self.electric[k] = rotation @ electric[body] @ rotation.T
         self.power = np.zeros(len(nodes))
         self.segments = []
         self.legs = 0
 
-    def propagate(self, origin, direction, length, watts, ray, route, tolerance_m):
+    def propagate(self, origin, direction, length, watts, ray, route, tolerance_m, field=None):
         self.legs += 1
         # Clip the launch interval against all four barycentric half spaces.
         at = (self.grad @ (origin-self.base)[..., None])[..., 0]
@@ -100,6 +158,9 @@ class Bulk:
             body = self.bodies[k]
             if min(end, hi[k])-lo[k] > tolerance_m:
                 # Along a shared face/edge both cells have identical P1 restriction.
+                if k in self.electric and previous in self.electric and not np.allclose(
+                        self.electric[k], self.electric[previous], atol=1e-12, rtol=1e-12):
+                    raise ValueError("ambiguous electric loss along shared face")
                 shared = set(self.cells[k]) & set(self.cells[previous])
                 middle = at[k]+rate[k]*(lo[k]+min(end, hi[k]))/2
                 if body != self.bodies[previous] or any(
@@ -110,6 +171,17 @@ class Bulk:
             end = float(hi[k])
             previous = k
             distance = end-start
+            if k in self.electric:
+                if field is None:
+                    raise ValueError("electric loss requires jones_xyz or coherency_xyz")
+                survival, loss, mean, info = _dichroism(self.electric[k], direction, field, distance)
+                p1 = np.maximum(0., at[k]+rate[k]*(start+distance*mean))
+                self.power[self.cells[k]] += watts*loss*p1/p1.sum()
+                self.segments.append(dict(ray=ray, route=route, body=body, cell=self.original[k],
+                                          start_m=start, length_m=distance, incident_W=watts,
+                                          absorbed_W=watts*loss, **info))
+                watts *= survival
+                continue
             knots, tensors = self.profiles[body]
             mu = np.maximum(0., direction @ tensors @ direction)
             cuts = np.array([0., 1.])
