@@ -586,3 +586,28 @@ fixed across observed rounds. Persistence is supplied independently.
 增加可能导致状态数快速增长。物理样本及各通道真值跨观测轮不变，后验
 和配对预测沿用同一电子系统到下一轮。留出不参与拟合。合成保持率 60%
 时开启后验 36.19%、100%，下轮留出曝光报告率 68.48%，Brier 0.09932。
+
+### Consecutive report deadlines / 连续报告期限
+
+```python
+from os_physics import ensemble, examples
+job = examples.load("analysis/signal_controls")
+job["gate_persistence"] = {"trigger": .6}
+print(ensemble.signal_deadline(job, "exposures/0", 5, 2,
+    holdout=["lost", "detected", "lost", "detected", "lost"]))
+```
+
+After training, start the run length at zero and keep the posterior gate
+and calibration counts. Predict repeated reports for one fixed physical
+channel. Use label="lost" for consecutive losses. first_probability
+starts at future cycle one. Optional holdout scores the event by the
+deadline using a separate complete sequence. The earlier single-report
+holdout is scored separately. Use short horizons as count states grow.
+This criterion concerns reported labels alone, independent of mechanical
+phase tolerances.
+
+从训练后下一轮开始，连续计数归零，保留门状态及标定计数的联合后验。
+固定物理样本和通道，预测五轮内首次连续两次报检出的概率为 75.20%。
+另给完整合成留出，交替报告未达标，Brier 0.56557。可改为连续报丢失。
+首达数组从未来第一轮起，状态空间随轮数增长。仅判断电子报告，
+机械同相位容差需单独核对。

@@ -253,3 +253,28 @@ def calibrate_labels(signals, controls):
                                          log_probability=float(distribution.logpmf(bad)),
                                          brier=(bad*(1-p)**2+good*p**2)/n)
     return dict(signals=fitted, calibration=audit)
+
+
+def signal_deadline(job, channel, cycles, consecutive, *, label="detected", holdout=None):
+    """Forecast a fresh run of consecutive reports, scoring optional withheld cycles."""
+    from ._signal_history import first_run
+    if (type(cycles) is not int or type(consecutive) is not int or not 1 <= consecutive <= cycles
+            or channel not in job.get("signals", {}) or label not in ("detected", "lost")
+            or job.get("gate_persistence") is None):
+        raise ValueError("give gate_persistence, signal, label and positive run within cycles")
+    if holdout is not None and (not isinstance(holdout, list) or len(holdout) != cycles
+                                or any(item not in ("lost", "detected") for item in holdout)):
+        raise ValueError("holdout needs one independent report per future cycle")
+    report = solve(**job)
+    result = first_run(report, job, channel, cycles, consecutive, label)
+    if holdout is not None:
+        run = 0
+        observed = None
+        for i, item in enumerate(holdout):
+            run = run+1 if item == label else 0
+            if run == consecutive:
+                observed = i+1
+                break
+        result["holdout"] = dict(first_cycle=observed,
+                                 brier=(result["by_deadline"]-int(observed is not None))**2)
+    return result

@@ -169,3 +169,32 @@ class SignalState(unittest.TestCase):
         self.assertEqual(gates, [])
         self.assertAlmostEqual(future["x"][0, 1], 2/5)
         self.assertAlmostEqual(future["x"][0, 0], 1/3)
+
+    def test_consecutive_forecast(self):
+        job = examples.load("analysis/signal_controls")
+        job["gate_persistence"] = {"trigger": .6}
+        key = "exposures/0"
+        p = ensemble.solve(**job)["signals"]["channels"][key]["posterior"]
+        hit = p["detected_probability"]
+        # Last gate on. Both additional gates must be on and the same
+        # beta rate applies twice, even for a physically lost draw.
+        exact = .9**2*(hit*16*17+(1-hit)*2*3)/(20*21)
+        r = ensemble.signal_deadline(job, key, 5, 2, holdout=["lost"]*5)
+        self.assertAlmostEqual(r["first_probability"][1], exact)
+        self.assertAlmostEqual(r["by_deadline"]+r["no_run_probability"], 1.)
+        self.assertAlmostEqual(r["holdout"]["brier"], r["by_deadline"]**2)
+        alt = ensemble.signal_deadline(job, key, 5, 2, holdout=["detected"]*5)
+        self.assertEqual(alt["holdout"]["first_cycle"], 2)
+        self.assertEqual(alt["first_probability"], r["first_probability"])
+        loss = ensemble.signal_deadline(job, key, 1, 1, label="lost")
+        self.assertAlmostEqual(loss["no_run_probability"], p["reported_probability"])
+
+    def test_deadline_fixed_gate(self):
+        job = examples.load("analysis/signal_gate")
+        job["gate_persistence"] = {"trigger": 1.}
+        key = "samples/1"
+        r = ensemble.signal_deadline(job, key, 3, 2)
+        w = ensemble.solve(**job)["signals"]["probabilities"][0]
+        self.assertAlmostEqual(r["by_deadline"], w*.8**2*1.2+(1-w)*.1**2*1.9)
+        with self.assertRaisesRegex(ValueError, "holdout"):
+            ensemble.signal_deadline(job, key, 3, 2, holdout=["lost"])
